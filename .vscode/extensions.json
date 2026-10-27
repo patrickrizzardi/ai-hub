@@ -1,0 +1,23 @@
+{
+  "recommendations": [
+    // Tier 1 — Universal defaults
+    "streetsidesoftware.code-spell-checker",
+    "ms-vscode-remote.remote-containers",
+    "ms-azuretools.vscode-docker",
+    "chunsen.bracket-select",
+
+    // Tier 2 — TypeScript/Node
+    "usernamehw.errorlens",
+    "oxc.oxc-vscode",
+    "esbenp.prettier-vscode",
+    "yoavbls.pretty-ts-errors",
+    "codeandstuff.package-json-upgrade",
+
+    // --- Project-specific ---
+    "edwinhuish.better-comments-next",
+    "eamodio.gitlens",
+    "mechatroner.rainbow-csv",
+    "fill-labs.dependi"
+  ],
+  "unwantedRecommendations": []
+}

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+.cache/
+*.tsbuildinfo
+server/storage/
+
+# Local env: machine-specific overrides and worktree-birth.sh generated facts
+.env
+test-results/
+playwright-report/
+.env.birth-staging.*

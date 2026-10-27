@@ -1,0 +1,69 @@
+{
+  // Version of the setting file.  Always 0.2
+  "version": "0.2",
+  /**
+   * These are prebuilt dictionaries for cspell.
+   */
+  "dictionaries": [
+    "en_US",
+    "companies",
+    "typescript",
+    "softwareTerms",
+    "bash",
+    "css",
+    "html",
+    "node",
+    "npm",
+    "filetypes",
+    "fonts"
+  ],
+  // language - both US and GB English: the codebase deliberately uses British
+  // spellings (serialised, normalise, behaviour, defence, …). en-GB legitimizes
+  // them as real words instead of whack-a-moling each into `words`.
+  "language": "en,en-GB",
+  // words - list of words to be always considered correct
+  "words": [],
+  /**
+   * flagWords - list of words to be always considered incorrect
+   * This is useful for offensive words and common spelling errors.
+   * For example "hte" should be "the"
+   */
+  "flagWords": [],
+  /**
+   * ignorePaths - list of glob patterns to ignore files
+   * This is useful for ignoring files that are not source code.   *
+   * We are using the --gitignore flag so this is not needed we
+   * only need to ignore stuff not in gitignore
+   */
+  // *.ndjson fixtures under session-view/fixtures/ — and the engine module's G2 judge-output
+  // capture — are raw, verbatim `claude -p --output-format stream-json` stdout captured from a real
+  // spawn: opaque tool-use/request IDs (base62 tokens) are not authored words, and the bytes must
+  // stay byte-for-byte real, so they are excluded from spell checking rather than doctored to
+  // satisfy the dictionary.
+  "ignorePaths": [
+    "*.spec.ts",
+    "*.test.ts",
+    // Test snapshots are generated output (catalog names such as `orgs_pkey`), checked like the tests that write them.
+    "*.test.ts.snap",
+    "cspell.json"
+  ],
+  /**
+   * useGitignore - use .gitignore file(s) to exclude files and folders
+   */
+  "useGitignore": true,
+  /**
+   * Compound words are words that are built by combining two or more words.
+   * For example: "spellchecker" is a compound word and by default cspell considers this
+   * to be two words "spell" and "checker" so it will fail
+   */
+  "allowCompoundWords": true,
+  /**
+   * Vendor reference docs (docs/integrations/**) embed opaque Wingspan API IDs and
+   * request/response examples inside inline code. Spell-checking those tokens is pure
+   * noise, so ignore inline-code spans for these files. Prose in these docs is still checked.
+   */
+  "overrides": [],
+  "enabledFileTypes": {
+    "typescript": true
+  }
+}
