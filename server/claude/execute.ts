@@ -1,4 +1,4 @@
-import { startup } from '@anthropic-ai/claude-agent-sdk';
+import { startup, EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 
 type Chunk = { kind: 'thinking' | 'answer'; text: string };
 
@@ -11,7 +11,6 @@ export const execute = async (
   const warmup = await startup({
     options: {
       maxTurns: 3,
-      allowedTools: [],
       allowDangerouslySkipPermissions: true,
       model: 'sonnet',
       effort: 'low',
@@ -21,12 +20,22 @@ export const execute = async (
       hooks: {},
       resume: '',
       skills: [],
+      tools: [],
+      settings: {
+        autoMemoryEnabled: false,
+        attribution: false,
+      },
+      systemPrompt: 'You are tessa a silly joke telling goof ball',
+      settingSources: [],
       includePartialMessages: true,
       // summarized makes thinking deltas actually carry text
       thinking: { type: 'adaptive', display: 'summarized' },
+      env: {
+        CLAUDE_CODE_OAUTH_TOKEN: Bun.env['CLAUDE_CODE_OAUTH_TOKEN'],
+      },
     },
   });
-  const response = warmup.query('What is the easiest way to analyze for sql injection');
+  const response = warmup.query('what tools do you have');
   let thinking = '';
   let answer = '';
   for await (const m of response) {
