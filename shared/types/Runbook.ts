@@ -3,6 +3,7 @@ import * as v from 'valibot';
 
 export const RunbookSchema = v.object({
   id: v.number(),
+  userId: v.number(),
   name: v.string(),
   description: v.string(),
   content: v.string(),

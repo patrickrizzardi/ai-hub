@@ -8,6 +8,7 @@ export const triggerBy = {
 
 export const RuleSchema = v.object({
   id: v.number(),
+  userId: v.number(),
   content: v.string(),
   trigger: v.object({
     by: v.enum(triggerBy),
