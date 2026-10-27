@@ -1,6 +1,9 @@
 import { startup, EffortLevel } from '@anthropic-ai/claude-agent-sdk';
 
-type Chunk = { kind: 'thinking' | 'answer'; text: string };
+interface Chunk {
+  kind: 'thinking' | 'answer';
+  text: string;
+}
 
 // emit is where a websocket send goes for live chunks; the grouped result is returned at the end
 export const execute = async (
