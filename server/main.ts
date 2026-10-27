@@ -19,4 +19,4 @@ Bun.serve({
   }, // handlers
 });
 
-execute({ sessionName: ' hub01a17abb-1ffe-7658-a258-dbed36352fb8' }).then((r) => console.log(JSON.stringify(r)));
+execute({ sessionName: ' hub01a17abb-1ffe-7658-a258-dbed36352fb8' }).then((r) => console.log(r));
