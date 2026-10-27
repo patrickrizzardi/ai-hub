@@ -9,6 +9,8 @@ export default class Session
   declare readonly id: string;
   declare readonly accountId: number;
   declare readonly title: string | null;
+  declare readonly contextTokens: number | null;
+  declare readonly contextWindow: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -28,6 +30,15 @@ Session.init(
     },
     title: {
       type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    // Written after every finished response from the SDK's context reading; null until the first.
+    contextTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    contextWindow: {
+      type: DataTypes.INTEGER,
       allowNull: true,
     },
     createdAt: {

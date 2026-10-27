@@ -1,0 +1,40 @@
+/*
+ * Everything a running session sends to its websocket, discriminated on `type`.
+ *
+ * thinking, answer  live text deltas, in stream order. `block` numbers the thinking or answer block
+ *                   within the turn, counting up from 0 across every API call: a delta carrying a
+ *                   new `block` starts a new block, so the text of two blocks never runs together
+ *                   (an answer, a tool call, then another answer arrive as blocks n and n + 1)
+ * context          context fill: tokens used, the model's window, used/max * 100. Sent after every
+ *                   API call while the turn runs, and once more after the result is stored
+ * cost              in USD: this turn's spend, and the session's total summed from its usage rows
+ * messageDelivered  a message passed to the running turn's send() reached the model inside that
+ *                   turn; `id` is the id send() returned
+ * turnEnd           the turn's result is persisted; resultUuid matches its usage rows.
+ *                   `cancelled` is true when the turn was stopped by cancel() (isError is then
+ *                   false) and `terminalReason` is the SDK's reason for the stop, null when it
+ *                   reports none. `undelivered` lists the ids of send() messages the model never
+ *                   received, for the caller to start a new turn with
+ * error             the turn failed before or without a result and nothing was persisted for it;
+ *                   `message` is safe to show a user
+ *
+ * Every turn ends with exactly one terminal event, turnEnd or error, never both and never neither.
+ * After the result is stored the final context (absent if the turn ended before any API call),
+ * cost and turnEnd are sent, in that order.
+ */
+export type SessionEvent =
+  | { type: 'thinking'; block: number; text: string }
+  | { type: 'answer'; block: number; text: string }
+  | { type: 'context'; used: number; max: number; percent: number }
+  | { type: 'cost'; turnUsd: number; totalUsd: number }
+  | { type: 'messageDelivered'; id: string }
+  | {
+      type: 'turnEnd';
+      sessionId: string;
+      resultUuid: string;
+      isError: boolean;
+      cancelled: boolean;
+      terminalReason: string | null;
+      undelivered: Array<string>;
+    }
+  | { type: 'error'; message: string };
