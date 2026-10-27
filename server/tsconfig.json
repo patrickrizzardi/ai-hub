@@ -4,25 +4,14 @@
     "target": "ESNext",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "lib": [
-      "ESNext"
-    ],
+    "lib": ["ESNext"],
     "rootDir": "..",
     "outDir": "dist",
     "noEmit": true,
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"]
     }
   },
-  "include": [
-    "server/**/*.ts",
-    "server/**/*.d.ts",
-    "../shared"
-  ],
-  "exclude": [
-    "node_modules",
-    "*.spec.ts"
-  ]
+  "include": ["**/*.ts", "../shared/**/*.ts"],
+  "exclude": ["node_modules", "*.spec.ts"]
 }

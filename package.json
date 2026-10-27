@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
+  "packageManager": "bun@1.4.4",
   "scripts": {
     "start": "cd server; bun --watch main.ts",
     "migrate": "cd server; bun database/migrate.ts",
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "@types/pg": "^8.23.1",
     "bun-types": "^1.4.4",
     "cspell": "^10.4.0",
     "oxlint": "^1.89.0",
