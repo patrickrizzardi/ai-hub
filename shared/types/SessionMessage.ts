@@ -1,0 +1,19 @@
+import type { Optional } from 'sequelize';
+import * as v from 'valibot';
+
+export const SessionMessageSchema = v.object({
+  id: v.number(),
+  sessionId: v.pipe(v.string(), v.uuid()),
+  subpath: v.string(),
+  uuid: v.nullable(v.string()),
+  type: v.string(),
+  payload: v.record(v.string(), v.unknown()),
+  createdAt: v.date(),
+});
+
+export type SessionMessageAttributes = v.InferOutput<typeof SessionMessageSchema>;
+
+export type SessionMessageCreationAttributes = Optional<
+  SessionMessageAttributes,
+  'id' | 'subpath' | 'uuid' | 'createdAt'
+>;
