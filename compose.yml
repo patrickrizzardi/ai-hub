@@ -1,0 +1,29 @@
+services:
+  server:
+    depends_on:
+      - postgres
+    image: ai-hub
+    build:
+      context: .
+    ports:
+      - 3200:3200
+    volumes:
+      - ./:/app
+    working_dir: /app
+    command: bun start
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: hub
+    ports:
+    - "5432:5432"
+    volumes:
+    - postgres_data:/var/lib/postgresql/data
+    shm_size: 128mb
+
+volumes:
+  postgres_data:
