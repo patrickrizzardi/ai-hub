@@ -1,17 +1,22 @@
 import { DataTypes } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
 const queryInterface = sequelize.getQueryInterface();
 
-export const up = async (): Promise<void> => {
-  await queryInterface.createTable('sequelizeMeta', {
-    table: {
-      type: DataTypes.STRING,
-      unique: true,
+export const up = async (transaction: Transaction): Promise<void> => {
+  await queryInterface.createTable(
+    'sequelizeMeta',
+    {
+      table: {
+        type: DataTypes.STRING,
+        unique: true,
+      },
     },
-  });
+    { transaction },
+  );
 };
 
-export const down = async (): Promise<void> => {
-  await queryInterface.dropTable('sequelizeMeta');
+export const down = async (transaction: Transaction): Promise<void> => {
+  await queryInterface.dropTable('sequelizeMeta', { transaction });
 };

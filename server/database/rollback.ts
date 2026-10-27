@@ -9,7 +9,7 @@ import {
 } from './migration-utils';
 
 // Undoes the newest applied migration, or every applied migration newest-first with all: true.
-export const rollback = (options: { all: boolean }): Promise<void> =>
+export const rollback = async (options: { all: boolean }): Promise<void> =>
   withMigrationLock(async () => {
     const applied = await appliedMigrations();
     const names = await listMigrations();
@@ -25,9 +25,14 @@ export const rollback = (options: { all: boolean }): Promise<void> =>
 
     for (const name of toRevert) {
       console.log(`Rolling back migration ${name}`);
-      await (await loadMigration(name)).down();
-      // Rolling back migration 0 drops the meta table itself, so there is no row left to remove.
-      if (await metaTableExists()) await SequelizeMeta.destroy({ where: { table: name } });
+      const migration = await loadMigration(name);
+      await sequelize.transaction(async (transaction) => {
+        await migration.down(transaction);
+        // Rolling back migration 0 drops the meta table itself, so there is no row left to remove.
+        if (await metaTableExists(transaction)) {
+          await SequelizeMeta.destroy({ where: { table: name }, transaction });
+        }
+      });
     }
   });
 
@@ -37,6 +42,7 @@ if (import.meta.main) {
   // With no terminal attached the answer is null, so unattended runs abort instead of dropping tables.
   const confirmed =
     !all ||
+    // oxlint-disable-next-line no-alert -- a typed confirmation is the guard on dropping every table
     prompt('This rolls back EVERY migration and drops their tables. Type "yes" to continue:')
       ?.trim()
       .toLowerCase() === 'yes';

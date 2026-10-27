@@ -9,6 +9,7 @@ export default class Runbook
   implements RunbookAttributes
 {
   declare readonly id: number;
+  declare readonly userId: number;
   declare readonly name: string;
   declare readonly description: string;
   declare readonly content: string;
@@ -23,10 +24,16 @@ Runbook.init(
       autoIncrement: true,
       primaryKey: true,
     },
+    userId: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      references: { model: 'users', key: 'id' },
+      onDelete: 'CASCADE',
+    },
+    // Unique per user, not globally: (userId, name) in the migration.
     name: {
       type: DataTypes.STRING,
       allowNull: false,
-      unique: true,
     },
     description: {
       type: DataTypes.STRING,

@@ -9,14 +9,12 @@ export default class Agent
   implements AgentAttributes
 {
   declare readonly id: number;
+  declare readonly userId: number;
   declare readonly name: string;
   declare readonly definition: string;
   declare readonly defaultModel: AgentAttributes['defaultModel'];
   declare readonly defaultEffort: AgentAttributes['defaultEffort'];
-  declare readonly rules: number[];
-  declare readonly runbooks: number[];
-  declare readonly projects: number[];
-  declare readonly tools: string[];
+  declare readonly tools: Array<string>;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -27,6 +25,12 @@ Agent.init(
       type: DataTypes.BIGINT,
       autoIncrement: true,
       primaryKey: true,
+    },
+    userId: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      references: { model: 'users', key: 'id' },
+      onDelete: 'CASCADE',
     },
     name: {
       type: DataTypes.STRING,
@@ -44,21 +48,10 @@ Agent.init(
       type: DataTypes.STRING,
       allowNull: false,
     },
-    rules: {
-      type: DataTypes.NUMBER,
-      allowNull: true,
-    },
-    runbooks: {
-      type: DataTypes.NUMBER,
-      allowNull: true,
-    },
-    projects: {
-      type: DataTypes.NUMBER,
-      allowNull: true,
-    },
     tools: {
-      type: DataTypes.STRING,
-      allowNull: true,
+      type: DataTypes.ARRAY(DataTypes.TEXT),
+      allowNull: false,
+      defaultValue: [],
     },
     createdAt: {
       allowNull: false,

@@ -1,0 +1,68 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { ProjectAttributes, ProjectCreationAttributes } from '../../../shared/types/Project';
+
+export default class Project
+  extends Model<ProjectAttributes, ProjectCreationAttributes>
+  implements ProjectAttributes
+{
+  declare readonly id: number;
+  declare readonly userId: number;
+  declare readonly accountId: number | null;
+  declare readonly name: string;
+  declare readonly githubUrl: string | null;
+  declare readonly workspacePath: string | null;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
+}
+
+Project.init(
+  {
+    id: {
+      type: DataTypes.BIGINT,
+      autoIncrement: true,
+      primaryKey: true,
+    },
+    userId: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      references: { model: 'users', key: 'id' },
+      onDelete: 'CASCADE',
+    },
+    // The foreign key is (accountId, userId) -> accounts, so it only accepts the owner's own
+    // account, and deleting that account sets this to NULL: see 12-projects.
+    accountId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+    },
+    name: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    // At least one of githubUrl and workspacePath is set; the database enforces it.
+    githubUrl: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    workspacePath: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    createdAt: {
+      allowNull: false,
+      type: DataTypes.DATE,
+      defaultValue: DataTypes.NOW,
+    },
+    updatedAt: {
+      allowNull: false,
+      type: DataTypes.DATE,
+      defaultValue: DataTypes.NOW,
+    },
+  },
+  {
+    modelName: 'Project', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'projects',
+    timestamps: true,
+    sequelize,
+  },
+);

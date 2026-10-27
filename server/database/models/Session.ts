@@ -1,0 +1,51 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { SessionAttributes, SessionCreationAttributes } from '../../../shared/types/Session';
+
+export default class Session
+  extends Model<SessionAttributes, SessionCreationAttributes>
+  implements SessionAttributes
+{
+  declare readonly id: string;
+  declare readonly accountId: number;
+  declare readonly title: string | null;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
+}
+
+Session.init(
+  {
+    // The SDK's session id, supplied on create; never generated here.
+    id: {
+      type: DataTypes.UUID,
+      primaryKey: true,
+    },
+    accountId: {
+      type: DataTypes.BIGINT,
+      allowNull: false,
+      references: { model: 'accounts', key: 'id' },
+      onDelete: 'CASCADE',
+    },
+    title: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    createdAt: {
+      allowNull: false,
+      type: DataTypes.DATE,
+      defaultValue: DataTypes.NOW,
+    },
+    // Bumped on every finished response, so it doubles as last-active.
+    updatedAt: {
+      allowNull: false,
+      type: DataTypes.DATE,
+      defaultValue: DataTypes.NOW,
+    },
+  },
+  {
+    modelName: 'Session', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'sessions',
+    timestamps: true,
+    sequelize,
+  },
+);

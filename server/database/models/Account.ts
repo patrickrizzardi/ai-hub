@@ -28,11 +28,12 @@ Account.init(
       allowNull: false,
       references: {
         key: 'id',
-        model: 'User',
+        model: 'users',
       },
+      onDelete: 'CASCADE',
     },
     token: {
-      type: DataTypes.STRING,
+      type: DataTypes.TEXT,
       allowNull: false,
     },
     weeklyReset: {

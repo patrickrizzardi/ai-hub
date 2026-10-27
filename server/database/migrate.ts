@@ -7,15 +7,18 @@ import {
   withMigrationLock,
 } from './migration-utils';
 
-export const migrate = (): Promise<void> =>
+export const migrate = async (): Promise<void> =>
   withMigrationLock(async () => {
     const applied = await appliedMigrations();
     for (const name of await listMigrations()) {
       if (applied.has(name)) continue;
       console.log(`Running migration ${name}`);
-      await (await loadMigration(name)).up();
-      // Recorded only after the migration succeeds; a throw stops the run with this one unrecorded.
-      await SequelizeMeta.create({ table: name });
+      const migration = await loadMigration(name);
+      // A throw rolls back the migration and its record together, and stops the run.
+      await sequelize.transaction(async (transaction) => {
+        await migration.up(transaction);
+        await SequelizeMeta.create({ table: name }, { transaction });
+      });
     }
   });
 
