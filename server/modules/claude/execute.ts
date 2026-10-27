@@ -1,0 +1,533 @@
+import { startup } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  Options,
+  Query,
+  SDKPartialAssistantMessage,
+  SDKResultMessage,
+  WarmQuery,
+} from '@anthropic-ai/claude-agent-sdk';
+import Session from '../../database/models/Session';
+import type { SessionEvent } from '../../../shared/types/SessionEvent';
+import { sessionStore } from './sessionStore';
+import { createTurnInput } from './turnInput';
+import type { TurnInput } from './turnInput';
+import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
+import type { ClaudeModel } from './usage';
+
+/*
+ * SessionRef: which conversation a call belongs to. `id` is a uuid the caller mints for a new
+ * session and keeps for every later call. `resume` decides new vs existing: true continues the
+ * transcript stored under `id`, absent or false starts a fresh conversation with that id. The
+ * transcript is loaded from the sessionMessages table, so a resume does not depend on `cwd`.
+ * An id that already belongs to another account is refused, for a fresh start and a resume alike.
+ */
+export interface SessionRef {
+  accountId: number;
+  id: string;
+  resume?: boolean;
+}
+
+/*
+ * RunOptions: the everyday knobs, different on almost every call, so there are no defaults:
+ * model, effort, tools, cwd and systemPrompt are required on every call.
+ * plugins, mcpServers and hooks are optional and simply absent when unused.
+ */
+export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'systemPrompt'>> &
+  Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
+    // a plain list only (no preset), because startTurn() mirrors it into allowedTools
+    tools: Array<string>;
+  };
+
+/*
+ * ProjectSettings: the long-lasting, project-wide knobs. Set once, overridden rarely.
+ * Every field has a default below, so a caller passes only what it changes.
+ */
+export type ProjectSettings = Pick<
+  Options,
+  | 'maxTurns'
+  | 'thinking'
+  | 'settingSources'
+  | 'includePartialMessages'
+  | 'allowDangerouslySkipPermissions'
+  | 'env'
+  | 'settings'
+>;
+
+// Not a caller option: the hub injects context through runbooks. Omitting `skills` is NOT "off"
+// (the CLI's own defaults still apply), so an empty list is pinned and spread last in spawn().
+const pinned: Pick<Options, 'skills'> = { skills: [] };
+
+export const defaultSettings: ProjectSettings = {
+  maxTurns: 50,
+  // summarized makes thinking deltas actually carry text
+  thinking: { type: 'adaptive', display: 'summarized' },
+  // no filesystem settings: the hub, not the host's ~/.claude, decides what a session sees
+  settingSources: [],
+  // live deltas need the raw API stream events
+  includePartialMessages: true,
+  allowDangerouslySkipPermissions: true,
+  // env REPLACES the subprocess environment, so this is an allowlist: only what is listed reaches
+  // the agent. PATH and HOME are what any command needs; add a name here when a project needs one.
+  env: {
+    PATH: process.env['PATH'],
+    HOME: process.env['HOME'],
+    CLAUDE_CODE_OAUTH_TOKEN: Bun.env['CLAUDE_CODE_OAUTH_TOKEN'],
+  },
+  settings: { autoMemoryEnabled: false, attribution: false },
+};
+
+// Every model has a 1M-token window except haiku, which has 200k. Fixed here rather than read from
+// the SDK, whose reported window can be a smaller compaction window.
+export const contextWindow = (family: ClaudeModel): number =>
+  family === 'haiku' ? 200_000 : 1_000_000;
+
+// Token counts of one API call; the context after that call is everything sent plus its answer.
+interface ContextReading {
+  input: number;
+  cacheRead: number;
+  cacheCreation: number;
+  output: number;
+}
+
+const contextUsed = (r: ContextReading): number =>
+  r.input + r.cacheRead + r.cacheCreation + r.output;
+
+const contextEvent = (used: number, max: number): SessionEvent => ({
+  type: 'context',
+  used,
+  max,
+  percent: Math.round((used / max) * 1000) / 10,
+});
+
+const usd = (micros: number): number => micros / 1_000_000;
+
+// One thinking or answer block of a turn, in stream order. A turn holds several when the model
+// thinks, answers, calls a tool and goes again; `block` on the live events is the index here.
+// text is empty for a block that streamed no deltas.
+export interface TurnBlock {
+  kind: 'thinking' | 'answer';
+  text: string;
+}
+
+// Only thinking and text blocks carry text a UI shows; tool calls and redacted thinking do not.
+const blockKind = (type: string): TurnBlock['kind'] | null => {
+  if (type === 'thinking') return 'thinking';
+  if (type === 'text') return 'answer';
+  return null;
+};
+
+export interface TurnResult {
+  blocks: Array<TurnBlock>;
+  resultUuid: string;
+  // a cancelled turn is not an error
+  isError: boolean;
+  // true when the turn was stopped by cancel() (or by a client that went away)
+  cancelled: boolean;
+  // the SDK's reason for ending the turn; null when it reports none
+  terminalReason: string | null;
+  turnUsd: number;
+  totalUsd: number;
+  // null when the turn ended before any API call, so there is no reading
+  contextUsed: number | null;
+  contextMax: number;
+  // send() messages the model never received; the caller starts a new turn with them
+  undelivered: Array<{ id: string; text: string }>;
+}
+
+type Emit = (event: SessionEvent) => void;
+
+export interface ExecuteExtras {
+  emit: Emit;
+  settings?: Partial<ProjectSettings>;
+}
+
+/*
+ * A turn in flight. send folds a message into the running turn and returns the id that the
+ * messageDelivered event echoes, or null once the turn has ended (nothing was sent). cancel stops
+ * the turn; it is idempotent, and the turn still ends with a result, recorded as usage and
+ * reported as turnEnd with cancelled true. done resolves with the turn's result and rejects when
+ * the turn fails, after an error event has gone out.
+ */
+export interface Turn {
+  send: (text: string) => string | null;
+  cancel: () => void;
+  done: Promise<TurnResult>;
+}
+
+/*
+ * A failure whose message is safe to show a client: it is sent as the error event's message as
+ * written. Any other error reaches the client only as a fixed text, because database and SDK
+ * errors carry SQL and file paths.
+ */
+export class TurnError extends Error {
+  override readonly name = 'TurnError';
+}
+
+const publicMessage = (e: unknown): string =>
+  e instanceof TurnError ? e.message : 'The turn failed';
+
+// How long a cancelled turn gets to wind down on its own before the process is killed. A kill ends
+// the stream without a result message, so no usage row is written for it.
+const CANCEL_GRACE_MS = 10_000;
+
+interface BlockStream {
+  // fills as the stream goes; a live event's `block` is an index into it
+  blocks: Array<TurnBlock>;
+  // takes a main-loop raw API stream event and ignores the ones that are not block events
+  handle: (e: SDKPartialAssistantMessage['event']) => void;
+}
+
+/*
+ * Numbers the turn's thinking and answer blocks and emits each delta tagged with its block, so a
+ * UI opens a new block when the number changes instead of guessing where one ends. Ids count up
+ * across every API call of the turn, so two answers around a tool call stay two blocks.
+ */
+const createBlockStream = (emit: ExecuteExtras['emit']): BlockStream => {
+  const blocks: Array<TurnBlock> = [];
+  // the block being streamed; null between blocks and inside a tool call
+  let open: { id: number; block: TurnBlock } | null = null;
+  const handle: BlockStream['handle'] = (e) => {
+    if (e.type === 'content_block_start') {
+      const kind = blockKind(e.content_block.type);
+      if (kind === null) {
+        open = null;
+      } else {
+        const block: TurnBlock = { kind, text: '' };
+        blocks.push(block);
+        open = { id: blocks.length - 1, block };
+      }
+    } else if (e.type === 'content_block_delta' && open !== null) {
+      // the delta type is the separator: thinking_delta vs text_delta
+      if (e.delta.type === 'thinking_delta') {
+        open.block.text += e.delta.thinking;
+        emit({ type: 'thinking', block: open.id, text: e.delta.thinking });
+      } else if (e.delta.type === 'text_delta') {
+        open.block.text += e.delta.text;
+        emit({ type: 'answer', block: open.id, text: e.delta.text });
+      }
+    }
+  };
+  return { blocks, handle };
+};
+
+interface ContextTracker {
+  // takes a main-loop raw API stream event and ignores the ones that carry no token counts
+  handle: (e: SDKPartialAssistantMessage['event']) => void;
+  // the context after the latest API call; null before any call
+  used: () => number | null;
+}
+
+// Tracks the latest main-loop API call's counts, since the context is wherever that call ended,
+// and emits the context after every call.
+const createContextTracker = (emit: Emit, max: number): ContextTracker => {
+  let reading: ContextReading | null = null;
+  const handle: ContextTracker['handle'] = (e) => {
+    if (e.type === 'message_start') {
+      const u = e.message.usage;
+      reading = {
+        input: u.input_tokens,
+        cacheRead: u.cache_read_input_tokens ?? 0,
+        cacheCreation: u.cache_creation_input_tokens ?? 0,
+        output: u.output_tokens,
+      };
+    } else if (e.type === 'message_delta' && reading !== null) {
+      // message_delta carries the call's final counts; null means unchanged since message_start
+      const u = e.usage;
+      reading = {
+        input: u.input_tokens ?? reading.input,
+        cacheRead: u.cache_read_input_tokens ?? reading.cacheRead,
+        cacheCreation: u.cache_creation_input_tokens ?? reading.cacheCreation,
+        output: u.output_tokens,
+      };
+      // live: the context after every API call, not only at the end of the turn
+      emit(contextEvent(contextUsed(reading), max));
+    }
+  };
+  return { handle, used: () => (reading === null ? null : contextUsed(reading)) };
+};
+
+/*
+ * Wraps the caller's emit so a throwing one (the client went away) cannot abort the turn. The
+ * first throw is swallowed, onGone runs once so the agent stops spending, and later events are
+ * dropped. The turn still runs to its result, so its usage is recorded.
+ */
+const createSafeEmit = (emit: Emit, onGone: () => void): Emit => {
+  let gone = false;
+  return (event) => {
+    if (gone) return;
+    try {
+      emit(event);
+    } catch {
+      gone = true;
+      onGone();
+    }
+  };
+};
+
+interface TurnControl {
+  // asks the agent to stop; the turn then ends with a cancelled result
+  cancel: () => void;
+  // hands over the query once it exists, interrupting it at once if cancel() came first
+  attach: (query: Query) => void;
+  // the turn is over: later cancels do nothing and the kill timer is cleared
+  finish: () => void;
+  isFinished: () => boolean;
+}
+
+/*
+ * Cancellation of one turn. interrupt() is the clean stop: the stream still yields a result, so
+ * usage is recorded. If the agent has not wound down after CANCEL_GRACE_MS, the turn's
+ * AbortController kills it, which yields no result.
+ */
+const createTurnControl = (abort: AbortController): TurnControl => {
+  let query: Query | null = null;
+  let requested = false;
+  let finished = false;
+  let backstop: ReturnType<typeof setTimeout> | null = null;
+
+  const interrupt = (q: Query): void => {
+    q.interrupt().catch(() => undefined);
+  };
+  const cancel = (): void => {
+    if (requested || finished) return;
+    requested = true;
+    if (query !== null) interrupt(query);
+    backstop = setTimeout(() => {
+      abort.abort();
+    }, CANCEL_GRACE_MS);
+  };
+  const attach = (q: Query): void => {
+    query = q;
+    if (requested) interrupt(q);
+  };
+  const finish = (): void => {
+    finished = true;
+    if (backstop !== null) clearTimeout(backstop);
+  };
+  return { cancel, attach, finish, isFinished: () => finished };
+};
+
+// Not in the SDK's SDKMessage union, though the stream carries it: the delivery state of a message
+// we pushed, keyed by the uuid we stamped on it. state goes queued, started, completed.
+interface CommandLifecycle {
+  type: 'command_lifecycle';
+  command_uuid: string;
+  state: string;
+}
+
+const isCommandLifecycle = (m: unknown): m is CommandLifecycle =>
+  typeof m === 'object' &&
+  m !== null &&
+  'type' in m &&
+  m.type === 'command_lifecycle' &&
+  'command_uuid' in m &&
+  typeof m.command_uuid === 'string' &&
+  'state' in m &&
+  typeof m.state === 'string';
+
+// Everything the stream loop needs to know about one running turn.
+interface TurnRun {
+  session: SessionRef;
+  max: number;
+  emit: Emit;
+  stream: BlockStream;
+  context: ContextTracker;
+  control: TurnControl;
+  // pushed messages the model has not started on yet, id to text
+  pending: Map<string, string>;
+}
+
+// The model began a pushed message: it is part of the turn now, so it is no longer pending.
+const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
+  if (c.state === 'started' && run.pending.delete(c.command_uuid)) {
+    run.emit({ type: 'messageDelivered', id: c.command_uuid });
+  }
+};
+
+// Stores the turn's usage and context, then emits the final context and cost. turnEnd is the
+// caller's to emit, after this returns, so the turn's terminal event stays in one place.
+const finishTurn = async (
+  m: SDKResultMessage,
+  run: TurnRun,
+  undelivered: TurnResult['undelivered'],
+): Promise<TurnResult> => {
+  const { session, max, emit } = run;
+  const { turnMicros, totalMicros } = await recordUsage(m, session);
+  const used = run.context.used();
+  if (used === null) {
+    // An error before any API call leaves no reading; the session keeps its previous one.
+    // Still bump updatedAt, which doubles as last-active.
+    await Session.update({ updatedAt: new Date() }, { where: { id: session.id } });
+  } else {
+    await Session.update(
+      { contextTokens: used, contextWindow: max },
+      { where: { id: session.id } },
+    );
+    emit(contextEvent(used, max));
+  }
+  emit({ type: 'cost', turnUsd: usd(turnMicros), totalUsd: usd(totalMicros) });
+  return {
+    blocks: run.stream.blocks,
+    resultUuid: m.uuid,
+    isError: isErrorResult(m),
+    cancelled: isCancelledResult(m),
+    terminalReason: m.terminal_reason ?? null,
+    turnUsd: usd(turnMicros),
+    totalUsd: usd(totalMicros),
+    contextUsed: used,
+    contextMax: max,
+    undelivered,
+  };
+};
+
+// Reads the agent's stream until its result. The turn is marked finished and its undelivered
+// messages are taken before the first await, so a send() that races the result gets null instead
+// of a message nobody will read.
+const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
+  for await (const m of response) {
+    if (m.type === 'result') {
+      run.control.finish();
+      const undelivered = [...run.pending].map(([id, text]) => ({ id, text }));
+      run.pending.clear();
+      return finishTurn(m, run, undelivered);
+    }
+    if (isCommandLifecycle(m)) {
+      trackDelivery(m, run);
+      continue;
+    }
+    // only raw API stream events from the main loop carry live deltas and usage
+    if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
+    run.context.handle(m.event);
+    run.stream.handle(m.event);
+  }
+  throw new TurnError('The query ended without a result message');
+};
+
+// The caller mints the id, so an existing row may belong to another account. Refused before the
+// transcript loads, and worded as "not found" so a probe learns nothing about which ids exist.
+const claimSession = async (session: SessionRef): Promise<void> => {
+  const [row] = await Session.findOrCreate({
+    where: { id: session.id },
+    defaults: { id: session.id, accountId: session.accountId },
+  });
+  if (row.accountId !== session.accountId) {
+    throw new TurnError('No such session for this account');
+  }
+};
+
+// startup spawns the subprocess ahead of the prompt so we do not pay a cold boot on first token.
+// Spread order: defaults, then caller. A key the caller leaves out falls back to the default;
+// a key the caller omits entirely never reaches the SDK as undefined.
+const spawn = async (
+  session: SessionRef,
+  options: RunOptions,
+  settings: Partial<ProjectSettings>,
+  abortController: AbortController,
+): Promise<WarmQuery> =>
+  startup({
+    options: {
+      ...defaultSettings,
+      ...settings,
+      ...options,
+      // allowedTools mirrors tools: what the session can see is also what runs without a prompt
+      allowedTools: options.tools,
+      abortController,
+      // resume replays the transcript from the store; otherwise the hub's id names the new one
+      ...(session.resume ? { resume: session.id } : { sessionId: session.id }),
+      sessionStore,
+      ...pinned,
+    },
+  });
+
+// Hands the prompt channel to the spawned subprocess. If that throws, the subprocess has no
+// query to close it, so it is closed here.
+const openQuery = (warmup: WarmQuery, input: TurnInput): Query => {
+  try {
+    return warmup.query(input.iterable);
+  } catch (e) {
+    warmup.close();
+    throw e;
+  }
+};
+
+// Reads the query to its result, then releases the subprocess: also when a write throws.
+const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
+  try {
+    run.control.attach(response);
+    return await readStream(response, run);
+  } finally {
+    response.close();
+  }
+};
+
+/*
+ * Starts one turn of a session and returns at once with its handle. emit is where a websocket
+ * send goes: thinking and answer deltas as they stream, each tagged with the block it belongs to,
+ * a context event after every API call, a messageDelivered for each send() the model picks up,
+ * then context, cost and turnEnd once the turn's result is stored. The session row is created
+ * first (the transcript and usage rows reference it).
+ *
+ * Every turn ends with exactly one terminal event, turnEnd or error. A failure emits error, with
+ * a message that is safe to show, and rejects done. A throwing emit means the client is gone: the
+ * turn is cancelled and still runs to its result, so usage is recorded and done resolves.
+ */
+export const startTurn = (
+  prompt: string,
+  session: SessionRef,
+  options: RunOptions,
+  { emit: rawEmit, settings = {} }: ExecuteExtras,
+): Turn => {
+  const input = createTurnInput();
+  const abort = new AbortController();
+  const control = createTurnControl(abort);
+  const emit = createSafeEmit(rawEmit, control.cancel);
+  const pending = new Map<string, string>();
+  input.push(prompt);
+
+  const run = async (): Promise<TurnResult> => {
+    let turnEndSent = false;
+    try {
+      // Resolved before anything is spawned or written: an unknown model fails here, not
+      // mid-stream.
+      const max = contextWindow(modelFamily(options.model));
+      await claimSession(session);
+      const warmup = await spawn(session, options, settings, abort);
+      const response = openQuery(warmup, input);
+      const result = await consume(response, {
+        session,
+        max,
+        emit,
+        stream: createBlockStream(emit),
+        context: createContextTracker(emit, max),
+        control,
+        pending,
+      });
+      emit({
+        type: 'turnEnd',
+        sessionId: session.id,
+        resultUuid: result.resultUuid,
+        isError: result.isError,
+        cancelled: result.cancelled,
+        terminalReason: result.terminalReason,
+        undelivered: result.undelivered.map(({ id }) => id),
+      });
+      turnEndSent = true;
+      return result;
+    } catch (e) {
+      if (!turnEndSent) emit({ type: 'error', message: publicMessage(e) });
+      throw e;
+    } finally {
+      control.finish();
+      input.close();
+    }
+  };
+
+  const send = (text: string): string | null => {
+    if (control.isFinished()) return null;
+    const id = input.push(text, 'next');
+    pending.set(id, text);
+    return id;
+  };
+
+  return { send, cancel: control.cancel, done: run() };
+};
