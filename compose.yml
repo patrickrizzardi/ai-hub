@@ -20,9 +20,9 @@ services:
       POSTGRES_PASSWORD: password
       POSTGRES_DB: hub
     ports:
-    - "5432:5432"
+      - '5432:5432'
     volumes:
-    - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql/data
     shm_size: 128mb
 
 volumes:
