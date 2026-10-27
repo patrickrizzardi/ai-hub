@@ -1,0 +1,47 @@
+import { sequelize } from './models';
+import SequelizeMeta from './models/SequelizeMeta';
+import {
+  appliedMigrations,
+  listMigrations,
+  loadMigration,
+  metaTableExists,
+  withMigrationLock,
+} from './migration-utils';
+
+// Undoes the newest applied migration, or every applied migration newest-first with all: true.
+export const rollback = (options: { all: boolean }): Promise<void> =>
+  withMigrationLock(async () => {
+    const applied = await appliedMigrations();
+    const names = await listMigrations();
+
+    const missing = [...applied].filter((name) => !names.includes(name));
+    if (missing.length > 0) {
+      throw new Error(`Applied migrations have no file to roll back: ${missing.join(', ')}`);
+    }
+
+    const newestFirst = names.filter((name) => applied.has(name)).reverse();
+    const toRevert = options.all ? newestFirst : newestFirst.slice(0, 1);
+    if (toRevert.length === 0) console.log('Nothing to roll back');
+
+    for (const name of toRevert) {
+      console.log(`Rolling back migration ${name}`);
+      await (await loadMigration(name)).down();
+      // Rolling back migration 0 drops the meta table itself, so there is no row left to remove.
+      if (await metaTableExists()) await SequelizeMeta.destroy({ where: { table: name } });
+    }
+  });
+
+if (import.meta.main) {
+  const all = Bun.argv.includes('--all');
+  // Asked before the lock is taken so a person deciding never blocks another migrator.
+  // With no terminal attached the answer is null, so unattended runs abort instead of dropping tables.
+  const confirmed =
+    !all ||
+    prompt('This rolls back EVERY migration and drops their tables. Type "yes" to continue:')
+      ?.trim()
+      .toLowerCase() === 'yes';
+
+  if (confirmed) await rollback({ all });
+  else console.log('Aborted');
+  await sequelize.close();
+}
