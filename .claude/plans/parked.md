@@ -101,3 +101,31 @@
   before-hook) silently misses the unmatched ones.
 - **Trigger** — A YinzerFlow release that runs global hooks on unmatched routes (verify with the burst
   check in the spike above), or the first hub hook that must see every request.
+
+## The context breakdown waits for the composer
+
+- **What** — The UI will show, for an agent, everything that is sent to the model before the
+  conversation starts: each piece, what kind it is, its token count, in the order it is sent, and a
+  running total. The per-piece counts already sit on the rows (a rule or runbook has `headerTokens`
+  and `contentTokens`, an agent `definitionTokens` and `toolsTokens`). What does not exist is the one
+  function that decides which pieces an agent's turn includes and in what order, because nothing
+  injects rules or runbooks into a session yet. `describeInjection` in `modules/claude/injection.ts`
+  is a stopgap with no caller: it knows only the CLI prefix, the hub blocks, the definition and the
+  tools, and it re-measures the whole system prompt on every call.
+- **Why deferred** — A breakdown built before injection exists would describe a prompt nobody sends.
+  Its right shape also falls out of the injection code, so building the two apart gets it wrong.
+- **Cost later** — If the injector and the breakdown are written separately they drift apart, and the
+  UI shows a total that is not what was sent. That defeats the limits on context size the owner plans
+  to enforce on it.
+- **Trigger** — The first time rules or runbooks are injected into a session (the composer piece).
+- **The plan when it fires** — One function, `composeContext(agent, rules, runbooks)`, returns the
+  ordered pieces, each with its kind, label, token count and text. The injector sends the texts. The
+  breakdown is the same pieces without the text, returned as a field on the agent's GET and computed
+  from the stored count columns plus constants measured once per process (the CLI prefix, the hub
+  blocks, and the tokens where pieces join), so it costs no measuring. What a piece contributes
+  follows its trigger: an ALWAYS rule its full content, a RELEVANCE rule its header (if the header
+  plus load tool is chosen), a GLOB rule nothing up front. Default order: hub blocks, the agent's
+  definition, then rules by name; a position column is the alternative if the owner wants drag to
+  reorder. How runbooks are injected is not decided. The same commit deletes `describeInjection`. The
+  joins become an estimate of one separator each, off by a token or two where today's per-call
+  measurement is exact.
