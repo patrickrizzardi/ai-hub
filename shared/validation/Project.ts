@@ -1,5 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { LibraryNameSchema } from './LibraryItem';
 
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
@@ -21,3 +22,46 @@ export type ProjectCreationAttributes = Optional<
   ProjectAttributes,
   'id' | 'accountId' | 'githubUrl' | 'workspacePath' | 'createdAt' | 'updatedAt'
 >;
+
+/*
+ * The only repository address a project may be cloned from: https://github.com/<owner>/<repo>,
+ * with an optional .git suffix. The value goes to `git clone` as an argument, so the pattern is
+ * the whole defence: no other host or scheme (file://, ext:: and http:// would reach local files or
+ * run a command), no userinfo, port, query, fragment or extra path, and nothing that can begin with
+ * a dash. Owner is GitHub's account-name shape (letters, digits and single inner hyphens, up to 39).
+ * Repo is letters, digits, dot, underscore and hyphen (a name like .github is real), up to 100.
+ * Stored in one canonical form, without the .git suffix, so two spellings are one value.
+ */
+// The lookahead before the repo refuses "." and ".." (they match the character class but name no
+// repository) and ".git" (no repository is called that), with or without a .git suffix after them.
+const GITHUB_URL =
+  /^https:\/\/github\.com\/([A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?)\/(?!(?:\.\.?|\.git)(?:\.git)?$)([A-Za-z0-9._-]{1,100}?)(?:\.git)?$/;
+
+export const GithubUrlSchema = v.pipe(
+  v.string(),
+  v.regex(GITHUB_URL, 'Must look like https://github.com/owner/repo'),
+  v.transform((url) => {
+    const [, owner, repo] = GITHUB_URL.exec(url) ?? [];
+    return `https://github.com/${owner}/${repo}`;
+  }),
+);
+
+/*
+ * What a user submits when creating a project; the output is what gets stored. Without githubUrl
+ * the project starts as an empty local workspace with a git repository and no remote; with it, the
+ * workspace is a clone. One object with an optional field rather than a union of two shapes: a
+ * union reports a bad URL as a failure of the body as a whole, while this names the githubUrl
+ * field in the 400, and a lenient first arm would quietly create an empty project and drop a
+ * githubUrl it could not read.
+ */
+export const ProjectInputSchema = v.object({
+  name: LibraryNameSchema,
+  githubUrl: v.optional(GithubUrlSchema),
+});
+
+// Renaming is the only edit: where a project lives is fixed when it is created.
+export const ProjectUpdateSchema = v.object({
+  name: LibraryNameSchema,
+});
+
+export type ProjectInput = v.InferOutput<typeof ProjectInputSchema>;

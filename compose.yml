@@ -12,6 +12,8 @@ services:
       - 127.0.0.1:3200:3200
     volumes:
       - ./:/app
+      # project workspaces, outside the hub's own tree (/app) on purpose
+      - projects_data:/workspaces
     working_dir: /app
     command: bun start
 
@@ -38,3 +40,4 @@ services:
 
 volumes:
   postgres_data:
+  projects_data:

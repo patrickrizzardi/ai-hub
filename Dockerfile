@@ -1,8 +1,12 @@
 FROM oven/bun:1.4.4
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl \
+  && apt-get install -y --no-install-recommends ca-certificates curl git \
   && rm -rf /var/lib/apt/lists/*
+
+# Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts). Created here and
+# owned by bun so the projects_data volume mounted over it in compose.yml starts writable.
+RUN mkdir /workspaces && chown bun:bun /workspaces
 
 USER bun
 ENV PATH="/home/bun/.local/bin:${PATH}"

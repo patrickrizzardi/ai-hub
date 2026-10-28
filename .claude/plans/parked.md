@@ -2,26 +2,32 @@
 
 ## Agent subprocess can read the hub's own secrets
 
-- **What** — The agent subprocess started in `server/claude/execute.ts` can read the hub's secrets
-  three ways: `defaultSettings.env` passes the whole host environment (including
-  `CLAUDE_CODE_OAUTH_TOKEN` and `TESSA_SECRETS_KEY`, which Bun loads from `server/.env`); the Read
-  tool can open `server/.env` while the agent's `cwd` is inside the hub's tree; and Bash can reach
-  Postgres at host `postgres` with the default `admin`/`password`.
-- **Why deferred** — Today one developer runs the hub locally, with the agent's `cwd` set to the hub's
-  own repo, so the agent sees nothing the developer's own session does not. The DB credentials are
-  local test defaults that a production deploy overrides. An environment allowlist alone buys nothing
-  while `server/.env` is readable from `cwd`.
-- **Cost later** — Once agents run for other accounts or in other project directories, a prompt that
-  makes the agent print its environment or read the hub's `.env` hands out the OAuth token (billing
-  and account access) and the key behind stored secrets. Rotating both is the cleanup.
-- **Trigger** — The first run whose agent `cwd` is outside the hub's tree, a second real account,
-  any deploy beyond the local compose stack, or the first row written to the per-project secrets
-  table. That table's rule: the agent's runs get scoped dev and test secrets only, and real ones are
-  injected by the hub at deploy, never through a process the agent can read (same-user processes
-  expose `/proc/<pid>/environ`). The cheap half, an allowlist
-  (`env: { PATH, HOME, CLAUDE_CODE_OAUTH_TOKEN }`, optionally with
-  `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` once a real Bash `env` call proves it strips the token), goes in
-  with that trigger at the latest.
+- **What** — The agent subprocess (`server/modules/claude/execute.ts`) can still read the hub's secrets
+  three ways. (1) Its Read and Bash tools are not confined to `cwd`, so an agent launched in a
+  project (`/workspaces/<uuid>`, outside the hub's tree) can open the hub's `server/.env` by absolute
+  path; that file holds `CLAUDE_CODE_OAUTH_TOKEN`, `TESSA_SECRETS_KEY` and, once the owner sets it
+  for project clones, `GITHUB_TOKEN`. (2) Bash can reach Postgres at host `postgres` with the
+  `admin`/`password` that `compose.yml` sets. (3) `defaultSettings.env` carries
+  `CLAUDE_CODE_OAUTH_TOKEN` into the subprocess because it needs it, and Bash children inherit it
+  unless `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` strips it (not set; never proven by a real Bash `env`
+  call). Already done: `defaultSettings.env` is an allowlist (`PATH`, `HOME`, the OAuth token), so
+  `TESSA_SECRETS_KEY` and `GITHUB_TOKEN` are not in the agent's environment, and project
+  workspaces live outside the hub's tree.
+- **Why deferred** — A real decision with a tradeoff, left to Patrick: confining the agent costs
+  either a sandbox (the SDK's sandbox option, if it confines Bash's filesystem and network, which
+  must be checked before relying on it) or deny rules (cheap, but they cover the Read tool and not
+  `cat` in Bash). Today the only user is the owner, who already has every one of these secrets.
+- **Cost later** — Once an agent runs for anyone but the owner, or reads untrusted text (a cloned
+  repository's files are untrusted input to a prompt), one injected instruction hands out the OAuth
+  token (billing and account access), the key behind stored secrets, the GitHub token (read access
+  to the owner's private repositories) and the database. Rotating all four is the cleanup.
+- **Trigger** — FIRED when the projects module landed: `resolveLaunchProject`
+  (`server/modules/projects/launch.ts`) hands out a `cwd` outside the hub's tree. Exposure begins
+  at the first real launch, which nothing performs yet (no launch endpoint), so the decision is due
+  before that endpoint is built. Also: a second real account, any deploy beyond the local compose
+  stack, or the first row written to the per-project secrets table. That table's rule: the agent's
+  runs get scoped dev and test secrets only, and real ones are injected by the hub at deploy, never
+  through a process the agent can read (same-user processes expose `/proc/<pid>/environ`).
 
 ## Auth is a stub
 
@@ -39,20 +45,51 @@
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
-## No automated tests on the HTTP layer
+## Three library behaviors still have no test
 
-- **What** — The `/api/v1/rules` endpoints, the save path and the token-count writers were proven by
-  live runs against a scratch database, not by tests. The repo has no test database target.
-- **Why deferred** — The testing rules call for a real database, so a test target (a container the
-  suite starts) has to exist first, and that is its own piece of work.
-- **Cost later** — The ownership checks (`where: { id, userId }`), the compare-and-set that keeps a
-  count from landing on edited text, and the status mapping are High-tier behavior with nothing
-  catching a regression. Each endpoint added before the target exists adds to the pile.
-- **Trigger** — The next resource's endpoints (runbooks), or the next change to `rules.ts`,
-  `runbooks.ts`, `tokenCounts.ts` or `transport/errors.ts`, whichever comes first. FIRED when the
-  runbooks endpoints were built; Patrick chose to finish the library transports first and re-parked
-  it. New trigger: the last library transport (agents and the attach endpoints) is built, before the
-  websocket piece or any other resource starts.
+- **What** — The test target exists (`server/test/harness.ts`: a scratch Postgres database, the real
+  migrations, the real app on a random port, two users) and covers projects, the address validator
+  and one cross-user negative per library type. Still untested: (1) the compare-and-set in
+  `tokenCounts.ts` that keeps a token count from landing on edited text; (2) an agent save that
+  links another user's rule or runbook (the project half is tested, `assertOwned` in `agents.ts`);
+  (3) the 409 a duplicate rule or runbook name answers with.
+- **Why deferred** — The older resources got the Backend SOP minimum on purpose, so the target
+  could land with the projects work. (1) also needs a concurrent-write setup of its own, which is
+  more than a test of a status code.
+- **Cost later** — (1) is High tier: a regression stores a count for text the row no longer holds,
+  and the context limits the owner plans trust that number. Nothing shows it. (2) The composite
+  foreign keys in the database refuse a cross-user link anyway, so a regression there surfaces as a
+  500 instead of a 404, not as a leak. (3) A duplicate name answers 500 instead of 409.
+- **Trigger** — The next change to `tokenCounts.ts`, `countWorker.ts`, the link functions in
+  `agents.ts` or `transport/errors.ts`, whichever comes first; or the first second user.
+
+## Every clone uses the owner's GitHub token
+
+- **What** — `server/modules/git/git.ts` reads one `GITHUB_TOKEN` from `server/.env` for every
+  clone, whoever asks. Patrick asked for it that way for now.
+- **Why deferred** — The hub has one user (see "Auth is a stub"), so the token's reach and the
+  caller's are the same. A per-user token needs the encrypted secrets store (`TESSA_SECRETS_KEY`),
+  which does not exist yet.
+- **Cost later** — With a second user, that user can clone any private repository the owner's token
+  reads into their own project and read it. Contained: `clone` in `modules/git/git.ts` is the only reader of the
+  token, so the fix is one argument (the token of the caller or of the project's account) and a
+  refusal when there is none.
+- **Trigger** — A second user, the auth stub being replaced, or the secrets store being built,
+  whichever comes first.
+
+## A clone runs inside its request, with a time limit and no size limit
+
+- **What** — `POST /api/v1/projects` with a `githubUrl` answers only after git finishes, with a
+  5 minute kill (`modules/git/git.ts`). Nothing caps the size of a clone or of the `/workspaces` volume.
+- **Why deferred** — The transport rule's way (answer at once, push the finished row as a "row
+  updated" websocket message) needs a status on the project row and the websocket route, and
+  neither exists. The owner's own repositories clone in seconds.
+- **Cost later** — A client that gives up before the server finishes sees a failure while the
+  project is created anyway. A very large clone fills the volume, after which every project's git
+  operations fail with ENOSPC. The fix is a status column (a migration), the websocket message, and
+  either a shallow clone or a quota.
+- **Trigger** — The websocket route being built (it carries the message), the first clone that
+  takes over a minute, or the volume passing half full.
 
 ## YinzerFlow hook matching can be bypassed
 

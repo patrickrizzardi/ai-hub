@@ -3,12 +3,13 @@ import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { LibraryError } from '../modules/library/errors';
+import { GitError } from '../modules/git/errors';
 
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, LibraryError) reach the client: anything else is logged by onError and answered with a
- * fixed text, so a stack trace, a SQL error or a file path never leaves the server.
+ * issues, LibraryError, GitError) reach the client: anything else is logged by onError and
+ * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
 export interface ErrorResponse {
@@ -19,6 +20,14 @@ export interface ErrorResponse {
 const libraryStatus: Record<LibraryError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   conflict: httpStatusCode.conflict,
+};
+
+// A clone that failed is answered as a bad request: the address or the server token's reach is
+// what the caller can change. The library has no 502 or 503 in its status set. A server with no
+// token is the server's own fault, so a 500 whose message says why.
+const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
+  cloneFailed: httpStatusCode.badRequest,
+  notConfigured: httpStatusCode.internalServerError,
 };
 
 export const toErrorResponse = (error: unknown): ErrorResponse => {
@@ -38,9 +47,12 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof LibraryError) {
     return { status: libraryStatus[error.kind], body: { error: error.message } };
   }
+  if (error instanceof GitError) {
+    return { status: gitStatus[error.kind], body: { error: error.message } };
+  }
   return { status: httpStatusCode.internalServerError, body: { error: 'Something went wrong' } };
 };
 
 // True for the errors toErrorResponse answers with something specific; the rest are bugs to log.
 export const isExpectedError = (error: unknown): boolean =>
-  error instanceof v.ValiError || error instanceof LibraryError;
+  error instanceof v.ValiError || error instanceof LibraryError || error instanceof GitError;
