@@ -30,19 +30,52 @@ const AgentToolsSchema = v.pipe(
   v.transform((tools) => [...new Set(tools)].sort((a, b) => (a < b ? -1 : 1))),
 );
 
-// What a user submits when saving an agent; the output is what gets stored. `definition` is the
+// The ids of the rules or runbooks an agent uses: a set, stored as one canonical list (unique,
+// ascending). The ids must be the caller's own; the module checks that against the database.
+const IdListSchema = v.pipe(
+  v.array(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
+  v.maxLength(500),
+  v.transform((ids) => [...new Set(ids)].sort((a, b) => a - b)),
+);
+
+// What a user submits when creating an agent; the output is what gets stored. `definition` is the
 // agent's own system prompt and may be empty; like a rule's content it is stored as it is injected.
+// The rules and runbooks an agent uses are part of the agent, so they travel in the same body.
 export const AgentInputSchema = v.object({
   name: LibraryNameSchema,
   definition: v.pipe(v.string(), v.transform(normalizeMarkdown)),
   defaultModel: v.enum(claudeModel),
   defaultEffort: v.enum(claudeEffort),
   tools: v.optional(AgentToolsSchema, []),
+  ruleIds: v.optional(IdListSchema, []),
+  runbookIds: v.optional(IdListSchema, []),
+});
+
+// An update replaces the agent's whole set of rules and runbooks, so both lists are required: a
+// client that leaves one out would otherwise clear it without meaning to.
+export const AgentUpdateSchema = v.object({
+  ...AgentInputSchema.entries,
+  ruleIds: IdListSchema,
+  runbookIds: IdListSchema,
 });
 
 export type AgentInput = v.InferOutput<typeof AgentInputSchema>;
 
 export type AgentAttributes = v.InferOutput<typeof AgentSchema>;
+
+// An agent as the API returns it: the row plus the ids of the rules and runbooks it uses.
+export const AgentViewSchema = v.object({
+  ...AgentSchema.entries,
+  ruleIds: v.array(v.number()),
+  runbookIds: v.array(v.number()),
+});
+
+export type AgentView = v.InferOutput<typeof AgentViewSchema>;
+
+// Just enough of an agent to name it, as in "this rule is used by these agents".
+export const AgentSummarySchema = v.pick(AgentSchema, ['id', 'name']);
+
+export type AgentSummary = v.InferOutput<typeof AgentSummarySchema>;
 
 export type AgentCreationAttributes = Optional<
   AgentAttributes,

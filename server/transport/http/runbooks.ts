@@ -4,6 +4,7 @@ import {
   deleteRunbook,
   findAllRunbooks,
   findRunbook,
+  findRunbookAgents,
   saveRunbook,
   updateRunbook,
 } from '../../modules/library/runbooks';
@@ -18,6 +19,10 @@ export const registerRunbookRoutes = (api: RouteGroup): void => {
 
   api.get('/runbooks/:id', async (ctx: AuthedContext) =>
     (await findRunbook(ctx.state.userId, idParam(ctx))).get({ plain: true }),
+  );
+
+  api.get('/runbooks/:id/agents', async (ctx: AuthedContext) =>
+    findRunbookAgents(ctx.state.userId, idParam(ctx)),
   );
 
   api.post('/runbooks', async (ctx: AuthedContext) => {

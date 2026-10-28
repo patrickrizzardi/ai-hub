@@ -4,6 +4,7 @@ import {
   deleteRule,
   findAllRules,
   findRule,
+  findRuleAgents,
   saveRule,
   updateRule,
 } from '../../modules/library/rules';
@@ -24,6 +25,10 @@ export const registerRuleRoutes = (api: RouteGroup): void => {
 
   api.get('/rules/:id', async (ctx: AuthedContext) =>
     (await findRule(ctx.state.userId, idParam(ctx))).get({ plain: true }),
+  );
+
+  api.get('/rules/:id/agents', async (ctx: AuthedContext) =>
+    findRuleAgents(ctx.state.userId, idParam(ctx)),
   );
 
   api.post('/rules', async (ctx: AuthedContext) => {

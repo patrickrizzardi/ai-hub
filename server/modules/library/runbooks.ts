@@ -1,6 +1,9 @@
 import * as v from 'valibot';
+import AgentRunbook from '../../database/models/AgentRunbook';
 import Runbook from '../../database/models/Runbook';
+import type { AgentSummary } from '../../../shared/validation/Agent';
 import { RunbookInputSchema } from '../../../shared/validation/Runbook';
+import { findAgentSummaries } from './agents';
 import { LibraryError, nameTaken } from './errors';
 
 /*
@@ -50,4 +53,17 @@ export const updateRunbook = async (
 export const deleteRunbook = async (userId: number, id: number): Promise<void> => {
   const removed = await Runbook.destroy({ where: { id, userId } });
   if (removed === 0) throw new LibraryError('No such runbook', 'notFound');
+};
+
+// The agents that use this runbook, so a client can warn before a delete removes it from all of them.
+export const findRunbookAgents = async (
+  userId: number,
+  id: number,
+): Promise<Array<AgentSummary>> => {
+  await findRunbook(userId, id);
+  const links = await AgentRunbook.findAll({ where: { runbookId: id, userId } });
+  return findAgentSummaries(
+    userId,
+    links.map((link) => link.agentId),
+  );
 };

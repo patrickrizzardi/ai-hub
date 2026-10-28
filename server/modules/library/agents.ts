@@ -1,16 +1,31 @@
+import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import type { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
+import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
+import AgentRule from '../../database/models/AgentRule';
+import AgentRunbook from '../../database/models/AgentRunbook';
+import Rule from '../../database/models/Rules';
+import Runbook from '../../database/models/Runbook';
 import type { claudeTools } from '../../../shared/validation/Claude';
-import { AgentInputSchema } from '../../../shared/validation/Agent';
+import {
+  AgentInputSchema,
+  AgentUpdateSchema,
+} from '../../../shared/validation/Agent';
+import type { AgentSummary, AgentView } from '../../../shared/validation/Agent';
 import { LibraryError } from './errors';
 
 /*
  * A user's agents: every way to read and write them, shaped like rules.ts (see there for how
- * ownership, validation and errors work). The definition and tools counts start null and are
- * nulled by the database when either changes; the count worker (countWorker.ts) fills them in.
- * Deleting an agent also removes its links to rules, runbooks and projects (the join tables
- * cascade). Agent names are not unique, so a save has no 'conflict' to report.
+ * ownership, validation and errors work). An agent is its own row plus the rules and runbooks it
+ * uses, so a save writes both in one transaction and every read returns both (AgentView). An update
+ * replaces the whole set of links, which makes it idempotent: the same body twice leaves the same
+ * agent. The links cannot cross users: the ids are checked against the caller's own rows here, and
+ * the composite foreign keys in the database refuse it anyway. The definition and tools counts
+ * start null and are nulled by the database when either changes; the count worker
+ * (countWorker.ts) fills them in. Deleting an agent also removes its links to rules, runbooks and
+ * projects (the join tables cascade). Agent names are not unique, so a save has no 'conflict' to
+ * report.
  */
 
 // Compile-time only: every tool the hub offers must be a tool the SDK has, so an SDK rename or
@@ -20,31 +35,134 @@ export type EveryHubToolExistsInSdk = MustBeTrue<
   (typeof claudeTools)[number] extends (typeof BUILTIN_TOOL_NAMES)[number] ? true : false
 >;
 
-export const findAllAgents = async (userId: number): Promise<Array<Agent>> =>
-  Agent.findAll({ where: { userId }, order: [['name', 'ASC']] });
+interface LinkRow {
+  agentId: number;
+}
 
-export const findAgent = async (userId: number, id: number): Promise<Agent> => {
+// agentId -> the ids it links to, ascending
+const idsByAgent = <T extends LinkRow>(
+  links: Array<T>,
+  target: (link: T) => number,
+): Map<number, Array<number>> => {
+  const grouped = new Map<number, Array<number>>();
+  for (const link of links) {
+    grouped.set(link.agentId, [...(grouped.get(link.agentId) ?? []), target(link)]);
+  }
+  for (const ids of grouped.values()) ids.sort((a, b) => a - b);
+  return grouped;
+};
+
+const toView = (agent: Agent, ruleIds: Array<number>, runbookIds: Array<number>): AgentView => ({
+  ...agent.get({ plain: true }),
+  ruleIds,
+  runbookIds,
+});
+
+const viewsOf = async (agents: Array<Agent>): Promise<Array<AgentView>> => {
+  if (agents.length === 0) return [];
+  const agentId = agents.map((agent) => agent.id);
+  const [ruleLinks, runbookLinks] = await Promise.all([
+    AgentRule.findAll({ where: { agentId } }),
+    AgentRunbook.findAll({ where: { agentId } }),
+  ]);
+  const rules = idsByAgent(ruleLinks, (link) => link.ruleId);
+  const runbooks = idsByAgent(runbookLinks, (link) => link.runbookId);
+  return agents.map((agent) => toView(agent, rules.get(agent.id) ?? [], runbooks.get(agent.id) ?? []));
+};
+
+// Throws a 'notFound' unless every id is one of the caller's own rules (or runbooks).
+const assertOwned = async (
+  userId: number,
+  links: { ruleIds: Array<number>; runbookIds: Array<number> },
+  transaction: Transaction,
+): Promise<void> => {
+  const [rules, runbooks] = await Promise.all([
+    links.ruleIds.length === 0
+      ? 0
+      : Rule.count({ where: { id: links.ruleIds, userId }, transaction }),
+    links.runbookIds.length === 0
+      ? 0
+      : Runbook.count({ where: { id: links.runbookIds, userId }, transaction }),
+  ]);
+  if (rules !== links.ruleIds.length) throw new LibraryError('No such rule', 'notFound');
+  if (runbooks !== links.runbookIds.length) throw new LibraryError('No such runbook', 'notFound');
+};
+
+const replaceLinks = async (
+  agentId: number,
+  userId: number,
+  links: { ruleIds: Array<number>; runbookIds: Array<number> },
+  transaction: Transaction,
+): Promise<void> => {
+  await AgentRule.destroy({ where: { agentId }, transaction });
+  await AgentRunbook.destroy({ where: { agentId }, transaction });
+  await AgentRule.bulkCreate(
+    links.ruleIds.map((ruleId) => ({ agentId, ruleId, userId })),
+    { transaction },
+  );
+  await AgentRunbook.bulkCreate(
+    links.runbookIds.map((runbookId) => ({ agentId, runbookId, userId })),
+    { transaction },
+  );
+};
+
+export const findAllAgents = async (userId: number): Promise<Array<AgentView>> =>
+  viewsOf(await Agent.findAll({ where: { userId }, order: [['name', 'ASC']] }));
+
+export const findAgent = async (userId: number, id: number): Promise<AgentView> => {
   const agent = await Agent.findOne({ where: { id, userId } });
   if (agent === null) throw new LibraryError('No such agent', 'notFound');
-  return agent;
+  const [view] = await viewsOf([agent]);
+  if (view === undefined) throw new LibraryError('No such agent', 'notFound');
+  return view;
 };
 
-export const saveAgent = async (userId: number, input: unknown): Promise<Agent> => {
-  const fields = v.parse(AgentInputSchema, input);
-  return Agent.create({ ...fields, userId });
-};
-
-export const updateAgent = async (userId: number, id: number, input: unknown): Promise<Agent> => {
-  const fields = v.parse(AgentInputSchema, input);
-  const [count, [updated]] = await Agent.update(fields, {
-    where: { id, userId },
-    returning: true,
+export const saveAgent = async (userId: number, input: unknown): Promise<AgentView> => {
+  const { ruleIds, runbookIds, ...fields } = v.parse(AgentInputSchema, input);
+  return sequelize.transaction(async (transaction) => {
+    await assertOwned(userId, { ruleIds, runbookIds }, transaction);
+    const created = await Agent.create({ ...fields, userId }, { transaction });
+    await replaceLinks(created.id, userId, { ruleIds, runbookIds }, transaction);
+    return toView(created, ruleIds, runbookIds);
   });
-  if (count === 0 || updated === undefined) throw new LibraryError('No such agent', 'notFound');
-  return updated;
+};
+
+export const updateAgent = async (
+  userId: number,
+  id: number,
+  input: unknown,
+): Promise<AgentView> => {
+  const { ruleIds, runbookIds, ...fields } = v.parse(AgentUpdateSchema, input);
+  return sequelize.transaction(async (transaction) => {
+    // The update comes first: it locks the agent row, so two saves of one agent run one after the
+    // other and cannot interleave their delete and insert of the links.
+    const [count, [updated]] = await Agent.update(fields, {
+      where: { id, userId },
+      returning: true,
+      transaction,
+    });
+    if (count === 0 || updated === undefined) throw new LibraryError('No such agent', 'notFound');
+    await assertOwned(userId, { ruleIds, runbookIds }, transaction);
+    await replaceLinks(id, userId, { ruleIds, runbookIds }, transaction);
+    return toView(updated, ruleIds, runbookIds);
+  });
 };
 
 export const deleteAgent = async (userId: number, id: number): Promise<void> => {
   const removed = await Agent.destroy({ where: { id, userId } });
   if (removed === 0) throw new LibraryError('No such agent', 'notFound');
+};
+
+// The caller's agents with these ids, by name: what "used by" lists on a rule or a runbook show.
+export const findAgentSummaries = async (
+  userId: number,
+  agentIds: Array<number>,
+): Promise<Array<AgentSummary>> => {
+  if (agentIds.length === 0) return [];
+  const agents = await Agent.findAll({
+    attributes: ['id', 'name'],
+    where: { id: agentIds, userId },
+    order: [['name', 'ASC']],
+  });
+  return agents.map(({ id, name }) => ({ id, name }));
 };

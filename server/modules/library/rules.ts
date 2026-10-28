@@ -1,6 +1,9 @@
 import * as v from 'valibot';
+import AgentRule from '../../database/models/AgentRule';
 import Rule from '../../database/models/Rules';
+import type { AgentSummary } from '../../../shared/validation/Agent';
 import { RuleInputSchema } from '../../../shared/validation/Rule';
+import { findAgentSummaries } from './agents';
 import { LibraryError, nameTaken } from './errors';
 
 /*
@@ -51,4 +54,14 @@ export const updateRule = async (userId: number, id: number, input: unknown): Pr
 export const deleteRule = async (userId: number, id: number): Promise<void> => {
   const removed = await Rule.destroy({ where: { id, userId } });
   if (removed === 0) throw new LibraryError('No such rule', 'notFound');
+};
+
+// The agents that use this rule, so a client can warn before a delete removes it from all of them.
+export const findRuleAgents = async (userId: number, id: number): Promise<Array<AgentSummary>> => {
+  await findRule(userId, id);
+  const links = await AgentRule.findAll({ where: { ruleId: id, userId } });
+  return findAgentSummaries(
+    userId,
+    links.map((link) => link.agentId),
+  );
 };
