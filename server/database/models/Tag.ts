@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { TagAttributes, TagCreationAttributes } from '../../../shared/types/Tag';
+import type { TagAttributes, TagCreationAttributes } from '../../../shared/validation/Tag';
 
 export default class Tag
   extends Model<TagAttributes, TagCreationAttributes>

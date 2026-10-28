@@ -1,7 +1,7 @@
 import { Op } from 'sequelize';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
-import { renderHeader } from '../../../shared/libraryText';
+import { renderHeader } from '../../../shared/utils/libraryText';
 import { measureTokens } from '../claude/tokenMeter';
 
 /*

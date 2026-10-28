@@ -2,7 +2,7 @@
 
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { RuleAttributes, RuleCreationAttributes } from '../../../shared/types/Rule';
+import type { RuleAttributes, RuleCreationAttributes } from '../../../shared/validation/Rule';
 
 export default class Rule
   extends Model<RuleAttributes, RuleCreationAttributes>

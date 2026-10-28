@@ -2,8 +2,8 @@ import { QueryTypes } from 'sequelize';
 import type { ModelUsage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import { sequelize } from '../../database/models';
 import Usage from '../../database/models/Usage';
-import { claudeModel } from '../../../shared/types/Claude';
-import type { UsageCreationAttributes } from '../../../shared/types/Usage';
+import { claudeModel } from '../../../shared/validation/Claude';
+import type { UsageCreationAttributes } from '../../../shared/validation/Usage';
 
 export type ClaudeModel = (typeof claudeModel)[keyof typeof claudeModel];
 

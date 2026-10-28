@@ -1,4 +1,5 @@
-import { YinzerFlow } from 'yinzerflow';
+import { YinzerFlow, httpStatusCode } from 'yinzerflow';
+import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
 import { registerRoutes } from './http/routes';
@@ -35,6 +36,11 @@ export const createApp = async (): Promise<YinzerFlow> => {
       enabled: true,
       window: '1m',
       max: Number(Bun.env['RATE_LIMIT_MAX'] ?? 300),
+      // the library's default body is { success, message }; every error body here is ErrorResponseBody
+      handler: (ctx): ErrorResponseBody => {
+        ctx.response.setStatusCode(httpStatusCode.tooManyRequests);
+        return { error: 'Too many requests' };
+      },
       store: {
         type: 'redis',
         client: await createRateLimitClient(),
@@ -48,6 +54,11 @@ export const createApp = async (): Promise<YinzerFlow> => {
     const { status, body } = toErrorResponse(error);
     ctx.response.setStatusCode(status);
     return body;
+  });
+
+  app.onNotFound((ctx): ErrorResponseBody => {
+    ctx.response.setStatusCode(httpStatusCode.notFound);
+    return { error: 'Not found' };
   });
 
   registerHooks(app);

@@ -1,6 +1,7 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
+import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { LibraryError } from '../modules/library/errors';
 
 /*
@@ -12,7 +13,7 @@ import { LibraryError } from '../modules/library/errors';
 
 export interface ErrorResponse {
   status: InternalHttpStatusCode;
-  body: { error: string; issues?: Array<{ path: string; message: string }> };
+  body: ErrorResponseBody;
 }
 
 const libraryStatus: Record<LibraryError['kind'], InternalHttpStatusCode> = {

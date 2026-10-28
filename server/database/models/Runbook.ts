@@ -2,7 +2,10 @@
 
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { RunbookAttributes, RunbookCreationAttributes } from '../../../shared/types/Runbook';
+import type {
+  RunbookAttributes,
+  RunbookCreationAttributes,
+} from '../../../shared/validation/Runbook';
 
 export default class Runbook
   extends Model<RunbookAttributes, RunbookCreationAttributes>

@@ -3,7 +3,7 @@
 import { DataTypes, Model } from 'sequelize';
 import type { ModelAttributeColumnOptions } from 'sequelize';
 import { sequelize } from '.';
-import type { UsageAttributes, UsageCreationAttributes } from '../../../shared/types/Usage';
+import type { UsageAttributes, UsageCreationAttributes } from '../../../shared/validation/Usage';
 
 // A function, not a shared object: Sequelize mutates each attribute definition it is given.
 const count = (): ModelAttributeColumnOptions => ({ type: DataTypes.INTEGER, allowNull: false });

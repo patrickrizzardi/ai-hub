@@ -7,7 +7,7 @@ import type {
   WarmQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
-import type { SessionEvent } from '../../../shared/types/SessionEvent';
+import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { composeSystemPrompt } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
 import { sessionStore } from './sessionStore';

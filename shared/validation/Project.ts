@@ -1,4 +1,4 @@
-import type { Optional } from 'sequelize';
+import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database

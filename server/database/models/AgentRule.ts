@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { AgentRuleAttributes } from '../../../shared/types/AgentRule';
+import type { AgentRuleAttributes } from '../../../shared/validation/AgentRule';
 
 export default class AgentRule extends Model<AgentRuleAttributes> implements AgentRuleAttributes {
   declare readonly agentId: number;

@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { ProjectTagAttributes } from '../../../shared/types/ProjectTag';
+import type { ProjectTagAttributes } from '../../../shared/validation/ProjectTag';
 
 export default class ProjectTag
   extends Model<ProjectTagAttributes>

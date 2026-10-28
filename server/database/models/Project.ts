@@ -1,6 +1,9 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { ProjectAttributes, ProjectCreationAttributes } from '../../../shared/types/Project';
+import type {
+  ProjectAttributes,
+  ProjectCreationAttributes,
+} from '../../../shared/validation/Project';
 
 export default class Project
   extends Model<ProjectAttributes, ProjectCreationAttributes>

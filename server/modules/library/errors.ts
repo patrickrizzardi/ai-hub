@@ -1,3 +1,5 @@
+import { UniqueConstraintError } from 'sequelize';
+
 /*
  * A refusal in the library module whose message is safe to show a user. `kind` is what a caller
  * maps to its own vocabulary (an HTTP status, a socket error code): 'notFound' covers a row that
@@ -12,3 +14,10 @@ export class LibraryError extends Error {
     this.kind = kind;
   }
 }
+
+// What a failed write should throw: a unique-constraint failure (the (userId, name) index) becomes
+// the 'conflict' a user can act on; anything else passes through unchanged.
+export const nameTaken = (kind: string, error: unknown): unknown =>
+  error instanceof UniqueConstraintError
+    ? new LibraryError(`You already have a ${kind} with that name`, 'conflict')
+    : error;

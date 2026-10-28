@@ -2,7 +2,7 @@
 
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { UserAttributes, UserCreationAttributes } from '../../../shared/types/User';
+import type { UserAttributes, UserCreationAttributes } from '../../../shared/validation/User';
 
 export default class User
   extends Model<UserAttributes, UserCreationAttributes>

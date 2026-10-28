@@ -1,6 +1,9 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { SessionAttributes, SessionCreationAttributes } from '../../../shared/types/Session';
+import type {
+  SessionAttributes,
+  SessionCreationAttributes,
+} from '../../../shared/validation/Session';
 
 export default class Session
   extends Model<SessionAttributes, SessionCreationAttributes>

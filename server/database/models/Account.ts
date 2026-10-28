@@ -2,7 +2,10 @@
 
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { AccountAttributes, AccountCreationAttributes } from '../../../shared/types/Account';
+import type {
+  AccountAttributes,
+  AccountCreationAttributes,
+} from '../../../shared/validation/Account';
 
 export default class Account
   extends Model<AccountAttributes, AccountCreationAttributes>

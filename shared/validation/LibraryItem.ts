@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { normalizeMarkdown } from '../libraryText';
+import { normalizeMarkdown } from '../utils/libraryText';
 
 /*
  * The fields a rule and a runbook share when a user saves one. Validation and normalization run

@@ -2,7 +2,7 @@
 
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { AgentAttributes, AgentCreationAttributes } from '../../../shared/types/Agent';
+import type { AgentAttributes, AgentCreationAttributes } from '../../../shared/validation/Agent';
 
 export default class Agent
   extends Model<AgentAttributes, AgentCreationAttributes>

@@ -1,6 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { AgentRunbookAttributes } from '../../../shared/types/AgentRunbook';
+import type { AgentRunbookAttributes } from '../../../shared/validation/AgentRunbook';
 
 export default class AgentRunbook
   extends Model<AgentRunbookAttributes>

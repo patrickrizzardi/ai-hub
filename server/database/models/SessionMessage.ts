@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type {
   SessionMessageAttributes,
   SessionMessageCreationAttributes,
-} from '../../../shared/types/SessionMessage';
+} from '../../../shared/validation/SessionMessage';
 
 // One SDK transcript entry, stored verbatim for the SDK's sessionStore adapter. load() reads one
 // (sessionId, subpath) transcript ordered by id; append() inserts with ON CONFLICT DO NOTHING on
