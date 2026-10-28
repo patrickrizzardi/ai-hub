@@ -10,8 +10,12 @@ export default class Rule
 {
   declare readonly id: number;
   declare readonly userId: number;
+  declare readonly name: string;
+  declare readonly description: string;
   declare readonly content: string;
   declare readonly trigger: RuleAttributes['trigger'];
+  declare readonly headerTokens: number | null;
+  declare readonly contentTokens: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -29,6 +33,15 @@ Rule.init(
       references: { model: 'users', key: 'id' },
       onDelete: 'CASCADE',
     },
+    // Unique per user, not globally: (userId, name) in the migration.
+    name: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
+    description: {
+      type: DataTypes.STRING,
+      allowNull: false,
+    },
     content: {
       type: DataTypes.TEXT,
       allowNull: false,
@@ -36,6 +49,15 @@ Rule.init(
     trigger: {
       type: DataTypes.JSONB,
       allowNull: false,
+    },
+    // Null until measured; the database nulls them when the text changes (migration 16).
+    headerTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    contentTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     createdAt: {
       allowNull: false,

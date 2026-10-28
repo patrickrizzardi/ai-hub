@@ -15,6 +15,8 @@ export default class Agent
   declare readonly defaultModel: AgentAttributes['defaultModel'];
   declare readonly defaultEffort: AgentAttributes['defaultEffort'];
   declare readonly tools: Array<string>;
+  declare readonly definitionTokens: number | null;
+  declare readonly toolsTokens: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -52,6 +54,15 @@ Agent.init(
       type: DataTypes.ARRAY(DataTypes.TEXT),
       allowNull: false,
       defaultValue: [],
+    },
+    // Null until measured; the database nulls them when the text changes (migration 16).
+    definitionTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    toolsTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     createdAt: {
       allowNull: false,

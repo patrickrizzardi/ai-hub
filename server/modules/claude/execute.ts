@@ -8,7 +8,11 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
 import type { SessionEvent } from '../../../shared/types/SessionEvent';
+import { composeSystemPrompt } from './platformPrompt';
+import type { PromptPart } from './platformPrompt';
 import { sessionStore } from './sessionStore';
+import { defaultSettings } from './settings';
+import type { ProjectSettings } from './settings';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
@@ -29,52 +33,22 @@ export interface SessionRef {
 
 /*
  * RunOptions: the everyday knobs, different on almost every call, so there are no defaults:
- * model, effort, tools, cwd and systemPrompt are required on every call.
+ * model, effort, tools, cwd and systemPrompt are required on every call. systemPrompt is the
+ * agent's own prompt (an empty string for none); startTurn puts the hub's blocks in front of it.
  * plugins, mcpServers and hooks are optional and simply absent when unused.
  */
-export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'systemPrompt'>> &
+export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
+    // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
+    // (platformPrompt.ts), so the SDK never receives this value on its own
+    systemPrompt: string;
   };
-
-/*
- * ProjectSettings: the long-lasting, project-wide knobs. Set once, overridden rarely.
- * Every field has a default below, so a caller passes only what it changes.
- */
-export type ProjectSettings = Pick<
-  Options,
-  | 'maxTurns'
-  | 'thinking'
-  | 'settingSources'
-  | 'includePartialMessages'
-  | 'allowDangerouslySkipPermissions'
-  | 'env'
-  | 'settings'
->;
 
 // Not a caller option: the hub injects context through runbooks. Omitting `skills` is NOT "off"
 // (the CLI's own defaults still apply), so an empty list is pinned and spread last in spawn().
 const pinned: Pick<Options, 'skills'> = { skills: [] };
-
-export const defaultSettings: ProjectSettings = {
-  maxTurns: 50,
-  // summarized makes thinking deltas actually carry text
-  thinking: { type: 'adaptive', display: 'summarized' },
-  // no filesystem settings: the hub, not the host's ~/.claude, decides what a session sees
-  settingSources: [],
-  // live deltas need the raw API stream events
-  includePartialMessages: true,
-  allowDangerouslySkipPermissions: true,
-  // env REPLACES the subprocess environment, so this is an allowlist: only what is listed reaches
-  // the agent. PATH and HOME are what any command needs; add a name here when a project needs one.
-  env: {
-    PATH: process.env['PATH'],
-    HOME: process.env['HOME'],
-    CLAUDE_CODE_OAUTH_TOKEN: Bun.env['CLAUDE_CODE_OAUTH_TOKEN'],
-  },
-  settings: { autoMemoryEnabled: false, attribution: false },
-};
 
 // Every model has a 1M-token window except haiku, which has 200k. Fixed here rather than read from
 // the SDK, whose reported window can be a smaller compaction window.
@@ -132,6 +106,8 @@ export interface TurnResult {
   contextMax: number;
   // send() messages the model never received; the caller starts a new turn with them
   undelivered: Array<{ id: string; text: string }>;
+  // the pieces of the system prompt that were sent, each with its owner, for the caller to persist
+  systemPrompt: Array<PromptPart>;
 }
 
 type Emit = (event: SessionEvent) => void;
@@ -335,6 +311,8 @@ interface TurnRun {
   control: TurnControl;
   // pushed messages the model has not started on yet, id to text
   pending: Map<string, string>;
+  // the system prompt pieces this turn was started with
+  systemPrompt: Array<PromptPart>;
 }
 
 // The model began a pushed message: it is part of the turn now, so it is no longer pending.
@@ -377,6 +355,7 @@ const finishTurn = async (
     contextUsed: used,
     contextMax: max,
     undelivered,
+    systemPrompt: run.systemPrompt,
   };
 };
 
@@ -482,6 +461,9 @@ export const startTurn = (
   const control = createTurnControl(abort);
   const emit = createSafeEmit(rawEmit, control.cancel);
   const pending = new Map<string, string>();
+  const system = composeSystemPrompt(options.systemPrompt);
+  // what the SDK receives: the composed text replaces the agent's raw prompt
+  const sdkOptions: RunOptions = { ...options, systemPrompt: system.text };
   input.push(prompt);
 
   const run = async (): Promise<TurnResult> => {
@@ -491,7 +473,7 @@ export const startTurn = (
       // mid-stream.
       const max = contextWindow(modelFamily(options.model));
       await claimSession(session);
-      const warmup = await spawn(session, options, settings, abort);
+      const warmup = await spawn(session, sdkOptions, settings, abort);
       const response = openQuery(warmup, input);
       const result = await consume(response, {
         session,
@@ -501,6 +483,7 @@ export const startTurn = (
         context: createContextTracker(emit, max),
         control,
         pending,
+        systemPrompt: system.parts,
       });
       emit({
         type: 'turnEnd',

@@ -12,6 +12,10 @@ export const AgentSchema = v.object({
   defaultModel: v.enum(claudeModel),
   defaultEffort: v.enum(claudeEffort),
   tools: v.array(v.string()),
+  // tokens of the definition and of the tools' schemas; null until measured, and again after
+  // either changes (migration 16)
+  definitionTokens: v.nullable(v.number()),
+  toolsTokens: v.nullable(v.number()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -20,5 +24,5 @@ export type AgentAttributes = v.InferOutput<typeof AgentSchema>;
 
 export type AgentCreationAttributes = Optional<
   AgentAttributes,
-  'id' | 'tools' | 'createdAt' | 'updatedAt'
+  'id' | 'tools' | 'definitionTokens' | 'toolsTokens' | 'createdAt' | 'updatedAt'
 >;

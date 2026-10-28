@@ -13,6 +13,8 @@ export default class Runbook
   declare readonly name: string;
   declare readonly description: string;
   declare readonly content: string;
+  declare readonly headerTokens: number | null;
+  declare readonly contentTokens: number | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -42,6 +44,15 @@ Runbook.init(
     content: {
       type: DataTypes.TEXT,
       allowNull: false,
+    },
+    // Null until measured; the database nulls them when the text changes (migration 16).
+    headerTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
+    },
+    contentTokens: {
+      type: DataTypes.INTEGER,
+      allowNull: true,
     },
     createdAt: {
       allowNull: false,

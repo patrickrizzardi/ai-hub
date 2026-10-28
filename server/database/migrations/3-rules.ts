@@ -16,15 +16,22 @@ export const up = async (transaction: Transaction): Promise<void> => {
         onDelete: 'CASCADE',
         onUpdate: 'CASCADE',
       },
+      // name and description are the rule's header: what an agent sees up front when the rule's
+      // full content is only loaded on demand
+      name: { type: DataTypes.STRING, allowNull: false },
+      description: { type: DataTypes.STRING, allowNull: false },
+      // stored exactly as it is injected: markdown, normalized before it is saved
       content: { type: DataTypes.TEXT, allowNull: false },
+      // { by: 'ALWAYS' } | { by: 'GLOB', globs: [...] } | { by: 'RELEVANCE' }
       trigger: { type: DataTypes.JSONB, allowNull: false },
       createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
       updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     },
     { transaction },
   );
-  // Serves "a user's rules" and the cascade delete.
-  await queryInterface.addIndex('rules', ['userId'], { transaction });
+  // Names are unique per user. Leading with userId, it also serves "a user's rules" and the
+  // cascade delete.
+  await queryInterface.addIndex('rules', ['userId', 'name'], { unique: true, transaction });
   // id alone is already unique; this pair exists as the target agentRules' composite foreign key
   // points at, so a link can only join an agent and a rule with the same owner.
   await queryInterface.addConstraint('rules', {

@@ -1,0 +1,77 @@
+import { tmpdir } from 'node:os';
+import { startup } from '@anthropic-ai/claude-agent-sdk';
+import type { Options } from '@anthropic-ai/claude-agent-sdk';
+import { defaultSettings } from './settings';
+import { createTurnInput } from './turnInput';
+
+/*
+ * Exact token counts of what a session is sent. A throwaway session is started with the piece
+ * under test and asked for its context usage, which the CLI answers through the token-count
+ * endpoint with no model call, so a measurement costs a process boot and no tokens.
+ *
+ * Text is measured as the system prompt. The CLI puts its own prefix in front of any non-empty
+ * custom prompt, and the row it reports counts that too. A session whose whole prompt is PROBE, a
+ * single token, measures the prefix (row minus the probe's one token), and it is subtracted. An
+ * empty prompt gets no prefix and no row, so empty text is 0 without a session.
+ *
+ * A tool list is measured as the tool schemas of a session with no prompt.
+ *
+ * Counts were identical across haiku, sonnet, opus and fable, so one model measures for all.
+ */
+
+// One token on every Claude tokenizer; the prefix is measured against this
+const PROBE = 'a';
+
+type ContextRow = 'system_prompt' | 'system_tools';
+
+const rowTokens = async (
+  session: Pick<Options, 'systemPrompt' | 'tools'>,
+  rowId: ContextRow,
+): Promise<number> => {
+  const input = createTurnInput();
+  const warmup = await startup({
+    options: {
+      ...defaultSettings,
+      skills: [],
+      model: 'haiku',
+      cwd: tmpdir(),
+      persistSession: false,
+      ...session,
+    },
+  });
+  const query = warmup.query(input.iterable);
+  try {
+    const usage = await query.getContextUsage();
+    const row = usage.categories.find((c) => c.id === rowId);
+    if (row === undefined) throw new Error(`Context usage reported no ${rowId} row`);
+    return row.tokens;
+  } finally {
+    input.close();
+    query.close();
+  }
+};
+
+const promptTokens = async (systemPrompt: string): Promise<number> =>
+  rowTokens({ systemPrompt, tools: [] }, 'system_prompt');
+
+// What the CLI adds in front of any non-empty custom system prompt.
+export const measureSdkPrefix = async (): Promise<number> => (await promptTokens(PROBE)) - 1;
+
+// Counts for several texts at once, in order, sharing one prefix measurement.
+export const measureTokens = async (texts: Array<string>): Promise<Array<number>> => {
+  const prefix = measureSdkPrefix();
+  const counts = await Promise.all(
+    texts.map(async (text) => {
+      if (text === '') return 0;
+      return promptTokens(text);
+    }),
+  );
+  const overhead = await prefix;
+  return counts.map((count, i) => (texts[i] === '' ? 0 : count - overhead));
+};
+
+// The tool schemas the session is sent for this tool list; no tools, no schemas.
+export const measureToolTokens = async (tools: Array<string>): Promise<number> => {
+  if (tools.length === 0) return 0;
+  return rowTokens({ systemPrompt: '', tools }, 'system_tools');
+};
