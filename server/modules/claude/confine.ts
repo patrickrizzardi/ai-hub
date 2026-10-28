@@ -1,0 +1,200 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
+import { Writable } from 'node:stream';
+import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
+import { isWorkspacePath } from '../projects/workspace';
+
+// cspell:words bwrap userns
+
+/*
+ * Runs the whole agent process (the Claude Code CLI the SDK spawns, every tool it runs in-process
+ * and every shell command it starts) inside bubblewrap, so what the agent can reach is decided by
+ * the kernel's mount and PID namespaces, not by tool settings. Handed to the SDK as its
+ * spawnClaudeCodeProcess hook (execute.ts).
+ *
+ * Inside, the agent sees:
+ *  - its project directory, read-write, at the same path as outside, and nothing else under the
+ *    workspaces root;
+ *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
+ *    the shells) and TLS certificates;
+ *  - the CLI binary itself, read-only, at its own path; the rest of the hub's tree is absent;
+ *  - its own HOME and /tmp, fresh per launch (below);
+ *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
+ *    and its environment included;
+ *  - nothing else, and the sandbox's own root is read-only, so a write outside the project, HOME
+ *    and /tmp fails.
+ * The network is shared, as it is without the wrapper. The OS user stays the same (bun).
+ *
+ * The OAuth token reaches the CLI on file descriptor 3 (CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR),
+ * not in its environment: every process in the sandbox is the same user, so a shell command could
+ * otherwise read it from the environment of bwrap or of the CLI through /proc. The CLI drains the
+ * descriptor at start.
+ *
+ * HOME and /tmp are two directories of a per-launch scratch directory under the hub's temp dir,
+ * removed when the process exits. HOME keeps its path inside: the SDK's transcript mirror matches
+ * the CLI's transcript paths against the hub's own `$HOME/.claude`, so a different path inside
+ * would silently drop every mirrored entry. On a resume the SDK points CLAUDE_CONFIG_DIR at a
+ * directory it wrote the stored transcript to (with copies of the hub's ~/.claude.json and
+ * ~/.claude/settings.json); that one directory is bound in at its own path.
+ *
+ * Fails closed: a cwd that is not a workspace, or a CLAUDE_CONFIG_DIR that is not the SDK's resume
+ * directory, throws before anything starts, and if bwrap cannot build the sandbox it exits before
+ * the CLI runs, which the SDK reports as a failed start. Nothing here ever starts the CLI without
+ * bwrap.
+ *
+ * Needs the container settings in compose.yml (security_opt): without them bwrap cannot create
+ * its namespaces.
+ */
+
+// Last bytes of the process's stderr kept for the log when it exits with an error.
+const STDERR_TAIL = 4096;
+
+const RESUME_DIR_PREFIX = join(tmpdir(), 'claude-resume-');
+
+const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
+const TOKEN_FD_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR';
+const TOKEN_FD = 3;
+
+interface Sandbox {
+  // the project directory, the only writable path besides HOME and /tmp
+  cwd: string;
+  // the CLI binary the SDK asked for
+  command: string;
+  // HOME as the CLI sees it
+  home: string;
+  // this launch's scratch directory, holding the home and tmp directories bound in
+  scratch: string;
+  // the SDK's resume directory, when there is one
+  configDir: string | undefined;
+}
+
+const sandboxArgs = ({ cwd, command, home, scratch, configDir }: Sandbox): Array<string> => [
+  '--unshare-all',
+  '--share-net',
+  // a user namespace of its own, and none creatable inside it, so mounts cannot be redone
+  '--unshare-user',
+  '--disable-userns',
+  '--die-with-parent',
+  '--new-session',
+  '--cap-drop',
+  'ALL',
+  '--ro-bind',
+  '/usr',
+  '/usr',
+  '--symlink',
+  'usr/bin',
+  '/bin',
+  '--symlink',
+  'usr/sbin',
+  '/sbin',
+  '--symlink',
+  'usr/lib',
+  '/lib',
+  '--symlink',
+  'usr/lib64',
+  '/lib64',
+  '--ro-bind',
+  '/etc',
+  '/etc',
+  '--proc',
+  '/proc',
+  '--dev',
+  '/dev',
+  '--bind',
+  join(scratch, 'tmp'),
+  '/tmp',
+  '--bind',
+  join(scratch, 'home'),
+  home,
+  ...(configDir === undefined ? [] : ['--bind', configDir, configDir]),
+  '--ro-bind',
+  command,
+  command,
+  '--bind',
+  cwd,
+  cwd,
+  // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
+  // else fails instead of landing in a throwaway directory the agent then believes was written
+  '--remount-ro',
+  '/',
+  '--chdir',
+  cwd,
+  '--',
+  command,
+];
+
+// Keeps the end of a stream: the pipe must be read or the process blocks once it fills.
+const tailOf = (stream: NodeJS.ReadableStream): (() => string) => {
+  let tail = '';
+  stream.setEncoding('utf8');
+  stream.on('data', (chunk: string) => {
+    tail = (tail + chunk).slice(-STDERR_TAIL);
+  });
+  return () => tail;
+};
+
+/*
+ * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
+ * modules/projects/launch.ts); it must be a workspace, so the hub's own tree can never be the
+ * writable directory.
+ */
+export const confinedSpawn =
+  (cwd: string): ((options: SpawnOptions) => SpawnedProcess) =>
+  ({ command, args, env, signal }) => {
+    if (!isWorkspacePath(cwd)) throw new Error('An agent can only run in a project workspace');
+    const home = env['HOME'];
+    if (home === undefined || !isAbsolute(home)) {
+      throw new Error('An agent needs an absolute HOME');
+    }
+    if (!isAbsolute(command)) {
+      throw new Error('The Claude Code executable must be an absolute path');
+    }
+    const configDir = env['CLAUDE_CONFIG_DIR'];
+    if (configDir !== undefined && !configDir.startsWith(RESUME_DIR_PREFIX)) {
+      throw new Error('CLAUDE_CONFIG_DIR is not the SDK resume directory');
+    }
+
+    // the token leaves the environment and goes on descriptor 3 (see the top of this file)
+    const { [TOKEN_ENV]: token, ...rest } = env;
+    const childEnv = token === undefined ? rest : { ...rest, [TOKEN_FD_ENV]: String(TOKEN_FD) };
+
+    const scratch = mkdtempSync(join(tmpdir(), 'agent-'));
+    mkdirSync(join(scratch, 'home'));
+    mkdirSync(join(scratch, 'tmp'));
+    const child = spawn(
+      'bwrap',
+      [...sandboxArgs({ cwd, command, home, scratch, configDir }), ...args],
+      {
+        cwd,
+        env: childEnv,
+        signal,
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+      },
+    );
+    const tokenPipe = child.stdio[TOKEN_FD];
+    if (tokenPipe instanceof Writable) {
+      // a process that dies before reading closes the pipe; that failure is the exit's to report,
+      // and an unhandled stream error here would take the hub down
+      tokenPipe.on('error', () => undefined);
+      tokenPipe.end(token ?? '');
+    }
+    const stderr = tailOf(child.stderr);
+    // runs in an event handler, where a throw would take the hub down
+    const cleanup = (): void => {
+      try {
+        rmSync(scratch, { recursive: true, force: true });
+      } catch (error) {
+        console.error(`Removing agent scratch ${scratch} failed`, error);
+      }
+    };
+    child.once('error', cleanup);
+    child.once('exit', (code) => {
+      cleanup();
+      if (code !== null && code !== 0) {
+        console.error(`Agent process in ${cwd} exited with ${code}: ${stderr().trim()}`);
+      }
+    });
+    return child;
+  };

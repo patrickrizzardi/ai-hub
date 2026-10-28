@@ -1,33 +1,70 @@
 # Parked
 
-## Agent subprocess can read the hub's own secrets
+## Agent sandbox: what the confinement leaves open
 
-- **What** — The agent subprocess (`server/modules/claude/execute.ts`) can still read the hub's secrets
-  three ways. (1) Its Read and Bash tools are not confined to `cwd`, so an agent launched in a
-  project (`/workspaces/<uuid>`, outside the hub's tree) can open the hub's `server/.env` by absolute
-  path; that file holds `CLAUDE_CODE_OAUTH_TOKEN`, `TESSA_SECRETS_KEY` and, once the owner sets it
-  for project clones, `GITHUB_TOKEN`. (2) Bash can reach Postgres at host `postgres` with the
-  `admin`/`password` that `compose.yml` sets. (3) `defaultSettings.env` carries
-  `CLAUDE_CODE_OAUTH_TOKEN` into the subprocess because it needs it, and Bash children inherit it
-  unless `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` strips it (not set; never proven by a real Bash `env`
-  call). Already done: `defaultSettings.env` is an allowlist (`PATH`, `HOME`, the OAuth token), so
-  `TESSA_SECRETS_KEY` and `GITHUB_TOKEN` are not in the agent's environment, and project
-  workspaces live outside the hub's tree.
-- **Why deferred** — A real decision with a tradeoff, left to Patrick: confining the agent costs
-  either a sandbox (the SDK's sandbox option, if it confines Bash's filesystem and network, which
-  must be checked before relying on it) or deny rules (cheap, but they cover the Read tool and not
-  `cat` in Bash). Today the only user is the owner, who already has every one of these secrets.
-- **Cost later** — Once an agent runs for anyone but the owner, or reads untrusted text (a cloned
-  repository's files are untrusted input to a prompt), one injected instruction hands out the OAuth
-  token (billing and account access), the key behind stored secrets, the GitHub token (read access
-  to the owner's private repositories) and the database. Rotating all four is the cleanup.
-- **Trigger** — FIRED when the projects module landed: `resolveLaunchProject`
-  (`server/modules/projects/launch.ts`) hands out a `cwd` outside the hub's tree. Exposure begins
-  at the first real launch, which nothing performs yet (no launch endpoint), so the decision is due
-  before that endpoint is built. Also: a second real account, any deploy beyond the local compose
-  stack, or the first row written to the per-project secrets table. That table's rule: the agent's
-  runs get scoped dev and test secrets only, and real ones are injected by the hub at deploy, never
-  through a process the agent can read (same-user processes expose `/proc/<pid>/environ`).
+- **What** — Every agent process now runs inside bubblewrap (`server/modules/claude/confine.ts`,
+  wired as the SDK's spawn hook in `execute.ts`): it sees its own project directory read-write,
+  `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and a fresh PID namespace. Proven by
+  haiku runs through `startTurn` (with a resume turn) and plain `query()`: the hub's tree and
+  `server/.env`, a sibling workspace and the hub's processes are unreachable from Bash and from
+  the Read and Write tools, and the OAuth token is in no process environment inside the sandbox
+  (it reaches the CLI on a file descriptor). What stays open: (1) the network, in its own entry
+  below; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
+  (and `~/.claude/.credentials.json` if one ever exists) into the resume directory the agent can
+  read; none holds a secret today; (3) the container runs with Docker's default seccomp profile
+  plus the namespace and mount calls, `apparmor=unconfined` and `systempaths=unconfined`
+  (`compose.yml`), for the hub process as well as the agents; (4) the agent's own CLI uses the
+  OAuth token, so anything the agent does is billed to it, and a stdio MCP server or plugin
+  directory outside the project would not be visible inside the sandbox.
+- **Why deferred** — (2) and (4) carry no secret and no caller today; (3) is the price of running
+  bubblewrap in this container, and a custom AppArmor profile in its place was not built or run.
+  Today the only user is the owner, who already has every one of these secrets.
+- **Cost later** — (2) A credentials file in the hub's home would reach every resumed agent. (3) A
+  hole in the hub process has more kernel surface to use than under Docker's defaults. Fixes:
+  keep the hub's home free of credentials or strip the copies from the resume directory before
+  the spawn; write and test an AppArmor profile that allows only bwrap's mounts.
+- **Trigger** — A `.credentials.json` appearing in the hub's home, the first caller passing
+  `plugins` or `mcpServers`, any deploy beyond the local compose stack, or a second real account.
+  The per-project secrets table's rule still holds: the agent's runs get scoped dev and test
+  secrets only, and real ones are injected by the hub at deploy, never through a process the agent
+  can read.
+
+## A confined agent can still reach Postgres and Dragonfly
+
+- **What** — The agent sandbox shares the container's network on purpose (the network stays as it
+  was). From inside it, a TCP connection to `postgres:5432` succeeds (probe run), and Postgres
+  takes the `admin`/`password` that `compose.yml` sets, so an agent can read and write the hub's
+  whole database: every user's rows, the `accounts.token` column and the session transcripts.
+  Dragonfly (`dragonfly:6379`) has no password (a PING from inside the sandbox got PONG), so the
+  rate limiter's counters are writable too.
+- **Why deferred** — Patrick ruled network policy out of the confinement work: the agent keeps
+  open network for registries, git and the web. Closing these two services needs either a
+  network-level split (the agent sandbox on its own network namespace with only outbound
+  internet) or real credentials kept out of the agent's reach, and both change how the stack is
+  wired.
+- **Cost later** — One injected instruction in a cloned repository's files reads or rewrites any
+  account's data and tokens in the database. The fix is a non-default Postgres password held only in
+  the hub's `server/.env` (now unreadable to agents) plus a Dragonfly password, or a network
+  namespace for the sandbox that cannot route to the compose services; rotating whatever the
+  database held is the cleanup after an incident.
+- **Trigger** — The first agent dispatch being built (the first real agent run), a second real account,
+  the first cloned repository an agent works in, or any deploy beyond the local compose stack,
+  whichever comes first.
+
+## A confined agent has only the tools the image ships
+
+- **What** — The agent sandbox mounts the system folders read-only, so an agent runs what the server
+  image ships: `bun`, a Bun-backed `node`, `git` and `curl`. There is no npm, Python, make, gcc or
+  Docker, and a project has no way to declare the tools it needs.
+- **Why deferred** — The owner accepts the image's toolset for now. A per-project install cannot run
+  inside the sandbox (everything outside the project folder is read-only there), so it would have to
+  run before the sandbox starts, and run from a repository's own config that is that repository's
+  code running unconfined.
+- **Cost later** — A project that needs another toolchain cannot run until the image changes for
+  every project. Giving agents Docker would need a separate locked-down daemon of their own, because
+  mounting the host's socket is root on the machine and ends the isolation.
+- **Trigger** — The first project that needs a tool the image lacks, or the first agent that needs
+  containers.
 
 ## Auth is a stub
 

@@ -16,6 +16,15 @@ services:
       - projects_data:/workspaces
     working_dir: /app
     command: bun start
+    # What bubblewrap needs to confine each agent process to its project
+    # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
+    # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc
+    # masking stops bwrap mounting a fresh /proc. These apply to the whole container, the hub
+    # process included.
+    security_opt:
+      - seccomp=./seccomp.json
+      - apparmor=unconfined
+      - systempaths=unconfined
 
   # Redis-protocol store for the rate limiter's counters. No published port: only the server
   # container reaches it.

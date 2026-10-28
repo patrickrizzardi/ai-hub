@@ -8,6 +8,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
+import { confinedSpawn } from './confine';
 import { composeSystemPrompt } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
 import { sessionStore } from './sessionStore';
@@ -415,6 +416,8 @@ const spawn = async (
       ...(session.resume ? { resume: session.id } : { sessionId: session.id }),
       sessionStore,
       ...pinned,
+      // the agent process runs confined to its project directory (confine.ts)
+      spawnClaudeCodeProcess: confinedSpawn(options.cwd),
     },
   });
 

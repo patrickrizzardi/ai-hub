@@ -1,7 +1,7 @@
 FROM oven/bun:1.4.4
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates curl git \
+  && apt-get install -y --no-install-recommends bubblewrap ca-certificates curl git \
   && rm -rf /var/lib/apt/lists/*
 
 # Where project workspaces live (PROJECTS_ROOT, modules/projects/workspace.ts). Created here and
