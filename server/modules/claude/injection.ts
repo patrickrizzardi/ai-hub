@@ -57,8 +57,7 @@ const hubBlockTokens = async (block: HubBlock): Promise<number> =>
     return tokens;
   });
 
-const sdkPrefixTokens = async (): Promise<number> =>
-  once(prefixCache, 'prefix', measureSdkPrefix);
+const sdkPrefixTokens = async (): Promise<number> => once(prefixCache, 'prefix', measureSdkPrefix);
 
 /*
  * The injection breakdown for one of the user's agents, or null when the user has no such agent.

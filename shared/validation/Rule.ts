@@ -1,10 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
-import {
-  LibraryContentSchema,
-  LibraryDescriptionSchema,
-  LibraryNameSchema,
-} from './LibraryItem';
+import { LibraryContentSchema, LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
 
 export const triggerBy = {
   ALWAYS: 'ALWAYS',
@@ -52,7 +48,7 @@ export const RuleInputSchema = v.object({
 
 export type RuleInput = v.InferOutput<typeof RuleInputSchema>;
 
-export type RuleAttributes =v.InferOutput<typeof RuleSchema>;
+export type RuleAttributes = v.InferOutput<typeof RuleSchema>;
 
 export type RuleCreationAttributes = Optional<
   RuleAttributes,

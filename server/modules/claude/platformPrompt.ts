@@ -14,8 +14,7 @@
  * session starts with, never by what this text says.
  */
 export type PromptPart =
-  | { source: 'hub'; id: string; version: number; text: string }
-  | { source: 'agent'; text: string };
+  { source: 'hub'; id: string; version: number; text: string } | { source: 'agent'; text: string };
 
 // Bump a block's version whenever its text changes, so a stored `parts` list names the exact text.
 export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [

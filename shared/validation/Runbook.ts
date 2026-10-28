@@ -1,10 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
-import {
-  LibraryContentSchema,
-  LibraryDescriptionSchema,
-  LibraryNameSchema,
-} from './LibraryItem';
+import { LibraryContentSchema, LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
 
 export const RunbookSchema = v.object({
   id: v.number(),
@@ -29,7 +25,7 @@ export const RunbookInputSchema = v.object({
 
 export type RunbookInput = v.InferOutput<typeof RunbookInputSchema>;
 
-export type RunbookAttributes =v.InferOutput<typeof RunbookSchema>;
+export type RunbookAttributes = v.InferOutput<typeof RunbookSchema>;
 
 export type RunbookCreationAttributes = Optional<
   RunbookAttributes,

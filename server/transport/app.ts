@@ -50,7 +50,9 @@ export const createApp = async (): Promise<YinzerFlow> => {
   });
 
   app.onError((ctx, error) => {
-    if (!isExpectedError(error)) log.error(`${ctx.request.method} ${ctx.request.path} failed`, error);
+    if (!isExpectedError(error)) {
+      log.error(`${ctx.request.method} ${ctx.request.path} failed`, error);
+    }
     const { status, body } = toErrorResponse(error);
     ctx.response.setStatusCode(status);
     return body;

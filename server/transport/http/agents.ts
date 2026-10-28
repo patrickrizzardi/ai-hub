@@ -15,9 +15,7 @@ import { idParam } from './params';
 export const registerAgentRoutes = (api: RouteGroup): void => {
   api.get('/agents', async (ctx: AuthedContext) => findAllAgents(ctx.state.userId));
 
-  api.get('/agents/:id', async (ctx: AuthedContext) =>
-    findAgent(ctx.state.userId, idParam(ctx)),
-  );
+  api.get('/agents/:id', async (ctx: AuthedContext) => findAgent(ctx.state.userId, idParam(ctx)));
 
   api.post('/agents', async (ctx: AuthedContext) => {
     const agent = await saveAgent(ctx.state.userId, ctx.request.body);

@@ -40,9 +40,7 @@ const writeCount = async (
 ): Promise<boolean> => {
   const options = { where, silent: true };
   const [count] =
-    table === 'rules'
-      ? await Rule.update(values, options)
-      : await Runbook.update(values, options);
+    table === 'rules' ? await Rule.update(values, options) : await Runbook.update(values, options);
   return count === 1;
 };
 
