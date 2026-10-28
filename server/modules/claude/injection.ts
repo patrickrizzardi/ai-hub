@@ -1,7 +1,8 @@
 import Agent from '../../database/models/Agent';
+import { agentCounts } from '../library/tokenCounts';
 import { composeSystemPrompt, hubBlocks } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
-import { measureSdkPrefix, measureTokens, measureToolTokens } from './tokenMeter';
+import { measureSdkPrefix, measureTokens } from './tokenMeter';
 
 /*
  * What an agent's turn is sent before the conversation starts, piece by piece, in the order it is
@@ -12,7 +13,7 @@ import { measureSdkPrefix, measureTokens, measureToolTokens } from './tokenMeter
  * reaches the UI as `context` events.
  *
  * The definition and tools counts live on the agent row (null until measured, and nulled by the
- * database when the text changes, migration 16). The hub blocks and the CLI prefix live in code
+ * database when the text changes, migration 16; tokenCounts.ts keeps them true). The hub blocks and the CLI prefix live in code
  * and the CLI, so they are measured once per process. The system prompt as a whole is measured on
  * every call, which is what makes the joins exact: it is the whole minus the parts.
  */
@@ -58,36 +59,6 @@ const hubBlockTokens = async (block: HubBlock): Promise<number> =>
 
 const sdkPrefixTokens = async (): Promise<number> =>
   once(prefixCache, 'prefix', measureSdkPrefix);
-
-// Each count is written only where the text is still the text that was measured (see
-// tokenCounts.ts), so an edit that lands mid-measurement keeps its null.
-const storeAgentCounts = async (
-  agent: Agent,
-  counts: { definitionTokens: number; toolsTokens: number },
-): Promise<void> => {
-  const { id, definition, tools } = agent;
-  await Agent.update(
-    { definitionTokens: counts.definitionTokens },
-    { where: { id, definition }, silent: true },
-  );
-  await Agent.update({ toolsTokens: counts.toolsTokens }, { where: { id, tools }, silent: true });
-};
-
-// The agent's two counts, measuring and storing whichever is null.
-const agentCounts = async (
-  agent: Agent,
-): Promise<{ definitionTokens: number; toolsTokens: number }> => {
-  const { definitionTokens, toolsTokens } = agent;
-  if (definitionTokens !== null && toolsTokens !== null) return { definitionTokens, toolsTokens };
-
-  const [definition = 0, tools] = await Promise.all([
-    definitionTokens ?? measureTokens([agent.definition]).then(([n]) => n),
-    toolsTokens ?? measureToolTokens(agent.tools),
-  ]);
-  const counts = { definitionTokens: definition, toolsTokens: tools };
-  await storeAgentCounts(agent, counts);
-  return counts;
-};
 
 /*
  * The injection breakdown for one of the user's agents, or null when the user has no such agent.

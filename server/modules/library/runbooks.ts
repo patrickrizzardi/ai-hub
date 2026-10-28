@@ -2,7 +2,6 @@ import * as v from 'valibot';
 import Runbook from '../../database/models/Runbook';
 import { RunbookInputSchema } from '../../../shared/validation/Runbook';
 import { LibraryError, nameTaken } from './errors';
-import { measureSoon } from './tokenCounts';
 
 /*
  * A user's runbooks: every way to read and write them, shaped exactly like rules.ts (see there for
@@ -22,9 +21,7 @@ export const findRunbook = async (userId: number, id: number): Promise<Runbook> 
 export const saveRunbook = async (userId: number, input: unknown): Promise<Runbook> => {
   const fields = v.parse(RunbookInputSchema, input);
   try {
-    const created = await Runbook.create({ ...fields, userId });
-    measureSoon('runbooks', created.id);
-    return created;
+    return await Runbook.create({ ...fields, userId });
   } catch (error) {
     throw nameTaken('runbook', error);
   }
@@ -44,7 +41,6 @@ export const updateRunbook = async (
     if (count === 0 || updated === undefined) {
       throw new LibraryError('No such runbook', 'notFound');
     }
-    measureSoon('runbooks', id);
     return updated;
   } catch (error) {
     throw nameTaken('runbook', error);

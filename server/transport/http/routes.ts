@@ -1,4 +1,5 @@
 import type { YinzerFlow } from 'yinzerflow';
+import { registerAgentRoutes } from './agents';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
 
@@ -8,5 +9,6 @@ export const registerRoutes = (app: YinzerFlow): void => {
   app.group('/api/v1', (api) => {
     registerRuleRoutes(api);
     registerRunbookRoutes(api);
+    registerAgentRoutes(api);
   });
 };

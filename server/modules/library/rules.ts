@@ -2,7 +2,6 @@ import * as v from 'valibot';
 import Rule from '../../database/models/Rules';
 import { RuleInputSchema } from '../../../shared/validation/Rule';
 import { LibraryError, nameTaken } from './errors';
-import { measureSoon } from './tokenCounts';
 
 /*
  * A user's rules: every way to read and write them. Every function takes the caller's userId and
@@ -11,8 +10,8 @@ import { measureSoon } from './tokenCounts';
  *
  * saveRule and updateRule validate and normalize the input through the shared schema (markdown
  * whitespace, single-line name and description), so what lands in the database is what gets
- * injected, and return the row at once with its token counts null; they are measured in the
- * background (tokenCounts.ts). Invalid input throws valibot's ValiError; a name the user already
+ * injected, and return the row at once with its token counts null; the count worker
+ * (countWorker.ts) fills them in. Invalid input throws valibot's ValiError; a name the user already
  * uses throws LibraryError ('conflict'). Deleting a rule also removes it from every agent that
  * used it (the agentRules link cascades).
  */
@@ -29,9 +28,7 @@ export const findRule = async (userId: number, id: number): Promise<Rule> => {
 export const saveRule = async (userId: number, input: unknown): Promise<Rule> => {
   const fields = v.parse(RuleInputSchema, input);
   try {
-    const created = await Rule.create({ ...fields, userId });
-    measureSoon('rules', created.id);
-    return created;
+    return await Rule.create({ ...fields, userId });
   } catch (error) {
     throw nameTaken('rule', error);
   }
@@ -45,7 +42,6 @@ export const updateRule = async (userId: number, id: number, input: unknown): Pr
       returning: true,
     });
     if (count === 0 || updated === undefined) throw new LibraryError('No such rule', 'notFound');
-    measureSoon('rules', id);
     return updated;
   } catch (error) {
     throw nameTaken('rule', error);

@@ -1,14 +1,16 @@
 import { Op } from 'sequelize';
+import Agent from '../../database/models/Agent';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
 import { renderHeader } from '../../../shared/utils/libraryText';
-import { measureTokens } from '../claude/tokenMeter';
+import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
 
 /*
- * Keeps headerTokens and contentTokens of rules and runbooks true. A count is null until it is
- * measured, and the database nulls it again when the text it was measured on changes (migration
- * 16). Measuring takes seconds (it boots a throwaway session), so a save does not wait for it:
- * the row is saved with null counts and measureRow fills them in. A count is written only where
+ * Measures the token counts of rules, runbooks (headerTokens and contentTokens) and agents
+ * (definitionTokens and toolsTokens). A count is null until it is measured, and the database nulls
+ * it again when the text it was measured on changes (migration 16), so a null is the signal that a
+ * row needs measuring and no writer has to say so. Measuring takes seconds (it boots a throwaway
+ * session), which is why countWorker.ts does it in the background. A count is written only where
  * the text is still the text that was measured, so a slow measurement of old text can never
  * store a count on text that has been edited since.
  */
@@ -85,30 +87,71 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
   if (needContent) await storeContentTokens(table, id, row.content, content);
 };
 
-// Starts measureRow without making the caller wait. A failure is logged, not thrown: the row stays
-// unmeasured and measureMissing retries it.
-export const measureSoon = (table: LibraryTable, id: number): void => {
-  measureRow(table, id).catch((error: unknown) => {
-    console.error(`Measuring ${table} ${id} failed`, error);
+// An agent's two counts, measuring and storing whichever is null. Each is written only where the
+// text is still the text that was measured, so an edit that lands mid-measurement keeps its null.
+export const agentCounts = async (
+  agent: Agent,
+): Promise<{ definitionTokens: number; toolsTokens: number }> => {
+  const { id, definition, tools, definitionTokens, toolsTokens } = agent;
+  if (definitionTokens !== null && toolsTokens !== null) return { definitionTokens, toolsTokens };
+
+  const [measuredDefinition = 0, measuredTools] = await Promise.all([
+    definitionTokens ?? measureTokens([definition]).then(([n]) => n),
+    toolsTokens ?? measureToolTokens(tools),
+  ]);
+  if (definitionTokens === null) {
+    await Agent.update(
+      { definitionTokens: measuredDefinition },
+      { where: { id, definition }, silent: true },
+    );
+  }
+  if (toolsTokens === null) {
+    await Agent.update({ toolsTokens: measuredTools }, { where: { id, tools }, silent: true });
+  }
+  return { definitionTokens: measuredDefinition, toolsTokens: measuredTools };
+};
+
+const measureAgent = async (id: number): Promise<void> => {
+  const agent = await Agent.findByPk(id);
+  if (agent !== null) await agentCounts(agent);
+};
+
+const findUnmeasuredAgentIds = async (): Promise<Array<number>> => {
+  const rows = await Agent.findAll({
+    attributes: ['id'],
+    where: { [Op.or]: [{ definitionTokens: null }, { toolsTokens: null }] },
   });
+  return rows.map((row) => row.id);
 };
 
 /*
- * Measures every rule and runbook that still has a null count, one row at a time: each row boots
- * up to three throwaway sessions. For startup, to finish what a failed or interrupted measureSoon
- * left. Returns how many rows it measured; a row that fails is logged and skipped.
+ * Measures every rule, runbook and agent that still has a null count, one row at a time: each row
+ * boots up to three throwaway sessions. A row is named `table:id`; those in `skip` are left alone
+ * this pass (the caller's way of resting a row that keeps failing). Returns how many rows it
+ * measured and the names of those that failed, which are logged and left null.
  */
-export const measureMissing = async (): Promise<number> => {
+export const measureMissing = async (
+  skip: ReadonlySet<string> = new Set(),
+): Promise<{ measured: number; failed: Array<string> }> => {
   let measured = 0;
+  const failed: Array<string> = [];
+  const attempt = async (label: string, measure: () => Promise<void>): Promise<void> => {
+    if (skip.has(label)) return;
+    try {
+      await measure();
+      measured += 1;
+    } catch (error) {
+      failed.push(label);
+      console.error(`Measuring ${label} failed`, error);
+    }
+  };
   for (const table of ['rules', 'runbooks'] as const) {
     for (const id of await findUnmeasuredIds(table)) {
-      try {
-        await measureRow(table, id);
-        measured += 1;
-      } catch (error) {
-        console.error(`Measuring ${table} ${id} failed`, error);
-      }
+      await attempt(`${table}:${id}`, async () => measureRow(table, id));
     }
   }
-  return measured;
+  for (const id of await findUnmeasuredAgentIds()) {
+    await attempt(`agents:${id}`, async () => measureAgent(id));
+  }
+  return { measured, failed };
 };
