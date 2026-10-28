@@ -152,8 +152,16 @@
   `/nope` all answer 401 (never 404); with `rateLimit: { max: 3 }` and eight requests to `/nope`,
   the first three are 401 and the rest are 429, so the limiter still runs first and counts them; a
   traversal such as `/public/../secret` is still 400; a hook on the same stage that returns nothing
-  lets `/nope` reach the not-found handler and answer 404. Afterwards: move `requireUser` onto the
-  new stage, delete the note on `beforeAll` in hooks/index.ts, and remove this entry.
+  lets `/nope` reach the not-found handler and answer 404.
+- **The code change when it fires** — All of it lands in the commit that removes this entry. (1) Bump
+  the pin in `package.json` and `bun.lock`. (2) In `registerHooks` (hooks/index.ts) register
+  `requireUser` on the new stage instead of `beforeAll`, keeping `routesToExclude: publicRoutes`,
+  and rewrite that file's header comment (the hook order and the note that `beforeAll` skips
+  unmatched paths) to match. (3) Add one test through the harness (`server/test/harness.ts` runs
+  the real `createApp` with `requireUser` swapped for a header-driven one): an unauthenticated
+  request to a made-up path is 401, a signed-in one is 404. The bug it catches is the route map,
+  and no other test would, since every existing request targets a real route. Authentication is
+  High tier, so that pair is the whole test.
 
 ## YinzerFlow websockets skip hooks and mishandle errors
 
