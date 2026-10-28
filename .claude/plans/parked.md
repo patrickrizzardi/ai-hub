@@ -128,53 +128,82 @@
 - **Trigger** — The websocket route being built (it carries the message), the first clone that
   takes over a minute, or the volume passing half full.
 
-## YinzerFlow hook matching can be bypassed
+## YinzerFlow has no hook stage for every request after the rate limiter
 
-- **What** — YinzerFlow 0.8.0 matches `routesToInclude` / `routesToExclude` against the raw request
-  path (query string, trailing slash and percent-encoding included) while the router matches a more
-  lenient form. Confirmed on a bare app: an include-list hook on `/admin` is skipped for
-  `/admin?x=1`, `/admin/` and `/admin?`, and an exclusion `/public/*` lets `/public/..%2fsecret` skip
-  the hook and still reach `/secret`. We work around it: `publicRoutes` (hooks/index.ts) is exact
-  paths only and empty, we never use include lists or wildcard exclusions, and an exact exclusion
-  fails closed.
-- **Why deferred** — The fix belongs in the library (one canonical path for routing and hook
-  matching), and the owner prefers to make it there. Nothing in the hub is exposed meanwhile.
-- **Cost later** — Adding a wildcard exclusion, an include-list hook, or a public route under a
-  wildcard before the library is fixed would open an authentication bypass that no test of ours
-  would catch.
-- **Trigger** — The first entry added to `publicRoutes` (login), any use of `routesToInclude`, or a
-  YinzerFlow release that fixes the matching, at which point the workaround comment goes and the pin
-  is bumped.
+- **What** — In YinzerFlow 0.9.0 `beforeAll` and `afterAll` skip a path with no route (documented, and
+  confirmed by a run: a `beforeAll` hook answering 401 answered 401 on a real route while a made-up
+  path got 404), and `beforeRouting` runs for every request but ahead of the rate limiter, so an
+  answer given there is never throttled. Nothing runs on every request after the limiter. Two
+  effects: an unauthenticated caller gets 401 on a protected route and 404 on a made-up one, which
+  maps the routes; and a hook that must see every request (an audit log, a counter) either misses
+  the unmatched ones in `beforeAll` or runs unthrottled in `beforeRouting`. `requireUser`
+  (hooks/index.ts) is a `beforeAll` hook. The owner is proposing an opt-in stage in the library.
+- **Why deferred** — The fix belongs in the library. Nothing in the hub is exposed meanwhile: the
+  port is published on loopback only and the one caller is the owner. The only workaround, auth in
+  `beforeRouting`, leaves failed logins unthrottled, which is worse than a route map.
+- **Cost later** — Once anyone but the owner can reach the hub, the route map is visible to them, and
+  every hook that needs the unmatched requests too has to pick between being skipped and being
+  unthrottled.
+- **Trigger** — A YinzerFlow release carrying the opt-in, the first public route (login), the hub
+  being reachable beyond loopback, or the first hub hook that must see every request.
 - **Verification spike (run when the pin is bumped)** — A throwaway script on a bare `YinzerFlow`
-  app, deleted after it runs, with a hook that answers 401 so 401 means "the hook ran" and 200 means
-  "skipped". Passes only if all of these hold. Include list `routesToInclude: ['/admin']`: `/admin`,
-  `/admin?x=1`, `/admin?`, `/admin/` and `//admin` all 401. Exclusion `routesToExclude: ['/public/*']`
-  with routes `/public/x` and `/secret`: `/public/x` is 200 and every one of `/secret`,
-  `/public/../secret`, `/public/%2e%2e/secret`, `/public/..%2fsecret`, `/public/%2e%2e%2fsecret`,
-  `/public//../secret` and `/public/./../secret` is 401 or a rejection, never 200. Exact exclusion
-  `['/login']`: `/login` and `/login?x=1` are 200, `/login/` is 200 or 401, `/secret` is 401. Also: a
-  bare `new YinzerFlow({ rateLimit: { max: 3 } })` returns 429 on the fourth request without
-  `enabled: true`, and `app.beforeAll([hook], { routesToExclude: ['/health'] })` typechecks with no
-  `routesToInclude`. Then drop the `enabled: true` comment in `transport/app.ts` and the
-  `routesToInclude: []` comment in `transport/hooks/index.ts` if the library no longer needs them.
-  Also from "YinzerFlow skips global hooks on unmatched routes" below: a burst past the limit on a
-  made-up path must end in 429, not 404 all the way.
+  app, deleted after it runs, with the new option on a hook that answers 401 and a route `/real`.
+  Record the name the library gives it. Passes only if all of these hold: `/real`, `/real?x=1` and
+  `/nope` all answer 401 (never 404); with `rateLimit: { max: 3 }` and eight requests to `/nope`,
+  the first three are 401 and the rest are 429, so the limiter still runs first and counts them; a
+  traversal such as `/public/../secret` is still 400; a hook on the same stage that returns nothing
+  lets `/nope` reach the not-found handler and answer 404. Afterwards: move `requireUser` onto the
+  new stage, delete the note on `beforeAll` in hooks/index.ts, and remove this entry.
 
-## YinzerFlow skips global hooks on unmatched routes
+## YinzerFlow websockets skip hooks and mishandle errors
 
-- **What** — YinzerFlow 0.8.0 runs routing before its global before-hooks and returns early when no
-  route matches (`RequestHandlerImpl.ts`, ahead of the before-all step), so no `beforeAll` hook runs
-  for an unmatched path, and the rate limiter is one of them. Confirmed live with a limit of 8: a
-  burst of 14 on a real route returned 429 from the ninth request, while 14 requests to a made-up
-  path returned 404 every time.
-- **Why deferred** — The fix belongs in the library and is under way there. Nothing in the hub depends
-  on it: a 404 is cheap for the server, and auth fails safe because an unmatched path reaches no
-  handler.
-- **Cost later** — Route scanning and 404 floods are never throttled, and any future global hook that
-  assumes it sees every request (an audit log, a request counter, a security header added in a
-  before-hook) silently misses the unmatched ones.
-- **Trigger** — A YinzerFlow release that runs global hooks on unmatched routes (verify with the burst
-  check in the spike above), or the first hub hook that must see every request.
+- **What** — A spike of YinzerFlow 0.8.0 websockets (`app.ws`, port 3298, real runs) found:
+  (1) an upgrade never goes through `beforeAll` hooks, so a ws route with no `upgrade` handler
+  connected with a 101 and answered messages while REST on the same app answered 401; (2) a
+  throwing `message` handler with no `wsBeforeMessage` hook wedges the connection, because the
+  failing frame is redelivered on every later read (a client sending 1, 2, 3 made the handler see
+  1, 1, 1); (3) a throw inside `upgrade` drops the socket with no HTTP response; (4) a refused
+  upgrade can only be a 403 (`upgrade` returns `false`), never a 401; (5) `ws.send` returns
+  `undefined`, never throws and reports no backpressure, and after the client is gone it silently
+  does nothing; (6) a `wsBeforeMessage` hook can block a message only by throwing, which the
+  library logs as an error; (7) the rate limiter never sees upgrades or messages (10 upgrades and
+  300 messages passed while REST answered 429); (8) `websocket.allowedOrigins` defaults to `[]`,
+  which allows every origin, and once a list is set a request with no Origin header is refused.
+  Not yet confirmed by a run, only read from the code: the 120 s idle timeout resets on frames the
+  client sends and the server never pings, so a listen-only client is dropped after two minutes.
+  We work around it: every ws route goes through one registration helper (`transport/ws`, built
+  with the dispatch seam) that always installs an authenticating `upgrade`, a no-op
+  `wsBeforeMessage` hook and try/catch in each handler, fails closed when `WS_ALLOWED_ORIGINS` is
+  unset, and throttles messages itself.
+- **Why deferred** — The fixes belong in the library and the owner is making them there. The helper
+  keeps the hub safe meanwhile: nothing is exposed as long as no ws route is registered outside it.
+- **Cost later** — A ws route registered outside the helper is open to anyone, with no test of ours
+  to say so, and a throwing handler outside it takes its connection down silently. The helper's
+  workarounds are comments to delete only after the fix is proven, not before.
+- **Trigger** — The YinzerFlow release that carries the websocket fixes (bump the pin and run the
+  spike below), or the first ws route someone wants to register outside the helper.
+- **Verification spike (run when the pin is bumped)** — A throwaway script on a bare `YinzerFlow`
+  app with a `beforeAll` hook that answers 401, deleted after it runs, with a client that sends an
+  Origin header. Record each result against its fix:
+  - Upgrade and hooks: a ws route with no `upgrade` handler must refuse the upgrade (401 or 403),
+    never 101. A route whose `upgrade` returns `false` is refused, and the status is recorded.
+  - Wedge: a `message` handler that throws on every call, with no `wsBeforeMessage` hook, and a
+    client sending 1, 2, 3 must see the handler called with 1, 2, 3 once each (never 1, 1, 1), and
+    the connection must stay usable or close cleanly.
+  - Throwing `upgrade`: the client gets an HTTP response (500 or 403), not a dropped socket.
+  - 401: record whether `upgrade` can now refuse with a 401.
+  - `send`: after the client closes, and with a stalled reader past the backpressure limit, record
+    whether `send` throws, returns a status, or still does nothing.
+  - Blocking in `wsBeforeMessage`: record whether a message can be dropped without throwing and
+    without an error log line.
+  - Rate limit: with `rateLimit: { max: 5 }`, record whether upgrades and messages past the limit
+    are refused or counted.
+  - Origins: record the default `allowedOrigins` behavior and what a request with no Origin header
+    gets when a list is set.
+  - Idle timeout: a connected client that only listens, with the server sending nothing, either
+    stays connected past 130 s or receives server pings. This one is unconfirmed, so run it first.
+  - Afterwards: drop the helper's workaround comments for each item that passes, keep the
+    authenticating `upgrade` as defense in depth, and keep the fail-closed origin list.
 
 ## The context breakdown waits for the composer
 

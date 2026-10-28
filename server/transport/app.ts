@@ -31,9 +31,6 @@ export const createApp = async (): Promise<YinzerFlow> => {
       diagnostics: { slowRequests: '1s', rateLimits: true },
     },
     rateLimit: {
-      // explicit on purpose: YinzerFlow 0.8.0 only builds its limiter when `enabled` is true, so
-      // leaving it out (the documented "on by default") means no limiting at all
-      enabled: true,
       window: '1m',
       max: Number(Bun.env['RATE_LIMIT_MAX'] ?? 300),
       // the library's default body is { success, message }; every error body here is ErrorResponseBody
