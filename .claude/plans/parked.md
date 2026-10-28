@@ -50,6 +50,10 @@
 - **Trigger** — The first agent dispatch being built (the first real agent run), a second real account,
   the first cloned repository an agent works in, or any deploy beyond the local compose stack,
   whichever comes first.
+- **Fired** — The dispatch seam (`modules/sessions/dispatch.ts`) is that first agent dispatch. The
+  Postgres and Dragonfly password change happens as its own step right after that build and before
+  the full run; meanwhile the build's proof runs used a benign prompt, with no tools, in a scratch
+  project.
 
 ## A confined agent has only the tools the image ships
 
@@ -119,14 +123,18 @@
 - **What** — `POST /api/v1/projects` with a `githubUrl` answers only after git finishes, with a
   5 minute kill (`modules/git/git.ts`). Nothing caps the size of a clone or of the `/workspaces` volume.
 - **Why deferred** — The transport rule's way (answer at once, push the finished row as a "row
-  updated" websocket message) needs a status on the project row and the websocket route, and
-  neither exists. The owner's own repositories clone in seconds.
+  updated" websocket message) needs a status on the project row and the "row updated" push. The
+  websocket route now exists (`/api/v1/ws`, built with the dispatch seam, which fired the earlier
+  trigger) but carries session events only: there is no per-user channel and no "row updated"
+  message yet, and moving clones to a background job has to be built on that push, so it waits
+  for it. The owner's own repositories clone in seconds.
 - **Cost later** — A client that gives up before the server finishes sees a failure while the
   project is created anyway. A very large clone fills the volume, after which every project's git
   operations fail with ENOSPC. The fix is a status column (a migration), the websocket message, and
   either a shallow clone or a quota.
-- **Trigger** — The websocket route being built (it carries the message), the first clone that
-  takes over a minute, or the volume passing half full.
+- **Trigger** — The "row updated" websocket message being built (the first server change pushed
+  to a user, such as token counts), the first clone that takes over a minute, or the volume
+  passing half full.
 
 ## YinzerFlow has no hook stage for every request after the rate limiter
 
@@ -177,12 +185,17 @@
   library logs as an error; (7) the rate limiter never sees upgrades or messages (10 upgrades and
   300 messages passed while REST answered 429); (8) `websocket.allowedOrigins` defaults to `[]`,
   which allows every origin, and once a list is set a request with no Origin header is refused.
-  Not yet confirmed by a run, only read from the code: the 120 s idle timeout resets on frames the
-  client sends and the server never pings, so a listen-only client is dropped after two minutes.
-  We work around it: every ws route goes through one registration helper (`transport/ws`, built
-  with the dispatch seam) that always installs an authenticating `upgrade`, a no-op
-  `wsBeforeMessage` hook and try/catch in each handler, fails closed when `WS_ALLOWED_ORIGINS` is
-  unset, and throttles messages itself.
+  Re-run on 0.9.0 (the same spike scripts, before the dispatch seam was built): all eight are
+  unchanged, and as before any `wsBeforeMessage` hook stops the wedge (1, 2, 3 seen once each). New
+  in 0.9.0 and confirmed by runs: the server pings every connection every 30 s and closes one that
+  does not answer ("Heartbeat timeout" at 60 s), so a listen-only client that answers pings, as
+  browsers do, stays connected (held past 135 s); `websocket.messageRateLimit` limits messages
+  per connection, closing with 1008 "Message rate limit exceeded"; and a throwing
+  `wsBeforeMessage` hook drops only that one message.
+  We work around the rest: every ws route goes through one registration helper
+  (`server/transport/ws/register.ts`) that always installs an authenticating `upgrade` that never
+  throws, a no-op `wsBeforeMessage` hook and try/catch in each handler, and fails closed when
+  `WS_ALLOWED_ORIGINS` is unset; the per-connection message limit is the library's own.
 - **Why deferred** — The fixes belong in the library and the owner is making them there. The helper
   keeps the hub safe meanwhile: nothing is exposed as long as no ws route is registered outside it.
 - **Cost later** — A ws route registered outside the helper is open to anyone, with no test of ours
@@ -208,8 +221,8 @@
     are refused or counted.
   - Origins: record the default `allowedOrigins` behavior and what a request with no Origin header
     gets when a list is set.
-  - Idle timeout: a connected client that only listens, with the server sending nothing, either
-    stays connected past 130 s or receives server pings. This one is unconfirmed, so run it first.
+  - Idle timeout: passed on 0.9.0 (server pings); keep a run in the spike so a later release that
+    drops the heartbeat is caught.
   - Afterwards: drop the helper's workaround comments for each item that passes, keep the
     authenticating `upgrade` as defense in depth, and keep the fail-closed origin list.
 

@@ -7,7 +7,7 @@ import type {
   WarmQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
-import type { SessionEvent } from '../../../shared/validation/SessionEvent';
+import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
 import { confinedSpawn } from './confine';
 import { composeSystemPrompt } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
@@ -67,7 +67,7 @@ interface ContextReading {
 const contextUsed = (r: ContextReading): number =>
   r.input + r.cacheRead + r.cacheCreation + r.output;
 
-const contextEvent = (used: number, max: number): SessionEvent => ({
+const contextEvent = (used: number, max: number): SessionEventBody => ({
   type: 'context',
   used,
   max,
@@ -111,10 +111,12 @@ export interface TurnResult {
   systemPrompt: Array<PromptPart>;
 }
 
-type Emit = (event: SessionEvent) => void;
+// Inside a turn events are emitted without their session id; createSafeEmit stamps it on.
+type Emit = (event: SessionEventBody) => void;
 
 export interface ExecuteExtras {
-  emit: Emit;
+  // receives every event with its sessionId
+  emit: (event: SessionEvent) => void;
   settings?: Partial<ProjectSettings>;
 }
 
@@ -159,7 +161,7 @@ interface BlockStream {
  * UI opens a new block when the number changes instead of guessing where one ends. Ids count up
  * across every API call of the turn, so two answers around a tool call stay two blocks.
  */
-const createBlockStream = (emit: ExecuteExtras['emit']): BlockStream => {
+const createBlockStream = (emit: Emit): BlockStream => {
   const blocks: Array<TurnBlock> = [];
   // the block being streamed; null between blocks and inside a tool call
   let open: { id: number; block: TurnBlock } | null = null;
@@ -226,14 +228,19 @@ const createContextTracker = (emit: Emit, max: number): ContextTracker => {
 /*
  * Wraps the caller's emit so a throwing one (the client went away) cannot abort the turn. The
  * first throw is swallowed, onGone runs once so the agent stops spending, and later events are
- * dropped. The turn still runs to its result, so its usage is recorded.
+ * dropped. The turn still runs to its result, so its usage is recorded. Every event leaves with
+ * the session's id stamped on it.
  */
-const createSafeEmit = (emit: Emit, onGone: () => void): Emit => {
+const createSafeEmit = (
+  emit: ExecuteExtras['emit'],
+  sessionId: string,
+  onGone: () => void,
+): Emit => {
   let gone = false;
   return (event) => {
     if (gone) return;
     try {
-      emit(event);
+      emit({ ...event, sessionId });
     } catch {
       gone = true;
       onGone();
@@ -462,7 +469,7 @@ export const startTurn = (
   const input = createTurnInput();
   const abort = new AbortController();
   const control = createTurnControl(abort);
-  const emit = createSafeEmit(rawEmit, control.cancel);
+  const emit = createSafeEmit(rawEmit, session.id, control.cancel);
   const pending = new Map<string, string>();
   const system = composeSystemPrompt(options.systemPrompt);
   // what the SDK receives: the composed text replaces the agent's raw prompt
@@ -490,7 +497,6 @@ export const startTurn = (
       });
       emit({
         type: 'turnEnd',
-        sessionId: session.id,
         resultUuid: result.resultUuid,
         isError: result.isError,
         cancelled: result.cancelled,

@@ -5,17 +5,21 @@ import { registerHooks } from './hooks';
 import { registerRoutes } from './http/routes';
 import { log, logLevel } from './log';
 import { createRateLimitClient } from './redis';
+import { readAllowedOrigins, websocketOptions } from './ws/options';
+import { registerSessionSocket } from './ws/sessions';
 
 /*
  * The configured server, not yet listening. What the library already does is configuration here
  * and not code: security headers, body parsing limits, request ids, IP handling and the rate
  * limiter (counters kept in Dragonfly). What it cannot know is ours: who the caller is
- * (hooks/auth.ts), what a thrown error means (errors.ts) and which routes exist.
+ * (hooks/auth.ts), what a thrown error means (errors.ts) and which routes exist. Websocket routes
+ * are registered through ws/register.ts only, which is where their authentication lives.
  *
- * Not turned on yet, each until something needs it: CORS (no browser client yet), the cookie
- * parser (no login yet), and the websocket route.
+ * Not turned on yet, each until something needs it: CORS (no browser client yet) and the cookie
+ * parser (no login yet).
  */
 export const createApp = async (): Promise<YinzerFlow> => {
+  const allowedOrigins = readAllowedOrigins();
   const app = new YinzerFlow({
     port: Number(Bun.env['PORT'] ?? 3200),
     // inside the container; compose publishes the port on 127.0.0.1 only
@@ -44,6 +48,7 @@ export const createApp = async (): Promise<YinzerFlow> => {
         keyPrefix: 'hub:rate_limit:',
       },
     },
+    websocket: websocketOptions(allowedOrigins),
   });
 
   app.onError((ctx, error) => {
@@ -62,5 +67,6 @@ export const createApp = async (): Promise<YinzerFlow> => {
 
   registerHooks(app);
   registerRoutes(app);
+  registerSessionSocket(app, allowedOrigins);
   return app;
 };

@@ -19,8 +19,8 @@ import { isWorkspacePath } from './workspace';
  * probe learns nothing about which ids exist. A workspace path outside PROJECTS_ROOT is refused
  * the same way: the cwd of an agent must never be the hub's own tree.
  *
- * Nothing calls this yet: the endpoint that launches an agent does not exist. It returns what
- * RunOptions.cwd in claude/execute.ts takes.
+ * The session dispatch (modules/sessions/dispatch.ts) calls it for a new session and again on
+ * every resume. It returns what RunOptions.cwd in claude/execute.ts takes.
  */
 
 const refused = (): LibraryError => new LibraryError('No such project for this agent', 'notFound');

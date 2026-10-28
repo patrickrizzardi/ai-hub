@@ -3,6 +3,7 @@ import { registerAgentRoutes } from './agents';
 import { registerProjectRoutes } from './projects';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
+import { registerSessionRoutes } from './sessions';
 
 // Every resource mounts under one group so the API shares a prefix. Authentication is not the
 // group's job: requireUser is a global hook (hooks/index.ts) that covers every route.
@@ -12,5 +13,6 @@ export const registerRoutes = (app: YinzerFlow): void => {
     registerRunbookRoutes(api);
     registerAgentRoutes(api);
     registerProjectRoutes(api);
+    registerSessionRoutes(api);
   });
 };

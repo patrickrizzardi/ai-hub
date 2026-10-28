@@ -3,6 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mock } from 'bun:test';
 import pg from 'pg';
+import type { Sequelize } from 'sequelize';
+import type { startTurn } from '../modules/claude/execute';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -23,12 +25,24 @@ import pg from 'pg';
  * package.json test script) and a run of a single file both give; two harness files in one
  * non-isolated process would share the first file's database connection.
  *
- * The sign-in seam: the real requireUser (hooks/auth.ts) answers with the one user the process was
+ * The sign-in seam: the real resolveUser (hooks/auth.ts) answers with the one user the process was
  * told to act as, so a test with two users cannot be written against it. The harness swaps the whole
- * module for a requireUser that reads the user from an `x-test-user` header; resolveUser returns
- * null, which is what the real one returns with nothing configured. hooks/auth.ts itself is
- * untouched, and production keeps failing closed. This replaces the stand-in for login, which is
- * the thing that will be replaced by real sessions, so no hub behavior goes untested by it.
+ * module for a resolveUser that reads the user from an `x-test-user` header, and a requireUser
+ * that calls it; with no header both refuse, as the real ones do with nothing configured. HTTP and
+ * the websocket upgrade both call resolveUser, so `api` and `connect` act as the user they name.
+ * hooks/auth.ts itself is untouched, and production keeps failing closed. This replaces the
+ * stand-in for login, which is the thing that will be replaced by real sessions, so no hub
+ * behavior goes untested by it.
+ *
+ * The agent seam, optional: with `runner` given, the startTurn every dispatch calls
+ * (modules/claude/execute.ts) is that function instead, so a test of the session socket runs no
+ * real agent and spends nothing. Everything else in that module is the real one.
+ *
+ * Websockets: WS_ALLOWED_ORIGINS is set to TEST_ORIGIN, and `connect` opens /api/v1/ws as a user
+ * with that Origin unless told otherwise.
+ *
+ * startScratchDatabase alone gives a migration test an empty scratch database and the real
+ * Sequelize connection to it, with no migration run and no app.
  *
  * The git seam: the `git` the projects module calls (modules/git/git.ts) is built with no options,
  * so it allows only the https transport (the projects schema admits only github.com addresses).
@@ -39,6 +53,8 @@ import pg from 'pg';
  */
 
 export const TEST_GITHUB_TOKEN = `ghp_test_${crypto.randomUUID().replaceAll('-', '')}`;
+
+export const TEST_ORIGIN = 'http://hub.test';
 
 export interface ApiResponse {
   status: number;
@@ -60,7 +76,96 @@ export interface Harness {
   api: (userId: number, method: string, path: string, body?: unknown) => Promise<ApiResponse>;
   // makes a git repository the fixture github.com serves as https://github.com/<owner>/<repo>
   fixtureRepo: (owner: string, repo: string) => Promise<void>;
+  // makes a Claude account row for the user and returns its id
+  newAccount: (userId: number) => Promise<number>;
+  // opens the session socket; null is a caller with no user, origin null sends no Origin header
+  connect: (userId: number | null, options?: { origin?: string | null }) => SocketClient;
   stop: () => Promise<void>;
+}
+
+// A websocket client that keeps every message it receives, parsed.
+export interface SocketClient {
+  socket: WebSocket;
+  // oxlint-disable-next-line typescript/no-explicit-any -- tests assert on whatever shape came back
+  received: Array<any>;
+  // resolves once the upgrade succeeded, rejects when it was refused
+  opened: Promise<void>;
+  send: (message: unknown) => void;
+  // the first message (counting those already received) that matches, waiting up to timeoutMs
+  // oxlint-disable-next-line typescript/no-explicit-any -- see received
+  next: (match: (message: any) => boolean, timeoutMs?: number) => Promise<any>;
+  close: () => Promise<void>;
+}
+
+export const openSocket = (url: string, headers: Record<string, string>): SocketClient => {
+  // Bun's WebSocket takes request headers as a second argument, which the DOM type does not know
+  const Client = WebSocket as unknown as new (
+    url: string,
+    options: { headers: Record<string, string> },
+  ) => WebSocket;
+  const socket = new Client(url, { headers });
+  const received: SocketClient['received'] = [];
+  const waiters = new Set<() => void>();
+  socket.addEventListener('message', (event) => {
+    // oxlint-disable-next-line typescript/no-unsafe-assignment -- JSON.parse is any
+    received.push(JSON.parse(String(event.data)));
+    for (const wake of waiters) wake();
+  });
+  const opened = new Promise<void>((resolve, reject) => {
+    socket.addEventListener('open', () => {
+      resolve();
+    });
+    socket.addEventListener('error', () => {
+      reject(new Error('websocket refused'));
+    });
+  });
+  // a refusal is an expected outcome for some tests; they await opened themselves
+  opened.catch(() => undefined);
+  const next: SocketClient['next'] = async (match, timeoutMs = 5000) =>
+    new Promise((resolve, reject) => {
+      const check = (): boolean => {
+        const found: unknown = received.find(match);
+        if (found === undefined) return false;
+        waiters.delete(wake);
+        clearTimeout(timer);
+        resolve(found);
+        return true;
+      };
+      const wake = (): void => {
+        check();
+      };
+      const timer = setTimeout(() => {
+        waiters.delete(wake);
+        reject(new Error(`no matching message; received ${JSON.stringify(received)}`));
+      }, timeoutMs);
+      if (!check()) waiters.add(wake);
+    });
+  const close: SocketClient['close'] = async () =>
+    new Promise((resolve) => {
+      if (socket.readyState === WebSocket.CLOSED) {
+        resolve();
+        return;
+      }
+      socket.addEventListener('close', () => {
+        resolve();
+      });
+      socket.close();
+    });
+  return {
+    socket,
+    received,
+    opened,
+    send: (message) => {
+      socket.send(JSON.stringify(message));
+    },
+    next,
+    close,
+  };
+};
+
+export interface HarnessOptions {
+  // replaces startTurn for every dispatch
+  runner?: typeof startTurn;
 }
 
 const databaseConfig = (): { host: string; port: number; user: string; password: string } => ({
@@ -82,7 +187,7 @@ const adminQuery = async (sql: string): Promise<void> => {
   }
 };
 
-const freePort = async (): Promise<number> => {
+export const freePort = async (): Promise<number> => {
   const probe = Bun.serve({ port: 0, fetch: () => new Response('') });
   const { port } = probe;
   await probe.stop(true);
@@ -111,13 +216,45 @@ const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
 
 let started = false;
 
-export const startHarness = async (): Promise<Harness> => {
+const startOnce = (): void => {
   if (started) {
     throw new Error('The harness was started twice in one module registry; run with --isolate');
   }
   started = true;
+};
 
+export interface ScratchDatabase {
+  sequelize: Sequelize;
+  stop: () => Promise<void>;
+}
+
+// Creates an empty scratch database and points the models at it; must run before anything
+// imports them, since they read DATABASE_NAME once, at import.
+const createScratchDatabase = async (): Promise<() => Promise<void>> => {
   const databaseName = `hub_test_${crypto.randomUUID().replaceAll('-', '')}`;
+  await adminQuery(`CREATE DATABASE "${databaseName}"`);
+  Bun.env['DATABASE_NAME'] = databaseName;
+  return async () => {
+    await adminQuery(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+  };
+};
+
+export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
+  startOnce();
+  const drop = await createScratchDatabase();
+  const { sequelize } = await import('../database/models');
+  return {
+    sequelize,
+    stop: async () => {
+      await sequelize.close();
+      await drop();
+    },
+  };
+};
+
+export const startHarness = async (options: HarnessOptions = {}): Promise<Harness> => {
+  startOnce();
+
   const scratch = await mkdtemp(join(tmpdir(), 'hub-test-'));
   const workspaceRoot = join(scratch, 'workspaces');
   const outsideRoot = join(scratch, 'outside');
@@ -125,25 +262,29 @@ export const startHarness = async (): Promise<Harness> => {
   await Promise.all([workspaceRoot, outsideRoot, fixtureRoot].map(async (dir) => mkdir(dir)));
   const port = await freePort();
 
-  await adminQuery(`CREATE DATABASE "${databaseName}"`);
+  const dropDatabase = await createScratchDatabase();
 
   // Before anything imports the models: they read these once, at import.
-  Bun.env['DATABASE_NAME'] = databaseName;
   Bun.env['PROJECTS_ROOT'] = workspaceRoot;
   Bun.env['PORT'] = String(port);
   // the limiter is on in the real app; this only keeps a busy test file from tripping it
   Bun.env['RATE_LIMIT_MAX'] = '1000000';
   Bun.env['GITHUB_TOKEN'] = TEST_GITHUB_TOKEN;
+  Bun.env['WS_ALLOWED_ORIGINS'] = TEST_ORIGIN;
 
+  const resolveUser = (headers: Record<string, string | undefined>): number | null => {
+    const userId = Number(headers['x-test-user']);
+    return Number.isInteger(userId) && userId > 0 ? userId : null;
+  };
   await mock.module('../transport/hooks/auth', () => ({
-    resolveUser: (): null => null,
+    resolveUser,
     requireUser: (ctx: {
       request: { headers: Record<string, string | undefined> };
       response: { setStatusCode: (code: 401) => void };
       state: Record<string, unknown>;
     }): { error: string } | undefined => {
-      const userId = Number(ctx.request.headers['x-test-user']);
-      if (Number.isInteger(userId) && userId > 0) {
+      const userId = resolveUser(ctx.request.headers);
+      if (userId !== null) {
         ctx.state['userId'] = userId;
         return undefined;
       }
@@ -151,6 +292,12 @@ export const startHarness = async (): Promise<Harness> => {
       return { error: 'Not signed in' };
     },
   }));
+
+  if (options.runner !== undefined) {
+    const { runner } = options;
+    const realExecute = await import('../modules/claude/execute');
+    await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
+  }
 
   const realGit = await import('../modules/git/git');
   await mock.module('../modules/git/git', () => ({
@@ -165,6 +312,7 @@ export const startHarness = async (): Promise<Harness> => {
   const { migrate } = await import('../database/migrate');
   await migrate();
   const { default: User } = await import('../database/models/User');
+  const { default: Account } = await import('../database/models/Account');
   const { createApp } = await import('../transport/app');
   const app = await createApp();
   await app.listen();
@@ -196,12 +344,38 @@ export const startHarness = async (): Promise<Harness> => {
     await runGit(directory, ['commit', '--quiet', '-m', 'fixture']);
   };
 
+  const newAccount: Harness['newAccount'] = async (userId) => {
+    const account = await Account.create({
+      userId,
+      token: 'unused',
+      weeklyReset: new Date(),
+    });
+    return account.id;
+  };
+
+  const wsUrl = `ws://127.0.0.1:${port}/api/v1/ws`;
+  const connect: Harness['connect'] = (userId, { origin = TEST_ORIGIN } = {}) =>
+    openSocket(wsUrl, {
+      ...(userId === null ? {} : { 'x-test-user': String(userId) }),
+      ...(origin === null ? {} : { origin }),
+    });
+
   const stop: Harness['stop'] = async () => {
     await app.close();
     await sequelize.close();
-    await adminQuery(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
+    await dropDatabase();
     await rm(scratch, { recursive: true, force: true });
   };
 
-  return { baseUrl, workspaceRoot, outsideRoot, newUser, api, fixtureRepo, stop };
+  return {
+    baseUrl,
+    workspaceRoot,
+    outsideRoot,
+    newUser,
+    api,
+    fixtureRepo,
+    newAccount,
+    connect,
+    stop,
+  };
 };

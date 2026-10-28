@@ -4,6 +4,12 @@ import * as v from 'valibot';
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   accountId: v.number(),
+  // Who the session belongs to, the agent it runs and the one project it runs in (migration 17).
+  // Null on sessions from before them, and agentId or projectId once that agent or project is
+  // deleted; a session missing any of the three cannot be resumed.
+  userId: v.nullable(v.number()),
+  agentId: v.nullable(v.number()),
+  projectId: v.nullable(v.number()),
   title: v.nullable(v.string()),
   // Context fill after the latest response: tokens in use, and the model's window size.
   contextTokens: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
@@ -16,5 +22,15 @@ export type SessionAttributes = v.InferOutput<typeof SessionSchema>;
 
 export type SessionCreationAttributes = Optional<
   SessionAttributes,
-  'title' | 'contextTokens' | 'contextWindow' | 'createdAt' | 'updatedAt'
+  | 'userId'
+  | 'agentId'
+  | 'projectId'
+  | 'title'
+  | 'contextTokens'
+  | 'contextWindow'
+  | 'createdAt'
+  | 'updatedAt'
 >;
+
+// What the sessions endpoints answer with: the account and the owner stay on the server.
+export type SessionView = Omit<SessionAttributes, 'accountId' | 'userId'>;

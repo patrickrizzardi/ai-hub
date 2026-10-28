@@ -21,8 +21,11 @@
  * Every turn ends with exactly one terminal event, turnEnd or error, never both and never neither.
  * After the result is stored the final context (absent if the turn ended before any API call),
  * cost and turnEnd are sent, in that order.
+ *
+ * Every event carries the `sessionId` it belongs to, since one connection can follow several
+ * sessions. SessionEventBody is an event before the runner stamps that id on it.
  */
-export type SessionEvent =
+export type SessionEventBody =
   | { type: 'thinking'; block: number; text: string }
   | { type: 'answer'; block: number; text: string }
   | { type: 'context'; used: number; max: number; percent: number }
@@ -30,7 +33,6 @@ export type SessionEvent =
   | { type: 'messageDelivered'; id: string }
   | {
       type: 'turnEnd';
-      sessionId: string;
       resultUuid: string;
       isError: boolean;
       cancelled: boolean;
@@ -38,3 +40,5 @@ export type SessionEvent =
       undelivered: Array<string>;
     }
   | { type: 'error'; message: string };
+
+export type SessionEvent = SessionEventBody & { sessionId: string };

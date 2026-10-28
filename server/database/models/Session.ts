@@ -11,6 +11,9 @@ export default class Session
 {
   declare readonly id: string;
   declare readonly accountId: number;
+  declare readonly userId: number | null;
+  declare readonly agentId: number | null;
+  declare readonly projectId: number | null;
   declare readonly title: string | null;
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
@@ -30,6 +33,21 @@ Session.init(
       allowNull: false,
       references: { model: 'accounts', key: 'id' },
       onDelete: 'CASCADE',
+    },
+    // The owner, the agent and the project (migration 17). Composite foreign keys in the database
+    // tie the account, the agent and the project to this user; deleting the agent or the project
+    // nulls its column and keeps the session.
+    userId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+    },
+    agentId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
+    },
+    projectId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
     },
     title: {
       type: DataTypes.TEXT,
