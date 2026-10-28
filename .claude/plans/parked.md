@@ -48,8 +48,11 @@
 - **Cost later** — The ownership checks (`where: { id, userId }`), the compare-and-set that keeps a
   count from landing on edited text, and the status mapping are High-tier behavior with nothing
   catching a regression. Each endpoint added before the target exists adds to the pile.
-- **Trigger** — The next resource's endpoints (runbooks), or the next change to `save.ts`,
-  `tokenCounts.ts` or `transport/errors.ts`, whichever comes first.
+- **Trigger** — The next resource's endpoints (runbooks), or the next change to `rules.ts`,
+  `runbooks.ts`, `tokenCounts.ts` or `transport/errors.ts`, whichever comes first. FIRED when the
+  runbooks endpoints were built; Patrick chose to finish the library transports first and re-parked
+  it. New trigger: the last library transport (agents and the attach endpoints) is built, before the
+  websocket piece or any other resource starts.
 
 ## YinzerFlow hook matching can be bypassed
 
@@ -80,3 +83,21 @@
   `enabled: true`, and `app.beforeAll([hook], { routesToExclude: ['/health'] })` typechecks with no
   `routesToInclude`. Then drop the `enabled: true` comment in `transport/app.ts` and the
   `routesToInclude: []` comment in `transport/hooks/index.ts` if the library no longer needs them.
+  Also from "YinzerFlow skips global hooks on unmatched routes" below: a burst past the limit on a
+  made-up path must end in 429, not 404 all the way.
+
+## YinzerFlow skips global hooks on unmatched routes
+
+- **What** — YinzerFlow 0.8.0 runs routing before its global before-hooks and returns early when no
+  route matches (`RequestHandlerImpl.ts`, ahead of the before-all step), so no `beforeAll` hook runs
+  for an unmatched path, and the rate limiter is one of them. Confirmed live with a limit of 8: a
+  burst of 14 on a real route returned 429 from the ninth request, while 14 requests to a made-up
+  path returned 404 every time.
+- **Why deferred** — The fix belongs in the library and is under way there. Nothing in the hub depends
+  on it: a 404 is cheap for the server, and auth fails safe because an unmatched path reaches no
+  handler.
+- **Cost later** — Route scanning and 404 floods are never throttled, and any future global hook that
+  assumes it sees every request (an audit log, a request counter, a security header added in a
+  before-hook) silently misses the unmatched ones.
+- **Trigger** — A YinzerFlow release that runs global hooks on unmatched routes (verify with the burst
+  check in the spike above), or the first hub hook that must see every request.
