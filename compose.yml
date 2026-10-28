@@ -2,15 +2,26 @@ services:
   server:
     depends_on:
       - postgres
+      - dragonfly
     image: ai-hub
     build:
       context: .
     ports:
-      - 3200:3200
+      # loopback only: the auth stub below trusts every caller, so the port must not be reachable
+      # from the network
+      - 127.0.0.1:3200:3200
     volumes:
       - ./:/app
     working_dir: /app
     command: bun start
+
+  # Redis-protocol store for the rate limiter's counters. No published port: only the server
+  # container reaches it.
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.30.0
+    restart: unless-stopped
+    ulimits:
+      memlock: -1
 
   postgres:
     image: postgres:16-alpine

@@ -22,3 +22,61 @@
   (`env: { PATH, HOME, CLAUDE_CODE_OAUTH_TOKEN }`, optionally with
   `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1` once a real Bash `env` call proves it strips the token), goes in
   with that trigger at the latest.
+
+## Auth is a stub
+
+- **What** — `server/transport/hooks/auth.ts` has no login: `resolveUser()` returns the user id in
+  `AUTH_STUB_USER_ID` without checking anything about the caller. Every `/api` route trusts it.
+- **Why deferred** — The owner is the only user for a long time; other users arrive only if the hub is
+  opened up or made public. Login is cheaper built once, against the real UI, than twice.
+- **Cost later** — A login endpoint, the cookie parser and signed sessions, and a CSRF posture
+  (`sameSite: 'strict'`, a CORS origin allowlist, the websocket's `allowedOrigins`). Contained: every
+  route reads the user through `userIdOf(ctx)` and the socket will call the same `resolveUser`, so
+  swapping the stub is one function plus the endpoint. Live guards taken now: it fails closed (unset
+  env means every request is a 401, and nothing defaults it) and compose publishes the
+  port on `127.0.0.1` only. Anyone who can reach the port acts as that user, with the owner's OAuth
+  token and the agents' Bash tool, so neither guard may be loosened first.
+- **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
+  loopback, or the first browser client that needs to sign in.
+
+## No automated tests on the HTTP layer
+
+- **What** — The `/api/v1/rules` endpoints, the save path and the token-count writers were proven by
+  live runs against a scratch database, not by tests. The repo has no test database target.
+- **Why deferred** — The testing rules call for a real database, so a test target (a container the
+  suite starts) has to exist first, and that is its own piece of work.
+- **Cost later** — The ownership checks (`where: { id, userId }`), the compare-and-set that keeps a
+  count from landing on edited text, and the status mapping are High-tier behavior with nothing
+  catching a regression. Each endpoint added before the target exists adds to the pile.
+- **Trigger** — The next resource's endpoints (runbooks), or the next change to `save.ts`,
+  `tokenCounts.ts` or `transport/errors.ts`, whichever comes first.
+
+## YinzerFlow hook matching can be bypassed
+
+- **What** — YinzerFlow 0.8.0 matches `routesToInclude` / `routesToExclude` against the raw request
+  path (query string, trailing slash and percent-encoding included) while the router matches a more
+  lenient form. Confirmed on a bare app: an include-list hook on `/admin` is skipped for
+  `/admin?x=1`, `/admin/` and `/admin?`, and an exclusion `/public/*` lets `/public/..%2fsecret` skip
+  the hook and still reach `/secret`. We work around it: `publicRoutes` (hooks/index.ts) is exact
+  paths only and empty, we never use include lists or wildcard exclusions, and an exact exclusion
+  fails closed.
+- **Why deferred** — The fix belongs in the library (one canonical path for routing and hook
+  matching), and the owner prefers to make it there. Nothing in the hub is exposed meanwhile.
+- **Cost later** — Adding a wildcard exclusion, an include-list hook, or a public route under a
+  wildcard before the library is fixed would open an authentication bypass that no test of ours
+  would catch.
+- **Trigger** — The first entry added to `publicRoutes` (login), any use of `routesToInclude`, or a
+  YinzerFlow release that fixes the matching, at which point the workaround comment goes and the pin
+  is bumped.
+- **Verification spike (run when the pin is bumped)** — A throwaway script on a bare `YinzerFlow`
+  app, deleted after it runs, with a hook that answers 401 so 401 means "the hook ran" and 200 means
+  "skipped". Passes only if all of these hold. Include list `routesToInclude: ['/admin']`: `/admin`,
+  `/admin?x=1`, `/admin?`, `/admin/` and `//admin` all 401. Exclusion `routesToExclude: ['/public/*']`
+  with routes `/public/x` and `/secret`: `/public/x` is 200 and every one of `/secret`,
+  `/public/../secret`, `/public/%2e%2e/secret`, `/public/..%2fsecret`, `/public/%2e%2e%2fsecret`,
+  `/public//../secret` and `/public/./../secret` is 401 or a rejection, never 200. Exact exclusion
+  `['/login']`: `/login` and `/login?x=1` are 200, `/login/` is 200 or 401, `/secret` is 401. Also: a
+  bare `new YinzerFlow({ rateLimit: { max: 3 } })` returns 429 on the fourth request without
+  `enabled: true`, and `app.beforeAll([hook], { routesToExclude: ['/health'] })` typechecks with no
+  `routesToInclude`. Then drop the `enabled: true` comment in `transport/app.ts` and the
+  `routesToInclude: []` comment in `transport/hooks/index.ts` if the library no longer needs them.

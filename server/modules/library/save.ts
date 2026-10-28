@@ -4,6 +4,7 @@ import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
 import { RuleInputSchema } from '../../../shared/types/Rule';
 import { RunbookInputSchema } from '../../../shared/types/Runbook';
+import { LibraryError } from './errors';
 import { measureSoon } from './tokenCounts';
 
 /*
@@ -12,16 +13,14 @@ import { measureSoon } from './tokenCounts';
  * what gets injected. The row is returned at once with its token counts null; they are measured in
  * the background (tokenCounts.ts).
  *
- * Invalid input throws valibot's ValiError. A name the user already uses throws LibraryError, whose
- * message is safe to show; so does an update of a row that is not the caller's, which is
- * indistinguishable from one that does not exist.
+ * Invalid input throws valibot's ValiError. A name the user already uses throws LibraryError
+ * ('conflict'), whose message is safe to show; so does an update of a row that is not the
+ * caller's, which is indistinguishable from one that does not exist ('notFound').
  */
-
-export class LibraryError extends Error {}
 
 const nameTaken = (kind: string, error: unknown): unknown =>
   error instanceof UniqueConstraintError
-    ? new LibraryError(`You already have a ${kind} with that name`)
+    ? new LibraryError(`You already have a ${kind} with that name`, 'conflict')
     : error;
 
 export const saveRule = async (userId: number, input: unknown, id?: number): Promise<Rule> => {
@@ -36,7 +35,7 @@ export const saveRule = async (userId: number, input: unknown, id?: number): Pro
       where: { id, userId },
       returning: true,
     });
-    if (count === 0 || updated === undefined) throw new LibraryError('No such rule');
+    if (count === 0 || updated === undefined) throw new LibraryError('No such rule', 'notFound');
     measureSoon('rules', id);
     return updated;
   } catch (error) {
@@ -60,7 +59,7 @@ export const saveRunbook = async (
       where: { id, userId },
       returning: true,
     });
-    if (count === 0 || updated === undefined) throw new LibraryError('No such runbook');
+    if (count === 0 || updated === undefined) throw new LibraryError('No such runbook', 'notFound');
     measureSoon('runbooks', id);
     return updated;
   } catch (error) {
