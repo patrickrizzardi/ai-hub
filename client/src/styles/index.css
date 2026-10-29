@@ -42,6 +42,7 @@
   --color-acc: #4fd1ff;
   --color-acc-2: #9fe6ff;
   --color-acc-soft: rgb(79 209 255 / 0.12);
+  --color-acc-deep: #2f7fa6; /* a second cyan for charts that split one total into parts */
   --color-acc-edge: rgb(79 209 255 / 0.45); /* the cyan edge of a focused field */
   --color-acc-wash: rgb(79 209 255 / 0.05); /* a row with a staged change */
   --color-on-acc: #04131a;

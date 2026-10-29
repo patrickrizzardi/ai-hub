@@ -17,7 +17,11 @@ import { Field } from '@/components/ui/Field';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
+import { ListBox, ListItem } from '@/components/ui/ListItem';
+import { StatusDot } from '@/components/ui/StatusDot';
 import { Meter } from '@/components/ui/Meter';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { ChipInput } from '@/components/ui/ChipInput';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { Select } from '@/components/ui/Select';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
@@ -26,6 +30,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { TextArea } from '@/components/ui/TextArea';
 import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
+
+import { LibraryAtomsSections } from './ShowcaseLibraryAtoms';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 
@@ -54,6 +60,116 @@ const buttonVariants: ReadonlyArray<ButtonVariant> = [
   'warn',
 ];
 const badgeTones: ReadonlyArray<BadgeTone> = ['neutral', 'accent', 'teal', 'ok', 'warn', 'outline'];
+
+const agentRows = [
+  { id: 'executor', meta: 'opus · high', figure: '13.0k' },
+  { id: 'recon', meta: 'sonnet · medium', figure: '3.9k' },
+  { id: 'code-reviewer', meta: 'sonnet · high', figure: '5.1k' },
+];
+
+const sessionRows = [
+  { id: 's1', title: 'Wire the library sidebar', fill: 62 },
+  { id: 's2', title: 'Bulk edit review dialog', fill: 86 },
+  { id: 's3', title: 'Role picker spike', fill: 18 },
+];
+
+/** ListItem in every state: single and multi-select, dimmed, and the context-fill edge. */
+const SidebarRowsSection = (): ReactElement => {
+  const [single, setSingle] = useState('executor');
+  const [picked, setPicked] = useState<ReadonlyArray<string>>(['executor', 'recon']);
+  const [segment, setSegment] = useState<'agents' | 'rules'>('agents');
+  const [globs, setGlobs] = useState<Array<string>>(['**/*.test.ts']);
+  return (
+    <Section title="Sidebar rows (ListItem in a ListBox): selected, hover, multi-select, dimmed, context fill">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
+        <div className="grid gap-2 bg-rail py-2">
+          <ListBox aria-label="Agents, single select">
+            {agentRows.map((row) => (
+              <ListItem
+                key={row.id}
+                title={row.id}
+                meta={row.meta}
+                trailing={row.figure}
+                leading={
+                  <StatusDot
+                    status={row.id === 'executor' ? 'ok' : 'idle'}
+                    label={row.id === 'executor' ? 'in a live session' : 'idle'}
+                  />
+                }
+                selected={single === row.id}
+                onSelect={() => setSingle(row.id)}
+              />
+            ))}
+            <ListItem title="archived-agent" meta="dimmed: done or in the background" dimmed />
+          </ListBox>
+        </div>
+        <div className="grid gap-2 bg-rail py-2">
+          <ListBox aria-label="Agents, multi-select" multiselectable>
+            {agentRows.map((row) => {
+              const on = picked.includes(row.id);
+              return (
+                <ListItem
+                  key={row.id}
+                  title={row.id}
+                  meta={row.meta}
+                  trailing={row.figure}
+                  checked={on}
+                  selected={on}
+                  onSelect={() =>
+                    setPicked(on ? picked.filter((id) => id !== row.id) : [...picked, row.id])
+                  }
+                />
+              );
+            })}
+          </ListBox>
+        </div>
+        <div className="grid gap-2 bg-rail py-2">
+          <ListBox aria-label="Sessions, with context fill">
+            {sessionRows.map((row, index) => (
+              <ListItem
+                key={row.id}
+                title={row.title}
+                meta="executor · ai-hub"
+                trailing="4m"
+                footer={`${row.fill}% · ${row.fill * 2}k / 200k`}
+                progress={row.fill}
+                selected={index === 0}
+              />
+            ))}
+          </ListBox>
+        </div>
+      </div>
+      <Row>
+        <SegmentedControl
+          aria-label="Section"
+          segments={[
+            { value: 'agents', label: 'Agents 6' },
+            { value: 'rules', label: 'Rules 14', tip: 'Segments can carry a tooltip' },
+          ]}
+          value={segment}
+          onValueChange={setSegment}
+        />
+        <SegmentedControl
+          aria-label="Staged model"
+          staged
+          segments={[
+            { value: 'keep', label: 'Keep' },
+            { value: 'sonnet', label: 'sonnet' },
+          ]}
+          value="sonnet"
+          onValueChange={() => undefined}
+        />
+        <ChipInput
+          aria-label="Glob patterns"
+          values={globs}
+          onValuesChange={setGlobs}
+          placeholder="Add a pattern, Enter to keep it"
+          className="max-w-[420px]"
+        />
+      </Row>
+    </Section>
+  );
+};
 
 const ButtonsSection = (): ReactElement => (
   <Section title="Buttons">
@@ -419,6 +535,8 @@ export const ShowcasePage = (): ReactElement => (
     <FieldsSection />
     <ControlsSection />
     <ListSection />
+    <SidebarRowsSection />
+    <LibraryAtomsSections />
     <FeedbackSection />
   </div>
 );

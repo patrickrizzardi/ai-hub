@@ -6,6 +6,7 @@ import { comboboxRows } from '@/lib/combobox';
 import { cx } from '@/lib/cx';
 
 import { Icon } from './Icon';
+import { menuRow, menuSurface } from './Menu';
 import { fieldSurface } from './TextInput';
 
 interface ComboboxProps {
@@ -22,6 +23,16 @@ interface ComboboxProps {
   readonly 'aria-label': string;
   /** A line under the list, such as "Pick an existing role or type a new name". */
   readonly hint?: ReactNode;
+  /** What the create row names, as in "Create role “qa”"; plain "Create qa" without it. */
+  readonly createNoun?: string;
+  /** Context on the create row's right, such as "new, on nothing yet". */
+  readonly createDetail?: string;
+  /** What is already chosen, as chips, shown in the field before the input. */
+  readonly chips?: ReactNode;
+  /** What makes two names one when deciding whether to offer Create; letter case by default. */
+  readonly nameKey?: (name: string) => string;
+  /** Set to give each option a delete button; it deletes the option itself, not a choice. */
+  readonly onDeleteOption?: (value: string) => void;
   readonly className?: string;
 }
 
@@ -40,6 +51,11 @@ export const Combobox = ({
   onCreate,
   placeholder,
   hint,
+  createNoun,
+  createDetail,
+  chips,
+  nameKey,
+  onDeleteOption,
   className,
   ...rest
 }: ComboboxProps): ReactElement => {
@@ -48,7 +64,7 @@ export const Combobox = ({
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
-  const rows = comboboxRows(options, query, onCreate !== undefined);
+  const rows = comboboxRows(options, query, onCreate !== undefined, nameKey);
   const active = Math.min(activeIndex, Math.max(rows.length - 1, 0));
   const optionId = (index: number): string => `${listId}-${index}`;
 
@@ -93,9 +109,10 @@ export const Combobox = ({
         className={cx(
           fieldSurface,
           open && 'ring-acc-edge',
-          'flex items-center gap-2 px-2.5 py-[7px]',
+          'flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5',
         )}
       >
+        {chips}
         <input
           role="combobox"
           aria-expanded={open}
@@ -111,7 +128,7 @@ export const Combobox = ({
           }}
           onFocus={() => setOpen(true)}
           onKeyDown={onKeyDown}
-          className="min-w-0 flex-1 border-0 bg-transparent p-0 text-ui leading-normal text-fg outline-none placeholder:text-faint"
+          className="min-w-[120px] flex-1 border-0 bg-transparent px-1 py-0.5 text-ui leading-normal text-fg outline-none placeholder:text-faint"
           {...rest}
         />
       </div>
@@ -120,7 +137,10 @@ export const Combobox = ({
           id={listId}
           role="listbox"
           aria-label={rest['aria-label']}
-          className="absolute top-[calc(100%+4px)] left-0 z-30 max-h-60 w-full min-w-[260px] overflow-auto rounded-control bg-surface-2 p-1 ring-1 ring-line"
+          className={cx(
+            menuSurface,
+            'absolute top-[calc(100%+4px)] left-0 z-30 max-h-60 w-[380px] max-w-full min-w-[260px] overflow-auto',
+          )}
           // keep focus in the input while a row is pressed
           onMouseDown={(event) => event.preventDefault()}
         >
@@ -136,7 +156,10 @@ export const Combobox = ({
                 onClick={() => pick(row)}
                 onMouseEnter={() => setActiveIndex(index)}
                 className={cx(
-                  'grid cursor-pointer grid-cols-[16px_1fr_auto] items-center gap-2.5 rounded-control px-2 py-[7px] text-row leading-none',
+                  menuRow,
+                  onDeleteOption === undefined
+                    ? 'grid-cols-[16px_1fr_auto]'
+                    : 'grid-cols-[16px_1fr_auto_20px]',
                   index === active && 'bg-hover',
                 )}
               >
@@ -149,6 +172,23 @@ export const Combobox = ({
                       {row.option.label}
                     </span>
                     <span className="text-small text-faint">{row.option.detail}</span>
+                    {onDeleteOption === undefined ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Delete ${createNoun ?? ''} ${row.option.label}`.replace(
+                          /\s+/g,
+                          ' ',
+                        )}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpen(false);
+                          onDeleteOption(row.option.value);
+                        }}
+                        className="grid size-5 place-items-center rounded-control border-0 bg-transparent p-0 text-faint hover:bg-surface-2 hover:text-crit"
+                      >
+                        <Icon name="close" size={12} />
+                      </button>
+                    )}
                   </>
                 ) : (
                   <>
@@ -156,9 +196,18 @@ export const Combobox = ({
                       <Icon name="plus" size={13} />
                     </span>
                     <span>
-                      Create <b className="font-semibold">{row.name}</b>
+                      {createNoun === undefined ? (
+                        <>
+                          Create <b className="font-semibold">{row.name}</b>
+                        </>
+                      ) : (
+                        <>
+                          Create {createNoun} “<b className="font-semibold text-fg">{row.name}</b>”
+                        </>
+                      )}
                     </span>
-                    <span />
+                    <span className="text-small text-faint">{createDetail}</span>
+                    {onDeleteOption === undefined ? null : <span />}
                   </>
                 )}
               </div>

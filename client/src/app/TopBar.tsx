@@ -1,6 +1,7 @@
 import type { ReactElement, ReactNode } from 'react';
 import { NavLink } from 'react-router';
 
+import { Avatar } from '@/components/ui/Avatar';
 import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
 import { IconButton } from '@/components/ui/IconButton';
@@ -79,13 +80,7 @@ export const TopBar = ({ meters, chatOpen = false, onChatClick }: TopBarProps): 
       </IconButton>
     </div>
     <div className="flex items-center">
-      <span
-        role="img"
-        aria-label="Your account"
-        className="grid size-[30px] flex-none place-items-center rounded-round bg-hover text-fg"
-      >
-        <Icon name="user" size={16} />
-      </span>
+      <Avatar />
     </div>
   </header>
 );

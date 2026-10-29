@@ -54,6 +54,10 @@ interface DenseRowProps {
   readonly onSelect?: () => void;
   /** A staged change waiting to be saved: a faint cyan wash. */
   readonly staged?: boolean;
+  /** The row's details are open beneath it: a lifted fill that runs into the details. */
+  readonly expanded?: boolean;
+  /** A row inside a group: indented under the group's header. */
+  readonly indent?: boolean;
   readonly children: ReactNode;
 }
 
@@ -69,6 +73,8 @@ export const DenseRow = ({
   checkboxLabel,
   onSelect,
   staged = false,
+  expanded,
+  indent = false,
   children,
 }: DenseRowProps): ReactElement => {
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
@@ -83,14 +89,17 @@ export const DenseRow = ({
       role="row"
       tabIndex={onSelect === undefined ? undefined : 0}
       aria-selected={onSelect === undefined ? undefined : selected}
+      aria-expanded={expanded}
       onClick={onSelect}
       onKeyDown={onKeyDown}
       style={{ gridTemplateColumns: columns }}
       className={cx(
-        'grid h-row items-center gap-3 border-b border-line px-2.5 text-row leading-none',
+        'grid h-row items-center gap-3 border-b border-line pr-2.5 text-row leading-none',
+        indent ? 'pl-[22px]' : 'pl-2.5',
         onSelect !== undefined && 'cursor-pointer',
         selected ? 'bg-hover shadow-[inset_2px_0_0_var(--color-acc)]' : 'hover:bg-surface-2',
-        staged && !selected && 'bg-acc-wash',
+        expanded === true && !selected && 'border-b-transparent bg-surface-2',
+        staged && !selected && expanded !== true && 'bg-acc-wash',
       )}
     >
       {checked === undefined ? (

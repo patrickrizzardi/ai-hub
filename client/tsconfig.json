@@ -10,7 +10,8 @@
     "declarationMap": false,
     "sourceMap": false,
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@shared/*": ["../shared/*"]
     }
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "test-setup.ts", "vite.config.ts"]

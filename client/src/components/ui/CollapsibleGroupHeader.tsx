@@ -5,14 +5,24 @@ import { cx } from '@/lib/cx';
 import type { CheckState } from './Checkbox';
 import { Checkbox } from './Checkbox';
 import { Icon } from './Icon';
+import { Tooltip } from './Tooltip';
 
 interface CollapsibleGroupHeaderProps {
   readonly label: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** The group's own checkbox: attaches or detaches everything in it, half-ticked for some. */
-  readonly checked: CheckState;
-  readonly onCheckedChange: (checked: boolean) => void;
+  /**
+   * The group's own checkbox: attaches or detaches everything in it, half-ticked for some. Omit it
+   * for a group whose rows cannot be attached together; `leading` then takes its place.
+   */
+  readonly checked?: CheckState;
+  readonly onCheckedChange?: (checked: boolean) => void;
+  /** A mark in the checkbox's place, such as the link sign of a group a role brings in. */
+  readonly leading?: ReactNode;
+  /** Explains the group, for a label that could be read two ways. */
+  readonly labelTip?: string;
+  /** A group of items not attached: the label is dimmed. */
+  readonly muted?: boolean;
   /** How many of the group are attached, for example "3 of 12 attached". */
   readonly count?: ReactNode;
   /** The group's total, right-aligned and mono, such as its token cost. */
@@ -31,6 +41,9 @@ export const CollapsibleGroupHeader = ({
   onOpenChange,
   checked,
   onCheckedChange,
+  leading,
+  labelTip,
+  muted = false,
   count,
   total,
   source,
@@ -43,13 +56,23 @@ export const CollapsibleGroupHeader = ({
       className="grid h-group-head cursor-pointer grid-cols-[16px_auto_auto_1fr_52px_14px] items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none"
     >
       <span className="grid place-items-center" onClick={stop}>
-        <Checkbox
-          checked={checked}
-          onCheckedChange={onCheckedChange}
-          aria-label={`Attach all in ${label}`}
-        />
+        {checked === undefined ? (
+          leading
+        ) : (
+          <Checkbox
+            checked={checked}
+            {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
+            aria-label={`Attach all in ${label}`}
+          />
+        )}
       </span>
-      <b className="font-semibold">{label}</b>
+      {labelTip === undefined ? (
+        <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>
+      ) : (
+        <Tooltip content={labelTip}>
+          <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>
+        </Tooltip>
+      )}
       <span className="font-mono text-micro font-medium text-faint">{source}</span>
       <span className="text-small text-faint">{count}</span>
       <span className="text-right font-mono text-small text-dim">{total}</span>

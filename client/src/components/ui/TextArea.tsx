@@ -16,6 +16,11 @@ interface TextAreaProps extends Omit<ComponentProps<'textarea'>, 'style'> {
   readonly maxHeight?: number;
   /** Prose (descriptions, definitions) sets in the sans face; the default is the mono face. */
   readonly prose?: boolean;
+  /**
+   * The box takes the rest of its column instead of a set height, with no grip: long text
+   * scrolls inside it, and the column's own Expand toggle is what gives it more room.
+   */
+  readonly fill?: boolean;
 }
 
 /**
@@ -27,6 +32,7 @@ export const TextArea = ({
   minHeight = 96,
   maxHeight = 480,
   prose = false,
+  fill = false,
   className,
   ...rest
 }: TextAreaProps): ReactElement => {
@@ -56,6 +62,22 @@ export const TextArea = ({
     drag.current = null;
   };
 
+  const face = prose ? 'font-sans text-body leading-[1.6]' : 'font-mono text-ui leading-[1.65]';
+  if (fill) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <textarea
+          className={cx(
+            fieldSurface,
+            'min-h-24 w-full flex-1 resize-none border-0 px-3 py-2.5 outline-none placeholder:text-faint',
+            face,
+            className,
+          )}
+          {...rest}
+        />
+      </div>
+    );
+  }
   return (
     <div className="flex min-h-0 flex-col">
       <textarea
@@ -64,7 +86,7 @@ export const TextArea = ({
           fieldSurface,
           'w-full resize-none rounded-b-none border-0 px-3 py-2.5 outline-none',
           'placeholder:text-faint',
-          prose ? 'font-sans text-body leading-[1.6]' : 'font-mono text-ui leading-[1.65]',
+          face,
           className,
         )}
         {...rest}

@@ -13,19 +13,22 @@ export type ComboboxRow =
  * The rows a combobox lists for what has been typed: every option whose label contains it, then a
  * "create" row for the typed name. The create row is offered only when `canCreate` is set, the
  * name is not blank, and no option already has that name in any letter case, so a typo or a
- * different capitalisation can never add a second spelling of an existing one.
+ * different capitalisation can never add a second spelling of an existing one. `nameKey` is what
+ * makes two names one (letter case by default); a caller whose names also collapse inner spaces
+ * passes its own.
  */
 export const comboboxRows = (
   options: ReadonlyArray<ComboboxOption>,
   query: string,
   canCreate: boolean,
+  nameKey: (name: string) => string = (name) => name.toLowerCase(),
 ): Array<ComboboxRow> => {
   const name = query.trim();
   const needle = name.toLowerCase();
   const rows: Array<ComboboxRow> = options
     .filter((option) => option.label.toLowerCase().includes(needle))
     .map((option) => ({ kind: 'option', option }));
-  const exists = options.some((option) => option.label.toLowerCase() === needle);
+  const exists = options.some((option) => nameKey(option.label) === nameKey(name));
   if (canCreate && name !== '' && !exists) {
     rows.push({ kind: 'create', name });
   }
