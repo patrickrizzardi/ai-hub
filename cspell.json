@@ -64,6 +64,8 @@
     "*.test.ts",
     // Test snapshots are generated output (catalog names such as `orgs_pkey`), checked like the tests that write them.
     "*.test.ts.snap",
+    // Design mockups: throwaway HTML whose CSS class names are shorthand (srow, hudw), not words.
+    "docs/mockups/**",
     "cspell.json"
   ],
   /**
