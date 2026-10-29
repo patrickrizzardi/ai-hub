@@ -458,3 +458,16 @@
   user entry whose whole text is one of the two markers, or return it as a `stopped` flag; indexes
   after it shift once, which matters only to a client already holding them.
 - **Trigger** — The first history view built on the transcript route.
+
+## The most agents running at once is set in the environment, not on a settings page
+
+- **What** — The dispatch tool's limit on how many agent sessions one user may have running at the
+  same time (the horizontal cap; depth is the org chart's job) is read from an environment
+  variable with a default. It belongs on an org settings page, or a hub settings page for global
+  settings, stored in the database.
+- **Why deferred** — No settings or org UI exists and no settings table either; an environment
+  variable is enough for one owner, and the limit itself is not deferred, only where it lives.
+- **Cost later** — Changing the limit means editing the environment and restarting the hub; when
+  the page lands, the variable becomes the default for a missing row and the read moves to the
+  stored value.
+- **Trigger** — The first settings or org page in the UI, or a second owner of the hub.
