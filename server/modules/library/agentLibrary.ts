@@ -94,8 +94,31 @@ const stateOf = (
     viaRoleIds,
     byHand,
     excluded: isExcluded,
-    attached: byHand || (viaRoleIds.length > 0 && !isExcluded),
+    attached: getsItem(byHand, viaRoleIds.length > 0, isExcluded),
   };
+};
+
+/*
+ * The one rule for whether an agent gets a rule or runbook: attached by hand always wins, and a role
+ * brings an item in unless the agent excluded it. Every resolver (the library views, and the ids a
+ * turn is built from) decides through this.
+ */
+const getsItem = (byHand: boolean, viaRole: boolean, excluded: boolean): boolean =>
+  byHand || (viaRole && !excluded);
+
+// The ids of one kind an agent gets, from its hand-attached ids, the ids its roles bring in, and
+// its exclusions.
+const effectiveIds = (
+  hand: Array<number>,
+  viaRole: Array<number>,
+  excluded: Array<number>,
+): Array<number> => {
+  const handSet = new Set(hand);
+  const viaSet = new Set(viaRole);
+  const excludedSet = new Set(excluded);
+  return [...new Set([...hand, ...viaRole])]
+    .filter((id) => getsItem(handSet.has(id), viaSet.has(id), excludedSet.has(id)))
+    .sort((a, b) => a - b);
 };
 
 const itemsOf = (library: Library, kind: ItemKind): Array<LibraryItem> =>
@@ -381,10 +404,11 @@ export const effectiveRuleIds = async (
     attributes: ['ruleId'],
     where: { userId: agent.userId, roleId: { [Op.in]: agent.roleIds } },
   });
-  const ids = new Set(links.map((link) => link.ruleId));
-  for (const id of agent.excludedRuleIds) ids.delete(id);
-  for (const id of agent.ruleIds) ids.add(id);
-  return [...ids].sort((a, b) => a - b);
+  return effectiveIds(
+    agent.ruleIds,
+    links.map((link) => link.ruleId),
+    agent.excludedRuleIds,
+  );
 };
 
 export const effectiveRunbookIds = async (
@@ -395,8 +419,9 @@ export const effectiveRunbookIds = async (
     attributes: ['runbookId'],
     where: { userId: agent.userId, roleId: { [Op.in]: agent.roleIds } },
   });
-  const ids = new Set(links.map((link) => link.runbookId));
-  for (const id of agent.excludedRunbookIds) ids.delete(id);
-  for (const id of agent.runbookIds) ids.add(id);
-  return [...ids].sort((a, b) => a - b);
+  return effectiveIds(
+    agent.runbookIds,
+    links.map((link) => link.runbookId),
+    agent.excludedRunbookIds,
+  );
 };
