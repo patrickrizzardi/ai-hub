@@ -15,6 +15,19 @@
  *                   them apart from what the user typed. `delivery` says whether the message
  *                   started a turn ('newTurn') or went into the running one ('midTurn'). Sent right
  *                   after the message is handed over, before the turn's own events for it
+ * turnNotice       something happened in the turn that its result does not say, for a UI to show
+ *                   next to the answer. `kind` classifierStop: the CLI's safety classifier stopped
+ *                   a request, so the answer may be incomplete, and the CLI may have carried on
+ *                   with a fallback model. `kind` modelChanged: the turn's usage names a model
+ *                   other than the one the agent asked for (and no classifier stop explains it).
+ *                   `requestedModel` and `actualModel` are the model ids as the CLI names them
+ *                   (for a stop that fell back to another model, the one it fell back to is
+ *                   `actualModel`), null where unknown; `message` is a short fixed sentence that
+ *                   is safe to show. At most one per turn, sent after cost and before turnEnd
+ * turnInterrupted   a message sent with `interrupt` stopped the running turn (sessions/dispatch.ts).
+ *                   Sent after that turn's turnEnd (cancelled true) and before any event of the
+ *                   turn the message starts. Text the stopped turn streamed is discarded: the model
+ *                   never sees an answer it did not finish. A plain cancel sends no turnInterrupted
  * turnEnd           the turn's result is persisted; resultUuid matches its usage rows.
  *                   `cancelled` is true when the turn was stopped by cancel() (isError is then
  *                   false) and `terminalReason` is the SDK's reason for the stop, null when it
@@ -25,7 +38,7 @@
  *
  * Every turn ends with exactly one terminal event, turnEnd or error, never both and never neither.
  * After the result is stored the final context (absent if the turn ended before any API call),
- * cost and turnEnd are sent, in that order.
+ * cost, turnNotice (when there is one) and turnEnd are sent, in that order.
  *
  * Every event carries the `sessionId` it belongs to, since one connection can follow several
  * sessions. SessionEventBody is an event before the runner stamps that id on it.
@@ -42,6 +55,13 @@ export type SessionEventBody =
       delivery: 'newTurn' | 'midTurn';
     }
   | {
+      type: 'turnNotice';
+      kind: 'classifierStop' | 'modelChanged';
+      requestedModel: string | null;
+      actualModel: string | null;
+      message: string;
+    }
+  | {
       type: 'turnEnd';
       resultUuid: string;
       isError: boolean;
@@ -49,6 +69,7 @@ export type SessionEventBody =
       terminalReason: string | null;
       undelivered: Array<string>;
     }
+  | { type: 'turnInterrupted' }
   | { type: 'error'; message: string };
 
 export type SessionEvent = SessionEventBody & { sessionId: string };

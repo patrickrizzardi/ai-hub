@@ -85,24 +85,27 @@ const viewsOf = async (agents: Array<Agent>): Promise<Array<AgentView>> => {
 };
 
 // Throws a 'notFound' unless every id is one of the caller's own rules (or runbooks, or projects).
+// The counts run one after another: they share the transaction's one connection, and pg warns of a
+// query issued while another is running on it (an error from pg 9).
 const assertOwned = async (
   userId: number,
   links: AgentLinks,
   transaction: Transaction,
 ): Promise<void> => {
-  const [rules, runbooks, projects] = await Promise.all([
+  const rules =
     links.ruleIds.length === 0
       ? 0
-      : Rule.count({ where: { id: links.ruleIds, userId }, transaction }),
+      : await Rule.count({ where: { id: links.ruleIds, userId }, transaction });
+  if (rules !== links.ruleIds.length) throw new LibraryError('No such rule', 'notFound');
+  const runbooks =
     links.runbookIds.length === 0
       ? 0
-      : Runbook.count({ where: { id: links.runbookIds, userId }, transaction }),
+      : await Runbook.count({ where: { id: links.runbookIds, userId }, transaction });
+  if (runbooks !== links.runbookIds.length) throw new LibraryError('No such runbook', 'notFound');
+  const projects =
     links.projectIds.length === 0
       ? 0
-      : Project.count({ where: { id: links.projectIds, userId }, transaction }),
-  ]);
-  if (rules !== links.ruleIds.length) throw new LibraryError('No such rule', 'notFound');
-  if (runbooks !== links.runbookIds.length) throw new LibraryError('No such runbook', 'notFound');
+      : await Project.count({ where: { id: links.projectIds, userId }, transaction });
   if (projects !== links.projectIds.length) throw new LibraryError('No such project', 'notFound');
 };
 

@@ -1,4 +1,4 @@
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
@@ -22,8 +22,8 @@ import type { IndexedRule, PickAnswer, PickUsage, RulePicker } from './picker';
  * each once, at most MAX_PICKS, and anything that is not that JSON is a failure, never a guess.
  *
  * Each call spawns a CLI process (about 0.7 s of the 1.4 to 2.5 s a call took in the spike; see
- * .claude/plans/parked.md). Its folder is an empty directory of its own, made once per process, so
- * nothing in a project or the hub's tree is in its context.
+ * .claude/plans/parked.md). Its folder is an empty directory of its own, made once per process and
+ * removed when the process ends, so nothing in a project or the hub's tree is in its context.
  */
 
 // How long a message waits for a pick before it goes out with none. The spike's calls took 1.4 to
@@ -99,10 +99,45 @@ export const parsePick = (answer: string, known: Array<number>): Array<number> |
   return picked.slice(0, MAX_PICKS);
 };
 
-let folder: Promise<string> | null = null;
+let folder: string | null = null;
 
-const emptyFolder = async (): Promise<string> => {
-  folder ??= mkdtemp(join(tmpdir(), 'hub-picker-'));
+const removeFolder = (path: string): void => {
+  if (folder === path) folder = null;
+  try {
+    rmSync(path, { recursive: true, force: true });
+  } catch (error) {
+    console.error(`Removing the picker folder ${path} failed`, error);
+  }
+};
+
+/*
+ * The picker's working directory, made on first use and removed when the process ends. Created
+ * synchronously and its removal registered in the same step, so there is no moment in which the
+ * directory exists and nothing is set to remove it, and a failed creation leaves nothing behind
+ * and is retried by the next pick.
+ *
+ * Removal runs on 'exit' and on SIGINT and SIGTERM. 'exit' alone is not enough for the hub: on a
+ * signal the web server's handler waits out its graceful-shutdown time (15 minutes by default)
+ * before it exits, and a container stop kills the process long before, so 'exit' never runs. A
+ * signal handler replaces the signal's default of ending the process, so when nothing else listens
+ * for the signal (a script, a test), the handler hands the signal back once the folder is gone. A
+ * pick that starts after the folder was removed makes a new one. A kill -9 leaves the directory,
+ * which sits in the container's /tmp.
+ */
+export const pickerFolder = (): string => {
+  if (folder === null) {
+    const path = mkdtempSync(join(tmpdir(), 'hub-picker-'));
+    process.once('exit', () => {
+      removeFolder(path);
+    });
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+      process.once(signal, () => {
+        removeFolder(path);
+        if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
+      });
+    }
+    folder = path;
+  }
   return folder;
 };
 
@@ -148,7 +183,7 @@ const pick = async (
       settings: cliSettings,
       skills: [],
       env: cliEnv,
-      cwd: await emptyFolder(),
+      cwd: pickerFolder(),
       title: TITLE,
       persistSession: false,
       abortController,

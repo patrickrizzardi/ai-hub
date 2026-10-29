@@ -7,6 +7,7 @@
   "scripts": {
     "start": "cd server; bun main.ts",
     "migrate": "cd server; bun database/migrate.ts",
+    "seed": "cd server; bun database/seed.ts",
     "rollback": "cd server; bun database/rollback.ts",
     "migrate:fresh": "bun rollback --all; bun migrate",
     "type-check": "cd server; tsc --noEmit -p tsconfig.json",

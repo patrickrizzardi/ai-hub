@@ -13,9 +13,12 @@ import { measureTokens } from '../tokenMeter';
  * Fixed, the numbers below: what the CLI puts in every request itself. The meter cannot see these
  * (it reports 8 tokens for a system line that costs 28, and nothing for the environment block or
  * the placeholder tool), so they were measured against the usage the API reported for real turns
- * of SDK 0.3.311 (Claude Code 2.1.311), the version the lockfile pins, and they are worth
- * measuring again whenever that version changes (.claude/plans/parked.md, "What the CLI adds to a
- * request, and tool counts that overstate it").
+ * of SDK 0.3.311 (Claude Code 2.1.311), the version the lockfile pins, and read gap 0 again on
+ * 0.3.312 (2.1.312). They are worth measuring again whenever that version changes or a model alias
+ * moves to a new model: the first
+ * numbers drifted by 8 tokens with the CLI unchanged, when haiku, sonnet and opus began resolving
+ * to their 5.5 models (.claude/plans/parked.md, "What the CLI adds to a request, and tool counts
+ * that overstate it").
  */
 
 // The CLI's own system line, its own block in front of everything the hub sends: 27 tokens of text
@@ -35,12 +38,17 @@ export const TOOL_PLACEHOLDER_TOKENS = 83;
 
 // The environment block the CLI attaches to the first message, without the project folder's path:
 // the platform lines, the safety note, the model's name and the date. The model's name is in it,
-// so it differs a little by model.
+// so it differs a little by model. Measured again on 2026-10-29 for what the aliases then resolved
+// to (claude-haiku-5-5, claude-sonnet-5-5, claude-opus-5-5 and fable): every one came out 8 tokens
+// above the first measurement (290, 292, 288, 288), with and without tools and at every effort. The
+// first message's attachments are the platform lines, the model's identity, a token-budget
+// reminder and the date; which of them grew was not isolated, so the 8 are counted here, with the
+// attachments, rather than in a line of their own.
 export const ENVIRONMENT_BLOCK_TOKENS: Record<ClaudeModel, number> = {
-  haiku: 290,
-  sonnet: 292,
-  opus: 288,
-  fable: 288,
+  haiku: 298,
+  sonnet: 300,
+  opus: 296,
+  fable: 296,
 };
 
 // What the CLI puts around a hook's text when it adds it to the conversation (the hook's name

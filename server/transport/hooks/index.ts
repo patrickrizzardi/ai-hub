@@ -14,15 +14,15 @@ import { requireUser } from './auth';
  * throttled; that stage is for hooks that must run before routing.
  */
 
-// Routes that answer without a signed-in user, matched by the library's routesToExclude. Empty
-// until login exists. Everything not listed is protected, including routes added later, so a new
-// route can only be public by being named here.
+// Routes that answer without a signed-in user, matched by the library's routesToExclude: only the
+// health check, which a container healthcheck calls with no credentials. Everything not listed is
+// protected, including routes added later, so a new route can only be public by being named here.
 //
 // The library matches hooks and routes against one canonical path: the query string is ignored and
 // a traversal such as '/public/../secret' or '/public/..%2fsecret' is answered 400 before any hook,
 // so an exact path or a trailing wildcard ('/public/*') both hold (verified against 0.10.0, see
 // `git log --grep=yinzerflow`).
-export const publicRoutes: Array<string> = [];
+export const publicRoutes: Array<string> = ['/api/v1/health'];
 
 export const registerHooks = (app: YinzerFlow): void => {
   app.beforeAll([requireUser], { routesToExclude: publicRoutes });

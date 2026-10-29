@@ -80,22 +80,6 @@
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
-## Two library behaviors still have no test
-
-- **What** — The test target exists (`server/test/harness.ts`: a scratch Postgres database, the real
-  migrations, the real app on a random port, two users) and covers projects, the address validator,
-  one cross-user negative per library type and the compare-and-set in `tokenCounts.ts`. Two
-  behaviors are still untested: (1) an agent save that links another user's rule or runbook (the
-  project half is tested, `assertOwned` in `agents.ts`); (2) the 409 a duplicate rule or runbook
-  name answers with.
-- **Why deferred** — The older resources got the Backend SOP minimum on purpose, so the target
-  could land with the projects work.
-- **Cost later** — (1) The composite foreign keys in the database refuse a cross-user link anyway,
-  so a regression there surfaces as a 500 instead of a 404, not as a leak. (2) A duplicate name
-  answers 500 instead of 409.
-- **Trigger** — The next change to the link functions in `agents.ts` or to `transport/errors.ts`,
-  whichever comes first; or the first second user.
-
 ## Every clone uses the owner's GitHub token
 
 - **What** — `server/modules/git/git.ts` reads one `GITHUB_TOKEN` from the environment (the root `.env`, passed in by `compose.yml`) for every
@@ -131,34 +115,44 @@
 ## What the CLI adds to a request, and tool counts that overstate it
 
 - **What** — The context breakdown on the agent's GET (`server/modules/claude/context/contextBreakdown.ts`)
-  is built and matches a real turn's API usage to the token (gap 0) for agents with no tools, with
-  Read, and with Read and Bash, each with and without runbooks and always-on rules, on haiku,
-  sonnet and opus, in project folders of two different uuids (the user's message, 18 tokens, taken
-  out). Two things are left. First, the numbers the CLI owns are literals
-  in `contextConstants.ts`, measured on SDK 0.3.311 (Claude Code 2.1.311) because the token meter
-  cannot see them: the system line (28), 23 more tokens that a real turn reports and a copy of its
-  request sent through a proxy does not (cause not found; constant across every agent measured),
-  the placeholder tool (83, added whenever an agent has tools, not when it has none), the
-  environment block (288 to 292 by model, plus the folder's path measured per project), and the
+  matches a real turn's API usage to the token (gap 0) for agents with no tools, with Read and Bash,
+  and with Read, Bash, a runbook and an always-on rule, on haiku, sonnet, opus and fable (the user's
+  message, 10 tokens, taken out); measured again on 2026-10-29 through a hub turn and the agent GET
+  (12 runs on SDK 0.3.311 and 12 on 0.3.312, which a reinstall in the worktree installed while
+  this was being measured: all gap 0 with the same constants). The numbers the CLI owns are literals in `contextConstants.ts`, because the
+  token meter cannot see them: the system line (28), 23 more tokens that a real turn reports and a
+  copy of its request sent through a proxy does not (cause not found; constant across every agent
+  measured), the placeholder tool (83, added whenever an agent has tools, not when it has none), the
+  environment block (296 to 300 by model, plus the folder's path measured per project), and the
   framing around an injected glob rule (16). A relevance rule's framing is the hub's own `<rules>`
-  block, measured like the hub's other texts. Second, a stored `toolsTokens` is too
-  high for tool lists that include WebFetch, NotebookEdit or WebSearch beside other tools: the
-  CLI's context view counts them in a second token-count call that carries the tool-use overhead
-  again (Read + WebFetch + NotebookEdit comes out 296 over a real turn, Read + WebSearch 161 over).
-  The breakdown inherits it, in the safe direction (it overstates).
-- **Why deferred** — The constants are worth what a CLI version is worth: they cannot be derived
-  at run time, so a bump needs a person to re-measure them. The tool overcount needs a decision
+  block, measured like the hub's other texts. They were first measured on SDK 0.3.311 (Claude Code
+  2.1.311) and the environment block then read 8 tokens low on every model, with and without tools,
+  at every effort and with messages of 10 and 31 tokens, once haiku, sonnet and opus resolved to
+  claude-haiku-5-5, claude-sonnet-5-5 and claude-opus-5-5: so the numbers drift with the model an
+  alias points at, with the CLI unchanged, not only with a CLI bump. The 8 are in the environment
+  block's constants (the first message's attachments: platform lines, model identity, a token-budget
+  reminder, the date); which attachment grew was not isolated, because the proxy capture of the
+  request that would show it failed in the probe (a response-decoding fault, not pursued). The first
+  end-to-end reading of "model-dependent" was wrong: the gap was the same on every model. One thing
+  is left unfixed: a stored `toolsTokens` is too high for tool lists that include WebFetch, NotebookEdit or WebSearch
+  beside other tools: the CLI's context view counts them in a second token-count call that carries
+  the tool-use overhead again (Read + WebFetch + NotebookEdit comes out 296 over a real turn, Read +
+  WebSearch 161 over). The breakdown inherits it, in the safe direction (it overstates).
+- **Why deferred** — The constants are worth what a CLI version and the models behind the aliases
+  are worth: they cannot be derived at run time, so a bump or an alias move needs a person to
+  re-measure them. The tool overcount needs a decision
   before a fix: the SDK's context view cannot count a tool list as one request, so the fix is a
   token-count call of the hub's own (with the account's token), which changes how every stored
   `toolsTokens` is made.
-- **Cost later** — After a CLI bump the breakdown can drift by tens of tokens without any test
+- **Cost later** — After a CLI bump or an alias move the breakdown can drift by tens of tokens without any test
   failing, and a size limit enforced on it would then be off by that much. The tool overcount is
   100 to 300 tokens on an agent with those tools, 5 to 10 percent of what such an agent sends.
   Re-measuring is one real turn per agent shape (no tools, tools, runbooks and rules, each model)
   against its breakdown, as the first build of the breakdown did: the gap should read 0, and a
   nonzero constant gap names the constant that moved.
-- **Trigger** — The `@anthropic-ai/claude-agent-sdk` version in bun.lock moving off 0.3.311 (the
-  version measured), a context-size limit being enforced on the breakdown's
+- **Trigger** — The `@anthropic-ai/claude-agent-sdk` version in bun.lock moving past 0.3.312 (the
+  versions measured: 0.3.311 and 0.3.312), a model alias (`haiku`, `sonnet`, `opus`, `fable`) resolving to a new model
+  (the init message's model names it), a context-size limit being enforced on the breakdown's
   numbers, or a tool being added to `claudeTools` (shared/validation/Claude.ts).
 
 ## The relevance picker's numbers need a place on the dashboard or an analysis tab
@@ -183,7 +177,11 @@
 ## A message dropped by the CLI is still reported delivered
 
 - **What** — `trackDelivery` in `server/modules/claude/execute.ts` emits `messageDelivered` for a
-  mid-turn message on the SDK's `started` lifecycle event. A spike showed a UserPromptSubmit hook
+  mid-turn message on the SDK's `started` lifecycle event, and, for the messages an interrupt carries
+  into the next turn, on the `started` of that turn's first message (seen live: the carried message
+  reported about 2 s after the interrupt, once). A stopped turn's stream is read only to its aborted
+  result, so a message the CLI starts after the stop is never reported by the stopped turn; it is
+  listed undelivered and carried instead. A spike showed a UserPromptSubmit hook
   that times out makes the CLI drop the user's message while the stream still reports it started
   and completed, so the hub would announce a message the model never read. The relevance picker no
   longer runs as a hook, so nothing triggers it today; any hook added later could.
@@ -228,32 +226,47 @@
 - **What** — The CLI takes a message sent into a running turn only at its next tool boundary, so an
   urgent message waits the whole length of a long tool call (a 20 s `sleep` delayed one by 16 s in
   the live check, of which the pick was 1.4 s). The UI should show such a message as queued until
-  `messageDelivered` arrives. Interrupting the turn for it is a separate feature.
+  `messageDelivered` arrives. The way past the wait exists now: a send with `interrupt`
+  (`sessions/dispatch.ts`) stops the step and delivers at once; the "Stop and send" entry below is
+  the UI for it.
 - **Why deferred** — It is the CLI's behaviour, not the hub's; the hub already reports delivery and
   the UI does not exist yet.
 - **Cost later** — A user who sees no reaction for many seconds sends again or cancels.
-- **Trigger** — The session UI being built, or the owner asking for an interrupt.
+- **Trigger** — The session UI being built.
 
-## A transcript shows appended rules inside the user's message
+## A reloaded session shows the words only: no rule names, tool calls, thinking or notices
 
-- **What** — The hub appends relevance rules to the text the agent receives, in a `<rules>` block
-  after the user's words (`context/relevanceRules.ts`), and the SDK stores that whole text as the
-  user's message in the transcript (`sessionMessages`). A history view that renders the transcript
-  as is shows the rules as if the user typed them. The `rulesInjected` event carries the rule names
-  for the live view.
-- **Why deferred** — No history view exists yet.
-- **Cost later** — A history view must strip the `<rules>` block from user messages (the text up to
-  the hub's block is the user's own) and show the rules apart, or it misattributes them.
-- **Trigger** — The first view that renders a stored transcript.
+- **What** — `GET /api/v1/sessions/:id/messages` (`modules/sessions/transcript.ts`) returns the user's
+  and the agent's words in order, with the `<rules>` block the hub appends (`context/relevanceRules.ts`)
+  cut off the user's text and a `rulesAdded` flag where one was cut. It does not say which rules
+  came with a message: `sessionRuleInjections` holds rule ids per session with no link to a message,
+  and the names cannot be read back out of the block (a rule's own content may hold `### ` lines,
+  and a renamed or deleted rule no longer matches). Tool calls, thinking, `rulesInjected`,
+  `turnNotice`, cost and context events are not returned either, so a client that reconnects mid-turn
+  can rebuild the conversation but not the live view's extras. There is no `/sessions/:id/events`
+  route.
+- **Why deferred** — No UI exists yet, and the rule names need a record of which rules went with
+  which message, which is a migration and a write in the dispatch path (`sessions/relevance.ts`)
+  for a view nobody has asked for.
+- **Cost later** — A history view cannot show "these rules came with this message" after a reload,
+  only that some did. Fix: store the injected rule ids with the message (a column or a table keyed
+  by the transcript entry), and return them in the transcript; tool calls and thinking can be read
+  from the same `sessionMessages` rows the route already reads.
+- **Trigger** — The first history view that shows which rules came with a message, tool calls or
+  thinking after a reload.
 
 ## A cancelled turn can take a picked rule with it
 
 - **What** — A rule is recorded as sent in the session (`sessionRuleInjections`) before its message
   is handed over. A mid-turn message the model never reached is dropped when the turn is
-  cancelled (`sessions/turns.ts`), and the rule recorded for it is then never sent in that session.
-- **Why deferred** — It needs a cancel during the seconds between a mid-turn send and the next tool
-  boundary, after a pick that found a rule; undoing the record on a drop needs the turn to report
-  which dropped messages carried which rules.
+  cancelled with a plain cancel (`sessions/turns.ts`), and the rule recorded for it is then never
+  sent in that session. An interrupt does not drop it: the stopped turn's undelivered messages,
+  rules block included, are carried into the next turn's first message (`stopTurn`), so this is
+  the plain cancel only.
+- **Why deferred** — It needs a plain cancel during the seconds between a mid-turn send and the next
+  tool boundary, after a pick that found a rule; undoing the record on a drop needs the turn to
+  report which dropped messages carried which rules. Carrying the messages, as an interrupt does,
+  would contradict a cancel, which means stop.
 - **Cost later** — The rule is missing for the rest of that session, silently.
 - **Trigger** — Cancel being exposed in a UI, or a missed rule traced to a cancelled turn.
 
@@ -269,89 +282,179 @@
 - **Trigger** — Any change to the picker's instructions, its model id (`PICKER_MODEL`) or the index
   format, or an SDK or CLI version bump.
 
-## No route returns a session's transcript or missed events
+## Nothing runs the migrations or the seed when a stack starts, and the account token is empty
 
-- **What** — `shared/validation/Socket.ts` and `transport/ws/sessions.ts` say a reconnecting client
-  reloads what it missed over REST, but `transport/http/sessions.ts` has only the session list and
-  the single-session GET. `/sessions/:id/messages` and `/sessions/:id/events` answer 404. The first
-  end-to-end run saw a turn finish while the client was disconnected and had no route to read it.
-- **Why deferred** — No UI exists yet and the run's client resubscribed on its own.
-- **Cost later** — A UI cannot rebuild a missed turn, and the route has to strip the `<rules>` block
-  the picker appends to a user message (see the transcript entry above). A read of `sessionMessages`
-  behind the existing ownership check, plus the strip.
-- **Trigger** — The first UI that shows a session, or any client that reconnects mid-turn.
-
-## A fresh database has no user or account, and nothing creates them
-
-- **What** — A new database 401s or fails a foreign key until a `users` row and an `accounts` row
-  with the id in `AUTH_STUB_USER_ID` are inserted by hand (`createdAt` has no database default, so
-  the insert needs explicit timestamps). No route and no seed does it. `Account.token` is never read:
-  agents run on the token in the environment (`modules/sessions/account.ts` only needs the row).
-- **Why deferred** — One owner on one database that already has the rows; login is parked with the
-  auth stub.
-- **Cost later** — Every fresh deploy and every throwaway test stack needs the SQL. Fix: a
-  `bun run seed` that is safe to repeat, or drop the unused token column when auth is built.
-- **Trigger** — The first deploy to a new database, or the auth stub being replaced.
-
-## A safety-classifier stop ends a turn as completed and changes the model
-
-- **What** — When the CLI's safety classifier stops a request, the turn ends with `isError` false
-  and `terminalReason` completed, the answer text says it was stopped, and later turns run on the
-  fallback model `claude-sonnet-5` instead of the requested `claude-sonnet-5-5`, rewriting about
-  9,600 cached tokens. Nothing in the hub notices (`finishTurn` and `readStream` in
-  `modules/claude/execute.ts`).
-- **Why deferred** — Only the owner's recon-style prompts hit it so far.
-- **Cost later** — A user sees an answer that quietly came from a different model, and the cost
-  and cache numbers shift without a cause. Fix: when `modelUsage` names a model other than the one
-  requested, or the stop text appears, log it and send a session event the UI can show.
-- **Trigger** — The first agent used for real work by someone other than the owner, or any
-  unexplained model change in the tracker or the usage numbers.
-
-## The server has no health route and compose has no healthcheck
-
-- **What** — `/health` and `/api/v1/health` both answer 404, and `publicRoutes` is empty
-  (`transport/hooks/index.ts`). A booting or wedged hub cannot be told apart from a running one by
-  anything but its logs.
-- **Why deferred** — A single local compose stack, watched by its owner.
-- **Cost later** — No deploy check, no orchestrator readiness, and a test stack cannot wait on it.
-  Fix: one unauthenticated route listed in `publicRoutes` plus a compose healthcheck on it.
-- **Trigger** — Any deploy beyond the local compose stack, or a test stack that needs to wait for
-  the hub.
+- **What** — `bun run seed` (`database/seed.ts`) creates the `users` row and the `accounts` row for
+  `AUTH_STUB_USER_ID`, safe to repeat, and fails closed without a usable id. Two things remain.
+  First, nothing runs `bun run migrate` or `bun run seed` when compose starts: a fresh database
+  still needs both by hand before the hub answers anything but the health route. Second,
+  `Account.token` is kept on purpose and the seed writes it empty: agents run on the
+  `CLAUDE_CODE_OAUTH_TOKEN` in the hub's environment (`modules/sessions/account.ts` only needs the
+  row), and the column is for the per-account tokens the encrypted secrets store will hold, never
+  the environment's token copied in plain text.
+- **Why deferred** — The owner runs the two commands once per new database. Running them at every
+  start would work (the migrations take an advisory lock, the seed is idempotent) but changes how
+  the hub starts, which is the owner's call; the token column waits for the secrets store
+  (`TESSA_SECRETS_KEY`), which does not exist yet.
+- **Cost later** — Every new deploy or throwaway test stack needs the two commands, and a
+  deploy that forgets them serves 401s or foreign-key errors with the health route still green. An
+  empty token column that something starts reading would send an empty credential.
+- **Trigger** — The first deploy to a new database, or the secrets store being built (the seed then
+  writes the account's real token, or drops the column if per-account tokens are not wanted).
 
 ## A glob rule is not triggered by a write made through Bash
 
 - **What** — The GLOB hook matches `Read|Edit|Write` (`modules/claude/context/globRules.ts`). An
   agent that edits a matching file with `printf` or `sed` through Bash never triggers the rule; the
   run saw the README edited that way and the rule only applied because an earlier Read had already
-  sent it.
+  sent it. The note for rule authors exists now (the comment above `RuleTriggerSchema` in
+  `shared/validation/Rule.ts`: GLOB fires on the three tools, and a rule that must apply however a
+  file is changed is an ALWAYS rule); the UI is to show it when it is built.
 - **Why deferred** — Most edits go through the edit tools, and a Bash command's target file is hard
   to read reliably from the command.
-- **Cost later** — A GLOB rule can silently not apply on a fresh session that edits through Bash.
-  Fix: tell rule authors a must-apply rule is ALWAYS, or find the paths a Bash command writes.
-- **Trigger** — A GLOB rule seen missed on a Bash-made edit, or an agent given Bash but not the
-  edit tools.
+- **Cost later** — A GLOB rule can silently not apply on a fresh session that edits through Bash,
+  for an author the note did not reach. Fix: find the paths a Bash command writes, or show the note
+  where a rule's trigger is chosen.
+- **Trigger** — A GLOB rule seen missed on a Bash-made edit, an agent given Bash but not the edit
+  tools, or the rule editor in the UI being built (the note goes beside the GLOB choice).
 
-## The image installs an unpinned CLI the hub never uses
+## The picker's short rule index never reads its cache
 
-- **What** — `Dockerfile` fetches `claude.ai/install.sh` and gets the latest CLI (2.1.312 in the
-  run) while the SDK spawns its own bundled 2.1.311, the version the token constants were measured on.
-- **Why deferred** — Harmless today, since the installed one is not spawned.
-- **Cost later** — A rebuild can change an installed binary nobody asked for and invites confusion
-  about which version ran. Fix: pin it or drop the install.
-- **Trigger** — The next Dockerfile edit, or an SDK bump.
+- **What** — The picker's index of 7 short rules never reads its cache (about 660 tokens written
+  each call): the call is under the minimum cacheable length, so it is cost-neutral.
+- **Why deferred** — It changes no answer and costs the same either way (about $0.00015 a call).
+- **Cost later** — None until a library is large enough to pass the cache minimum, when the same
+  index starts reading the cache without any change here.
+- **Trigger** — A library with enough rules to pass the cache minimum.
 
-## Small leftovers from the first end-to-end run
+## The safety-stop notice is checked against fixtures only
 
-- **What** — (1) The picker's per-process temp directory `hub-picker-*`
-  (`modules/relevance/haikuPicker.ts`) is never removed. (2) pg logs a DeprecationWarning for a
-  query issued while another runs on one client (the `Promise.all` in `assertOwned`, `agents.ts`;
-  breaks at pg 9; see "Two library behaviors"). (3) The context breakdown read 8 tokens below the
-  API's first-call usage on sonnet 5.5 (5,316 expected, 5,299 shown) against a gap of 0 on haiku,
-  sonnet and opus earlier, so one constant is model-dependent. (4) The picker's index of 7 short
-  rules never reads its cache (about 660 tokens written each call): under the minimum cacheable
-  length, so cost-neutral.
-- **Why deferred** — None changes an answer; (3) sits below any limit that could be enforced.
-- **Cost later** — (1) grows by one empty directory per hub start; (2) a hard error after a pg
-  upgrade; (3) an enforced context limit would be off by a few tokens on that model.
-- **Trigger** — (1) and (2) the next edit to those files; (3) a context-size limit being enforced or
-  the next SDK or model bump; (4) a library with enough rules to pass the cache minimum.
+- **What** — `turnNotice` with kind `classifierStop` (`modules/claude/turnNotice.ts`) reads the
+  CLI's `model_refusal_fallback` and `model_refusal_no_fallback` system messages (typed in the SDK)
+  and the result's `safety_stops` count, a field the SDK's types do not declare. The model-change
+  notice reads `model_usage_since_last_result`, also undeclared, because `modelUsage` is cumulative
+  and on a resumed session still names every model the session used. No classifier stop could be
+  provoked live (the documented refusal test string did not trigger one on sonnet 5.5), so the stop
+  path is tested against a stream fixture, not a capture; the model-change path was seen only as
+  silence (no notice on 12 real turns, tools included).
+- **Why deferred** — A real stop needs the kind of prompt that hit it once, which is not worth
+  provoking on the owner's account.
+- **Cost later** — If the real message differs from the type definitions, or an SDK bump renames the
+  undeclared fields, a stop goes unannounced (the notice is silent, not wrong), and a missing
+  `model_usage_since_last_result` makes every turn of a session that ever changed model announce
+  `modelChanged` again.
+- **Trigger** — The first real classifier stop (compare its stream with the fixture in
+  `server/test/turn-notices.test.ts`), or the SDK version in bun.lock moving past 0.3.312.
+
+## The UI needs a "Stop and send" control for a queued message
+
+- **What** — A dispatch can carry `interrupt` (`sessions/dispatch.ts`, the socket's `send`): the
+  running step is stopped and the new message is delivered at once, instead of waiting for the next
+  tool boundary. The `turnInterrupted` event marks where the stopped turn's streamed text becomes
+  discarded, and the transcript flags the message `interrupted`. The UI
+  shows nothing about it on the first send. Once a message is queued (the agent is still working),
+  that queued message gets its own "Stop and send" control, not a changed send button. Clicking it
+  asks to confirm: "Stop the agent's current step and send this now? A running command is killed
+  and may leave a half-done state, and text the agent was still writing is discarded." Text the
+  agent had streamed to the screen before the stop is marked discarded in the transcript view,
+  because the model never sees it.
+- **Why deferred** — No UI exists; the hub option comes first so the control is a thin caller.
+- **Cost later** — With only the queued path, a user who changes direction while the agent writes a
+  large file waits for the whole generation and ends with the unwanted file on disk (the spike
+  measured 7,850 output tokens and about 30 s against about 1,540 tokens and 0.8 s with a stop,
+  and the queued path leaves the file in history for every later call).
+- **Trigger** — The first UI that sends a message to an agent.
+
+## Agents that dispatch must be able to interrupt as a first-class option
+
+- **What** — The manager agent's hub dispatch tool (not built) must offer `interrupt` next to the
+  message, with the same meaning as the user's control, because agents will use it for most
+  mid-run changes and the user will mostly tell them to. The hub writes the line telling the
+  target its previous step was interrupted. The tool's description must say when to use it (the new
+  instruction invalidates work in progress) and when plain queueing is better (an addition that
+  keeps the work).
+- **Why deferred** — The tool does not exist yet; the dispatch function's `interrupt` option is
+  built, so the tool only passes it through.
+- **Cost later** — A tool shaped without it gets a breaking change later, and agents are stuck on
+  the slow queued path in the meantime.
+- **Trigger** — The manager agent's dispatch tool being built (the second caller of dispatch).
+- **The wording, short on purpose** (the interrupt build uses the second text as the line the hub
+  puts in front of the force-sent message; the tool uses the first as its `interrupt` description)
+  - Tool description: "interrupt: stop the target's current step, then deliver this message. Use it
+    only when the target's running work is no longer wanted: a long job that must be stopped or
+    restarted, new information makes finishing the job pointless, or the target has only just
+    started a long message or file write and the direction has changed (stopping early saves
+    context). To add to the work, send normally: that queues the message for the next step and
+    keeps the work. An interrupt is not a clean undo: a command killed part-way can leave
+    half-finished changes even though its result says the call was rejected, and a process started
+    detached keeps running. Text the target was still writing is discarded. The target is told it
+    was interrupted; tell it what to check or undo."
+  - Line to the target: "The hub interrupted your previous step because a new message arrived. A
+    command that was running was killed part-way and may have left partial changes, even if its
+    result says it was rejected; text you were still writing was discarded. Check the state before
+    you continue." (`INTERRUPT_NOTE` in `sessions/interruptNote.ts`)
+
+## A stopped generation's tokens and cost are reported as zero
+
+- **What** — When an interrupt (or a cancel) stops the model mid-generation, the SDK's result
+  reports no usage for the call it aborted: no usage row at all, or a row of zeros
+  (`claude/usage.ts`), and the `cost` event says 0 for that turn. The live run stopped a 400-line
+  Write about 6 s into its generation (the control run that finished it spent 11,265 output tokens
+  and 99.9 s, about $0.16 by the SDK's estimate), and the stopped turn recorded nothing. So usage
+  and the cost event under-report every stopped generation by what it had produced, about 120 output
+  tokens per second of generation at that rate.
+- **Why deferred** — The hub has no number to record: the SDK does not report the partial call, and
+  estimating it from the streamed deltas would be an invented figure in a table read as tokens.
+- **Cost later** — Session totals, the dashboard and any budget built on them read low for sessions
+  that interrupt often; the plan limit is still spent.
+- **Trigger** — A budget or quota feature reading the usage table, or an SDK release that reports
+  an aborted call's usage.
+
+## An interrupted command can leave half-done changes
+
+- **What** — An interrupt kills the running tool part-way, and its tool result says the call was
+  rejected, which the model reads as "nothing ran" (a resumed agent said the killed command "was
+  rejected and never completed"). A command that wrote files can leave them half-written. The hub's
+  note tells the agent to check the state (`sessions/interruptNote.ts`); nothing checks it for the
+  agent. In the confined hub nothing survives the stop: the live run killed a foreground command
+  within 0.5 s and a `setsid`-detached one with it, because the hub closes the stopped turn's CLI
+  and bubblewrap's PID namespace (`--unshare-all`, `--die-with-parent`, `claude/confine.ts`) ends
+  every process in the sandbox. The spike's surviving `setsid` process was unconfined. The same
+  holds at the end of every turn: a command the agent started in the background dies with its turn's
+  CLI.
+- **Why deferred** — What a killed command left behind depends on the command; only the agent can
+  judge it, and the note asks it to.
+- **Cost later** — An agent that ignores the note works on top of a half-written file or a
+  half-run migration.
+- **Trigger** — A half-done change traced to an interrupt, or the manager agent's dispatch tool
+  being built (its description must carry the same warning).
+
+## An interrupt restarts the agent process instead of keeping the query alive
+
+- **What** — An interrupt cancels the running turn and starts a new resumed turn with a fresh CLI
+  (option B). Keeping the query alive and pushing the message into it after `interrupt()` (option
+  A, spiked: 14 of 14 runs answered 0.8 to 1.0 s after the push) is not built. Measured through the
+  confined hub: the stopped turn ends within about 0.6 s, the pick takes 1.3 to 2.2 s alongside it,
+  and the new turn's first token comes 2.5 to 3.7 s after the pick, so 4.1 to 5.9 s from the send
+  to the first token, against about 0.8 s plus the pick for option A. A resume also writes about
+  500 to 1,000 cache tokens (each new turn's `cacheCreationTokens` in the run: 487 to 986).
+- **Why deferred** — Option A needs the turn loop to outlive an aborted result (it ends the turn at
+  the first result today) and to keep delivery and usage honest across it; option B reuses the
+  cancel and resume paths every turn already takes.
+- **Cost later** — About 2 to 3 s more per interrupt, and 500 to 1,000 cache tokens written.
+- **Trigger** — The owner calling the interrupt slow, or the manager agent interrupting often
+  enough that the restart shows in usage.
+
+## The transcript lists the CLI's interruption marker as a user message
+
+- **What** — When a turn is stopped, the CLI writes a user entry "[Request interrupted by user]" or
+  "[Request interrupted by user for tool use]" into the transcript, and
+  `GET /api/v1/sessions/:id/messages` (`sessions/transcript.ts`) returns it as a user message,
+  though the user never wrote it. Seen live after every interrupt and cancel.
+- **Why deferred** — Dropping it hides that a plain cancel happened (an interrupt's next message
+  already carries `interrupted`); turning it into a flag on the stopped answer is a choice of what
+  a history view shows, and no view exists.
+- **Cost later** — A history view shows the marker as if the user had typed it. Fix: leave out a
+  user entry whose whole text is one of the two markers, or return it as a `stopped` flag; indexes
+  after it shift once, which matters only to a client already holding them.
+- **Trigger** — The first history view built on the transcript route.

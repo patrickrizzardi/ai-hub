@@ -1,16 +1,19 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { HookCallback, SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
+import * as v from 'valibot';
 import { YinzerFlow } from 'yinzerflow';
 import type Rule from '../database/models/Rules';
 import type { RecordInjections } from '../modules/claude/context/globRules';
 import { withRules } from '../modules/claude/context/relevanceRules';
-import type { RunOptions, SessionRef, startTurn } from '../modules/claude/execute';
+import type { RunOptions, SessionRef, startTurn, TurnPrompt } from '../modules/claude/execute';
 import { composeSystemPrompt } from '../modules/claude/platformPrompt';
 import { PickFailure } from '../modules/relevance/picker';
+import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 
@@ -30,15 +33,24 @@ import type { Harness, SocketClient } from './harness';
  */
 
 interface RunnerCall {
-  prompt: string;
+  prompt: TurnPrompt;
   session: SessionRef;
   options: RunOptions;
+  // ids of earlier messages the first message carries (ExecuteExtras.carried)
+  carried: Array<string>;
 }
 
 const calls: Array<RunnerCall> = [];
 
-// What every stub turn streams, in order, each stamped with the session's id.
-const stubEvents = (sessionId: string): Array<SessionEvent> => [
+// What every stub turn streams, in order, each stamped with the session's id; a cancelled turn
+// ends cancelled, listing what it never delivered.
+const stubEvents = (
+  sessionId: string,
+  {
+    cancelled = false,
+    undelivered = [],
+  }: { cancelled?: boolean; undelivered?: Array<string> } = {},
+): Array<SessionEvent> => [
   { type: 'thinking', block: 0, text: 'thinking it over', sessionId },
   { type: 'answer', block: 1, text: 'hello back', sessionId },
   { type: 'context', used: 10, max: 200_000, percent: 0, sessionId },
@@ -47,51 +59,86 @@ const stubEvents = (sessionId: string): Array<SessionEvent> => [
     type: 'turnEnd',
     resultUuid: crypto.randomUUID(),
     isError: false,
-    cancelled: false,
-    terminalReason: null,
-    undelivered: [],
+    cancelled,
+    terminalReason: cancelled ? 'aborted_tools' : null,
+    undelivered,
     sessionId,
   },
 ];
 
-// A turn whose first message starts with HOLD stays open until the test releases it, keeping
-// every message sent into it; any other turn ends on its own a moment after it starts.
+// A turn whose newest message (the last block of a first message of several) starts with HOLD
+// stays open until the test releases it, keeping every message sent into it; cancel then ends it
+// cancelled, with what was sent into it undelivered, as a stop before the next tool boundary does.
+// One whose message also holds IGNORES_CANCEL finishes only when released, as a turn that ended on
+// its own just as the cancel was sent, before folding in what was sent into it, which it then lists
+// undelivered. Any other turn ends on its own a moment after it starts.
 const HOLD = 'HOLD';
-const held = new Map<string, { sent: Array<string>; release: () => void }>();
+const IGNORES_CANCEL = 'ignores cancel';
+interface HeldTurn {
+  sent: Array<string>;
+  // the ids send() gave the messages in `sent`
+  ids: Array<string>;
+  release: () => void;
+  cancelled: () => boolean;
+}
+const held = new Map<string, HeldTurn>();
 
-const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
-  calls.push({ prompt, session, options });
+const newestText = (prompt: TurnPrompt): string =>
+  typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+
+const stubRunner: typeof startTurn = (prompt, session, options, { emit, carried = [] }) => {
+  calls.push({ prompt, session, options, carried });
   const sent: Array<string> = [];
-  const released = Promise.withResolvers<void>();
-  if (prompt.startsWith(HOLD)) held.set(session.id, { sent, release: released.resolve });
-  else released.resolve();
+  const ids: Array<string> = [];
+  const released = Promise.withResolvers<boolean>();
+  let cancelRequested = false;
+  const text = newestText(prompt);
+  if (text.startsWith(HOLD)) {
+    held.set(session.id, {
+      sent,
+      ids,
+      release: () => {
+        released.resolve(false);
+      },
+      cancelled: () => cancelRequested,
+    });
+  } else {
+    released.resolve(false);
+  }
+  const cancel = (): void => {
+    cancelRequested = true;
+    if (!text.includes(IGNORES_CANCEL)) released.resolve(true);
+  };
   let finished = false;
   const done = (async () => {
     // after dispatch has returned, as a real turn's first event is
     await Bun.sleep(5);
-    await released.promise;
+    const cancelled = await released.promise;
     finished = true;
-    for (const event of stubEvents(session.id)) emit(event);
+    const undelivered = cancelled || text.includes(IGNORES_CANCEL) ? ids : [];
+    for (const event of stubEvents(session.id, { cancelled, undelivered })) emit(event);
     return {
       blocks: [],
       resultUuid: crypto.randomUUID(),
       isError: false,
-      cancelled: false,
-      terminalReason: null,
+      cancelled,
+      terminalReason: cancelled ? 'aborted_tools' : null,
       turnUsd: 0,
       totalUsd: 0,
       contextUsed: 10,
       contextMax: 200_000,
-      undelivered: [],
+      undelivered: undelivered.map((id, i) => ({ id, text: sent[i] ?? '' })),
       systemPrompt: [],
     };
   })();
-  const send = (text: string): string | null => {
+  const send = (message: string): string | null => {
     if (finished) return null;
-    sent.push(text);
-    return crypto.randomUUID();
+    const id = crypto.randomUUID();
+    sent.push(message);
+    ids.push(id);
+    return id;
   };
-  return { send, cancel: () => undefined, done };
+  return { send, cancel, done };
 };
 
 // The relevance picker's stand-in: it records what it was shown and answers as `pickWith` says,
@@ -248,6 +295,23 @@ describe('a path with no route', () => {
   );
 });
 
+describe('the health route', () => {
+  // Medium tier (an endpoint). Bug caught: the check left behind authentication (the compose
+  // healthcheck sends no credentials, so the container would be unhealthy forever), or the public
+  // list widened to more than the one path, or a body that carries anything beyond ok.
+  test(
+    'answers 200 { ok: true } with no sign-in while the routes beside it stay protected',
+    async () => {
+      const health = await fetch(`${h.baseUrl}/api/v1/health`);
+      expect(health.status).toBe(200);
+      expect(await health.json()).toEqual({ ok: true });
+      expect((await fetch(`${h.baseUrl}/api/v1/sessions`)).status).toBe(401);
+      expect((await fetch(`${h.baseUrl}/api/v1/health/other`)).status).toBe(401);
+    },
+    LIVENESS,
+  );
+});
+
 describe('opening the session socket', () => {
   // High tier (authentication). Bug caught: an upgrade accepted from a foreign page (cross-site
   // websocket hijacking) or from nobody signed in, or a refusal whose status says the wrong thing
@@ -356,6 +420,11 @@ describe("one user's session, reached by another", () => {
       "dispatch A's agent in B's project",
       () => ({ type: 'send', agentId: a.agentId, projectId: b.projectId, text: 'hi' }),
       'No such agent',
+    ],
+    [
+      "interrupt A's session",
+      () => ({ type: 'send', sessionId, text: 'hi', interrupt: true }),
+      'No such session',
     ],
     [
       "dispatch A's agent in A's project",
@@ -1134,9 +1203,9 @@ describe('relevance-triggered rules', () => {
   const heldSession = async (
     client: SocketClient,
     u: { agentId: number; projectId: number },
-  ): Promise<{ sessionId: string; turn: { sent: Array<string>; release: () => void } }> => {
+    text = `${HOLD} on`,
+  ): Promise<{ sessionId: string; turn: HeldTurn }> => {
     const before = calls.length;
-    const text = `${HOLD} on`;
     client.send({ type: 'send', agentId: u.agentId, projectId: u.projectId, text });
     const started = (): RunnerCall | undefined =>
       calls.slice(before).find((c) => c.prompt === text && held.has(c.session.id));
@@ -1294,6 +1363,43 @@ describe('relevance-triggered rules', () => {
     LIVENESS,
   );
 
+  // Medium tier. Bug caught: a failed record of the picked rule (here the rule deleted while the
+  // pick ran, so the database refuses the row) breaking the dispatch or sending the rule anyway,
+  // instead of the bare message going out, with the pick still recorded as having injected nothing.
+  test(
+    'sends the bare message when recording the picked rule fails',
+    async () => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+      try {
+        pickWith = async () => {
+          expect((await h.api(u.user, 'DELETE', `/api/v1/rules/${u.login}`)).status).toBe(204);
+          return { ruleIds: [u.login], model: 'claude-haiku-test', usage: USAGE };
+        };
+        const text = 'build the login endpoint';
+        const sessionId = await sendTurn(socket, {
+          agentId: u.agentId,
+          projectId: u.projectId,
+          text,
+        });
+        expect(runsOf(sessionId)[0]?.prompt).toBe(text);
+        expect(socket.received.filter((m) => m.type === 'rulesInjected')).toEqual([]);
+        expect(logged.mock.calls.flat().join(' ')).toContain('Recording relevance rules');
+        await rowCount(sessionId, 1);
+        expect((await usageRows(sessionId))[0]).toMatchObject({
+          outcome: 'ok',
+          pickedRuleIds: [u.login],
+          injectedRuleIds: [],
+        });
+      } finally {
+        logged.mockRestore();
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
   // Medium tier. Bug caught: a slow pick for one mid-turn message letting the next one overtake it
   // into the running turn, or a mid-turn message's rules not appended or reported as a new turn.
   test(
@@ -1361,6 +1467,282 @@ describe('relevance-triggered rules', () => {
       } finally {
         await socket.close();
       }
+    },
+    LIVENESS,
+  );
+  describe('a message sent with interrupt', () => {
+    // The session events after `before` that belong to the session, by type.
+    const typesAfter = (client: SocketClient, sessionId: string, before: number): Array<string> =>
+      client.received
+        .slice(before)
+        .filter((m) => m.sessionId === sessionId)
+        .map((m) => m.type as string);
+
+    // Medium tier (the interrupt flow), one row per way the hub treats an interrupt differently.
+    // Bug caught: an interrupt that does not cancel the running turn, or starts the new turn as a
+    // fresh conversation; the note missing, sent when nothing was stopped (no turn, or a turn that
+    // finished on its own as the cancel went out), or put anywhere but first; a message the stopped
+    // turn never delivered dropped, reordered, sent after the new one or not reported as carried;
+    // the picked rule missing from the new message, or the picker run with skipRelevance; the
+    // session's title (the stored user text) taking the note; turnInterrupted missing, sent for a
+    // turn that was not stopped, or arriving after the new turn's events.
+    test.each([
+      { case: 'stops a running turn', turn: 'running', queued: true, skip: false, noted: true },
+      { case: 'with skipRelevance', turn: 'running', queued: false, skip: true, noted: true },
+      { case: 'with no turn running', turn: 'none', queued: false, skip: false, noted: false },
+      { case: 'racing a turn ending', turn: 'ending', queued: true, skip: false, noted: false },
+    ] as const)(
+      '$case',
+      async ({ turn: running, queued, skip, noted }) => {
+        const u = await setUpAgent();
+        const socket = await opened(h.connect(u.user));
+        try {
+          const first = running === 'ending' ? `${HOLD} on, ${IGNORES_CANCEL}` : `${HOLD} on`;
+          const { sessionId, turn } = await heldSession(socket, u, first);
+          if (queued) {
+            socket.send({ type: 'send', sessionId, text: 'queued first' });
+            await eventually(async () => turn.sent.length === 1);
+          }
+          if (running === 'none') {
+            turn.release();
+            await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+          }
+          pickWith = picking(u.login);
+          const picksBefore = picks.length;
+          const before = socket.received.length;
+          const text = 'stop, build the login instead';
+          socket.send({ type: 'send', sessionId, text, interrupt: true, skipRelevance: skip });
+          if (running === 'ending') {
+            await eventually(async () => turn.cancelled());
+            turn.release();
+          }
+          await eventually(async () => runsOf(sessionId).length === 2);
+          const next = runsOf(sessionId)[1];
+          const sent = skip ? text : withRules(text, [loginBody]);
+          const carried = running === 'none' ? [] : turn.sent;
+          const blocks = [...(noted ? [INTERRUPT_NOTE_BLOCK] : []), ...carried, sent];
+          expect(next?.prompt).toEqual(blocks.length === 1 ? sent : blocks);
+          expect(next?.carried).toEqual(running === 'none' ? [] : turn.ids);
+          expect(next?.session.resume).toBe(true);
+          expect(turn.cancelled()).toBe(running !== 'none');
+          expect(picks.length).toBe(picksBefore + (skip ? 0 : 1));
+          await socket.next(
+            (m) =>
+              m.type === 'turnEnd' &&
+              m.sessionId === sessionId &&
+              socket.received.indexOf(m) > before &&
+              typesAfter(socket, sessionId, before).filter((t) => t === 'turnEnd').length ===
+                (running === 'none' ? 1 : 2),
+          );
+          const handover = skip ? [] : ['rulesInjected'];
+          const stopped = running === 'none' ? [] : stubEvents(sessionId).map((e) => e.type);
+          expect(typesAfter(socket, sessionId, before)).toEqual([
+            ...stopped,
+            ...(noted ? ['turnInterrupted'] : []),
+            ...handover,
+            ...stubEvents(sessionId).map((e) => e.type),
+          ]);
+          if (noted) {
+            expect(socket.received.find((m) => m.type === 'turnEnd')).toMatchObject({
+              sessionId,
+              cancelled: true,
+              undelivered: turn.ids,
+            });
+          }
+          const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+          expect(session.json.title).toBe(first);
+        } finally {
+          await socket.close();
+        }
+      },
+      LIVENESS,
+    );
+
+    // Medium tier. Bug caught: a message sent while an interrupt waits for the stopped turn to end
+    // overtaking it (starting a turn of its own, or carried into the note's message ahead of the
+    // interrupt), instead of waiting its turn and going into the new turn after it.
+    test(
+      'keeps a message sent during the interrupt behind it',
+      async () => {
+        const u = await setUpAgent();
+        const socket = await opened(h.connect(u.user));
+        try {
+          const { sessionId } = await heldSession(socket, u);
+          pickWith = async (message) => {
+            if (message.endsWith('now')) await Bun.sleep(80);
+            return { ruleIds: [], model: null, usage: null };
+          };
+          const text = `${HOLD} change of plan now`;
+          socket.send({ type: 'send', sessionId, text, interrupt: true });
+          socket.send({ type: 'send', sessionId, text: 'and one more thing' });
+          await eventually(async () => held.get(sessionId)?.sent.length === 1);
+          expect(runsOf(sessionId).map((run) => run.prompt)).toEqual([
+            `${HOLD} on`,
+            [INTERRUPT_NOTE_BLOCK, text],
+          ]);
+          expect(held.get(sessionId)?.sent).toEqual(['and one more thing']);
+          held.get(sessionId)?.release();
+        } finally {
+          await socket.close();
+        }
+      },
+      LIVENESS,
+    );
+  });
+});
+
+describe("a session's transcript", () => {
+  const rule = { name: 'Login security', content: 'Hash passwords with argon2id.' };
+  const at = (second: number): string => `2026-10-29T06:00:0${second}.000Z`;
+
+  // The entries of a real two-message turn as the SDK mirrors them, in the shapes a live run
+  // stored (sessionStore.append): the user's prompt with the hub's rules block, bookkeeping, a
+  // tool call and its result, a message sent mid-turn, and the final answer.
+  const entries = (sessionId: string): Array<SessionStoreEntry> => [
+    { type: 'custom-title', customTitle: 'Work', sessionId },
+    {
+      type: 'queue-operation',
+      operation: 'enqueue',
+      content: withRules('build login', [rule]),
+      sessionId,
+    },
+    {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      timestamp: at(1),
+      message: { role: 'user', content: withRules('build login', [rule]) },
+    },
+    { type: 'attachment', uuid: crypto.randomUUID(), attachment: { type: 'environment' } },
+    {
+      type: 'assistant',
+      uuid: crypto.randomUUID(),
+      timestamp: at(2),
+      message: {
+        role: 'assistant',
+        content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }],
+      },
+    },
+    {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      timestamp: at(3),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: 't1', content: 'a secret file listing' }],
+      },
+    },
+    {
+      type: 'attachment',
+      uuid: crypto.randomUUID(),
+      timestamp: at(4),
+      attachment: { type: 'queued_command', commandMode: 'prompt', prompt: 'also add logout' },
+    },
+    {
+      type: 'assistant',
+      uuid: crypto.randomUUID(),
+      timestamp: at(5),
+      message: { role: 'assistant', content: [{ type: 'text', text: 'Done: login and logout.' }] },
+    },
+    {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      isMeta: true,
+      timestamp: at(6),
+      message: { role: 'user', content: 'a caveat the CLI wrote itself' },
+    },
+    // the first message of a turn an interrupt started: the hub's note, a message the stopped
+    // turn never delivered (with its rules), then the new message
+    {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      timestamp: at(7),
+      message: {
+        role: 'user',
+        content: [
+          { type: 'text', text: INTERRUPT_NOTE_BLOCK },
+          { type: 'text', text: withRules('also hash them', [rule]) },
+          { type: 'text', text: 'stop, use sessions' },
+        ],
+      },
+    },
+  ];
+
+  // Medium tier (an endpoint), with the authorization negative. Bug caught: a transcript that
+  // shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
+  // the middle of an interrupt's message included), loses the interrupted or mid-turn marker or
+  // the order, lists tool results or the CLI's bookkeeping as messages, pages wrongly (after,
+  // limit), or answers another user's session.
+  test(
+    "returns the words in order with the hub's additions cut off, pages, and refuses another user",
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      let sessionId: string;
+      try {
+        sessionId = await startSession(socket, u.agentId, u.projectId);
+      } finally {
+        await socket.close();
+      }
+      const { sessionStore } = await import('../modules/claude/sessionStore');
+      await sessionStore.append({ projectKey: 'unused', sessionId }, entries(sessionId));
+
+      const path = `/api/v1/sessions/${sessionId}/messages`;
+      const all = await h.api(u.user, 'GET', path);
+      expect(all.status).toBe(200);
+      const transcript = v.parse(TranscriptSchema, all.json);
+      expect(transcript.total).toBe(4);
+      expect(transcript.messages).toEqual([
+        {
+          index: 0,
+          role: 'user',
+          text: 'build login',
+          timestamp: at(1),
+          midTurn: false,
+          rulesAdded: true,
+          interrupted: false,
+        },
+        {
+          index: 1,
+          role: 'user',
+          text: 'also add logout',
+          timestamp: at(4),
+          midTurn: true,
+          rulesAdded: false,
+          interrupted: false,
+        },
+        {
+          index: 2,
+          role: 'assistant',
+          text: 'Done: login and logout.',
+          timestamp: at(5),
+          midTurn: false,
+          rulesAdded: false,
+          interrupted: false,
+        },
+        {
+          index: 3,
+          role: 'user',
+          text: 'also hash them\n\nstop, use sessions',
+          timestamp: at(7),
+          midTurn: false,
+          rulesAdded: true,
+          interrupted: true,
+        },
+      ]);
+      expect(all.text).not.toContain('argon2id');
+      expect(all.text).not.toContain('hub-note');
+
+      const second = await h.api(u.user, 'GET', `${path}?after=0&limit=1`);
+      expect(second.json.messages.map((m: { index: number }) => m.index)).toEqual([1]);
+      expect(second.json.total).toBe(4);
+      expect((await h.api(u.user, 'GET', `${path}?after=3`)).json).toEqual({
+        messages: [],
+        total: 4,
+      });
+      expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
+
+      const other = await h.newUser();
+      expect((await h.api(other, 'GET', path)).status).toBe(404);
     },
     LIVENESS,
   );

@@ -67,3 +67,83 @@ describe('another user’s library items', () => {
     LIVENESS,
   );
 });
+
+describe('an agent that links another user’s rule or runbook', () => {
+  // High tier (authorization). Bug caught: an agent save that links user A's rule or runbook
+  // answers 500 (the database's composite foreign key firing) instead of the 404 the ownership
+  // check gives, or, if that check and the key both went, links across users silently.
+  test.each([
+    ['rule', '/api/v1/rules', 'ruleIds'],
+    ['runbook', '/api/v1/runbooks', 'runbookIds'],
+  ] as const)(
+    'a save or update linking user A’s %s answers 404 and links nothing',
+    async (_type, path, linkField) => {
+      const userA = await h.newUser();
+      const userB = await h.newUser();
+      const item = resources.find(([, itemPath]) => itemPath === path)?.[2] ?? {};
+      const theirs = await h.api(userA, 'POST', path, item);
+      expect(theirs.status).toBe(201);
+      const agentBody = (links: Array<number>) => ({
+        name: 'A',
+        definition: '',
+        defaultModel: 'sonnet',
+        defaultEffort: 'low',
+        tools: [],
+        ruleIds: [],
+        runbookIds: [],
+        projectIds: [],
+        [linkField]: links,
+      });
+
+      const refused = await h.api(userB, 'POST', '/api/v1/agents', agentBody([theirs.json.id]));
+      expect(refused.status).toBe(404);
+      expect((await h.api(userB, 'GET', '/api/v1/agents')).json).toEqual([]);
+
+      const mine = await h.api(userB, 'POST', '/api/v1/agents', agentBody([]));
+      expect(mine.status).toBe(201);
+      const updated = await h.api(
+        userB,
+        'PUT',
+        `/api/v1/agents/${mine.json.id}`,
+        agentBody([theirs.json.id]),
+      );
+      expect(updated.status).toBe(404);
+      expect((await h.api(userB, 'GET', `/api/v1/agents/${mine.json.id}`)).json[linkField]).toEqual(
+        [],
+      );
+    },
+    LIVENESS,
+  );
+});
+
+describe('a duplicate name', () => {
+  // Medium tier (an endpoint's error state a caller handles differently). Bug caught: a second
+  // rule or runbook with a name the user already uses answering 500 instead of 409, on create and
+  // on a rename; and the unique index applying across users instead of per user.
+  test.each([
+    ['rule', '/api/v1/rules'],
+    ['runbook', '/api/v1/runbooks'],
+  ] as const)(
+    'a %s named like one the user has answers 409, for another user it is fine',
+    async (_type, path) => {
+      const userA = await h.newUser();
+      const userB = await h.newUser();
+      const body = (name: string) => ({
+        ...(resources.find(([, itemPath]) => itemPath === path)?.[2] ?? {}),
+        name,
+      });
+      expect((await h.api(userA, 'POST', path, body('Same'))).status).toBe(201);
+      const duplicate = await h.api(userA, 'POST', path, body('Same'));
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.json.error).toContain('already have');
+
+      const other = await h.api(userA, 'POST', path, body('Other'));
+      expect(other.status).toBe(201);
+      expect((await h.api(userA, 'PUT', `${path}/${other.json.id}`, body('Same'))).status).toBe(
+        409,
+      );
+      expect((await h.api(userB, 'POST', path, body('Same'))).status).toBe(201);
+    },
+    LIVENESS,
+  );
+});

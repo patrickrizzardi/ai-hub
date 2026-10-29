@@ -9,12 +9,18 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
  * in its command_lifecycle messages, which is how the caller learns the message was delivered.
  * priority 'next' folds the message into the running turn at the next tool boundary. close ends
  * the iterable once the queue is empty, and a push after close is dropped.
+ *
+ * A message is one text, or several sent as the text blocks of one user message, in order (the
+ * turn an interrupt starts, sessions/dispatch.ts).
  */
 export interface TurnInput {
   iterable: AsyncIterable<SDKUserMessage>;
-  push: (content: string, priority?: 'next') => string;
+  push: (content: string | Array<string>, priority?: 'next') => string;
   close: () => void;
 }
+
+const messageContent = (content: string | Array<string>): SDKUserMessage['message']['content'] =>
+  typeof content === 'string' ? content : content.map((text) => ({ type: 'text', text }));
 
 export const createTurnInput = (): TurnInput => {
   const queue: Array<SDKUserMessage> = [];
@@ -46,12 +52,12 @@ export const createTurnInput = (): TurnInput => {
     }
   };
 
-  const push = (content: string, priority?: 'next'): string => {
+  const push = (content: string | Array<string>, priority?: 'next'): string => {
     const uuid = crypto.randomUUID();
     if (!closed) {
       queue.push({
         type: 'user',
-        message: { role: 'user', content },
+        message: { role: 'user', content: messageContent(content) },
         parent_tool_use_id: null,
         uuid,
         ...(priority === undefined ? {} : { priority }),

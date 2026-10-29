@@ -13,10 +13,17 @@ const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
  *            agent and project the session was started with (agentId and projectId are ignored).
  *            The connection follows the session from then on. skipRelevance true sends the
  *            message without asking the relevance picker for rules (sessions/relevance.ts), for a
- *            continuation of the same task; absent or false, the picker runs.
+ *            continuation of the same task; absent or false, the picker runs. interrupt true, for
+            a session whose turn is running, stops that turn's current step and delivers the
+            message at once in a new turn, with the hub's note that the step was interrupted and
+            any messages the stopped turn had not delivered yet (sessions/dispatch.ts); absent or
+            false, the message waits for the running turn's next tool boundary. With no turn
+            running it is an ordinary send.
  * cancel     stops the session's running turn; nothing happens when none is running
  * subscribe  follows a session's live events from now on, e.g. after a reconnect. Events sent
- *            while the client was away are not replayed: the client reloads them over REST.
+ *            while the client was away are not replayed: the client reloads the conversation over
+ *            REST (GET /api/v1/sessions/:id/messages, see Transcript.ts), which carries the words
+ *            only, not the live events.
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.variant('type', [
@@ -32,6 +39,7 @@ export const ClientMessageSchema = v.variant('type', [
       v.maxLength(100_000),
     ),
     skipRelevance: v.optional(v.boolean()),
+    interrupt: v.optional(v.boolean()),
   }),
   v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('subscribe'), sessionId: SessionIdSchema }),

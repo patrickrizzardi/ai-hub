@@ -9,11 +9,12 @@ import { resolveLaunchProject } from '../projects/launch';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
+import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
 import { ownedSession } from './sessions';
-import { deliver, runningTurn } from './turns';
-import type { StartTurn } from './turns';
+import { deliver, runningTurn, startAfterStop, stopTurn } from './turns';
+import type { StartTurn, StoppedTurn } from './turns';
 
 /*
  * A user's message to an agent: one turn of one of the user's agents, inside one of that agent's
@@ -37,6 +38,26 @@ import type { StartTurn } from './turns';
  * messages are handed over one at a time, in the order they arrived (inSessionOrder), while a
  * running turn carries on untouched.
  *
+ * A message sent with `interrupt` does not wait for the running turn's next tool boundary. In the
+ * session's order like any other message, once the session is known to be the user's:
+ *  1. the next turn's options are built, then the running turn is cancelled, before the picker, so
+ *     the agent stops spending while the pick runs;
+ *  2. the pick runs while the cancel settles; a picked rule is recorded and appended to the
+ *     message exactly as for any other message;
+ *  3. once the cancelled turn has ended, a new turn of the same session starts (resumed, same
+ *     agent and project). Its first message holds, as text blocks in this order: the hub's note
+ *     saying the previous step was interrupted (interruptNote.ts), the messages the stopped turn
+ *     never delivered, in the order they arrived, and then the new message. Nothing is dropped or
+ *     reordered, and those carried messages are reported delivered when the new turn starts them.
+ *     A turnInterrupted event goes out before the new turn's events, after the stopped turn's
+ *     turnEnd, so a client can mark the text the agent streamed before the stop as discarded.
+ * Messages sent meanwhile wait behind the interrupt in the session's order; those that came before
+ * it were handed to the running turn already and are carried with the rest (a message still being
+ * picked for holds the interrupt's cancel back until its pick ends, at most the picker's cap). If the
+ * turn finished on its own before the cancel reached it, or failed, the message starts a plain new
+ * turn with no note, anything left undelivered ahead of it in the same first message. With no turn
+ * running, or one that ended before the cancel was sent, it is a plain send.
+ *
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
@@ -54,6 +75,8 @@ export type DispatchInput = DispatchTarget & {
   text: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
+  // true stops the running turn and delivers the message at once (see the header)
+  interrupt?: boolean;
   attach: (sessionId: string) => Emit;
 };
 
@@ -74,8 +97,11 @@ export const sessionTitle = (text: string): string =>
 
 const turnStarter =
   ({ sessionId, accountId, options, emit }: TurnSetup, runner: Runner): StartTurn =>
-  (text, resume) =>
-    runner(text, { accountId, id: sessionId, resume }, options, { emit });
+  (prompt, resume, carried = []) =>
+    runner(prompt, { accountId, id: sessionId, resume }, options, {
+      emit,
+      ...(carried.length === 0 ? {} : { carried }),
+    });
 
 // Each session's messages, one after another in the order they arrived, keyed by user and session.
 const queues = new Map<string, Promise<void>>();
@@ -107,32 +133,80 @@ interface Handover {
   sessionId: string;
   text: string;
   skipRelevance: boolean;
+  interrupt: boolean;
   emit: Emit;
   // makes the starter of a new turn; called only when the message has to start one
   prepare: () => Promise<StartTurn>;
   resume: boolean;
 }
 
+interface NextTurn {
+  sessionId: string;
+  // the message as the agent receives it, rules appended
+  text: string;
+  start: StartTurn;
+  emit: Emit;
+}
+
+/*
+ * Starts the turn that follows an interrupt (step 3 of the header): the note only when the stop
+ * landed, then what the stopped turn left undelivered, then the message.
+ */
+const startInterrupted = (
+  { cancelled, undelivered }: StoppedTurn,
+  { sessionId, text, start, emit }: NextTurn,
+): 'started' => {
+  if (cancelled) emit({ type: 'turnInterrupted', sessionId });
+  const texts = [
+    ...(cancelled ? [INTERRUPT_NOTE_BLOCK] : []),
+    ...undelivered.map((message) => message.text),
+    text,
+  ];
+  startAfterStop(
+    sessionId,
+    texts.length === 1 ? text : texts,
+    start,
+    undelivered.map((message) => message.id),
+  );
+  return 'started';
+};
+
+// Into the running turn, or as a new turn when there is none (or it ended meanwhile).
+const sendOrStart = async (
+  sessionId: string,
+  text: string,
+  prepare: () => Promise<StartTurn>,
+  resume: boolean,
+): Promise<'sent' | 'started'> => {
+  const current = runningTurn(sessionId);
+  if (current !== undefined && current.send(text) !== null) return 'sent';
+  return deliver(sessionId, text, await prepare(), resume);
+};
+
 /*
  * Hands one message to its session: the relevance picker first (relevance.ts), then into the
  * running turn or as a new turn. A turn that ended while the picker ran is no obstacle: send()
- * then answers null and the message starts a turn. rulesInjected goes out once the message is
- * handed over, before any event of the turn it starts.
+ * then answers null and the message starts a turn. An interrupt cancels the running turn before
+ * the pick and starts the next turn once it has ended (see the header). rulesInjected goes out
+ * once the message is handed over, before any event of the turn it starts.
  */
 const handOver = async (
-  { userId, agentId, sessionId, text, skipRelevance, emit, prepare, resume }: Handover,
+  { userId, agentId, sessionId, text, skipRelevance, interrupt, emit, prepare, resume }: Handover,
   rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
   picker: RulePicker,
 ): Promise<void> => {
-  const picked = await pickRelevantRules(
-    { userId, agentId, sessionId, text, rules, skip: skipRelevance },
-    picker,
-  );
-  const current = runningTurn(sessionId);
+  // The next turn's options are built before the cancel, so a failure there stops nothing; then the
+  // cancel goes out ahead of the pick.
+  const next = interrupt && runningTurn(sessionId) !== undefined ? await prepare() : null;
+  const stopping = next === null ? null : stopTurn(sessionId);
+  const [picked, stopped] = await Promise.all([
+    pickRelevantRules({ userId, agentId, sessionId, text, rules, skip: skipRelevance }, picker),
+    stopping,
+  ]);
   const where =
-    current !== undefined && current.send(picked.text) !== null
-      ? 'sent'
-      : deliver(sessionId, picked.text, await prepare(), resume);
+    stopped !== null && next !== null
+      ? startInterrupted(stopped, { sessionId, text: picked.text, start: next, emit })
+      : await sendOrStart(sessionId, picked.text, async () => next ?? prepare(), resume);
   if (picked.injected.length > 0) {
     emit({
       type: 'rulesInjected',
@@ -151,6 +225,7 @@ const startSession = async (
     projectId,
     text,
     skipRelevance = false,
+    interrupt = false,
     attach,
   }: DispatchInput & { agentId: number; projectId: number },
   runner: Runner,
@@ -176,6 +251,7 @@ const startSession = async (
         sessionId: id,
         text,
         skipRelevance,
+        interrupt,
         emit,
         prepare: async (): Promise<StartTurn> => Promise.resolve(start),
         resume: false,
@@ -189,7 +265,14 @@ const startSession = async (
 
 // Everything from the ownership check on runs in the session's order (inSessionOrder).
 const continueSession = async (
-  { userId, sessionId, text, skipRelevance = false, attach }: DispatchInput & { sessionId: string },
+  {
+    userId,
+    sessionId,
+    text,
+    skipRelevance = false,
+    interrupt = false,
+    attach,
+  }: DispatchInput & { sessionId: string },
   runner: Runner,
   picker: RulePicker,
 ): Promise<string> =>
@@ -224,6 +307,7 @@ const continueSession = async (
         sessionId: session.id,
         text,
         skipRelevance,
+        interrupt,
         emit,
         prepare: ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
         resume: true,

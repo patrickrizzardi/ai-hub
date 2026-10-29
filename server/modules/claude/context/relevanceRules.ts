@@ -40,6 +40,15 @@ export const withRules = (
   return [text, OPEN, ...byName.map(renderRule), CLOSE].join('\n\n');
 };
 
+// The user's own words out of a message withRules built, and whether a block was cut off: the
+// block is the hub's, appended after the user's text, so a history view must not show it as
+// something the user wrote. Text that does not end in a block is returned as it is.
+export const withoutRules = (text: string): { text: string; rulesAdded: boolean } => {
+  const start = text.lastIndexOf(`\n\n${OPEN}\n\n`);
+  if (start === -1 || !text.endsWith(`\n\n${CLOSE}`)) return { text, rulesAdded: false };
+  return { text: text.slice(0, start), rulesAdded: true };
+};
+
 // What the block adds around one rule beyond the rule's own text, for the context breakdown: the
 // opening (tag and lead line) and the closing tag, plus the blank lines joining the user's text,
 // the opening, the rule and the closing, three of them.

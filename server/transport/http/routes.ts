@@ -1,5 +1,6 @@
 import type { YinzerFlow } from 'yinzerflow';
 import { registerAgentRoutes } from './agents';
+import { registerHealthRoutes } from './health';
 import { registerModelCallRoutes } from './modelCalls';
 import { registerProjectRoutes } from './projects';
 import { registerRunbookRoutes } from './runbooks';
@@ -10,6 +11,7 @@ import { registerSessionRoutes } from './sessions';
 // group's job: requireUser is a global hook (hooks/index.ts) that covers every route.
 export const registerRoutes = (app: YinzerFlow): void => {
   app.group('/api/v1', (api) => {
+    registerHealthRoutes(api);
     registerRuleRoutes(api);
     registerRunbookRoutes(api);
     registerAgentRoutes(api);

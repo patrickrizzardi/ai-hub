@@ -16,6 +16,8 @@ import { defaultSettings } from './settings';
 import type { ProjectSettings } from './settings';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
+import { createModelWatch } from './turnNotice';
+import type { ModelWatch } from './turnNotice';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
 import type { ClaudeModel } from './usage';
 
@@ -124,7 +126,13 @@ export interface ExecuteExtras {
   // receives every event with its sessionId
   emit: (event: SessionEvent) => void;
   settings?: Partial<ProjectSettings>;
+  // ids of send() messages an earlier turn left undelivered and this turn's first message carries;
+  // each is reported delivered (messageDelivered) once, when the model starts that first message
+  carried?: Array<string>;
 }
+
+// What a turn starts with: one text, or several sent as the text blocks of one user message.
+export type TurnPrompt = string | Array<string>;
 
 /*
  * A turn in flight. send folds a message into the running turn and returns the id that the
@@ -257,8 +265,11 @@ const createSafeEmit = (
 interface TurnControl {
   // asks the agent to stop; the turn then ends with a cancelled result
   cancel: () => void;
-  // hands over the query once it exists, interrupting it at once if cancel() came first
+  // hands over the query once it exists
   attach: (query: Query) => void;
+  // the turn's first message has started, so an interrupt now stops it; sends one if cancel() came
+  // first
+  arm: () => void;
   // the turn is over: later cancels do nothing and the kill timer is cleared
   finish: () => void;
   isFinished: () => boolean;
@@ -268,33 +279,44 @@ interface TurnControl {
  * Cancellation of one turn. interrupt() is the clean stop: the stream still yields a result, so
  * usage is recorded. If the agent has not wound down after CANCEL_GRACE_MS, the turn's
  * AbortController kills it, which yields no result.
+ *
+ * The interrupt is sent only once the turn's first message has started (arm). One sent earlier,
+ * while the CLI is still starting up and has not taken the message, is lost: the live run saw a
+ * cancel a second after a turn began leave the turn to run to its end. A cancel before then is
+ * held and sent the moment the message starts; the backstop still kills a turn whose first message
+ * never reports starting.
  */
 const createTurnControl = (abort: AbortController): TurnControl => {
   let query: Query | null = null;
   let requested = false;
+  let armed = false;
   let finished = false;
   let backstop: ReturnType<typeof setTimeout> | null = null;
 
-  const interrupt = (q: Query): void => {
-    q.interrupt().catch(() => undefined);
+  const interrupt = (): void => {
+    if (query !== null && armed) query.interrupt().catch(() => undefined);
   };
   const cancel = (): void => {
     if (requested || finished) return;
     requested = true;
-    if (query !== null) interrupt(query);
+    interrupt();
     backstop = setTimeout(() => {
       abort.abort();
     }, CANCEL_GRACE_MS);
   };
   const attach = (q: Query): void => {
     query = q;
-    if (requested) interrupt(q);
+  };
+  const arm = (): void => {
+    if (armed) return;
+    armed = true;
+    if (requested && !finished) interrupt();
   };
   const finish = (): void => {
     finished = true;
     if (backstop !== null) clearTimeout(backstop);
   };
-  return { cancel, attach, finish, isFinished: () => finished };
+  return { cancel, attach, arm, finish, isFinished: () => finished };
 };
 
 // Not in the SDK's SDKMessage union, though the stream carries it: the delivery state of a message
@@ -327,12 +349,28 @@ interface TurnRun {
   pending: Map<string, string>;
   // the system prompt pieces this turn was started with
   systemPrompt: Array<PromptPart>;
+  // what the stream shows about the models, for the turnNotice (turnNotice.ts)
+  models: ModelWatch;
+  // the turn's first message and the earlier messages it carries; null once it has started
+  opening: { id: string; carried: Array<string> } | null;
 }
 
-// The model began a pushed message: it is part of the turn now, so it is no longer pending.
+/*
+ * The model began a pushed message: it is part of the turn now, so it is no longer pending. When the
+ * message is the turn's first, the turn can now be interrupted (TurnControl.arm), and the messages
+ * it carries from an earlier turn that never delivered them are reported, under the ids that turn
+ * gave them. Only a lifecycle frame of this turn counts: an interrupted turn's stream is read to its
+ * result and no further (readStream), so a message the CLI starts after the stop is never reported
+ * by the turn that was stopped.
+ */
 const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
-  if (c.state === 'started' && run.pending.delete(c.command_uuid)) {
+  if (c.state !== 'started') return;
+  if (run.pending.delete(c.command_uuid)) {
     run.emit({ type: 'messageDelivered', id: c.command_uuid });
+  } else if (run.opening?.id === c.command_uuid) {
+    for (const id of run.opening.carried) run.emit({ type: 'messageDelivered', id });
+    run.opening = null;
+    run.control.arm();
   }
 };
 
@@ -358,6 +396,14 @@ const finishTurn = async (
     emit(contextEvent(used, max));
   }
   emit({ type: 'cost', turnUsd: usd(turnMicros), totalUsd: usd(totalMicros) });
+  const notice = run.models.noticeFor(m);
+  if (notice !== null) {
+    // model names and the session id only, never message text
+    console.warn(
+      `Session ${session.id}: ${notice.kind}, requested ${notice.requestedModel ?? 'unknown'}, actual ${notice.actualModel ?? 'unknown'}`,
+    );
+    emit(notice);
+  }
   return {
     blocks: run.stream.blocks,
     resultUuid: m.uuid,
@@ -388,6 +434,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
       trackDelivery(m, run);
       continue;
     }
+    run.models.note(m);
     // only raw API stream events from the main loop carry live deltas and usage
     if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
     run.context.handle(m.event);
@@ -458,8 +505,11 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
 /*
  * Starts one turn of a session and returns at once with its handle. emit is where a websocket
  * send goes: thinking and answer deltas as they stream, each tagged with the block it belongs to,
- * a context event after every API call, a messageDelivered for each send() the model picks up,
- * then context, cost and turnEnd once the turn's result is stored. The session row is created
+ * a context event after every API call, a messageDelivered for each send() the model picks up (and
+ * for each carried message once the first message starts, see ExecuteExtras.carried),
+ * then context, cost, a turnNotice when the CLI stopped a request with its safety classifier or
+ * the turn ran on another model than asked for (turnNotice.ts), and turnEnd once the turn's result
+ * is stored. The session row is created
  * first (the transcript and usage rows reference it).
  *
  * Every turn ends with exactly one terminal event, turnEnd or error. A failure emits error, with
@@ -467,10 +517,10 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * turn is cancelled and still runs to its result, so usage is recorded and done resolves.
  */
 export const startTurn = (
-  prompt: string,
+  prompt: TurnPrompt,
   session: SessionRef,
   options: RunOptions,
-  { emit: rawEmit, settings = {} }: ExecuteExtras,
+  { emit: rawEmit, settings = {}, carried = [] }: ExecuteExtras,
 ): Turn => {
   const input = createTurnInput();
   const abort = new AbortController();
@@ -481,7 +531,7 @@ export const startTurn = (
   const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
-  input.push(prompt);
+  const openingId = input.push(prompt);
 
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
@@ -501,6 +551,8 @@ export const startTurn = (
         control,
         pending,
         systemPrompt: system.parts,
+        models: createModelWatch(),
+        opening: { id: openingId, carried },
       });
       emit({
         type: 'turnEnd',

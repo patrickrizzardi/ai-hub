@@ -1,0 +1,316 @@
+import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import * as sdk from '@anthropic-ai/claude-agent-sdk';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
+import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { startScratchDatabase } from './harness';
+import type { ScratchDatabase } from './harness';
+
+/*
+ * What startTurn tells the session when the CLI stops a request with its safety classifier or a
+ * turn runs on another model than it asked for (modules/claude/turnNotice.ts). The real turn loop
+ * runs, with the real session and usage rows in a scratch database; only the SDK's `startup` is
+ * replaced, by a fake CLI that streams a fixture. The fixtures follow the SDK's own message types,
+ * and the first run's observation (sonnet 5.5 falling back to sonnet 5 after a stop, with isError
+ * false and terminalReason completed). Unverified live: no classifier stop could be provoked, so
+ * the stop fixture is what the types say the CLI sends, not a capture.
+ *
+ * The same fake checks which messages a turn reports delivered, which only the turn loop can tell
+ * (its command_lifecycle frames are read nowhere else): a fake that reads the turn's prompt channel
+ * learns the ids the hub stamped and streams lifecycle frames for them.
+ */
+
+let db: ScratchDatabase;
+let run: typeof startTurn;
+let accountId: number;
+
+// What the fake CLI streams for the next turn.
+let streamed: Array<Record<string, unknown>> = [];
+
+type Script = (
+  prompt: AsyncIterator<SDKUserMessage>,
+) => AsyncGenerator<Record<string, unknown>, void>;
+// When set, the fake CLI runs this instead, reading the turn's prompt channel as the CLI does.
+let scripted: Script | null = null;
+// What the fake CLI saw, in order: a script's own marks and every interrupt() it was sent.
+const seen: Array<string> = [];
+
+const fakeStartup = async (): Promise<unknown> => ({
+  close: () => undefined,
+  query: (prompt: AsyncIterable<SDKUserMessage>) =>
+    Object.assign(
+      scripted === null
+        ? (async function* () {
+            for (const message of streamed) yield message;
+          })()
+        : scripted(prompt[Symbol.asyncIterator]()),
+      {
+        close: () => undefined,
+        interrupt: async () => {
+          seen.push('interrupt');
+          return Promise.resolve();
+        },
+      },
+    ),
+});
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  const { migrate } = await import('../database/migrate');
+  await migrate();
+  const { default: User } = await import('../database/models/User');
+  const { default: Account } = await import('../database/models/Account');
+  const user = await User.create({ email: 'n@test.local', password: 'unused', name: 'N' });
+  accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
+  await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
+  ({ startTurn: run } = await import('../modules/claude/execute'));
+}, 120_000);
+
+afterAll(async () => {
+  await db.stop();
+}, 60_000);
+
+const options: RunOptions = {
+  model: 'sonnet',
+  effort: 'low',
+  cwd: '/workspaces/unused',
+  title: 'notices',
+  tools: [],
+  systemPrompt: '',
+  context: [],
+};
+
+const SONNET_5_5 = 'claude-sonnet-5-5';
+const SONNET_5 = 'claude-sonnet-5';
+
+const used = (): Record<string, unknown> => ({
+  inputTokens: 10,
+  outputTokens: 5,
+  cacheReadInputTokens: 0,
+  cacheCreationInputTokens: 0,
+  webSearchRequests: 0,
+  costUSD: 0.001,
+  contextWindow: 1_000_000,
+  maxOutputTokens: 64_000,
+});
+
+const init = (model: string): Record<string, unknown> => ({
+  type: 'system',
+  subtype: 'init',
+  model,
+});
+
+// The result of a finished turn, completed and not an error, as in the observed run.
+const result = (extra: Record<string, unknown>): Record<string, unknown> => ({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  terminal_reason: 'completed',
+  stop_reason: 'end_turn',
+  result: 'a private answer',
+  duration_ms: 1,
+  duration_api_ms: 1,
+  num_turns: 1,
+  total_cost_usd: 0.001,
+  usage: {},
+  permission_denials: [],
+  uuid: crypto.randomUUID(),
+  session_id: 'unused',
+  ...extra,
+});
+
+// Runs one turn against the fake CLI and returns the events it emitted, in order.
+const turnEvents = async (
+  messages: Array<Record<string, unknown>>,
+): Promise<Array<SessionEvent>> => {
+  streamed = messages;
+  const events: Array<SessionEvent> = [];
+  const turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+    emit: (event) => events.push(event),
+  });
+  await turn.done;
+  return events;
+};
+
+const notices = (events: Array<SessionEvent>): Array<SessionEvent> =>
+  events.filter((event) => event.type === 'turnNotice');
+
+describe('a turn notice', () => {
+  // Medium tier (a turn's events). Bug caught: a request the safety classifier stopped ending as
+  // an ordinary completed turn that tells the session nothing, while the CLI carried on with a
+  // fallback model and rewrote the cache.
+  test('tells the session a safety stop happened and which model it fell back to', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const events = await turnEvents([
+        init(SONNET_5_5),
+        {
+          type: 'system',
+          subtype: 'model_refusal_fallback',
+          trigger: 'refusal',
+          direction: 'retry',
+          original_model: SONNET_5_5,
+          fallback_model: SONNET_5,
+          content: 'a private message about the stop',
+        },
+        result({
+          safety_stops: 1,
+          modelUsage: { [SONNET_5_5]: used(), [SONNET_5]: used() },
+        }),
+      ]);
+      expect(notices(events)).toEqual([
+        {
+          type: 'turnNotice',
+          kind: 'classifierStop',
+          requestedModel: SONNET_5_5,
+          actualModel: SONNET_5,
+          message: 'A safety check stopped this request, so the answer may be incomplete.',
+          sessionId: expect.any(String),
+        },
+      ]);
+      // after the cost and before turnEnd, so a UI can attach it to the turn that just finished
+      expect(events.map((event) => event.type).slice(-3)).toEqual([
+        'cost',
+        'turnNotice',
+        'turnEnd',
+      ]);
+      const logged = warn.mock.calls.flat().join(' ');
+      expect(logged).toContain('classifierStop');
+      expect(logged).toContain(SONNET_5);
+      expect(logged).not.toContain('private');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Medium tier. Bug caught: a turn that quietly ran on another model than the agent asked for,
+  // with the usage and cache numbers shifting and nothing saying why.
+  test('tells the session when the usage names a model other than the one asked for', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const events = await turnEvents([
+        init(SONNET_5_5),
+        result({ modelUsage: { [SONNET_5]: used() } }),
+      ]);
+      expect(notices(events)).toMatchObject([
+        {
+          kind: 'modelChanged',
+          requestedModel: SONNET_5_5,
+          actualModel: SONNET_5,
+          message: 'This turn ran on a different model than the agent asked for.',
+        },
+      ]);
+      expect(warn.mock.calls.flat().join(' ')).toContain('modelChanged');
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Medium tier. Bug caught: a notice repeated on every turn of a resumed session, because the
+  // result's modelUsage is cumulative and keeps naming a model an earlier turn used, or sent for a
+  // turn that ran on exactly the model it asked for.
+  test('says nothing when this turn ran on the model it asked for', async () => {
+    const events = await turnEvents([
+      init(SONNET_5_5),
+      result({
+        modelUsage: { [SONNET_5]: used(), [SONNET_5_5]: used() },
+        model_usage_since_last_result: { [SONNET_5_5]: used() },
+        safety_stops: 0,
+      }),
+    ]);
+    expect(notices(events)).toEqual([]);
+    expect(events.at(-1)?.type).toBe('turnEnd');
+  });
+});
+
+describe('the messages a turn reports delivered', () => {
+  const lifecycle = (uuid: string, state: string): Record<string, unknown> => ({
+    type: 'command_lifecycle',
+    command_uuid: uuid,
+    state,
+  });
+
+  // Medium tier (a turn's events). Bug caught: a message the stopped turn never delivered reported
+  // delivered because the CLI started it after the interrupted result (the next query would then
+  // never be given it); the messages an interrupt carries into the next turn never reported
+  // delivered, or reported twice; or the first message's blocks sent as one string or reordered,
+  // which merges the hub's note into the user's words.
+  test('reports carried messages once when the first message starts, and nothing after a stop', async () => {
+    const opening: Array<SDKUserMessage> = [];
+    let queuedId = '';
+    let turn: Turn | null = null;
+    scripted = async function* (prompt) {
+      const first = await prompt.next();
+      if (first.done === true) return;
+      opening.push(first.value);
+      yield init(SONNET_5_5);
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      yield lifecycle(first.value.uuid ?? '', 'completed');
+      queuedId = turn?.send('sent while the turn ran') ?? '';
+      yield lifecycle(queuedId, 'queued');
+      yield result({ terminal_reason: 'aborted_tools', modelUsage: { [SONNET_5_5]: used() } });
+      // the CLI goes on to the queued message after the stop; the hub has stopped reading
+      yield lifecycle(queuedId, 'started');
+    };
+    try {
+      const events: Array<SessionEvent> = [];
+      turn = run(
+        ['the note', 'carried a', 'carried b', 'the new message'],
+        { accountId, id: crypto.randomUUID() },
+        options,
+        {
+          emit: (event) => events.push(event),
+          carried: ['id-a', 'id-b'],
+        },
+      );
+      const ended = await turn.done;
+      expect(opening[0]?.message.content).toEqual(
+        ['the note', 'carried a', 'carried b', 'the new message'].map((text) => ({
+          type: 'text',
+          text,
+        })),
+      );
+      expect(events.filter((event) => event.type === 'messageDelivered')).toEqual([
+        { type: 'messageDelivered', id: 'id-a', sessionId: expect.any(String) },
+        { type: 'messageDelivered', id: 'id-b', sessionId: expect.any(String) },
+      ]);
+      expect(ended.cancelled).toBe(true);
+      expect(ended.undelivered).toEqual([{ id: queuedId, text: 'sent while the turn ran' }]);
+      expect(events.at(-1)).toMatchObject({
+        type: 'turnEnd',
+        cancelled: true,
+        undelivered: [queuedId],
+      });
+    } finally {
+      scripted = null;
+    }
+  });
+
+  // Medium tier (a bug seen live). Bug caught: a cancel made while the CLI was still starting (an
+  // interrupt arriving a second after the turn it stops began) sent before the CLI had taken the
+  // turn's first message, where it is lost and the turn runs to its end, instead of being held
+  // until that message starts.
+  test('holds a cancel made before the first message starts until it does', async () => {
+    seen.length = 0;
+    scripted = async function* (prompt) {
+      const first = await prompt.next();
+      if (first.done === true) return;
+      yield init(SONNET_5_5);
+      await Bun.sleep(20);
+      seen.push('started');
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      await Bun.sleep(20);
+      yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
+    };
+    try {
+      const turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+        emit: () => undefined,
+      });
+      turn.cancel();
+      expect((await turn.done).cancelled).toBe(true);
+      expect(seen).toEqual(['started', 'interrupt']);
+    } finally {
+      scripted = null;
+    }
+  });
+});

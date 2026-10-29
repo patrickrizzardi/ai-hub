@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, test } from 'bun:test';
 import { parsePick, pickerSystemPrompt, ruleIndex } from '../modules/relevance/haikuPicker';
 
@@ -55,4 +57,42 @@ describe('the rule index', () => {
       ].join('\n'),
     );
   });
+});
+
+describe('the picker folder', () => {
+  // Low tier (housekeeping), asked for by the brief that fixed it. Bug caught: the picker's
+  // hub-picker-* temp directory left behind by every hub start (one empty directory per restart),
+  // including a stop by signal, where 'exit' alone never runs because the web server's own handler
+  // takes 15 minutes to end the process. A real child process creates the folder and ends; nothing
+  // is mocked.
+  test.each([
+    ['exits normally', ''],
+    ['is sent SIGTERM', "process.kill(process.pid, 'SIGTERM'); await Bun.sleep(10_000);"],
+  ] as const)(
+    'removes the folder when the process %s',
+    async (_how, ending) => {
+      const module = join(import.meta.dir, '../modules/relevance/haikuPicker');
+      const child = Bun.spawn(
+        [
+          process.execPath,
+          '-e',
+          `import { existsSync } from 'node:fs';
+           import { pickerFolder } from ${JSON.stringify(module)};
+           const path = pickerFolder();
+           console.log(JSON.stringify({ path, sameAgain: pickerFolder() === path, existsWhileRunning: existsSync(path) }));
+           ${ending}`,
+        ],
+        { stdout: 'pipe', stderr: 'pipe' },
+      );
+      const [out] = await Promise.all([new Response(child.stdout).text(), child.exited]);
+      const seen = JSON.parse(out) as {
+        path: string;
+        sameAgain: boolean;
+        existsWhileRunning: boolean;
+      };
+      expect(seen).toMatchObject({ sameAgain: true, existsWhileRunning: true });
+      expect(existsSync(seen.path)).toBe(false);
+    },
+    30_000,
+  );
 });

@@ -16,6 +16,23 @@ services:
       - projects_data:/workspaces
     working_dir: /app
     command: bun start
+    # GET /api/v1/health answers 200 only while the hub is up and its database answers; it needs no
+    # sign-in. start_period covers the database connection and the first start.
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'curl',
+          '--fail',
+          '--silent',
+          '--max-time',
+          '5',
+          'http://127.0.0.1:3200/api/v1/health',
+        ]
+      interval: 15s
+      timeout: 8s
+      retries: 3
+      start_period: 30s
     # The database and Dragonfly passwords come from the root .env (POSTGRES_PASSWORD and
     # DRAGONFLY_PASSWORD, never committed). Compose refuses to start without them. They reach only
     # this process: a confined agent's environment is an allowlist (claude/settings.ts), and the
