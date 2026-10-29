@@ -28,7 +28,7 @@ import type { Section } from './LibrarySidebar';
 import { LibrarySidebar } from './LibrarySidebar';
 import type { AgentEdit } from './logic/agentDraft';
 import { isRule } from './logic/libraryLists';
-import { emptyStaged, pruneRoles, stagedCounts, stagedReducer, toChanges } from './logic/staged';
+import { emptyStaged, pruneDeleted, stagedCounts, stagedReducer, toChanges } from './logic/staged';
 
 const sections: ReadonlyArray<Section> = ['agents', 'rules', 'runbooks'];
 
@@ -91,8 +91,16 @@ export const LibraryPage = (): ReactElement => {
   const [picked, setPicked] = useState<ReadonlyArray<number>>([]);
   const roles = useRoles();
   const [rawStaged, dispatch] = useReducer(stagedReducer, emptyStaged);
-  // a role deleted while staged leaves the staging here, the one place everything reads it from
-  const staged = pruneRoles(rawStaged, roles.data && new Set(roles.data.map((role) => role.id)));
+  // an item deleted while staged leaves the staging here, the one place everything reads it from
+  const idsOf = (
+    rows: ReadonlyArray<{ id: number }> | undefined,
+  ): ReadonlySet<number> | undefined => rows && new Set(rows.map((row) => row.id));
+  const staged = pruneDeleted(rawStaged, {
+    roles: idsOf(roles.data),
+    rules: idsOf(rules.data),
+    runbooks: idsOf(runbooks.data),
+    projects: idsOf(projects.data),
+  });
   const changes = toChanges(staged);
   const inBulk = bulk && section === 'agents' && picked.length > 0;
   const preview = useBulkPreview(

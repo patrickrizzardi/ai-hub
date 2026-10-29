@@ -83,22 +83,32 @@ export const stagedReducer = (staged: Staged, action: StagedAction): Staged => {
   }
 };
 
+// The staged lists whose ids name rows that can be deleted while bulk edit has them staged.
+export type DeletableField = 'roles' | 'rules' | 'runbooks' | 'projects';
+
 /**
- * The staging without roles that no longer exist. A role deleted while bulk edit has it staged
- * would otherwise stay in the request, and the server answers a deleted id with 404, so neither
- * the review nor the save could be reached again. Returns `staged` itself when nothing is dropped;
- * `known` undefined (the roles are not loaded yet) drops nothing.
+ * The staging without ids that no longer exist. A role, rule, runbook or project deleted while bulk
+ * edit has it staged would otherwise stay in the request, and the server answers a deleted id with
+ * 404, so neither the review nor the save could be reached again. Returns `staged` itself when
+ * nothing is dropped; a field whose list is not loaded yet (undefined) drops nothing.
  */
-export const pruneRoles = (staged: Staged, known: ReadonlySet<number> | undefined): Staged => {
-  if (known === undefined) {
-    return staged;
+export const pruneDeleted = (
+  staged: Staged,
+  known: Readonly<Partial<Record<DeletableField, ReadonlySet<number> | undefined>>>,
+): Staged => {
+  let next = staged;
+  for (const field of ['roles', 'rules', 'runbooks', 'projects'] as const) {
+    const ids = known[field];
+    if (ids === undefined) {
+      continue;
+    }
+    const { add, remove } = staged[field];
+    const keep = (id: number): boolean => ids.has(id);
+    if (!add.every(keep) || !remove.every(keep)) {
+      next = { ...next, [field]: { add: add.filter(keep), remove: remove.filter(keep) } };
+    }
   }
-  const { add, remove } = staged.roles;
-  const keep = (id: number): boolean => known.has(id);
-  if (add.every(keep) && remove.every(keep)) {
-    return staged;
-  }
-  return { ...staged, roles: { add: add.filter(keep), remove: remove.filter(keep) } };
+  return next;
 };
 
 /**
