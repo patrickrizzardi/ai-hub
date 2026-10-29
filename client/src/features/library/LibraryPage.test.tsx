@@ -4,6 +4,8 @@ import { afterEach, expect, test } from 'bun:test';
 
 import { fakeServer, LibraryHarness } from './testServer';
 
+const isPreview = (path: string): boolean => path.endsWith('/agents/bulk/preview');
+
 afterEach(cleanup);
 
 const lastRequest = (
@@ -127,3 +129,74 @@ test('deleting a role shows what each agent loses, then asks to confirm', async 
   await user.click(screen.getByRole('combobox', { name: 'Roles' }));
   expect(screen.queryByRole('option', { name: /engineering/ })).toBeNull();
 });
+
+// Bug: the review keeps showing the previous staging's preview while the new one loads, so Save is live and saves what was not reviewed. Tier: Medium (user flow writing to many agents at once).
+test('Save in the bulk review stays off until the preview is for the staging being saved', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  let previews = 0;
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const transport = {
+    ...server.transport,
+    // the second preview, for the second staged change, is slow
+    fetch: async (input: string, init?: RequestInit): Promise<Response> => {
+      if (isPreview(input) && (previews += 1) === 2) {
+        await held;
+      }
+      return server.transport.fetch(input, init);
+    },
+  };
+  render(<LibraryHarness transport={transport} entry="/library?section=agents" />);
+
+  await user.click(await screen.findByRole('button', { name: 'Select' }));
+  for (const name of ['executor', 'recon']) {
+    await user.click(screen.getByRole('option', { name: new RegExp(name) }));
+  }
+  await user.click(await screen.findByRole('radio', { name: 'sonnet' }));
+  await waitFor(() => expect(previews).toBe(1));
+  await user.click(screen.getByRole('tab', { name: /Tools/ }));
+  await user.click(screen.getByRole('checkbox', { name: 'Edit: 0 of 2 have it' }));
+  await waitFor(() => expect(previews).toBe(2));
+
+  await user.click(screen.getByRole('button', { name: 'Review and save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save changes to 2 agents' });
+  const save = within(dialog).getByRole('button', { name: 'Save to 2 agents' });
+  expect((save as HTMLButtonElement).disabled).toBe(true);
+
+  release();
+  await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
+}, 10_000);
+
+// Bug: a bulk save changes an agent while its single-agent draft is open, and the draft's full snapshot writes the old values back on Save. Tier: Medium (user flow; the data-loss is in the draft rebase, High tier, tested as a pure function).
+test('a single-agent draft keeps its edits and takes what a bulk save changed', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
+
+  const name = await screen.findByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'executor-two');
+
+  await user.click(screen.getByRole('button', { name: 'Select' }));
+  for (const agent of ['executor', 'recon']) {
+    await user.click(screen.getByRole('option', { name: new RegExp(agent) }));
+  }
+  await user.click(await screen.findByRole('radio', { name: 'sonnet' }));
+  await user.click(screen.getByRole('button', { name: 'Review and save' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Save changes to 2 agents' });
+  await within(dialog).findByRole('region', { name: 'executor' });
+  await user.click(within(dialog).getByRole('button', { name: 'Save to 2 agents' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+  await user.click(screen.getByRole('button', { name: 'Done' }));
+  await user.click(await screen.findByRole('button', { name: 'Save' }));
+  await waitFor(() =>
+    expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({
+      name: 'executor-two',
+      defaultModel: 'sonnet',
+    }),
+  );
+}, 10_000);

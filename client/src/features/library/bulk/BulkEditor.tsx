@@ -5,10 +5,12 @@ import { useState } from 'react';
 
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { EditorFrame } from '@/components/ui/EditorFrame';
 import { SaveState } from '@/components/ui/SaveState';
 import { Spinner } from '@/components/ui/Spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import { inBackground } from '@/lib/background';
 
 import { libraryKeys } from '../api/cache';
 import type { ApiError } from '../api/http';
@@ -83,6 +85,28 @@ export const BulkEditor = ({
   const save = useBulkSave();
   const details = useAgentDetails(agents.map((agent) => agent.id));
   const loaded = details.every((detail) => detail.isSuccess);
+  const failed = details.filter((detail) => detail.isError);
+  // what the Rules and Runbooks tabs show until every agent's detail is in: the spinner, or the
+  // failure with a retry, since a detail that failed never finishes loading by itself
+  const waiting =
+    failed.length > 0 ? (
+      <EmptyState
+        className="h-full"
+        title="What each agent gets could not be loaded"
+        description={failed[0]?.error.message ?? ''}
+        action={
+          <Button
+            onClick={() =>
+              inBackground(Promise.all(failed.map(async (detail) => detail.refetch())))
+            }
+          >
+            Try again
+          </Button>
+        }
+      />
+    ) : (
+      <Spinner label="Loading what each agent gets" />
+    );
   const loadedDetails = details.flatMap((detail) =>
     detail.data === undefined ? [] : [detail.data],
   );
@@ -175,7 +199,7 @@ export const BulkEditor = ({
               have={haveCounts(loadedDetails, 'rules')}
             />
           ) : (
-            <Spinner label="Loading what each agent gets" />
+            waiting
           )}
         </TabsContent>
         <TabsContent value="runbooks" className={tabContent}>
@@ -187,7 +211,7 @@ export const BulkEditor = ({
               have={haveCounts(loadedDetails, 'runbooks')}
             />
           ) : (
-            <Spinner label="Loading what each agent gets" />
+            waiting
           )}
         </TabsContent>
         <TabsContent value="projects" className={tabContent}>

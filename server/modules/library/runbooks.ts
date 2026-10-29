@@ -60,9 +60,6 @@ const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
 export const findRunbook = async (userId: number, id: number): Promise<RunbookView> =>
   viewOfRunbook(await findRunbookRow(userId, id));
 
-// The runbook as a row, for what only needs its text.
-export const findRunbookModel = findRunbookRow;
-
 // The user's runbooks among these ids; an id that is not the user's is simply not returned.
 export const findRunbooksByIds = async (
   userId: number,

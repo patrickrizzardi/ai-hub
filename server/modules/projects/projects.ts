@@ -26,7 +26,8 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * .claude/rules/transport-and-state.md has it. A project is launched in only once it is 'ready'
  * (launch.ts). A clone that fails removes the directory it made, clears the row's path and leaves the failed row for the
  * user to see and delete; a server that stops mid-clone leaves a 'cloning' row, which
- * failInterruptedClones turns into 'failed' at the next start. Running git, and the server's
+ * failInterruptedClones turns into 'failed' at the next start, one project at a time, so one
+ * that cannot be cleaned up never stops the server starting. Running git, and the server's
  * GITHUB_TOKEN that lets a private repository clone, belong to the git module (git/git.ts); this
  * module decides where the workspace goes and what the row holds. The directory is
  * PROJECTS_ROOT/<uuid> (workspace.ts), so the row carries its path from the first insert.
@@ -120,16 +121,37 @@ export const saveProject = async (userId: number, input: unknown): Promise<Proje
 
 // At start, before anything is served: a project still 'cloning' lost its clone with the process
 // that ran it. Marks it failed and removes the half-made directory, so the user can delete it.
+// Each project is handled on its own: a directory that cannot be removed is logged, the project
+// is still marked failed (and keeps its path, so deleting it retries the removal) and the rest
+// carry on, because a throw here stops the server from starting, on every start after.
 export const failInterruptedClones = async (): Promise<number> => {
   const stuck = await Project.findAll({ where: { status: 'cloning' } });
+  let failed = 0;
   for (const project of stuck) {
-    if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
-    await Project.update(
-      { status: 'failed', failure: 'The server stopped during the clone', workspacePath: null },
-      { where: { id: project.id } },
-    );
+    try {
+      let cleared = true;
+      if (project.workspacePath !== null) {
+        try {
+          await removeWorkspace(project.workspacePath);
+        } catch (error) {
+          cleared = false;
+          console.error(`Removing the directory of interrupted clone ${project.id} failed`, error);
+        }
+      }
+      await Project.update(
+        {
+          status: 'failed',
+          failure: 'The server stopped during the clone',
+          ...(cleared ? { workspacePath: null } : {}),
+        },
+        { where: { id: project.id } },
+      );
+      failed += 1;
+    } catch (error) {
+      console.error(`Marking interrupted clone ${project.id} failed did not work`, error);
+    }
   }
-  return stuck.length;
+  return failed;
 };
 
 export const updateProject = async (

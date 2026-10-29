@@ -119,15 +119,17 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
 
 // Sends the row as it is now to its owner. A row deleted since the count landed has nothing to send.
 const pushRow = async (table: LibraryTable, userId: number, id: number): Promise<void> => {
-  const row = await findRow(table, id);
-  if (row === null) return;
   if (table === 'rules') {
+    const row = await Rule.findByPk(id);
+    if (row === null) return;
     publishRowUpdated(userId, {
       type: 'rowUpdated',
       kind: 'rule',
-      row: await viewOfRule(row as Rule),
+      row: await viewOfRule(row),
     });
   } else {
+    const row = await Runbook.findByPk(id);
+    if (row === null) return;
     publishRowUpdated(userId, {
       type: 'rowUpdated',
       kind: 'runbook',

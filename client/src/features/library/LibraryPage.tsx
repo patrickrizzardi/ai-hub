@@ -12,6 +12,7 @@ import {
   useAgents,
   useBulkPreview,
   useProjects,
+  useRoles,
   useRules,
   useRunbooks,
 } from './api/queries';
@@ -25,9 +26,9 @@ import { RuleSide, RunbookSide } from './item/ItemSide';
 import type { ItemDraft } from './item/itemDraft';
 import type { Section } from './LibrarySidebar';
 import { LibrarySidebar } from './LibrarySidebar';
-import type { AgentDraft } from './logic/agentDraft';
+import type { AgentEdit } from './logic/agentDraft';
 import { isRule } from './logic/libraryLists';
-import { emptyStaged, stagedCounts, stagedReducer, toChanges } from './logic/staged';
+import { emptyStaged, pruneRoles, stagedCounts, stagedReducer, toChanges } from './logic/staged';
 
 const sections: ReadonlyArray<Section> = ['agents', 'rules', 'runbooks'];
 
@@ -85,10 +86,13 @@ export const LibraryPage = (): ReactElement => {
   const rules = useRules();
   const runbooks = useRunbooks();
   const projects = useProjects();
-  const [drafts, setDrafts] = useState<Readonly<Record<string, AgentDraft | ItemDraft>>>({});
+  const [drafts, setDrafts] = useState<Readonly<Record<string, AgentEdit | ItemDraft>>>({});
   const [bulk, setBulk] = useState(false);
   const [picked, setPicked] = useState<ReadonlyArray<number>>([]);
-  const [staged, dispatch] = useReducer(stagedReducer, emptyStaged);
+  const roles = useRoles();
+  const [rawStaged, dispatch] = useReducer(stagedReducer, emptyStaged);
+  // a role deleted while staged leaves the staging here, the one place everything reads it from
+  const staged = pruneRoles(rawStaged, roles.data && new Set(roles.data.map((role) => role.id)));
   const changes = toChanges(staged);
   const inBulk = bulk && section === 'agents' && picked.length > 0;
   const preview = useBulkPreview(
@@ -99,7 +103,7 @@ export const LibraryPage = (): ReactElement => {
     (drafts[key] as Draft | undefined) ?? null;
   const setDraft =
     (key: string) =>
-    (draft: AgentDraft | ItemDraft | null): void =>
+    (draft: AgentEdit | ItemDraft | null): void =>
       setDrafts((previous) => {
         const { [key]: _dropped, ...rest } = previous;
         return draft === null ? rest : { ...rest, [key]: draft };
@@ -199,7 +203,7 @@ export const LibraryPage = (): ReactElement => {
         <AgentEditor
           key={key}
           agentId={selectedId}
-          draft={draftFor<AgentDraft>(key)}
+          draft={draftFor<AgentEdit>(key)}
           onDraftChange={setDraft(key)}
           onOpenItem={(kind, itemId) => go(kind === 'rule' ? 'rules' : 'runbooks', itemId)}
         />

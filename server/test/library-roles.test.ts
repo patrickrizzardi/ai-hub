@@ -567,6 +567,41 @@ describe('bulk edit of agents', () => {
     LIVENESS,
   );
 
+  // High tier (data integrity). Bug caught: a bulk add of a rule an agent already gets through a
+  // role writes a hand link while the review says "No change", so the save does what it never showed.
+  test(
+    'adding a rule an agent already gets through a role is reviewed as attached by hand, once',
+    async () => {
+      const user = await h.newUser();
+      const qa = await role(user, 'QA');
+      const item = await rule(user, 'Item', { roleIds: [qa] });
+      await setTokens('rules', item, 10);
+      const viaRole = await agent(user, 'Via role', { roleIds: [qa] });
+      const changes = { rules: { add: [item] } };
+
+      const preview = (await bulk(user, [viaRole], changes, 'bulk/preview')).json;
+      expect(preview.agents[0].changes).toEqual([
+        {
+          kind: 'rule',
+          change: 'hand',
+          id: item,
+          name: 'Item',
+          tokens: 10,
+          trigger: 'ALWAYS',
+          viaRole: { id: qa, name: 'QA' },
+        },
+      ]);
+      expect(preview.agents[0].delta).toEqual({ upFront: 0, onDemand: 0, complete: true });
+
+      expect((await bulk(user, [viaRole], changes)).json.agents[0]).toMatchObject({
+        ruleIds: [item],
+      });
+      const again = (await bulk(user, [viaRole], changes, 'bulk/preview')).json;
+      expect(again.agents[0].changes).toEqual([]);
+    },
+    LIVENESS,
+  );
+
   // High tier (authorization, data integrity). Bug caught: a bulk request that writes the caller's
   // own agents before it notices one of the ids is another user's, or that accepts another user's
   // role, rule, runbook or project id inside the changes.

@@ -1,5 +1,5 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
   libraryKeys,
@@ -126,7 +126,8 @@ export const useDeleteImpact = (roleId: number | null): UseQueryResult<DeleteImp
 
 /**
  * The review of a bulk edit, re-asked as the staged changes change. Writes nothing; null while
- * nothing is staged. The previous answer stays on screen while the next one loads.
+ * nothing is staged. `data` is only ever the answer for the body passed now: while the next body's
+ * answer loads it is undefined, so nothing that reads it can act on a review of older staging.
  */
 export const useBulkPreview = (body: BulkRequest | null): UseQueryResult<BulkPreview, ApiError> => {
   const request = useRequest();
@@ -134,7 +135,6 @@ export const useBulkPreview = (body: BulkRequest | null): UseQueryResult<BulkPre
     queryKey: libraryKeys.bulkPreview(body),
     queryFn: async () => request('POST', '/agents/bulk/preview', body),
     enabled: body !== null,
-    placeholderData: keepPreviousData,
   });
 };
 

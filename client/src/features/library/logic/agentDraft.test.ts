@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
+import type { Agent } from '../api/types';
 import type { AgentDraft, GroupKind } from './agentDraft';
-import { toggleItem } from './agentDraft';
+import { draftFromAgent, rebaseEdit, toggleItem } from './agentDraft';
 
 const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDraft => ({
   name: 'executor',
@@ -48,4 +49,50 @@ test.each<[string, GroupKind, AgentDraft, Pick<AgentDraft, 'ruleIds' | 'excluded
 ])('%s', (_case, group, before, after) => {
   const next = toggleItem(before, 'rule', 5, group);
   expect({ ruleIds: next.ruleIds, excludedRuleIds: next.excludedRuleIds }).toEqual(after);
+});
+
+const savedAgent = (changes: Partial<AgentDraft>): Agent =>
+  ({ id: 1, userId: 1, ...draft([], []), ...changes }) as unknown as Agent;
+
+// Bug: an open draft is a full snapshot and a save replaces every list, so a change made elsewhere (a bulk save) is written back over unless the draft is rebased. Tier: High (a save that silently reverts saved data).
+test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>, string[]]>([
+  [
+    'an untouched field takes the saved value',
+    { name: 'mine' },
+    { defaultModel: 'sonnet' },
+    { name: 'mine', defaultModel: 'sonnet' },
+    [],
+  ],
+  [
+    'a list keeps the user’s change on top of the saved list',
+    { tools: ['Read', 'Edit'] },
+    { tools: ['Read', 'Bash'] },
+    { tools: ['Read', 'Bash', 'Edit'] },
+    [],
+  ],
+  [
+    'a field edited in both places takes the saved value and says so',
+    { defaultModel: 'haiku' },
+    { defaultModel: 'sonnet' },
+    { defaultModel: 'sonnet' },
+    ['model'],
+  ],
+  [
+    'an item the user excluded that the saved agent now attaches by hand stays attached',
+    { excludedRuleIds: [5] },
+    { ruleIds: [5] },
+    { ruleIds: [5], excludedRuleIds: [] },
+    ['rules'],
+  ],
+])('rebasing: %s', (_case, mine, elsewhere, expected, dropped) => {
+  const base = draft([], []);
+  const rebased = rebaseEdit(
+    { base, draft: { ...base, ...mine }, dropped: [] },
+    savedAgent({ ...base, ...elsewhere }),
+  );
+  expect(rebased.draft).toEqual({
+    ...draftFromAgent(savedAgent({ ...base, ...elsewhere })),
+    ...expected,
+  });
+  expect(rebased.dropped).toEqual(dropped);
 });

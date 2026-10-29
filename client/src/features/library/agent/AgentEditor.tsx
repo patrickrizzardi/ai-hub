@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { EditorFrame } from '@/components/ui/EditorFrame';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import type { SaveStatus } from '@/components/ui/SaveState';
 import { SaveState } from '@/components/ui/SaveState';
 import { Spinner } from '@/components/ui/Spinner';
@@ -12,11 +13,12 @@ import { inBackground } from '@/lib/background';
 
 import type { AgentDetailView } from '../api/types';
 import { useAgent, useProjects, useRules, useSaveAgent, useTools } from '../api/queries';
-import type { AgentDraft, GroupKind } from '../logic/agentDraft';
+import type { AgentDraft, AgentEdit, GroupKind } from '../logic/agentDraft';
 import {
   draftFromAgent,
   isDraftDirty,
   isItemTicked,
+  rebaseEdit,
   setMembers,
   toggleItem,
 } from '../logic/agentDraft';
@@ -55,8 +57,8 @@ const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatu
 interface AgentEditorProps {
   readonly agentId: number;
   /** The unsaved edits to this agent, kept by the page so switching away does not lose them. */
-  readonly draft: AgentDraft | null;
-  readonly onDraftChange: (draft: AgentDraft | null) => void;
+  readonly draft: AgentEdit | null;
+  readonly onDraftChange: (draft: AgentEdit | null) => void;
   readonly onOpenItem: (kind: 'rule' | 'runbook', id: number) => void;
 }
 
@@ -85,7 +87,7 @@ export const AgentEditor = (props: AgentEditorProps): ReactElement => {
 
 const LoadedAgentEditor = ({
   agent,
-  draft: storedDraft,
+  draft: storedEdit,
   onDraftChange,
   onOpenItem,
 }: AgentEditorProps & { readonly agent: AgentDetailView }): ReactElement => {
@@ -100,9 +102,19 @@ const LoadedAgentEditor = ({
     ),
   );
   const save = useSaveAgent();
-  const draft = storedDraft ?? draftFromAgent(agent);
+  // the stored edit is carried onto the agent as it is saved now (a bulk save or another tab may
+  // have changed it since the edit began), so Save never writes the old values back
+  const edit = storedEdit === null ? null : rebaseEdit(storedEdit, agent);
+  const draft = edit?.draft ?? draftFromAgent(agent);
+  const dropped = edit?.dropped ?? [];
   const dirty = isDraftDirty(draft, agent);
-  const change = (next: AgentDraft): void => onDraftChange(isDraftDirty(next, agent) ? next : null);
+  const keep = (next: AgentDraft, droppedNow: ReadonlyArray<string>): void =>
+    onDraftChange(
+      isDraftDirty(next, agent) || droppedNow.length > 0
+        ? { base: draftFromAgent(agent), draft: next, dropped: droppedNow }
+        : null,
+    );
+  const change = (next: AgentDraft): void => keep(next, dropped);
   const toggle =
     (kind: 'rule' | 'runbook') =>
     (id: number, group: GroupKind): void =>
@@ -184,6 +196,19 @@ const LoadedAgentEditor = ({
             }
           : {})}
       >
+        {dropped.length === 0 ? null : (
+          <InlineNotice
+            tone="warn"
+            actions={
+              <Button variant="ghost" size="sm" onClick={() => keep(draft, [])}>
+                Dismiss
+              </Button>
+            }
+          >
+            This agent changed elsewhere while you were editing. Your edits to {dropped.join(', ')}{' '}
+            were replaced by the saved values.
+          </InlineNotice>
+        )}
         <TabsContent value="identity" className={tabContent}>
           <IdentityTab
             draft={draft}

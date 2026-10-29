@@ -84,6 +84,24 @@ export const stagedReducer = (staged: Staged, action: StagedAction): Staged => {
 };
 
 /**
+ * The staging without roles that no longer exist. A role deleted while bulk edit has it staged
+ * would otherwise stay in the request, and the server answers a deleted id with 404, so neither
+ * the review nor the save could be reached again. Returns `staged` itself when nothing is dropped;
+ * `known` undefined (the roles are not loaded yet) drops nothing.
+ */
+export const pruneRoles = (staged: Staged, known: ReadonlySet<number> | undefined): Staged => {
+  if (known === undefined) {
+    return staged;
+  }
+  const { add, remove } = staged.roles;
+  const keep = (id: number): boolean => known.has(id);
+  if (add.every(keep) && remove.every(keep)) {
+    return staged;
+  }
+  return { ...staged, roles: { add: add.filter(keep), remove: remove.filter(keep) } };
+};
+
+/**
  * What one click on an item's box stages next, given how many of the `total` selected agents have
  * it today. A box some have goes to all, then to none, then back to each as it was; a box all or
  * none have toggles between the other end and as it was.

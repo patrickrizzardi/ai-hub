@@ -4,6 +4,7 @@ import type { ItemChange, StagedAction } from './staged';
 import {
   emptyStaged,
   nextItemChange,
+  pruneRoles,
   shownCheck,
   stagedCounts,
   stagedReducer,
@@ -64,4 +65,21 @@ test('only touched fields reach the request, in canonical order, and each tab co
     total: 4,
   });
   expect(toChanges(stagedReducer(staged, { type: 'reset' }))).toBeNull();
+});
+
+// Bug: a role deleted while bulk edit has it staged stays in the request, so the preview 404s and only Discard recovers. Tier: High (the body of an all-or-nothing write).
+test('a deleted role leaves the staging, and a role list not loaded yet drops nothing', () => {
+  const staged = (
+    [
+      { type: 'setItem', field: 'roles', id: 4, change: 'add' },
+      { type: 'setItem', field: 'roles', id: 5, change: 'remove' },
+      { type: 'setItem', field: 'rules', id: 4, change: 'add' },
+    ] satisfies Array<StagedAction>
+  ).reduce(stagedReducer, emptyStaged);
+
+  expect(pruneRoles(staged, undefined)).toBe(staged);
+  expect(pruneRoles(staged, new Set([4, 5]))).toBe(staged);
+  const pruned = pruneRoles(staged, new Set([5]));
+  expect(pruned.roles).toEqual({ add: [], remove: [5] });
+  expect(pruned.rules).toEqual({ add: [4], remove: [] });
 });

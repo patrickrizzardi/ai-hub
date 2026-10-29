@@ -24,22 +24,27 @@ const ChangeLine = ({ entry }: { readonly entry: BulkChangeEntry }): ReactElemen
       </div>
     );
   }
-  const via =
-    (entry.kind === 'rule' || entry.kind === 'runbook') && entry.viaRole !== null
-      ? ` (via ${entry.viaRole.name})`
-      : '';
+  const viaRole = entry.kind === 'rule' || entry.kind === 'runbook' ? entry.viaRole : null;
+  let detail = '';
+  if (viaRole !== null) {
+    detail =
+      entry.change === 'hand'
+        ? ` attached by hand (already via ${viaRole.name})`
+        : ` (via ${viaRole.name})`;
+  }
+  const tone = { gain: 'text-ok', lose: 'text-crit', hand: 'text-acc-2' }[entry.change];
   return (
     <div
       className={cx(
         'grid grid-cols-[14px_56px_1fr] gap-2 font-mono text-label leading-normal',
-        entry.change === 'gain' ? 'text-ok' : 'text-crit',
+        tone,
       )}
     >
-      <span>{entry.change === 'gain' ? '+' : '−'}</span>
+      <span>{{ gain: '+', lose: '−', hand: '~' }[entry.change]}</span>
       <span className="text-faint">{entry.kind}</span>
       <span>
         {entry.name}
-        {via}
+        {detail}
       </span>
     </div>
   );

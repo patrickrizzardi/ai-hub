@@ -188,6 +188,97 @@ describe('deleting a project', () => {
   );
 });
 
+describe('clones that end without a finished row', () => {
+  const FAILED_AT_START = 'The server stopped during the clone';
+
+  // High tier (data integrity, destructive). Bug caught: a start that leaves a stuck 'cloning'
+  // row for good (the client never leaves "cloning", the half-made directory stays), or one that
+  // also touches a 'ready' project that has nothing to do with the interrupted clone.
+  test(
+    'at start a stuck cloning row becomes failed with fixed text and its directory is gone, and a ready row is untouched',
+    async () => {
+      const user = await h.newUser();
+      const { default: Project } = await import('../database/models/Project');
+      const { failInterruptedClones } = await import('../modules/projects/projects');
+      const stuckPath = join(h.workspaceRoot, crypto.randomUUID());
+      const readyPath = join(h.workspaceRoot, crypto.randomUUID());
+      for (const path of [stuckPath, readyPath]) {
+        await mkdir(path);
+        await writeFile(join(path, 'half.txt'), 'x');
+      }
+      const stuck = await Project.create({
+        userId: user,
+        name: 'Stuck',
+        githubUrl: 'https://github.com/acme/stuck',
+        workspacePath: stuckPath,
+        status: 'cloning',
+      });
+      const ready = await Project.create({ userId: user, name: 'Fine', workspacePath: readyPath });
+
+      expect(await failInterruptedClones()).toBeGreaterThanOrEqual(1);
+
+      await stuck.reload();
+      expect(stuck.status).toBe('failed');
+      expect(stuck.failure).toBe(FAILED_AT_START);
+      expect(stuck.workspacePath).toBeNull();
+      expect(await exists(stuckPath)).toBe(false);
+      await ready.reload();
+      expect(ready.status).toBe('ready');
+      expect(ready.failure).toBeNull();
+      expect(ready.workspacePath).toBe(readyPath);
+      expect(await exists(join(readyPath, 'half.txt'))).toBe(true);
+    },
+    LIVENESS,
+  );
+
+  // High tier (data integrity). Bug caught: a clone that finishes after its project was deleted
+  // resurrects the row (or reports it) and leaves the directory it made on disk for good.
+  test(
+    'a clone that finishes after its project was deleted leaves no row and no directory',
+    async () => {
+      await h.fixtureRepo('acme', 'late');
+      const { git } = await import('../modules/git/git');
+      const { default: Project } = await import('../database/models/Project');
+      const realClone = git.clone;
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // the clone starts only once the project is deleted, which is the order a late clone ends in
+      const clone: { made: boolean | null } = { made: null };
+      git.clone = async (url, directory) => {
+        await held;
+        await realClone(url, directory);
+        clone.made = await exists(directory);
+      };
+      try {
+        const user = await h.newUser();
+        const created = await createProject(user, {
+          name: 'Late',
+          githubUrl: 'https://github.com/acme/late',
+        });
+        expect((await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`)).status).toBe(204);
+        release();
+
+        // the clone makes the directory, then finishClone finds no row and must remove it again
+        const deadline = Date.now() + LIVENESS;
+        while (
+          Date.now() < deadline &&
+          (clone.made === null || (await exists(created.workspacePath)))
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        expect(clone.made).toBe(true);
+        expect(await exists(created.workspacePath)).toBe(false);
+        expect(await Project.findByPk(created.id)).toBeNull();
+      } finally {
+        git.clone = realClone;
+      }
+    },
+    LIVENESS,
+  );
+});
+
 describe('ownership', () => {
   // High tier (authorization). Bug caught: a project endpoint that forgets to scope by user lets
   // user B read, rename, delete or attach user A's project (an IDOR).

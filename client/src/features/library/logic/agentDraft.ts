@@ -37,22 +37,123 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
 const sameSet = <Value>(a: ReadonlyArray<Value>, b: ReadonlyArray<Value>): boolean =>
   a.length === b.length && a.every((value) => b.includes(value));
 
+const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
+  a.name === b.name &&
+  a.definition === b.definition &&
+  a.defaultModel === b.defaultModel &&
+  a.defaultEffort === b.defaultEffort &&
+  sameSet(a.tools, b.tools) &&
+  sameSet(a.roleIds, b.roleIds) &&
+  sameSet(a.ruleIds, b.ruleIds) &&
+  sameSet(a.runbookIds, b.runbookIds) &&
+  sameSet(a.projectIds, b.projectIds) &&
+  sameSet(a.excludedRuleIds, b.excludedRuleIds) &&
+  sameSet(a.excludedRunbookIds, b.excludedRunbookIds);
+
 /** True when saving the draft would change the agent; list order never counts as a change. */
-export const isDraftDirty = (draft: AgentDraft, agent: Agent): boolean => {
+export const isDraftDirty = (draft: AgentDraft, agent: Agent): boolean =>
+  !isSameDraft(draft, draftFromAgent(agent));
+
+/**
+ * An unsaved edit of one agent: the draft, and the saved agent it was started from (`base`). The
+ * draft is a full snapshot and a save replaces every list, so without the base an edit left open
+ * while the agent changed elsewhere (a bulk save, another tab) would write the old values back.
+ * `dropped` names the fields whose edit a later change elsewhere replaced.
+ */
+export interface AgentEdit {
+  readonly base: AgentDraft;
+  readonly draft: AgentDraft;
+  readonly dropped: ReadonlyArray<string>;
+}
+
+type ListField =
+  'roleIds' | 'ruleIds' | 'runbookIds' | 'projectIds' | 'excludedRuleIds' | 'excludedRunbookIds';
+
+/** The saved list with what the user took out removed and what they put in added. */
+const mergeList = <Value>(
+  base: ReadonlyArray<Value>,
+  draft: ReadonlyArray<Value>,
+  saved: ReadonlyArray<Value>,
+): Array<Value> => {
+  const removed = base.filter((value) => !draft.includes(value));
+  const added = draft.filter((value) => !base.includes(value) && !saved.includes(value));
+  return [...saved.filter((value) => !removed.includes(value)), ...added];
+};
+
+/**
+ * Carries an edit onto the agent as it is saved now, so a change made elsewhere is never written
+ * back over. A field the user did not touch follows the saved value; a list keeps the user's
+ * additions and removals on top of the saved list; a field edited in both places takes the saved
+ * value (the user's edit is dropped and named in `dropped`), since the saved one is what other
+ * work already relies on. An item the user attached by hand that the saved agent now excludes (or
+ * the reverse) also goes to the saved side. An edit made on the saved agent is returned as it is.
+ */
+export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
   const saved = draftFromAgent(agent);
-  return (
-    draft.name !== saved.name ||
-    draft.definition !== saved.definition ||
-    draft.defaultModel !== saved.defaultModel ||
-    draft.defaultEffort !== saved.defaultEffort ||
-    !sameSet(draft.tools, saved.tools) ||
-    !sameSet(draft.roleIds, saved.roleIds) ||
-    !sameSet(draft.ruleIds, saved.ruleIds) ||
-    !sameSet(draft.runbookIds, saved.runbookIds) ||
-    !sameSet(draft.projectIds, saved.projectIds) ||
-    !sameSet(draft.excludedRuleIds, saved.excludedRuleIds) ||
-    !sameSet(draft.excludedRunbookIds, saved.excludedRunbookIds)
-  );
+  if (isSameDraft(edit.base, saved)) {
+    return edit;
+  }
+  const dropped = new Set(edit.dropped);
+  const scalar = <Value>(
+    field: keyof AgentDraft,
+    label: string,
+    mine: Value,
+    now: Value,
+  ): Value => {
+    const was = edit.base[field] as Value;
+    if (mine === was || mine === now) {
+      return now;
+    }
+    if (now === was) {
+      return mine;
+    }
+    dropped.add(label);
+    return now;
+  };
+  const lists = (field: ListField): Array<number> =>
+    mergeList(edit.base[field], edit.draft[field], saved[field]);
+  const draft: AgentDraft = {
+    name: scalar('name', 'name', edit.draft.name, saved.name),
+    definition: scalar('definition', 'definition', edit.draft.definition, saved.definition),
+    defaultModel: scalar('defaultModel', 'model', edit.draft.defaultModel, saved.defaultModel),
+    defaultEffort: scalar('defaultEffort', 'effort', edit.draft.defaultEffort, saved.defaultEffort),
+    tools: mergeList(edit.base.tools, edit.draft.tools, saved.tools),
+    roleIds: lists('roleIds'),
+    ruleIds: lists('ruleIds'),
+    runbookIds: lists('runbookIds'),
+    projectIds: lists('projectIds'),
+    excludedRuleIds: lists('excludedRuleIds'),
+    excludedRunbookIds: lists('excludedRunbookIds'),
+  };
+  // an item cannot be both attached by hand and excluded: the saved agent's side stays
+  const settle = (
+    from: AgentDraft,
+    kind: string,
+    attached: 'ruleIds' | 'runbookIds',
+    excluded: 'excludedRuleIds' | 'excludedRunbookIds',
+  ): AgentDraft => {
+    const both = from[attached].filter((id) => from[excluded].includes(id));
+    if (both.length === 0) {
+      return from;
+    }
+    dropped.add(kind);
+    const savedAttached = both.filter((id) => saved[attached].includes(id));
+    return {
+      ...from,
+      [attached]: from[attached].filter((id) => !both.includes(id) || savedAttached.includes(id)),
+      [excluded]: from[excluded].filter((id) => !savedAttached.includes(id)),
+    };
+  };
+  return {
+    base: saved,
+    draft: settle(
+      settle(draft, 'rules', 'ruleIds', 'excludedRuleIds'),
+      'runbooks',
+      'runbookIds',
+      'excludedRunbookIds',
+    ),
+    dropped: [...dropped],
+  };
 };
 
 /** Adds `value` to a set or takes it out. */

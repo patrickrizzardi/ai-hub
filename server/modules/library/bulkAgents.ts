@@ -300,7 +300,7 @@ const entriesOf = (
   for (const kind of ['rule', 'runbook'] as const) {
     const was = new Set(attachedItems(library, before, kind).map((item) => item.id));
     const is = new Set(attachedItems(library, after, kind).map((item) => item.id));
-    const push = (item: LibraryItem, change: 'gain' | 'lose', state: AgentView): void => {
+    const push = (item: LibraryItem, change: 'gain' | 'lose' | 'hand', state: AgentView): void => {
       const viaRole = viaRoleOf(library, state, kind, item);
       changes.push(
         kind === 'rule'
@@ -309,6 +309,8 @@ const entriesOf = (
       );
     };
     const items = sortedByName(kind === 'rule' ? library.rules : library.runbooks);
+    const handBefore = new Set(kind === 'rule' ? before.ruleIds : before.runbookIds);
+    const handAfter = new Set(kind === 'rule' ? after.ruleIds : after.runbookIds);
     for (const item of items) {
       if (is.has(item.id) && !was.has(item.id)) {
         gained.push(item);
@@ -316,6 +318,10 @@ const entriesOf = (
       } else if (was.has(item.id) && !is.has(item.id)) {
         lost.push(item);
         push(item, 'lose', before);
+      } else if (was.has(item.id) && is.has(item.id) && handAfter.has(item.id)) {
+        // already got through a role, and now also attached by hand: tokens do not move, but a
+        // link is written, so the review names it (before's `viaRole` is the role it comes through)
+        if (!handBefore.has(item.id)) push(item, 'hand', before);
       }
     }
   }

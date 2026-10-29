@@ -64,9 +64,6 @@ const findRuleRow = async (userId: number, id: number): Promise<Rule> => {
 export const findRule = async (userId: number, id: number): Promise<RuleView> =>
   viewOfRule(await findRuleRow(userId, id));
 
-// The rule as a row, for what only needs its text.
-export const findRuleModel = findRuleRow;
-
 // The user's rules among these ids; an id that is not the user's is simply not returned.
 export const findRulesByIds = async (userId: number, ids: Array<number>): Promise<Array<Rule>> =>
   ids.length === 0 ? [] : Rule.findAll({ where: { id: ids, userId } });

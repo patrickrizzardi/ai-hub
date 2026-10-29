@@ -100,19 +100,25 @@ export type BulkAgentSaveResponse = v.InferOutput<typeof BulkAgentSaveResponseSc
  * One line of the review: something the agent gains or loses. A rule or runbook counts whether it
  * arrives by hand or through a role (`viaRole`, null for by hand, else the first role that brings
  * it); a role, project or tool is by name. Tool schema tokens are not part of the review.
+ *
+ * A rule or runbook the agent already gets through a role, and that `add` now also attaches by
+ * hand, is `change: 'hand'` with `viaRole` the role it already comes through: nothing is gained
+ * (no tokens change), but a hand link is written that outlives the role, so the review says so
+ * rather than "No change".
  */
 const gainOrLose = v.picklist(['gain', 'lose']);
+const itemChange = v.picklist(['gain', 'lose', 'hand']);
 
 export const BulkChangeEntrySchema = v.variant('kind', [
   v.object({
     kind: v.literal('rule'),
-    change: gainOrLose,
+    change: itemChange,
     ...RuleRefSchema.entries,
     viaRole: v.nullable(RoleSummarySchema),
   }),
   v.object({
     kind: v.literal('runbook'),
-    change: gainOrLose,
+    change: itemChange,
     ...RunbookRefSchema.entries,
     viaRole: v.nullable(RoleSummarySchema),
   }),
