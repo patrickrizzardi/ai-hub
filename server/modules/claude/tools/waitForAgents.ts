@@ -1,0 +1,59 @@
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { durationText, failure, reportText, signalOf, toolText } from './contract';
+import type { HubOps, WaitEntry } from './contract';
+
+/*
+ * wait_for_agents: block until sessions the caller dispatched have finished their current work,
+ * then hand back each one's report (sessions/reports.ts). A report is given once: one a wait takes
+ * is never also sent as a hub message, and one already sent as a hub message is not repeated here.
+ * The wait is bounded by the hub's tool timeout (settings.ts) and stops nothing when it runs out.
+ *
+ * The description names the timeout, so it is built from the setting in force for the run.
+ */
+
+export const waitForAgentsDescription = (waitMs: number): string =>
+  [
+    'Wait for agents you dispatched to finish their current work. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted), how long it ran and the tokens it used.',
+    `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
+    'Each result is given once. An agent whose result already reached you in a <hub-message> is listed as idle.',
+  ].join('\n\n');
+
+const inputSchema = {
+  sessionIds: z.array(z.string()).min(1).max(50).describe('The sessions to wait for'),
+  until: z.enum(['all', 'any']).optional().describe('"all" (default) or "any"'),
+};
+
+const entryText = (entry: WaitEntry): string => {
+  if (entry.state === 'finished') return reportText(entry.report);
+  if (entry.state === 'running') {
+    return `Session ${entry.sessionId}: still running (${durationText(entry.runMs)} so far).`;
+  }
+  return `Session ${entry.sessionId}: idle; its last result already reached you.`;
+};
+
+export const waitForAgentsTool = (
+  ops: HubOps,
+  waitMs: number,
+): ReturnType<typeof tool<typeof inputSchema>> =>
+  tool(
+    'wait_for_agents',
+    waitForAgentsDescription(waitMs),
+    inputSchema,
+    async ({ sessionIds, until = 'all' }, extra) => {
+      try {
+        const entries = await ops.wait(sessionIds, until, signalOf(extra));
+        const finished = entries.filter((entry) => entry.state === 'finished');
+        // an error only when everything it reports failed, so one failure among several does not
+        // read as a failed wait
+        const allFailed =
+          finished.length === entries.length &&
+          finished.every((entry) => entry.report.ended === 'failed');
+        return toolText(entries.map(entryText).join('\n\n'), allFailed);
+      } catch (error) {
+        return failure('Wait refused', error);
+      }
+    },
+    // waiting changes nothing, and saying so lets the CLI run it beside other calls
+    { annotations: { readOnlyHint: true } },
+  );

@@ -1,0 +1,146 @@
+import type { TurnTokens } from '../usage';
+
+/*
+ * What the hub tools need from the rest of the hub, and the shapes they answer with. The tools live
+ * in the claude module and the sessions module implements these operations (sessions/hubOps.ts),
+ * handing them in already bound to the calling session, so this folder imports nothing from
+ * sessions and the caller's identity is fixed before the model can say anything.
+ *
+ * Every operation is scoped to the caller's user, and a session the caller may not address answers
+ * the same "not found" as one that does not exist. A refusal the agent should read is thrown as a
+ * HubToolError, whose message is written to be shown to it; any other error reaches the agent as a
+ * fixed text and is logged.
+ */
+
+// The session an agent runs in when it calls a hub tool. Fixed per run, never from the model.
+export interface HubCaller {
+  userId: number;
+  sessionId: string;
+}
+
+export class HubToolError extends Error {
+  override readonly name = 'HubToolError';
+}
+
+export type DispatchRequest =
+  | { agentId: number; projectId: number; text: string }
+  | { sessionId: string; text: string; interrupt: boolean };
+
+/*
+ * How a session's work ended, measured by the hub over everything it did since its last report:
+ * one run, or several when messages it had not read yet started another run after the first.
+ * `ended` is how the last run ended: on its own (finished), with an error (failed), cancelled by a
+ * stop (stopped), or cut short by an interrupt whose new message never started a run
+ * (interrupted). `interruptions` counts the runs an interrupt cut short on the way.
+ */
+export interface AgentReport {
+  sessionId: string;
+  ended: 'finished' | 'failed' | 'stopped' | 'interrupted';
+  interruptions: number;
+  // the last answer block of the last run; empty when it wrote none
+  reply: string;
+  // why the last run failed, when it did
+  error: string | null;
+  // wall clock from the first run's start to the end of the last
+  runMs: number;
+  tokens: TurnTokens;
+}
+
+export type WaitEntry =
+  | { sessionId: string; state: 'finished'; report: AgentReport }
+  | { sessionId: string; state: 'running'; runMs: number }
+  // not running, and its last result has already reached the dispatcher
+  | { sessionId: string; state: 'idle' };
+
+export interface StatusEntry {
+  sessionId: string;
+  title: string | null;
+  running: boolean;
+  // how long the current work has run; null when idle
+  runMs: number | null;
+  contextTokens: number | null;
+  contextWindow: number | null;
+  lastActivity: Date;
+}
+
+export type StopOutcome =
+  | { sessionId: string; state: 'notRunning' }
+  | { sessionId: string; state: 'stopped'; report: AgentReport }
+  // the stop was sent but the run had not ended by the time the call had to answer
+  | { sessionId: string; state: 'stopping' };
+
+export interface HubOps {
+  // starts the run and answers once the message is handed over, with the session it went to
+  dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
+  wait: (
+    sessionIds: Array<string>,
+    until: 'all' | 'any',
+    signal: AbortSignal | undefined,
+  ) => Promise<Array<WaitEntry>>;
+  // no ids: the sessions the caller dispatched itself
+  status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
+  stop: (sessionId: string, signal: AbortSignal | undefined) => Promise<StopOutcome>;
+}
+
+// What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
+// which allows fields of its own beside these.
+export interface ToolText {
+  [field: string]: unknown;
+  content: Array<{ type: 'text'; text: string }>;
+  isError?: boolean;
+}
+
+export const toolText = (text: string, isError = false): ToolText => ({
+  content: [{ type: 'text', text }],
+  ...(isError ? { isError: true } : {}),
+});
+
+// The signal the SDK passes a handler: it fires when the call times out or the caller's run ends.
+export const signalOf = (extra: unknown): AbortSignal | undefined =>
+  typeof extra === 'object' &&
+  extra !== null &&
+  'signal' in extra &&
+  extra.signal instanceof AbortSignal
+    ? extra.signal
+    : undefined;
+
+// A thrown error as the agent reads it.
+export const failure = (prefix: string, error: unknown): ToolText => {
+  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}`, true);
+  console.error(`${prefix}: unexpected error`, error);
+  return toolText(`${prefix}: the hub could not do this. Try again later.`, true);
+};
+
+const seconds = (ms: number): string => `${Math.round(ms / 100) / 10} s`;
+
+const count = (n: number): string => n.toLocaleString('en-US');
+
+export const durationText = seconds;
+
+const endings: Record<AgentReport['ended'], (report: AgentReport) => string> = {
+  finished: () => 'finished',
+  failed: (report) => `FAILED (${report.error ?? 'no reason given'})`,
+  stopped: () => 'stopped before it finished',
+  interrupted: () => 'interrupted before it finished',
+};
+
+const endedText = (report: AgentReport): string => {
+  const how = endings[report.ended](report);
+  const along =
+    report.interruptions === 0
+      ? ''
+      : `, after being interrupted ${report.interruptions === 1 ? 'once' : `${report.interruptions} times`}`;
+  return `${how}${along}`;
+};
+
+const tokensText = ({ input, output, cacheRead, cacheWrite }: TurnTokens): string =>
+  `${count(input + output + cacheRead + cacheWrite)} tokens (input ${count(input)}, output ${count(output)}, cache read ${count(cacheRead)}, cache write ${count(cacheWrite)})`;
+
+// One finished session as the agent reads it: how it ended, the hub's measurements, its reply.
+export const reportText = (report: AgentReport): string =>
+  [
+    `Session ${report.sessionId}: ${endedText(report)}. Ran ${seconds(report.runMs)}, used ${tokensText(report.tokens)}.`,
+    report.reply.trim() === ''
+      ? 'It wrote no closing reply.'
+      : `Its closing reply:\n${report.reply.trim()}`,
+  ].join('\n');

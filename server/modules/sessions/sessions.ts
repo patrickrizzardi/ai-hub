@@ -18,6 +18,7 @@ const toView = (session: Session): SessionView => ({
   title: session.title,
   agentId: session.agentId,
   projectId: session.projectId,
+  parentSessionId: session.parentSessionId,
   contextTokens: session.contextTokens,
   contextWindow: session.contextWindow,
   createdAt: session.createdAt,

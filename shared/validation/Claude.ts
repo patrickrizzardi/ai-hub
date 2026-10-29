@@ -24,6 +24,24 @@ export const claudeTools = [
   'Write',
 ] as const;
 
+/*
+ * The hub's own tools an agent may be given, by the name the agent's CLI knows them by: each is
+ * served by the hub process itself (server/modules/claude/tools/), not by the SDK, and lets an agent
+ * dispatch other agents and follow their work. They sit in an agent's tool list beside claudeTools,
+ * and only an agent that lists one gets it.
+ */
+export const hubTools = [
+  'mcp__hub__agent_status',
+  'mcp__hub__dispatch_agent',
+  'mcp__hub__stop_agent',
+  'mcp__hub__wait_for_agents',
+] as const;
+
+export type HubToolName = (typeof hubTools)[number];
+
+export const isHubTool = (name: string): name is HubToolName =>
+  (hubTools as ReadonlyArray<string>).includes(name);
+
 export const claudeEffort = {
   LOW: 'low',
   MEDIUM: 'medium',

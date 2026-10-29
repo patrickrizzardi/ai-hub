@@ -7,6 +7,7 @@ import {
 } from '../../../shared/validation/Transcript';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import { withoutRules } from '../claude/context/relevanceRules';
+import { withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
 
@@ -32,7 +33,9 @@ import { ownedSession } from './sessions';
  * A user's text is cut off at the rules block the hub appended for the agent (withoutRules), and the
  * hub's interrupt note in front of it is left out (withoutInterruptNote). The message an interrupt
  * starts a turn with is one entry of several text blocks (the note, the messages carried over, the
- * new one), each with its own rules block, so the clean-up is done per block.
+ * new one), each with its own rules block, so the clean-up is done per block. A message the hub
+ * itself sent the agent (the report of a session it dispatched, hubMessage.ts) is flagged `fromHub`
+ * and shown without its wrapping, so it is never taken for the user's words.
  */
 
 const SQL = `
@@ -84,16 +87,31 @@ interface Row {
 const strings = (texts: Array<unknown>): Array<string> =>
   texts.filter((text): text is string => typeof text === 'string');
 
-// A user message's own words: no hub note, and each block without the rules appended to it.
-const userWords = (
-  texts: Array<unknown>,
-): { text: string; rulesAdded: boolean; interrupted: boolean } => {
-  const { texts: own, interrupted } = withoutInterruptNote(strings(texts));
+interface Words {
+  text: string;
+  rulesAdded: boolean;
+  interrupted: boolean;
+  fromHub: boolean;
+}
+
+// A user message's own words: no hub note, and each block without the rules appended to it; a hub
+// message is one block, its text without the wrapping.
+const userWords = (texts: Array<unknown>): Words => {
+  const blocks = strings(texts);
+  const [only] = blocks;
+  if (blocks.length === 1 && only !== undefined) {
+    const hub = withoutHubMessage(only);
+    if (hub.fromHub) {
+      return { text: hub.text, rulesAdded: false, interrupted: false, fromHub: true };
+    }
+  }
+  const { texts: own, interrupted } = withoutInterruptNote(blocks);
   const cleaned = own.map(withoutRules);
   return {
     text: cleaned.map((block) => block.text).join('\n\n'),
     rulesAdded: cleaned.some((block) => block.rulesAdded),
     interrupted,
+    fromHub: false,
   };
 };
 
@@ -112,10 +130,15 @@ export const findTranscript = async (
   const messages: Transcript['messages'] = [];
   for (const row of rows) {
     if (row.index === null || row.role === null || row.texts === null) continue;
-    const { text, rulesAdded, interrupted } =
+    const { text, rulesAdded, interrupted, fromHub }: Words =
       row.role === 'user'
         ? userWords(row.texts)
-        : { text: strings(row.texts).join('\n\n'), rulesAdded: false, interrupted: false };
+        : {
+            text: strings(row.texts).join('\n\n'),
+            rulesAdded: false,
+            interrupted: false,
+            fromHub: false,
+          };
     messages.push({
       index: row.index,
       role: row.role,
@@ -124,6 +147,7 @@ export const findTranscript = async (
       midTurn: row.midTurn === true,
       rulesAdded,
       interrupted,
+      fromHub,
     });
   }
   return { messages, total: rows[0]?.total ?? 0 };

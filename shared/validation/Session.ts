@@ -11,6 +11,9 @@ export const SessionSchema = v.object({
   agentId: v.nullable(v.number()),
   projectId: v.nullable(v.number()),
   title: v.nullable(v.string()),
+  // The session whose agent dispatched this one through the hub's dispatch tool (migration 23);
+  // null for a session the user started, and once that session is deleted.
+  parentSessionId: v.nullable(v.pipe(v.string(), v.uuid())),
   // Context fill after the latest response: tokens in use, and the model's window size.
   contextTokens: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
   contextWindow: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
@@ -26,6 +29,7 @@ export type SessionCreationAttributes = Optional<
   | 'agentId'
   | 'projectId'
   | 'title'
+  | 'parentSessionId'
   | 'contextTokens'
   | 'contextWindow'
   | 'createdAt'

@@ -1,11 +1,15 @@
 import { join } from 'node:path';
 import Project from '../../../database/models/Project';
 import type { AgentView } from '../../../../shared/validation/Agent';
+import { isHubTool } from '../../../../shared/validation/Claude';
 import type {
   ContextBreakdown,
   ContextItem,
   OnDemandRule,
+  PerUseItem,
 } from '../../../../shared/validation/ContextBreakdown';
+import { WAKE_UP_FIXED_TEXT } from '../../sessions/hubMessage';
+import { INTERRUPT_NOTE_BLOCK } from '../../sessions/interruptNote';
 import { projectsRoot } from '../../projects/workspace';
 import { composeSystemPrompt } from '../platformPrompt';
 import type { PromptPart } from '../platformPrompt';
@@ -15,7 +19,9 @@ import {
   CLI_SYSTEM_LINE_TOKENS,
   ENVIRONMENT_BLOCK_TOKENS,
   HOOK_INJECTION_TOKENS,
+  HUB_TOOLS_REQUEST_TOKENS,
   measureFixed,
+  measureHubTools,
   SAMPLE_WORKSPACE_ID,
   TOOL_PLACEHOLDER_TOKENS,
 } from './contextConstants';
@@ -36,6 +42,10 @@ import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevan
  *
  * Order, as the API request carries it: the tool schemas, then the system prompt (the CLI's own
  * line, then the parts), then the environment block, which the CLI attaches to the first message.
+ *
+ * The hub's own tools (claude/tools/), for an agent that lists any, are an item of their own after
+ * the agent's tool schemas, measured as a run serves them. The texts the hub adds each time
+ * something happens (an interrupt's note, the report of a dispatched session) are listed per use.
  *
  * A count that is null (not measured yet) leaves the item's tokens null and `complete` false; it
  * is never counted as 0.
@@ -169,6 +179,30 @@ const environmentNote = (agent: AgentView): string =>
       : "the costliest of the agent's project folders"
   }; the CLI's real block differs by a few tokens with the date and the host.`;
 
+// What one interrupt and one wake-up add. Each is a text block of its own in a user message, so
+// one join is counted with it, the same price as a join in the system prompt.
+const perUseItems = (agent: AgentView, measured: MeasuredTexts): Array<PerUseItem> => {
+  const blockJoin = measured.breakTokens;
+  return [
+    {
+      kind: 'interruptNote',
+      label: 'Hub: interrupt note',
+      tokens: total([measured.of(INTERRUPT_NOTE_BLOCK), blockJoin]),
+      note: 'Sent in front of a message that interrupted the agent, once per interrupt.',
+    },
+    ...(agent.tools.includes('mcp__hub__dispatch_agent')
+      ? [
+          {
+            kind: 'wakeUp' as const,
+            label: 'Hub: report of a dispatched agent',
+            tokens: total([measured.of(WAKE_UP_FIXED_TEXT), blockJoin]),
+            note: "Sent when an agent it dispatched finishes while it is not waiting for it; the agent's closing reply and the hub's figures come on top.",
+          },
+        ]
+      : []),
+  ];
+};
+
 export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBreakdown> => {
   const { runbooks, rules } = await loadContextRows(agent);
   const pieces = composeContext({ runbooks, rules });
@@ -178,27 +212,44 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
   );
 
   const workspaces = await workspacePaths(agent);
-  const measured = await measureFixed([
-    ...workspaces,
-    ...RULES_BLOCK_TEXTS,
-    ...parts.flatMap((part) => {
-      if (part.source === 'hub') return [part.text];
-      const piece = pieces.find((candidate) => candidate.part === part);
-      return piece === undefined ? [] : [piece.fixedText];
-    }),
+  const builtIn = agent.tools.filter((name) => !isHubTool(name));
+  const [measured, hubToolTokens] = await Promise.all([
+    measureFixed([
+      ...workspaces,
+      ...RULES_BLOCK_TEXTS,
+      INTERRUPT_NOTE_BLOCK,
+      WAKE_UP_FIXED_TEXT,
+      ...parts.flatMap((part) => {
+        if (part.source === 'hub') return [part.text];
+        const piece = pieces.find((candidate) => candidate.part === part);
+        return piece === undefined ? [] : [piece.fixedText];
+      }),
+    ]),
+    measureHubTools(agent.tools),
   ]);
 
-  const tools: Array<Draft> =
-    agent.tools.length === 0
+  const tools: Array<Draft> = [
+    ...(agent.tools.length === 0
       ? []
       : [
           {
-            kind: 'tools',
+            kind: 'tools' as const,
             label: 'Tools',
             tokens: total([agent.toolsTokens, TOOL_PLACEHOLDER_TOKENS]),
             note: 'The tool schemas, with the placeholder tool the CLI adds whenever an agent has tools.',
           },
-        ];
+        ]),
+    ...(builtIn.length === agent.tools.length
+      ? []
+      : [
+          {
+            kind: 'hubTools' as const,
+            label: 'Hub tools',
+            tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
+            note: "The hub's own tools the agent lists (dispatching other agents), their descriptions and input schemas.",
+          },
+        ]),
+  ];
   const system = parts.map((part, i) =>
     systemItem(part, {
       piece: pieces.find((piece) => piece.part === part),
@@ -235,5 +286,6 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
       complete: onDemand.every((rule) => rule.tokens !== null),
       rules: onDemand,
     },
+    perUse: perUseItems(agent, measured),
   };
 };

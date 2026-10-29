@@ -18,7 +18,12 @@
   plus the namespace and mount calls, `apparmor=unconfined` and `systempaths=unconfined`
   (`compose.yml`), for the hub process as well as the agents; (4) the agent's own CLI uses the
   OAuth token, so anything the agent does is billed to it, and a stdio MCP server or plugin
-  directory outside the project would not be visible inside the sandbox.
+  directory outside the project would not be visible inside the sandbox. The one MCP server agents
+  get today is the hub's own (`server/modules/claude/tools/`): an in-process SDK server whose calls
+  travel over the CLI's stdio, so the sandbox needs no route to the hub, and whose handlers run in
+  the hub process with the hub's privileges. That makes every handler trusted code: each one is
+  built per run around the calling session's user and session id, which the model cannot change,
+  and every lookup in it is scoped to that user (`sessions/hubOps.ts`).
 - **Why deferred** — (2) and (4) carry no secret and no caller today; (3) is the price of running
   bubblewrap in this container, and a custom AppArmor profile in its place was not built or run.
   Today the only user is the owner, who already has every one of these secrets.
@@ -30,7 +35,9 @@
   credentials or strip the copies from the resume directory before the spawn; write and test an
   AppArmor profile that allows only bwrap's mounts.
 - **Trigger** — A `.credentials.json` appearing in the hub's home, the first caller passing
-  `plugins` or `mcpServers`, any deploy beyond the local compose stack, or a second real account.
+  `plugins` or an MCP server that is not the hub's in-process one (stdio, http, sse), a hub tool
+  handler that reads anything not scoped to the caller's user, any deploy beyond the local compose
+  stack, or a second real account.
   The per-project secrets table's rule still holds: the agent's runs get scoped dev and test
   secrets only, and real ones are injected by the hub at deploy, never through a process the agent
   can read.
@@ -137,7 +144,11 @@
   is left unfixed: a stored `toolsTokens` is too high for tool lists that include WebFetch, NotebookEdit or WebSearch
   beside other tools: the CLI's context view counts them in a second token-count call that carries
   the tool-use overhead again (Read + WebFetch + NotebookEdit comes out 296 over a real turn, Read +
-  WebSearch 161 over). The breakdown inherits it, in the safe direction (it overstates).
+  WebSearch 161 over). The breakdown inherits it, in the safe direction (it overstates). The hub's
+  own tools go the other way: the context view's MCP row reads 204 tokens under a real turn, the
+  same for one, two and four hub tools, so `HUB_TOOLS_REQUEST_TOKENS` (204) is added once for an
+  agent with any of them (gap 0 on haiku for all three). Measured on claude-haiku-5-5 only, and not
+  for an agent with hub tools and none of the SDK's, where the placeholder tool's 83 is assumed.
 - **Why deferred** — The constants are worth what a CLI version and the models behind the aliases
   are worth: they cannot be derived at run time, so a bump or an alias move needs a person to
   re-measure them. The tool overcount needs a decision
@@ -153,7 +164,8 @@
 - **Trigger** — The `@anthropic-ai/claude-agent-sdk` version in bun.lock moving past 0.3.312 (the
   versions measured: 0.3.311 and 0.3.312), a model alias (`haiku`, `sonnet`, `opus`, `fable`) resolving to a new model
   (the init message's model names it), a context-size limit being enforced on the breakdown's
-  numbers, or a tool being added to `claudeTools` (shared/validation/Claude.ts).
+  numbers, a tool being added to `claudeTools` or `hubTools` (shared/validation/Claude.ts), a hub
+  tool's description or schema changing, or the first manager agent on a model other than haiku.
 
 ## The relevance picker's numbers need a place on the dashboard or an analysis tab
 
@@ -365,35 +377,6 @@
   and the queued path leaves the file in history for every later call).
 - **Trigger** — The first UI that sends a message to an agent.
 
-## Agents that dispatch must be able to interrupt as a first-class option
-
-- **What** — The manager agent's hub dispatch tool (not built) must offer `interrupt` next to the
-  message, with the same meaning as the user's control, because agents will use it for most
-  mid-run changes and the user will mostly tell them to. The hub writes the line telling the
-  target its previous step was interrupted. The tool's description must say when to use it (the new
-  instruction invalidates work in progress) and when plain queueing is better (an addition that
-  keeps the work).
-- **Why deferred** — The tool does not exist yet; the dispatch function's `interrupt` option is
-  built, so the tool only passes it through.
-- **Cost later** — A tool shaped without it gets a breaking change later, and agents are stuck on
-  the slow queued path in the meantime.
-- **Trigger** — The manager agent's dispatch tool being built (the second caller of dispatch).
-- **The wording, short on purpose** (the interrupt build uses the second text as the line the hub
-  puts in front of the force-sent message; the tool uses the first as its `interrupt` description)
-  - Tool description: "interrupt: stop the target's current step, then deliver this message. Use it
-    only when the target's running work is no longer wanted: a long job that must be stopped or
-    restarted, new information makes finishing the job pointless, or the target has only just
-    started a long message or file write and the direction has changed (stopping early saves
-    context). To add to the work, send normally: that queues the message for the next step and
-    keeps the work. An interrupt is not a clean undo: a command killed part-way can leave
-    half-finished changes even though its result says the call was rejected, and a process started
-    detached keeps running. Text the target was still writing is discarded. The target is told it
-    was interrupted; tell it what to check or undo."
-  - Line to the target: "The hub interrupted your previous step because a new message arrived. A
-    command that was running was killed part-way and may have left partial changes, even if its
-    result says it was rejected; text you were still writing was discarded. Check the state before
-    you continue." (`INTERRUPT_NOTE` in `sessions/interruptNote.ts`)
-
 ## A stopped generation's tokens and cost are reported as zero
 
 - **What** — When an interrupt (or a cancel) stops the model mid-generation, the SDK's result
@@ -426,8 +409,8 @@
   judge it, and the note asks it to.
 - **Cost later** — An agent that ignores the note works on top of a half-written file or a
   half-run migration.
-- **Trigger** — A half-done change traced to an interrupt, or the manager agent's dispatch tool
-  being built (its description must carry the same warning).
+- **Trigger** — A half-done change traced to an interrupt. (The dispatch tool's `interrupt`
+  description carries the same warning, `claude/tools/dispatchAgent.ts`.)
 
 ## An interrupt restarts the agent process instead of keeping the query alive
 
@@ -459,11 +442,14 @@
   after it shift once, which matters only to a client already holding them.
 - **Trigger** — The first history view built on the transcript route.
 
-## The most agents running at once is set in the environment, not on a settings page
+## The most agents running at once and the tool timeout are set in the environment, not on a settings page
 
 - **What** — The dispatch tool's limit on how many agent sessions one user may have running at the
-  same time (the horizontal cap; depth is the org chart's job) is read from an environment
-  variable with a default. It belongs on an org settings page, or a hub settings page for global
+  same time (the horizontal cap; depth is the org chart's job), and the one tool timeout every
+  agent's dispatch calls share (default 30 minutes, one global value, never per agent), are read
+  from environment variables with defaults: `HUB_MAX_RUNNING_SESSIONS` (8) and
+  `HUB_TOOL_TIMEOUT_SECONDS` (1800), read by `server/modules/claude/tools/settings.ts`, the one
+  reader everything asks. They belong on an org settings page, or a hub settings page for global
   settings, stored in the database.
 - **Why deferred** — No settings or org UI exists and no settings table either; an environment
   variable is enough for one owner, and the limit itself is not deferred, only where it lives.
@@ -471,3 +457,103 @@
   the page lands, the variable becomes the default for a missing row and the read moves to the
   stored value.
 - **Trigger** — The first settings or org page in the UI, or a second owner of the hub.
+
+## A job keeps its agents' memory until the work is done
+
+- **What** — A session already keeps its full memory and resumes by id. Missing: a job (the tree
+  under a root session, linked by the parent session column the dispatch build adds); a close
+  tool, and a kill tool, that mark the tree finished and make the hub refuse further messages to
+  its sessions so new agents are dispatched; two soft nudges, each a hub message at the next tool
+  boundary asking the agent to finish its step, wrap up and report, never a stop: one when a
+  session's context passes a token threshold (default 300,000, so agents stay lean) and one when a
+  run's active time passes 30 minutes (a run is one message to the agent's closing reply, which the
+  code calls a turn; the SDK's own "turn" is each model step inside it, and the settings page calls
+  this one "run time"; time spent waiting on children is not counted, so a lead needs no
+  override). Both are global settings. The only hard stops are the dispatcher killing an agent,
+  the owner or a dispatcher interrupting it with a new message, and a stall watchdog (no stream
+  event for 10 minutes while no tool call is open, which is how a hung agent looks; a long tool
+  call is bounded by the CLI's own tool timeout setting). An agent can ignore a nudge; the
+  dispatcher's kill is the answer to that. Whether the usage numbers arrive mid-run, for the token
+  nudge, is unchecked. Every text the hub adds to a context shows in the context breakdown with
+  its token count: the two nudges, the interrupt note, the wake-up message and the dispatch tools'
+  descriptions, so the owner sees what takes up context outside his control. A debrief, the agent's closing
+  reply as a short checklist of items done and items not done, which is the same text the
+  dispatcher is woken with, the handoff given to a fresh agent dispatched into the same job, and
+  the close summary. Out-of-scope and non-blocker findings go to the separate parking system, not
+  the debrief, so nothing is reported twice. The hub defines no completion criteria: review agents decide, using
+  the tools and hooks, so another owner's idea of done changes nothing in the hub.
+- **Why deferred** — Completion belongs to the org and hooks work, which is not designed; the
+  dispatch build's parent link and its continue-or-fresh guidance carry the seam, so none of this
+  needs a rewrite.
+- **Cost later** — Additive: a nullable closed marker on sessions, two tools, a hub message and a
+  timer. Until then nothing ends a session: idle ones cost database rows, and resuming an old one
+  after its cache expired rewrites its whole context at full price.
+- **Trigger** — The org chart or hooks work, or a dispatcher reusing a finished agent in real use.
+
+## Plan tools read the run times to size phases
+
+- **What** — No second timer: the run time nudge above is the only one. When agents regularly
+  hit it on one plan phase, that says the nudge is too short or the phase is too big, and the plan
+  and plan-execution tools will read the stored run times and usage to say so.
+- **Why deferred** — A phase is a plan concept and the hub has no plans.
+- **Cost later** — None to the hub: the run times and usage are stored already.
+- **Trigger** — Building the planning and plan-execution tools.
+
+## The breakdown shows what one interrupt note or wake-up costs, not how often a session used them
+
+- **What** — The context breakdown lists the hub's per-use texts (`perUse`: the interrupt note,
+  and for an agent with the dispatch tool the fixed text of a wake-up) with what one use adds. How
+  many times a session received each is not shown: the breakdown is built per agent, on the agent's
+  GET, and no view of one session's context exists. The wake-up's report (the child's closing reply
+  and the hub's figures) varies per use and is not counted, only said to come on top.
+- **Why deferred** — Per-session counts need a session view of the breakdown, a different read than
+  the per-agent one, and a record of which messages carried a note or a wake-up; the transcript can
+  tell them apart (`interrupted`, `fromHub`), so the data is already stored.
+- **Cost later** — The owner cannot see how much of one session's context went to hub texts; with
+  frequent wake-ups a manager's context grows by their reports unseen in any total. Fix: count the
+  `interrupted` and `fromHub` entries of the session's transcript and multiply by the per-use cost,
+  plus the reports' own measured lengths.
+- **Trigger** — A session view of the context breakdown being built, or a manager session whose
+  context the owner cannot account for.
+
+## A dispatched agent's result lives in process memory until it is handed back
+
+- **What** — Who is waiting on a session, which dispatcher a session reports to, and the runs a
+  report is made of are kept in the hub process (`sessions/reports.ts`), like the running turns
+  themselves. A hub restart drops them: a child that was working dies with the process, and its
+  dispatcher is never told. A wake-up whose dispatcher session can no longer run (its agent or
+  project deleted or detached since) is logged and dropped.
+- **Why deferred** — A restart already kills every running turn, so a persisted report would
+  describe work that was cut off anyway; persisting it needs a table and a recovery pass at start,
+  for one owner who restarts the hub by hand.
+- **Cost later** — After a restart mid-job a manager waits on nothing (its wait answers idle) and
+  never hears that a child died; the owner sees it only in the sessions list. Fix: a `runs` table
+  written at each turn's end and settle, read at start to tell each dispatcher which children were
+  cut off.
+- **Trigger** — Any deploy that restarts the hub while agents work (an automatic restart, a crash
+  loop), or the job and close tools (the entry above) being built, which need the record anyway.
+
+## A dispatched agent's spend is not added to its dispatcher's
+
+- **What** — Each session's usage rows and `cost` events are its own. A dispatcher learns what a
+  child spent only from the report's token figures (wait_for_agents, stop_agent, a wake-up); the
+  dispatcher's own cost and usage leave its children out, and nothing totals a tree.
+- **Why deferred** — The parent link (`sessions.parentSessionId`, migration 23) makes a tree total
+  one recursive query, and no view or budget reads a total yet.
+- **Cost later** — A manager that looks cheap can have spent many times that through its agents,
+  and a budget enforced per session would not see it.
+- **Trigger** — A budget or quota feature, a dashboard of spend per job, or the job tools above.
+
+## Stopping an agent while its message is still being handed over does not stop that run
+
+- **What** — `stop_agent` cancels the session's running turn, exactly as the user's own cancel
+  does. A message that is still being handed over when the stop arrives (its relevance pick
+  running, about 2 s) is not cancelled: it starts its run after the stop, and stop_agent answers
+  "not running". The same gap exists for the user's cancel.
+- **Why deferred** — It needs a pending hand-over to be cancellable, which touches the session
+  order queue every message goes through; the window is the pick's few seconds and only opens
+  when the stop comes right after a dispatch.
+- **Cost later** — A dispatcher that stops an agent it has only just dispatched may see it run
+  anyway, and has to stop it again.
+- **Trigger** — A stop seen to miss its run in real use, or the "Stop and send" UI control (the
+  user's cancel then needs the same fix).

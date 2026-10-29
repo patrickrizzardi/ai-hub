@@ -9,8 +9,8 @@
  * shows the user's words without it (transcript.ts, withoutInterruptNote).
  */
 
-// The wording is the one agreed in .claude/plans/parked.md, "Agents that dispatch must be able to
-// interrupt as a first-class option" (the second text, the line to the target).
+// The wording agreed for the line to the target when the interrupt was built
+// (git log --grep='interrupt on dispatch').
 export const INTERRUPT_NOTE =
   'The hub interrupted your previous step because a new message arrived. A command that was ' +
   'running was killed part-way and may have left partial changes, even if its result says it ' +

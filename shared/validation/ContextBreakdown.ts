@@ -10,10 +10,12 @@ import * as v from 'valibot';
  * lower bound.
  */
 
-// What an item is: the agent's tool schemas, the CLI's own system line, a block of hub text, the
-// agent's definition, the runbook index, the always-on rules, and the CLI's environment block.
+// What an item is: the agent's tool schemas, the hub's own tools' schemas, the CLI's own system
+// line, a block of hub text, the agent's definition, the runbook index, the always-on rules, and the
+// CLI's environment block.
 export const contextItemKind = [
   'tools',
+  'hubTools',
   'cli',
   'hub',
   'agent',
@@ -54,6 +56,20 @@ export const OnDemandRuleSchema = v.object({
   tokens: v.nullable(v.number()),
 });
 
+/*
+ * Text the hub adds to the conversation each time something happens, outside the owner's control,
+ * so not in `upFrontTokens`: what one use adds. interruptNote: the note in front of a message that
+ * interrupted the agent (sessions/interruptNote.ts). wakeUp, for an agent with the dispatch tool:
+ * the fixed text around the report of a session it dispatched (sessions/hubMessage.ts); the report
+ * itself (the agent's closing reply and the hub's figures) comes on top.
+ */
+export const PerUseItemSchema = v.object({
+  kind: v.picklist(['interruptNote', 'wakeUp']),
+  label: v.string(),
+  tokens: v.nullable(v.number()),
+  note: v.string(),
+});
+
 export const ContextBreakdownSchema = v.object({
   // the total of the items: what the prompt cache holds before the first message
   upFrontTokens: v.number(),
@@ -66,9 +82,11 @@ export const ContextBreakdownSchema = v.object({
     complete: v.boolean(),
     rules: v.array(OnDemandRuleSchema),
   }),
+  perUse: v.array(PerUseItemSchema),
 });
 
 export type ContextItem = v.InferOutput<typeof ContextItemSchema>;
 export type ContextEntry = v.InferOutput<typeof ContextEntrySchema>;
 export type OnDemandRule = v.InferOutput<typeof OnDemandRuleSchema>;
+export type PerUseItem = v.InferOutput<typeof PerUseItemSchema>;
 export type ContextBreakdown = v.InferOutput<typeof ContextBreakdownSchema>;

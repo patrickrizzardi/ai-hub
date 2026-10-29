@@ -54,6 +54,10 @@ export const TranscriptMessageSchema = v.object({
   // sent with it in the same message, so `text` then holds them first, in order, a blank line
   // between each.
   interrupted: v.boolean(),
+  // true when the hub sent this message, not the user: the report of a session the agent
+  // dispatched, delivered when the agent was not waiting for it. Its role is still 'user', as the
+  // agent received it, and `text` is the report without the hub's wrapping.
+  fromHub: v.boolean(),
 });
 
 export const TranscriptSchema = v.object({

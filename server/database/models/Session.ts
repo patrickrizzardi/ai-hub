@@ -15,6 +15,7 @@ export default class Session
   declare readonly agentId: number | null;
   declare readonly projectId: number | null;
   declare readonly title: string | null;
+  declare readonly parentSessionId: string | null;
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
   declare readonly createdAt: Date;
@@ -51,6 +52,11 @@ Session.init(
     },
     title: {
       type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    // The dispatching session (migration 23): same user, enforced by a composite foreign key.
+    parentSessionId: {
+      type: DataTypes.UUID,
       allowNull: true,
     },
     // Written after every finished response from the SDK's context reading; null until the first.

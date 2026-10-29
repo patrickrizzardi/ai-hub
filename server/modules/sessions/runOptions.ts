@@ -3,6 +3,7 @@ import { composeContext } from '../claude/context/composeContext';
 import { globRules } from '../claude/context/globRules';
 import { loadContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
+import type { HubToolDefinition } from '../claude/tools';
 import { recordRuleInjections } from './ruleInjections';
 
 /*
@@ -12,12 +13,14 @@ import { recordRuleInjections } from './ruleInjections';
  * touches a matching file (globRules). The one place a session's turn is configured. Everything
  * injected is read in one query per kind, as the agent's owner's own rows. Relevance-triggered
  * rules are not part of a turn's options: the hub sends them with the message itself
- * (sessions/relevance.ts).
+ * (sessions/relevance.ts). hubTools are the hub's own tools the agent lists, already bound to the
+ * session (dispatch.ts); their names are in agent.tools, so `tools` lets the CLI run them.
  */
 export const buildRunOptions = async (
   agent: AgentView,
   cwd: string,
   title: string,
+  hubTools: Array<HubToolDefinition>,
 ): Promise<RunOptions> => {
   const { runbooks, rules } = await loadContextRows(agent);
   const hooks = globRules(rules, cwd, recordRuleInjections);
@@ -30,5 +33,6 @@ export const buildRunOptions = async (
     systemPrompt: agent.definition,
     context: composeContext({ runbooks, rules }).map((piece) => piece.part),
     ...(hooks === null ? {} : { hooks }),
+    ...(hubTools.length === 0 ? {} : { hubTools }),
   };
 };

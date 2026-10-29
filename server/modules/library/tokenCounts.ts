@@ -3,6 +3,7 @@ import Agent from '../../database/models/Agent';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
 import { renderHeader, renderRule } from '../../../shared/utils/libraryText';
+import { isHubTool } from '../../../shared/validation/Claude';
 import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
 
 /*
@@ -106,6 +107,8 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
 
 // An agent's two counts, measuring and storing whichever is null. Each is written only where the
 // text is still the text that was measured, so an edit that lands mid-measurement keeps its null.
+// toolsTokens covers the SDK's tools only: the hub's own tools in the list are code, not the
+// agent's text, and the context breakdown measures them on its own (context/contextConstants.ts).
 export const agentCounts = async (
   agent: Agent,
 ): Promise<{ definitionTokens: number; toolsTokens: number }> => {
@@ -114,7 +117,7 @@ export const agentCounts = async (
 
   const [measuredDefinition = 0, measuredTools] = await Promise.all([
     definitionTokens ?? measureTokens([definition]).then(([n]) => n),
-    toolsTokens ?? measureToolTokens(tools),
+    toolsTokens ?? measureToolTokens(tools.filter((name) => !isHubTool(name))),
   ]);
   if (definitionTokens === null) {
     await Agent.update(

@@ -47,6 +47,10 @@ services:
       # `off` stops the hub asking a model which relevance rules a message needs (no call, no usage
       # row); unset leaves it on (server/modules/sessions/relevance.ts)
       RELEVANCE_PICKER: '${RELEVANCE_PICKER:-}'
+      # the hub tools' limits, one value for every agent; unset means the defaults, 8 running
+      # sessions per user and a 1800 s cap on one tool call (server/modules/claude/tools/settings.ts)
+      HUB_MAX_RUNNING_SESSIONS: '${HUB_MAX_RUNNING_SESSIONS:-}'
+      HUB_TOOL_TIMEOUT_SECONDS: '${HUB_TOOL_TIMEOUT_SECONDS:-}'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc

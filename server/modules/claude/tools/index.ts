@@ -1,0 +1,90 @@
+import { createSdkMcpServer } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  AnyZodRawShape,
+  McpSdkServerConfigWithInstance,
+  SdkMcpToolDefinition,
+} from '@anthropic-ai/claude-agent-sdk';
+import { isHubTool } from '../../../../shared/validation/Claude';
+import type { HubToolName } from '../../../../shared/validation/Claude';
+import { agentStatusTool } from './agentStatus';
+import { HubToolError } from './contract';
+import type { HubOps } from './contract';
+import { dispatchAgentTool } from './dispatchAgent';
+import { hubToolSettings } from './settings';
+import type { HubToolSettings } from './settings';
+import { stopAgentTool } from './stopAgent';
+import { waitForAgentsTool } from './waitForAgents';
+
+/*
+ * Every tool the hub itself serves to agents, in one place: each tool's file holds its description
+ * and handler, and this registry names them and builds the set one run gets. A new hub tool is a
+ * file here, a line in `registry`, and its name in hubTools (shared/validation/Claude.ts), which is
+ * also what an agent lists to be given it.
+ *
+ * The tools are served by an in-process SDK MCP server named `hub`, built fresh for every run
+ * (claude/execute.ts) from tools already bound to the calling session: the handlers run in the hub
+ * process with the hub's privileges and reach the agent's confined CLI over its own stdio, so the
+ * sandbox needs no route to the hub. Only the tools the agent lists are built, and the CLI runs
+ * only names in the run's allowedTools, which mirrors the same list.
+ *
+ * One timeout covers every call of every hub tool (settings.ts). alwaysLoad keeps the tools in the
+ * first request rather than behind tool search, should the CLI turn tool search on.
+ */
+
+export const HUB_SERVER_NAME = 'hub';
+
+// oxlint-disable-next-line typescript/no-explicit-any -- the element type createSdkMcpServer itself takes
+export type HubToolDefinition = SdkMcpToolDefinition<any>;
+
+/*
+ * A tool with its own input type, as one of the set. The SDK types a handler's input from the
+ * tool's schema, and under strict function types a handler of one schema is not a handler of any
+ * schema, so no tool() result is assignable to the list createSdkMcpServer takes without this one
+ * cast. The SDK checks each call's input against the schema before the handler runs.
+ */
+const asMember = <Schema extends AnyZodRawShape>(
+  definition: SdkMcpToolDefinition<Schema>,
+): HubToolDefinition => definition as unknown as HubToolDefinition;
+
+const registry: Record<HubToolName, (ops: HubOps, settings: HubToolSettings) => HubToolDefinition> =
+  {
+    mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
+    mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
+    mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+    mcp__hub__wait_for_agents: (ops, settings) => asMember(waitForAgentsTool(ops, settings.waitMs)),
+  };
+
+// The name the agent's CLI knows a tool by, the one an agent's tool list holds.
+const listedName = (definition: HubToolDefinition): string =>
+  `mcp__${HUB_SERVER_NAME}__${definition.name}`;
+
+// The hub tools in an agent's tool list, in its order, bound to `ops`; none when it lists none.
+export const hubToolsFor = (tools: Array<string>, ops: HubOps): Array<HubToolDefinition> => {
+  const settings = hubToolSettings();
+  return tools.filter(isHubTool).map((name) => {
+    const definition = registry[name](ops, settings);
+    if (listedName(definition) !== name) {
+      throw new Error(`Hub tool ${name} is registered as ${listedName(definition)}`);
+    }
+    return definition;
+  });
+};
+
+const notForUse = async (): Promise<never> =>
+  Promise.reject(new HubToolError('This copy of the tool only describes it'));
+
+// The same tools with handlers that refuse: what the context breakdown measures, never what runs.
+export const hubToolsToMeasure = (tools: Array<string>): Array<HubToolDefinition> =>
+  hubToolsFor(tools, { dispatch: notForUse, wait: notForUse, status: notForUse, stop: notForUse });
+
+// The server a run's mcpServers carries, under its name.
+export const hubServer = (
+  tools: Array<HubToolDefinition>,
+): Record<typeof HUB_SERVER_NAME, McpSdkServerConfigWithInstance> => ({
+  [HUB_SERVER_NAME]: createSdkMcpServer({
+    name: HUB_SERVER_NAME,
+    tools,
+    timeout: hubToolSettings().toolTimeoutMs,
+    alwaysLoad: true,
+  }),
+});

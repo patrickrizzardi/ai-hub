@@ -1,7 +1,7 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
-import { claudeEffort, claudeModel, claudeTools } from './Claude';
+import { claudeEffort, claudeModel, claudeTools, hubTools } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { LibraryNameSchema } from './LibraryItem';
 
@@ -15,8 +15,8 @@ export const AgentSchema = v.object({
   defaultModel: v.enum(claudeModel),
   defaultEffort: v.enum(claudeEffort),
   tools: v.array(v.string()),
-  // tokens of the definition and of the tools' schemas; null until measured, and again after
-  // either changes (migration 16)
+  // tokens of the definition and of the SDK's tools' schemas (the hub's own tools are counted by
+  // the context breakdown); null until measured, and again after either changes (migration 16)
   definitionTokens: v.nullable(v.number()),
   toolsTokens: v.nullable(v.number()),
   createdAt: v.date(),
@@ -24,9 +24,10 @@ export const AgentSchema = v.object({
 });
 
 // A set of tools stored as one canonical list (no duplicates, alphabetical), so the same set is
-// always the same value: the database compares it to decide whether the tool count is stale.
+// always the same value: the database compares it to decide whether the tool count is stale. The
+// SDK's tools and the hub's own (hubTools) share the list.
 const AgentToolsSchema = v.pipe(
-  v.array(v.picklist(claudeTools)),
+  v.array(v.picklist([...claudeTools, ...hubTools])),
   // plain string order, not localeCompare: the canonical list must not depend on the locale
   v.transform((tools) => [...new Set(tools)].sort((a, b) => (a < b ? -1 : 1))),
 );

@@ -6,7 +6,7 @@ import { mock } from 'bun:test';
 import pg from 'pg';
 import type { Sequelize } from 'sequelize';
 import type { startTurn } from '../modules/claude/execute';
-import type { measureTokens } from '../modules/claude/tokenMeter';
+import type { measureHubToolTokens, measureTokens } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
 
 /*
@@ -49,7 +49,8 @@ import type { RulePicker } from '../modules/relevance/picker';
  * The token seam, optional: with `measureTokens` given, the measureTokens the token counts are
  * taken with (modules/claude/tokenMeter.ts) is that function instead. The real one boots the CLI
  * and asks Anthropic's token-count endpoint, which a test cannot reach; everything that decides
- * what text is measured and where its count is stored stays the real code.
+ * what text is measured and where its count is stored stays the real code. `measureHubToolTokens`
+ * replaces the measurement of the hub's own tools the same way, for the same reason.
  *
  * Websockets: WS_ALLOWED_ORIGINS is set to TEST_ORIGIN, and `connect` opens /api/v1/ws as a user
  * with that Origin unless told otherwise; `upgradeStatus` asks for the same upgrade and returns the
@@ -221,6 +222,8 @@ export interface HarnessOptions {
   runner?: typeof startTurn;
   // replaces the token meter's measureTokens
   measureTokens?: typeof measureTokens;
+  // replaces the token meter's measureHubToolTokens
+  measureHubToolTokens?: typeof measureHubToolTokens;
   // replaces the relevance picker
   picker?: RulePicker;
 }
@@ -330,12 +333,12 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
     }));
   }
 
-  if (options.measureTokens !== undefined) {
-    const fake = options.measureTokens;
+  if (options.measureTokens !== undefined || options.measureHubToolTokens !== undefined) {
     const realMeter = await import('../modules/claude/tokenMeter');
     await mock.module('../modules/claude/tokenMeter', () => ({
       ...realMeter,
-      measureTokens: fake,
+      measureTokens: options.measureTokens ?? realMeter.measureTokens,
+      measureHubToolTokens: options.measureHubToolTokens ?? realMeter.measureHubToolTokens,
     }));
   }
 

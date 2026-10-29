@@ -2,18 +2,24 @@ import Session from '../../database/models/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions } from '../claude/execute';
+import { isHubTool } from '../../../shared/validation/Claude';
 import { loadRelevanceRules } from '../claude/context/loadContext';
+import { hubToolsFor } from '../claude/tools';
+import type { HubToolDefinition } from '../claude/tools';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
+import { createHubOps } from './hubOps';
+import type { HubContext } from './hubOps';
 import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
+import { noteActivity } from './reports';
 import { ownedSession } from './sessions';
-import { deliver, runningTurn, startAfterStop, stopTurn } from './turns';
+import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
 import type { StartTurn, StoppedTurn } from './turns';
 
 /*
@@ -61,6 +67,12 @@ import type { StartTurn, StoppedTurn } from './turns';
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
+ *
+ * An agent that lists hub tools (claude/tools/) gets them on every turn, bound to its own session
+ * and user (hubOps.ts): what it dispatches through them comes back here with the same runner,
+ * picker and attach, a new session recording the dispatching session as its parent
+ * (parentSessionId). The session is busy for the turns (turns.ts) from the moment a message is
+ * queued until it is handed over, so the hub can tell when a dispatched session has settled.
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -73,6 +85,8 @@ export type DispatchTarget = { sessionId: string } | { agentId: number; projectI
 export type DispatchInput = DispatchTarget & {
   userId: number;
   text: string;
+  // a new session only: the session whose agent dispatched it through the hub tools
+  parentSessionId?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -88,6 +102,14 @@ interface TurnSetup {
   emit: Emit;
 }
 
+// Every event a session streams also marks it active, for the hub's agent_status.
+const noting =
+  (emit: Emit): Emit =>
+  (event) => {
+    noteActivity(event.sessionId);
+    emit(event);
+  };
+
 const TITLE_LENGTH = 80;
 
 // A session's title, made from the message that starts it: whitespace collapsed to single spaces,
@@ -99,7 +121,7 @@ const turnStarter =
   ({ sessionId, accountId, options, emit }: TurnSetup, runner: Runner): StartTurn =>
   (prompt, resume, carried = []) =>
     runner(prompt, { accountId, id: sessionId, resume }, options, {
-      emit,
+      emit: noting(emit),
       ...(carried.length === 0 ? {} : { carried }),
     });
 
@@ -110,6 +132,8 @@ const queues = new Map<string, Promise<void>>();
  * Runs `work` once every earlier message of the session has been handed over, so a slow pick for
  * one message cannot let the next overtake it. Called before the first await of a dispatch, so
  * the order is the order the messages arrived in. A message that fails does not hold up the next.
+ * The session counts as busy (turns.ts holdSession) from here until `work` settles. Ids are uuids,
+ * stored lowercase, so the lowercased id is the one the turns are kept under.
  */
 const inSessionOrder = async <T>(
   userId: number,
@@ -117,7 +141,9 @@ const inSessionOrder = async <T>(
   work: () => Promise<T>,
 ): Promise<T> => {
   const key = `${userId}:${sessionId.toLowerCase()}`;
+  const release = holdSession(sessionId.toLowerCase());
   const result = (queues.get(key) ?? Promise.resolve()).then(work);
+  result.then(release, release);
   const settled = (): void => undefined;
   // the queue's last link forgets the key once it settles, unless a later message has joined
   const tail: Promise<void> = result.then(settled, settled).then(() => {
@@ -142,6 +168,7 @@ interface Handover {
 
 interface NextTurn {
   sessionId: string;
+  userId: number;
   // the message as the agent receives it, rules appended
   text: string;
   start: StartTurn;
@@ -154,7 +181,7 @@ interface NextTurn {
  */
 const startInterrupted = (
   { cancelled, undelivered }: StoppedTurn,
-  { sessionId, text, start, emit }: NextTurn,
+  { sessionId, userId, text, start, emit }: NextTurn,
 ): 'started' => {
   if (cancelled) emit({ type: 'turnInterrupted', sessionId });
   const texts = [
@@ -163,7 +190,7 @@ const startInterrupted = (
     text,
   ];
   startAfterStop(
-    sessionId,
+    { sessionId, userId },
     texts.length === 1 ? text : texts,
     start,
     undelivered.map((message) => message.id),
@@ -173,14 +200,14 @@ const startInterrupted = (
 
 // Into the running turn, or as a new turn when there is none (or it ended meanwhile).
 const sendOrStart = async (
-  sessionId: string,
+  { sessionId, userId }: { sessionId: string; userId: number },
   text: string,
   prepare: () => Promise<StartTurn>,
   resume: boolean,
 ): Promise<'sent' | 'started'> => {
   const current = runningTurn(sessionId);
   if (current !== undefined && current.send(text) !== null) return 'sent';
-  return deliver(sessionId, text, await prepare(), resume);
+  return deliver({ sessionId, userId }, text, await prepare(), resume);
 };
 
 /*
@@ -205,8 +232,13 @@ const handOver = async (
   ]);
   const where =
     stopped !== null && next !== null
-      ? startInterrupted(stopped, { sessionId, text: picked.text, start: next, emit })
-      : await sendOrStart(sessionId, picked.text, async () => next ?? prepare(), resume);
+      ? startInterrupted(stopped, { sessionId, userId, text: picked.text, start: next, emit })
+      : await sendOrStart(
+          { sessionId, userId },
+          picked.text,
+          async () => next ?? prepare(),
+          resume,
+        );
   if (picked.injected.length > 0) {
     emit({
       type: 'rulesInjected',
@@ -218,12 +250,36 @@ const handOver = async (
   await picked.track();
 };
 
+/*
+ * The hub tools the agent lists, bound to this session, its user and the attach its messages came
+ * with; none when it lists none. What they dispatch runs through dispatch() with this dispatch's
+ * runner and picker.
+ */
+const hubToolsOf = (
+  agentTools: Array<string>,
+  { userId, sessionId, attach }: Omit<HubContext, 'dispatch'>,
+  runner: Runner,
+  picker: RulePicker,
+): Array<HubToolDefinition> => {
+  if (!agentTools.some(isHubTool)) return [];
+  const ops = createHubOps({
+    userId,
+    sessionId,
+    attach,
+    dispatch: async (input, text, attachChild) =>
+      // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
+      dispatch({ ...input, text, attach: attachChild }, runner, picker),
+  });
+  return hubToolsFor(agentTools, ops);
+};
+
 const startSession = async (
   {
     userId,
     agentId,
     projectId,
     text,
+    parentSessionId,
     skipRelevance = false,
     interrupt = false,
     attach,
@@ -235,12 +291,21 @@ const startSession = async (
   const { cwd } = await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(text);
+  const id = crypto.randomUUID();
+  const hubTools = hubToolsOf(agent.tools, { userId, sessionId: id, attach }, runner, picker);
   const [options, rules] = await Promise.all([
-    buildRunOptions(agent, cwd, title),
+    buildRunOptions(agent, cwd, title, hubTools),
     loadRelevanceRules(agent),
   ]);
-  const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId, agentId: agent.id, projectId, title });
+  await Session.create({
+    id,
+    accountId,
+    userId,
+    agentId: agent.id,
+    projectId,
+    title,
+    parentSessionId: parentSessionId ?? null,
+  });
   const emit = attach(id);
   const start = turnStarter({ sessionId: id, accountId, options, emit }, runner);
   return inSessionOrder(userId, id, async () => {
@@ -294,7 +359,12 @@ const continueSession = async (
           sessionId: session.id,
           accountId: session.accountId,
           // a session from before titles has none stored; it gets one made the same way, not saved
-          options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text)),
+          options: await buildRunOptions(
+            agent,
+            cwd,
+            session.title ?? sessionTitle(text),
+            hubToolsOf(agent.tools, { userId, sessionId: session.id, attach }, runner, picker),
+          ),
           emit,
         },
         runner,

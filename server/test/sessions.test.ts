@@ -8,6 +8,7 @@ import { withRules } from '../modules/claude/context/relevanceRules';
 import type { RunOptions, SessionRef, startTurn, TurnPrompt } from '../modules/claude/execute';
 import { composeSystemPrompt } from '../modules/claude/platformPrompt';
 import { PickFailure } from '../modules/relevance/picker';
+import { wakeUpMessage } from '../modules/sessions/hubMessage';
 import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
@@ -125,6 +126,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit, carried 
       terminalReason: cancelled ? 'aborted_tools' : null,
       turnUsd: 0,
       totalUsd: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextUsed: 10,
       contextMax: 200_000,
       undelivered: undelivered.map((id, i) => ({ id, text: sent[i] ?? '' })),
@@ -517,6 +519,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: b.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
+        [],
       );
       expect(forged.context).toEqual([]);
       expect(forged.hooks).toBeUndefined();
@@ -525,6 +528,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: a.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
+        [],
       );
       expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
       expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
@@ -1594,6 +1598,15 @@ describe('relevance-triggered rules', () => {
 describe("a session's transcript", () => {
   const rule = { name: 'Login security', content: 'Hash passwords with argon2id.' };
   const at = (second: number): string => `2026-10-29T06:00:0${second}.000Z`;
+  const wakeUp = wakeUpMessage({
+    sessionId: crypto.randomUUID(),
+    ended: 'finished',
+    interruptions: 0,
+    reply: 'wrote the login page',
+    error: null,
+    runMs: 1200,
+    tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+  });
 
   // The entries of a real two-message turn as the SDK mirrors them, in the shapes a live run
   // stored (sessionStore.append): the user's prompt with the hub's rules block, bookkeeping, a
@@ -1665,11 +1678,19 @@ describe("a session's transcript", () => {
         ],
       },
     },
+    // the report of a session the agent dispatched, which the hub sent while the agent was working
+    {
+      type: 'attachment',
+      uuid: crypto.randomUUID(),
+      timestamp: at(8),
+      attachment: { type: 'queued_command', commandMode: 'prompt', prompt: wakeUp },
+    },
   ];
 
   // Medium tier (an endpoint), with the authorization negative. Bug caught: a transcript that
   // shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
-  // the middle of an interrupt's message included), loses the interrupted or mid-turn marker or
+  // the middle of an interrupt's message included), or a hub message (the report of a dispatched
+  // session) as something the user typed, loses the interrupted or mid-turn marker or
   // the order, lists tool results or the CLI's bookkeeping as messages, pages wrongly (after,
   // limit), or answers another user's session.
   test(
@@ -1690,7 +1711,7 @@ describe("a session's transcript", () => {
       const all = await h.api(u.user, 'GET', path);
       expect(all.status).toBe(200);
       const transcript = v.parse(TranscriptSchema, all.json);
-      expect(transcript.total).toBe(4);
+      expect(transcript.total).toBe(5);
       expect(transcript.messages).toEqual([
         {
           index: 0,
@@ -1700,6 +1721,7 @@ describe("a session's transcript", () => {
           midTurn: false,
           rulesAdded: true,
           interrupted: false,
+          fromHub: false,
         },
         {
           index: 1,
@@ -1709,6 +1731,7 @@ describe("a session's transcript", () => {
           midTurn: true,
           rulesAdded: false,
           interrupted: false,
+          fromHub: false,
         },
         {
           index: 2,
@@ -1718,6 +1741,7 @@ describe("a session's transcript", () => {
           midTurn: false,
           rulesAdded: false,
           interrupted: false,
+          fromHub: false,
         },
         {
           index: 3,
@@ -1727,17 +1751,29 @@ describe("a session's transcript", () => {
           midTurn: false,
           rulesAdded: true,
           interrupted: true,
+          fromHub: false,
+        },
+        {
+          index: 4,
+          role: 'user',
+          text: wakeUp.slice('<hub-message>\n'.length, -'\n</hub-message>'.length),
+          timestamp: at(8),
+          midTurn: true,
+          rulesAdded: false,
+          interrupted: false,
+          fromHub: true,
         },
       ]);
       expect(all.text).not.toContain('argon2id');
       expect(all.text).not.toContain('hub-note');
+      expect(all.text).not.toContain('<hub-message>');
 
       const second = await h.api(u.user, 'GET', `${path}?after=0&limit=1`);
       expect(second.json.messages.map((m: { index: number }) => m.index)).toEqual([1]);
-      expect(second.json.total).toBe(4);
-      expect((await h.api(u.user, 'GET', `${path}?after=3`)).json).toEqual({
+      expect(second.json.total).toBe(5);
+      expect((await h.api(u.user, 'GET', `${path}?after=4`)).json).toEqual({
         messages: [],
-        total: 4,
+        total: 5,
       });
       expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
 

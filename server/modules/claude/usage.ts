@@ -90,9 +90,17 @@ export const isCancelledResult = (result: SDKResultMessage): boolean =>
 export const isErrorResult = (result: SDKResultMessage): boolean =>
   !isCancelledResult(result) && (result.is_error || result.subtype !== 'success');
 
+// The tokens one turn spent, all model families together, as its usage rows record them.
+export interface TurnTokens {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+}
+
 /*
  * Writes one usage row per model family for a finished turn and returns this turn's cost and the
- * session's running total, both in micros.
+ * session's running total, both in micros, and the tokens the turn spent.
  *
  * modelUsage is cumulative, not per turn: a resumed session's result carries the totals its
  * transcript saved, earlier turns included. Each row therefore holds the turn's own share, the
@@ -107,7 +115,7 @@ export const isErrorResult = (result: SDKResultMessage): boolean =>
 export const recordUsage = async (
   result: SDKResultMessage,
   session: { id: string; accountId: number },
-): Promise<{ turnMicros: number; totalMicros: number }> => {
+): Promise<{ turnMicros: number; totalMicros: number; turnTokens: TurnTokens }> => {
   const reported = new Map<ClaudeModel, Counts>();
   for (const [modelId, u] of Object.entries(result.modelUsage)) {
     const family = modelFamily(u.canonicalModel ?? modelId);
@@ -117,12 +125,17 @@ export const recordUsage = async (
   const recorded = await recordedTotals(session.id, result.uuid);
   const rows: Array<UsageCreationAttributes> = [];
   let turnMicros = 0;
+  const turnTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (const [model, now] of reported) {
     const before = recorded.get(model) ?? zero();
     const restarted = counters.some((c) => now[c] < before[c]);
     const turn = zero();
     for (const c of counters) turn[c] = restarted ? now[c] : now[c] - before[c];
     turnMicros += turn.costMicros;
+    turnTokens.input += turn.inputTokens;
+    turnTokens.output += turn.outputTokens;
+    turnTokens.cacheRead += turn.cacheReadTokens;
+    turnTokens.cacheWrite += turn.cacheCreationTokens;
     rows.push({
       accountId: session.accountId,
       sessionId: session.id,
@@ -144,5 +157,5 @@ export const recordUsage = async (
     `SELECT COALESCE(SUM("costMicros"), 0) AS "totalMicros" FROM "usage" WHERE "sessionId" = :sessionId`,
     { replacements: { sessionId: session.id }, type: QueryTypes.SELECT },
   );
-  return { turnMicros, totalMicros: total?.totalMicros ?? 0 };
+  return { turnMicros, totalMicros: total?.totalMicros ?? 0, turnTokens };
 };

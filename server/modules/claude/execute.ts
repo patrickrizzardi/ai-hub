@@ -18,8 +18,10 @@ import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
 import { createModelWatch } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
+import { hubServer } from './tools';
+import type { HubToolDefinition } from './tools';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
-import type { ClaudeModel } from './usage';
+import type { ClaudeModel, TurnTokens } from './usage';
 
 /*
  * SessionRef: which conversation a call belongs to. `id` is a uuid the caller mints for a new
@@ -43,11 +45,15 @@ export interface SessionRef {
  * title is the session's title. Given one, the CLI does not spend an API call of its own per turn
  * on generating a title.
  * plugins, mcpServers and hooks are optional and simply absent when unused.
+ * hubTools are the hub's own tools this turn's agent gets (tools/index.ts), already bound to the
+ * calling session; startTurn serves them to the CLI as the in-process server `hub`. Their names
+ * must also be in `tools`, which is what lets the CLI run them.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
+    hubTools?: Array<HubToolDefinition>;
     // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
     // (platformPrompt.ts), so the SDK never receives this value on its own
     systemPrompt: string;
@@ -110,6 +116,8 @@ export interface TurnResult {
   terminalReason: string | null;
   turnUsd: number;
   totalUsd: number;
+  // what the turn spent, as its usage rows record it (zero when the SDK reported no usage)
+  tokens: TurnTokens;
   // null when the turn ended before any API call, so there is no reading
   contextUsed: number | null;
   contextMax: number;
@@ -382,7 +390,7 @@ const finishTurn = async (
   undelivered: TurnResult['undelivered'],
 ): Promise<TurnResult> => {
   const { session, max, emit } = run;
-  const { turnMicros, totalMicros } = await recordUsage(m, session);
+  const { turnMicros, totalMicros, turnTokens } = await recordUsage(m, session);
   const used = run.context.used();
   if (used === null) {
     // An error before any API call leaves no reading; the session keeps its previous one.
@@ -412,6 +420,7 @@ const finishTurn = async (
     terminalReason: m.terminal_reason ?? null,
     turnUsd: usd(turnMicros),
     totalUsd: usd(totalMicros),
+    tokens: turnTokens,
     contextUsed: used,
     contextMax: max,
     undelivered,
@@ -458,9 +467,10 @@ const claimSession = async (session: SessionRef): Promise<void> => {
 // startup spawns the subprocess ahead of the prompt so we do not pay a cold boot on first token.
 // Spread order: defaults, then caller. A key the caller leaves out falls back to the default;
 // a key the caller omits entirely never reaches the SDK as undefined.
+// The hub's tools ride in mcpServers as the server `hub`, next to any server the caller passed.
 const spawn = async (
   session: SessionRef,
-  options: Omit<RunOptions, 'context'>,
+  { hubTools = [], ...options }: Omit<RunOptions, 'context'>,
   settings: Partial<ProjectSettings>,
   abortController: AbortController,
 ): Promise<WarmQuery> =>
@@ -469,6 +479,9 @@ const spawn = async (
       ...defaultSettings,
       ...settings,
       ...options,
+      ...(hubTools.length === 0
+        ? {}
+        : { mcpServers: { ...options.mcpServers, ...hubServer(hubTools) } }),
       // allowedTools mirrors tools: what the session can see is also what runs without a prompt
       allowedTools: options.tools,
       abortController,

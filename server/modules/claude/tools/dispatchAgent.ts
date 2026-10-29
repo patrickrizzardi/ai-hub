@@ -1,0 +1,82 @@
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { failure, toolText } from './contract';
+import type { DispatchRequest, HubOps } from './contract';
+
+/*
+ * dispatch_agent: start an agent on a task in one of its projects, or send a message to a session
+ * the caller already dispatched (sessions/dispatch.ts, both paths, the interrupt included). It
+ * answers as soon as the message is handed over, with the session id and nothing else, so the model
+ * cannot take the answer for a result; results come from wait_for_agents or as a hub message when
+ * the run ends (sessions/reports.ts).
+ *
+ * Not marked read-only: the CLI runs two calls of it from one message one after another. Each
+ * answers within seconds, and the agents themselves run side by side either way.
+ */
+
+export const DISPATCH_AGENT_DESCRIPTION = [
+  "Start one of your agents on a task, or send a message to an agent you already started. It answers at once with the agent's session id while the agent works on its own. Get the result with wait_for_agents, or carry on with other work: when the agent finishes and you are not waiting on it, the hub sends you its closing reply in a message marked <hub-message>.",
+  "New agent: give agentId, projectId and text. To continue an agent's session, give sessionId and text instead; it runs in the project it started in. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
+  'Several agents can work at once. Agents in different projects can always run in parallel. Two agents in the same project share one folder and one git checkout (files, index, branch), so run them in parallel only when their work does not overlap: never the same files, never git commands that change state (add, commit, checkout, branch) at the same time. Otherwise dispatch them one after another.',
+  "A closing reply is the agent's own claim, and anything it started in the background stops when its run ends, so check what matters.",
+  'Never pass your own session id, or the session of an agent above you (one that dispatched you, or dispatched that one): they are waiting on you. When too many agents are already running, the call is refused; wait for some to finish, then dispatch the rest.',
+].join('\n\n');
+
+// The wording agreed for the interrupt when it was built (git log --grep='interrupt on dispatch'),
+// less its claim that a detached process keeps running: the confined hub ends every process of a
+// stopped run (claude/confine.ts).
+export const INTERRUPT_DESCRIPTION =
+  "Only with sessionId. Stop the target's current step, then deliver this message. Use it only when the target's running work is no longer wanted: a long job that must be stopped or restarted, new information makes finishing the job pointless, or the target has only just started a long message or file write and the direction has changed (stopping early saves context). To add to the work, send without it: the message waits for the target's next step and the work is kept. An interrupt is not a clean undo: a command killed part-way can leave half-finished changes even though its result says the call was rejected. Text the target was still writing is discarded. The target is told it was interrupted; tell it what to check or undo.";
+
+const inputSchema = {
+  agentId: z.number().int().positive().optional().describe('The agent to start (new agent only)'),
+  projectId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('The project it works in, one attached to that agent (new agent only)'),
+  sessionId: z
+    .string()
+    .optional()
+    .describe(
+      'A session you dispatched earlier, to continue it (instead of agentId and projectId)',
+    ),
+  text: z.string().min(1).max(100_000).describe('The message to the agent'),
+  interrupt: z.boolean().optional().describe(INTERRUPT_DESCRIPTION),
+};
+
+type Input = { [K in keyof typeof inputSchema]: z.infer<(typeof inputSchema)[K]> };
+
+// The one request the input describes, or why it describes none.
+const requestOf = ({
+  agentId,
+  projectId,
+  sessionId,
+  text,
+  interrupt = false,
+}: Input): DispatchRequest | string => {
+  if (sessionId !== undefined) {
+    if (agentId !== undefined || projectId !== undefined) {
+      return 'give either agentId and projectId (a new agent) or sessionId (an agent you started), not both.';
+    }
+    return { sessionId, text, interrupt };
+  }
+  if (agentId === undefined || projectId === undefined) {
+    return 'a new agent needs both agentId and projectId; to continue one, give its sessionId.';
+  }
+  if (interrupt) return 'interrupt needs the sessionId of a running agent.';
+  return { agentId, projectId, text };
+};
+
+export const dispatchAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
+  tool('dispatch_agent', DISPATCH_AGENT_DESCRIPTION, inputSchema, async (input) => {
+    const request = requestOf(input);
+    if (typeof request === 'string') return toolText(`Dispatch refused: ${request}`, true);
+    try {
+      const { sessionId } = await ops.dispatch(request);
+      return toolText(`sessionId: ${sessionId}`);
+    } catch (error) {
+      return failure('Dispatch refused', error);
+    }
+  });

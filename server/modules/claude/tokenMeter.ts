@@ -2,6 +2,8 @@ import { tmpdir } from 'node:os';
 import { startup } from '@anthropic-ai/claude-agent-sdk';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
 import { defaultSettings } from './settings';
+import { hubServer } from './tools';
+import type { HubToolDefinition } from './tools';
 import { createTurnInput } from './turnInput';
 
 /*
@@ -14,7 +16,9 @@ import { createTurnInput } from './turnInput';
  * single token, measures the prefix (row minus the probe's one token), and it is subtracted. An
  * empty prompt gets no prefix and no row, so empty text is 0 without a session.
  *
- * A tool list is measured as the tool schemas of a session with no prompt.
+ * A tool list is measured as the tool schemas of a session with no prompt. The hub's own tools
+ * (tools/) are measured the same way, served as in a real run, from the row the CLI reports for MCP
+ * tools.
  *
  * Counts were identical across haiku, sonnet, opus and fable, so one model measures for all.
  */
@@ -22,10 +26,10 @@ import { createTurnInput } from './turnInput';
 // One token on every Claude tokenizer; the prefix is measured against this
 const PROBE = 'a';
 
-type ContextRow = 'system_prompt' | 'system_tools';
+type ContextRow = 'system_prompt' | 'system_tools' | 'mcp_tools';
 
 const rowTokens = async (
-  session: Pick<Options, 'systemPrompt' | 'tools'>,
+  session: Pick<Options, 'systemPrompt' | 'tools' | 'mcpServers'>,
   rowId: ContextRow,
 ): Promise<number> => {
   const input = createTurnInput();
@@ -70,8 +74,14 @@ export const measureTokens = async (texts: Array<string>): Promise<Array<number>
   return counts.map((count, i) => (texts[i] === '' ? 0 : count - overhead));
 };
 
-// The tool schemas the session is sent for this tool list; no tools, no schemas.
+// The tool schemas the session is sent for this list of the SDK's tools; no tools, no schemas.
 export const measureToolTokens = async (tools: Array<string>): Promise<number> => {
   if (tools.length === 0) return 0;
   return rowTokens({ systemPrompt: '', tools }, 'system_tools');
+};
+
+// The schemas, descriptions included, of these hub tools as a run's CLI is sent them.
+export const measureHubToolTokens = async (tools: Array<HubToolDefinition>): Promise<number> => {
+  if (tools.length === 0) return 0;
+  return rowTokens({ systemPrompt: '', tools: [], mcpServers: hubServer(tools) }, 'mcp_tools');
 };

@@ -1,5 +1,6 @@
 import type { ClaudeModel } from '../usage';
-import { measureTokens } from '../tokenMeter';
+import { measureHubToolTokens, measureTokens } from '../tokenMeter';
+import { hubToolsToMeasure } from '../tools';
 
 /*
  * The token costs the context breakdown (contextBreakdown.ts) adds to the stored counts. Two kinds.
@@ -51,6 +52,13 @@ export const ENVIRONMENT_BLOCK_TOKENS: Record<ClaudeModel, number> = {
   fable: 296,
 };
 
+// What a real request carries for the hub's tools (tools/) beyond the row the CLI's context view
+// reports for them: 204 tokens, the same with one, two and four hub tools beside Read (real turns
+// on haiku spent 210, 440 and 1,829 where the row said 6, 236 and 1,625), so it is counted once
+// for an agent with any hub tool. Measured on SDK 0.3.312 with claude-haiku-5-5 only; what the
+// 204 are is not known, and an agent with hub tools and none of the SDK's was not measured.
+export const HUB_TOOLS_REQUEST_TOKENS = 204;
+
 // What the CLI puts around a hook's text when it adds it to the conversation (the hook's name
 // and a message of its own), for a glob rule. A relevance rule is not sent through a hook: the hub
 // appends it to the user's message (relevanceRules.ts), and that block is measured instead.
@@ -87,6 +95,31 @@ const measureNew = (texts: Array<string>): void => {
 // break and a blank line both come to one token, so every join is counted at this price.
 const ONE = 'a';
 const JOINED = `${ONE}\n\n${ONE}`;
+
+const hubToolCache = new Map<string, Promise<number>>();
+
+/*
+ * What the hub tools in this tool list cost as the CLI is sent them (schemas and descriptions),
+ * measured once per process for each set and wording, like the texts above; null when the
+ * measurement failed, which the next breakdown tries again. 0 for a list with no hub tool.
+ */
+export const measureHubTools = async (tools: Array<string>): Promise<number | null> => {
+  const definitions = hubToolsToMeasure(tools);
+  if (definitions.length === 0) return 0;
+  const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
+  let count = hubToolCache.get(key);
+  if (count === undefined) {
+    count = measureHubToolTokens(definitions);
+    hubToolCache.set(key, count);
+  }
+  try {
+    return await count;
+  } catch (error) {
+    if (hubToolCache.get(key) === count) hubToolCache.delete(key);
+    console.error('Measuring the hub tools failed', error);
+    return null;
+  }
+};
 
 export interface MeasuredTexts {
   // the count of a text asked for, as the model reads it inside a system prompt

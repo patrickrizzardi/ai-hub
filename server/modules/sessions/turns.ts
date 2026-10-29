@@ -1,3 +1,4 @@
+import { TurnError } from '../claude/execute';
 import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
 
 /*
@@ -9,19 +10,121 @@ import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
  * never start two turns. When a turn ends with messages the model never received, they are
  * delivered again the same way, unless the turn was cancelled, which drops them with it, or an
  * interrupt stopped it (stopTurn), which hands them to the interrupt to carry into the next turn.
+ *
+ * Each running turn is kept with its user, so the hub can count how many runs one user has going
+ * (runningCount, the dispatch tool's width limit).
+ *
+ * A session is busy while a turn runs or while a message for it is being handed over (holdSession,
+ * taken by dispatch.ts for the whole hand-over: the relevance pick and an interrupt's stop
+ * included). It settles the moment it is neither, and only then: an interrupt's gap between the
+ * stopped turn and the next, or a re-delivery of undelivered messages, never counts as settled.
+ * Two signals go to whoever listens (sessions/reports.ts): every turn's end, with its outcome and
+ * how long it ran, and every settle, always after the end of the turn that caused it.
  */
 
-const running = new Map<string, Turn>();
+interface Running {
+  turn: Turn;
+  userId: number;
+}
+
+const running = new Map<string, Running>();
 
 // Turns an interrupt has stopped: their undelivered messages are the interrupt's, not deliver's.
 const stopped = new WeakSet<Turn>();
+
+// Hand-overs in progress per session (holdSession).
+const holds = new Map<string, number>();
+
+// When each busy session's current stretch of work began; cleared when it settles.
+const busySince = new Map<string, number>();
+
+// A session and the user it belongs to: who a turn is counted against (runningCount).
+export interface Owned {
+  sessionId: string;
+  userId: number;
+}
+
+// One turn's end. result is null when the turn failed, with the reason that is safe to show.
+export interface TurnEnded {
+  sessionId: string;
+  userId: number;
+  result: TurnResult | null;
+  failure: string | null;
+  // stopped by an interrupt (stopTurn) rather than by a plain cancel
+  interrupted: boolean;
+}
+
+type EndListener = (ended: TurnEnded) => void;
+type SettleListener = (sessionId: string, busyMs: number) => void;
+
+const endListeners = new Set<EndListener>();
+const settleListeners = new Set<SettleListener>();
+
+export const onTurnEnd = (listener: EndListener): void => {
+  endListeners.add(listener);
+};
+
+export const onSettled = (listener: SettleListener): void => {
+  settleListeners.add(listener);
+};
 
 // Starts a turn of the session with this first message: resume false only for a session's very
 // first turn, which creates its transcript. carried: the ids of earlier messages the first message
 // holds, reported delivered when it starts (claude/execute.ts).
 export type StartTurn = (prompt: TurnPrompt, resume: boolean, carried?: Array<string>) => Turn;
 
-export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId);
+export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId)?.turn;
+
+// How many of the user's sessions have a turn running in this process.
+export const runningCount = (userId: number): number => {
+  let count = 0;
+  for (const entry of running.values()) if (entry.userId === userId) count += 1;
+  return count;
+};
+
+export const isBusy = (sessionId: string): boolean =>
+  running.has(sessionId) || holds.has(sessionId);
+
+// How long the session has been busy without a pause; null when it is not busy.
+export const busyFor = (sessionId: string): number | null => {
+  const since = busySince.get(sessionId);
+  return since === undefined ? null : Date.now() - since;
+};
+
+const markBusy = (sessionId: string): void => {
+  if (!busySince.has(sessionId)) busySince.set(sessionId, Date.now());
+};
+
+const settleIfIdle = (sessionId: string): void => {
+  if (isBusy(sessionId)) return;
+  const since = busySince.get(sessionId);
+  busySince.delete(sessionId);
+  const busyMs = since === undefined ? 0 : Date.now() - since;
+  for (const listener of settleListeners) listener(sessionId, busyMs);
+};
+
+/*
+ * Marks a message for the session as being handed over; the returned function ends that, once.
+ * Taken before the hand-over's first await, so a session that is about to get a turn is never seen
+ * settled in between.
+ */
+export const holdSession = (sessionId: string): (() => void) => {
+  holds.set(sessionId, (holds.get(sessionId) ?? 0) + 1);
+  markBusy(sessionId);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const left = (holds.get(sessionId) ?? 1) - 1;
+    if (left === 0) holds.delete(sessionId);
+    else holds.set(sessionId, left);
+    settleIfIdle(sessionId);
+  };
+};
+
+// The same text the run's error event carried: a TurnError's own message, else a fixed one.
+const failureMessage = (error: unknown): string =>
+  error instanceof TurnError ? error.message : 'The run failed';
 
 // The first message of a turn, how the turn is resumed, and the ids it carries (StartTurn).
 interface Opening {
@@ -31,33 +134,49 @@ interface Opening {
 }
 
 const register = (
-  sessionId: string,
+  { sessionId, userId }: Owned,
   start: StartTurn,
   { prompt, resume, carried }: Opening,
 ): void => {
   const turn = start(prompt, resume, carried);
-  running.set(sessionId, turn);
+  running.set(sessionId, { turn, userId });
+  markBusy(sessionId);
   const settle = (): void => {
-    if (running.get(sessionId) === turn) running.delete(sessionId);
+    if (running.get(sessionId)?.turn === turn) running.delete(sessionId);
+  };
+  const ended = (end: Omit<TurnEnded, 'sessionId' | 'userId' | 'interrupted'>): void => {
+    const event = { sessionId, userId, interrupted: stopped.has(turn), ...end };
+    for (const listener of endListeners) listener(event);
+    settleIfIdle(sessionId);
   };
   // the runner has already emitted the error event when done rejects
-  turn.done.then((result) => {
-    settle();
-    if (result.cancelled || stopped.has(turn)) return;
-    for (const message of result.undelivered) deliver(sessionId, message.text, start, true);
-  }, settle);
+  turn.done.then(
+    (result) => {
+      settle();
+      if (!result.cancelled && !stopped.has(turn)) {
+        for (const message of result.undelivered) {
+          deliver({ sessionId, userId }, message.text, start, true);
+        }
+      }
+      ended({ result, failure: null });
+    },
+    (error: unknown) => {
+      settle();
+      ended({ result: null, failure: failureMessage(error) });
+    },
+  );
 };
 
 // Returns where the message went: into the running turn ('sent') or a turn it started.
 export const deliver = (
-  sessionId: string,
+  { sessionId, userId }: Owned,
   text: string,
   start: StartTurn,
   resume: boolean,
 ): 'sent' | 'started' => {
-  const current = running.get(sessionId);
+  const current = running.get(sessionId)?.turn;
   if (current !== undefined && current.send(text) !== null) return 'sent';
-  register(sessionId, start, { prompt: text, resume, carried: [] });
+  register({ sessionId, userId }, start, { prompt: text, resume, carried: [] });
   return 'started';
 };
 
@@ -76,7 +195,7 @@ export interface StoppedTurn {
  * error event has gone out and its pending messages went with it, as for any failed turn.
  */
 export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
-  const turn = running.get(sessionId);
+  const turn = running.get(sessionId)?.turn;
   if (turn === undefined) return null;
   stopped.add(turn);
   turn.cancel();
@@ -93,7 +212,7 @@ export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
  * on one session, so it throws instead of starting a second.
  */
 export const startAfterStop = (
-  sessionId: string,
+  { sessionId, userId }: Owned,
   prompt: TurnPrompt,
   start: StartTurn,
   carried: Array<string>,
@@ -101,5 +220,5 @@ export const startAfterStop = (
   if (running.has(sessionId)) {
     throw new Error(`Session ${sessionId} has a running turn after an interrupt stopped it`);
   }
-  register(sessionId, start, { prompt, resume: true, carried });
+  register({ sessionId, userId }, start, { prompt, resume: true, carried });
 };
