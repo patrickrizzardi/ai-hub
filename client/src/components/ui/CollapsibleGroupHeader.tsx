@@ -17,6 +17,8 @@ interface CollapsibleGroupHeaderProps {
    */
   readonly checked?: CheckState;
   readonly onCheckedChange?: (checked: boolean) => void;
+  /** What the group's box does, for a box that could be read two ways. */
+  readonly checkedTip?: string;
   /** A mark in the checkbox's place, such as the link sign of a group a role brings in. */
   readonly leading?: ReactNode;
   /** Explains the group, for a label that could be read two ways. */
@@ -31,6 +33,9 @@ interface CollapsibleGroupHeaderProps {
   readonly source?: ReactNode;
 }
 
+const groupBox = (box: ReactElement, tip: string | undefined): ReactElement =>
+  tip === undefined ? box : <Tooltip content={tip}>{box}</Tooltip>;
+
 /**
  * The header of one group in a grouped list: a tri-state checkbox for the whole group, the label,
  * how many are attached, a total, and a chevron that folds the rows away.
@@ -41,6 +46,7 @@ export const CollapsibleGroupHeader = ({
   onOpenChange,
   checked,
   onCheckedChange,
+  checkedTip,
   leading,
   labelTip,
   muted = false,
@@ -56,15 +62,16 @@ export const CollapsibleGroupHeader = ({
       className="grid h-group-head cursor-pointer grid-cols-[16px_auto_auto_1fr_52px_14px] items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none"
     >
       <span className="grid place-items-center" onClick={stop}>
-        {checked === undefined ? (
-          leading
-        ) : (
-          <Checkbox
-            checked={checked}
-            {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
-            aria-label={`Attach all in ${label}`}
-          />
-        )}
+        {checked === undefined
+          ? leading
+          : groupBox(
+              <Checkbox
+                checked={checked}
+                {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
+                aria-label={`Attach all in ${label}`}
+              />,
+              checkedTip,
+            )}
       </span>
       {labelTip === undefined ? (
         <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>

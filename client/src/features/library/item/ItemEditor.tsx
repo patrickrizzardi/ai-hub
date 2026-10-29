@@ -176,6 +176,33 @@ const DeleteItem = ({
   );
 };
 
+/** The content box's label with its token count and the toggle that folds the other fields away. */
+const ContentHeader = ({
+  kind,
+  tokens,
+  expanded,
+  onExpandedChange,
+}: {
+  readonly kind: ItemKind;
+  readonly tokens: number | null;
+  readonly expanded: boolean;
+  readonly onExpandedChange: (expanded: boolean) => void;
+}): ReactElement => (
+  <div className="flex items-center gap-2.5 text-label leading-none font-medium text-dim">
+    <label htmlFor={`${kind}-content`}>{kind === 'rule' ? 'Content' : 'Steps'}</label>
+    <span className="font-mono text-meta font-normal">{formatTokens(tokens)} tokens</span>
+    <Button
+      variant="ghost"
+      size="sm"
+      className="ml-auto"
+      aria-expanded={expanded}
+      onClick={() => onExpandedChange(!expanded)}
+    >
+      {expanded ? 'Collapse' : 'Expand'}
+    </Button>
+  </div>
+);
+
 interface ItemEditorProps {
   readonly kind: ItemKind;
   /** The saved item, or null for a new one. */
@@ -198,6 +225,7 @@ export const ItemEditor = ({
   onDeleted,
 }: ItemEditorProps): ReactElement => {
   const [pendingRole, setPendingRole] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const { roles, usage } = useRoleOptions();
   const save = useSaveItem(kind);
   const saved = item === null ? newItemDraft(kind) : draftFromItem(item);
@@ -236,83 +264,87 @@ export const ItemEditor = ({
         : { actions: <DeleteItem kind={kind} item={item} onDeleted={onDeleted} /> })}
       {...editorFoot(dirty, save, () => onDraftChange(null), onSave)}
     >
-      <Field label="Name">
-        {(id) => (
-          <TextInput
-            id={id}
-            value={draft.name}
-            onChange={(event) => change({ ...draft, name: event.target.value })}
-          />
-        )}
-      </Field>
-      <Field
-        label="Roles"
-        labelTip={`Every agent with one of these roles gets this ${noun} automatically. Adding a role here changes those agents’ prompts once saved.`}
-        aside={
-          <span className="text-meta font-normal">
-            agents with any of these roles get this {noun}
-          </span>
-        }
-      >
-        {(id) => (
-          <div className="grid gap-2">
-            <RolePicker
-              id={id}
-              aria-label="Roles"
-              roles={roles}
-              usage={usage}
-              selectedIds={draft.roleIds}
-              onPick={setPendingRole}
-              onRemove={(roleId) =>
-                change({ ...draft, roleIds: setMember(draft.roleIds, roleId, false) })
-              }
-            />
-            {pendingRole === null ? null : (
-              <JoinPreview
-                roleId={pendingRole}
-                roleName={roleName}
-                kind={kind}
-                itemId={item?.id ?? null}
-                onCancel={() => setPendingRole(null)}
-                onConfirm={() => {
-                  change({ ...draft, roleIds: setMember(draft.roleIds, pendingRole, true) });
-                  setPendingRole(null);
-                }}
+      {expanded ? null : (
+        <>
+          <Field label="Name">
+            {(id) => (
+              <TextInput
+                id={id}
+                value={draft.name}
+                onChange={(event) => change({ ...draft, name: event.target.value })}
               />
             )}
-          </div>
-        )}
-      </Field>
-      <Field
-        label={relevance ? 'Situational guidance' : 'Description'}
-        {...(relevance ? { labelTip: situationalTip } : {})}
-        aside={
-          <span className="text-meta font-normal">
-            {kind === 'rule'
-              ? 'shown to agents before the rule loads'
-              : 'the header agents see up front'}
-          </span>
-        }
-      >
-        {(id) => (
-          <TextArea
-            id={id}
-            prose
-            minHeight={64}
-            maxHeight={200}
-            value={draft.description}
-            onChange={(event) => change({ ...draft, description: event.target.value })}
-          />
-        )}
-      </Field>
-      <TriggerField draft={draft} onDraftChange={change} />
+          </Field>
+          <Field
+            label="Roles"
+            labelTip={`Every agent with one of these roles gets this ${noun} automatically. Adding a role here changes those agents’ prompts once saved.`}
+            aside={
+              <span className="text-meta font-normal">
+                agents with any of these roles get this {noun}
+              </span>
+            }
+          >
+            {(id) => (
+              <div className="grid gap-2">
+                <RolePicker
+                  id={id}
+                  aria-label="Roles"
+                  roles={roles}
+                  usage={usage}
+                  selectedIds={draft.roleIds}
+                  onPick={setPendingRole}
+                  onRemove={(roleId) =>
+                    change({ ...draft, roleIds: setMember(draft.roleIds, roleId, false) })
+                  }
+                />
+                {pendingRole === null ? null : (
+                  <JoinPreview
+                    roleId={pendingRole}
+                    roleName={roleName}
+                    kind={kind}
+                    itemId={item?.id ?? null}
+                    onCancel={() => setPendingRole(null)}
+                    onConfirm={() => {
+                      change({ ...draft, roleIds: setMember(draft.roleIds, pendingRole, true) });
+                      setPendingRole(null);
+                    }}
+                  />
+                )}
+              </div>
+            )}
+          </Field>
+          <Field
+            label={relevance ? 'Situational guidance' : 'Description'}
+            {...(relevance ? { labelTip: situationalTip } : {})}
+            aside={
+              <span className="text-meta font-normal">
+                {kind === 'rule'
+                  ? 'shown to agents before the rule loads'
+                  : 'the header agents see up front'}
+              </span>
+            }
+          >
+            {(id) => (
+              <TextArea
+                id={id}
+                prose
+                minHeight={64}
+                maxHeight={200}
+                value={draft.description}
+                onChange={(event) => change({ ...draft, description: event.target.value })}
+              />
+            )}
+          </Field>
+          <TriggerField draft={draft} onDraftChange={change} />
+        </>
+      )}
       <div className="flex min-h-0 flex-1 flex-col gap-[7px]">
-        <div className="flex items-center gap-2.5 text-label leading-none font-medium text-dim">
-          <label htmlFor={`${kind}-content`}>{kind === 'rule' ? 'Content' : 'Steps'}</label>
-          <span className="font-mono text-meta font-normal">
-            {formatTokens(item?.contentTokens ?? null)} tokens
-          </span>
-        </div>
+        <ContentHeader
+          kind={kind}
+          tokens={item?.contentTokens ?? null}
+          expanded={expanded}
+          onExpandedChange={setExpanded}
+        />
         <TextArea
           id={`${kind}-content`}
           fill

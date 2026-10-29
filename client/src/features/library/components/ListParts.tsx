@@ -3,8 +3,12 @@ import type { ReactElement, ReactNode } from 'react';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
 import { SearchBox } from '@/components/ui/SearchBox';
+import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
+import type { SortState } from '@/lib/sort';
+
+import type { SortColumn } from '../logic/libraryLists';
 
 /*
  * The pieces every "attach many" list in the Library shares: a toolbar of search and filter chips,
@@ -72,16 +76,26 @@ const tagTones: Record<string, string> = {
 };
 
 /** A short mono tag in a row: a rule's trigger in its colour, anything else faint. */
-export const TagCell = ({ tag }: { readonly tag: string }): ReactElement => (
-  <span
-    className={cx(
-      'truncate font-mono text-micro font-medium tracking-[0.02em]',
-      tagTones[tag] ?? 'text-faint',
-    )}
-  >
-    {tag}
-  </span>
-);
+export const TagCell = ({
+  tag,
+  tip,
+}: {
+  readonly tag: string;
+  /** What the tag means, for one that could be read two ways. */
+  readonly tip?: string | undefined;
+}): ReactElement => {
+  const cell = (
+    <span
+      className={cx(
+        'truncate font-mono text-micro font-medium tracking-[0.02em]',
+        tagTones[tag] ?? 'text-faint',
+      )}
+    >
+      {tag}
+    </span>
+  );
+  return tip === undefined || tag === '' ? cell : <Tooltip content={tip}>{cell}</Tooltip>;
+};
 
 /** The name cell: dim when not attached, full strength when it is, struck through when excluded. */
 export const NameCell = ({
@@ -97,6 +111,7 @@ export const NameCell = ({
 }): ReactElement => (
   <span className="flex min-w-0 items-center gap-2">
     <span
+      title={name}
       className={cx(
         'truncate',
         on ? 'font-medium text-fg' : 'text-dim',
@@ -161,3 +176,55 @@ export const LinkMark = (): ReactElement => (
     </span>
   </Tooltip>
 );
+
+/**
+ * "Sort by Name Tokens …" for a list that has no column header of its own, such as the sidebar:
+ * the same header buttons as a table's, so a click orders by the column, a second reverses it,
+ * and an arrow marks the active one.
+ */
+export const SortBar = <Row,>({
+  noun,
+  columns,
+  sort,
+  onSortChange,
+}: {
+  /** What the list holds: "rules". */
+  readonly noun: string;
+  readonly columns: ReadonlyArray<SortColumn<Row>>;
+  readonly sort: SortState | null;
+  readonly onSortChange: (next: SortState) => void;
+}): ReactElement => (
+  <div role="table" aria-label={`Sort ${noun}`}>
+    <div
+      role="row"
+      className="flex items-center gap-3 px-0.5 text-meta leading-none font-medium text-faint"
+    >
+      <span>Sort by</span>
+      {columns.map((column) => (
+        <SortableTableHeader
+          key={column.key}
+          label={column.label}
+          sortKey={column.key}
+          kind={column.kind}
+          sort={sort}
+          onSortChange={onSortChange}
+        />
+      ))}
+    </div>
+  </div>
+);
+
+/** The first lines of a rule's or runbook's text, for the peek under an opened row. */
+export const ContentPreview = ({ text }: { readonly text: string }): ReactElement | null => {
+  const lines = text.trim().split('\n');
+  const shown = lines.slice(0, 8).join('\n');
+  const cut = shown.length > 600 || lines.length > 8;
+  return shown === '' ? null : (
+    <pre
+      aria-label="Preview"
+      className="m-0 max-h-[150px] overflow-hidden rounded-control bg-bg px-2.5 py-2 font-mono text-small leading-[1.5] whitespace-pre-wrap text-dim"
+    >
+      {cut ? `${shown.slice(0, 600).trimEnd()} …` : shown}
+    </pre>
+  );
+};

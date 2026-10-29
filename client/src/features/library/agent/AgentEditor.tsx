@@ -17,6 +17,7 @@ import {
   useDeleteAgent,
   useProjects,
   useRules,
+  useRunbooks,
   useSaveAgent,
   useTools,
 } from '../api/queries';
@@ -146,6 +147,12 @@ const LoadedAgentEditor = ({
     (rules.data ?? []).flatMap((rule) =>
       rule.trigger.by === 'GLOB' ? [[rule.id, rule.trigger.globs] as const] : [],
     ),
+  );
+  const runbooks = useRunbooks();
+  // each item's text by id, which the opened row of a Rules or Runbooks tab previews
+  const ruleContents = new Map((rules.data ?? []).map((rule) => [rule.id, rule.content]));
+  const runbookContents = new Map(
+    (runbooks.data ?? []).map((runbook) => [runbook.id, runbook.content]),
   );
   const save = useSaveAgent();
   // the stored edit is carried onto the agent as it is saved now (a bulk save or another tab may
@@ -288,6 +295,7 @@ const LoadedAgentEditor = ({
             draft={draft}
             roles={roles}
             globs={globs}
+            contents={ruleContents}
             savedRoleIds={agent.roleIds}
             onToggle={toggle('rule')}
             onToggleGroup={toggleGroup('rule')}
@@ -302,6 +310,7 @@ const LoadedAgentEditor = ({
             draft={draft}
             roles={roles}
             globs={globs}
+            contents={runbookContents}
             savedRoleIds={agent.roleIds}
             onToggle={toggle('runbook')}
             onToggleGroup={toggleGroup('runbook')}

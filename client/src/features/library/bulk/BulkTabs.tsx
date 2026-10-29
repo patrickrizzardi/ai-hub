@@ -1,26 +1,22 @@
-import type { ReactElement, ReactNode } from 'react';
-import { Fragment, useState } from 'react';
+import type { ReactElement } from 'react';
 
-import { CollapsibleGroupHeader } from '@/components/ui/CollapsibleGroupHeader';
-import { DenseHeaderRow, DenseList } from '@/components/ui/DenseRow';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { MixedValue } from '@/components/ui/MixedValue';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { RoleChip } from '@/components/ui/RoleChip';
-import { TokenSummary } from '@/components/ui/TokenSummary';
+import { formatTokenDelta } from '@/lib/tokens';
 import type { ToolGroup } from '@shared/validation/ToolCatalog';
 import { claudeEffort, claudeModel } from '@shared/validation/Claude';
 
-import type { Agent, Project, Role, Rule, Runbook } from '../api/types';
-import { bulkColumns } from '../components/ListParts';
+import type { Agent, BulkPreview, Project, Role, Rule, Runbook } from '../api/types';
 import { projectPlace } from '../agent/ProjectsTab';
-import { byName, ruleScope, sortRoles } from '../logic/libraryLists';
-import type { ItemChange, ListField, Staged, StagedAction } from '../logic/staged';
+import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
+import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';
 import { RolePicker } from '../roles/RolePicker';
 import { useRoleOptions } from '../roles/useRoleOptions';
-import { BulkRow } from './BulkRow';
+import type { BulkEntry, BulkGroupData } from './BulkList';
+import { BulkList } from './BulkList';
 
 export interface BulkContext {
   readonly agents: ReadonlyArray<Agent>;
@@ -32,47 +28,6 @@ const setItem =
   (dispatch: BulkContext['dispatch'], field: ListField, id: number | string) =>
   (change: ItemChange): void =>
     dispatch({ type: 'setItem', field, id, change });
-
-const BulkHeader = ({
-  first,
-  scope,
-}: {
-  readonly first: string;
-  readonly scope: string;
-}): ReactElement => (
-  <DenseHeaderRow columns={bulkColumns}>
-    <span />
-    <span>{first}</span>
-    <span />
-    <span>{scope}</span>
-    <span className="text-right">Have it</span>
-    <span />
-  </DenseHeaderRow>
-);
-
-const Group = ({
-  label,
-  source,
-  children,
-}: {
-  readonly label: string;
-  readonly source: ReactNode;
-  readonly children: ReactNode;
-}): ReactElement => {
-  const [open, setOpen] = useState(true);
-  return (
-    <>
-      <CollapsibleGroupHeader
-        label={label}
-        source={source}
-        open={open}
-        onOpenChange={setOpen}
-        leading={<span />}
-      />
-      {open ? children : null}
-    </>
-  );
-};
 
 /** Model, effort and roles across the selection; the definition stays per agent. */
 export const BulkIdentity = ({ agents, staged, dispatch }: BulkContext): ReactElement => {
@@ -156,45 +111,113 @@ export const BulkIdentity = ({ agents, staged, dispatch }: BulkContext): ReactEl
 const changeCount = (staged: Staged, field: ListField): number =>
   staged[field].add.length + staged[field].remove.length;
 
+/** What the staged changes do to each selected agent's prompt, as the server's preview counts it. */
+const tokenNote = (preview: BulkPreview | undefined): string | null => {
+  if (preview === undefined || preview.agents.length === 0) {
+    return null;
+  }
+  const figures = preview.agents.map(({ delta }) => delta.upFront);
+  const low = Math.min(...figures);
+  const high = Math.max(...figures);
+  const orMore = preview.agents.every(({ delta }) => delta.complete) ? '' : ' or more';
+  if (low === 0 && high === 0) {
+    return 'no change to any prompt';
+  }
+  return low === high
+    ? `${formatTokenDelta(low)} tokens on each prompt${orMore}`
+    : `${formatTokenDelta(low)} to ${formatTokenDelta(high)} tokens by agent${orMore}`;
+};
+
+const summaryOf = ({
+  agents,
+  staged,
+  field,
+  noun,
+  tail = null,
+}: {
+  readonly agents: ReadonlyArray<Agent>;
+  readonly staged: Staged;
+  readonly field: ListField;
+  readonly noun: string;
+  readonly tail?: string | null;
+}): ReactElement => (
+  <>
+    Ticks apply to all {agents.length} selected agents · <b>{changeCount(staged, field)}</b> {noun}{' '}
+    change{changeCount(staged, field) === 1 ? '' : 's'} staged{tail === null ? '' : ` · ${tail}`}
+  </>
+);
+
+/** Builds the list rows of one field: what a row shows of its item, plus its staged change. */
+const entriesFor =
+  (dispatch: BulkContext['dispatch'], field: ListField) =>
+  <Id extends number | string>(
+    base: Omit<BulkEntry, 'change' | 'onChange'>,
+    list: StagedList<Id>,
+    id: Id,
+  ): BulkEntry => ({
+    ...base,
+    change: itemChange(list, id),
+    onChange: setItem(dispatch, field, id),
+  });
+
 export const BulkTools = ({
   agents,
   staged,
   dispatch,
   groups,
-}: BulkContext & { readonly groups: ReadonlyArray<ToolGroup> }): ReactElement => (
-  <>
-    <TokenSummary>
-      Ticks apply to all {agents.length} selected agents · <b>{changeCount(staged, 'tools')}</b>{' '}
-      tool changes staged
-    </TokenSummary>
-    <DenseList label="Tools">
-      <BulkHeader first="Tool" scope="What it does" />
-      {groups.map((group) => (
-        <Group
-          key={`${group.source}:${group.category}`}
-          label={group.label}
-          source={
-            group.source === 'custom' ? <span className="text-acc-2">custom</span> : 'built-in'
-          }
-        >
-          {group.tools.map((tool) => (
-            <BulkRow
-              key={tool.name}
-              name={tool.name}
-              tag=""
-              scope={tool.description}
-              prose
-              have={agents.filter((agent) => agent.tools.includes(tool.name)).length}
-              total={agents.length}
-              change={itemChange(staged.tools, tool.name)}
-              onChange={setItem(dispatch, 'tools', tool.name)}
-            />
-          ))}
-        </Group>
-      ))}
-    </DenseList>
-  </>
-);
+}: BulkContext & { readonly groups: ReadonlyArray<ToolGroup> }): ReactElement => {
+  const entry = entriesFor(dispatch, 'tools');
+  const data: Array<BulkGroupData> = groups.map((group) => ({
+    key: `${group.source}:${group.category}`,
+    label: group.label,
+    source: group.source === 'custom' ? <span className="text-acc-2">custom</span> : 'built-in',
+    groupBox: true,
+    entries: group.tools.map((tool) =>
+      entry(
+        {
+          id: tool.name,
+          name: tool.name,
+          tag: '',
+          scope: tool.description,
+          prose: true,
+          details: `${group.source === 'custom' ? 'A hub tool, served by the hub itself. ' : 'A built-in tool. '}${tool.description}.`,
+          preview: '',
+          have: agents.filter((agent) => agent.tools.includes(tool.name)).length,
+        },
+        staged.tools,
+        tool.name,
+      ),
+    ),
+  }));
+  const source =
+    (name: string) =>
+    (group: BulkGroupData): boolean =>
+      group.key.startsWith(`${name}:`);
+  return (
+    <BulkList
+      noun="tools"
+      nameLabel="Tool"
+      scopeLabel="What it does"
+      groups={data}
+      total={agents.length}
+      summary={summaryOf({ agents, staged, field: 'tools', noun: 'tool' })}
+      extraChips={[
+        {
+          value: 'builtin',
+          label: 'Built-in',
+          tip: 'The tools the agent SDK ships',
+          keeps: source('builtin'),
+        },
+        {
+          value: 'custom',
+          label: 'Custom',
+          tip: 'The hub’s own tools, served by the hub',
+          keeps: source('custom'),
+        },
+      ]}
+    />
+  );
+};
 
 /** Groups items under the first of their roles by name, then those with none. */
 const byFirstRole = <Item extends Rule | Runbook>(
@@ -225,58 +248,65 @@ export const BulkItems = ({
   agents,
   staged,
   dispatch,
+  preview,
 }: BulkContext & {
   readonly kind: 'rule' | 'runbook';
   readonly items: ReadonlyArray<Rule | Runbook>;
   /** How many of the selection get each item today, by role or by hand, as the server says. */
   readonly have: ReadonlyMap<number, number>;
+  /** The server's account of what the staged changes do to each agent's prompt. */
+  readonly preview: BulkPreview | undefined;
 }): ReactElement => {
   const { roles } = useRoleOptions();
   const field = kind === 'rule' ? 'rules' : 'runbooks';
-  if (items.length === 0) {
-    return (
-      <EmptyState
-        className="h-full"
-        title={`No ${field} yet`}
-        description={`Leave bulk edit and open the ${field === 'rules' ? 'Rules' : 'Runbooks'} section to make one.`}
-      />
-    );
-  }
+  const entry = entriesFor(dispatch, field);
+  const data: Array<BulkGroupData> = byFirstRole(items, roles).map((group) => ({
+    key: group.key,
+    label: group.label,
+    source: group.key === 'none' ? 'no role' : 'role',
+    entries: group.items.map((item) =>
+      entry(
+        {
+          id: item.id,
+          name: item.name,
+          tag: 'trigger' in item ? item.trigger.by : 'header',
+          tagTip:
+            'trigger' in item
+              ? triggerTips[item.trigger.by]
+              : 'Its header is in the prompt; the steps load when read',
+          scope: 'trigger' in item ? ruleScope(item) : item.description,
+          prose: !('trigger' in item),
+          details: item.description,
+          preview: item.content,
+          have: have.get(item.id) ?? 0,
+        },
+        staged[field],
+        item.id,
+      ),
+    ),
+  }));
+  const tokens =
+    changeCount(staged, field) + changeCount(staged, 'roles') > 0 ? tokenNote(preview) : null;
   return (
-    <>
-      <TokenSummary>
-        Ticks apply to all {agents.length} selected agents · <b>{changeCount(staged, field)}</b>{' '}
-        {kind} changes staged · role-linked {field} follow each agent’s roles
-      </TokenSummary>
-      <DenseList label={kind === 'rule' ? 'Rules' : 'Runbooks'}>
-        <BulkHeader
-          first={kind === 'rule' ? 'Rule' : 'Runbook'}
-          scope={kind === 'rule' ? 'When it loads' : 'What it is for'}
-        />
-        {byFirstRole(items, roles).map((group) => (
-          <Group
-            key={group.key}
-            label={group.label}
-            source={group.key === 'none' ? 'no role' : 'role'}
-          >
-            {group.items.map((item) => (
-              <Fragment key={item.id}>
-                <BulkRow
-                  name={item.name}
-                  tag={'trigger' in item ? item.trigger.by : 'header'}
-                  scope={'trigger' in item ? ruleScope(item) : item.description}
-                  prose={!('trigger' in item)}
-                  have={have.get(item.id) ?? 0}
-                  total={agents.length}
-                  change={itemChange(staged[field], item.id)}
-                  onChange={setItem(dispatch, field, item.id)}
-                />
-              </Fragment>
-            ))}
-          </Group>
-        ))}
-      </DenseList>
-    </>
+    <BulkList
+      noun={field}
+      nameLabel={kind === 'rule' ? 'Rule' : 'Runbook'}
+      tagLabel={kind === 'rule' ? 'Trigger' : 'Loads'}
+      scopeLabel={kind === 'rule' ? 'When it loads' : 'What it is for'}
+      groups={data}
+      total={agents.length}
+      summary={summaryOf({
+        agents,
+        staged,
+        field,
+        noun: kind,
+        tail: `role-linked ${field} follow each agent’s roles${tokens === null ? '' : ` · if saved: ${tokens}`}`,
+      })}
+      empty={{
+        title: `No ${field} yet`,
+        description: `Leave bulk edit and open the ${field === 'rules' ? 'Rules' : 'Runbooks'} section to make one.`,
+      }}
+    />
   );
 };
 
@@ -285,47 +315,58 @@ export const BulkProjects = ({
   staged,
   dispatch,
   projects,
-}: BulkContext & { readonly projects: ReadonlyArray<Project> }): ReactElement =>
-  projects.length === 0 ? (
-    <EmptyState
-      className="h-full"
-      title="No projects yet"
-      description="An agent can only run inside a project it is linked to, and none exists yet. Projects are not created from the Library."
+}: BulkContext & { readonly projects: ReadonlyArray<Project> }): ReactElement => {
+  const stage = entriesFor(dispatch, 'projects');
+  const data: Array<BulkGroupData> = [
+    {
+      key: 'all',
+      label: 'Projects',
+      source: 'link an agent to launch it there',
+      entries: byName(projects).map((project) => {
+        const count = agents.filter((agent) => agent.projectIds.includes(project.id)).length;
+        const entry = stage(
+          {
+            id: project.id,
+            name: project.name,
+            tag: project.status === 'ready' ? '' : project.status,
+            scope: projectPlace(project),
+            prose: false,
+            details:
+              project.status === 'failed'
+                ? `The clone failed: ${project.failure ?? 'no reason given'}. Agents cannot run in it.`
+                : 'The agent may only run inside linked projects.',
+            preview: '',
+            have: count,
+          },
+          staged.projects,
+          project.id,
+        );
+        return {
+          ...entry,
+          // a project not ready cannot be launched in, so the cycle skips adding it
+          onChange: (change: ItemChange): void =>
+            entry.onChange(
+              change === 'add' && project.status !== 'ready'
+                ? nextItemChange('add', count, agents.length)
+                : change,
+            ),
+        };
+      }),
+    },
+  ];
+  return (
+    <BulkList
+      noun="projects"
+      nameLabel="Project"
+      scopeLabel="Where it lives"
+      groups={data}
+      total={agents.length}
+      summary={summaryOf({ agents, staged, field: 'projects', noun: 'project' })}
+      empty={{
+        title: 'No projects yet',
+        description:
+          'An agent can only run inside a project it is linked to, and none exists yet. Projects are not created from the Library.',
+      }}
     />
-  ) : (
-    <>
-      <TokenSummary>
-        Ticks apply to all {agents.length} selected agents ·{' '}
-        <b>{changeCount(staged, 'projects')}</b> project changes staged
-      </TokenSummary>
-      <DenseList label="Projects">
-        <BulkHeader first="Project" scope="Where it lives" />
-        {byName(projects).map((project) => {
-          const have = agents.filter((agent) => agent.projectIds.includes(project.id)).length;
-          return (
-            <BulkRow
-              key={project.id}
-              name={project.name}
-              tag={project.status === 'ready' ? '' : project.status}
-              scope={projectPlace(project)}
-              have={have}
-              total={agents.length}
-              change={itemChange(staged.projects, project.id)}
-              onChange={(change) =>
-                // a project not ready cannot be launched in, so the cycle skips adding it
-                setItem(
-                  dispatch,
-                  'projects',
-                  project.id,
-                )(
-                  change === 'add' && project.status !== 'ready'
-                    ? nextItemChange('add', have, agents.length)
-                    : change,
-                )
-              }
-            />
-          );
-        })}
-      </DenseList>
-    </>
   );
+};

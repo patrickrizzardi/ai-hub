@@ -1,3 +1,6 @@
+import type { SortKind, SortState } from '@/lib/sort';
+import { sortRows } from '@/lib/sort';
+
 import type { Agent, Role, Rule, Runbook } from '../api/types';
 
 /*
@@ -52,7 +55,7 @@ export const ruleScope = (rule: Rule): string => {
 
 export type AgentChip = 'all' | 'live' | Agent['defaultModel'];
 export type RuleChip = 'all' | Rule['trigger']['by'];
-export type RunbookChip = 'all' | 'unused';
+export type RunbookChip = 'all' | 'used' | 'unused';
 
 export const filterAgents = (
   agents: ReadonlyArray<Agent>,
@@ -83,10 +86,37 @@ export const filterRunbooks = (
 ): Array<Runbook> =>
   runbooks.filter(
     (runbook) =>
-      (chip === 'all' || runbook.agentCount === 0) &&
+      (chip === 'all' || (chip === 'unused') === (runbook.agentCount === 0)) &&
       matchesSearch(query, runbook.name, runbook.description),
   );
 
 /** Sidebar order: by name, ignoring case. */
 export const byName = <Row extends { name: string }>(rows: ReadonlyArray<Row>): Array<Row> =>
   [...rows].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+
+/** What each trigger means, for the tag and chip that name it. */
+export const triggerTips: Record<Rule['trigger']['by'], string> = {
+  ALWAYS: 'In the prompt from the first message',
+  GLOB: 'Sent when the agent touches a matching file',
+  RELEVANCE: 'Sent with a message a model judges it applies to',
+};
+
+/** A column a list can be ordered by: how to read its cell, and whether it orders as text or number. */
+export interface SortColumn<Row> {
+  readonly key: string;
+  readonly label: string;
+  readonly kind: SortKind;
+  readonly value: (row: Row) => number | string;
+}
+
+/** `rows` ordered by the active column; unsorted (or an unknown column) keeps their order. */
+export const sortedBy = <Row>(
+  rows: ReadonlyArray<Row>,
+  columns: ReadonlyArray<SortColumn<Row>>,
+  sort: SortState | null,
+): Array<Row> => {
+  const column = columns.find((candidate) => candidate.key === sort?.key);
+  return sort === null || column === undefined
+    ? [...rows]
+    : sortRows(rows, column.value, column.kind, sort.direction);
+};

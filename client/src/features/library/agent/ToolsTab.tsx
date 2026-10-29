@@ -54,11 +54,15 @@ const ToolRow = ({
         checked={on}
         onCheckedChange={onToggle}
         checkboxLabel={`${on ? 'Detach' : 'Attach'} ${tool.name}`}
+        checkboxTip={on ? 'Attached. Untick to detach it.' : 'Not attached. Tick to attach it.'}
         expanded={open}
         onSelect={() => setOpen(!open)}
       >
         <NameCell name={tool.name} on={on} />
-        <TagCell tag={on ? 'on' : 'off'} />
+        <TagCell
+          tag={on ? 'on' : 'off'}
+          tip={on ? 'This agent can use the tool' : 'This agent cannot use the tool'}
+        />
         <ScopeCell prose>{tool.description}</ScopeCell>
         <ChevronCell open={open} />
       </DenseRow>
@@ -182,6 +186,7 @@ export const ToolsTab = ({
                     return copy;
                   })
                 }
+                checkedTip="Attaches every tool in this group, or detaches them all."
                 checked={groupCheck(on, group.tools.length)}
                 onCheckedChange={(tick) =>
                   onToolsChange(

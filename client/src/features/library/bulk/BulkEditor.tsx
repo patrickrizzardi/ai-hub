@@ -197,6 +197,7 @@ export const BulkEditor = ({
               kind="rule"
               items={rules}
               have={haveCounts(loadedDetails, 'rules')}
+              preview={preview.data}
             />
           ) : (
             waiting
@@ -209,6 +210,7 @@ export const BulkEditor = ({
               kind="runbook"
               items={runbooks}
               have={haveCounts(loadedDetails, 'runbooks')}
+              preview={preview.data}
             />
           ) : (
             waiting

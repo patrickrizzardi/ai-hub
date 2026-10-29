@@ -13,13 +13,23 @@ import { StatusDot } from '@/components/ui/StatusDot';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
+import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 import { claudeModel } from '@shared/validation/Claude';
 
 import type { Agent, Rule, Runbook } from './api/types';
 import { useAgents, useRules, useRunbooks } from './api/queries';
-import type { AgentChip, RuleChip, RunbookChip } from './logic/libraryLists';
-import { byName, filterAgents, filterRules, filterRunbooks, ruleScope } from './logic/libraryLists';
+import { SortBar } from './components/ListParts';
+import type { AgentChip, RuleChip, RunbookChip, SortColumn } from './logic/libraryLists';
+import {
+  byName,
+  filterAgents,
+  filterRules,
+  filterRunbooks,
+  ruleScope,
+  sortedBy,
+  triggerTips,
+} from './logic/libraryLists';
 
 export type Section = 'agents' | 'rules' | 'runbooks';
 
@@ -30,14 +40,29 @@ const agentMeta = (agent: Agent): string => {
 };
 
 /** What the agent sends before its first message, mono on the row's right; "+" while counting. */
-const agentTotal = (agent: Agent): ReactElement =>
-  agent.promptComplete ? (
-    <>{formatTokens(agent.promptTokens)}</>
-  ) : (
-    <span title="Still counting: at least this many tokens">
-      {formatTokens(agent.promptTokens)}+
+const agentTotal = (agent: Agent): ReactElement => (
+  <Tooltip
+    content={
+      agent.promptComplete
+        ? 'Tokens this agent sends before its first message'
+        : 'Tokens this agent sends before its first message. Still counting: at least this many'
+    }
+  >
+    <span>
+      {formatTokens(agent.promptTokens)}
+      {agent.promptComplete ? '' : '+'}
     </span>
-  );
+  </Tooltip>
+);
+
+/** A rule's or runbook's token figure, with what it counts. */
+const itemTokens = (tokens: number | null, what: string): ReactElement => (
+  <Tooltip
+    content={`${what}: ${tokens === null ? 'not counted yet' : `${formatTokens(tokens)} tokens`}`}
+  >
+    <span>{formatTokens(tokens)}</span>
+  </Tooltip>
+);
 
 const agentsLabel = (count: number): string => `${count} agent${count === 1 ? '' : 's'}`;
 
@@ -45,13 +70,17 @@ const triggerTones = { ALWAYS: 'text-acc', GLOB: 'text-acc-2', RELEVANCE: 'text-
 
 /** A rule's trigger as the sidebar's three-letter tag. */
 const TriggerTag = ({ by }: { readonly by: Rule['trigger']['by'] }): ReactElement => (
-  <span
-    role="img"
-    aria-label={by.toLowerCase()}
-    className={cx('w-[30px] font-mono text-[10.5px] leading-none font-medium', triggerTones[by])}
+  <Tooltip
+    content={`${by.charAt(0)}${by.slice(1).toLowerCase()}: ${triggerTips[by].toLowerCase()}`}
   >
-    {by.slice(0, 3)}
-  </span>
+    <span
+      role="img"
+      aria-label={by.toLowerCase()}
+      className={cx('w-[30px] font-mono text-[10.5px] leading-none font-medium', triggerTones[by])}
+    >
+      {by.slice(0, 3)}
+    </span>
+  </Tooltip>
 );
 
 const singular: Record<string, string> = { agents: 'agent', rules: 'rule', runbooks: 'runbook' };
@@ -117,6 +146,35 @@ interface LibrarySidebarProps {
   readonly onPickedChange: (ids: ReadonlyArray<number>) => void;
   readonly stagedCount: number;
 }
+
+const agentColumns: ReadonlyArray<SortColumn<Agent>> = [
+  { key: 'name', label: 'Name', kind: 'text', value: (agent) => agent.name },
+  { key: 'model', label: 'Model', kind: 'text', value: (agent) => agent.defaultModel },
+  { key: 'tokens', label: 'Tokens', kind: 'number', value: (agent) => agent.promptTokens },
+];
+const ruleColumns: ReadonlyArray<SortColumn<Rule>> = [
+  { key: 'name', label: 'Name', kind: 'text', value: (rule) => rule.name },
+  { key: 'trigger', label: 'Trigger', kind: 'text', value: (rule) => rule.trigger.by },
+  {
+    key: 'tokens',
+    label: 'Tokens',
+    kind: 'number',
+    value: (rule) => rule.contentTokens ?? Number.NaN,
+  },
+  { key: 'agents', label: 'Agents', kind: 'number', value: (rule) => rule.agentCount },
+];
+const runbookColumns: ReadonlyArray<SortColumn<Runbook>> = [
+  { key: 'name', label: 'Name', kind: 'text', value: (runbook) => runbook.name },
+  {
+    key: 'tokens',
+    label: 'Tokens',
+    kind: 'number',
+    value: (runbook) => runbook.contentTokens ?? Number.NaN,
+  },
+  { key: 'agents', label: 'Agents', kind: 'number', value: (runbook) => runbook.agentCount },
+];
+
+const byNameSort: SortState = { key: 'name', direction: 'asc' };
 
 const modelChips: ReadonlyArray<{ value: AgentChip; label: string; tip?: string }> = [
   { value: 'all', label: 'All' },
@@ -222,9 +280,31 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
   const [agentChip, setAgentChip] = useState<AgentChip>('all');
   const [ruleChip, setRuleChip] = useState<RuleChip>('all');
   const [runbookChip, setRunbookChip] = useState<RunbookChip>('all');
-  const agentRows = byName(filterAgents(agents.data ?? [], search, agentChip));
-  const ruleRows = byName(filterRules(rules.data ?? [], search, ruleChip));
-  const runbookRows = byName(filterRunbooks(runbooks.data ?? [], search, runbookChip));
+  // each section keeps its own ordering, by name until another header is clicked
+  const [sorts, setSorts] = useState<Readonly<Record<Section, SortState>>>({
+    agents: byNameSort,
+    rules: byNameSort,
+    runbooks: byNameSort,
+  });
+  const sortOf =
+    (name: Section) =>
+    (next: SortState): void =>
+      setSorts({ ...sorts, [name]: next });
+  const agentRows = sortedBy(
+    byName(filterAgents(agents.data ?? [], search, agentChip)),
+    agentColumns,
+    sorts.agents,
+  );
+  const ruleRows = sortedBy(
+    byName(filterRules(rules.data ?? [], search, ruleChip)),
+    ruleColumns,
+    sorts.rules,
+  );
+  const runbookRows = sortedBy(
+    byName(filterRunbooks(runbooks.data ?? [], search, runbookChip)),
+    runbookColumns,
+    sorts.runbooks,
+  );
   const isBulk = bulk && section === 'agents';
 
   const chips = {
@@ -242,9 +322,9 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
     rules: (
       [
         ['all', 'All', undefined],
-        ['ALWAYS', 'Always', 'In the prompt from the first message'],
-        ['GLOB', 'Glob', 'Sent when the agent touches a matching file'],
-        ['RELEVANCE', 'Relevance', 'Sent with a message a model judges it applies to'],
+        ['ALWAYS', 'Always', triggerTips.ALWAYS],
+        ['GLOB', 'Glob', triggerTips.GLOB],
+        ['RELEVANCE', 'Relevance', triggerTips.RELEVANCE],
       ] as const
     ).map(([value, label, tip]) => (
       <FilterChip
@@ -260,6 +340,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
     runbooks: (
       [
         ['all', 'All', undefined],
+        ['used', 'In use', 'At least one agent gets it, by role or by hand'],
         ['unused', 'Unused', 'No agent gets it, by role or by hand'],
       ] as const
     ).map(([value, label, tip]) => (
@@ -286,7 +367,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           key={rule.id}
           leading={<TriggerTag by={rule.trigger.by} />}
           title={rule.name}
-          trailing={formatTokens(rule.contentTokens)}
+          trailing={itemTokens(rule.contentTokens, 'The rule’s content')}
           meta={`${ruleScope(rule)} · ${agentsLabel(rule.agentCount)}`}
           selected={props.selectedId === rule.id}
           onSelect={() => props.onSelect(rule.id)}
@@ -298,7 +379,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
         <ListItem
           key={runbook.id}
           title={runbook.name}
-          trailing={formatTokens(runbook.contentTokens)}
+          trailing={itemTokens(runbook.contentTokens, 'The runbook’s steps')}
           meta={runbook.description}
           selected={props.selectedId === runbook.id}
           onSelect={() => props.onSelect(runbook.id)}
@@ -323,7 +404,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           <SearchBox
             value={search}
             onValueChange={setSearch}
-            placeholder={`Search ${section}`}
+            placeholder="Search"
             aria-label={`Search ${section}`}
             className="flex-1"
           />
@@ -338,6 +419,30 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
         <div role="group" aria-label={`Filter ${section}`} className="flex flex-wrap gap-0.5">
           {chips[section]}
         </div>
+        {section === 'agents' ? (
+          <SortBar
+            noun="agents"
+            columns={agentColumns}
+            sort={sorts.agents}
+            onSortChange={sortOf('agents')}
+          />
+        ) : null}
+        {section === 'rules' ? (
+          <SortBar
+            noun="rules"
+            columns={ruleColumns}
+            sort={sorts.rules}
+            onSortChange={sortOf('rules')}
+          />
+        ) : null}
+        {section === 'runbooks' ? (
+          <SortBar
+            noun="runbooks"
+            columns={runbookColumns}
+            sort={sorts.runbooks}
+            onSortChange={sortOf('runbooks')}
+          />
+        ) : null}
       </div>
       {isBulk ? (
         <BulkBar

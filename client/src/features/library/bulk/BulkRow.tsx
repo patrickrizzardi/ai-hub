@@ -4,7 +4,7 @@ import { BulkCount } from '@/components/ui/BulkBar';
 import { DenseRow } from '@/components/ui/DenseRow';
 import { NoteTag } from '@/components/ui/NoteTag';
 
-import { bulkColumns, NameCell, ScopeCell, TagCell } from '../components/ListParts';
+import { bulkColumns, ChevronCell, NameCell, ScopeCell, TagCell } from '../components/ListParts';
 import type { ItemChange } from '../logic/staged';
 import { nextItemChange, shownCheck } from '../logic/staged';
 
@@ -40,21 +40,29 @@ const stagedNote = (change: ItemChange, have: number, total: number): string | n
 export const BulkRow = ({
   name,
   tag,
+  tagTip,
   scope,
   prose = false,
   have,
   total,
   change,
   onChange,
+  expanded,
+  onSelect,
 }: {
   readonly name: string;
   readonly tag: string;
+  readonly tagTip?: string;
   readonly scope: string;
   readonly prose?: boolean;
   readonly have: number;
   readonly total: number;
   readonly change: ItemChange;
   readonly onChange: (change: ItemChange) => void;
+  /** The row's details are open beneath it. */
+  readonly expanded: boolean;
+  /** A click on the row, not its box, opens or closes the details. */
+  readonly onSelect: () => void;
 }): ReactElement => {
   const check = shownCheck(change, have, total);
   const note = stagedNote(change, have, total);
@@ -67,16 +75,18 @@ export const BulkRow = ({
       checkboxLabel={`${name}: ${have} of ${total} have it`}
       checkboxTip={boxTip(change, have, total)}
       onCheckedChange={() => onChange(nextItemChange(change, have, total))}
+      expanded={expanded}
+      onSelect={onSelect}
     >
       <NameCell
         name={name}
         on={check !== false}
         notes={note === null ? null : <NoteTag tone="accent">{note}</NoteTag>}
       />
-      <TagCell tag={tag} />
+      <TagCell tag={tag} tip={tagTip} />
       <ScopeCell prose={prose}>{scope}</ScopeCell>
       <BulkCount have={have} total={total} />
-      <span />
+      <ChevronCell open={expanded} />
     </DenseRow>
   );
 };

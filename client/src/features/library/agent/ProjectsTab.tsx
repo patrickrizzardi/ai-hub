@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { DenseHeaderRow, DenseList, DenseRow } from '@/components/ui/DenseRow';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { TokenSummary } from '@/components/ui/TokenSummary';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import type { SortState } from '@/lib/sort';
@@ -65,6 +66,11 @@ const ProjectRow = ({
         // linked; one already linked can always be unlinked
         checkboxDisabled={!ready && !linked}
         checkboxLabel={`${linked ? 'Unlink' : 'Link'} ${project.name}`}
+        checkboxTip={
+          linked
+            ? 'Linked: the agent may be launched in it. Untick to unlink it.'
+            : 'Not linked: the agent cannot be launched in it. Tick to link it.'
+        }
         expanded={open}
         onSelect={() => setOpen(!open)}
       >
@@ -73,7 +79,7 @@ const ProjectRow = ({
           on={linked}
           notes={ready ? null : <ProjectStatusNote project={project} />}
         />
-        <TagCell tag={linked ? 'linked' : ''} />
+        <TagCell tag={linked ? 'linked' : ''} tip="The agent may be launched in this project" />
         <ScopeCell>{projectPlace(project)}</ScopeCell>
         <ChevronCell open={open} />
       </DenseRow>
@@ -152,6 +158,9 @@ export const ProjectsTab = ({
           },
         ]}
       />
+      <TokenSummary>
+        <b>{projectIds.length}</b> linked · the agent can only be launched in these
+      </TokenSummary>
       <DenseList label="Projects">
         <DenseHeaderRow columns={toolColumns}>
           <span />

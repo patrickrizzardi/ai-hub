@@ -289,3 +289,67 @@ test('renaming a role sends the new name and shows it in the picker', async () =
   await user.click(screen.getByRole('combobox', { name: 'Roles' }));
   expect(screen.getByRole('option', { name: /infrastructure/ })).toBeDefined();
 });
+
+// Bug: the sidebar cannot be ordered by tokens, or orders them as text so 980 lands above 1.9k. Tier: Medium (user flow; the ordering rule itself is tested in lib/sort).
+test('the sidebar sorts agents by token count by value, high to low first, and reverses', async () => {
+  const user = userEvent.setup();
+  const library = makeLibrary();
+  const sized = {
+    ...library,
+    agents: library.agents.map((row, index) => ({
+      ...row,
+      promptTokens: [980, 1900, 12][index] ?? 0,
+    })),
+  };
+  render(
+    <LibraryHarness transport={fakeServer(sized).transport} entry="/library?section=agents" />,
+  );
+
+  await screen.findByRole('option', { name: /executor/ });
+  const order = (): Array<string> =>
+    screen.getAllByRole('option').map((row) => row.textContent.split(/\d/)[0]?.trim() ?? '');
+  expect(order()).toEqual(['executor', 'planner', 'recon']);
+
+  const sort = screen.getByRole('table', { name: 'Sort agents' });
+  await user.click(within(sort).getByRole('button', { name: /Tokens/ }));
+  expect(order()).toEqual(['recon', 'executor', 'planner']);
+  await user.click(within(sort).getByRole('button', { name: /Tokens/ }));
+  expect(order()).toEqual(['planner', 'executor', 'recon']);
+});
+
+// Bug: ticking an agent on a runbook's panel attaches a rule with the runbook's id, or the runbook panel has no boxes at all. Tier: Medium (user flow writing an attachment).
+test('ticking an agent on a runbook’s panel attaches that runbook to it', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=runbooks&id=200" />);
+
+  await user.click(await screen.findByRole('checkbox', { name: 'Attach to recon' }));
+
+  await waitFor(() =>
+    expect(lastRequest(server.requests, 'PUT', '/agents/bulk')).toEqual({
+      agentIds: [2],
+      changes: { runbooks: { add: [200], remove: [] } },
+    }),
+  );
+});
+
+// Bug: bulk edit lists have no search, so one tool among dozens cannot be found; or a staged tick vanishes while it is filtered out. Tier: Medium (user flow writing to many agents at once).
+test('bulk lists search, and a tick staged under a filter is still staged after clearing it', async () => {
+  const user = userEvent.setup();
+  render(<LibraryHarness transport={fakeServer().transport} entry="/library?section=agents" />);
+
+  await user.click(await screen.findByRole('button', { name: 'Select' }));
+  for (const name of ['executor', 'recon']) {
+    await user.click(screen.getByRole('option', { name: new RegExp(name) }));
+  }
+  await user.click(await screen.findByRole('tab', { name: /Tools/ }));
+  const search = screen.getByRole('searchbox', { name: 'Search tools' });
+  await user.type(search, 'Edit');
+  const tools = screen.getByRole('table', { name: 'Tools' });
+  await user.click(within(tools).getByRole('checkbox', { name: 'Edit: 0 of 2 have it' }));
+  expect(within(tools).queryByRole('checkbox', { name: /Read/ })).toBeNull();
+
+  await user.clear(search);
+  expect(within(tools).getByRole('checkbox', { name: /Read/ })).toBeDefined();
+  expect(screen.getByRole('tab', { name: /Tools/ }).textContent).toContain('1');
+});

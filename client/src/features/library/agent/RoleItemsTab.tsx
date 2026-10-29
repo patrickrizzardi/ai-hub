@@ -24,10 +24,11 @@ import type {
 import type { Role } from '../api/types';
 import type { AgentDraft, GroupKind } from '../logic/agentDraft';
 import { isItemTicked } from '../logic/agentDraft';
-import { matchesSearch } from '../logic/libraryLists';
+import { matchesSearch, triggerTips } from '../logic/libraryLists';
 import {
   attachColumns,
   ChevronCell,
+  ContentPreview,
   FigureCell,
   LinkMark,
   ListToolbar,
@@ -110,6 +111,18 @@ const checkLabel = (state: State, group: GroupKind, name: string): string => {
   return label === undefined ? name : label(name);
 };
 
+/** What a click on the row's box does, for a box that could be read two ways. */
+const checkTips: Record<string, string> = {
+  'on:via':
+    'Attached through the role. Untick to exclude it from this agent only; other agents with the role keep it.',
+  on: 'Attached by hand. Untick to detach it.',
+  excl: 'Excluded from this agent. Tick to include it again.',
+  off: 'Not on this agent. Tick to attach it by hand.',
+};
+
+const checkTip = (state: State, group: GroupKind): string =>
+  checkTips[state === 'on' && group === 'via' ? 'on:via' : state] ?? '';
+
 const groupCheck = (on: number, total: number): CheckState => {
   if (on === 0) {
     return false;
@@ -122,6 +135,8 @@ interface Shared {
   readonly draft: AgentDraft;
   readonly roleName: ReadonlyMap<number, string>;
   readonly globs: ReadonlyMap<number, ReadonlyArray<string>>;
+  /** The text of each rule or runbook by id, for the peek under an opened row. */
+  readonly contents: ReadonlyMap<number, string>;
   readonly onToggle: (id: number, group: GroupKind) => void;
   readonly onOpen: (id: number) => void;
 }
@@ -189,6 +204,7 @@ const ItemRow = ({
         checked={state === 'on'}
         onCheckedChange={() => shared.onToggle(item.id, group.kind)}
         checkboxLabel={checkLabel(state, group.kind, item.name)}
+        checkboxTip={checkTip(state, group.kind)}
         expanded={opened}
         onSelect={() => onOpenedChange(!opened)}
       >
@@ -198,7 +214,14 @@ const ItemRow = ({
           struck={state === 'excl'}
           notes={<ItemNotes state={state} group={group} also={also} />}
         />
-        <TagCell tag={isRule(item) ? item.trigger : 'header'} />
+        <TagCell
+          tag={isRule(item) ? item.trigger : 'header'}
+          tip={
+            isRule(item)
+              ? triggerTips[item.trigger]
+              : 'Its header is in the prompt; the steps load when read'
+          }
+        />
         <ScopeCell prose={!isRule(item)}>{scopeOf(item, shared.globs)}</ScopeCell>
         <FigureCell>{formatTokens(item.tokens)}</FigureCell>
         <ChevronCell open={opened} />
@@ -206,6 +229,7 @@ const ItemRow = ({
       {opened ? (
         <RowDetails>
           <span>{item.description}</span>
+          <ContentPreview text={shared.contents.get(item.id) ?? ''} />
           <Button
             variant="ghost"
             size="sm"
@@ -242,6 +266,8 @@ const ItemGroup = ({
     group.kind === 'via'
       ? { leading: <LinkMark /> }
       : {
+          checkedTip:
+            'Tick to attach every item in this group by hand; untick to detach them all. Items a role brings in are excluded instead.',
           checked: groupCheck(on.length, group.items.length),
           onCheckedChange: (tick: boolean): void =>
             onToggleGroup(
@@ -306,6 +332,8 @@ interface RoleItemsTabProps {
   readonly roles: ReadonlyArray<Role>;
   /** A GLOB rule's patterns by id, from the rules list: the agent's groups carry only the trigger. */
   readonly globs: ReadonlyMap<number, ReadonlyArray<string>>;
+  /** The text of each rule or runbook by id, for the peek under an opened row. */
+  readonly contents: ReadonlyMap<number, string>;
   /** The roles the agent has as saved: the server grouped the tab by these. */
   readonly savedRoleIds: ReadonlyArray<number>;
   readonly onToggle: (id: number, group: GroupKind) => void;
@@ -326,6 +354,7 @@ export const RoleItemsTab = ({
   draft,
   roles,
   globs,
+  contents,
   savedRoleIds,
   onToggle,
   onToggleGroup,
@@ -339,7 +368,7 @@ export const RoleItemsTab = ({
   // groups whose open state the user flipped from its default (open, except "available")
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const roleName = new Map(roles.map((role) => [role.id, role.name]));
-  const shared: Shared = { kind, draft, roleName, globs, onToggle, onOpen };
+  const shared: Shared = { kind, draft, roleName, globs, contents, onToggle, onOpen };
 
   const all = groups.flatMap((group) => group.items.map((item) => ({ item, group })));
   const count = (state: State): number =>
@@ -409,7 +438,18 @@ export const RoleItemsTab = ({
             ))}
           </span>
         </Tooltip>{' '}
-        · <b>{attached.length}</b> attached · <b>{formatTokens(sumTokens(attached))}</b> tokens
+        ·{' '}
+        <Tooltip
+          content={
+            kind === 'rule'
+              ? 'Every attached rule counted in full, including glob and relevance rules that load only when they fire.'
+              : 'What the attached runbooks add to the first message: their headers. The steps load only when the agent reads one.'
+          }
+        >
+          <span tabIndex={0}>
+            <b>{attached.length}</b> attached · <b>{formatTokens(sumTokens(attached))}</b> tokens
+          </span>
+        </Tooltip>
         {count('excl') > 0 ? (
           <>
             {' '}
