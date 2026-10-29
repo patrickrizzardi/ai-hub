@@ -23,7 +23,7 @@ import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
 import { loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
-import { isRelevanceRule } from './relevanceRules';
+import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevanceRules';
 
 /*
  * What an agent sends the model before its conversation starts, counted without measuring anything
@@ -41,7 +41,10 @@ import { isRelevanceRule } from './relevanceRules';
  * is never counted as 0.
  *
  * Rules that are not in the system prompt (GLOB and RELEVANCE) are listed on demand, each with
- * what one injection of it adds.
+ * what one injection of it adds: a GLOB rule with the framing the CLI puts around a hook's text, a
+ * RELEVANCE rule with the block the hub appends it to the user's message in, measured the way the
+ * hub's other texts are. The block's cost is counted for each rule as if it came alone, so several
+ * rules arriving with one message cost a little less than the sum.
  */
 
 // The sum of counts that are all present; null when any is missing.
@@ -104,26 +107,35 @@ type OnDemandSource = Parameters<typeof isGlobRule>[0] & {
   contentTokens: number | null;
 };
 
-// The GLOB rules, then the RELEVANCE rules (the order the hooks are listed in composeContext.ts),
-// each by name.
-const onDemandRules = (rules: Array<OnDemandSource>): Array<OnDemandRule> => {
-  // plain string order, not localeCompare: it must match the order the hooks send in
+// What the block a RELEVANCE rule is appended in adds around one rule (relevanceRules.ts): its
+// opening and closing, and the joins between them, the user's text and the rule.
+const relevanceFraming = (measured: MeasuredTexts): number | null =>
+  total([
+    ...RULES_BLOCK_TEXTS.map((text) => measured.of(text)),
+    measured.breakTokens === null ? null : RULES_BLOCK_JOINS * measured.breakTokens,
+  ]);
+
+// The GLOB rules, then the RELEVANCE rules (the order listed in composeContext.ts), each by name.
+const onDemandRules = (
+  rules: Array<OnDemandSource>,
+  measured: MeasuredTexts,
+): Array<OnDemandRule> => {
+  // plain string order, not localeCompare: it must match the order the rules are sent in
   const byName = [...rules].sort((a, b) => (a.name < b.name ? -1 : 1));
-  const injection = (rule: OnDemandSource): number | null =>
-    total([rule.contentTokens, HOOK_INJECTION_TOKENS]);
+  const framing = relevanceFraming(measured);
   return [
     ...byName.filter(isGlobRule).map((rule) => ({
       id: rule.id,
       name: rule.name,
       trigger: 'GLOB' as const,
       globs: rule.trigger.globs,
-      tokens: injection(rule),
+      tokens: total([rule.contentTokens, HOOK_INJECTION_TOKENS]),
     })),
     ...byName.filter(isRelevanceRule).map((rule) => ({
       id: rule.id,
       name: rule.name,
       trigger: 'RELEVANCE' as const,
-      tokens: injection(rule),
+      tokens: total([rule.contentTokens, framing]),
     })),
   ];
 };
@@ -168,6 +180,7 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
   const workspaces = await workspacePaths(agent);
   const measured = await measureFixed([
     ...workspaces,
+    ...RULES_BLOCK_TEXTS,
     ...parts.flatMap((part) => {
       if (part.source === 'hub') return [part.text];
       const piece = pieces.find((candidate) => candidate.part === part);
@@ -212,7 +225,7 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
     ...system,
     environment,
   ]);
-  const onDemand = onDemandRules(rules);
+  const onDemand = onDemandRules(rules, measured);
   return {
     upFrontTokens: items.at(-1)?.runningTokens ?? 0,
     complete: items.every((item) => item.tokens !== null),

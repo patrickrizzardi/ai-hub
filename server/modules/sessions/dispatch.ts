@@ -2,10 +2,14 @@ import Session from '../../database/models/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions } from '../claude/execute';
+import { loadRelevanceRules } from '../claude/context/loadContext';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
+import { haikuPicker } from '../relevance/haikuPicker';
+import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
+import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
 import { ownedSession } from './sessions';
 import { deliver, runningTurn } from './turns';
@@ -27,6 +31,12 @@ import type { StartTurn } from './turns';
  * agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
  * still running goes into that turn (turns.ts).
  *
+ * Before a message is handed over, the hub asks the relevance picker which of the agent's
+ * RELEVANCE rules it calls for and appends the ones the session has not been sent (relevance.ts):
+ * one path for a message that starts a turn and one that goes into a running turn. A session's
+ * messages are handed over one at a time, in the order they arrived (inSessionOrder), while a
+ * running turn carries on untouched.
+ *
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
@@ -42,6 +52,8 @@ export type DispatchTarget = { sessionId: string } | { agentId: number; projectI
 export type DispatchInput = DispatchTarget & {
   userId: number;
   text: string;
+  // true sends the message without running the relevance picker (relevance.ts)
+  skipRelevance?: boolean;
   attach: (sessionId: string) => Emit;
 };
 
@@ -65,62 +77,173 @@ const turnStarter =
   (text, resume) =>
     runner(text, { accountId, id: sessionId, resume }, options, { emit });
 
+// Each session's messages, one after another in the order they arrived, keyed by user and session.
+const queues = new Map<string, Promise<void>>();
+
+/*
+ * Runs `work` once every earlier message of the session has been handed over, so a slow pick for
+ * one message cannot let the next overtake it. Called before the first await of a dispatch, so
+ * the order is the order the messages arrived in. A message that fails does not hold up the next.
+ */
+const inSessionOrder = async <T>(
+  userId: number,
+  sessionId: string,
+  work: () => Promise<T>,
+): Promise<T> => {
+  const key = `${userId}:${sessionId.toLowerCase()}`;
+  const result = (queues.get(key) ?? Promise.resolve()).then(work);
+  const settled = (): void => undefined;
+  // the queue's last link forgets the key once it settles, unless a later message has joined
+  const tail: Promise<void> = result.then(settled, settled).then(() => {
+    if (queues.get(key) === tail) queues.delete(key);
+  });
+  queues.set(key, tail);
+  return result;
+};
+
+interface Handover {
+  userId: number;
+  agentId: number;
+  sessionId: string;
+  text: string;
+  skipRelevance: boolean;
+  emit: Emit;
+  // makes the starter of a new turn; called only when the message has to start one
+  prepare: () => Promise<StartTurn>;
+  resume: boolean;
+}
+
+/*
+ * Hands one message to its session: the relevance picker first (relevance.ts), then into the
+ * running turn or as a new turn. A turn that ended while the picker ran is no obstacle: send()
+ * then answers null and the message starts a turn. rulesInjected goes out once the message is
+ * handed over, before any event of the turn it starts.
+ */
+const handOver = async (
+  { userId, agentId, sessionId, text, skipRelevance, emit, prepare, resume }: Handover,
+  rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
+  picker: RulePicker,
+): Promise<void> => {
+  const picked = await pickRelevantRules(
+    { userId, agentId, sessionId, text, rules, skip: skipRelevance },
+    picker,
+  );
+  const current = runningTurn(sessionId);
+  const where =
+    current !== undefined && current.send(picked.text) !== null
+      ? 'sent'
+      : deliver(sessionId, picked.text, await prepare(), resume);
+  if (picked.injected.length > 0) {
+    emit({
+      type: 'rulesInjected',
+      sessionId,
+      rules: picked.injected,
+      delivery: where === 'sent' ? 'midTurn' : 'newTurn',
+    });
+  }
+  await picked.track();
+};
+
 const startSession = async (
   {
     userId,
     agentId,
     projectId,
     text,
+    skipRelevance = false,
     attach,
   }: DispatchInput & { agentId: number; projectId: number },
   runner: Runner,
+  picker: RulePicker,
 ): Promise<string> => {
   const agent = await findAgent(userId, agentId);
   const { cwd } = await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(text);
-  const options = await buildRunOptions(agent, cwd, title);
+  const [options, rules] = await Promise.all([
+    buildRunOptions(agent, cwd, title),
+    loadRelevanceRules(agent),
+  ]);
   const id = crypto.randomUUID();
   await Session.create({ id, accountId, userId, agentId: agent.id, projectId, title });
   const emit = attach(id);
-  deliver(id, text, turnStarter({ sessionId: id, accountId, options, emit }, runner), false);
-  return id;
+  const start = turnStarter({ sessionId: id, accountId, options, emit }, runner);
+  return inSessionOrder(userId, id, async () => {
+    await handOver(
+      {
+        userId,
+        agentId: agent.id,
+        sessionId: id,
+        text,
+        skipRelevance,
+        emit,
+        prepare: async (): Promise<StartTurn> => Promise.resolve(start),
+        resume: false,
+      },
+      rules,
+      picker,
+    );
+    return id;
+  });
 };
 
+// Everything from the ownership check on runs in the session's order (inSessionOrder).
 const continueSession = async (
-  { userId, sessionId, text, attach }: DispatchInput & { sessionId: string },
+  { userId, sessionId, text, skipRelevance = false, attach }: DispatchInput & { sessionId: string },
   runner: Runner,
-): Promise<string> => {
-  const session = await ownedSession(userId, sessionId);
-  const { agentId, projectId } = session;
-  if (agentId === null || projectId === null) {
-    throw new LibraryError("This session's agent or project no longer exists", 'notFound');
-  }
-  const agent = await findAgent(userId, agentId);
-  const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
-  // a session from before titles has none stored; it gets one made the same way, not saved
-  const options = await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text));
-  const emit = attach(session.id);
-  const start = turnStarter(
-    {
-      sessionId: session.id,
-      accountId: session.accountId,
-      options,
-      emit,
-    },
-    runner,
-  );
-  deliver(session.id, text, start, true);
-  return session.id;
-};
+  picker: RulePicker,
+): Promise<string> =>
+  inSessionOrder(userId, sessionId, async () => {
+    const session = await ownedSession(userId, sessionId);
+    const { agentId, projectId } = session;
+    if (agentId === null || projectId === null) {
+      throw new LibraryError("This session's agent or project no longer exists", 'notFound');
+    }
+    const agent = await findAgent(userId, agentId);
+    const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
+    const rules = await loadRelevanceRules(agent);
+    const emit = attach(session.id);
+    // A running turn ignores options, so they are built only for a message that starts a turn:
+    // here when none is running, or after the pick if the running one ended meanwhile.
+    const prepare = async (): Promise<StartTurn> =>
+      turnStarter(
+        {
+          sessionId: session.id,
+          accountId: session.accountId,
+          // a session from before titles has none stored; it gets one made the same way, not saved
+          options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text)),
+          emit,
+        },
+        runner,
+      );
+    const ready = runningTurn(session.id) === undefined ? await prepare() : null;
+    await handOver(
+      {
+        userId,
+        agentId,
+        sessionId: session.id,
+        text,
+        skipRelevance,
+        emit,
+        prepare: ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
+        resume: true,
+      },
+      rules,
+      picker,
+    );
+    return session.id;
+  });
 
 // Runs the message and resolves with its session's id once the turn has started (or the message
-// went into the running one). A refusal rejects with a LibraryError whose message is safe to show.
+// went into the running one), the relevance pick included. A refusal rejects with a LibraryError whose message is safe to show.
 export const dispatch = async (
   input: DispatchInput,
   runner: Runner = startTurn,
+  picker: RulePicker = haikuPicker,
 ): Promise<string> =>
-  'sessionId' in input ? continueSession(input, runner) : startSession(input, runner);
+  'sessionId' in input
+    ? continueSession(input, runner, picker)
+    : startSession(input, runner, picker);
 
 // Stops the session's running turn, if it has one; the session must be the user's.
 export const cancelTurn = async (userId: number, sessionId: string): Promise<void> => {

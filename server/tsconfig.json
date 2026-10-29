@@ -12,6 +12,6 @@
       "@/*": ["./*"]
     }
   },
-  "include": ["**/*.ts", "../shared/**/*.ts"],
+  "include": ["**/*.ts", "../shared/**/*.ts", "../scripts/**/*.ts"],
   "exclude": ["node_modules", "*.spec.ts"]
 }

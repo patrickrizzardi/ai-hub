@@ -7,7 +7,9 @@
  * context/composeContext.ts): the index of the agent's runbooks and its always-on rules. The
  * hub's blocks always come first, so nothing a user writes can sit in front of, or be mistaken
  * for, them. Glob-triggered and relevance-triggered rules are not here: they reach the
- * conversation per turn, through hooks.
+ * conversation as they are triggered, a glob rule through a hook after the tool call that touched
+ * its file, a relevance rule appended by the hub to the user's message it applies to, in a
+ * <rules> block after the user's own words (context/relevanceRules.ts).
  *
  * composeSystemPrompt returns two things. `text` is what the model receives, with no headers or
  * markers in it. `parts` records which piece came from whom, so a caller can persist it and a UI

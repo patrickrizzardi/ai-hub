@@ -50,8 +50,6 @@ Rule.init(
       type: DataTypes.JSONB,
       allowNull: false,
     },
-    // `embedding` and `embeddingModel` (migration 20) are not declared: a rule row is what the API
-    // returns, and the vectors are read and written only by library/ruleEmbeddings.ts, with SQL.
     // Null until measured; the database nulls them when the text changes (migration 16).
     headerTokens: {
       type: DataTypes.INTEGER,

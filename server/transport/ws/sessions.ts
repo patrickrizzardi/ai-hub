@@ -68,15 +68,16 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     case 'send': {
       const attach = (sessionId: string): ((event: SessionEvent) => void) =>
         follow(app, ws, sessionId);
-      const { text } = message;
+      const { text, skipRelevance = false } = message;
       if (message.sessionId !== undefined) {
-        await dispatch({ userId, sessionId: message.sessionId, text, attach });
+        await dispatch({ userId, sessionId: message.sessionId, text, skipRelevance, attach });
       } else if (message.agentId !== undefined && message.projectId !== undefined) {
         await dispatch({
           userId,
           agentId: message.agentId,
           projectId: message.projectId,
           text,
+          skipRelevance,
           attach,
         });
       } else {

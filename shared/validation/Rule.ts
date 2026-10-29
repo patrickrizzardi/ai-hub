@@ -11,12 +11,12 @@ export const triggerBy = {
 /*
  * When a rule reaches the agent. ALWAYS: the full content is in the prompt from the start. GLOB:
  * nothing up front, the full content once the agent touches a file matching one of `globs`.
- * RELEVANCE: nothing up front; on each message the hub compares the message with the rule by
- * meaning and sends the full content, once per session, to the turn of a message it is relevant to.
- * The agent does nothing to get it. The match compares the message with the rule's name,
- * description and content, and the description is the part the author controls, so it has to say
- * WHEN the rule applies, not what it says. The match is best effort and can miss: a rule that must
- * never be missed is an ALWAYS rule (or a GLOB rule when files decide it).
+ * RELEVANCE: nothing up front; on each user message, before the message is sent, the hub has a
+ * model read the rule's name and description (never its content) next to the message, and sends
+ * the full content, once per session, with a message the model judges it applies to. The agent
+ * does nothing to get it. The description is all the model has to go on besides the name, so it
+ * has to say WHEN the rule applies, not what it says. The pick is a judgement and can miss: a rule
+ * that must never be missed is an ALWAYS rule (or a GLOB rule when files decide it).
  *
  * UI, when it is built: for a RELEVANCE rule label the `description` field "Situational guidance"
  * (the stored field stays `description`; ALWAYS and GLOB rules keep it as a plain description) and
@@ -28,8 +28,9 @@ export const triggerBy = {
  *         uploads, secrets or database access
  *   Weak: Security first programming
  *
- * Why the weak one fails: a title matches by its words, so "login" lands nearer a logging rule than
- * a security rule (tested, `git log --grep=situational`).
+ * Why the weak one fails: a title names a topic, not a situation, so the model has to guess which
+ * requests it covers; with situational descriptions it picked every required rule in the tests
+ * (`git log --grep=situational`).
  */
 export const RuleTriggerSchema = v.variant('by', [
   v.object({ by: v.literal(triggerBy.ALWAYS) }),

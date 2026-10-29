@@ -1,12 +1,13 @@
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test';
 import type { HookCallback } from '@anthropic-ai/claude-agent-sdk';
 import { YinzerFlow } from 'yinzerflow';
 import type Rule from '../database/models/Rules';
 import type { RecordInjections } from '../modules/claude/context/globRules';
+import { withRules } from '../modules/claude/context/relevanceRules';
 import type { RunOptions, SessionRef, startTurn } from '../modules/claude/execute';
 import { composeSystemPrompt } from '../modules/claude/platformPrompt';
-import { MODEL_DIMENSIONS } from '../modules/relevance/model';
-import type { Embedder } from '../modules/relevance/embedder';
+import { PickFailure } from '../modules/relevance/picker';
+import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/picker';
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
@@ -22,7 +23,10 @@ import type { Harness, SocketClient } from './harness';
  * session ownership and the launch checks are five separate High-tier contracts (authentication
  * and authorization), each tested at its edges; the whole flow is the one Medium-tier integration
  * test. The glob-rule hook (once per session, persisted) and the token counts' compare-and-set are
- * two more High-tier contracts (data integrity), tested at the end.
+ * two more High-tier contracts (data integrity), tested at the end. The relevance picker's place in
+ * dispatch is one Medium-tier flow tested as one scenario per way the hub treats a message
+ * differently (picked, skipped, failed, mid-turn, after the turn ended), with the relevance picker
+ * replaced by a fake: the model call is the one part the hub does not own.
  */
 
 interface RunnerCall {
@@ -50,11 +54,23 @@ const stubEvents = (sessionId: string): Array<SessionEvent> => [
   },
 ];
 
+// A turn whose first message starts with HOLD stays open until the test releases it, keeping
+// every message sent into it; any other turn ends on its own a moment after it starts.
+const HOLD = 'HOLD';
+const held = new Map<string, { sent: Array<string>; release: () => void }>();
+
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   calls.push({ prompt, session, options });
+  const sent: Array<string> = [];
+  const released = Promise.withResolvers<void>();
+  if (prompt.startsWith(HOLD)) held.set(session.id, { sent, release: released.resolve });
+  else released.resolve();
+  let finished = false;
   const done = (async () => {
     // after dispatch has returned, as a real turn's first event is
     await Bun.sleep(5);
+    await released.promise;
+    finished = true;
     for (const event of stubEvents(session.id)) emit(event);
     return {
       blocks: [],
@@ -70,7 +86,32 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       systemPrompt: [],
     };
   })();
-  return { send: () => null, cancel: () => undefined, done };
+  const send = (text: string): string | null => {
+    if (finished) return null;
+    sent.push(text);
+    return crypto.randomUUID();
+  };
+  return { send, cancel: () => undefined, done };
+};
+
+// The relevance picker's stand-in: it records what it was shown and answers as `pickWith` says,
+// nothing picked unless a test says otherwise.
+type PickWith = (
+  message: string,
+  rules: Array<IndexedRule>,
+  signal: AbortSignal,
+) => Promise<PickAnswer>;
+const pickNothing: PickWith = async () => ({ ruleIds: [], model: null, usage: null });
+let pickWith: PickWith = pickNothing;
+const picks: Array<{ message: string; ruleIds: Array<number> }> = [];
+const PICK_TIMEOUT_MS = 200;
+const fakePicker: RulePicker = {
+  model: 'fake-picker',
+  timeoutMs: PICK_TIMEOUT_MS,
+  pick: async (message, rules, signal) => {
+    picks.push({ message, ruleIds: rules.map((rule) => rule.id) });
+    return pickWith(message, rules, signal);
+  },
 };
 
 // Every text the token meter was asked to measure. The stand-in count is the text's length: any
@@ -92,7 +133,11 @@ const fakeMeasureTokens = async (texts: Array<string>): Promise<Array<number>> =
 let h: Harness;
 
 beforeAll(async () => {
-  h = await startHarness({ runner: stubRunner, measureTokens: fakeMeasureTokens });
+  h = await startHarness({
+    runner: stubRunner,
+    measureTokens: fakeMeasureTokens,
+    picker: fakePicker,
+  });
 }, 120_000);
 
 afterAll(async () => {
@@ -156,10 +201,7 @@ const nextError = async (client: SocketClient): Promise<string> => {
 const addedText = (output: Awaited<ReturnType<HookCallback>>): string | null => {
   if (!('hookSpecificOutput' in output)) return null;
   const specific = output.hookSpecificOutput;
-  if (specific?.hookEventName === 'PostToolUse' || specific?.hookEventName === 'UserPromptSubmit') {
-    return specific.additionalContext ?? null;
-  }
-  return null;
+  return specific?.hookEventName === 'PostToolUse' ? (specific.additionalContext ?? null) : null;
 };
 
 const hookContext = { signal: new AbortController().signal };
@@ -184,31 +226,6 @@ const touch = async (
         tool_input: { file_path: filePath },
         tool_response: {},
         tool_use_id: crypto.randomUUID(),
-      },
-      undefined,
-      hookContext,
-    ),
-  );
-};
-
-// Calls the UserPromptSubmit hook as the SDK does when the user's message `prompt` reaches the
-// session, and returns the text it adds to the conversation, or null when it adds none.
-const submit = async (
-  hooks: RunOptions['hooks'] | null | undefined,
-  sessionId: string,
-  prompt: string,
-): Promise<string | null> => {
-  const callback = hooks?.UserPromptSubmit?.[0]?.hooks[0];
-  if (callback === undefined) throw new Error('no UserPromptSubmit hook');
-  return addedText(
-    await callback(
-      {
-        hook_event_name: 'UserPromptSubmit',
-        session_id: sessionId,
-        transcript_path: '',
-        cwd: '/',
-        prompt,
-        source: 'sdk',
       },
       undefined,
       hookContext,
@@ -383,9 +400,10 @@ describe("one user's session, reached by another", () => {
   );
 
   // High tier (authorization). Bug caught: user A's rule or runbook injected into user B's agent's
-  // prompt, or A's GLOB rule sent to B's agent when it touches a matching file, whether B attaches
-  // it through the API or an agent's id list holds it some other way (the loader dropping its
-  // userId filter).
+  // prompt, A's GLOB rule sent to B's agent when it touches a matching file, or A's RELEVANCE rule
+  // in the index B's relevance picker is shown (and so sent with B's message), whether B attaches
+  // it through the API or an agent's id list holds it some other way (a loader dropping its userId
+  // filter).
   test(
     "A's rules and runbooks never reach B's agent",
     async () => {
@@ -401,12 +419,22 @@ describe("one user's session, reached by another", () => {
         content: 'secretglob',
         trigger: { by: 'GLOB', globs: ['**/*.ts'] },
       });
+      const relevanceRule = await h.api(a.user, 'POST', '/api/v1/rules', {
+        name: 'Secret relevance rule',
+        description: 'Applies when anything at all is asked',
+        content: 'secretrelevance',
+        trigger: { by: 'RELEVANCE' },
+      });
       const runbook = await h.api(a.user, 'POST', '/api/v1/runbooks', {
         name: 'Secret runbook',
         description: 'secretrunbook',
         content: 'c',
       });
-      const ruleIds = [rule.json.id as number, globRule.json.id as number];
+      const ruleIds = [
+        rule.json.id as number,
+        globRule.json.id as number,
+        relevanceRule.json.id as number,
+      ];
       const runbookIds = [runbook.json.id as number];
       const attach = await h.api(b.user, 'PUT', `/api/v1/agents/${b.agentId}`, {
         ...agentBody('Helper', [b.projectId]),
@@ -431,6 +459,12 @@ describe("one user's session, reached by another", () => {
       );
       expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
       expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
+
+      const { loadRelevanceRules } = await import('../modules/claude/context/loadContext');
+      expect(await loadRelevanceRules({ userId: b.user, ruleIds })).toEqual([]);
+      expect((await loadRelevanceRules({ userId: a.user, ruleIds })).map((r) => r.content)).toEqual(
+        ['secretrelevance'],
+      );
     },
     LIVENESS,
   );
@@ -1008,201 +1042,419 @@ describe('glob-triggered rules', () => {
 });
 
 describe('relevance-triggered rules', () => {
-  const authBody = {
-    name: 'Authentication standards',
-    description:
-      'Applies when building or changing anything that signs users in, issues sessions or tokens, or checks who is calling',
-    content: 'Hash passwords with argon2id, never a fast hash. Mark: relevanceauthword.',
+  const loginBody = {
+    name: 'Login security',
+    description: 'Applies when writing code that handles logins, passwords or sessions',
+    content: 'Hash passwords with argon2id. Mark: relevanceloginword.',
     trigger: { by: 'RELEVANCE' },
   };
   const dependencyBody = {
     name: 'Dependency policy',
-    description:
-      'Applies when adding, upgrading, pinning or removing a package, library or other third-party dependency',
-    content: 'Pin exact versions and commit the lockfile. Mark: relevancedependencyword.',
+    description: 'Applies when adding, upgrading or removing a third-party package',
+    content: 'Pin exact versions. Mark: relevancedependencyword.',
     trigger: { by: 'RELEVANCE' },
   };
-
-  // A user, and an agent using the RELEVANCE rules in `bodies`, saved in order; returns their ids.
-  const setUpAgent = async (
-    bodies: Array<typeof authBody>,
-  ): Promise<{ user: number; projectId: number; agentId: number; ruleIds: Array<number> }> => {
-    const u = await setUpUser();
-    const ruleIds: Array<number> = [];
-    for (const body of bodies) {
-      const saved = await h.api(u.user, 'POST', '/api/v1/rules', body);
-      expect(saved.status).toBe(201);
-      ruleIds.push(saved.json.id as number);
-    }
-    const agent = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-      ...agentBody('Helper', [u.projectId]),
-      ruleIds,
-    });
-    expect(agent.status).toBe(200);
-    return { ...u, ruleIds };
+  const USAGE = {
+    inputTokens: 40,
+    cacheWriteTokens: 300,
+    cacheReadTokens: 1500,
+    outputTokens: 9,
+    estimatedUsd: 0.0012,
   };
 
-  // Starts a session of the agent through the socket and returns its id with the options the
-  // runner was given for it.
-  const newSession = async (u: {
+  // A user and an agent using the two RELEVANCE rules and one ALWAYS rule.
+  const setUpAgent = async (): Promise<{
     user: number;
     projectId: number;
     agentId: number;
-  }): Promise<{ sessionId: string; options: RunOptions }> => {
-    const socket = await opened(h.connect(u.user));
-    try {
-      const sessionId = await startSession(socket, u.agentId, u.projectId);
-      const call = calls.find((c) => c.session.id === sessionId);
-      if (call === undefined) throw new Error('the runner was not called');
-      return { sessionId, options: call.options };
-    } finally {
-      await socket.close();
+    login: number;
+    dependency: number;
+  }> => {
+    const u = await setUpUser();
+    const ids: Array<number> = [];
+    for (const body of [
+      loginBody,
+      dependencyBody,
+      { name: 'Always', description: 'd', content: 'c', trigger: { by: 'ALWAYS' } },
+    ]) {
+      const saved = await h.api(u.user, 'POST', '/api/v1/rules', body);
+      expect(saved.status).toBe(201);
+      ids.push(saved.json.id as number);
+    }
+    const agent = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
+      ...agentBody('Helper', [u.projectId]),
+      ruleIds: ids,
+    });
+    expect(agent.status).toBe(200);
+    const [login = 0, dependency = 0] = ids;
+    return { ...u, login, dependency };
+  };
+
+  // Answers with these ids and USAGE.
+  const picking =
+    (...ruleIds: Array<number>): PickWith =>
+    async () => ({ ruleIds, model: 'claude-haiku-test', usage: USAGE });
+
+  // oxlint-disable-next-line typescript/no-explicit-any -- rows come back as whatever the SQL selects
+  const usageRows = async (sessionId: string): Promise<Array<any>> => {
+    const { sequelize } = await import('../database/models');
+    const [rows] = await sequelize.query(
+      `SELECT * FROM "modelCalls" WHERE "sessionId" = '${sessionId}' ORDER BY "id"`,
+    );
+    return rows;
+  };
+
+  // Waits until `check` holds: the usage row is written after the message is handed over, which
+  // the client sees no event for.
+  const eventually = async (check: () => Promise<boolean>): Promise<void> => {
+    const deadline = Date.now() + 5000;
+    while (!(await check())) {
+      if (Date.now() > deadline) throw new Error('condition never held');
+      await Bun.sleep(10);
     }
   };
 
-  // A unit vector along one axis: two of the same axis are identical, two of different axes unrelated.
-  const axis = (i: number): Float32Array =>
-    Float32Array.from({ length: MODEL_DIMENSIONS }, (_, k) => (k === i ? 1 : 0));
+  const rowCount = async (sessionId: string, n: number): Promise<void> =>
+    eventually(async () => (await usageRows(sessionId)).length === n);
 
-  // Stands in for the model where a test is about what is done with a vector, not which one. It
-  // names the real recipe so that rows other tests embedded for real are not stale to it.
-  const stubEmbedder = async (): Promise<Embedder> => {
-    const { transformersEmbedder } = await import('../modules/relevance/embedder');
-    return {
-      recipe: transformersEmbedder.recipe,
-      embedQuery: async () => axis(0),
-      embedRule: async () => [axis(0)],
-    };
+  const runsOf = (sessionId: string): Array<RunnerCall> =>
+    calls.filter((call) => call.session.id === sessionId);
+
+  // Sends and waits for the turn the message starts to end; returns the session's id.
+  const sendTurn = async (client: SocketClient, message: object): Promise<string> => {
+    const before = client.received.length;
+    client.send({ type: 'send', ...message });
+    const end = await client.next(
+      (m) => m.type === 'turnEnd' && client.received.indexOf(m) >= before,
+    );
+    return end.sessionId as string;
   };
 
-  // Medium tier (the dispatch flow, with the real model). Bug caught: a RELEVANCE rule that never
-  // reaches a message it is about ("build the login endpoint" shares no word with "Authentication
-  // standards"), reaches the system prompt instead of the turn, is sent again on every later
-  // message of the same session, is not sent in a new session, or is sent before it is embedded.
+  // A session whose first turn stays running (HOLD) and the turn's record.
+  const heldSession = async (
+    client: SocketClient,
+    u: { agentId: number; projectId: number },
+  ): Promise<{ sessionId: string; turn: { sent: Array<string>; release: () => void } }> => {
+    const before = calls.length;
+    const text = `${HOLD} on`;
+    client.send({ type: 'send', agentId: u.agentId, projectId: u.projectId, text });
+    const started = (): RunnerCall | undefined =>
+      calls.slice(before).find((c) => c.prompt === text && held.has(c.session.id));
+    await eventually(async () => started() !== undefined);
+    const sessionId = started()?.session.id ?? '';
+    const turn = held.get(sessionId);
+    if (turn === undefined) throw new Error('no held turn');
+    return { sessionId, turn };
+  };
+
+  afterEach(() => {
+    pickWith = pickNothing;
+  });
+
+  // Medium tier (the dispatch flow). Bug caught: a picked rule that never reaches the agent, reaches
+  // it again on a later message of the session, lands in the system prompt or in the user's own
+  // text (the session's title), a picker shown another trigger's rules or anything but the user's
+  // words, a usage row missing or recording the wrong picks, or the rulesInjected event missing
+  // or arriving after the turn's own events.
   test(
-    'sends a rule once per session when a message is relevant, in no system prompt',
+    'sends a picked rule with the message once per session and records every pick',
     async () => {
-      const u = await setUpAgent([authBody, dependencyBody]);
-      const first = await newSession(u);
-      expect(first.options.hooks?.PostToolUse).toBeUndefined();
-      expect(first.options.context).toEqual([]);
-
-      // saved, not yet embedded: the rule cannot match yet
-      expect(
-        await submit(first.options.hooks, first.sessionId, 'build the login endpoint'),
-      ).toBeNull();
-
-      const { embedMissing } = await import('../modules/library/ruleEmbeddings');
-      expect((await embedMissing()).failed).toEqual([]);
-      const text = await submit(first.options.hooks, first.sessionId, 'build the login endpoint');
-      expect(text).toContain('### Authentication standards');
-      expect(text).toContain('relevanceauthword');
-      expect(text).not.toContain('relevancedependencyword');
-
-      // the same session: already in the conversation, so not again; another rule still comes
-      expect(
-        await submit(first.options.hooks, first.sessionId, 'now add a password reset to the login'),
-      ).toBeNull();
-      expect(
-        await submit(
-          first.options.hooks,
-          first.sessionId,
-          'upgrade lodash to the latest major version',
-        ),
-      ).toContain('relevancedependencyword');
-
-      // another session of the same agent starts with nothing sent
-      const second = await newSession(u);
-      expect(
-        await submit(second.options.hooks, second.sessionId, 'build the login endpoint'),
-      ).toContain('relevanceauthword');
-    },
-    LIVENESS,
-  );
-
-  // High tier (the turn must survive its own helper). Bug caught: a failure while matching (the
-  // model failing to load, the database) breaking the user's turn, or recording a rule as sent
-  // that was not, so it is never sent.
-  test(
-    'sends nothing, and does not throw, when matching fails, and the rule at the next message',
-    async () => {
-      const u = await setUpAgent([authBody]);
-      const { sessionId, options } = await newSession(u);
-      const { embedMissing, loadRuleVectors } = await import('../modules/library/ruleEmbeddings');
-      const { relevanceRules } = await import('../modules/claude/context/relevanceRules');
-      const { recordRuleInjections } = await import('../modules/sessions/ruleInjections');
-      const { findRulesByIds } = await import('../modules/library/rules');
-      const stub = await stubEmbedder();
-      await embedMissing(new Set(), stub);
-      const rules = await findRulesByIds(u.user, u.ruleIds);
-      const hooksWith = (embedder: Pick<Embedder, 'embedQuery' | 'recipe'>) =>
-        relevanceRules(rules, {
-          embedder,
-          loadVectors: loadRuleVectors,
-          record: recordRuleInjections,
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        pickWith = picking(u.login);
+        const text = 'build the login endpoint';
+        const sessionId = await sendTurn(socket, {
+          agentId: u.agentId,
+          projectId: u.projectId,
+          text,
+        });
+        const [first] = runsOf(sessionId);
+        expect(first?.prompt).toBe(withRules(text, [loginBody]));
+        expect(first?.prompt).toContain('relevanceloginword');
+        const system = composeSystemPrompt(
+          first?.options.systemPrompt ?? '',
+          first?.options.context ?? [],
+        );
+        expect(system.text).not.toContain('relevanceloginword');
+        expect(picks.at(-1)?.message).toBe(text);
+        expect(picks.at(-1)?.ruleIds.toSorted((x, y) => x - y)).toEqual([u.login, u.dependency]);
+        expect(socket.received.filter((m) => m.sessionId === sessionId)[0]).toEqual({
+          type: 'rulesInjected',
+          sessionId,
+          rules: [{ id: u.login, name: loginBody.name }],
+          delivery: 'newTurn',
+        });
+        const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+        expect(session.json.title).toBe(text);
+        await rowCount(sessionId, 1);
+        expect((await usageRows(sessionId))[0]).toMatchObject({
+          purpose: 'relevance',
+          userId: u.user,
+          agentId: u.agentId,
+          model: 'claude-haiku-test',
+          outcome: 'ok',
+          timeoutMs: PICK_TIMEOUT_MS,
+          inputTokens: 40,
+          cacheWriteTokens: 300,
+          cacheReadTokens: 1500,
+          outputTokens: 9,
+          estimatedUsd: '0.001200',
+          ruleCount: 2,
+          pickedRuleIds: [u.login],
+          injectedRuleIds: [u.login],
         });
 
-      const failing = hooksWith({
-        recipe: stub.recipe,
-        embedQuery: async () => {
-          throw new Error('the model did not load');
-        },
-      });
-      expect(await submit(failing, sessionId, 'build the login endpoint')).toBeNull();
-      expect(await submit(hooksWith(stub), sessionId, 'build the login endpoint')).toContain(
-        'relevanceauthword',
-      );
-      expect(options.hooks?.UserPromptSubmit).toBeDefined();
+        // picked again: the pick runs and is recorded, the rule is not sent again
+        const again = 'now add a password reset to the login';
+        await sendTurn(socket, { sessionId, text: again });
+        expect(runsOf(sessionId)[1]?.prompt).toBe(again);
+        expect(picks.at(-1)?.message).toBe(again);
+        await rowCount(sessionId, 2);
+        expect((await usageRows(sessionId))[1]).toMatchObject({
+          outcome: 'ok',
+          pickedRuleIds: [u.login],
+          injectedRuleIds: [],
+        });
+        expect(socket.received.filter((m) => m.type === 'rulesInjected')).toHaveLength(1);
+      } finally {
+        await socket.close();
+      }
     },
     LIVENESS,
   );
 
-  // High tier (data integrity, authorization). Bug caught: a slow embedding of old text storing its
-  // vector on a rule that was edited meanwhile (it is then matched on text it no longer holds and
-  // nothing embeds it again), a vector of another recipe compared with this recipe's queries, or
-  // one user's vectors loaded for another's rule ids.
-  test(
-    'stores no vector for text edited mid-embedding, and loads vectors only to their owner and recipe',
-    async () => {
-      const u = await setUpAgent([{ ...authBody, name: 'Edited while embedding' }]);
-      const [ruleId = 0] = u.ruleIds;
-      const stub = await stubEmbedder();
-      let arrived: () => void = () => undefined;
-      const reached = new Promise<void>((resolve) => {
-        arrived = resolve;
-      });
-      let release: () => void = () => undefined;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const slow: Embedder = {
-        ...stub,
-        embedRule: async (rule) => {
-          if (rule.name === 'Edited while embedding') {
-            arrived();
-            await gate;
-          }
-          return stub.embedRule(rule);
-        },
-      };
-      const { embedMissing, loadRuleVectors } = await import('../modules/library/ruleEmbeddings');
-      const pending = embedMissing(new Set(), slow);
-      await reached;
-      const edit = await h.api(u.user, 'PUT', `/api/v1/rules/${ruleId}`, {
-        ...authBody,
-        name: 'Edited while embedding',
-        content: 'Rewritten while its old text was being embedded.',
-      });
-      expect(edit.status).toBe(200);
-      release();
-      await pending;
-      expect(await loadRuleVectors(u.user, [ruleId], stub.recipe)).toEqual([]);
+  // Medium tier. Bug caught: the picker called (spending a model call and writing a row) for a
+  // message whose sender marked it as the same task, or with the kill switch set.
+  test.each(['skipRelevance', 'RELEVANCE_PICKER=off'] as const)(
+    'runs no picker and records nothing with %s',
+    async (how) => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        pickWith = picking(u.login);
+        if (how === 'RELEVANCE_PICKER=off') Bun.env['RELEVANCE_PICKER'] = 'Off';
+        const before = picks.length;
+        const sessionId = await sendTurn(socket, {
+          agentId: u.agentId,
+          projectId: u.projectId,
+          text: 'build the login endpoint',
+          ...(how === 'skipRelevance' ? { skipRelevance: true } : {}),
+        });
+        expect(picks.length).toBe(before);
+        expect(runsOf(sessionId)[0]?.prompt).toBe('build the login endpoint');
+        expect(await usageRows(sessionId)).toEqual([]);
+      } finally {
+        delete Bun.env['RELEVANCE_PICKER'];
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
 
-      expect((await embedMissing(new Set(), stub)).failed).toEqual([]);
-      expect(await loadRuleVectors(u.user, [ruleId], stub.recipe)).toHaveLength(1);
-      expect(await loadRuleVectors(u.user, [ruleId], 'another recipe')).toEqual([]);
-      const stranger = await h.newUser();
-      expect(await loadRuleVectors(stranger, [ruleId], stub.recipe)).toEqual([]);
+  // Medium tier. Bug caught: a picker that hangs holding the user's message past its cap, or one
+  // that fails breaking the dispatch, instead of the message going out as written, or either
+  // leaving no usage row (the timeout rate is how the cap is judged).
+  test.each(['timeout', 'error'] as const)(
+    'sends the message unchanged on a picker %s and records it',
+    async (outcome) => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        pickWith =
+          outcome === 'timeout'
+            ? async (_message, _rules, signal) =>
+                new Promise((_resolve, reject) => {
+                  signal.addEventListener('abort', () => {
+                    reject(new Error('aborted'));
+                  });
+                })
+            : async () => {
+                throw new PickFailure('not JSON', 'claude-haiku-test', USAGE);
+              };
+        const sessionId = await sendTurn(socket, {
+          agentId: u.agentId,
+          projectId: u.projectId,
+          text: 'build the login endpoint',
+        });
+        expect(runsOf(sessionId)[0]?.prompt).toBe('build the login endpoint');
+        await rowCount(sessionId, 1);
+        const [row] = await usageRows(sessionId);
+        expect(row).toMatchObject({ outcome, pickedRuleIds: [], injectedRuleIds: [] });
+        if (outcome === 'timeout') {
+          expect(row.latencyMs).toBeGreaterThanOrEqual(PICK_TIMEOUT_MS - 5);
+          expect(row.inputTokens).toBeNull();
+        } else {
+          expect(row.inputTokens).toBe(40);
+        }
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
+  // Medium tier. Bug caught: a slow pick for one mid-turn message letting the next one overtake it
+  // into the running turn, or a mid-turn message's rules not appended or reported as a new turn.
+  test(
+    'keeps two mid-turn messages in order when the first pick is slower',
+    async () => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const { sessionId, turn } = await heldSession(socket, u);
+        pickWith = async (message) => {
+          if (message === 'first') await Bun.sleep(80);
+          return { ruleIds: message === 'first' ? [u.login] : [], model: null, usage: null };
+        };
+        socket.send({ type: 'send', sessionId, text: 'first' });
+        socket.send({ type: 'send', sessionId, text: 'second' });
+        await eventually(async () => turn.sent.length === 2);
+        expect(turn.sent).toEqual([withRules('first', [loginBody]), 'second']);
+        expect(socket.received.find((m) => m.type === 'rulesInjected')).toMatchObject({
+          sessionId,
+          delivery: 'midTurn',
+        });
+        expect(runsOf(sessionId)).toHaveLength(1);
+        turn.release();
+        // the held turn's own first message was picked for too
+        await rowCount(sessionId, 3);
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
+  // Medium tier. Bug caught: a message whose pick finished after the running turn ended lost
+  // (send() answering null into a turn nobody reads) instead of starting a new turn with its rules.
+  test(
+    'starts a new turn with the message when the turn ended during the pick',
+    async () => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const { sessionId, turn } = await heldSession(socket, u);
+        pickWith = async () => {
+          turn.release();
+          await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+          return { ruleIds: [u.dependency], model: null, usage: null };
+        };
+        const before = socket.received.length;
+        socket.send({ type: 'send', sessionId, text: 'upgrade lodash' });
+        await socket.next(
+          (m) =>
+            m.type === 'turnEnd' &&
+            m.sessionId === sessionId &&
+            socket.received
+              .slice(before)
+              .filter((x) => x.type === 'turnEnd' && x.sessionId === sessionId)
+              .indexOf(m) === 1,
+        );
+        expect(turn.sent).toEqual([]);
+        const [, second] = runsOf(sessionId);
+        expect(second?.prompt).toBe(withRules('upgrade lodash', [dependencyBody]));
+        expect(second?.session.resume).toBe(true);
+        expect(socket.received.find((m) => m.type === 'rulesInjected')).toMatchObject({
+          delivery: 'newTurn',
+        });
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+});
+
+describe('the model-call summary', () => {
+  // Medium tier (an endpoint), with the authorization negative. Bug caught: the summary counting
+  // another user's calls, a since filter ignored, or an aggregate wrong (timeouts in the pick rate,
+  // a p95 that is not one, the estimate summed as text).
+  test(
+    "sums the user's own calls only",
+    async () => {
+      const [a, b] = await Promise.all([h.newUser(), h.newUser()]);
+      const { recordModelCall } = await import('../modules/modelCalls/modelCalls');
+      const row = {
+        purpose: 'relevance' as const,
+        agentId: null,
+        sessionId: null,
+        model: 'claude-haiku-test',
+        timeoutMs: 2500,
+        inputTokens: 10,
+        cacheWriteTokens: 100,
+        cacheReadTokens: 1000,
+        outputTokens: 5,
+        estimatedUsd: 0.001,
+        ruleCount: 4,
+        injectedRuleIds: [],
+      };
+      await recordModelCall({
+        ...row,
+        userId: a,
+        outcome: 'ok',
+        latencyMs: 100,
+        pickedRuleIds: [1, 2],
+      });
+      await recordModelCall({
+        ...row,
+        userId: a,
+        outcome: 'ok',
+        latencyMs: 200,
+        pickedRuleIds: [],
+      });
+      await recordModelCall({
+        ...row,
+        userId: a,
+        outcome: 'timeout',
+        latencyMs: 2500,
+        timeoutMs: 2500,
+        inputTokens: null,
+        cacheWriteTokens: null,
+        cacheReadTokens: null,
+        outputTokens: null,
+        estimatedUsd: null,
+        pickedRuleIds: [],
+      });
+      await recordModelCall({
+        ...row,
+        userId: b,
+        outcome: 'error',
+        latencyMs: 50,
+        timeoutMs: 1000,
+        pickedRuleIds: [],
+      });
+
+      const summary = await h.api(a, 'GET', '/api/v1/model-calls/summary?purpose=relevance');
+      expect(summary.status).toBe(200);
+      expect(summary.json).toEqual({
+        purpose: 'relevance',
+        since: null,
+        calls: 3,
+        outcomes: { ok: 2, timeout: 1, error: 0 },
+        timeoutRate: 1 / 3,
+        tokens: { input: 20, cacheWrite: 200, cacheRead: 2000, output: 10 },
+        estimatedUsd: 0.002,
+        latencyMs: { average: expect.closeTo(2800 / 3, 6), p95: expect.closeTo(2270, 6) },
+        picksPerCall: 1,
+        emptyPickRate: 0.5,
+        timeoutCapsMs: [2500],
+      });
+      const theirs = await h.api(b, 'GET', '/api/v1/model-calls/summary?purpose=relevance');
+      expect(theirs.json).toMatchObject({
+        calls: 1,
+        outcomes: { ok: 0, timeout: 0, error: 1 },
+        timeoutCapsMs: [1000],
+      });
+      const later = await h.api(
+        a,
+        'GET',
+        `/api/v1/model-calls/summary?purpose=relevance&since=${new Date(Date.now() + 60_000).toISOString()}`,
+      );
+      expect(later.json).toMatchObject({ calls: 0, timeoutRate: null, picksPerCall: null });
+      expect(
+        (await h.api(a, 'GET', '/api/v1/model-calls/summary?purpose=relevance&since=soon')).status,
+      ).toBe(400);
     },
     LIVENESS,
   );

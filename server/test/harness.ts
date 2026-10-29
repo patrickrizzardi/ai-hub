@@ -7,6 +7,7 @@ import pg from 'pg';
 import type { Sequelize } from 'sequelize';
 import type { startTurn } from '../modules/claude/execute';
 import type { measureTokens } from '../modules/claude/tokenMeter';
+import type { RulePicker } from '../modules/relevance/picker';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -39,6 +40,11 @@ import type { measureTokens } from '../modules/claude/tokenMeter';
  * The agent seam, optional: with `runner` given, the startTurn every dispatch calls
  * (modules/claude/execute.ts) is that function instead, so a test of the session socket runs no
  * real agent and spends nothing. Everything else in that module is the real one.
+ *
+ * The picker seam, optional: with `picker` given, the relevance picker every dispatch asks
+ * (modules/relevance/haikuPicker.ts, a model call) is that one instead, so a test decides what it
+ * picks, how long it takes and whether it fails, and spends nothing. What the hub does with a pick
+ * (the timeout, the record, the appended text, the usage row) stays the real code.
  *
  * The token seam, optional: with `measureTokens` given, the measureTokens the token counts are
  * taken with (modules/claude/tokenMeter.ts) is that function instead. The real one boots the CLI
@@ -215,6 +221,8 @@ export interface HarnessOptions {
   runner?: typeof startTurn;
   // replaces the token meter's measureTokens
   measureTokens?: typeof measureTokens;
+  // replaces the relevance picker
+  picker?: RulePicker;
 }
 
 const postgresConfig = (): { host: string; port: number; user: string; password: string } => {
@@ -305,12 +313,21 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   };
 };
 
-// The agent and token seams the caller asked for, and the git seam always (see the header).
+// The agent, picker and token seams the caller asked for, and the git seam always (see the header).
 const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
   if (options.runner !== undefined) {
     const { runner } = options;
     const realExecute = await import('../modules/claude/execute');
     await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
+  }
+
+  if (options.picker !== undefined) {
+    const { picker } = options;
+    const realPicker = await import('../modules/relevance/haikuPicker');
+    await mock.module('../modules/relevance/haikuPicker', () => ({
+      ...realPicker,
+      haikuPicker: picker,
+    }));
   }
 
   if (options.measureTokens !== undefined) {

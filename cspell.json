@@ -24,20 +24,19 @@
   // words - list of words to be always considered correct
   "words": [
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
+    "bytea", // Postgres's binary column type (migration 22)
     "dfly", // the prefix of Dragonfly's environment-variable flags (`DFLY_requirepass`)
     "dragonflydb", // the Dragonfly image's registry path
-    "dtype", // the weight precision option of @huggingface/transformers (`MODEL_DTYPE`, embedder.ts)
     "fkey", // Postgres's default name suffix for a foreign key constraint
     "fsecret", // what `%2fsecret` leaves once the encoded slash is cut (a hook-matching example)
-    "onnx", // the model file format (`model_quantized.onnx`, relevance/model.ts)
     "plpgsql", // Postgres's procedural language
+    "timestamptz", // Postgres's timestamp-with-time-zone type, as a cast (modelCalls.ts)
     "tsgolint", // the type-aware linter oxlint runs
     "ttft", // time to first token
     "ulimits", // a compose service setting
     "unassigns",
     "vali", // the start of valibot's `ValiError`
     "xact", // Postgres's transaction-scoped advisory locks (`pg_advisory_xact_lock`)
-    "xenova", // the Hugging Face organisation that publishes the embedding model (`Xenova/bge-small-en-v1.5`)
     "xhigh", // the SDK's highest effort level
     "yinzer", // the start of `YinzerFlow`
     "yinzerflow"

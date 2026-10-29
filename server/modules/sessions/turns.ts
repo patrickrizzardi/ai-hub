@@ -18,14 +18,15 @@ export type StartTurn = (text: string, resume: boolean) => Turn;
 
 export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId);
 
+// Returns where the message went: into the running turn ('sent') or a turn it started.
 export const deliver = (
   sessionId: string,
   text: string,
   start: StartTurn,
   resume: boolean,
-): void => {
+): 'sent' | 'started' => {
   const current = running.get(sessionId);
-  if (current !== undefined && current.send(text) !== null) return;
+  if (current !== undefined && current.send(text) !== null) return 'sent';
   const turn = start(text, resume);
   running.set(sessionId, turn);
   const settle = (): void => {
@@ -37,4 +38,5 @@ export const deliver = (
     if (result.cancelled) return;
     for (const message of result.undelivered) deliver(sessionId, message.text, start, true);
   }, settle);
+  return 'started';
 };

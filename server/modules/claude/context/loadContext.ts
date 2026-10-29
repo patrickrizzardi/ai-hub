@@ -1,6 +1,7 @@
 import type { AgentView } from '../../../../shared/validation/Agent';
 import { findRulesByIds } from '../../library/rules';
 import { findRunbooksByIds } from '../../library/runbooks';
+import { isRelevanceRule } from './relevanceRules';
 
 /*
  * The runbooks and rules an agent's context is made from, read in one query per kind as the
@@ -19,3 +20,10 @@ export const loadContextRows = async (
   ]);
   return { runbooks, rules };
 };
+
+// The agent's RELEVANCE rules alone, in one query, as its owner's own rows: what the relevance
+// picker is shown for a message (sessions/relevance.ts), without loading the rest of the context.
+export const loadRelevanceRules = async (
+  agent: Pick<AgentView, 'userId' | 'ruleIds'>,
+): Promise<Awaited<ReturnType<typeof findRulesByIds>>> =>
+  (await findRulesByIds(agent.userId, agent.ruleIds)).filter(isRelevanceRule);

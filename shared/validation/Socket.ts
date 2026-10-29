@@ -11,7 +11,9 @@ const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
  * send       a message to an agent. With no sessionId it starts a new session of agentId in
  *            projectId (both required then); with a sessionId it continues that session, in the
  *            agent and project the session was started with (agentId and projectId are ignored).
- *            The connection follows the session from then on.
+ *            The connection follows the session from then on. skipRelevance true sends the
+ *            message without asking the relevance picker for rules (sessions/relevance.ts), for a
+ *            continuation of the same task; absent or false, the picker runs.
  * cancel     stops the session's running turn; nothing happens when none is running
  * subscribe  follows a session's live events from now on, e.g. after a reconnect. Events sent
  *            while the client was away are not replayed: the client reloads them over REST.
@@ -29,6 +31,7 @@ export const ClientMessageSchema = v.variant('type', [
       v.nonEmpty('A message cannot be empty'),
       v.maxLength(100_000),
     ),
+    skipRelevance: v.optional(v.boolean()),
   }),
   v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('subscribe'), sessionId: SessionIdSchema }),

@@ -44,7 +44,8 @@ export const ENVIRONMENT_BLOCK_TOKENS: Record<ClaudeModel, number> = {
 };
 
 // What the CLI puts around a hook's text when it adds it to the conversation (the hook's name
-// and a message of its own), the same for glob and relevance rules.
+// and a message of its own), for a glob rule. A relevance rule is not sent through a hook: the hub
+// appends it to the user's message (relevanceRules.ts), and that block is measured instead.
 export const HOOK_INJECTION_TOKENS = 16;
 
 // A project folder is PROJECTS_ROOT/<uuid> (projects/workspace.ts). An agent with no project yet

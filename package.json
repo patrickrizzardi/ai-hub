@@ -12,6 +12,7 @@
     "type-check": "cd server; tsc --noEmit -p tsconfig.json",
     "lint": "oxlint . --config .oxlintrc.json --fix",
     "test": "bun test . --parallel --timeout=1000",
+    "eval:relevance": "bun scripts/relevance-picker-eval.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "spell:check": "cspell .",
@@ -19,7 +20,6 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.311",
-    "@huggingface/transformers": "4.3.2",
     "pg": "^8.23.1",
     "pg-hstore": "^2.3.4",
     "redis": "5.12.1",

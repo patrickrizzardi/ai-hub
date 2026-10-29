@@ -15,6 +15,17 @@ export type ProjectSettings = Pick<
   | 'settings'
 >;
 
+// env REPLACES the subprocess environment, so this is an allowlist: only what is listed reaches
+// the CLI. PATH and HOME are what any command needs; add a name here when a project needs one.
+export const cliEnv: NonNullable<ProjectSettings['env']> = {
+  PATH: process.env['PATH'],
+  HOME: process.env['HOME'],
+  CLAUDE_CODE_OAUTH_TOKEN: Bun.env['CLAUDE_CODE_OAUTH_TOKEN'],
+};
+
+// The CLI's own settings: no auto memory, and no attribution lines in what it writes.
+export const cliSettings = { autoMemoryEnabled: false, attribution: false };
+
 export const defaultSettings: ProjectSettings = {
   maxTurns: 50,
   // summarized makes thinking deltas actually carry text
@@ -24,12 +35,6 @@ export const defaultSettings: ProjectSettings = {
   // live deltas need the raw API stream events
   includePartialMessages: true,
   allowDangerouslySkipPermissions: true,
-  // env REPLACES the subprocess environment, so this is an allowlist: only what is listed reaches
-  // the agent. PATH and HOME are what any command needs; add a name here when a project needs one.
-  env: {
-    PATH: process.env['PATH'],
-    HOME: process.env['HOME'],
-    CLAUDE_CODE_OAUTH_TOKEN: Bun.env['CLAUDE_CODE_OAUTH_TOKEN'],
-  },
-  settings: { autoMemoryEnabled: false, attribution: false },
+  env: cliEnv,
+  settings: cliSettings,
 };

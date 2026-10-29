@@ -1,0 +1,116 @@
+/*
+ * Which of an agent's RELEVANCE rules a user's message calls for, decided by a model that reads
+ * each rule's name and description (never its content) next to the message. The hub runs it
+ * before it hands a message to the agent, for a new turn and a mid-turn message alike
+ * (sessions/relevance.ts sends what it picks).
+ *
+ * RulePicker is the seam: one model behind it (haikuPicker.ts), and a model swap rewrites only
+ * that file. A picker answers with the ids it picked, every one of them among the rules it was
+ * given, and with what the call used; it throws when it has no answer, and it stops when `signal`
+ * aborts.
+ *
+ * runPick wraps any picker the same way: a hard cap (the picker's own timeoutMs) on how long the
+ * message waits, and failing open, so a picker that times out, throws or ignores its signal costs
+ * the message nothing but the wait. What it returns is everything a usage row records
+ * (modelCalls/modelCalls.ts), and never the message.
+ */
+
+// A rule as the picker sees it.
+export interface IndexedRule {
+  id: number;
+  name: string;
+  description: string;
+}
+
+// What one model call used, as the SDK reports it. estimatedUsd is the SDK's estimate from a
+// price table bundled with it, not a bill; null when the call reported none.
+export interface PickUsage {
+  inputTokens: number;
+  cacheWriteTokens: number;
+  cacheReadTokens: number;
+  outputTokens: number;
+  estimatedUsd: number | null;
+}
+
+export interface PickAnswer {
+  ruleIds: Array<number>;
+  // the model id that answered, as the SDK names it; null when it named none
+  model: string | null;
+  usage: PickUsage | null;
+}
+
+// A picker's failure that still knows what the call used, such as an answer that was not JSON.
+export class PickFailure extends Error {
+  override readonly name = 'PickFailure';
+  constructor(
+    message: string,
+    readonly model: string | null,
+    readonly usage: PickUsage | null,
+  ) {
+    super(message);
+  }
+}
+
+export interface RulePicker {
+  // the model a usage row names when the call itself named none
+  model: string;
+  // how long a message may wait for this picker before it goes out with no picks
+  timeoutMs: number;
+  pick: (message: string, rules: Array<IndexedRule>, signal: AbortSignal) => Promise<PickAnswer>;
+}
+
+export type PickOutcome = 'ok' | 'timeout' | 'error';
+
+export interface PickRecord {
+  outcome: PickOutcome;
+  // empty unless outcome is ok
+  ruleIds: Array<number>;
+  model: string;
+  timeoutMs: number;
+  latencyMs: number;
+  usage: PickUsage | null;
+}
+
+const TIMED_OUT = Symbol('timed out');
+
+/*
+ * Runs one pick and never throws: a timeout or a failure is an outcome with no picks. The race
+ * with the timer is what holds the cap, so a picker that never settles still lets the message go
+ * at timeoutMs; aborting the signal then tells it to stop spending.
+ */
+export const runPick = async (
+  picker: RulePicker,
+  message: string,
+  rules: Array<IndexedRule>,
+): Promise<PickRecord> => {
+  const started = performance.now();
+  const abort = new AbortController();
+  const timedOut = Promise.withResolvers<typeof TIMED_OUT>();
+  const timer = setTimeout(() => {
+    timedOut.resolve(TIMED_OUT);
+    abort.abort();
+  }, picker.timeoutMs);
+  const record = (outcome: PickOutcome, answer?: Partial<PickAnswer>): PickRecord => ({
+    outcome,
+    ruleIds: outcome === 'ok' ? (answer?.ruleIds ?? []) : [],
+    model: answer?.model ?? picker.model,
+    timeoutMs: picker.timeoutMs,
+    latencyMs: Math.round(performance.now() - started),
+    usage: answer?.usage ?? null,
+  });
+  try {
+    const picking = picker.pick(message, rules, abort.signal);
+    // a pick that loses the race still settles later; its rejection is nobody's to handle
+    picking.catch(() => undefined);
+    const answer = await Promise.race([picking, timedOut.promise]);
+    if (answer === TIMED_OUT) return record('timeout');
+    const known = new Set(rules.map((rule) => rule.id));
+    return record('ok', { ...answer, ruleIds: answer.ruleIds.filter((id) => known.has(id)) });
+  } catch (error) {
+    if (abort.signal.aborted) return record('timeout');
+    console.error('Picking relevance rules failed', error);
+    return record('error', error instanceof PickFailure ? error : {});
+  } finally {
+    clearTimeout(timer);
+  }
+};

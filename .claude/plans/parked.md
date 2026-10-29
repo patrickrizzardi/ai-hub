@@ -140,7 +140,8 @@
   request sent through a proxy does not (cause not found; constant across every agent measured),
   the placeholder tool (83, added whenever an agent has tools, not when it has none), the
   environment block (288 to 292 by model, plus the folder's path measured per project), and the
-  framing around an injected glob or relevance rule (16). Second, a stored `toolsTokens` is too
+  framing around an injected glob rule (16). A relevance rule's framing is the hub's own `<rules>`
+  block, measured like the hub's other texts. Second, a stored `toolsTokens` is too
   high for tool lists that include WebFetch, NotebookEdit or WebSearch beside other tools: the
   CLI's context view counts them in a second token-count call that carries the tool-use overhead
   again (Read + WebFetch + NotebookEdit comes out 296 over a real turn, Read + WebSearch 161 over).
@@ -160,103 +161,17 @@
   version measured), a context-size limit being enforced on the breakdown's
   numbers, or a tool being added to `claudeTools` (shared/validation/Claude.ts).
 
-## Rule saves stall the event loop while rules are embedded
-
-- **What** — A RELEVANCE rule is embedded in the hub's own process, in the count worker's pass
-  (`library/ruleEmbeddings.ts`), and the model blocks the event loop while it runs: about 20 ms
-  for one short rule (the 12 fixture rules took 430 ms with the model load), and the spike measured
-  100 to 250 ms for a batch of 50. A Bun Worker was tried
-  in the spike and produced no output; whether one can work is unverified. Per-turn query embeds
-  (3 to 30 ms) stay in-process.
-- **Why deferred** — One rule at a time keeps each stall short, a rule is saved rarely, and the
-  owner is the only user. A Worker needs its own copy of the model (about 230 MB more memory) and
-  a message protocol, and the spike gave no evidence it runs under Bun.
-- **Cost later** — While a batch is embedded, every request and every streamed token waits (up to
-  a quarter of a second at 50 rules, and a recipe change re-embeds every rule at once). The fix is
-  embedding in a Worker, or a sidecar container (the spike showed none is needed for speed).
-- **Trigger** — Bulk creation or an import of rules, a change to `EMBEDDING_RECIPE` on a library
-  with more than about 20 RELEVANCE rules, a second user, or any stutter in a live turn that lines
-  up with a rule save.
-
-## Rules and messages longer than the model reads
-
-- **What** — The model reads 512 tokens. A rule longer than that is cut into chunks, each headed
-  with the rule's `name: description` and stored as its own vector (`relevance/embedder.ts`), and
-  the best chunk scores; but only the first 16 chunks (about 6,000 tokens) are embedded, so text
-  past that is never matched. A user message longer than 512 tokens is truncated by the tokenizer
-  and only its start is matched, so a pasted log or stack trace followed by the actual question
-  at the end is matched on the log.
-- **Why deferred** — A rule past 6,000 tokens costs more to inject than the match is worth, and no
-  rule in the library is near it. Matching only a message's start is the cheap, predictable
-  behaviour; the tail-aware version (also embed the last 512 tokens and take the better score) was
-  not built or measured.
-- **Cost later** — A rule's late sections are invisible to matching; a message whose ask sits after
-  a long paste misses its rule silently. The fix is small (one more query vector from the message's
-  tail, and a raised or removed chunk cap), but the constants must be re-tuned on the fixture after.
-- **Trigger** — A rule longer than 6,000 tokens being saved, or a missed match traced to a long
-  pasted message.
-
-## Stored vectors are tied to one model recipe, and the constants to the same recipe
-
-- **What** — A rule's vectors are valid for the model, its weights, 8-bit quantization, CLS pooling,
-  normalization, the `name: description content` text, the chunking and the query prefix, all named
-  by `EMBEDDING_RECIPE` (`relevance/embedder.ts`); the weights are pinned to a model commit and
-  SHA-256 in `relevance/model.ts` and baked into the image (`Dockerfile`, `bake.ts`). The floor,
-  margin and top-k in `relevance/findRelevantRules.ts` are tuned on `server/test/relevanceFixture.ts`
-  for that recipe only. Vectors of another recipe are never compared (`loadRuleVectors` filters on
-  the recipe), so a stale rule is silently unmatched until it is embedded again.
-- **Why deferred** — Not a defect: the coupling is inherent to vectors, and the recipe string, the
-  worker's re-embedding and the fixture test are the guard. Listed so a change is made knowingly.
-- **Cost later** — Any change to the model, quantization, pooling, query prefix, text recipe or
-  chunking means bumping the recipe, re-embedding every RELEVANCE rule (see the event-loop entry),
-  rebuilding the image, and re-tuning the three constants on the fixture, or relevance matching
-  quietly degrades.
-- **Trigger** — Any edit to `model.ts`, the rule text layout, `QUERY_PREFIX` or the chunk size, a
-  `@huggingface/transformers` upgrade (the fixture test is the alarm), or the fixture test failing.
-
-## The embedding build was tested on Debian and glibc only
-
-- **What** — `@huggingface/transformers` with the ONNX CPU runtime (`onnxruntime-node`, 288 MB
-  installed, plus `onnxruntime-web` 141 MB and `sharp`) was run on the `oven/bun:1.4.4` image
-  (Debian, glibc, x86-64), including the image's offline model bake and an embed with no network.
-  Alpine (musl) and arm64 were not tried; the runtime ships prebuilt glibc binaries and no musl
-  ones.
-- **Why deferred** — The hub image is Debian today and nothing else is planned.
-- **Cost later** — On another base image or architecture the runtime may not load. The hook
-  catches that and logs it, so a turn still runs, but RELEVANCE rules then never inject and
-  nothing in the UI shows it.
-- **Trigger** — A change of the server image's base (Alpine or distroless), a deploy to an
-  arm64 host, or a move of embedding to a separate service.
-
-## A relevance match is a ranking: technical off-topic messages still bring rules
-
-- **What** — On the 12-rule, 26-message fixture at floor 0.54, margin 0.12, top 3, every message
-  that calls for rules gets them and every non-technical message gets none, but 4 of 6 technical
-  messages that no rule covers still bring one to three rules (for example "how does the JavaScript
-  event loop work" brings Logging conventions at 0.599). No floor separates them: the weakest
-  true match scored 0.554 and the highest false one 0.604. A message about a rule's topic matches
-  it whether or not it asks for work: with a time-zone rule in the fixture, "what time is it in
-  Tokyo" scored 0.558, above a true match, so that rule was left out of the fixture.
-- **Why deferred** — Generous is the chosen side: a rule sent for nothing costs a few hundred
-  tokens once per session, and one missed costs correctness. The fixes (a per-rule correction for
-  rules that attract everything, a second-stage check, keyword triggers or a new rule field) are
-  decisions the owner has not made and need a real library to measure on.
-- **Cost later** — Each false match adds its rule's tokens to the session until the session ends,
-  up to three rules per message; a rule that attracts many unrelated messages is paid for in every
-  session.
-- **Trigger** — The context breakdown showing relevance rules as a large share of a session, a
-  rule seen injected where it obviously does not apply, or the owner deciding on keyword triggers.
-
 ## The relevance picker's numbers need a place on the dashboard or an analysis tab
 
-- **What** — The Haiku relevance picker (replacing the vector matcher, built next) records one row
-  per call in its usage table: tokens (input, cache write, cache read, output), latency, outcome
+- **What** — The Haiku relevance picker records one row per call in `modelCalls` (migration 21),
+  and `GET /api/v1/model-calls/summary` sums them per user: tokens (input, cache write, cache read, output), latency, outcome
   (ok, timeout, error), the timeout in force, the rule ids it picked, and the SDK's estimated
   dollars. When the UI is built, show them on the dashboard or an analysis tab: calls, tokens,
   estimated dollars, average and p95 latency, the timeout rate, picks per message and the
   empty-answer rate.
-- **Why deferred** — No UI exists yet. The table is built with the picker, so the data is collected
-  from the first call and the view can come later without losing history.
+- **Why deferred** — No UI exists yet. The table and the summary endpoint are built with the
+  picker, so the data is collected from the first call and the view can come later without losing
+  history.
 - **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
   often the picker times out (and so whether to raise its 2.5 s cap), whether it over-picks rules the
   agent did not need (the scope creep it exists to prevent), or whether to switch it to another model
@@ -264,3 +179,179 @@
   the view must label it so; tokens are the hard numbers.
 - **Trigger** — The first dashboard or analysis page being built, or the picker serving a week of
   real traffic, whichever comes first.
+
+## A message dropped by the CLI is still reported delivered
+
+- **What** — `trackDelivery` in `server/modules/claude/execute.ts` emits `messageDelivered` for a
+  mid-turn message on the SDK's `started` lifecycle event. A spike showed a UserPromptSubmit hook
+  that times out makes the CLI drop the user's message while the stream still reports it started
+  and completed, so the hub would announce a message the model never read. The relevance picker no
+  longer runs as a hook, so nothing triggers it today; any hook added later could.
+- **Why deferred** — No hook on the user's message exists now (the only hook is the glob rules'
+  PostToolUse), and telling a dropped message from a delivered one needs a check of the transcript
+  or the model's next request, which no run has shown how to do reliably.
+- **Cost later** — A user's message silently lost while the UI shows it delivered, with nothing in
+  the undelivered list to resend it.
+- **Trigger** — Any UserPromptSubmit hook (or other hook on a user message) added to an agent's
+  run options.
+
+## Each relevance pick spawns a CLI process
+
+- **What** — `haikuPicker.ts` calls the SDK's `query()` per message, which spawns a CLI process each
+  time: about 0.7 s of the 1.4 to 2.5 s a pick took in the spike. A warm `startup()` handle kept per
+  process would save about 0.4 s a pick. Not built. The first pick in a process is the slowest: in
+  the eval run (`bun run eval:relevance`) it hit the 2.5 s cap and missed its rule, while the rest
+  took 1.4 to 1.9 s.
+- **Why deferred** — The pick runs while a running turn keeps working, and a new turn's first answer
+  takes seconds anyway; a warm handle needs a pool, recovery when the process dies, and its own
+  measurement of whether the cache still reads.
+- **Cost later** — About 0.4 s on every message that has RELEVANCE rules to pick from, and an
+  occasional timeout (no rules for that message) on the first pick after a restart.
+- **Trigger** — The tracker showing a timeout rate above a few percent, or a p95 latency the owner
+  calls too slow.
+
+## The relevance picker sees one message, never the conversation
+
+- **What** — By design the picker is shown only the message being sent and the rules' names and
+  descriptions. A message whose subject lives in earlier turns ("do the same for the other
+  endpoint") matches nothing, so a rule it needs is not sent.
+- **Why deferred** — History makes every pick slower and costlier and breaks the cached prefix per
+  session; the rule that must never be missed is an ALWAYS rule, and a rule already sent stays in
+  the conversation, so most follow-ups already have it.
+- **Cost later** — A follow-up that changes topic only by reference gets no rule; the agent works
+  without it.
+- **Trigger** — A missed rule traced to a message that referred back, or the owner asking for the
+  picker to read recent turns.
+
+## A mid-turn message waits for the next tool boundary
+
+- **What** — The CLI takes a message sent into a running turn only at its next tool boundary, so an
+  urgent message waits the whole length of a long tool call (a 20 s `sleep` delayed one by 16 s in
+  the live check, of which the pick was 1.4 s). The UI should show such a message as queued until
+  `messageDelivered` arrives. Interrupting the turn for it is a separate feature.
+- **Why deferred** — It is the CLI's behaviour, not the hub's; the hub already reports delivery and
+  the UI does not exist yet.
+- **Cost later** — A user who sees no reaction for many seconds sends again or cancels.
+- **Trigger** — The session UI being built, or the owner asking for an interrupt.
+
+## A transcript shows appended rules inside the user's message
+
+- **What** — The hub appends relevance rules to the text the agent receives, in a `<rules>` block
+  after the user's words (`context/relevanceRules.ts`), and the SDK stores that whole text as the
+  user's message in the transcript (`sessionMessages`). A history view that renders the transcript
+  as is shows the rules as if the user typed them. The `rulesInjected` event carries the rule names
+  for the live view.
+- **Why deferred** — No history view exists yet.
+- **Cost later** — A history view must strip the `<rules>` block from user messages (the text up to
+  the hub's block is the user's own) and show the rules apart, or it misattributes them.
+- **Trigger** — The first view that renders a stored transcript.
+
+## A cancelled turn can take a picked rule with it
+
+- **What** — A rule is recorded as sent in the session (`sessionRuleInjections`) before its message
+  is handed over. A mid-turn message the model never reached is dropped when the turn is
+  cancelled (`sessions/turns.ts`), and the rule recorded for it is then never sent in that session.
+- **Why deferred** — It needs a cancel during the seconds between a mid-turn send and the next tool
+  boundary, after a pick that found a rule; undoing the record on a drop needs the turn to report
+  which dropped messages carried which rules.
+- **Cost later** — The rule is missing for the rest of that session, silently.
+- **Trigger** — Cancel being exposed in a UI, or a missed rule traced to a cancelled turn.
+
+## The picker's accuracy is measured only by hand
+
+- **What** — How well the relevance picker picks is measured only by `scripts/relevance-picker-eval.ts`
+  (`bun run eval:relevance`): real model calls over a fixed library and prompt set. Nothing runs it
+  automatically.
+- **Why deferred** — It is paid (about 30 haiku calls on the owner's subscription) and
+  nondeterministic, so it stays out of every test and check lane.
+- **Cost later** — A model or instruction change can silently lower recall; only drift in the
+  tracker's picks per message and empty-pick rate would hint at it.
+- **Trigger** — Any change to the picker's instructions, its model id (`PICKER_MODEL`) or the index
+  format, or an SDK or CLI version bump.
+
+## No route returns a session's transcript or missed events
+
+- **What** — `shared/validation/Socket.ts` and `transport/ws/sessions.ts` say a reconnecting client
+  reloads what it missed over REST, but `transport/http/sessions.ts` has only the session list and
+  the single-session GET. `/sessions/:id/messages` and `/sessions/:id/events` answer 404. The first
+  end-to-end run saw a turn finish while the client was disconnected and had no route to read it.
+- **Why deferred** — No UI exists yet and the run's client resubscribed on its own.
+- **Cost later** — A UI cannot rebuild a missed turn, and the route has to strip the `<rules>` block
+  the picker appends to a user message (see the transcript entry above). A read of `sessionMessages`
+  behind the existing ownership check, plus the strip.
+- **Trigger** — The first UI that shows a session, or any client that reconnects mid-turn.
+
+## A fresh database has no user or account, and nothing creates them
+
+- **What** — A new database 401s or fails a foreign key until a `users` row and an `accounts` row
+  with the id in `AUTH_STUB_USER_ID` are inserted by hand (`createdAt` has no database default, so
+  the insert needs explicit timestamps). No route and no seed does it. `Account.token` is never read:
+  agents run on the token in the environment (`modules/sessions/account.ts` only needs the row).
+- **Why deferred** — One owner on one database that already has the rows; login is parked with the
+  auth stub.
+- **Cost later** — Every fresh deploy and every throwaway test stack needs the SQL. Fix: a
+  `bun run seed` that is safe to repeat, or drop the unused token column when auth is built.
+- **Trigger** — The first deploy to a new database, or the auth stub being replaced.
+
+## A safety-classifier stop ends a turn as completed and changes the model
+
+- **What** — When the CLI's safety classifier stops a request, the turn ends with `isError` false
+  and `terminalReason` completed, the answer text says it was stopped, and later turns run on the
+  fallback model `claude-sonnet-5` instead of the requested `claude-sonnet-5-5`, rewriting about
+  9,600 cached tokens. Nothing in the hub notices (`finishTurn` and `readStream` in
+  `modules/claude/execute.ts`).
+- **Why deferred** — Only the owner's recon-style prompts hit it so far.
+- **Cost later** — A user sees an answer that quietly came from a different model, and the cost
+  and cache numbers shift without a cause. Fix: when `modelUsage` names a model other than the one
+  requested, or the stop text appears, log it and send a session event the UI can show.
+- **Trigger** — The first agent used for real work by someone other than the owner, or any
+  unexplained model change in the tracker or the usage numbers.
+
+## The server has no health route and compose has no healthcheck
+
+- **What** — `/health` and `/api/v1/health` both answer 404, and `publicRoutes` is empty
+  (`transport/hooks/index.ts`). A booting or wedged hub cannot be told apart from a running one by
+  anything but its logs.
+- **Why deferred** — A single local compose stack, watched by its owner.
+- **Cost later** — No deploy check, no orchestrator readiness, and a test stack cannot wait on it.
+  Fix: one unauthenticated route listed in `publicRoutes` plus a compose healthcheck on it.
+- **Trigger** — Any deploy beyond the local compose stack, or a test stack that needs to wait for
+  the hub.
+
+## A glob rule is not triggered by a write made through Bash
+
+- **What** — The GLOB hook matches `Read|Edit|Write` (`modules/claude/context/globRules.ts`). An
+  agent that edits a matching file with `printf` or `sed` through Bash never triggers the rule; the
+  run saw the README edited that way and the rule only applied because an earlier Read had already
+  sent it.
+- **Why deferred** — Most edits go through the edit tools, and a Bash command's target file is hard
+  to read reliably from the command.
+- **Cost later** — A GLOB rule can silently not apply on a fresh session that edits through Bash.
+  Fix: tell rule authors a must-apply rule is ALWAYS, or find the paths a Bash command writes.
+- **Trigger** — A GLOB rule seen missed on a Bash-made edit, or an agent given Bash but not the
+  edit tools.
+
+## The image installs an unpinned CLI the hub never uses
+
+- **What** — `Dockerfile` fetches `claude.ai/install.sh` and gets the latest CLI (2.1.312 in the
+  run) while the SDK spawns its own bundled 2.1.311, the version the token constants were measured on.
+- **Why deferred** — Harmless today, since the installed one is not spawned.
+- **Cost later** — A rebuild can change an installed binary nobody asked for and invites confusion
+  about which version ran. Fix: pin it or drop the install.
+- **Trigger** — The next Dockerfile edit, or an SDK bump.
+
+## Small leftovers from the first end-to-end run
+
+- **What** — (1) The picker's per-process temp directory `hub-picker-*`
+  (`modules/relevance/haikuPicker.ts`) is never removed. (2) pg logs a DeprecationWarning for a
+  query issued while another runs on one client (the `Promise.all` in `assertOwned`, `agents.ts`;
+  breaks at pg 9; see "Two library behaviors"). (3) The context breakdown read 8 tokens below the
+  API's first-call usage on sonnet 5.5 (5,316 expected, 5,299 shown) against a gap of 0 on haiku,
+  sonnet and opus earlier, so one constant is model-dependent. (4) The picker's index of 7 short
+  rules never reads its cache (about 660 tokens written each call): under the minimum cacheable
+  length, so cost-neutral.
+- **Why deferred** — None changes an answer; (3) sits below any limit that could be enforced.
+- **Cost later** — (1) grows by one empty directory per hub start; (2) a hard error after a pg
+  upgrade; (3) an enforced context limit would be off by a few tokens on that model.
+- **Trigger** — (1) and (2) the next edit to those files; (3) a context-size limit being enforced or
+  the next SDK or model bump; (4) a library with enough rules to pass the cache minimum.

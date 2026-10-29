@@ -1,5 +1,6 @@
 import type { YinzerFlow } from 'yinzerflow';
 import { registerAgentRoutes } from './agents';
+import { registerModelCallRoutes } from './modelCalls';
 import { registerProjectRoutes } from './projects';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
@@ -14,5 +15,6 @@ export const registerRoutes = (app: YinzerFlow): void => {
     registerAgentRoutes(api);
     registerProjectRoutes(api);
     registerSessionRoutes(api);
+    registerModelCallRoutes(api);
   });
 };

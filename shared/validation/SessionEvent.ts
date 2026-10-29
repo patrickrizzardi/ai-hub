@@ -10,6 +10,11 @@
  * cost              in USD: this turn's spend, and the session's total summed from its usage rows
  * messageDelivered  a message passed to the running turn's send() reached the model inside that
  *                   turn; `id` is the id send() returned
+ * rulesInjected     the hub appended relevance-triggered rules to the user's message before handing
+ *                   it to the agent (sessions/relevance.ts), each by id and name, so a UI can show
+ *                   them apart from what the user typed. `delivery` says whether the message
+ *                   started a turn ('newTurn') or went into the running one ('midTurn'). Sent right
+ *                   after the message is handed over, before the turn's own events for it
  * turnEnd           the turn's result is persisted; resultUuid matches its usage rows.
  *                   `cancelled` is true when the turn was stopped by cancel() (isError is then
  *                   false) and `terminalReason` is the SDK's reason for the stop, null when it
@@ -31,6 +36,11 @@ export type SessionEventBody =
   | { type: 'context'; used: number; max: number; percent: number }
   | { type: 'cost'; turnUsd: number; totalUsd: number }
   | { type: 'messageDelivered'; id: string }
+  | {
+      type: 'rulesInjected';
+      rules: Array<{ id: number; name: string }>;
+      delivery: 'newTurn' | 'midTurn';
+    }
   | {
       type: 'turnEnd';
       resultUuid: string;
