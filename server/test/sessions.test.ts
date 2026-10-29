@@ -216,6 +216,9 @@ const agentBody = (name: string, projectIds: Array<number>) => ({
   tools: ['Read'],
   ruleIds: [],
   runbookIds: [],
+  roleIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
   projectIds,
 });
 
@@ -535,10 +538,14 @@ describe("one user's session, reached by another", () => {
       expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
 
       const { loadRelevanceRules } = await import('../modules/claude/context/loadContext');
-      expect(await loadRelevanceRules({ userId: b.user, ruleIds })).toEqual([]);
-      expect((await loadRelevanceRules({ userId: a.user, ruleIds })).map((r) => r.content)).toEqual(
-        ['secretrelevance'],
-      );
+      expect(
+        await loadRelevanceRules({ userId: b.user, ruleIds, roleIds: [], excludedRuleIds: [] }),
+      ).toEqual([]);
+      expect(
+        (
+          await loadRelevanceRules({ userId: a.user, ruleIds, roleIds: [], excludedRuleIds: [] })
+        ).map((r) => r.content),
+      ).toEqual(['secretrelevance']);
     },
     LIVENESS,
   );
@@ -845,6 +852,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       // a rename changes the text sent, so the stored count is dropped and measured on the new one
       const renamed = await h.api(u.user, 'PUT', `/api/v1/rules/${zeta}`, {
         ...ruleBodies[0],
+        roleIds: [],
         name: 'Zeta replies renamed',
         description: 'About Zeta replies',
       });
@@ -1901,8 +1909,14 @@ describe('token counts measured while the text changes', () => {
       const u = await setUpUser();
       const body =
         table === 'rules'
-          ? { name: 'Counted', description: 'd', content: 'c', trigger: { by: 'ALWAYS' } }
-          : { name: 'Counted', description: 'd', content: 'c' };
+          ? {
+              name: 'Counted',
+              description: 'd',
+              content: 'c',
+              trigger: { by: 'ALWAYS' },
+              roleIds: [],
+            }
+          : { name: 'Counted', description: 'd', content: 'c', roleIds: [] };
       const saved = await h.api(u.user, 'POST', `/api/v1/${table}`, body);
       const path = `/api/v1/${table}/${saved.json.id}`;
       const edit =

@@ -13,8 +13,8 @@ import { idParam } from './params';
 
 /*
  * /projects: the same shape as /rules (see rules.ts for how a handler is built). A POST without a
- * githubUrl creates an empty local workspace; with one it clones the repository before answering,
- * so a slow clone is a slow request. Attaching a project to an agent is not here: it is the agent's
+ * githubUrl creates an empty local workspace; with one it answers at once with the project
+ * 'cloning', and the finished row arrives as a "row updated" websocket message. Attaching a project to an agent is not here: it is the agent's
  * projectIds (agents.ts), the same way an agent's rules and runbooks are.
  */
 export const registerProjectRoutes = (api: RouteGroup): void => {

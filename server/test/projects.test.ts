@@ -31,7 +31,13 @@ const exists = (path: string): Promise<boolean> =>
 const createProject = async (userId: number, body: { name: string; githubUrl?: string }) => {
   const res = await h.api(userId, 'POST', '/api/v1/projects', body);
   expect(res.status).toBe(201);
-  return res.json as { id: number; workspacePath: string; githubUrl: string | null; name: string };
+  return res.json as {
+    id: number;
+    workspacePath: string;
+    githubUrl: string | null;
+    name: string;
+    status: string;
+  };
 };
 
 const agentBody = (name: string, projectIds?: Array<number>) => ({
@@ -42,6 +48,9 @@ const agentBody = (name: string, projectIds?: Array<number>) => ({
   tools: [],
   ruleIds: [],
   runbookIds: [],
+  roleIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
   ...(projectIds === undefined ? {} : { projectIds }),
 });
 
@@ -66,19 +75,38 @@ describe('creating a project', () => {
     LIVENESS,
   );
 
-  // High tier (secrets). Bug caught: a clone that stores the GitHub token in .git/config (the
-  // usual https://token@ address) or in the row leaves it readable by every agent in that project.
+  // High tier (secrets, data integrity). Bug caught: a clone that stores the GitHub token in
+  // .git/config (the usual https://token@ address) or in the row leaves it readable by every agent
+  // in that project; a POST that waits for git, or answers 'ready' before the clone is, hands the
+  // client a project with no workspace; a finished clone never pushed leaves the client on
+  // 'cloning' for good.
   test(
-    'with an address clones it, and the token ends up in neither the clone nor the row',
+    'with an address answers at once as cloning, then the clone finishes and is pushed as ready, with the token in neither the clone nor the row',
     async () => {
       await h.fixtureRepo('acme', 'widget');
       const user = await h.newUser();
+      const client = h.connect(user);
+      await client.opened;
       const created = await createProject(user, {
         name: 'Widget',
         githubUrl: 'https://github.com/acme/widget.git',
       });
 
       expect(created.githubUrl).toBe('https://github.com/acme/widget');
+      expect(created.status).toBe('cloning');
+      const pushed = await client.next(
+        (message) =>
+          message.type === 'rowUpdated' &&
+          message.kind === 'project' &&
+          message.row.id === created.id,
+        LIVENESS,
+      );
+      await client.close();
+      expect(pushed.row.status).toBe('ready');
+      expect(pushed.row.failure).toBeNull();
+      expect((await h.api(user, 'GET', `/api/v1/projects/${created.id}`)).json.status).toBe(
+        'ready',
+      );
       expect(await readFile(join(created.workspacePath, 'README.md'), 'utf8')).toContain(
         'acme/widget',
       );
@@ -87,30 +115,47 @@ describe('creating a project', () => {
       for (const secret of [TEST_GITHUB_TOKEN, header]) {
         expect(config).not.toContain(secret);
         expect(JSON.stringify(created)).not.toContain(secret);
+        expect(JSON.stringify(pushed)).not.toContain(secret);
       }
     },
     LIVENESS,
   );
 
-  // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory or a
-  // row behind, or whose answer carries git's output (which can echo credentials and paths).
+  // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory
+  // behind, never tells the client (a row stuck on 'cloning'), or whose message carries git's
+  // output (which can echo credentials and paths).
   test(
-    'a clone that fails leaves no directory and no row, and answers with fixed text',
+    'a clone that fails is pushed as failed with fixed text and leaves no directory',
     async () => {
       const user = await h.newUser();
+      const client = h.connect(user);
+      await client.opened;
       const before = await readdir(h.workspaceRoot);
 
       const res = await h.api(user, 'POST', '/api/v1/projects', {
         name: 'Missing',
         githubUrl: 'https://github.com/acme/does-not-exist',
       });
+      expect(res.status).toBe(201);
+      expect(res.json.status).toBe('cloning');
+      const pushed = await client.next(
+        (message) =>
+          message.type === 'rowUpdated' &&
+          message.kind === 'project' &&
+          message.row.id === res.json.id,
+        LIVENESS,
+      );
+      await client.close();
 
-      expect(res.status).toBe(400);
-      expect(res.json.error).toContain('Could not clone');
-      expect(res.text).not.toContain(TEST_GITHUB_TOKEN);
-      expect(res.text).not.toContain(h.workspaceRoot);
+      expect(pushed.row.status).toBe('failed');
+      expect(pushed.row.failure).toContain('Could not clone');
+      const read = await h.api(user, 'GET', `/api/v1/projects/${res.json.id}`);
+      expect(read.json.status).toBe('failed');
+      for (const text of [JSON.stringify(pushed), read.text]) {
+        expect(text).not.toContain(TEST_GITHUB_TOKEN);
+        expect(text).not.toContain(h.workspaceRoot);
+      }
       expect(await readdir(h.workspaceRoot)).toEqual(before);
-      expect((await h.api(user, 'GET', '/api/v1/projects')).json).toEqual([]);
     },
     LIVENESS,
   );

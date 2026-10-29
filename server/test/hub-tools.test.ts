@@ -146,6 +146,9 @@ const agentBody = (name: string, tools: Array<string>, projectIds: Array<number>
   tools,
   ruleIds: [],
   runbookIds: [],
+  roleIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
   projectIds,
 });
 

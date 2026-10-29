@@ -101,23 +101,17 @@
 - **Trigger** — A second user, the auth stub being replaced, or the secrets store being built,
   whichever comes first.
 
-## A clone runs inside its request, with a time limit and no size limit
+## A clone has no size limit
 
-- **What** — `POST /api/v1/projects` with a `githubUrl` answers only after git finishes, with a
-  5 minute kill (`modules/git/git.ts`). Nothing caps the size of a clone or of the `/workspaces` volume.
-- **Why deferred** — The transport rule's way (answer at once, push the finished row as a "row
-  updated" websocket message) needs a status on the project row and the "row updated" push. The
-  websocket route now exists (`/api/v1/ws`, built with the dispatch seam, which fired the earlier
-  trigger) but carries session events only: there is no per-user channel and no "row updated"
-  message yet, and moving clones to a background job has to be built on that push, so it waits
-  for it. The owner's own repositories clone in seconds.
-- **Cost later** — A client that gives up before the server finishes sees a failure while the
-  project is created anyway. A very large clone fills the volume, after which every project's git
-  operations fail with ENOSPC. The fix is a status column (a migration), the websocket message, and
-  either a shallow clone or a quota.
-- **Trigger** — The "row updated" websocket message being built (the first server change pushed
-  to a user, such as token counts), the first clone that takes over a minute, or the volume
-  passing half full.
+- **What** — A clone from GitHub (`modules/projects/projects.ts`, `runClone`) runs after the response
+  and has a 5 minute kill (`modules/git/git.ts`), but nothing caps the size of a clone or of the
+  `/workspaces` volume.
+- **Why deferred** — The owner's own repositories clone in seconds, and a cap needs a decision (a
+  shallow clone loses history an agent may want; a quota needs a per-user figure) that the status
+  column and the "row updated" push, built now, did not settle.
+- **Cost later** — A very large clone fills the volume, after which every project's git operations
+  fail with ENOSPC. The fix is either a shallow clone or a quota, checked while git runs.
+- **Trigger** — The first clone that takes over a minute, or the volume passing half full.
 
 ## What the CLI adds to a request, and tool counts that overstate it
 

@@ -24,9 +24,9 @@ const resources: Array<[type: string, path: string, body: Record<string, unknown
   [
     'rule',
     '/api/v1/rules',
-    { name: 'R', description: 'd', content: 'c', trigger: { by: 'ALWAYS' } },
+    { name: 'R', description: 'd', content: 'c', trigger: { by: 'ALWAYS' }, roleIds: [] },
   ],
-  ['runbook', '/api/v1/runbooks', { name: 'B', description: 'd', content: 'c' }],
+  ['runbook', '/api/v1/runbooks', { name: 'B', description: 'd', content: 'c', roleIds: [] }],
   [
     'agent',
     '/api/v1/agents',
@@ -39,6 +39,9 @@ const resources: Array<[type: string, path: string, body: Record<string, unknown
       ruleIds: [],
       runbookIds: [],
       projectIds: [],
+      roleIds: [],
+      excludedRuleIds: [],
+      excludedRunbookIds: [],
     },
   ],
 ];
@@ -92,6 +95,9 @@ describe('an agent that links another user’s rule or runbook', () => {
         ruleIds: [],
         runbookIds: [],
         projectIds: [],
+        roleIds: [],
+        excludedRuleIds: [],
+        excludedRunbookIds: [],
         [linkField]: links,
       });
 
