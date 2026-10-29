@@ -66,6 +66,18 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Usage page: a cumulative chart of the week's use against the weekly limit, with last week's line, the pace projection to reset, a "Now" marker, and labels at the right edge.
 - Usage page: the week's use is stacked by model, with a "where this week went" bar giving each model's share, cost and session count.
 
+## Inbox and reviews
+
+- The Inbox holds everything waiting on you (reviews, approvals, plans), filterable by kind. The same review view will later open from a task card in the board's "in review" column.
+- A review is a pull request scoped by the agent that asks for it: this turn, the session, the last N commits, or the branch against dev, and you can change the scope. It shows the agent's summary, test and lint results, the changed files with a "viewed" tick, and a side-by-side or inline diff with notes on lines.
+- Reviews are read-only. Approve lets the agent carry on; Deny rejects with your reason; Request changes opens the agent's session with your line notes as its message. "Open in editor" jumps to the file in the editor.
+
+## Editor
+
+- The Editor is VS Code in the browser (openvscode-server) on the project: extensions from Open VSX (oxc, Prettier, ESLint), the TypeScript server, the full project tree, git, and a terminal. It runs inside the project's sandbox and is reachable only through the hub's login.
+- A hub bar sits above it: project, branch, which agents are working in the same project (amber, since edits can collide), and how many of your files are changed but not committed.
+- Closing the editor with uncommitted changes asks: Commit, Keep for later, or Discard (which asks again). Nothing is committed or thrown away on its own; kept changes stay flagged everywhere until dealt with.
+
 ## Still open
 
 - Usage window: the hourly meter's real window (Claude plans limit by a rolling 5-hour window, not by the hour).

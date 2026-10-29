@@ -246,6 +246,84 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .prj:last-child { border-bottom: 0; }
 .prj small { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
 
+/* inbox: list on the left, the selected item fills the rest */
+.S-inbox.nav-top { grid-template-columns: 300px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.S-inbox .r-top { grid-column: 1 / -1; }
+.irow { padding: 10px 12px; margin: 0 8px; display: grid; gap: 4px; border-radius: var(--r-sm); cursor: pointer; }
+.irow:hover { background: var(--surface2); }
+.irow.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--acc); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.irow.done { opacity: .55; }
+.irow .r1 { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.irow .r1 b { font-weight: 600; }
+.irow .tm { margin-left: auto; font: 11.5px var(--f-mono); color: var(--faint); }
+.irow .t { font-size: 13px; }
+.irow .m { font: 11.5px var(--f-mono); color: var(--faint); }
+.kind { font: 500 10.5px/1 var(--f-mono); text-transform: uppercase; letter-spacing: .04em; padding: 3px 5px; border-radius: 2px; }
+.kind.review { color: var(--acc); background: var(--acc-soft); } .kind.approval { color: var(--warn); background: rgba(245,165,36,.12); } .kind.plan { color: var(--acc2); background: var(--surface2); }
+.scope { display: flex; gap: 8px; align-items: center; font-size: 12.5px; color: var(--dim); }
+.rsum { padding: 12px 20px; display: grid; gap: 8px; border-bottom: 1px solid var(--border); flex: none; }
+.rsum p { margin: 0; font-size: 14px; max-width: 900px; }
+.checks { display: flex; gap: 16px; font-size: 12.5px; flex-wrap: wrap; }
+.okc { color: var(--ok); }
+.rbody { flex: 1; min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+.rfiles { border-right: 1px solid var(--border); padding: 10px 8px; display: grid; align-content: start; gap: 2px; overflow: auto; }
+.rfh { display: flex; justify-content: space-between; padding: 2px 8px 8px; }
+.rfile { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; font-size: 13px; }
+.rfile:hover { background: var(--surface2); } .rfile.on { background: var(--hover); }
+.rfile .fp { min-width: 0; display: grid; } .rfile small { font: 11px var(--f-mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm { font: 11.5px var(--f-mono); } .pm .p { color: var(--ok); } .pm .m { color: var(--crit); }
+.rdiff { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.rdh { display: flex; gap: 14px; align-items: center; padding: 8px 14px; border-bottom: 1px solid var(--border); flex: none; }
+.rdh .qc-open { margin-left: auto; }
+.dtable { overflow: auto; flex: 1; font: 12.5px/1.65 var(--f-mono); }
+.drow { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px minmax(0, 1fr); }
+.drow .ln { color: var(--faint); text-align: right; padding-right: 10px; user-select: none; }
+.drow .dl, .drow .dr { white-space: pre; overflow: hidden; padding-left: 8px; }
+.drow .dl { border-right: 1px solid var(--border); }
+.drow .dl.d { background: rgba(242,85,90,.12); } .drow .dr.a { background: rgba(62,207,142,.1); }
+.drow.a .dl { background: repeating-linear-gradient(135deg, transparent 0 6px, rgba(255,255,255,.02) 6px 12px); }
+.drow .k { color: var(--acc); } .drow .s { color: #9fe6b8; } .drow .c { color: var(--faint); }
+.dnote { margin: 4px 14px 6px calc(50% + 22px); padding: 8px 10px; background: var(--surface2); border-radius: var(--r-sm); box-shadow: inset 2px 0 0 var(--acc); font: 13px/1.5 var(--f-body); }
+.dnote .who { margin-bottom: 4px; }
+.dnote code { font: 12px var(--f-mono); color: var(--acc2); }
+/* editor: the hub bar on top, then VS Code filling the page */
+.S-editor.nav-top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+.hubbar { display: flex; gap: 14px; align-items: center; padding: 8px 14px; background: var(--rail, var(--surface)); font-size: 13px; }
+.hubbar .br { font: 12.5px var(--f-mono); color: var(--dim); }
+.agentwarn { color: var(--warn); font-size: 12.5px; }
+.hubbar .sp { flex: 1; }
+.unc { font-size: 12.5px; color: var(--dim); }
+.vsc { display: grid; grid-template-columns: 48px 250px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 24px; min-height: 0; background: #0d0f11; }
+.vact { grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding-top: 6px; background: #0b0c0e; border-right: 1px solid var(--border); }
+.vact span { width: 40px; height: 40px; display: grid; place-items: center; color: var(--faint); position: relative; }
+.vact span.on { color: var(--text); box-shadow: inset 2px 0 0 var(--acc); }
+.vact b { position: absolute; bottom: 6px; right: 6px; font: 600 9px/14px var(--f-body); min-width: 14px; height: 14px; border-radius: 7px; background: var(--acc); color: var(--on-acc); text-align: center; }
+.vexp { border-right: 1px solid var(--border); overflow: auto; font-size: 13px; padding-bottom: 8px; }
+.vh { font: 500 11px/1 var(--f-body); text-transform: uppercase; letter-spacing: .06em; color: var(--faint); padding: 12px 12px 8px; }
+.vt { display: flex; gap: 6px; align-items: center; height: 24px; padding-right: 10px; color: var(--dim); }
+.vt.on { background: var(--hover); color: var(--text); }
+.vi { width: 10px; color: var(--faint); font-size: 10px; }
+.vn.mod { color: #e2c08d; } .vm { margin-left: auto; font: 11px var(--f-mono); color: #e2c08d; }
+.vmain { display: grid; grid-template-rows: 34px minmax(0, 1fr) 200px; min-width: 0; min-height: 0; }
+.vtabs { display: flex; background: #0b0c0e; border-bottom: 1px solid var(--border); }
+.vtabs span { display: flex; gap: 8px; align-items: center; padding: 0 14px; font-size: 13px; color: var(--dim); border-right: 1px solid var(--border); }
+.vtabs span.on { color: var(--text); background: #0d0f11; box-shadow: inset 0 1px 0 var(--acc); }
+.vtabs i { font-style: normal; font-size: 9px; color: var(--dim); }
+.vcode { overflow: auto; padding: 8px 0; font: 13px/1.6 var(--f-mono); }
+.vl { display: grid; grid-template-columns: 52px 1fr; }
+.vln { color: var(--faint); text-align: right; padding-right: 18px; user-select: none; }
+.vtx { white-space: pre; }
+.vtx .k { color: var(--acc); } .vtx .s { color: #9fe6b8; } .vtx .c { color: var(--faint); }
+.squig { text-decoration: underline wavy var(--warn); text-underline-offset: 3px; }
+.vterm { border-top: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; }
+.vtt { display: flex; gap: 18px; padding: 6px 14px; font: 500 11.5px/1 var(--f-body); text-transform: uppercase; letter-spacing: .05em; color: var(--faint); }
+.vtt span.on { color: var(--text); box-shadow: inset 0 -1px 0 var(--acc); padding-bottom: 4px; }
+.vterm pre { margin: 0; padding: 4px 14px; overflow: auto; flex: 1; font: 12.5px/1.6 var(--f-mono); color: var(--dim); }
+.vterm .pr { color: var(--acc); } .vterm .g { color: var(--ok); }
+.vterm .cur { display: inline-block; width: 7px; height: 1.1em; background: var(--text); vertical-align: -3px; animation: blink 1s steps(2) infinite; }
+.vstat { grid-column: 1 / -1; display: flex; gap: 16px; align-items: center; padding: 0 12px; font: 11.5px/1 var(--f-body); background: #0b0c0e; color: var(--dim); border-top: 1px solid var(--border); }
+.vstat .sp { flex: 1; } .vstat .w { color: var(--warn); }
+
 /* workspace: command deck under the top bar */
 .L-deck { --hudw: 300px; }
 .L-deck.hud-min { --hudw: 48px; }
@@ -633,7 +711,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
 <div class="wrap">
   <header class="lab-head">
     <h1>Hub Design Lab</h1>
-    <p>Library with roles: agents, rules and runbooks carry roles, an agent gets everything sharing a role, and every item shows once in the section that explains why it is there. Hover anything ambiguous for a tooltip.</p>
+    <p>Inbox reviews and the browser editor: a review is a pull request the agent scopes, with approve, deny or request changes; the editor is VS Code in the browser under the hub’s own bar for commit state and agent activity.</p>
   </header>
 
   <div class="dock" id="dock">
@@ -654,7 +732,12 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       ['hub', 'Hub', 'The home dashboard: every session orbiting its project.'],
       ['session', 'Session', 'A live turn streaming. Collapse the right column for more reading room.'],
       ['library', 'Library', 'The agent editor: tabs, not one long scroll.'],
-      ['usage', 'Usage', 'Weekly spend by model.']] },
+      ['usage', 'Usage', 'Weekly spend by model.'],
+      ['inbox', 'Inbox', 'Everything waiting on you. A review opens a pull-request style diff: approve, deny, or request changes.'],
+      ['editor', 'Editor', 'VS Code in the browser on the project, with the hub\u2019s own bar on top: commit state and which agents are working here.']] },
+    editor: { label: 'Editor', items: [
+      ['work', 'Working', 'Editing with uncommitted changes while an agent works in the same project.'],
+      ['leave', 'Leaving', 'Closing the editor with uncommitted changes: commit, keep for later, or discard. Nothing is thrown away or committed on its own.']] },
     chat: { label: 'Quick chat', items: [
       ['closed', 'Closed', 'The chat icon in the top bar opens it from any page.'],
       ['open', 'Open', 'A chat over the right side of any page; Open in Sessions moves it to the big view.']] },
@@ -666,7 +749,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       ['one', 'Edit one', 'One agent open in the tabbed editor.'],
       ['bulk', 'Bulk edit', 'Three agents selected; one form edits them all with a preview of every change.']] }
   };
-  var state = { roleOpen: '', sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
+  var state = { editor: 'work', isel: 'r1', dfile: 0, roleOpen: '', sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
   try { var saved = JSON.parse(localStorage.getItem('hub-lab-16') || 'null'); if (saved) for (var k in saved) if (k in state && ['nav', 'open', 'draft', 'paused', 'flt', 'roleOpen'].indexOf(k) < 0) state[k] = saved[k]; } catch (e) {}
 
   var IC = {
@@ -684,15 +767,16 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     inbox: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg>',
     chat: '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M4 5h16v11H9l-5 4z"/></svg>',
     close: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    editor: '<svg class="ic" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>',
     chevl: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M15 6l-6 6 6 6"/></svg>'
   };
-  var NAV = [['hub', 'Hub'], ['inbox', 'Inbox'], ['session', 'Sessions'], ['library', 'Library'], ['projects', 'Projects'], ['usage', 'Usage'], ['accounts', 'Accounts']];
+  var NAV = [['hub', 'Hub'], ['inbox', 'Inbox'], ['session', 'Sessions'], ['editor', 'Editor'], ['library', 'Library'], ['projects', 'Projects'], ['usage', 'Usage'], ['accounts', 'Accounts']];
   function meter(label, pct, detail) {
     return '<div class="meter' + (pct >= 80 ? ' hot' : '') + '" title="' + label + ': ' + detail + '"><div class="mt"><span>' + label + '</span><b>' + pct + '%</b></div><div class="bar"><i style="width:' + pct + '%"></i></div><small>' + detail + '</small></div>';
   }
   function topbar() {
     return pw('r-top', '<div class="topbar"><div class="logo" title="Hub"><i></i></div><div class="pillnav">' + NAV.map(function (n) {
-      var go = n[0] === 'projects' || n[0] === 'accounts' || n[0] === 'inbox' ? '' : ' data-screen="' + n[0] + '"';
+      var go = n[0] === 'projects' || n[0] === 'accounts' ? '' : ' data-screen="' + n[0] + '"';
       return '<a class="' + (n[0] === state.screen ? 'on' : '') + '"' + go + '>' + IC[n[0]] + n[1] + (n[0] === 'inbox' ? '<b title="2 waiting for approval"></b>' : '') + '</a>';
     }).join('') + '</div><div class="meters">' +
       meter('Context', 62, 'executor · 124k of 200k') + meter('Hourly', 47, 'resets in 23 min') + meter('Weekly', 33, 'resets in 4d') +
@@ -753,6 +837,69 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     [[14, 'recon'], [18, 'security'], [22, 'executor']].forEach(function (m) { h += '<span class="mk" style="left:' + x(m[0]) + '%;top:' + y(v[m[0]]) + '%"><i></i><b>' + m[1] + '</b></span>'; });
     h += '</div><div class="xl"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>now</span></div></div>';
     return h;
+  }
+
+  /* ---------- inbox: everything waiting on you; a review is a pull request scoped by the agent ---------- */
+  var INBOX = [
+    ['r1', 'review', 'executor', 'Phase 2 · session socket client', '3 files · +86 −12', '4m', 1],
+    ['a1', 'approval', 'security', 'wants to run bwrap --version', 'in ai-hub', '2m', 1],
+    ['p1', 'plan', 'planner', 'Inbox page plan ready', '3 phases', '12m', 1],
+    ['r0', 'review', 'code-reviewer', 'Projects endpoint findings', 'approved', '1h', 0]
+  ];
+  function inboxList() {
+    var f = state.flt.inbox || 'all';
+    return '<div class="ph"><h3 class="h2">Inbox</h3><span class="chip w">3 waiting</span></div><div class="libhead" style="padding-top:0"><div class="fchips">' +
+      [['all', 'All', 4], ['review', 'Reviews', 2], ['approval', 'Approvals', 1], ['plan', 'Plans', 1]].map(function (c) { return '<span class="fchip' + (f === c[0] ? ' on' : '') + '" data-act="flt" data-kind="inbox" data-id="' + c[0] + '">' + c[1] + '<em>' + c[2] + '</em></span>'; }).join('') + '</div></div><div class="scroll">' +
+      INBOX.filter(function (i) { return f === 'all' || i[1] === f; }).map(function (i) {
+        return '<div class="irow' + (state.isel === i[0] ? ' on' : '') + (i[6] ? '' : ' done') + '" data-act="isel" data-id="' + i[0] + '"><div class="r1"><span class="kind ' + i[1] + '">' + i[1] + '</span><b>' + i[2] + '</b><span class="tm">' + i[5] + '</span></div><div class="t">' + i[3] + '</div><div class="m">' + i[4] + '</div></div>';
+      }).join('') + '</div>';
+  }
+  var DFILES = [['client/state/sessions.ts', 24, 3, 1], ['client/pages/Session.tsx', 48, 7, 0], ['client/state/sessions.test.ts', 14, 2, 0]];
+  function hl(t) { return esc(t).replace(/\b(const|return|case|switch|function|export|type|import|from|default)\b/g, '<span class="k">$1</span>').replace(/(&#39;[^&]*&#39;|'[^']*')/g, '<span class="s">$1</span>').replace(/(\/\/.*)$/, '<span class="c">$1</span>'); }
+  function diffView() {
+    // [left line no, left text, right line no, right text, kind]  kind: '' same, d deleted, a added, m changed
+    var rows = [
+      [38, 'export function reduce(state, e) {', 38, 'export function reduce(state, e) {', ''],
+      [39, '  switch (e.type) {', 39, '  switch (e.type) {', ''],
+      [40, '    default: return state;', 40, "    case 'answer': {", 'm'],
+      ['', '', 41, '      const turn = state.turns[e.sessionId];', 'a'],
+      ['', '', 42, '      turn.blocks[e.block] = (turn.blocks[e.block] ?? \'\') + e.text;', 'a'],
+      ['', '', 43, '      return { ...state };', 'a'],
+      ['', '', 44, '    }', 'a'],
+      ['', '', 45, "    case 'turnEnd': return closeTurn(state, e.sessionId);", 'a'],
+      ['', '', 46, '    default: return state;', 'a'],
+      [41, '  }', 47, '  }', ''],
+      [42, '}', 48, '}', '']
+    ];
+    return '<div class="dtable" role="table" aria-label="Side by side diff">' + rows.map(function (r, i) {
+      return '<div class="drow ' + r[4] + '"><span class="ln">' + r[0] + '</span><span class="dl ' + (r[4] === 'm' ? 'd' : '') + '">' + (r[1] ? hl(r[1]) : '') + '</span><span class="ln">' + r[2] + '</span><span class="dr ' + (r[4] ? 'a' : '') + '">' + hl(r[3]) + '</span></div>' +
+        (i === 4 ? '<div class="dnote"><span class="who">You · note for executor</span>Could this reuse <code>appendDelta</code> from the composer instead of a second copy?</div>' : '');
+    }).join('') + '</div>';
+  }
+  function reviewView() {
+    var it = INBOX.filter(function (i) { return i[0] === state.isel; })[0];
+    if (!it || it[1] !== 'review') return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + (it ? it[2] + ' · ' + it[3] : 'Nothing selected') + '</h2><span class="dim" style="font-size:13px">' + (it ? it[4] : '') + '</span></div></div><div class="ebody"><div class="main-tab"><div class="bnote">Approvals and plans open here too; this mock shows the review.</div></div></div>';
+    var f = DFILES[state.dfile] || DFILES[0];
+    return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">Phase 2 · session socket client</h2><div style="display:flex;gap:6px;align-items:center"><span class="chip a">executor</span><span class="chip">ai-hub</span><span class="chip">dev</span><span class="dim" style="font-size:12.5px">review requested 4m ago</span></div></div>' +
+      '<div class="scope" data-tip="The agent picked this scope when it asked for review. Change it to see more or less: this turn, this session, the last N commits, or the branch against dev.">Scope <span class="seg2"><span class="on">This turn · 3 commits</span><span>Session</span><span>Last 5 commits</span><span>Branch vs dev</span></span></div></div>' +
+      '<div class="rsum"><p>The client half of the session socket: a reducer that appends answer deltas by block and closes a turn on its terminal event, wired into the session page. Covered by three new tests.</p><div class="checks"><span class="okc">✓ 22 tests pass</span><span class="okc">✓ lint</span><span class="okc">✓ typecheck</span><span class="dim">reviewed by code-reviewer · no blockers</span></div></div>' +
+      '<div class="rbody"><div class="rfiles"><div class="rfh"><span class="h2">Files</span><span class="dim" style="font-size:12px">1 of 3 viewed</span></div>' +
+        DFILES.map(function (d, i) { return '<div class="rfile' + (state.dfile === i ? ' on' : '') + '" data-act="dfile" data-id="' + i + '"><span class="cb' + (d[3] ? ' on' : '') + '" data-tip="Mark as viewed"></span><span class="fp">' + d[0].split('/').pop() + '<small>' + d[0].split('/').slice(0, -1).join('/') + '</small></span><span class="pm"><span class="p">+' + d[1] + '</span> <span class="m">−' + d[2] + '</span></span></div>'; }).join('') + '</div>' +
+        '<div class="rdiff"><div class="rdh"><span class="mono" style="font-size:12.5px">' + f[0] + '</span><span class="seg2"><span class="on">Side by side</span><span>Inline</span></span><span class="qc-open" data-screen="editor" data-tip="Open this file in the full editor, at this line">Open in editor' + CHEV + '</span></div>' + diffView() + '</div></div>' +
+      '<div class="efoot"><span class="sp">Notes you leave on lines go to executor with Request changes, which opens its session.</span><button class="btn stop" type="button" data-tip="Reject the change. The agent is told it was denied and why.">Deny</button><button class="btn ghost" type="button" data-screen="session" data-tip="Opens executor’s session with your line notes as a message, so you can talk it through.">Request changes</button><button class="btn" type="button" data-tip="Accept. The agent carries on to its next step, such as merging.">Approve</button></div>';
+  }
+
+  /* ---------- editor: VS Code in the browser, with the hub's bar for commit state and agent activity ---------- */
+  function editorPage() {
+    var code = ["import { SessionEvent } from 'shared/validation/SessionEvent';", "", "// The client's view of every live session, built from socket events.", "export function reduce(state, e) {", "  switch (e.type) {", "    case 'answer': {", "      const turn = state.turns[e.sessionId];", "      turn.blocks[e.block] = (turn.blocks[e.block] ?? '') + e.text;", "      return { ...state };", "    }", "    case 'turnEnd': return closeTurn(state, e.sessionId);", "    default: return state;", "  }", "}"];
+    var tree = [['client', 0, 'dir'], ['pages', 1, 'dir'], ['Session.tsx', 2, 'M'], ['state', 1, 'dir'], ['sessions.ts', 2, 'M', 1], ['sessions.test.ts', 2, ''], ['server', 0, 'dirc'], ['shared', 0, 'dirc'], ['compose.yml', 0, ''], ['package.json', 0, '']];
+    return '<div class="hubbar"><span class="seg2"><span class="on">ai-hub ▾</span></span><span class="br">⎇ dev</span><span class="agentwarn" data-tip="An agent is changing files in this project right now. Edits to the same files can collide; the editor marks any file it touches.">● executor is working in ai-hub · edits to the same files can collide</span><span class="sp"></span><span class="unc" data-tip="Your edits stay on disk until you commit or discard them. Nothing is committed or thrown away on its own.">2 files changed · not committed</span><button class="btn" type="button">Commit…</button><button class="btn ghost" type="button" data-act="leave">Close editor</button></div>' +
+      '<div class="vsc"><div class="vact">' + ['M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z', 'M11 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM20 20l-4.5-4.5', 'M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 4-12 6', 'M4 6h16M4 12h16M4 18h10'].map(function (d, i) { return '<span class="' + (i === 0 ? 'on' : '') + '"><svg class="ic" viewBox="0 0 24 24"><path d="' + d + '"/></svg>' + (i === 2 ? '<b>2</b>' : '') + '</span>'; }).join('') + '</div>' +
+      '<div class="vexp"><div class="vh">Explorer · ai-hub</div>' + tree.map(function (t) { return '<div class="vt' + (t[3] ? ' on' : '') + '" style="padding-left:' + (10 + t[1] * 14) + 'px"><span class="vi">' + (t[2] === 'dir' ? '▾' : t[2] === 'dirc' ? '▸' : '') + '</span><span class="vn' + (t[2] === 'M' ? ' mod' : '') + '">' + t[0] + '</span>' + (t[2] === 'M' ? '<span class="vm">M</span>' : '') + '</div>'; }).join('') + '</div>' +
+      '<div class="vmain"><div class="vtabs"><span class="on">sessions.ts<i>●</i></span><span>Session.tsx<i>●</i></span></div><div class="vcode">' + code.map(function (l, i) { return '<div class="vl"><span class="vln">' + (i + 1) + '</span><span class="vtx">' + (i === 6 ? hl(l).replace('turn', '<span class="squig" data-tip="oxc: prefer-const is satisfied; this squiggle stands in for a live lint warning">turn</span>') : hl(l)) + '</span></div>'; }).join('') + '</div>' +
+      '<div class="vterm"><div class="vtt"><span class="on">Terminal</span><span>Problems · 1</span><span>Output</span><span class="dim" style="margin-left:auto;font-size:11.5px" data-tip="The terminal runs inside the project sandbox, like the agents do: it sees this project, nothing else on the machine.">sandboxed · ai-hub only</span></div><pre><span class="pr">ai-hub (sandbox) $</span> bun test client/state\nbun test v1.2.4\n\nclient/state/sessions.test.ts:\n<span class="g">✓</span> appends answer deltas by block [4ms]\n<span class="g">✓</span> closes the turn on turnEnd [1ms]\n\n<span class="g"> 3 pass</span>  0 fail\n<span class="pr">ai-hub (sandbox) $</span> <span class="cur"></span></pre></div></div>' +
+      '<div class="vstat"><span>⎇ dev*</span><span>2 changes</span><span class="sp"></span><span>Prettier ✓</span><span class="w">oxc · 1 warning</span><span>TypeScript 5.6</span><span>Ln 7, Col 13</span></div></div>' +
+      (state.editor === 'leave' ? '<div class="modal-back"></div><div class="modal" role="dialog" aria-label="Uncommitted changes"><div class="ph"><h3 class="h1" style="font-size:16px">2 files changed, not committed</h3></div><div class="mbody"><p class="dim" style="margin:0;font-size:13px">Your edits are saved on disk in ai-hub. Choose what happens to them; closing never commits or discards on its own.</p><div class="mag"><div class="mline chg"><span class="sg">M</span><span class="kd">ts</span><span>client/state/sessions.ts · +24 −3</span></div><div class="mline chg"><span class="sg">M</span><span class="kd">tsx</span><span>client/pages/Session.tsx · +6 −1</span></div></div></div><div class="efoot"><button class="btn stop" type="button" data-tip="Throws the edits away. Asks once more before it does.">Discard…</button><span class="sp"></span><button class="btn ghost" type="button" data-act="leave" data-tip="Leave them uncommitted. The editor, the project and the hub all keep showing them as uncommitted until you deal with them.">Keep for later</button><button class="btn" type="button">Commit…</button></div></div>' : '');
   }
 
   /* ---------- hub overview ---------- */
@@ -1267,6 +1414,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
   function render(s) {
     var navc = ' nav-' + s.nav;
     if (s.screen === 'hub') return { cls: 'S-ov' + navc, html: hubOverview() + chatDrawer() };
+    if (s.screen === 'inbox') return { cls: 'S-inbox' + navc, html: navPanel() + pw('side-p', inboxList()) + pw('', reviewView()) + chatDrawer() };
+    if (s.screen === 'editor') return { cls: 'S-editor' + navc, html: navPanel() + editorPage() + chatDrawer() };
     var side = s.screen === 'library' ? libList() : s.screen === 'usage' ? usageSide() : sessionList();
     var main = s.screen === 'library' ? editor() : s.screen === 'usage' ? usage() : session();
     var right = s.screen === 'session' ? (s.transcript === 'agents' ? agentPane() : s.transcript === 'split' ? actPane() : hud()) : s.screen === 'library' ? '<div class="hud">' + pw('', '<div class="pad" style="display:grid;gap:14px;padding-top:16px">' + (s.libsec === 'rules' ? ruleSide() : s.lib === 'bulk' && s.libsec === 'agents' ? bulkSide() : s.libsec === 'runbooks' ? '<div style="display:grid;gap:8px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">executor, planner</span></div>' : budget()) + '</div>') + '</div>' : hud();
@@ -1371,6 +1520,9 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     if (el.dataset.act === 'openrule') { state.libsec = 'rules'; state.rsel = el.dataset.id; }
     if (el.dataset.act === 'defx') state.defx = !state.defx;
     if (el.dataset.act === 'bconfirm') state.bconfirm = !state.bconfirm;
+    if (el.dataset.act === 'isel') state.isel = el.dataset.id;
+    if (el.dataset.act === 'dfile') state.dfile = +el.dataset.id;
+    if (el.dataset.act === 'leave') state.editor = state.editor === 'leave' ? 'work' : 'leave';
     if (el.dataset.act === 'bulk') state.bconfirm = false;
     if (el.dataset.act === 'att') { e.stopPropagation(); el.classList.toggle('on'); el.closest('.arow').classList.toggle('on'); return; }
     if (el.dataset.act === 'apause') state.paused[el.dataset.id] = !state.paused[el.dataset.id];
@@ -1384,7 +1536,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     state.chat = state.chatOpen ? 'open' : 'closed';
     document.querySelectorAll('.seg button').forEach(function (b) { b.setAttribute('aria-pressed', String(state[b.dataset.k] === b.dataset.v)); });
     document.getElementById('app').innerHTML = appHTML(state);
-    var keys = state.screen === 'library' ? ['chat', 'lib'] : state.screen === 'session' ? ['transcript'] : ['screen', 'chat'];
+    var keys = state.screen === 'library' ? ['chat', 'lib'] : state.screen === 'session' ? ['transcript'] : state.screen === 'editor' ? ['screen', 'editor'] : ['screen', 'chat'];
     document.getElementById('notes').innerHTML = keys.map(function (k) { var i = find(k, state[k]); return '<span><b>' + i[1] + '</b> ' + i[2] + '</span>'; }).join('');
     try { localStorage.setItem('hub-lab-16', JSON.stringify(state)); } catch (e) {}
     // a live transcript follows the newest output, as the real one will while a turn streams
