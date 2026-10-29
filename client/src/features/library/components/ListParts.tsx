@@ -178,8 +178,8 @@ export const LinkMark = (): ReactElement => (
 );
 
 /**
- * "Sort by Name Tokens …" for a list that has no column header of its own, such as the sidebar:
- * the same header buttons as a table's, so a click orders by the column, a second reverses it,
+ * "Name Tokens …" for a list that has no column header of its own, such as the sidebar: the same
+ * header buttons as a table's, so a click orders by the column, a second reverses it,
  * and an arrow marks the active one.
  */
 export const SortBar = <Row,>({
@@ -197,9 +197,8 @@ export const SortBar = <Row,>({
   <div role="table" aria-label={`Sort ${noun}`}>
     <div
       role="row"
-      className="flex items-center gap-3 px-0.5 text-meta leading-none font-medium text-faint"
+      className="flex flex-wrap items-center gap-x-2 gap-y-1 px-0.5 text-meta leading-none font-medium whitespace-nowrap text-faint"
     >
-      <span>Sort by</span>
       {columns.map((column) => (
         <SortableTableHeader
           key={column.key}
