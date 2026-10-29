@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import type { RowUpdatedMessage } from './RowUpdated';
 import type { SessionEvent } from './SessionEvent';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
@@ -56,9 +57,13 @@ export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
  * pong        the answer to ping
  * error       a client message was refused; `message` is safe to show a user. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
+ * rowUpdated  a library row (agent, rule, runbook, role) or a project changed on the server after the
+ *             response that saved it, carrying the fresh row (RowUpdated.ts). Sent to every
+ *             connection of the row's owner, whatever session it follows.
  */
 export type ServerMessage =
   | SessionEvent
+  | RowUpdatedMessage
   | { type: 'subscribed'; sessionId: string }
   | { type: 'pong' }
   | { type: 'error'; message: string };

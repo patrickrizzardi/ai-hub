@@ -5,6 +5,10 @@ import Runbook from '../../database/models/Runbook';
 import { renderHeader, renderRule } from '../../../shared/utils/libraryText';
 import { isHubTool } from '../../../shared/validation/Claude';
 import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
+import { findAgent } from './agents';
+import { publishRowUpdated } from './rowUpdated';
+import { viewOfRule } from './rules';
+import { viewOfRunbook } from './runbooks';
 
 /*
  * Measures the token counts of rules, runbooks (headerTokens and contentTokens) and agents
@@ -14,6 +18,10 @@ import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
  * session), which is why countWorker.ts does it in the background. A count is written only where
  * the text is still the text that was measured, so a slow measurement of old text can never
  * store a count on text that has been edited since.
+ *
+ * A count that lands is pushed to the row's owner as a "row updated" message carrying the fresh
+ * row (rowUpdated.ts), once for a row however many of its counts landed in the one pass: the save
+ * that created the text already answered with the counts null.
  */
 
 export type LibraryTable = 'rules' | 'runbooks';
@@ -101,8 +109,31 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
     needHeader ? renderHeader(row) : '',
     needContent ? contentText(table, row) : '',
   ]);
-  if (needHeader) await storeHeaderTokens(table, id, row, header);
-  if (needContent) await storeContentTokens(table, id, row, content);
+  // each store says whether it landed: it does not when the text changed under the measurement
+  const stored = [
+    needHeader && (await storeHeaderTokens(table, id, row, header)),
+    needContent && (await storeContentTokens(table, id, row, content)),
+  ];
+  if (stored.includes(true)) await pushRow(table, row.userId, id);
+};
+
+// Sends the row as it is now to its owner. A row deleted since the count landed has nothing to send.
+const pushRow = async (table: LibraryTable, userId: number, id: number): Promise<void> => {
+  const row = await findRow(table, id);
+  if (row === null) return;
+  if (table === 'rules') {
+    publishRowUpdated(userId, {
+      type: 'rowUpdated',
+      kind: 'rule',
+      row: await viewOfRule(row as Rule),
+    });
+  } else {
+    publishRowUpdated(userId, {
+      type: 'rowUpdated',
+      kind: 'runbook',
+      row: await viewOfRunbook(row),
+    });
+  }
 };
 
 // An agent's two counts, measuring and storing whichever is null. Each is written only where the
@@ -111,29 +142,44 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
 // agent's text, and the context breakdown measures them on its own (context/contextConstants.ts).
 export const agentCounts = async (
   agent: Agent,
-): Promise<{ definitionTokens: number; toolsTokens: number }> => {
+): Promise<{ definitionTokens: number; toolsTokens: number; stored: boolean }> => {
   const { id, definition, tools, definitionTokens, toolsTokens } = agent;
-  if (definitionTokens !== null && toolsTokens !== null) return { definitionTokens, toolsTokens };
+  if (definitionTokens !== null && toolsTokens !== null) {
+    return { definitionTokens, toolsTokens, stored: false };
+  }
 
   const [measuredDefinition = 0, measuredTools] = await Promise.all([
     definitionTokens ?? measureTokens([definition]).then(([n]) => n),
     toolsTokens ?? measureToolTokens(tools.filter((name) => !isHubTool(name))),
   ]);
+  let stored = false;
   if (definitionTokens === null) {
-    await Agent.update(
+    const [count] = await Agent.update(
       { definitionTokens: measuredDefinition },
       { where: { id, definition }, silent: true },
     );
+    stored ||= count === 1;
   }
   if (toolsTokens === null) {
-    await Agent.update({ toolsTokens: measuredTools }, { where: { id, tools }, silent: true });
+    const [count] = await Agent.update(
+      { toolsTokens: measuredTools },
+      { where: { id, tools }, silent: true },
+    );
+    stored ||= count === 1;
   }
-  return { definitionTokens: measuredDefinition, toolsTokens: measuredTools };
+  return { definitionTokens: measuredDefinition, toolsTokens: measuredTools, stored };
 };
 
 const measureAgent = async (id: number): Promise<void> => {
   const agent = await Agent.findByPk(id);
-  if (agent !== null) await agentCounts(agent);
+  if (agent === null) return;
+  if ((await agentCounts(agent)).stored) {
+    publishRowUpdated(agent.userId, {
+      type: 'rowUpdated',
+      kind: 'agent',
+      row: await findAgent(agent.userId, id),
+    });
+  }
 };
 
 const findUnmeasuredAgentIds = async (): Promise<Array<number>> => {

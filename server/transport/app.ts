@@ -1,12 +1,13 @@
 import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
+import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
 import { registerRoutes } from './http/routes';
 import { log, logLevel } from './log';
 import { createRateLimitClient } from './redis';
 import { readAllowedOrigins, websocketOptions } from './ws/options';
-import { registerSessionSocket } from './ws/sessions';
+import { registerSessionSocket, userChannel } from './ws/sessions';
 
 /*
  * The configured server, not yet listening. What the library already does is configuration here
@@ -69,5 +70,10 @@ export const createApp = async (): Promise<YinzerFlow> => {
   registerHooks(app);
   registerRoutes(app);
   registerSessionSocket(app, allowedOrigins);
+  // what modules push after a response (a token count, a finished clone) goes to the owner's
+  // connections, all of them
+  setRowUpdatePublisher((userId, message) => {
+    app.publish(userChannel(userId), JSON.stringify(message));
+  });
   return app;
 };

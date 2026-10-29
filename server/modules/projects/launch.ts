@@ -15,7 +15,7 @@ import { isWorkspacePath } from './workspace';
  * composite foreign keys (migration 14) make the database refuse a link whose agent or project
  * belongs to a different user, so a link owned by this caller means the agent and the project are
  * both the caller's. A project that is not attached, not the caller's, missing, without a
- * workspace, or whose directory is gone all answer the same 'notFound' with the same message, so a
+ * finished workspace (a clone still running or failed), or whose directory is gone all answer the same 'notFound' with the same message, so a
  * probe learns nothing about which ids exist. A workspace path outside PROJECTS_ROOT is refused
  * the same way: the cwd of an agent must never be the hub's own tree.
  *
@@ -44,7 +44,8 @@ export const resolveLaunchProject = async (
   const link = await AgentProject.findOne({ where: { agentId, projectId, userId } });
   if (link === null) throw refused();
   const project = await Project.findOne({ where: { id: projectId, userId } });
-  const cwd = project?.workspacePath ?? null;
+  // a clone still running (or failed) has no finished workspace to launch in
+  const cwd = project?.status === 'ready' ? project.workspacePath : null;
   if (cwd === null || !isWorkspacePath(cwd) || !(await isDirectory(cwd))) throw refused();
   return { cwd };
 };

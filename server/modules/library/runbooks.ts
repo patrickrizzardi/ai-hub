@@ -1,10 +1,15 @@
 import * as v from 'valibot';
 import AgentRunbook from '../../database/models/AgentRunbook';
 import Runbook from '../../database/models/Runbook';
+import RunbookRole from '../../database/models/RunbookRole';
+import { sequelize } from '../../database/models';
+import type { Transaction } from 'sequelize';
 import type { AgentSummary } from '../../../shared/validation/Agent';
-import { RunbookInputSchema } from '../../../shared/validation/Runbook';
+import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
+import type { RunbookView } from '../../../shared/validation/Runbook';
 import { findAgentSummaries } from './agents';
 import { LibraryError, nameTaken } from './errors';
+import { assertRolesOwned } from './roles';
 
 /*
  * A user's runbooks: every way to read and write them, shaped exactly like rules.ts (see there for
@@ -12,14 +17,48 @@ import { LibraryError, nameTaken } from './errors';
  * from every agent that used it (the agentRunbooks link cascades).
  */
 
-export const findAllRunbooks = async (userId: number): Promise<Array<Runbook>> =>
-  Runbook.findAll({ where: { userId }, order: [['name', 'ASC']] });
-
-export const findRunbook = async (userId: number, id: number): Promise<Runbook> => {
-  const runbook = await Runbook.findOne({ where: { id, userId } });
-  if (runbook === null) throw new LibraryError('No such runbook', 'notFound');
-  return runbook;
+// The runbooks with the ids of their roles, the shape the API returns.
+export const viewsOfRunbooks = async (
+  rows: Array<Runbook>,
+  transaction?: Transaction,
+): Promise<Array<RunbookView>> => {
+  if (rows.length === 0) return [];
+  const links = await RunbookRole.findAll({
+    where: { runbookId: rows.map((row) => row.id) },
+    ...(transaction === undefined ? {} : { transaction }),
+  });
+  return rows.map((row) => ({
+    ...row.get({ plain: true }),
+    roleIds: links
+      .filter((link) => link.runbookId === row.id)
+      .map((link) => link.roleId)
+      .sort((x, y) => x - y),
+  }));
 };
+
+export const viewOfRunbook = async (
+  row: Runbook,
+  transaction?: Transaction,
+): Promise<RunbookView> => {
+  const [view] = await viewsOfRunbooks([row], transaction);
+  if (view === undefined) throw new LibraryError('No such runbook', 'notFound');
+  return view;
+};
+
+export const findAllRunbooks = async (userId: number): Promise<Array<RunbookView>> =>
+  viewsOfRunbooks(await Runbook.findAll({ where: { userId }, order: [['name', 'ASC']] }));
+
+const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
+  const row = await Runbook.findOne({ where: { id, userId } });
+  if (row === null) throw new LibraryError('No such runbook', 'notFound');
+  return row;
+};
+
+export const findRunbook = async (userId: number, id: number): Promise<RunbookView> =>
+  viewOfRunbook(await findRunbookRow(userId, id));
+
+// The runbook as a row, for what only needs its text.
+export const findRunbookModel = findRunbookRow;
 
 // The user's runbooks among these ids; an id that is not the user's is simply not returned.
 export const findRunbooksByIds = async (
@@ -28,10 +67,29 @@ export const findRunbooksByIds = async (
 ): Promise<Array<Runbook>> =>
   ids.length === 0 ? [] : Runbook.findAll({ where: { id: ids, userId } });
 
-export const saveRunbook = async (userId: number, input: unknown): Promise<Runbook> => {
-  const fields = v.parse(RunbookInputSchema, input);
+// Replaces the runbook's roles with these (already owned) ones.
+const replaceRoles = async (
+  userId: number,
+  runbookId: number,
+  roleIds: Array<number>,
+  transaction: Transaction,
+): Promise<void> => {
+  await assertRolesOwned(userId, roleIds, transaction);
+  await RunbookRole.destroy({ where: { runbookId }, transaction });
+  await RunbookRole.bulkCreate(
+    roleIds.map((roleId) => ({ runbookId, roleId, userId })),
+    { transaction },
+  );
+};
+
+export const saveRunbook = async (userId: number, input: unknown): Promise<RunbookView> => {
+  const { roleIds, ...fields } = v.parse(RunbookInputSchema, input);
   try {
-    return await Runbook.create({ ...fields, userId });
+    return await sequelize.transaction(async (transaction) => {
+      const created = await Runbook.create({ ...fields, userId }, { transaction });
+      await replaceRoles(userId, created.id, roleIds, transaction);
+      return { ...created.get({ plain: true }), roleIds };
+    });
   } catch (error) {
     throw nameTaken('runbook', error);
   }
@@ -41,17 +99,21 @@ export const updateRunbook = async (
   userId: number,
   id: number,
   input: unknown,
-): Promise<Runbook> => {
-  const fields = v.parse(RunbookInputSchema, input);
+): Promise<RunbookView> => {
+  const { roleIds, ...fields } = v.parse(RunbookUpdateSchema, input);
   try {
-    const [count, [updated]] = await Runbook.update(fields, {
-      where: { id, userId },
-      returning: true,
+    return await sequelize.transaction(async (transaction) => {
+      const [count, [updated]] = await Runbook.update(fields, {
+        where: { id, userId },
+        returning: true,
+        transaction,
+      });
+      if (count === 0 || updated === undefined) {
+        throw new LibraryError('No such runbook', 'notFound');
+      }
+      await replaceRoles(userId, id, roleIds, transaction);
+      return { ...updated.get({ plain: true }), roleIds };
     });
-    if (count === 0 || updated === undefined) {
-      throw new LibraryError('No such runbook', 'notFound');
-    }
-    return updated;
   } catch (error) {
     throw nameTaken('runbook', error);
   }
@@ -67,7 +129,7 @@ export const findRunbookAgents = async (
   userId: number,
   id: number,
 ): Promise<Array<AgentSummary>> => {
-  await findRunbook(userId, id);
+  await findRunbookRow(userId, id);
   const links = await AgentRunbook.findAll({ where: { runbookId: id, userId } });
   return findAgentSummaries(
     userId,

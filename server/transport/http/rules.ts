@@ -19,13 +19,9 @@ import { idParam } from './params';
  * returns the full row, token counts still null until the background measurement lands.
  */
 export const registerRuleRoutes = (api: RouteGroup): void => {
-  api.get('/rules', async (ctx: AuthedContext) =>
-    (await findAllRules(ctx.state.userId)).map((rule) => rule.get({ plain: true })),
-  );
+  api.get('/rules', async (ctx: AuthedContext) => findAllRules(ctx.state.userId));
 
-  api.get('/rules/:id', async (ctx: AuthedContext) =>
-    (await findRule(ctx.state.userId, idParam(ctx))).get({ plain: true }),
-  );
+  api.get('/rules/:id', async (ctx: AuthedContext) => findRule(ctx.state.userId, idParam(ctx)));
 
   api.get('/rules/:id/agents', async (ctx: AuthedContext) =>
     findRuleAgents(ctx.state.userId, idParam(ctx)),
@@ -34,11 +30,11 @@ export const registerRuleRoutes = (api: RouteGroup): void => {
   api.post('/rules', async (ctx: AuthedContext) => {
     const rule = await saveRule(ctx.state.userId, ctx.request.body);
     ctx.response.setStatusCode(httpStatusCode.created);
-    return rule.get({ plain: true });
+    return rule;
   });
 
   api.put('/rules/:id', async (ctx: AuthedContext) =>
-    (await updateRule(ctx.state.userId, idParam(ctx), ctx.request.body)).get({ plain: true }),
+    updateRule(ctx.state.userId, idParam(ctx), ctx.request.body),
   );
 
   api.delete('/rules/:id', async (ctx: AuthedContext) => {

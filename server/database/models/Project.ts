@@ -15,6 +15,8 @@ export default class Project
   declare readonly name: string;
   declare readonly githubUrl: string | null;
   declare readonly workspacePath: string | null;
+  declare readonly status: ProjectAttributes['status'];
+  declare readonly failure: string | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -48,6 +50,17 @@ Project.init(
       allowNull: true,
     },
     workspacePath: {
+      type: DataTypes.TEXT,
+      allowNull: true,
+    },
+    // 'cloning' until the clone finishes; the database checks the values and that `failure` is set
+    // exactly when the status is 'failed' (migration 31).
+    status: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'ready',
+    },
+    failure: {
       type: DataTypes.TEXT,
       allowNull: true,
     },

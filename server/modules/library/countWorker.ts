@@ -5,7 +5,7 @@ import { measureMissing } from './tokenCounts';
  * row is saved with null counts (and the database nulls them again whenever the text changes), and
  * this worker measures whatever is null. Nothing that writes a rule, runbook or agent has to know
  * counts exist, and a row written any other way (a script, SQL, a future import) is picked up too.
- * Nothing is pushed to a client when a count lands.
+ * When a count lands the row is pushed to its owner (tokenCounts.ts, rowUpdated.ts).
  *
  * It polls rather than listening for changes: one pass is a few cheap queries on small tables, and
  * a saved row is measured within a few seconds, about as long as measuring itself takes. A

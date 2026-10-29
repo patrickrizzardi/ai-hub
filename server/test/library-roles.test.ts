@@ -1,0 +1,647 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * Roles, role links, exclusions, the agent's resolved rules and runbooks, bulk edit, the tool
+ * catalog and the "row updated" push, through the real HTTP layer and a real database
+ * (harness.ts). Run with the compose stack up: see the harness header.
+ */
+
+let h: Harness;
+
+beforeAll(async () => {
+  // the count seam: a count is the text's length, so a test can tell what was measured
+  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+}, 120_000);
+
+afterAll(async () => {
+  await h.stop();
+}, 60_000);
+
+const LIVENESS = 30_000;
+
+// every response here is whatever the endpoint answered; tests read fields off it directly
+// oxlint-disable-next-line typescript/no-explicit-any -- see above
+type Json = any;
+
+const create = async (user: number, path: string, body: object, status = 201): Promise<Json> => {
+  const res = await h.api(user, 'POST', `/api/v1/${path}`, body);
+  expect(res.status).toBe(status);
+  return res.json;
+};
+
+const role = async (user: number, name: string): Promise<number> =>
+  (await create(user, 'roles', { name })).id as number;
+
+const rule = async (user: number, name: string, extra: object = {}): Promise<number> =>
+  (
+    await create(user, 'rules', {
+      name,
+      description: `About ${name}`,
+      content: `Content of ${name}`,
+      trigger: { by: 'ALWAYS' },
+      ...extra,
+    })
+  ).id as number;
+
+const runbook = async (user: number, name: string, extra: object = {}): Promise<number> =>
+  (
+    await create(user, 'runbooks', {
+      name,
+      description: `About ${name}`,
+      content: `Body of ${name}`,
+      ...extra,
+    })
+  ).id as number;
+
+const agentBody = (name: string, extra: object = {}): object => ({
+  name,
+  definition: `You are ${name}.`,
+  defaultModel: 'haiku',
+  defaultEffort: 'low',
+  tools: [],
+  ...extra,
+});
+
+const agent = async (user: number, name: string, extra: object = {}): Promise<number> =>
+  (await create(user, 'agents', agentBody(name, extra))).id as number;
+
+const getAgent = async (user: number, id: number): Promise<Json> => {
+  const res = await h.api(user, 'GET', `/api/v1/agents/${id}`);
+  expect(res.status).toBe(200);
+  return res.json;
+};
+
+// stores token counts the way the count worker does, so a test can set the figures it expects
+const setTokens = async (
+  table: 'rules' | 'runbooks',
+  id: number,
+  tokens: number | null,
+): Promise<void> => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(
+    `UPDATE "${table}" SET "headerTokens" = ${tokens ?? 'NULL'}, "contentTokens" = ${tokens ?? 'NULL'} WHERE "id" = ${id}`,
+  );
+};
+
+// First in the file on purpose: measureMissing measures every row the database holds, and an agent
+// with an SDK tool in its list is measured by a real token-count call this suite has no seam for.
+describe('the "row updated" push', () => {
+  // High tier (data integrity: what a client believes about a row). Bug caught: a count that lands
+  // after a save never reaching the open client, a push sent to one connection only, or to another
+  // user's connections (a leak of row contents), or sent twice for one row.
+  test(
+    "a measured count reaches every connection of the owner once, and nobody else's",
+    async () => {
+      const owner = await h.newUser();
+      const stranger = await h.newUser();
+      const [one, two, other] = [h.connect(owner), h.connect(owner), h.connect(stranger)];
+      await Promise.all([one.opened, two.opened, other.opened]);
+      const saved = await rule(owner, 'Counted');
+      const worker = await agent(owner, 'Counted worker');
+      expect((await h.api(owner, 'GET', `/api/v1/rules/${saved}`)).json.contentTokens).toBeNull();
+
+      const { measureMissing } = await import('../modules/library/tokenCounts');
+      await measureMissing();
+
+      const isRule = (message: Json): boolean =>
+        message.type === 'rowUpdated' && message.kind === 'rule';
+      const isAgent = (message: Json): boolean =>
+        message.type === 'rowUpdated' && message.kind === 'agent';
+      for (const client of [one, two]) {
+        const rulePush = await client.next(isRule);
+        expect(rulePush.row.id).toBe(saved);
+        expect(rulePush.row.contentTokens).toBeGreaterThan(0);
+        expect(rulePush.row.headerTokens).toBeGreaterThan(0);
+        expect(rulePush.row.roleIds).toEqual([]);
+        const agentPush = await client.next(isAgent);
+        expect(agentPush.row.id).toBe(worker);
+        expect(agentPush.row.definitionTokens).toBeGreaterThan(0);
+        expect(client.received.filter(isRule)).toHaveLength(1);
+      }
+      expect(other.received.filter((message: Json) => message.type === 'rowUpdated')).toEqual([]);
+      await Promise.all([one.close(), two.close(), other.close()]);
+    },
+    LIVENESS,
+  );
+});
+
+describe('the roles endpoints', () => {
+  // Medium tier (an endpoint and the error state a caller handles differently). Bug caught: a
+  // duplicate name that differs only in case answering 201 (or 500), a rename that cannot keep a
+  // role's own name, a list in the database's collation order, and a name taken by another user
+  // blocking this one.
+  test(
+    'create, list, get, rename and delete, with names unique per user ignoring case',
+    async () => {
+      const user = await h.newUser();
+      const other = await h.newUser();
+      const created = await create(user, 'roles', { name: '  Front   end ' });
+      expect(created.name).toBe('Front end');
+      const qa = await create(user, 'roles', { name: 'qa' });
+      await create(user, 'roles', { name: 'Back end' });
+
+      const duplicate = await h.api(user, 'POST', '/api/v1/roles', { name: 'QA' });
+      expect(duplicate.status).toBe(409);
+      expect(duplicate.json.error).toContain('already have');
+      expect((await h.api(user, 'POST', '/api/v1/roles', { name: 'FRONT END' })).status).toBe(409);
+      expect((await h.api(other, 'POST', '/api/v1/roles', { name: 'QA' })).status).toBe(201);
+
+      expect(
+        ((await h.api(user, 'GET', '/api/v1/roles')).json as Array<Json>).map((r) => r.name),
+      ).toEqual(['Back end', 'Front end', 'qa']);
+      const renamed = await h.api(user, 'PUT', `/api/v1/roles/${qa.id}`, { name: 'QA' });
+      expect(renamed.status).toBe(200);
+      expect(renamed.json.name).toBe('QA');
+      expect(
+        (await h.api(user, 'PUT', `/api/v1/roles/${qa.id}`, { name: 'back end' })).status,
+      ).toBe(409);
+      expect((await h.api(user, 'GET', `/api/v1/roles/${qa.id}`)).json.name).toBe('QA');
+
+      expect((await h.api(user, 'DELETE', `/api/v1/roles/${qa.id}`)).status).toBe(204);
+      expect((await h.api(user, 'GET', `/api/v1/roles/${qa.id}`)).status).toBe(404);
+    },
+    LIVENESS,
+  );
+
+  // High tier (authorization). Bug caught: a roles endpoint, a role link or an exclusion that
+  // forgets to scope by user, so user B reads, renames, deletes or links user A's role (an IDOR),
+  // or links user A's rule as an exclusion, silently or as a 500 from the database key.
+  test(
+    "user B cannot reach user A's roles, join them, or exclude A's rules",
+    async () => {
+      const a = await h.newUser();
+      const b = await h.newUser();
+      const theirs = await role(a, 'Theirs');
+      const theirRule = await rule(a, 'Their rule');
+      const theirRunbook = await runbook(a, 'Their runbook');
+      const item = `/api/v1/roles/${theirs}`;
+
+      expect((await h.api(b, 'GET', item)).status).toBe(404);
+      expect((await h.api(b, 'PUT', item, { name: 'Taken' })).status).toBe(404);
+      expect((await h.api(b, 'DELETE', item)).status).toBe(404);
+      expect((await h.api(b, 'GET', `${item}/delete-impact`)).status).toBe(404);
+      expect((await h.api(b, 'GET', `${item}/join-preview?itemKind=rule`)).status).toBe(404);
+      expect((await h.api(b, 'GET', '/api/v1/roles')).json).toEqual([]);
+
+      const myRule = await rule(b, 'Mine');
+      const refused: Array<[string, string, object]> = [
+        ['POST', 'agents', agentBody('A', { roleIds: [theirs] })],
+        ['POST', 'agents', agentBody('A', { excludedRuleIds: [theirRule] })],
+        ['POST', 'agents', agentBody('A', { excludedRunbookIds: [theirRunbook] })],
+        [
+          'POST',
+          'rules',
+          {
+            name: 'R',
+            description: 'd',
+            content: 'c',
+            trigger: { by: 'ALWAYS' },
+            roleIds: [theirs],
+          },
+        ],
+        ['POST', 'runbooks', { name: 'B', description: 'd', content: 'c', roleIds: [theirs] }],
+      ];
+      for (const [method, path, body] of refused) {
+        expect((await h.api(b, method, `/api/v1/${path}`, body)).status).toBe(404);
+      }
+      const mine = await agent(b, 'Mine');
+      const update = await h.api(
+        b,
+        'PUT',
+        `/api/v1/agents/${mine}`,
+        agentBody('Mine', {
+          roleIds: [theirs],
+          ruleIds: [],
+          runbookIds: [],
+          projectIds: [],
+          excludedRuleIds: [],
+          excludedRunbookIds: [],
+        }),
+      );
+      expect(update.status).toBe(404);
+      const updateRule = await h.api(b, 'PUT', `/api/v1/rules/${myRule}`, {
+        name: 'Mine',
+        description: 'd',
+        content: 'c',
+        trigger: { by: 'ALWAYS' },
+        roleIds: [theirs],
+      });
+      expect(updateRule.status).toBe(404);
+
+      expect((await getAgent(b, mine)).roleIds).toEqual([]);
+      expect((await h.api(b, 'GET', `/api/v1/rules/${myRule}`)).json.roleIds).toEqual([]);
+      expect((await h.api(b, 'GET', '/api/v1/agents')).json).toHaveLength(1);
+      expect((await h.api(a, 'GET', item)).status).toBe(200);
+    },
+    LIVENESS,
+  );
+
+  // High tier (data integrity). Bug caught: a role delete that leaves the role on an agent, rule or
+  // runbook (a ghost id the client cannot resolve), takes items an agent still gets through another
+  // role, or erases an agent's own exclusions with it.
+  test(
+    'deleting a role detaches it everywhere and touches nothing else',
+    async () => {
+      const user = await h.newUser();
+      const [r1, r2] = [await role(user, 'One'), await role(user, 'Two')];
+      const viaOne = await rule(user, 'Via one', { roleIds: [r1] });
+      const viaTwo = await rule(user, 'Via two', { roleIds: [r2] });
+      const excluded = await rule(user, 'Excluded', { roleIds: [r1] });
+      const book = await runbook(user, 'Book', { roleIds: [r1, r2] });
+      const worker = await agent(user, 'Worker', {
+        roleIds: [r1, r2],
+        excludedRuleIds: [excluded],
+      });
+
+      expect((await h.api(user, 'DELETE', `/api/v1/roles/${r1}`)).status).toBe(204);
+
+      const after = await getAgent(user, worker);
+      expect(after.roleIds).toEqual([r2]);
+      expect(after.excludedRuleIds).toEqual([excluded]);
+      expect((await h.api(user, 'GET', `/api/v1/rules/${viaOne}`)).json.roleIds).toEqual([]);
+      expect((await h.api(user, 'GET', `/api/v1/rules/${viaTwo}`)).json.roleIds).toEqual([r2]);
+      expect((await h.api(user, 'GET', `/api/v1/runbooks/${book}`)).json.roleIds).toEqual([r2]);
+      const attached = (after.rules.groups as Array<Json>)
+        .flatMap((group) => group.items as Array<Json>)
+        .filter((entry) => entry.attached)
+        .map((entry) => entry.name);
+      expect(attached).toEqual(['Via two']);
+      expect(after.runbooks.attachedCount).toBe(1);
+      expect((await h.api(user, 'GET', `/api/v1/roles/${r1}`)).status).toBe(404);
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (an endpoint's answer the client shows before a destructive step). Bug caught: an
+  // impact that lists items the agent keeps (by hand, or through its other role) or already
+  // excluded, or that counts them in the delta.
+  test(
+    'delete-impact lists only what an agent would really stop getting',
+    async () => {
+      const user = await h.newUser();
+      const [dev, qa] = [await role(user, 'Dev'), await role(user, 'QA')];
+      const onlyDev = await rule(user, 'Only dev', { roleIds: [dev] });
+      const both = await rule(user, 'Both', { roleIds: [dev, qa] });
+      const byHand = await rule(user, 'By hand', { roleIds: [dev] });
+      const dropped = await rule(user, 'Dropped', { roleIds: [dev] });
+      const book = await runbook(user, 'Book', { roleIds: [dev] });
+      for (const id of [onlyDev, both, byHand, dropped]) await setTokens('rules', id, 10);
+      await setTokens('runbooks', book, 4);
+      const hit = await agent(user, 'Hit', {
+        roleIds: [dev, qa],
+        ruleIds: [byHand],
+        excludedRuleIds: [dropped],
+      });
+      await agent(user, 'Untouched', { roleIds: [qa] });
+
+      const impact = (await h.api(user, 'GET', `/api/v1/roles/${dev}/delete-impact`)).json;
+      expect(impact.role).toEqual({ id: dev, name: 'Dev' });
+      expect(impact.agents).toHaveLength(1);
+      expect(impact.agents[0].agent).toEqual({ id: hit, name: 'Hit' });
+      expect(impact.agents[0].lostRules.map((r: Json) => r.name)).toEqual(['Only dev']);
+      expect(impact.agents[0].lostRunbooks.map((r: Json) => r.name)).toEqual(['Book']);
+      expect(impact.agents[0].delta).toEqual({ upFront: -14, onDemand: 0, complete: true });
+      expect((await getAgent(user, hit)).roleIds).toEqual([dev, qa]);
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (an endpoint). Bug caught: a join preview that lists agents that already get the
+  // item (by hand, by another role) or exclude it, prices an unsaved item, or writes.
+  test(
+    'join-preview lists the agents the role would newly give an item, and prices it',
+    async () => {
+      const user = await h.newUser();
+      const [dev, qa] = [await role(user, 'Dev'), await role(user, 'QA')];
+      const item = await rule(user, 'Item', { roleIds: [qa], trigger: { by: 'RELEVANCE' } });
+      await setTokens('rules', item, 12);
+      const joins = await agent(user, 'Joins', { roleIds: [dev] });
+      await agent(user, 'Has it', { roleIds: [dev, qa] });
+      await agent(user, 'By hand', { roleIds: [dev], ruleIds: [item] });
+      await agent(user, 'Excludes', { roleIds: [dev], excludedRuleIds: [item] });
+      await agent(user, 'No role');
+
+      const preview = (
+        await h.api(user, 'GET', `/api/v1/roles/${dev}/join-preview?itemKind=rule&itemId=${item}`)
+      ).json;
+      expect(preview.role).toEqual({ id: dev, name: 'Dev' });
+      expect(preview.agents).toEqual([
+        {
+          agent: { id: joins, name: 'Joins' },
+          delta: { upFront: 0, onDemand: 12, complete: true },
+        },
+      ]);
+
+      const unsaved = (
+        await h.api(user, 'GET', `/api/v1/roles/${dev}/join-preview?itemKind=runbook`)
+      ).json;
+      expect(unsaved.agents).toHaveLength(4);
+      expect(unsaved.agents[0].delta).toEqual({ upFront: 0, onDemand: 0, complete: false });
+      expect(
+        (await h.api(user, 'GET', `/api/v1/roles/${dev}/join-preview?itemKind=rule&itemId=999999`))
+          .status,
+      ).toBe(404);
+      expect((await h.api(user, 'GET', `/api/v1/roles/${dev}/join-preview`)).status).toBe(400);
+    },
+    LIVENESS,
+  );
+});
+
+describe('the rules and runbooks an agent gets', () => {
+  // High tier (the rule that decides what an agent is sent). Bug caught: an agent detail whose
+  // groups, flags, also-roles or totals disagree with who actually gets an item: an excluded rule
+  // counted, a rule in two roles counted twice or shown in the wrong group, an unmeasured count
+  // read as zero, or a hand-attached rule hidden.
+  test(
+    "the agent's detail groups every item by why it is there, and totals each once",
+    async () => {
+      const user = await h.newUser();
+      const [qa, dev, ops] = [
+        await role(user, 'qa'),
+        await role(user, 'Dev'),
+        await role(user, 'Ops'),
+      ];
+      const both = await rule(user, 'Both', { roleIds: [qa, dev] });
+      const qaOnly = await rule(user, 'QA only', { roleIds: [qa], trigger: { by: 'RELEVANCE' } });
+      const hand = await rule(user, 'Hand', { trigger: { by: 'GLOB', globs: ['*.ts'] } });
+      const excluded = await rule(user, 'Excl', { roleIds: [dev] });
+      const free = await rule(user, 'Free');
+      const other = await rule(user, 'Other', { roleIds: [ops] });
+      for (const [id, tokens] of [
+        [both, 10],
+        [qaOnly, 5],
+        [hand, 7],
+        [excluded, 3],
+        [other, 2],
+      ] as const) {
+        await setTokens('rules', id, tokens);
+      }
+      const book = await runbook(user, 'Book', { roleIds: [qa] });
+      await setTokens('runbooks', book, 4);
+      const worker = await agent(user, 'Worker', {
+        roleIds: [qa, dev],
+        ruleIds: [hand],
+        excludedRuleIds: [excluded],
+      });
+
+      const detail = await getAgent(user, worker);
+      expect(detail.roles.map((r: Json) => r.name)).toEqual(['Dev', 'qa']);
+      const shape = (groups: Array<Json>): Array<unknown> =>
+        groups.map((group) => [
+          group.kind,
+          group.role?.name ?? null,
+          group.items.map((i: Json) => [i.name, i.attached, i.byHand, i.excluded, i.alsoRoleIds]),
+        ]);
+      expect(shape(detail.rules.groups)).toEqual([
+        [
+          'via',
+          'Dev',
+          [
+            ['Both', true, false, false, [qa]],
+            ['Excl', false, false, true, []],
+          ],
+        ],
+        ['via', 'qa', [['QA only', true, false, false, []]]],
+        ['hand', null, [['Hand', true, true, false, []]]],
+        ['available', 'Ops', [['Other', false, false, false, []]]],
+        ['available', null, [['Free', false, false, false, []]]],
+      ]);
+      expect(detail.rules.attachedCount).toBe(3);
+      expect(detail.rules.totals).toEqual({ upFront: 10, onDemand: 12, complete: true });
+      expect(shape(detail.runbooks.groups)).toEqual([
+        ['via', 'Dev', []],
+        ['via', 'qa', [['Book', true, false, false, []]]],
+      ]);
+      expect(detail.runbooks.totals).toEqual({ upFront: 4, onDemand: 0, complete: true });
+
+      // a count not measured yet is incomplete, never zero
+      await setTokens('rules', both, null);
+      const pending = await getAgent(user, worker);
+      expect(pending.rules.totals).toEqual({ upFront: 0, onDemand: 12, complete: false });
+      expect(free).toBeGreaterThan(0);
+    },
+    LIVENESS,
+  );
+
+  // High tier (what an agent is sent). Bug caught: a turn built from the hand-attached items alone,
+  // so a role has no effect on the agent, or that still sends a rule the agent excluded.
+  test(
+    'a turn is built from hand-attached items plus what the roles bring, minus exclusions',
+    async () => {
+      const user = await h.newUser();
+      const dev = await role(user, 'Dev');
+      const viaRole = await rule(user, 'Via role', { roleIds: [dev] });
+      const hand = await rule(user, 'By hand');
+      const excluded = await rule(user, 'Excluded', { roleIds: [dev] });
+      await rule(user, 'Unrelated');
+      const book = await runbook(user, 'Book', { roleIds: [dev] });
+      const worker = await agent(user, 'Worker', {
+        roleIds: [dev],
+        ruleIds: [hand],
+        excludedRuleIds: [excluded],
+      });
+
+      const { loadContextRows } = await import('../modules/claude/context/loadContext');
+      const { rules, runbooks } = await loadContextRows(
+        (await h.api(user, 'GET', `/api/v1/agents/${worker}`)).json,
+      );
+      expect(rules.map((r) => r.id).sort()).toEqual([viaRole, hand].sort());
+      expect(runbooks.map((r) => r.id)).toEqual([book]);
+    },
+    LIVENESS,
+  );
+});
+
+describe('bulk edit of agents', () => {
+  const bulk = async (user: number, agentIds: Array<number>, changes: object, path = 'bulk') =>
+    h.api(user, path === 'bulk' ? 'PUT' : 'POST', `/api/v1/agents/${path}`, { agentIds, changes });
+
+  // High tier (data integrity). Bug caught: a review that disagrees with the save, a save that
+  // writes anything for an agent a change does not touch (updatedAt moves), an untick that
+  // detaches a rule a role still brings, a second identical request that changes something, and a
+  // preview that writes.
+  test(
+    'review and save apply the same changes, an untick under a role excludes, and a repeat does nothing',
+    async () => {
+      const user = await h.newUser();
+      const qa = await role(user, 'QA');
+      const item = await rule(user, 'Item', { roleIds: [qa] });
+      await setTokens('rules', item, 10);
+      const first = await agent(user, 'First', { tools: ['Read'] });
+      const second = await agent(user, 'Second', { roleIds: [qa] });
+      const changes = {
+        defaultEffort: 'high',
+        roles: { add: [qa] },
+        rules: { remove: [item] },
+        tools: { add: ['Grep'] },
+      };
+
+      const preview = (await bulk(user, [first, second], changes, 'bulk/preview')).json;
+      expect(preview.agents.map((entry: Json) => entry.agent.name)).toEqual(['First', 'Second']);
+      expect(preview.agents[0].changes).toEqual([
+        { kind: 'role', change: 'gain', id: qa, name: 'QA' },
+        { kind: 'tool', change: 'gain', name: 'Grep' },
+        { kind: 'setting', field: 'defaultEffort', from: 'low', to: 'high' },
+      ]);
+      expect(preview.agents[0].delta).toEqual({ upFront: 0, onDemand: 0, complete: true });
+      expect(preview.agents[1].changes).toEqual([
+        {
+          kind: 'rule',
+          change: 'lose',
+          id: item,
+          name: 'Item',
+          tokens: 10,
+          trigger: 'ALWAYS',
+          viaRole: { id: qa, name: 'QA' },
+        },
+        { kind: 'tool', change: 'gain', name: 'Grep' },
+        { kind: 'setting', field: 'defaultEffort', from: 'low', to: 'high' },
+      ]);
+      expect(preview.agents[1].delta).toEqual({ upFront: -10, onDemand: 0, complete: true });
+      expect((await getAgent(user, first)).roleIds).toEqual([]);
+
+      const saved = await bulk(user, [first, second], changes);
+      expect(saved.status).toBe(200);
+      const [one, two] = saved.json.agents as Array<Json>;
+      expect(one).toMatchObject({
+        id: first,
+        roleIds: [qa],
+        excludedRuleIds: [item],
+        ruleIds: [],
+        tools: ['Grep', 'Read'],
+        defaultEffort: 'high',
+      });
+      expect(two).toMatchObject({
+        id: second,
+        roleIds: [qa],
+        excludedRuleIds: [item],
+        defaultEffort: 'high',
+      });
+      expect((await getAgent(user, second)).rules.attachedCount).toBe(0);
+
+      const again = await bulk(user, [first, second], changes);
+      expect(again.json).toEqual(saved.json);
+
+      const lift = await bulk(user, [first], { rules: { add: [item] } });
+      expect(lift.json.agents[0]).toMatchObject({ ruleIds: [item], excludedRuleIds: [] });
+    },
+    LIVENESS,
+  );
+
+  // High tier (authorization, data integrity). Bug caught: a bulk request that writes the caller's
+  // own agents before it notices one of the ids is another user's, or that accepts another user's
+  // role, rule, runbook or project id inside the changes.
+  test(
+    "another user's agent, role, rule, runbook or project in the request is a 404 and nothing is written",
+    async () => {
+      const a = await h.newUser();
+      const b = await h.newUser();
+      const theirAgent = await agent(a, 'Theirs');
+      const theirRole = await role(a, 'Theirs');
+      const theirRule = await rule(a, 'Theirs');
+      const theirRunbook = await runbook(a, 'Theirs');
+      const theirProject = (await create(a, 'projects', { name: 'Theirs' })).id as number;
+      const mine = await agent(b, 'Mine');
+
+      const attempts: Array<[Array<number>, object]> = [
+        [[mine, theirAgent], { defaultEffort: 'high' }],
+        [[mine], { roles: { add: [theirRole] }, defaultEffort: 'high' }],
+        [[mine], { rules: { add: [theirRule] }, defaultEffort: 'high' }],
+        [[mine], { runbooks: { remove: [theirRunbook] }, defaultEffort: 'high' }],
+        [[mine], { projects: { add: [theirProject] }, defaultEffort: 'high' }],
+        [[mine, 999_999], { defaultEffort: 'high' }],
+      ];
+      for (const [ids, changes] of attempts) {
+        expect((await bulk(b, ids, changes)).status).toBe(404);
+        expect((await bulk(b, ids, changes, 'bulk/preview')).status).toBe(404);
+      }
+      const unchanged = await getAgent(b, mine);
+      expect(unchanged.defaultEffort).toBe('low');
+      expect(unchanged.roleIds).toEqual([]);
+      expect((await getAgent(a, theirAgent)).defaultEffort).toBe('low');
+    },
+    LIVENESS,
+  );
+
+  // High tier (the all-or-nothing transaction, Patrick's decision). Bug caught: a save that applies
+  // the agents before the failing one and leaves them changed, so a failed request is a partly
+  // applied one the user cannot tell from the review. The failure is the database's own: a trigger
+  // refuses the second agent's role link.
+  test(
+    'a failure part-way through leaves every agent as it was, and the same request then succeeds',
+    async () => {
+      const user = await h.newUser();
+      const dev = await role(user, 'Dev');
+      const first = await agent(user, 'First');
+      const second = await agent(user, 'Second');
+      const { sequelize } = await import('../database/models');
+      await sequelize.query(
+        `CREATE FUNCTION refuse_second() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'refused'; END; $$ LANGUAGE plpgsql`,
+      );
+      await sequelize.query(
+        `CREATE TRIGGER refuse_second BEFORE INSERT ON "agentRoles"
+       FOR EACH ROW WHEN (NEW."agentId" = ${second}) EXECUTE FUNCTION refuse_second()`,
+      );
+      const changes = { roles: { add: [dev] }, defaultEffort: 'high', tools: { add: ['Grep'] } };
+      try {
+        const failed = await bulk(user, [first, second], changes);
+        expect(failed.status).toBe(500);
+        for (const id of [first, second]) {
+          const unchanged = await getAgent(user, id);
+          expect(unchanged).toMatchObject({ roleIds: [], defaultEffort: 'low', tools: [] });
+        }
+      } finally {
+        await sequelize.query(`DROP TRIGGER refuse_second ON "agentRoles"`);
+        await sequelize.query(`DROP FUNCTION refuse_second()`);
+      }
+      const retried = await bulk(user, [first, second], changes);
+      expect(retried.status).toBe(200);
+      expect((retried.json.agents as Array<Json>).map((a) => a.roleIds)).toEqual([[dev], [dev]]);
+    },
+    LIVENESS,
+  );
+
+  // High tier (untrusted input). Bug caught: a bulk body with no agents, more than 100, or no
+  // change, reaching the transaction.
+  test(
+    'refuses no agents, more than 100, and no change',
+    async () => {
+      const user = await h.newUser();
+      const mine = await agent(user, 'Mine');
+      expect((await bulk(user, [], { defaultEffort: 'high' })).status).toBe(400);
+      const many = Array.from({ length: 101 }, (_, i) => i + 1);
+      expect((await bulk(user, many, { defaultEffort: 'high' })).status).toBe(400);
+      expect((await bulk(user, [mine], {})).status).toBe(400);
+      expect((await bulk(user, [mine], { roles: { add: [1], remove: [1] } })).status).toBe(400);
+    },
+    LIVENESS,
+  );
+});
+
+describe('the tool catalog', () => {
+  // Medium tier (an endpoint). Bug caught: a tool the hub offers missing from the picker or listed
+  // in two groups, or the groups out of the order the picker shows (built-in first).
+  test(
+    'lists every tool the hub offers exactly once, built-in groups first',
+    async () => {
+      const user = await h.newUser();
+      const { claudeTools, hubTools } = await import('../../shared/validation/Claude');
+      const res = await h.api(user, 'GET', '/api/v1/tools');
+      expect(res.status).toBe(200);
+      const groups = res.json.groups as Array<Json>;
+      const names = groups.flatMap((group) => group.tools.map((tool: Json) => tool.name as string));
+      expect([...names].sort()).toEqual([...claudeTools, ...hubTools].sort());
+      expect(groups.map((group) => group.source)).toEqual(
+        [...groups.map((group) => group.source)].sort(),
+      );
+      expect(groups.filter((group) => group.source === 'custom').map((g) => g.category)).toEqual([
+        'hub',
+      ]);
+      expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
+    },
+    LIVENESS,
+  );
+});
