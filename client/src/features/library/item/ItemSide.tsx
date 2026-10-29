@@ -1,14 +1,17 @@
 import type { ReactElement } from 'react';
+import { useState } from 'react';
 
 import { DenseRow } from '@/components/ui/DenseRow';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Spinner } from '@/components/ui/Spinner';
+import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
-import type { ItemAgent, ItemKind, Rule, Runbook } from '../api/types';
+import type { Agent, ItemAgent, ItemKind, Rule, Runbook } from '../api/types';
 import { useAgents, useBulkSave, useItemAgents } from '../api/queries';
-import { byName } from '../logic/libraryLists';
-import { NameCell } from '../components/ListParts';
+import type { SortColumn } from '../logic/libraryLists';
+import { byName, matchesSearch, sortedBy } from '../logic/libraryLists';
+import { ListToolbar, NameCell, SortBar } from '../components/ListParts';
 import { PanelFigure, PanelSection } from '../components/PanelFigure';
 
 const costNotes: Record<Rule['trigger']['by'], string> = {
@@ -35,6 +38,22 @@ const Source = ({ entry }: { readonly entry: ItemAgent | undefined }): ReactElem
     <span className="flex-none truncate text-label text-faint">{sourceOf(entry)}</span>
   );
 
+type Chip = 'all' | 'on' | 'off';
+
+/** The agent list's columns: the agent, and how it gets the item (none while it does not). */
+const agentColumns = (using: ReadonlyMap<number, ItemAgent>): ReadonlyArray<SortColumn<Agent>> => [
+  { key: 'name', label: 'Agent', kind: 'text', value: (agent) => agent.name },
+  {
+    key: 'how',
+    label: 'How it gets it',
+    kind: 'text',
+    value: (agent) => {
+      const entry = using.get(agent.id);
+      return entry === undefined ? '' : sourceOf(entry);
+    },
+  },
+];
+
 /** What the box does for one agent, by how it gets the item now. */
 const boxTip = (entry: ItemAgent | undefined, agent: string): string => {
   if (entry === undefined) {
@@ -60,7 +79,21 @@ const UsedBy = ({
   const agents = useAgents();
   const users = useItemAgents(kind, itemId);
   const bulk = useBulkSave();
+  const [search, setSearch] = useState('');
+  const [chip, setChip] = useState<Chip>('all');
+  const [sort, setSort] = useState<SortState>({ key: 'name', direction: 'asc' });
   const using = new Map((users.data ?? []).map((entry) => [entry.id, entry]));
+  const everyone = byName(agents.data ?? []);
+  const columns = agentColumns(using);
+  const shown = sortedBy(
+    everyone.filter(
+      (agent) =>
+        (chip === 'all' || using.has(agent.id) === (chip === 'on')) &&
+        matchesSearch(search, agent.name, agent.description ?? ''),
+    ),
+    columns,
+    sort,
+  );
   const attach = (agentId: number, on: boolean): void => {
     const change = on ? { add: [itemId], remove: [] } : { add: [], remove: [itemId] };
     bulk.mutate({
@@ -73,8 +106,31 @@ const UsedBy = ({
       {agents.isPending || users.isPending ? (
         <Spinner size={14} label="Loading its agents" />
       ) : null}
+      <ListToolbar
+        noun="agents"
+        search={search}
+        onSearchChange={setSearch}
+        chip={chip}
+        onChipChange={setChip}
+        chips={[
+          { value: 'all', label: 'All', count: everyone.length },
+          {
+            value: 'on',
+            label: 'Gets it',
+            count: using.size,
+            tip: `Agents that get this ${kind}, by role or by hand`,
+          },
+          {
+            value: 'off',
+            label: 'Does not',
+            count: everyone.length - using.size,
+            tip: `Agents that do not get this ${kind}, including ones that excluded it`,
+          },
+        ]}
+      />
+      <SortBar noun="agents" columns={columns} sort={sort} onSortChange={setSort} />
       <div role="table" aria-label={`Agents using this ${kind}`} className="grid">
-        {byName(agents.data ?? []).map((agent) => (
+        {shown.map((agent) => (
           <DenseRow
             key={agent.id}
             columns="16px minmax(0,1fr)"

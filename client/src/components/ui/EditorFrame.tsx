@@ -16,7 +16,10 @@ interface EditorFrameProps {
   readonly footNote?: ReactNode;
   /** The foot's buttons; the foot shows only when there are some. */
   readonly footActions?: ReactNode;
-  /** The body. It fills what is left and never makes the page scroll; long lists scroll inside. */
+  /**
+   * The body. It fills what is left and never makes the page scroll: long lists scroll inside
+   * their own box, and only a window too short for the fields themselves scrolls the body.
+   */
   readonly children: ReactNode;
   /** Extra room around the body's contents; off for a body that lays out its own padding. */
   readonly padded?: boolean;
@@ -58,7 +61,7 @@ export const EditorFrame = ({
     )}
     <div
       className={cx(
-        'flex min-h-0 flex-1 flex-col gap-4 overflow-hidden',
+        'flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto',
         padded && 'px-5 pt-[18px] pb-[18px]',
       )}
     >
