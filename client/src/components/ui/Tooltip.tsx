@@ -1,0 +1,32 @@
+import * as RadixTooltip from '@radix-ui/react-tooltip';
+import type { ReactElement, ReactNode } from 'react';
+
+/** Wrap the app once; every Tooltip below shares its open delay. */
+export const TooltipProvider = ({ children }: { readonly children: ReactNode }): ReactElement => (
+  <RadixTooltip.Provider delayDuration={250} skipDelayDuration={150}>
+    {children}
+  </RadixTooltip.Provider>
+);
+
+interface TooltipProps {
+  /** The explanation. Anything that could be read two ways carries one. */
+  readonly content: ReactNode;
+  /** One focusable element; it becomes the trigger and keeps its own role and name. */
+  readonly children: ReactElement;
+  readonly side?: 'top' | 'right' | 'bottom' | 'left';
+}
+
+export const Tooltip = ({ content, children, side = 'top' }: TooltipProps): ReactElement => (
+  <RadixTooltip.Root>
+    <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
+    <RadixTooltip.Portal>
+      <RadixTooltip.Content
+        side={side}
+        sideOffset={6}
+        className="z-[1000] max-w-[300px] rounded-control bg-tip px-2.5 py-2 text-label leading-[1.45] font-normal text-fg ring-1 ring-line"
+      >
+        {content}
+      </RadixTooltip.Content>
+    </RadixTooltip.Portal>
+  </RadixTooltip.Root>
+);

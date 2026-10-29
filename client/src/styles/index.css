@@ -1,0 +1,158 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens, ported from the approved mockup (docs/mockups/hub-draft-4.html, the `.app` custom
+ * properties and its default "flat" surface) and the locked rules in docs/design/ui-standards.md.
+ * Components use these names only; a raw hex or px in a component is a token missing here.
+ */
+
+/* Geist, self-hosted from the `geist` package (variable fonts, one file per family). */
+@font-face {
+  font-family: 'Geist';
+  src: url('../../node_modules/geist/dist/fonts/geist-sans/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('../../node_modules/geist/dist/fonts/geist-mono/GeistMono-Variable.woff2')
+    format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  /* One palette: Arc Graphite. Cyan (`acc`) marks only what is live or clickable. */
+  --color-*: initial;
+  --color-bg: #0a0b0d;
+  --color-region: #0c0d0f; /* the work area */
+  --color-rail: #0e1013; /* top bar and side areas */
+  --color-panel: #131619;
+  --color-surface: #111316;
+  --color-surface-2: #171a1e; /* menus, dialogs, hovered rows */
+  --color-hover: #1c2025; /* the raised fill of a selected item */
+  --color-line: rgb(255 255 255 / 0.07); /* hairline on any surface */
+  --color-line-solid: #1f2328; /* the 1px divider between regions */
+  --color-fg: #eceef0;
+  --color-dim: #8b9199;
+  --color-faint: #5d636b;
+  --color-acc: #4fd1ff;
+  --color-acc-2: #9fe6ff;
+  --color-acc-soft: rgb(79 209 255 / 0.12);
+  --color-acc-edge: rgb(79 209 255 / 0.45); /* the cyan edge of a focused field */
+  --color-acc-wash: rgb(79 209 255 / 0.05); /* a row with a staged change */
+  --color-on-acc: #04131a;
+  --color-ok: #3ecf8e;
+  --color-ok-soft: rgb(62 207 142 / 0.1);
+  --color-warn: #f5a524;
+  --color-warn-soft: rgb(245 165 36 / 0.12);
+  --color-on-warn: #1c1102;
+  --color-crit: #f2555a;
+  --color-crit-edge: rgb(242 85 90 / 0.35);
+  --color-tip: #20252b;
+  --color-scrim: rgb(0 0 0 / 0.55);
+
+  /* 3px on panels and controls, 2px on chips, no pills. `round` is for dots and the avatar. */
+  --radius-*: initial;
+  --radius-control: 3px;
+  --radius-chip: 2px;
+  --radius-round: 9999px;
+
+  --font-sans: 'Geist', system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, monospace;
+
+  /* The type sizes the mockup uses, named by role. Line height 1 suits one-line controls; prose
+     sets its own leading. */
+  --text-micro: 11px;
+  --text-micro--line-height: 1;
+  --text-meta: 11.5px;
+  --text-meta--line-height: 1;
+  --text-small: 12px;
+  --text-small--line-height: 1;
+  --text-label: 12.5px;
+  --text-label--line-height: 1;
+  --text-ui: 13px;
+  --text-ui--line-height: 1;
+  --text-row: 13.5px;
+  --text-row--line-height: 1;
+  --text-body: 14px;
+  --text-body--line-height: 1.5;
+  --text-title: 18px;
+  --text-title--line-height: 1.25;
+
+  /* Dense list rows and their column headers. */
+  --spacing-row: 36px;
+  --spacing-row-head: 30px;
+  --spacing-group-head: 34px;
+
+  --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  --animate-spinner: spinner 0.8s linear infinite;
+  --radius-box: 4px; /* checkboxes */
+
+  @keyframes pulse-dot {
+    50% {
+      opacity: 0.4;
+    }
+  }
+
+  @keyframes spinner {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: 1.5;
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+    color-scheme: dark;
+  }
+
+  /* the hidden attribute always wins, so toggling it works on any display rule */
+  [hidden] {
+    display: none !important;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-acc);
+    outline-offset: 1px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

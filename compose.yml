@@ -67,6 +67,24 @@ services:
       - apparmor=unconfined
       - systempaths=unconfined
 
+  # The web client's Vite dev server, on the same image and the same tree as the hub (the client's
+  # packages are installed into the bind mount, so there is nothing to build here). It forwards
+  # /api, including the session socket at /api/v1/ws, to the server service, so the browser only
+  # ever talks to this one origin. It needs no database and starts without the server running.
+  client:
+    image: ai-hub
+    build:
+      context: .
+    ports:
+      # loopback only: the dev server serves the source tree and the auth stub behind /api trusts
+      # every caller
+      # CLIENT_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
+      - '127.0.0.1:${CLIENT_HOST_PORT:-5173}:5173'
+    volumes:
+      - ./:/app
+    working_dir: /app
+    command: bun run dev:client
+
   # Redis-protocol store for the rate limiter's counters. No published port: only the server
   # container reaches it, and it needs the password (DFLY_requirepass is Dragonfly's requirepass
   # flag, set through the environment so it is not in the process arguments).

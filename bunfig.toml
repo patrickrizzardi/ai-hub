@@ -1,0 +1,4 @@
+[test]
+# Registers the DOM globals the client's tests need (client/test-setup.ts). Server tests share the
+# run and never touch them.
+preload = ["./client/test-setup.ts"]

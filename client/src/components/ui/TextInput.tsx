@@ -1,0 +1,24 @@
+import type { ComponentProps, ReactElement } from 'react';
+
+import { cx } from '@/lib/cx';
+
+/** The shared look of a one-line field: dark well, hairline, cyan edge while focused. */
+export const fieldSurface =
+  'bg-bg ring-1 ring-line ring-inset rounded-control focus-within:ring-acc-edge';
+
+export const TextInput = ({
+  className,
+  type = 'text',
+  ...rest
+}: ComponentProps<'input'>): ReactElement => (
+  <input
+    type={type}
+    className={cx(
+      fieldSurface,
+      'w-full border-0 px-3 py-[9px] text-body leading-normal outline-none',
+      'placeholder:text-faint disabled:opacity-40',
+      className,
+    )}
+    {...rest}
+  />
+);

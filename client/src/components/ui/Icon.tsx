@@ -1,0 +1,69 @@
+import type { ReactElement } from 'react';
+
+import { cx } from '@/lib/cx';
+
+/** Line icons drawn on a 24px grid, the paths taken from the mockup's icon set. */
+const paths = {
+  hub: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-20 12 12)" />
+    </>
+  ),
+  library: (
+    <>
+      <path d="M4 4h4v16H4zM10 4h4v16h-4z" />
+      <path d="M16.5 5l3.5 1-3.6 14-3.4-1" />
+    </>
+  ),
+  chat: <path d="M4 5h16v11H9l-5 4z" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M20 20l-4.5-4.5" />
+    </>
+  ),
+  chevron: <path d="M9 6l6 6-6 6" />,
+  close: <path d="M6 6l12 12M18 6L6 18" />,
+  check: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  user: (
+    <>
+      <circle cx="12" cy="8" r="4" />
+      <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
+    </>
+  ),
+  warn: (
+    <>
+      <path d="M12 3l10 18H2z" />
+      <path d="M12 10v5M12 18v.5" />
+    </>
+  ),
+} as const;
+
+export type IconName = keyof typeof paths;
+
+interface IconProps {
+  readonly name: IconName;
+  /** Pixel size; the mockup uses 15, 16 and 18. */
+  readonly size?: number;
+  readonly className?: string;
+}
+
+/** Decorative: the control that holds it carries the accessible name. */
+export const Icon = ({ name, size = 18, className }: IconProps): ReactElement => (
+  <svg
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={cx('flex-none', className)}
+  >
+    {paths[name]}
+  </svg>
+);
