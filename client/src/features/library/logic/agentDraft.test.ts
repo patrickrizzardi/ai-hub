@@ -6,6 +6,7 @@ import { draftFromAgent, rebaseEdit, toggleItem } from './agentDraft';
 
 const draft = (ruleIds: Array<number>, excludedRuleIds: Array<number>): AgentDraft => ({
   name: 'executor',
+  description: '',
   definition: '',
   defaultModel: 'opus',
   defaultEffort: 'high',

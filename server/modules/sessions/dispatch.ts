@@ -22,7 +22,7 @@ import { buildRunOptions } from './runOptions';
 import { noteActivity } from './reports';
 import { ownedSession } from './sessions';
 import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
-import type { StartTurn, StoppedTurn } from './turns';
+import type { Owned, StartTurn, StoppedTurn } from './turns';
 
 /*
  * A user's message to an agent: one turn of one of the user's agents, inside one of that agent's
@@ -171,6 +171,7 @@ interface Handover {
 interface NextTurn {
   sessionId: string;
   userId: number;
+  agentId: number;
   // the message as the agent receives it, rules appended
   text: string;
   start: StartTurn;
@@ -183,7 +184,7 @@ interface NextTurn {
  */
 const startInterrupted = (
   { cancelled, undelivered }: StoppedTurn,
-  { sessionId, userId, text, start, emit }: NextTurn,
+  { sessionId, userId, agentId, text, start, emit }: NextTurn,
 ): 'started' => {
   if (cancelled) emit({ type: 'turnInterrupted', sessionId });
   const texts = [
@@ -192,7 +193,7 @@ const startInterrupted = (
     text,
   ];
   startAfterStop(
-    { sessionId, userId },
+    { sessionId, userId, agentId },
     texts.length === 1 ? text : texts,
     start,
     undelivered.map((message) => message.id),
@@ -202,14 +203,14 @@ const startInterrupted = (
 
 // Into the running turn, or as a new turn when there is none (or it ended meanwhile).
 const sendOrStart = async (
-  { sessionId, userId }: { sessionId: string; userId: number },
+  { sessionId, userId, agentId }: Owned,
   text: string,
   prepare: () => Promise<StartTurn>,
   resume: boolean,
 ): Promise<'sent' | 'started'> => {
   const current = runningTurn(sessionId);
   if (current !== undefined && current.send(text) !== null) return 'sent';
-  return deliver({ sessionId, userId }, text, await prepare(), resume);
+  return deliver({ sessionId, userId, agentId }, text, await prepare(), resume);
 };
 
 /*
@@ -234,9 +235,16 @@ const handOver = async (
   ]);
   const where =
     stopped !== null && next !== null
-      ? startInterrupted(stopped, { sessionId, userId, text: picked.text, start: next, emit })
+      ? startInterrupted(stopped, {
+          sessionId,
+          userId,
+          agentId,
+          text: picked.text,
+          start: next,
+          emit,
+        })
       : await sendOrStart(
-          { sessionId, userId },
+          { sessionId, userId, agentId },
           picked.text,
           async () => next ?? prepare(),
           resume,

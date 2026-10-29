@@ -14,6 +14,9 @@ import {
   WAKE_UP_FIXED_TEXT,
 } from '../../sessions/hubMessage';
 import { INTERRUPT_NOTE_BLOCK } from '../../sessions/interruptNote';
+import { attachedItems, loadLibrary } from '../../library/agentLibrary';
+import { findRulesByIds } from '../../library/rules';
+import { findRunbooksByIds } from '../../library/runbooks';
 import { projectsRoot } from '../../projects/workspace';
 import { hubSettings } from '../../settings/hubSettings';
 import { hubToolLimits } from '../tools/settings';
@@ -21,6 +24,7 @@ import type { HubSettingValues } from '../../../../shared/validation/HubSettings
 import { composeSystemPrompt } from '../platformPrompt';
 import type { PromptPart } from '../platformPrompt';
 import { composeContext } from './composeContext';
+import type { ContextInput } from './composeContext';
 import {
   CLI_REQUEST_EXTRA_TOKENS,
   CLI_SYSTEM_LINE_TOKENS,
@@ -160,20 +164,23 @@ const onDemandRules = (
 };
 
 // The folders a launch of this agent can run in: its attached projects' workspaces, or the typical
-// one while it has none.
-const workspacePaths = async (agent: AgentView): Promise<Array<string>> => {
-  const projects =
-    agent.projectIds.length === 0
-      ? []
-      : await Project.findAll({
+// one while it has none. `paths` are the workspace paths of the agent's projects, null for a project
+// with none.
+const workspacesOf = (paths: Array<string | null>): Array<string> => {
+  const present = paths.flatMap((path) => (path === null ? [] : [path]));
+  return present.length === 0 ? [join(projectsRoot(), SAMPLE_WORKSPACE_ID)] : present;
+};
+
+// The workspace paths of one agent's projects, read for it.
+const projectPaths = async (agent: AgentView): Promise<Array<string | null>> =>
+  agent.projectIds.length === 0
+    ? []
+    : (
+        await Project.findAll({
           attributes: ['workspacePath'],
           where: { id: agent.projectIds, userId: agent.userId },
-        });
-  const paths = projects.flatMap(({ workspacePath }) =>
-    workspacePath === null ? [] : [workspacePath],
-  );
-  return paths.length === 0 ? [join(projectsRoot(), SAMPLE_WORKSPACE_ID)] : paths;
-};
+        })
+      ).map(({ workspacePath }) => workspacePath);
 
 // The folder's path is in the environment block, so the longest-costing folder is the worst case.
 const cwdTokens = (workspaces: Array<string>, measured: MeasuredTexts): number | null => {
@@ -244,19 +251,32 @@ const perUseItems = (
   ];
 };
 
-export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBreakdown> => {
-  const { runbooks, rules } = await loadContextRows(agent);
+// What an agent's breakdown is made from, read: its effective runbooks and rules and its folders.
+interface Sources {
+  runbooks: ContextInput['runbooks'];
+  rules: ContextInput['rules'];
+  workspaces: Array<string>;
+}
+
+// The pieces and parts an agent's prompt is composed of, and every text the breakdown must have
+// measured to count them (what measureFixed is asked for).
+const compose = (
+  agent: AgentView,
+  { runbooks, rules, workspaces }: Sources,
+): {
+  pieces: Array<ContextPiece>;
+  parts: Array<PromptPart>;
+  texts: Array<string>;
+} => {
   const pieces = composeContext({ runbooks, rules });
   const { parts } = composeSystemPrompt(
     agent.definition,
     pieces.map((piece) => piece.part),
   );
-
-  const workspaces = await workspacePaths(agent);
-  const builtIn = agent.tools.filter((name) => !isHubTool(name));
-  const settings = await hubSettings();
-  const [measured, hubToolTokens] = await Promise.all([
-    measureFixed([
+  return {
+    pieces,
+    parts,
+    texts: [
       ...workspaces,
       ...RULES_BLOCK_TEXTS,
       INTERRUPT_NOTE_BLOCK,
@@ -268,10 +288,32 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
         const piece = pieces.find((candidate) => candidate.part === part);
         return piece === undefined ? [] : [piece.fixedText];
       }),
-    ]),
-    measureHubTools(agent.tools, hubToolLimits(settings)),
-  ]);
+    ],
+  };
+};
 
+// The breakdown, from what compose made and the measurements it asked for. Nothing is read or
+// measured here, so a list of agents is totalled by the same code the one agent's GET runs.
+interface Assembly {
+  sources: Sources;
+  composed: ReturnType<typeof compose>;
+  measured: MeasuredTexts;
+  // what the hub tools in the agent's list cost; null when that could not be measured
+  hubToolTokens: number | null;
+  settings: HubSettingValues;
+}
+
+const assemble = (
+  agent: AgentView,
+  {
+    sources: { rules, workspaces },
+    composed: { pieces, parts },
+    measured,
+    hubToolTokens,
+    settings,
+  }: Assembly,
+): ContextBreakdown => {
+  const builtIn = agent.tools.filter((name) => !isHubTool(name));
   const tools: Array<Draft> = [
     ...(agent.tools.length === 0
       ? []
@@ -332,4 +374,81 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
     },
     perUse: perUseItems(agent, measured, settings),
   };
+};
+
+export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBreakdown> => {
+  const { runbooks, rules } = await loadContextRows(agent);
+  const sources = { runbooks, rules, workspaces: workspacesOf(await projectPaths(agent)) };
+  const composed = compose(agent, sources);
+  const settings = await hubSettings();
+  const [measured, hubToolTokens] = await Promise.all([
+    measureFixed(composed.texts),
+    measureHubTools(agent.tools, hubToolLimits(settings)),
+  ]);
+  return assemble(agent, { sources, composed, measured, hubToolTokens, settings });
+};
+
+/*
+ * What every one of these agents sends before its first message (the breakdown's `upFrontTokens`
+ * and `complete`), for the agent list. The same `assemble` as the agent's GET, fed from reads
+ * made once for all of them: the library (who gets which rule and runbook is resolved in memory by
+ * agentLibrary.ts), the rows those agents get, their projects' folders and the settings. The texts
+ * to measure are gathered across the agents and measured in one call, so a cold start boots the
+ * meter once, not once per agent. `complete` is false while anything is unmeasured, and the total
+ * is then a lower bound.
+ */
+export const promptTotals = async (
+  userId: number,
+  agents: Array<AgentView>,
+): Promise<Map<number, { tokens: number; complete: boolean }>> => {
+  if (agents.length === 0) return new Map();
+  const library = await loadLibrary(userId);
+  const attached = agents.map((agent) => ({
+    agent,
+    ruleIds: new Set(attachedItems(library, agent, 'rule').map((item) => item.id)),
+    runbookIds: new Set(attachedItems(library, agent, 'runbook').map((item) => item.id)),
+  }));
+  const rules = await findRulesByIds(userId, [...new Set(attached.flatMap((a) => [...a.ruleIds]))]);
+  const runbooks = await findRunbooksByIds(userId, [
+    ...new Set(attached.flatMap((a) => [...a.runbookIds])),
+  ]);
+  const projectIds = [...new Set(agents.flatMap((agent) => agent.projectIds))];
+  const projects =
+    projectIds.length === 0
+      ? []
+      : await Project.findAll({
+          attributes: ['id', 'workspacePath'],
+          where: { id: projectIds, userId },
+        });
+  const pathOf = new Map(projects.map(({ id, workspacePath }) => [id, workspacePath]));
+  const settings = await hubSettings();
+
+  const prepared = attached.map(({ agent, ruleIds, runbookIds }) => {
+    const sources: Sources = {
+      runbooks: runbooks.filter((row) => runbookIds.has(row.id)),
+      rules: rules.filter((row) => ruleIds.has(row.id)),
+      workspaces: workspacesOf(
+        agent.projectIds.flatMap((id) => (pathOf.has(id) ? [pathOf.get(id) ?? null] : [])),
+      ),
+    };
+    return { agent, sources, composed: compose(agent, sources) };
+  });
+  const [measured, hubTools] = await Promise.all([
+    measureFixed(prepared.flatMap(({ composed }) => composed.texts)),
+    Promise.all(
+      prepared.map(async ({ agent }) => measureHubTools(agent.tools, hubToolLimits(settings))),
+    ),
+  ]);
+  return new Map(
+    prepared.map(({ agent, sources, composed }, i) => {
+      const breakdown = assemble(agent, {
+        sources,
+        composed,
+        measured,
+        hubToolTokens: hubTools[i] ?? null,
+        settings,
+      });
+      return [agent.id, { tokens: breakdown.upFrontTokens, complete: breakdown.complete }];
+    }),
+  );
 };

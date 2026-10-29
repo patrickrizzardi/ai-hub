@@ -9,6 +9,7 @@ import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Spinner } from '@/components/ui/Spinner';
+import { StatusDot } from '@/components/ui/StatusDot';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import { formatTokens } from '@/lib/tokens';
@@ -21,15 +22,21 @@ import { byName, filterAgents, filterRules, filterRunbooks, ruleScope } from './
 
 export type Section = 'agents' | 'rules' | 'runbooks';
 
-/** "opus · high · You execute exactly one phase…": settings, then the definition's first line. */
+/** "opus · high · Executes one phase of a plan": settings, then the description when it has one. */
 const agentMeta = (agent: Agent): string => {
-  const firstLine = agent.definition
-    .split('\n')
-    .find((line) => line.trim() !== '')
-    ?.trim();
   const settings = `${agent.defaultModel} · ${agent.defaultEffort}`;
-  return firstLine === undefined ? settings : `${settings} · ${firstLine}`;
+  return agent.description === null ? settings : `${settings} · ${agent.description}`;
 };
+
+/** What the agent sends before its first message, mono on the row's right; "+" while counting. */
+const agentTotal = (agent: Agent): ReactElement =>
+  agent.promptComplete ? (
+    <>{formatTokens(agent.promptTokens)}</>
+  ) : (
+    <span title="Still counting: at least this many tokens">
+      {formatTokens(agent.promptTokens)}+
+    </span>
+  );
 
 const agentsLabel = (count: number): string => `${count} agent${count === 1 ? '' : 's'}`;
 
@@ -106,8 +113,9 @@ interface LibrarySidebarProps {
   readonly stagedCount: number;
 }
 
-const modelChips: ReadonlyArray<{ value: AgentChip; label: string }> = [
+const modelChips: ReadonlyArray<{ value: AgentChip; label: string; tip?: string }> = [
   { value: 'all', label: 'All' },
+  { value: 'live', label: 'Live', tip: 'Agents with a session running now' },
   ...Object.values(claudeModel).map((model) => ({
     value: model,
     label: `${model.charAt(0).toUpperCase()}${model.slice(1)}`,
@@ -127,7 +135,14 @@ const AgentRows = ({
       return (
         <ListItem
           key={agent.id}
+          leading={
+            <StatusDot
+              status={agent.live ? 'ok' : 'idle'}
+              label={agent.live ? 'in a live session' : 'idle'}
+            />
+          }
           title={agent.name}
+          trailing={agentTotal(agent)}
           meta={agentMeta(agent)}
           {...(props.bulk
             ? {
@@ -175,6 +190,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
         pressed={agentChip === chip.value}
         onPressedChange={() => setAgentChip(chip.value)}
         className="px-[7px]"
+        {...(chip.tip === undefined ? {} : { tip: chip.tip })}
       >
         {chip.label}
       </FilterChip>

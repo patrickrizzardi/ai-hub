@@ -4,8 +4,8 @@ import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
- * Migrations 25 to 31 (roles, their three link tables, the two exclusion tables, and a project's
- * clone status), applied to a database that already holds two users' agents, rules, runbooks and
+ * Migrations 25 to 32 (roles, their three link tables, the two exclusion tables, a project's
+ * clone status and an agent's description), applied to a database that already holds two users' agents, rules, runbooks and
  * projects, then rolled back and applied again. High tier (migration and data integrity): each case
  * names the bug it catches. Run with the compose stack up: see harness.ts.
  */
@@ -39,7 +39,7 @@ const run = async (name: string, direction: 'up' | 'down'): Promise<void> => {
   );
 };
 
-// the names this suite applies and reverts, 25 to 31
+// the names this suite applies and reverts, 25 to 32
 const ours = (): Array<string> => names.slice(names.indexOf(FIRST));
 
 const applyAll = async (): Promise<void> => {
@@ -130,7 +130,7 @@ afterAll(async () => {
   await db.stop();
 }, 60_000);
 
-describe('migrations 25 to 31 on a database with data', () => {
+describe('migrations 25 to 32 on a database with data', () => {
   // Bug caught: the status column added with no default or a wrong one, so every project that
   // exists today reads as cloning (never launchable) or has no status at all.
   test('every existing project is ready, with no failure, and the rest of the data is untouched', async () => {
@@ -139,6 +139,21 @@ describe('migrations 25 to 31 on a database with data', () => {
     ]);
     expect(await rows(`SELECT count(*)::int AS n FROM "agents"`)).toEqual([{ n: 2 }]);
     expect(await rows(`SELECT count(*)::int AS n FROM "rules"`)).toEqual([{ n: 2 }]);
+  });
+
+  // Bug caught: the description column added not null or with a default, so every agent that exists
+  // today reads as described (or the migration fails on them), or one that holds more than the
+  // 255 characters a rule's or runbook's description does.
+  test('every existing agent has no description, and one holds at most 255 characters', async () => {
+    expect(await rows(`SELECT "description" FROM "agents" ORDER BY "id"`)).toEqual([
+      { description: null },
+      { description: null },
+    ]);
+    const set = (text: string): string =>
+      `UPDATE "agents" SET "description" = '${text}' WHERE "id" = ${ids.agentA}`;
+    expect(await rejection(set('x'.repeat(255)))).toBeNull();
+    expect(await rejection(set('x'.repeat(256)))).not.toBeNull();
+    await rows(set('Runs one phase'));
   });
 
   // Bug caught: a link table whose foreign keys do not carry userId, which lets one user's agent
@@ -235,11 +250,20 @@ describe('migrations 25 to 31 on a database with data', () => {
       `SELECT column_name FROM information_schema.columns WHERE table_name = 'projects' AND column_name IN ('status', 'failure')`,
     );
     expect(columns).toEqual([]);
+    expect(
+      await rows(
+        `SELECT column_name FROM information_schema.columns WHERE table_name = 'agents' AND column_name = 'description'`,
+      ),
+    ).toEqual([]);
     expect(await rows(`SELECT count(*)::int AS n FROM "agents"`)).toEqual([{ n: 2 }]);
     expect(await rows(`SELECT count(*)::int AS n FROM "projects"`)).toEqual([{ n: 1 }]);
 
     await applyAll();
     expect(await rows(`SELECT "status" FROM "projects"`)).toEqual([{ status: 'ready' }]);
     expect(await tableExists('agentRoles')).toBe(true);
+    expect(await rows(`SELECT "description" FROM "agents" ORDER BY "id"`)).toEqual([
+      { description: null },
+      { description: null },
+    ]);
   });
 });

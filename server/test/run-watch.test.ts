@@ -392,7 +392,7 @@ describe('the stall watchdog', () => {
       let turn: Turn | null = null;
       current = null;
       deliver(
-        { sessionId, userId: 1 },
+        { sessionId, userId: 1, agentId: 1 },
         'hello',
         (prompt) => {
           turn = run(prompt, { accountId, id: sessionId }, options, {
@@ -467,7 +467,7 @@ describe('the stall watchdog', () => {
       let turn: Turn | null = null;
       current = null;
       deliver(
-        { sessionId, userId: 1 },
+        { sessionId, userId: 1, agentId: 1 },
         'hello',
         (prompt) => {
           turn = run(prompt, { accountId, id: sessionId }, options, {

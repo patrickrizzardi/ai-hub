@@ -5,7 +5,7 @@ import { claudeEffort, claudeModel, claudeTools, hubTools } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
 import { IdListSchema, overlaps } from './IdList';
-import { LibraryNameSchema } from './LibraryItem';
+import { LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
 import { RoleSummarySchema } from './Role';
 
 // An agent's roles, rules, runbooks and projects are join tables (AgentRole, AgentRule,
@@ -15,6 +15,10 @@ export const AgentSchema = v.object({
   id: v.number(),
   userId: v.number(),
   name: v.string(),
+  // one line saying what the agent is for, as a rule's or runbook's description is (LibraryItem.ts);
+  // null until the user writes one. It is for the people picking the agent and is never sent to a
+  // model, so editing it does not touch the token counts.
+  description: v.nullable(v.string()),
   definition: v.string(),
   defaultModel: v.enum(claudeModel),
   defaultEffort: v.enum(claudeEffort),
@@ -49,6 +53,7 @@ export const AgentToolsSchema = v.pipe(
 // item in now, and an item cannot be both attached and excluded.
 const agentEntries = {
   name: LibraryNameSchema,
+  description: v.optional(v.nullable(LibraryDescriptionSchema), null),
   definition: v.pipe(v.string(), v.transform(normalizeMarkdown)),
   defaultModel: v.enum(claudeModel),
   defaultEffort: v.enum(claudeEffort),
@@ -63,8 +68,12 @@ const agentEntries = {
 
 // An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
 // every list is required: a client that leaves one out would otherwise clear it without meaning to.
+//
+// `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
+// leaving a one-line summary alone), and null clears it.
 const agentUpdateEntries = {
   ...agentEntries,
+  description: v.optional(v.nullable(LibraryDescriptionSchema)),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
@@ -132,14 +141,38 @@ export const AgentViewSchema = v.object({
 
 export type AgentView = v.InferOutput<typeof AgentViewSchema>;
 
-// One agent as its own GET returns it: the view plus what the agent sends the model before the
+/*
+ * What a client shows about an agent that is not stored on it, worked out by the server when the
+ * row is sent (library/agentStatus.ts), so the list needs no per-agent request:
+ *  live            the agent has a running session (a turn running now, the count the hub's
+ *                  maxRunningSessions limit is held against).
+ *  promptTokens    what the agent sends the model before the first message, the same figure as the
+ *                  GET's contextBreakdown.upFrontTokens.
+ *  promptComplete  false while something it is made of is unmeasured; promptTokens is then a lower
+ *                  bound and a client shows it as pending.
+ */
+export const AgentStatusSchema = v.object({
+  live: v.boolean(),
+  promptTokens: v.number(),
+  promptComplete: v.boolean(),
+});
+
+// An agent as the list, a save and the socket's `rowUpdated` send it: the view plus its status.
+export const AgentListViewSchema = v.object({
+  ...AgentViewSchema.entries,
+  ...AgentStatusSchema.entries,
+});
+
+export type AgentListView = v.InferOutput<typeof AgentListViewSchema>;
+
+// One agent as its own GET returns it: the list view plus what the agent sends the model before the
 // conversation starts, and why each rule and runbook is or is not in the agent (AgentLibrary.ts).
 // Computed on each read and never stored, so the list endpoint leaves them out. `roles` are the
 // agent's roles in the order the library groups use (by name, ignoring case). A rule's or runbook's
 // token count arriving later (a rowUpdated message) changes figures here, so a client showing an
 // agent's detail reloads it then.
 export const AgentDetailSchema = v.object({
-  ...AgentViewSchema.entries,
+  ...AgentListViewSchema.entries,
   roles: v.array(RoleSummarySchema),
   contextBreakdown: ContextBreakdownSchema,
   rules: AgentRuleSectionSchema,

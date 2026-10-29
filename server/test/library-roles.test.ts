@@ -90,7 +90,8 @@ const setTokens = async (
 describe('the "row updated" push', () => {
   // High tier (data integrity: what a client believes about a row). Bug caught: a count that lands
   // after a save never reaching the open client, a push sent to one connection only, or to another
-  // user's connections (a leak of row contents), or sent twice for one row.
+  // user's connections (a leak of row contents), or sent twice for one row, or an agent's prompt
+  // total left stale when the count of a rule it gets lands.
   test(
     "a measured count reaches every connection of the owner once, and nobody else's",
     async () => {
@@ -100,7 +101,12 @@ describe('the "row updated" push', () => {
       await Promise.all([one.opened, two.opened, other.opened]);
       const saved = await rule(owner, 'Counted');
       const worker = await agent(owner, 'Counted worker');
+      // gets the rule, so its prompt total moves when the rule's count lands
+      const getter = await agent(owner, 'Counted getter', { ruleIds: [saved] });
       expect((await h.api(owner, 'GET', `/api/v1/rules/${saved}`)).json.contentTokens).toBeNull();
+      const totalBefore = ((await h.api(owner, 'GET', '/api/v1/agents')).json as Array<Json>).find(
+        (row) => row.id === getter,
+      )?.promptTokens;
 
       const { measureMissing } = await import('../modules/library/tokenCounts');
       await measureMissing();
@@ -108,13 +114,19 @@ describe('the "row updated" push', () => {
       const isRule = (message: Json): boolean =>
         message.type === 'rowUpdated' && message.kind === 'rule';
       const isAgent = (message: Json): boolean =>
-        message.type === 'rowUpdated' && message.kind === 'agent';
+        message.type === 'rowUpdated' && message.kind === 'agent' && message.row.id === worker;
+      const isGetter = (message: Json): boolean =>
+        message.type === 'rowUpdated' && message.kind === 'agent' && message.row.id === getter;
       for (const client of [one, two]) {
         const rulePush = await client.next(isRule);
         expect(rulePush.row.id).toBe(saved);
         expect(rulePush.row.contentTokens).toBeGreaterThan(0);
         expect(rulePush.row.headerTokens).toBeGreaterThan(0);
         expect(rulePush.row.roleIds).toEqual([]);
+        // the agent that gets the rule is pushed with the total the count changed
+        const getterPush = await client.next(isGetter);
+        expect(getterPush.row.promptTokens).toBeGreaterThan(totalBefore);
+        expect(getterPush.row.promptComplete).toBe(false);
         const agentPush = await client.next(isAgent);
         expect(agentPush.row.id).toBe(worker);
         expect(agentPush.row.definitionTokens).toBeGreaterThan(0);
@@ -353,7 +365,8 @@ describe('the rules and runbooks an agent gets', () => {
   // High tier (the rule that decides what an agent is sent). Bug caught: an agent detail whose
   // groups, flags, also-roles or totals disagree with who actually gets an item: an excluded rule
   // counted, a rule in two roles counted twice or shown in the wrong group, an unmeasured count
-  // read as zero, or a hand-attached rule hidden.
+  // read as zero, or a hand-attached rule hidden. Also the agent list's prompt total against the
+  // GET's: a list that totals the prompt another way than the breakdown does, or per agent.
   test(
     "the agent's detail groups every item by why it is there, and totals each once",
     async () => {
@@ -416,10 +429,32 @@ describe('the rules and runbooks an agent gets', () => {
       ]);
       expect(detail.runbooks.totals).toEqual({ upFront: 4, onDemand: 0, complete: true });
 
+      // the list carries each agent's prompt total, the one the GET's breakdown ends on
+      const { sequelize } = await import('../database/models');
+      await sequelize.query(`UPDATE "agents" SET "definitionTokens" = 6 WHERE "id" = ${worker}`);
+      const bare = await agent(user, 'Bare');
+      const listed = async (id: number): Promise<Json> =>
+        ((await h.api(user, 'GET', '/api/v1/agents')).json as Array<Json>).find((r) => r.id === id);
+      const measured = await getAgent(user, worker);
+      expect(measured.contextBreakdown.complete).toBe(true);
+      expect(await listed(worker)).toMatchObject({
+        live: false,
+        promptTokens: measured.contextBreakdown.upFrontTokens,
+        promptComplete: true,
+      });
+      expect(measured.promptTokens).toBe(measured.contextBreakdown.upFrontTokens);
+      expect((await listed(bare)).promptTokens).toBe(
+        (await getAgent(user, bare)).contextBreakdown.upFrontTokens,
+      );
+
       // a count not measured yet is incomplete, never zero
       await setTokens('rules', both, null);
       const pending = await getAgent(user, worker);
       expect(pending.rules.totals).toEqual({ upFront: 0, onDemand: 12, complete: false });
+      expect(await listed(worker)).toMatchObject({
+        promptTokens: pending.contextBreakdown.upFrontTokens,
+        promptComplete: false,
+      });
       expect(free).toBeGreaterThan(0);
     },
     LIVENESS,
@@ -688,6 +723,65 @@ describe('bulk edit of agents', () => {
       expect((await bulk(user, many, { defaultEffort: 'high' })).status).toBe(400);
       expect((await bulk(user, [mine], {})).status).toBe(400);
       expect((await bulk(user, [mine], { roles: { add: [1], remove: [1] } })).status).toBe(400);
+    },
+    LIVENESS,
+  );
+});
+
+describe("an agent's description", () => {
+  const put = async (
+    user: number,
+    id: number,
+    extra: object,
+  ): Promise<Awaited<ReturnType<typeof h.api>>> =>
+    h.api(user, 'PUT', `/api/v1/agents/${id}`, {
+      ...agentBody('Described'),
+      roleIds: [],
+      ruleIds: [],
+      runbookIds: [],
+      projectIds: [],
+      excludedRuleIds: [],
+      excludedRunbookIds: [],
+      ...extra,
+    });
+
+  // Medium tier (an endpoint and the error a caller handles differently). Bug caught: a description
+  // lost by a save path (an update that leaves it out clearing it, a bulk save overwriting it), kept
+  // untrimmed or across lines (rules and runbooks hold one trimmed line), or missing from the list
+  // and the GET that a client reads it from.
+  test(
+    'round-trips through create, update, the list and the GET, as one trimmed line, and a bulk save leaves it',
+    async () => {
+      const user = await h.newUser();
+      const id = await agent(user, 'Described', { description: '  Runs one phase  ' });
+      const listed = async (): Promise<Json> =>
+        ((await h.api(user, 'GET', '/api/v1/agents')).json as Array<Json>).find((r) => r.id === id);
+      expect((await getAgent(user, id)).description).toBe('Runs one phase');
+      expect((await listed()).description).toBe('Runs one phase');
+      expect(
+        (await agent(user, 'Bare').then(async (other) => getAgent(user, other))).description,
+      ).toBeNull();
+
+      expect((await put(user, id, { description: 'Reviews a diff' })).json.description).toBe(
+        'Reviews a diff',
+      );
+      // left out, an update keeps it; null clears it
+      expect((await put(user, id, { name: 'Renamed' })).json.description).toBe('Reviews a diff');
+      expect((await put(user, id, { description: 'Reviews a diff' })).status).toBe(200);
+      expect((await put(user, id, { description: 'two\nlines' })).status).toBe(400);
+      expect((await put(user, id, { description: '   ' })).status).toBe(400);
+      expect((await put(user, id, { description: 'x'.repeat(256) })).status).toBe(400);
+
+      const bulk = await h.api(user, 'PUT', '/api/v1/agents/bulk', {
+        agentIds: [id],
+        changes: { defaultEffort: 'high' },
+      });
+      expect(bulk.json.agents[0]).toMatchObject({
+        description: 'Reviews a diff',
+        defaultEffort: 'high',
+      });
+      expect((await put(user, id, { description: null })).json.description).toBeNull();
+      expect((await listed()).description).toBeNull();
     },
     LIVENESS,
   );

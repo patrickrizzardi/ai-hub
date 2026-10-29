@@ -1,4 +1,4 @@
-import type { AgentDetail, AgentView } from '@shared/validation/Agent';
+import type { AgentDetail, AgentListView } from '@shared/validation/Agent';
 import type { BulkAgentPreview, BulkAgentRequest } from '@shared/validation/BulkAgent';
 import type { ProjectAttributes } from '@shared/validation/Project';
 import type { RoleAttributes } from '@shared/validation/Role';
@@ -21,7 +21,7 @@ export type Wire<T> = T extends Date
       ? { [Key in keyof T]: Wire<T[Key]> }
       : T;
 
-export type Agent = Wire<AgentView>;
+export type Agent = Wire<AgentListView>;
 export type AgentDetailView = Wire<AgentDetail>;
 export type Rule = Wire<RuleView>;
 export type Runbook = Wire<RunbookView>;

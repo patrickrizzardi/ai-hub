@@ -8,6 +8,8 @@ export type Effort = (typeof claudeEffort)[keyof typeof claudeEffort];
 /** What the single-agent editor holds while editing: exactly the body of PUT /agents/:id. */
 export interface AgentDraft {
   readonly name: string;
+  /** What the box holds; an empty or blank one is saved as null (`descriptionBody`). */
+  readonly description: string;
   readonly definition: string;
   readonly defaultModel: Model;
   readonly defaultEffort: Effort;
@@ -22,6 +24,7 @@ export interface AgentDraft {
 
 export const draftFromAgent = (agent: Agent): AgentDraft => ({
   name: agent.name,
+  description: agent.description ?? '',
   definition: agent.definition,
   defaultModel: agent.defaultModel,
   defaultEffort: agent.defaultEffort,
@@ -34,11 +37,16 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   excludedRunbookIds: agent.excludedRunbookIds,
 });
 
+/** The description as the save sends it: trimmed, and null for none. */
+export const descriptionBody = (description: string): string | null =>
+  description.trim() === '' ? null : description.trim();
+
 const sameSet = <Value>(a: ReadonlyArray<Value>, b: ReadonlyArray<Value>): boolean =>
   a.length === b.length && a.every((value) => b.includes(value));
 
 const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   a.name === b.name &&
+  descriptionBody(a.description) === descriptionBody(b.description) &&
   a.definition === b.definition &&
   a.defaultModel === b.defaultModel &&
   a.defaultEffort === b.defaultEffort &&
@@ -114,6 +122,7 @@ export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
     mergeList(edit.base[field], edit.draft[field], saved[field]);
   const draft: AgentDraft = {
     name: scalar('name', 'name', edit.draft.name, saved.name),
+    description: scalar('description', 'description', edit.draft.description, saved.description),
     definition: scalar('definition', 'definition', edit.draft.definition, saved.definition),
     defaultModel: scalar('defaultModel', 'model', edit.draft.defaultModel, saved.defaultModel),
     defaultEffort: scalar('defaultEffort', 'effort', edit.draft.defaultEffort, saved.defaultEffort),

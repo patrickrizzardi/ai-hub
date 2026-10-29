@@ -14,7 +14,6 @@ import { BulkAgentRequestSchema } from '../../../shared/validation/BulkAgent';
 import type {
   BulkAgentChanges,
   BulkAgentPreview,
-  BulkAgentSaveResponse,
   BulkChangeEntry,
 } from '../../../shared/validation/BulkAgent';
 import {
@@ -275,7 +274,11 @@ const writePlan = async (
   for (const { from, to, remove, add } of links) await syncSet(from, to, remove, add);
 };
 
-export const bulkSave = async (userId: number, request: unknown): Promise<BulkAgentSaveResponse> =>
+// The agents as they are after the save; the route adds their status (agentStatus.ts) to send them.
+export const bulkSave = async (
+  userId: number,
+  request: unknown,
+): Promise<{ agents: Array<AgentView> }> =>
   sequelize.transaction(async (transaction) => {
     const { plans } = await planBulk(userId, request, transaction);
     // one after another: they share the transaction's one connection, and the order is the lock order

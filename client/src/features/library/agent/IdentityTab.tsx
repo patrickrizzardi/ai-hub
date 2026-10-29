@@ -18,7 +18,7 @@ const models = Object.values(claudeModel);
 const efforts = Object.values(claudeEffort);
 
 /**
- * Who the agent is: its name, its roles, its default model and effort, and its definition. The
+ * Who the agent is: its name, its description, its roles, its default model and effort, and its definition. The
  * definition box takes the rest of the tab; Expand folds the other fields away to give it more.
  */
 export const IdentityTab = ({
@@ -42,6 +42,23 @@ export const IdentityTab = ({
                 id={id}
                 value={draft.name}
                 onChange={(event) => onDraftChange({ ...draft, name: event.target.value })}
+              />
+            )}
+          </Field>
+          <Field
+            label="Description"
+            aside={
+              <span className="text-meta font-normal">what this agent is for, in one line</span>
+            }
+          >
+            {(id) => (
+              <TextArea
+                id={id}
+                prose
+                minHeight={64}
+                maxHeight={200}
+                value={draft.description}
+                onChange={(event) => onDraftChange({ ...draft, description: event.target.value })}
               />
             )}
           </Field>

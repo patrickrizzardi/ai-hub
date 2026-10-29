@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { AgentSummarySchema, AgentToolsSchema, AgentViewSchema } from './Agent';
+import { AgentListViewSchema, AgentSummarySchema, AgentToolsSchema } from './Agent';
 import { RuleRefSchema, RunbookRefSchema, TokenTotalsSchema } from './AgentLibrary';
 import { claudeEffort, claudeModel } from './Claude';
 import { IdListSchema, overlaps } from './IdList';
@@ -91,7 +91,7 @@ export type BulkAgentRequest = v.InferOutput<typeof BulkAgentRequestSchema>;
 // What the save answers with: every selected agent as it is now, so a client swaps them into its
 // state.
 export const BulkAgentSaveResponseSchema = v.object({
-  agents: v.array(AgentViewSchema),
+  agents: v.array(AgentListViewSchema),
 });
 
 export type BulkAgentSaveResponse = v.InferOutput<typeof BulkAgentSaveResponseSchema>;

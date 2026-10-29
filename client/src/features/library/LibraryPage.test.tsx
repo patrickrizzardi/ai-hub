@@ -24,6 +24,7 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   const name = await screen.findByRole('textbox', { name: 'Name' });
   await user.clear(name);
   await user.type(name, 'executor-two');
+  await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Runs one phase');
   await user.click(screen.getByRole('radio', { name: 'sonnet' }));
   expect(screen.getByText('Unsaved changes', { selector: 'footer *' })).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -31,6 +32,7 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   await screen.findByRole('heading', { name: 'executor-two' });
   expect(lastRequest(server.requests, 'PUT', '/agents/1')).toEqual({
     name: 'executor-two',
+    description: 'Runs one phase',
     definition: 'You are executor.',
     defaultModel: 'sonnet',
     defaultEffort: 'high',

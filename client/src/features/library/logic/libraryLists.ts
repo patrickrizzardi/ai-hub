@@ -50,7 +50,7 @@ export const ruleScope = (rule: Rule): string => {
   return rule.trigger.by === 'ALWAYS' ? 'every turn' : 'picked by relevance';
 };
 
-export type AgentChip = 'all' | Agent['defaultModel'];
+export type AgentChip = 'all' | 'live' | Agent['defaultModel'];
 export type RuleChip = 'all' | Rule['trigger']['by'];
 export type RunbookChip = 'all' | 'unused';
 
@@ -61,8 +61,8 @@ export const filterAgents = (
 ): Array<Agent> =>
   agents.filter(
     (agent) =>
-      (chip === 'all' || agent.defaultModel === chip) &&
-      matchesSearch(query, agent.name, agent.definition),
+      (chip === 'all' || (chip === 'live' ? agent.live : agent.defaultModel === chip)) &&
+      matchesSearch(query, agent.name, agent.description ?? '', agent.definition),
   );
 
 export const filterRules = (

@@ -1,5 +1,6 @@
 import { TurnError } from '../claude/execute';
 import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
+import { sessionIdle, sessionRunning } from './liveAgents';
 
 /*
  * The turns running in this process, by session id: at most one per session. A message for a
@@ -12,7 +13,8 @@ import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
  * interrupt stopped it (stopTurn), which hands them to the interrupt to carry into the next turn.
  *
  * Each running turn is kept with its user, so the hub can count how many runs one user has going
- * (runningCount, the dispatch tool's width limit).
+ * (runningCount, the dispatch tool's width limit), and with its agent, so liveAgents.ts can say
+ * which agents have a running session.
  *
  * A session is busy while a turn runs or while a message for it is being handed over (holdSession,
  * taken by dispatch.ts for the whole hand-over: the relevance pick and an interrupt's stop
@@ -38,10 +40,12 @@ const holds = new Map<string, number>();
 // When each busy session's current stretch of work began; cleared when it settles.
 const busySince = new Map<string, number>();
 
-// A session and the user it belongs to: who a turn is counted against (runningCount).
+// A session, the user it belongs to and its agent: who a turn is counted against (runningCount) and
+// which agent it makes live (liveAgents.ts).
 export interface Owned {
   sessionId: string;
   userId: number;
+  agentId: number;
 }
 
 // One turn's end. result is null when the turn failed, with the reason that is safe to show.
@@ -136,15 +140,19 @@ interface Opening {
 }
 
 const register = (
-  { sessionId, userId }: Owned,
+  { sessionId, userId, agentId }: Owned,
   start: StartTurn,
   { prompt, resume, carried }: Opening,
 ): void => {
   const turn = start(prompt, resume, carried);
   running.set(sessionId, { turn, userId });
+  sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
   const settle = (): void => {
-    if (running.get(sessionId)?.turn === turn) running.delete(sessionId);
+    if (running.get(sessionId)?.turn === turn) {
+      running.delete(sessionId);
+      sessionIdle({ sessionId, userId, agentId });
+    }
   };
   const ended = (
     end: Omit<TurnEnded, 'sessionId' | 'userId' | 'interrupted' | 'stalled'>,
@@ -160,7 +168,7 @@ const register = (
       settle();
       if (!result.cancelled && !stopped.has(turn)) {
         for (const message of result.undelivered) {
-          deliver({ sessionId, userId }, message.text, start, true);
+          deliver({ sessionId, userId, agentId }, message.text, start, true);
         }
       }
       ended({ result, failure: null }, result.stalled);
@@ -177,14 +185,14 @@ const register = (
 
 // Returns where the message went: into the running turn ('sent') or a turn it started.
 export const deliver = (
-  { sessionId, userId }: Owned,
+  { sessionId, userId, agentId }: Owned,
   text: string,
   start: StartTurn,
   resume: boolean,
 ): 'sent' | 'started' => {
   const current = running.get(sessionId)?.turn;
   if (current !== undefined && current.send(text) !== null) return 'sent';
-  register({ sessionId, userId }, start, { prompt: text, resume, carried: [] });
+  register({ sessionId, userId, agentId }, start, { prompt: text, resume, carried: [] });
   return 'started';
 };
 
@@ -220,7 +228,7 @@ export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
  * on one session, so it throws instead of starting a second.
  */
 export const startAfterStop = (
-  { sessionId, userId }: Owned,
+  { sessionId, userId, agentId }: Owned,
   prompt: TurnPrompt,
   start: StartTurn,
   carried: Array<string>,
@@ -228,5 +236,5 @@ export const startAfterStop = (
   if (running.has(sessionId)) {
     throw new Error(`Session ${sessionId} has a running turn after an interrupt stopped it`);
   }
-  register({ sessionId, userId }, start, { prompt, resume: true, carried });
+  register({ sessionId, userId, agentId }, start, { prompt, resume: true, carried });
 };

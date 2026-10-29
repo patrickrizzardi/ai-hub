@@ -5,7 +5,8 @@ import Runbook from '../../database/models/Runbook';
 import { renderHeader, renderRule } from '../../../shared/utils/libraryText';
 import { isHubTool } from '../../../shared/validation/Claude';
 import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
-import { findAgent } from './agents';
+import { findItemAgents } from './agents';
+import { pushAgents } from './agentStatus';
 import { publishRowUpdated } from './rowUpdated';
 import { viewOfRule } from './rules';
 import { viewOfRunbook } from './runbooks';
@@ -117,6 +118,20 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
   if (stored.includes(true)) await pushRow(table, row.userId, id);
 };
 
+// A rule's or runbook's count is part of the prompt total of every agent that gets it, so those
+// agents' rows follow it (agentStatus.ts), one rowUpdated each.
+const pushItemAgents = async (
+  userId: number,
+  kind: 'rule' | 'runbook',
+  id: number,
+): Promise<void> => {
+  const getters = (await findItemAgents(userId, kind)).get(id) ?? [];
+  await pushAgents(
+    userId,
+    getters.map((agent) => agent.id),
+  );
+};
+
 // Sends the row as it is now to its owner. A row deleted since the count landed has nothing to send.
 const pushRow = async (table: LibraryTable, userId: number, id: number): Promise<void> => {
   if (table === 'rules') {
@@ -127,6 +142,7 @@ const pushRow = async (table: LibraryTable, userId: number, id: number): Promise
       kind: 'rule',
       row: await viewOfRule(row),
     });
+    await pushItemAgents(userId, 'rule', id);
   } else {
     const row = await Runbook.findByPk(id);
     if (row === null) return;
@@ -135,6 +151,7 @@ const pushRow = async (table: LibraryTable, userId: number, id: number): Promise
       kind: 'runbook',
       row: await viewOfRunbook(row),
     });
+    await pushItemAgents(userId, 'runbook', id);
   }
 };
 
@@ -176,11 +193,7 @@ const measureAgent = async (id: number): Promise<void> => {
   const agent = await Agent.findByPk(id);
   if (agent === null) return;
   if ((await agentCounts(agent)).stored) {
-    publishRowUpdated(agent.userId, {
-      type: 'rowUpdated',
-      kind: 'agent',
-      row: await findAgent(agent.userId, id),
-    });
+    await pushAgents(agent.userId, [id]);
   }
 };
 

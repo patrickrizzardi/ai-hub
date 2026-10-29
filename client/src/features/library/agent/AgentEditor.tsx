@@ -15,6 +15,7 @@ import type { AgentDetailView } from '../api/types';
 import { useAgent, useProjects, useRules, useSaveAgent, useTools } from '../api/queries';
 import type { AgentDraft, AgentEdit, GroupKind } from '../logic/agentDraft';
 import {
+  descriptionBody,
   draftFromAgent,
   isDraftDirty,
   isItemTicked,
@@ -135,7 +136,11 @@ const LoadedAgentEditor = ({
       // a role deleted while this draft was open is dropped rather than sent
       {
         id: agent.id,
-        body: { ...draft, roleIds: draft.roleIds.filter((id) => knownRoles.has(id)) },
+        body: {
+          ...draft,
+          description: descriptionBody(draft.description),
+          roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
+        },
       },
       { onSuccess: () => onDraftChange(null) },
     );
@@ -144,6 +149,7 @@ const LoadedAgentEditor = ({
     <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="h-full">
       <EditorFrame
         title={agent.name}
+        subtitle={draft.description.trim() || 'No description yet'}
         status={
           <SaveState
             status={saveStatus(dirty, save.isPending, save.isError)}

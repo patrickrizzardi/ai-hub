@@ -1,6 +1,7 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
 import { buildContextBreakdown } from '../../modules/claude/context/contextBreakdown';
+import { statusOf, withStatus } from '../../modules/library/agentStatus';
 import { bulkPreview, bulkSave } from '../../modules/library/bulkAgents';
 import {
   deleteAgent,
@@ -17,7 +18,10 @@ import { idParam } from './params';
 // /agents: the same shape as /rules (see rules.ts for how a handler is built). An agent travels
 // with the ids of its rules and runbooks, so one PUT replaces the agent and its links together.
 export const registerAgentRoutes = (api: RouteGroup): void => {
-  api.get('/agents', async (ctx: AuthedContext) => findAllAgents(ctx.state.userId));
+  // Every agent row leaves through withStatus: its live flag and prompt total (AgentStatusSchema).
+  api.get('/agents', async (ctx: AuthedContext) =>
+    withStatus(ctx.state.userId, await findAllAgents(ctx.state.userId)),
+  );
 
   // Bulk edit (BulkAgent.ts): the review writes nothing, the save is all or nothing. Registered
   // before /agents/:id so "bulk" is never read as an id.
@@ -25,30 +29,38 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
     bulkPreview(ctx.state.userId, ctx.request.body),
   );
 
-  api.put('/agents/bulk', async (ctx: AuthedContext) =>
-    bulkSave(ctx.state.userId, ctx.request.body),
-  );
+  api.put('/agents/bulk', async (ctx: AuthedContext) => {
+    const { agents } = await bulkSave(ctx.state.userId, ctx.request.body);
+    return { agents: await withStatus(ctx.state.userId, agents) };
+  });
 
   // The one read that carries the context breakdown: computed from stored counts on each request,
   // so it is left out of the list and of what a save returns.
   api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
+    const contextBreakdown = await buildContextBreakdown(agent);
     return {
       ...agent,
+      // the list's figure is this breakdown's total, so the two cannot differ
+      ...statusOf(agent.id, {
+        tokens: contextBreakdown.upFrontTokens,
+        complete: contextBreakdown.complete,
+      }),
       ...(await findAgentLibrary(agent)),
-      contextBreakdown: await buildContextBreakdown(agent),
+      contextBreakdown,
     };
   });
 
   api.post('/agents', async (ctx: AuthedContext) => {
     const agent = await saveAgent(ctx.state.userId, ctx.request.body);
     ctx.response.setStatusCode(httpStatusCode.created);
-    return agent;
+    return (await withStatus(ctx.state.userId, [agent]))[0];
   });
 
-  api.put('/agents/:id', async (ctx: AuthedContext) =>
-    updateAgent(ctx.state.userId, idParam(ctx), ctx.request.body),
-  );
+  api.put('/agents/:id', async (ctx: AuthedContext) => {
+    const agent = await updateAgent(ctx.state.userId, idParam(ctx), ctx.request.body);
+    return (await withStatus(ctx.state.userId, [agent]))[0];
+  });
 
   api.delete('/agents/:id', async (ctx: AuthedContext) => {
     await deleteAgent(ctx.state.userId, idParam(ctx));

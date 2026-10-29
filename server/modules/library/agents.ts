@@ -234,6 +234,7 @@ export const updateAgent = async (
     projectIds,
     excludedRuleIds,
     excludedRunbookIds,
+    description,
     ...fields
   } = v.parse(AgentUpdateSchema, input);
   const links: AgentLinks = {
@@ -247,11 +248,11 @@ export const updateAgent = async (
   return sequelize.transaction(async (transaction) => {
     // The update comes first: it locks the agent row, so two saves of one agent run one after the
     // other and cannot interleave their delete and insert of the links.
-    const [count, [updated]] = await Agent.update(fields, {
-      where: { id, userId },
-      returning: true,
-      transaction,
-    });
+    // a description left out of the body is left as it is stored; null clears it
+    const [count, [updated]] = await Agent.update(
+      { ...fields, ...(description === undefined ? {} : { description }) },
+      { where: { id, userId }, returning: true, transaction },
+    );
     if (count === 0 || updated === undefined) throw new LibraryError('No such agent', 'notFound');
     await assertOwned(userId, links, transaction);
     await replaceLinks(id, userId, links, transaction);

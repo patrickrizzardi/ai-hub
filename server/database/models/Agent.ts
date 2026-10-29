@@ -11,6 +11,7 @@ export default class Agent
   declare readonly id: number;
   declare readonly userId: number;
   declare readonly name: string;
+  declare readonly description: string | null;
   declare readonly definition: string;
   declare readonly defaultModel: AgentAttributes['defaultModel'];
   declare readonly defaultEffort: AgentAttributes['defaultEffort'];
@@ -37,6 +38,11 @@ Agent.init(
     name: {
       type: DataTypes.STRING,
       allowNull: false,
+    },
+    // One line for the people picking the agent; never sent to a model (migration 32).
+    description: {
+      type: DataTypes.STRING,
+      allowNull: true,
     },
     definition: {
       type: DataTypes.TEXT,

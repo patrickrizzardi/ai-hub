@@ -1,5 +1,6 @@
 import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
+import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
@@ -75,5 +76,7 @@ export const createApp = async (): Promise<YinzerFlow> => {
   setRowUpdatePublisher((userId, message) => {
     app.publish(userChannel(userId), JSON.stringify(message));
   });
+  // an agent going live or idle is pushed the same way
+  watchLiveAgents();
   return app;
 };

@@ -668,6 +668,61 @@ describe('a conversation over the session socket', () => {
   );
 });
 
+describe("an agent's live status", () => {
+  // Medium tier (the dispatch flow and what a client believes about a row). Bug caught: an agent
+  // that never shows live while its session runs, or stays live after the turn ended, a flip not
+  // pushed to the owner's open client (the Live chip and the row's dot go stale), or a list that
+  // does not say it.
+  test(
+    'is live while a session has a running turn, idle after, pushed to the owner and listed',
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      const listedLive = async (): Promise<boolean> =>
+        (
+          (await h.api(u.user, 'GET', '/api/v1/agents')).json as Array<{
+            id: number;
+            live: boolean;
+          }>
+        ).find((row) => row.id === u.agentId)?.live ?? false;
+      const isAgentPush =
+        (live: boolean) =>
+        (m: { type: string; kind?: string; row?: { id: number; live: boolean } }) =>
+          m.type === 'rowUpdated' &&
+          m.kind === 'agent' &&
+          m.row?.id === u.agentId &&
+          m.row.live === live;
+      expect(await listedLive()).toBe(false);
+
+      const before = calls.length;
+      socket.send({
+        type: 'send',
+        agentId: u.agentId,
+        projectId: u.projectId,
+        text: `${HOLD} live`,
+      });
+      let turn: HeldTurn | undefined = undefined;
+      const deadline = Date.now() + 5000;
+      while (turn === undefined && Date.now() < deadline) {
+        const started = calls.slice(before).find((c) => held.has(c.session.id));
+        turn = started === undefined ? undefined : held.get(started.session.id);
+        await Bun.sleep(10);
+      }
+      if (turn === undefined) throw new Error('the turn never started');
+
+      const went = await socket.next(isAgentPush(true));
+      expect(went.row.promptTokens).toBeGreaterThan(0);
+      expect(await listedLive()).toBe(true);
+
+      turn.release();
+      await socket.next(isAgentPush(false));
+      expect(await listedLive()).toBe(false);
+      await socket.close();
+    },
+    LIVENESS,
+  );
+});
+
 describe("an agent's runbooks and rules in its system prompt", () => {
   // The agent's rules, by trigger. Each rule's content carries a word found nowhere else.
   const ruleBodies = [
