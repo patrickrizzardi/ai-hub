@@ -19,12 +19,13 @@
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "^0.3.311",
+    "@huggingface/transformers": "4.3.2",
     "pg": "^8.23.1",
     "pg-hstore": "^2.3.4",
     "redis": "5.12.1",
     "sequelize": "^6.37.8",
     "valibot": "^1.5.0",
-    "yinzerflow": "0.10.0"
+    "yinzerflow": "0.11.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

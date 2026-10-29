@@ -1,5 +1,6 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
+import { buildContextBreakdown } from '../../modules/claude/context/contextBreakdown';
 import {
   deleteAgent,
   findAgent,
@@ -7,6 +8,7 @@ import {
   saveAgent,
   updateAgent,
 } from '../../modules/library/agents';
+import type { AgentDetail } from '../../../shared/validation/Agent';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -15,7 +17,12 @@ import { idParam } from './params';
 export const registerAgentRoutes = (api: RouteGroup): void => {
   api.get('/agents', async (ctx: AuthedContext) => findAllAgents(ctx.state.userId));
 
-  api.get('/agents/:id', async (ctx: AuthedContext) => findAgent(ctx.state.userId, idParam(ctx)));
+  // The one read that carries the context breakdown: computed from stored counts on each request,
+  // so it is left out of the list and of what a save returns.
+  api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
+    const agent = await findAgent(ctx.state.userId, idParam(ctx));
+    return { ...agent, contextBreakdown: await buildContextBreakdown(agent) };
+  });
 
   api.post('/agents', async (ctx: AuthedContext) => {
     const agent = await saveAgent(ctx.state.userId, ctx.request.body);

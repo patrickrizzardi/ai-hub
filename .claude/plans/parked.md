@@ -50,6 +50,20 @@
 - **Trigger** — The first project that needs a tool the image lacks, or the first agent that needs
   containers.
 
+## A glob rule touched by a subagent reaches only the subagent
+
+- **What** — `globRules.ts` sends a rule the first time a Read, Edit or Write matches its globs and
+  records it per session id (`sessionRuleInjections`). A subagent's tool call carries its parent's
+  `session_id`, so a subagent touching a matching file records the rule and receives the text,
+  and the main thread never gets it. Nothing exercises this today: `claudeTools` does not offer the
+  `Agent` tool, so a hub agent has no subagents.
+- **Why deferred** — No agent can spawn a subagent yet, and the right record (one per agent, keyed by
+  the hook's agent id as well as the session) needs the hook's subagent fields checked by a run.
+- **Cost later** — A rule that should govern the main thread silently never reaches it once a
+  subagent touched a matching file first, and nothing shows it.
+- **Trigger** — The first hub agent given the `Agent` tool, or a hook input type that carries an
+  agent id for the main thread.
+
 ## Auth is a stub
 
 - **What** — `server/transport/hooks/auth.ts` has no login: `resolveUser()` returns the user id in
@@ -66,23 +80,21 @@
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
-## Three library behaviors still have no test
+## Two library behaviors still have no test
 
 - **What** — The test target exists (`server/test/harness.ts`: a scratch Postgres database, the real
-  migrations, the real app on a random port, two users) and covers projects, the address validator
-  and one cross-user negative per library type. Still untested: (1) the compare-and-set in
-  `tokenCounts.ts` that keeps a token count from landing on edited text; (2) an agent save that
-  links another user's rule or runbook (the project half is tested, `assertOwned` in `agents.ts`);
-  (3) the 409 a duplicate rule or runbook name answers with.
+  migrations, the real app on a random port, two users) and covers projects, the address validator,
+  one cross-user negative per library type and the compare-and-set in `tokenCounts.ts`. Two
+  behaviors are still untested: (1) an agent save that links another user's rule or runbook (the
+  project half is tested, `assertOwned` in `agents.ts`); (2) the 409 a duplicate rule or runbook
+  name answers with.
 - **Why deferred** — The older resources got the Backend SOP minimum on purpose, so the target
-  could land with the projects work. (1) also needs a concurrent-write setup of its own, which is
-  more than a test of a status code.
-- **Cost later** — (1) is High tier: a regression stores a count for text the row no longer holds,
-  and the context limits the owner plans trust that number. Nothing shows it. (2) The composite
-  foreign keys in the database refuse a cross-user link anyway, so a regression there surfaces as a
-  500 instead of a 404, not as a leak. (3) A duplicate name answers 500 instead of 409.
-- **Trigger** — The next change to `tokenCounts.ts`, `countWorker.ts`, the link functions in
-  `agents.ts` or `transport/errors.ts`, whichever comes first; or the first second user.
+  could land with the projects work.
+- **Cost later** — (1) The composite foreign keys in the database refuse a cross-user link anyway,
+  so a regression there surfaces as a 500 instead of a 404, not as a leak. (2) A duplicate name
+  answers 500 instead of 409.
+- **Trigger** — The next change to the link functions in `agents.ts` or to `transport/errors.ts`,
+  whichever comes first; or the first second user.
 
 ## Every clone uses the owner's GitHub token
 
@@ -116,30 +128,139 @@
   to a user, such as token counts), the first clone that takes over a minute, or the volume
   passing half full.
 
-## The context breakdown waits for the composer
+## What the CLI adds to a request, and tool counts that overstate it
 
-- **What** — The UI will show, for an agent, everything that is sent to the model before the
-  conversation starts: each piece, what kind it is, its token count, in the order it is sent, and a
-  running total. The per-piece counts already sit on the rows (a rule or runbook has `headerTokens`
-  and `contentTokens`, an agent `definitionTokens` and `toolsTokens`). What does not exist is the one
-  function that decides which pieces an agent's turn includes and in what order, because nothing
-  injects rules or runbooks into a session yet. `describeInjection` in `modules/claude/injection.ts`
-  is a stopgap with no caller: it knows only the CLI prefix, the hub blocks, the definition and the
-  tools, and it re-measures the whole system prompt on every call.
-- **Why deferred** — A breakdown built before injection exists would describe a prompt nobody sends.
-  Its right shape also falls out of the injection code, so building the two apart gets it wrong.
-- **Cost later** — If the injector and the breakdown are written separately they drift apart, and the
-  UI shows a total that is not what was sent. That defeats the limits on context size the owner plans
-  to enforce on it.
-- **Trigger** — The first time rules or runbooks are injected into a session (the composer piece).
-- **The plan when it fires** — One function, `composeContext(agent, rules, runbooks)`, returns the
-  ordered pieces, each with its kind, label, token count and text. The injector sends the texts. The
-  breakdown is the same pieces without the text, returned as a field on the agent's GET and computed
-  from the stored count columns plus constants measured once per process (the CLI prefix, the hub
-  blocks, and the tokens where pieces join), so it costs no measuring. What a piece contributes
-  follows its trigger: an ALWAYS rule its full content, a RELEVANCE rule its header (if the header
-  plus load tool is chosen), a GLOB rule nothing up front. Default order: hub blocks, the agent's
-  definition, then rules by name; a position column is the alternative if the owner wants drag to
-  reorder. How runbooks are injected is not decided. The same commit deletes `describeInjection`. The
-  joins become an estimate of one separator each, off by a token or two where today's per-call
-  measurement is exact.
+- **What** — The context breakdown on the agent's GET (`server/modules/claude/context/contextBreakdown.ts`)
+  is built and matches a real turn's API usage to the token (gap 0) for agents with no tools, with
+  Read, and with Read and Bash, each with and without runbooks and always-on rules, on haiku,
+  sonnet and opus, in project folders of two different uuids (the user's message, 18 tokens, taken
+  out). Two things are left. First, the numbers the CLI owns are literals
+  in `contextConstants.ts`, measured on SDK 0.3.311 (Claude Code 2.1.311) because the token meter
+  cannot see them: the system line (28), 23 more tokens that a real turn reports and a copy of its
+  request sent through a proxy does not (cause not found; constant across every agent measured),
+  the placeholder tool (83, added whenever an agent has tools, not when it has none), the
+  environment block (288 to 292 by model, plus the folder's path measured per project), and the
+  framing around an injected glob or relevance rule (16). Second, a stored `toolsTokens` is too
+  high for tool lists that include WebFetch, NotebookEdit or WebSearch beside other tools: the
+  CLI's context view counts them in a second token-count call that carries the tool-use overhead
+  again (Read + WebFetch + NotebookEdit comes out 296 over a real turn, Read + WebSearch 161 over).
+  The breakdown inherits it, in the safe direction (it overstates).
+- **Why deferred** — The constants are worth what a CLI version is worth: they cannot be derived
+  at run time, so a bump needs a person to re-measure them. The tool overcount needs a decision
+  before a fix: the SDK's context view cannot count a tool list as one request, so the fix is a
+  token-count call of the hub's own (with the account's token), which changes how every stored
+  `toolsTokens` is made.
+- **Cost later** — After a CLI bump the breakdown can drift by tens of tokens without any test
+  failing, and a size limit enforced on it would then be off by that much. The tool overcount is
+  100 to 300 tokens on an agent with those tools, 5 to 10 percent of what such an agent sends.
+  Re-measuring is one real turn per agent shape (no tools, tools, runbooks and rules, each model)
+  against its breakdown, as the first build of the breakdown did: the gap should read 0, and a
+  nonzero constant gap names the constant that moved.
+- **Trigger** — The `@anthropic-ai/claude-agent-sdk` version in bun.lock moving off 0.3.311 (the
+  version measured), a context-size limit being enforced on the breakdown's
+  numbers, or a tool being added to `claudeTools` (shared/validation/Claude.ts).
+
+## Rule saves stall the event loop while rules are embedded
+
+- **What** — A RELEVANCE rule is embedded in the hub's own process, in the count worker's pass
+  (`library/ruleEmbeddings.ts`), and the model blocks the event loop while it runs: about 20 ms
+  for one short rule (the 12 fixture rules took 430 ms with the model load), and the spike measured
+  100 to 250 ms for a batch of 50. A Bun Worker was tried
+  in the spike and produced no output; whether one can work is unverified. Per-turn query embeds
+  (3 to 30 ms) stay in-process.
+- **Why deferred** — One rule at a time keeps each stall short, a rule is saved rarely, and the
+  owner is the only user. A Worker needs its own copy of the model (about 230 MB more memory) and
+  a message protocol, and the spike gave no evidence it runs under Bun.
+- **Cost later** — While a batch is embedded, every request and every streamed token waits (up to
+  a quarter of a second at 50 rules, and a recipe change re-embeds every rule at once). The fix is
+  embedding in a Worker, or a sidecar container (the spike showed none is needed for speed).
+- **Trigger** — Bulk creation or an import of rules, a change to `EMBEDDING_RECIPE` on a library
+  with more than about 20 RELEVANCE rules, a second user, or any stutter in a live turn that lines
+  up with a rule save.
+
+## Rules and messages longer than the model reads
+
+- **What** — The model reads 512 tokens. A rule longer than that is cut into chunks, each headed
+  with the rule's `name: description` and stored as its own vector (`relevance/embedder.ts`), and
+  the best chunk scores; but only the first 16 chunks (about 6,000 tokens) are embedded, so text
+  past that is never matched. A user message longer than 512 tokens is truncated by the tokenizer
+  and only its start is matched, so a pasted log or stack trace followed by the actual question
+  at the end is matched on the log.
+- **Why deferred** — A rule past 6,000 tokens costs more to inject than the match is worth, and no
+  rule in the library is near it. Matching only a message's start is the cheap, predictable
+  behaviour; the tail-aware version (also embed the last 512 tokens and take the better score) was
+  not built or measured.
+- **Cost later** — A rule's late sections are invisible to matching; a message whose ask sits after
+  a long paste misses its rule silently. The fix is small (one more query vector from the message's
+  tail, and a raised or removed chunk cap), but the constants must be re-tuned on the fixture after.
+- **Trigger** — A rule longer than 6,000 tokens being saved, or a missed match traced to a long
+  pasted message.
+
+## Stored vectors are tied to one model recipe, and the constants to the same recipe
+
+- **What** — A rule's vectors are valid for the model, its weights, 8-bit quantization, CLS pooling,
+  normalization, the `name: description content` text, the chunking and the query prefix, all named
+  by `EMBEDDING_RECIPE` (`relevance/embedder.ts`); the weights are pinned to a model commit and
+  SHA-256 in `relevance/model.ts` and baked into the image (`Dockerfile`, `bake.ts`). The floor,
+  margin and top-k in `relevance/findRelevantRules.ts` are tuned on `server/test/relevanceFixture.ts`
+  for that recipe only. Vectors of another recipe are never compared (`loadRuleVectors` filters on
+  the recipe), so a stale rule is silently unmatched until it is embedded again.
+- **Why deferred** — Not a defect: the coupling is inherent to vectors, and the recipe string, the
+  worker's re-embedding and the fixture test are the guard. Listed so a change is made knowingly.
+- **Cost later** — Any change to the model, quantization, pooling, query prefix, text recipe or
+  chunking means bumping the recipe, re-embedding every RELEVANCE rule (see the event-loop entry),
+  rebuilding the image, and re-tuning the three constants on the fixture, or relevance matching
+  quietly degrades.
+- **Trigger** — Any edit to `model.ts`, the rule text layout, `QUERY_PREFIX` or the chunk size, a
+  `@huggingface/transformers` upgrade (the fixture test is the alarm), or the fixture test failing.
+
+## The embedding build was tested on Debian and glibc only
+
+- **What** — `@huggingface/transformers` with the ONNX CPU runtime (`onnxruntime-node`, 288 MB
+  installed, plus `onnxruntime-web` 141 MB and `sharp`) was run on the `oven/bun:1.4.4` image
+  (Debian, glibc, x86-64), including the image's offline model bake and an embed with no network.
+  Alpine (musl) and arm64 were not tried; the runtime ships prebuilt glibc binaries and no musl
+  ones.
+- **Why deferred** — The hub image is Debian today and nothing else is planned.
+- **Cost later** — On another base image or architecture the runtime may not load. The hook
+  catches that and logs it, so a turn still runs, but RELEVANCE rules then never inject and
+  nothing in the UI shows it.
+- **Trigger** — A change of the server image's base (Alpine or distroless), a deploy to an
+  arm64 host, or a move of embedding to a separate service.
+
+## A relevance match is a ranking: technical off-topic messages still bring rules
+
+- **What** — On the 12-rule, 26-message fixture at floor 0.54, margin 0.12, top 3, every message
+  that calls for rules gets them and every non-technical message gets none, but 4 of 6 technical
+  messages that no rule covers still bring one to three rules (for example "how does the JavaScript
+  event loop work" brings Logging conventions at 0.599). No floor separates them: the weakest
+  true match scored 0.554 and the highest false one 0.604. A message about a rule's topic matches
+  it whether or not it asks for work: with a time-zone rule in the fixture, "what time is it in
+  Tokyo" scored 0.558, above a true match, so that rule was left out of the fixture.
+- **Why deferred** — Generous is the chosen side: a rule sent for nothing costs a few hundred
+  tokens once per session, and one missed costs correctness. The fixes (a per-rule correction for
+  rules that attract everything, a second-stage check, keyword triggers or a new rule field) are
+  decisions the owner has not made and need a real library to measure on.
+- **Cost later** — Each false match adds its rule's tokens to the session until the session ends,
+  up to three rules per message; a rule that attracts many unrelated messages is paid for in every
+  session.
+- **Trigger** — The context breakdown showing relevance rules as a large share of a session, a
+  rule seen injected where it obviously does not apply, or the owner deciding on keyword triggers.
+
+## The relevance picker's numbers need a place on the dashboard or an analysis tab
+
+- **What** — The Haiku relevance picker (replacing the vector matcher, built next) records one row
+  per call in its usage table: tokens (input, cache write, cache read, output), latency, outcome
+  (ok, timeout, error), the timeout in force, the rule ids it picked, and the SDK's estimated
+  dollars. When the UI is built, show them on the dashboard or an analysis tab: calls, tokens,
+  estimated dollars, average and p95 latency, the timeout rate, picks per message and the
+  empty-answer rate.
+- **Why deferred** — No UI exists yet. The table is built with the picker, so the data is collected
+  from the first call and the view can come later without losing history.
+- **Cost later** — Without the view the numbers fill a table nobody reads: the owner cannot tell how
+  often the picker times out (and so whether to raise its 2.5 s cap), whether it over-picks rules the
+  agent did not need (the scope creep it exists to prevent), or whether to switch it to another model
+  or remove it. The dollar figure is the SDK's estimate from a bundled price table, not a bill, so
+  the view must label it so; tokens are the hard numbers.
+- **Trigger** — The first dashboard or analysis page being built, or the picker serving a week of
+  real traffic, whichever comes first.

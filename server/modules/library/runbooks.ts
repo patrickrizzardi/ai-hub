@@ -21,6 +21,13 @@ export const findRunbook = async (userId: number, id: number): Promise<Runbook> 
   return runbook;
 };
 
+// The user's runbooks among these ids; an id that is not the user's is simply not returned.
+export const findRunbooksByIds = async (
+  userId: number,
+  ids: Array<number>,
+): Promise<Array<Runbook>> =>
+  ids.length === 0 ? [] : Runbook.findAll({ where: { id: ids, userId } });
+
 export const saveRunbook = async (userId: number, input: unknown): Promise<Runbook> => {
   const fields = v.parse(RunbookInputSchema, input);
   try {

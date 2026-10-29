@@ -28,6 +28,10 @@ export const findRule = async (userId: number, id: number): Promise<Rule> => {
   return rule;
 };
 
+// The user's rules among these ids; an id that is not the user's is simply not returned.
+export const findRulesByIds = async (userId: number, ids: Array<number>): Promise<Array<Rule>> =>
+  ids.length === 0 ? [] : Rule.findAll({ where: { id: ids, userId } });
+
 export const saveRule = async (userId: number, input: unknown): Promise<Rule> => {
   const fields = v.parse(RuleInputSchema, input);
   try {

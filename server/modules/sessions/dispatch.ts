@@ -18,7 +18,8 @@ import type { StartTurn } from './turns';
  * A new session (no sessionId) names its agent and its project. The agent must be the user's and
  * the project attached to it (projects/launch.ts), and the user must have a Claude account. The
  * session row is written with its owner, account, agent and project before the turn starts, and
- * its id is minted here.
+ * its id is minted here. Its title is the first message (sessionTitle), and every turn of the
+ * session runs under that title.
  *
  * A continued session is looked up among the user's own; any other id, someone else's included,
  * answers the same notFound. It always runs the agent and project it was started with: nothing in
@@ -52,6 +53,13 @@ interface TurnSetup {
   emit: Emit;
 }
 
+const TITLE_LENGTH = 80;
+
+// A session's title, made from the message that starts it: whitespace collapsed to single spaces,
+// cut to TITLE_LENGTH characters (whole code points, so no character is split in half).
+export const sessionTitle = (text: string): string =>
+  Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
+
 const turnStarter =
   ({ sessionId, accountId, options, emit }: TurnSetup, runner: Runner): StartTurn =>
   (text, resume) =>
@@ -70,10 +78,11 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const { cwd } = await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await resolveAccount(userId, projectId);
+  const title = sessionTitle(text);
+  const options = await buildRunOptions(agent, cwd, title);
   const id = crypto.randomUUID();
-  await Session.create({ id, accountId, userId, agentId: agent.id, projectId });
+  await Session.create({ id, accountId, userId, agentId: agent.id, projectId, title });
   const emit = attach(id);
-  const options = buildRunOptions(agent, cwd);
   deliver(id, text, turnStarter({ sessionId: id, accountId, options, emit }, runner), false);
   return id;
 };
@@ -89,12 +98,14 @@ const continueSession = async (
   }
   const agent = await findAgent(userId, agentId);
   const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
+  // a session from before titles has none stored; it gets one made the same way, not saved
+  const options = await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text));
   const emit = attach(session.id);
   const start = turnStarter(
     {
       sessionId: session.id,
       accountId: session.accountId,
-      options: buildRunOptions(agent, cwd),
+      options,
       emit,
     },
     runner,

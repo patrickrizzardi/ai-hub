@@ -11,8 +11,25 @@ export const triggerBy = {
 /*
  * When a rule reaches the agent. ALWAYS: the full content is in the prompt from the start. GLOB:
  * nothing up front, the full content once the agent touches a file matching one of `globs`.
- * RELEVANCE: decided by relevance to the task; the mechanism (vector match, or header up front
- * plus a load tool) is not chosen yet.
+ * RELEVANCE: nothing up front; on each message the hub compares the message with the rule by
+ * meaning and sends the full content, once per session, to the turn of a message it is relevant to.
+ * The agent does nothing to get it. The match compares the message with the rule's name,
+ * description and content, and the description is the part the author controls, so it has to say
+ * WHEN the rule applies, not what it says. The match is best effort and can miss: a rule that must
+ * never be missed is an ALWAYS rule (or a GLOB rule when files decide it).
+ *
+ * UI, when it is built: for a RELEVANCE rule label the `description` field "Situational guidance"
+ * (the stored field stays `description`; ALWAYS and GLOB rules keep it as a plain description) and
+ * put a tooltip on it with this text and example:
+ *
+ *   Describe the situations where this rule applies, not what it says. Start with "Applies when"
+ *   and name the concrete things someone would be asking for.
+ *   Good: Applies when writing any code that handles logins, passwords, sessions, user input,
+ *         uploads, secrets or database access
+ *   Weak: Security first programming
+ *
+ * Why the weak one fails: a title matches by its words, so "login" lands nearer a logging rule than
+ * a security rule (tested, `git log --grep=situational`).
  */
 export const RuleTriggerSchema = v.variant('by', [
   v.object({ by: v.literal(triggerBy.ALWAYS) }),

@@ -2,14 +2,14 @@ import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
-import { renderHeader } from '../../../shared/utils/libraryText';
+import { renderHeader, renderRule } from '../../../shared/utils/libraryText';
 import { measureTokens, measureToolTokens } from '../claude/tokenMeter';
 
 /*
  * Measures the token counts of rules, runbooks (headerTokens and contentTokens) and agents
  * (definitionTokens and toolsTokens). A count is null until it is measured, and the database nulls
- * it again when the text it was measured on changes (migration 16), so a null is the signal that a
- * row needs measuring and no writer has to say so. Measuring takes seconds (it boots a throwaway
+ * it again when the text it was measured on changes (migrations 16 and 18), so a null is the
+ * signal that a row needs measuring and no writer has to say so. Measuring takes seconds (it boots a throwaway
  * session), which is why countWorker.ts does it in the background. A count is written only where
  * the text is still the text that was measured, so a slow measurement of old text can never
  * store a count on text that has been edited since.
@@ -36,7 +36,10 @@ const findUnmeasuredIds = async (table: LibraryTable): Promise<Array<number>> =>
 const writeCount = async (
   table: LibraryTable,
   values: { headerTokens: number } | { contentTokens: number },
-  where: { id: number; content: string } | { id: number; name: string; description: string },
+  where:
+    | { id: number; content: string }
+    | { id: number; name: string; content: string }
+    | { id: number; name: string; description: string },
 ): Promise<boolean> => {
   const options = { where, silent: true };
   const [count] =
@@ -44,12 +47,28 @@ const writeCount = async (
   return count === 1;
 };
 
+/*
+ * The text a row's contentTokens is measured on. A rule is sent in full, as renderRule renders it
+ * (context/alwaysRules.ts), so its count is the count of that text, name included. A runbook's
+ * body is not sent yet, so its count is of the body alone.
+ */
+const contentText = (table: LibraryTable, row: { name: string; content: string }): string =>
+  table === 'rules' ? renderRule(row) : row.content;
+
 export const storeContentTokens = async (
   table: LibraryTable,
   id: number,
-  content: string,
+  measuredOn: { name: string; content: string },
   tokens: number,
-): Promise<boolean> => writeCount(table, { contentTokens: tokens }, { id, content });
+): Promise<boolean> =>
+  // a rule's count covers its name too, so it is written only where the name is still the same
+  writeCount(
+    table,
+    { contentTokens: tokens },
+    table === 'rules'
+      ? { id, name: measuredOn.name, content: measuredOn.content }
+      : { id, content: measuredOn.content },
+  );
 
 export const storeHeaderTokens = async (
   table: LibraryTable,
@@ -79,10 +98,10 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
 
   const [header = 0, content = 0] = await measureTokens([
     needHeader ? renderHeader(row) : '',
-    needContent ? row.content : '',
+    needContent ? contentText(table, row) : '',
   ]);
   if (needHeader) await storeHeaderTokens(table, id, row, header);
-  if (needContent) await storeContentTokens(table, id, row.content, content);
+  if (needContent) await storeContentTokens(table, id, row, content);
 };
 
 // An agent's two counts, measuring and storing whichever is null. Each is written only where the

@@ -6,6 +6,7 @@ import { mock } from 'bun:test';
 import pg from 'pg';
 import type { Sequelize } from 'sequelize';
 import type { startTurn } from '../modules/claude/execute';
+import type { measureTokens } from '../modules/claude/tokenMeter';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -38,6 +39,11 @@ import type { startTurn } from '../modules/claude/execute';
  * The agent seam, optional: with `runner` given, the startTurn every dispatch calls
  * (modules/claude/execute.ts) is that function instead, so a test of the session socket runs no
  * real agent and spends nothing. Everything else in that module is the real one.
+ *
+ * The token seam, optional: with `measureTokens` given, the measureTokens the token counts are
+ * taken with (modules/claude/tokenMeter.ts) is that function instead. The real one boots the CLI
+ * and asks Anthropic's token-count endpoint, which a test cannot reach; everything that decides
+ * what text is measured and where its count is stored stays the real code.
  *
  * Websockets: WS_ALLOWED_ORIGINS is set to TEST_ORIGIN, and `connect` opens /api/v1/ws as a user
  * with that Origin unless told otherwise; `upgradeStatus` asks for the same upgrade and returns the
@@ -207,6 +213,8 @@ export const upgradeStatus = async (
 export interface HarnessOptions {
   // replaces startTurn for every dispatch
   runner?: typeof startTurn;
+  // replaces the token meter's measureTokens
+  measureTokens?: typeof measureTokens;
 }
 
 const postgresConfig = (): { host: string; port: number; user: string; password: string } => {
@@ -297,6 +305,33 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   };
 };
 
+// The agent and token seams the caller asked for, and the git seam always (see the header).
+const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
+  if (options.runner !== undefined) {
+    const { runner } = options;
+    const realExecute = await import('../modules/claude/execute');
+    await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
+  }
+
+  if (options.measureTokens !== undefined) {
+    const fake = options.measureTokens;
+    const realMeter = await import('../modules/claude/tokenMeter');
+    await mock.module('../modules/claude/tokenMeter', () => ({
+      ...realMeter,
+      measureTokens: fake,
+    }));
+  }
+
+  const realGit = await import('../modules/git/git');
+  await mock.module('../modules/git/git', () => ({
+    ...realGit,
+    git: realGit.createGit({
+      allowProtocol: 'https:file',
+      extraConfig: [[`url.file://${fixtureRoot}/.insteadOf`, 'https://github.com/']],
+    }),
+  }));
+};
+
 export const startHarness = async (options: HarnessOptions = {}): Promise<Harness> => {
   startOnce();
 
@@ -338,20 +373,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     },
   }));
 
-  if (options.runner !== undefined) {
-    const { runner } = options;
-    const realExecute = await import('../modules/claude/execute');
-    await mock.module('../modules/claude/execute', () => ({ ...realExecute, startTurn: runner }));
-  }
-
-  const realGit = await import('../modules/git/git');
-  await mock.module('../modules/git/git', () => ({
-    ...realGit,
-    git: realGit.createGit({
-      allowProtocol: 'https:file',
-      extraConfig: [[`url.file://${fixtureRoot}/.insteadOf`, 'https://github.com/']],
-    }),
-  }));
+  await replaceSeams(options, fixtureRoot);
 
   const { sequelize } = await import('../database/models');
   const { migrate } = await import('../database/migrate');

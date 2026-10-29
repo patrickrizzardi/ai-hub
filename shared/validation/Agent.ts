@@ -2,6 +2,7 @@ import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
 import { claudeEffort, claudeModel, claudeTools } from './Claude';
+import { ContextBreakdownSchema } from './ContextBreakdown';
 import { LibraryNameSchema } from './LibraryItem';
 
 // An agent's rules, runbooks and projects are join tables (AgentRule, AgentRunbook, AgentProject),
@@ -76,6 +77,15 @@ export const AgentViewSchema = v.object({
 });
 
 export type AgentView = v.InferOutput<typeof AgentViewSchema>;
+
+// One agent as its own GET returns it: the view plus what the agent sends the model before the
+// conversation starts. Computed on each read and never stored, so the list endpoint leaves it out.
+export const AgentDetailSchema = v.object({
+  ...AgentViewSchema.entries,
+  contextBreakdown: ContextBreakdownSchema,
+});
+
+export type AgentDetail = v.InferOutput<typeof AgentDetailSchema>;
 
 // Just enough of an agent to name it, as in "this rule is used by these agents".
 export const AgentSummarySchema = v.pick(AgentSchema, ['id', 'name']);

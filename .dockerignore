@@ -1,0 +1,7 @@
+# Keeps the build context to what a COPY step can use: no dependencies (the project is bind-mounted
+# at run time), no history, and no root .env.
+node_modules
+.git
+.claude
+.env
+.env.*

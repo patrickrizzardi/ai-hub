@@ -34,17 +34,23 @@ export interface SessionRef {
 
 /*
  * RunOptions: the everyday knobs, different on almost every call, so there are no defaults:
- * model, effort, tools, cwd and systemPrompt are required on every call. systemPrompt is the
- * agent's own prompt (an empty string for none); startTurn puts the hub's blocks in front of it.
+ * model, effort, tools, cwd, systemPrompt and context are required on every call. systemPrompt is
+ * the agent's own prompt (an empty string for none); context is what the hub injects after it
+ * (composeContext, context/composeContext.ts; an empty list for none). startTurn puts the hub's
+ * blocks in front of both and sends the three as one system prompt.
+ * title is the session's title. Given one, the CLI does not spend an API call of its own per turn
+ * on generating a title.
  * plugins, mcpServers and hooks are optional and simply absent when unused.
  */
-export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd'>> &
+export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
     // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
     // (platformPrompt.ts), so the SDK never receives this value on its own
     systemPrompt: string;
+    // the injected pieces, sent after the agent's prompt in this order
+    context: Array<PromptPart>;
   };
 
 // Not a caller option: the hub injects context through runbooks. Omitting `skills` is NOT "off"
@@ -407,7 +413,7 @@ const claimSession = async (session: SessionRef): Promise<void> => {
 // a key the caller omits entirely never reaches the SDK as undefined.
 const spawn = async (
   session: SessionRef,
-  options: RunOptions,
+  options: Omit<RunOptions, 'context'>,
   settings: Partial<ProjectSettings>,
   abortController: AbortController,
 ): Promise<WarmQuery> =>
@@ -471,9 +477,10 @@ export const startTurn = (
   const control = createTurnControl(abort);
   const emit = createSafeEmit(rawEmit, session.id, control.cancel);
   const pending = new Map<string, string>();
-  const system = composeSystemPrompt(options.systemPrompt);
+  const { context, ...agentOptions } = options;
+  const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
-  const sdkOptions: RunOptions = { ...options, systemPrompt: system.text };
+  const sdkOptions = { ...agentOptions, systemPrompt: system.text };
   input.push(prompt);
 
   const run = async (): Promise<TurnResult> => {

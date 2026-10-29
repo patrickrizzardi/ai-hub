@@ -1,10 +1,13 @@
 /*
  * The system prompt an agent turn is started with, and who owns each piece of it.
  *
- * Two owners write into it. The hub owns the blocks below: text kept in code, versioned by git,
- * and not editable by users. The agent's owner writes the agent's own prompt (stored with the
- * agent definition). The hub's blocks always come first and the agent's prompt always comes after
- * them, so nothing a user writes can sit in front of, or be mistaken for, hub text.
+ * Three things go into it, in this order. The hub's blocks below: text kept in code, versioned by
+ * git, and not editable by users. The agent's own prompt, written by the agent's owner and stored
+ * with the agent definition. Then what the hub injects for this agent (composeContext,
+ * context/composeContext.ts): the index of the agent's runbooks and its always-on rules. The
+ * hub's blocks always come first, so nothing a user writes can sit in front of, or be mistaken
+ * for, them. Glob-triggered and relevance-triggered rules are not here: they reach the
+ * conversation per turn, through hooks.
  *
  * composeSystemPrompt returns two things. `text` is what the model receives, with no headers or
  * markers in it. `parts` records which piece came from whom, so a caller can persist it and a UI
@@ -14,7 +17,12 @@
  * session starts with, never by what this text says.
  */
 export type PromptPart =
-  { source: 'hub'; id: string; version: number; text: string } | { source: 'agent'; text: string };
+  | { source: 'hub'; id: string; version: number; text: string }
+  | { source: 'agent'; text: string }
+  // the runbooks section (context/runbookIndex.ts): the runbooks it lists, by id in the order listed
+  | { source: 'runbookIndex'; version: number; runbookIds: Array<number>; text: string }
+  // the always-on rules section (context/alwaysRules.ts): the rules it holds, by id in the order sent
+  | { source: 'alwaysRules'; version: number; ruleIds: Array<number>; text: string };
 
 // Bump a block's version whenever its text changes, so a stored `parts` list names the exact text.
 export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [
@@ -31,10 +39,15 @@ export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [
   },
 ];
 
+// What joins the parts of the system prompt; the context breakdown counts one per join.
+export const PROMPT_SEPARATOR = '\n\n';
+
 export const composeSystemPrompt = (
   agentPrompt: string,
+  context: Array<PromptPart>,
 ): { text: string; parts: Array<PromptPart> } => {
   const parts: Array<PromptPart> = [...hubBlocks];
   if (agentPrompt.trim() !== '') parts.push({ source: 'agent', text: agentPrompt });
-  return { text: parts.map((p) => p.text).join('\n\n'), parts };
+  parts.push(...context);
+  return { text: parts.map((p) => p.text).join(PROMPT_SEPARATOR), parts };
 };

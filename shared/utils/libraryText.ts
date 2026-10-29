@@ -1,6 +1,6 @@
 /*
  * The text of a library item (rule or runbook) as it is stored and as it is injected. Stored text
- * is the injected text, so everything that measures or sends it goes through these two functions.
+ * is the injected text, so everything that measures or sends it goes through the functions here.
  */
 
 // An opening or closing code fence: up to three spaces, then three or more backticks or tildes.
@@ -61,3 +61,11 @@ export const normalizeMarkdown = (text: string): string => {
  */
 export const renderHeader = (item: { name: string; description: string }): string =>
   `- **${item.name}**: ${item.description}`;
+
+/*
+ * A rule in full: its name as a heading, then its whole content, as the agent sees a rule whose
+ * content is up front. A rule's content token count is measured on this exact string, so the
+ * stored count includes the name and goes stale when the name changes (migration 18).
+ */
+export const renderRule = (rule: { name: string; content: string }): string =>
+  `### ${rule.name}\n\n${rule.content}`;
