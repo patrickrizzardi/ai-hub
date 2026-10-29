@@ -277,6 +277,27 @@ const routes: Array<[string, RegExp, Handler]> = [
     },
   ],
   [
+    'POST',
+    /^\/agents$/,
+    (library, _match, body) => {
+      const fields = body as Partial<Agent> & { name: string };
+      const created = agent(Math.max(0, ...library.agents.map((row) => row.id)) + 1, fields.name, {
+        ...fields,
+        definitionTokens: null,
+      });
+      library.agents.push(created);
+      return json(created, 201);
+    },
+  ],
+  [
+    'DELETE',
+    /^\/agents\/(\d+)$/,
+    (library, match) => {
+      library.agents = library.agents.filter((row) => row.id !== id(match));
+      return json(null, 204);
+    },
+  ],
+  [
     'PUT',
     /^\/agents\/(\d+)$/,
     (library, match, body) => {
@@ -321,6 +342,18 @@ const routes: Array<[string, RegExp, Handler]> = [
     (library, match) => json(gettersOf(library, itemOf(library.rules, match))),
   ],
   [
+    'DELETE',
+    /^\/rules\/(\d+)$/,
+    (library, match) => {
+      library.rules = library.rules.filter((row) => row.id !== id(match));
+      library.agents = library.agents.map((row) => ({
+        ...row,
+        ruleIds: row.ruleIds.filter((ruleId) => ruleId !== id(match)),
+      }));
+      return json(null, 204);
+    },
+  ],
+  [
     'GET',
     /^\/runbooks$/,
     (library) =>
@@ -352,6 +385,18 @@ const routes: Array<[string, RegExp, Handler]> = [
           delta: { upFront: -600, onDemand: 0, complete: true },
         }));
       return json({ role: { id: role?.id, name: role?.name }, agents });
+    },
+  ],
+  [
+    'PUT',
+    /^\/roles\/(\d+)$/,
+    (library, match, body) => {
+      const role = library.roles.find((candidate) => candidate.id === id(match));
+      if (role === undefined) {
+        return json({ error: 'Not found' }, 404);
+      }
+      role.name = (body as { name: string }).name;
+      return json(role);
     },
   ],
   [

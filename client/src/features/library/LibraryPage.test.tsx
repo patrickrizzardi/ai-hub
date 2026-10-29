@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { fakeServer, LibraryHarness } from './testServer';
+import { fakeServer, LibraryHarness, makeLibrary } from './testServer';
 
 const isPreview = (path: string): boolean => path.endsWith('/agents/bulk/preview');
 
@@ -202,3 +202,90 @@ test('a single-agent draft keeps its edits and takes what a bulk save changed', 
     }),
   );
 }, 10_000);
+
+// Bug: on an empty database the Agents section offers no way to make an agent, and a delete is not behind a confirm or leaves the row on screen. Tier: Medium (user flow, destructive).
+test('from an empty library, create an agent, then delete it through the confirm', async () => {
+  const user = userEvent.setup();
+  const empty = { ...makeLibrary(), agents: [], rules: [], runbooks: [], roles: [], projects: [] };
+  const server = fakeServer(empty);
+  render(<LibraryHarness transport={server.transport} entry="/library" />);
+
+  const editor = await screen.findByRole('region', { name: 'Editor' });
+  await within(editor).findByText('No agents yet');
+  await user.click(within(editor).getByRole('button', { name: 'New agent' }));
+  await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'scout');
+  await user.click(screen.getByRole('button', { name: 'Create agent' }));
+
+  await screen.findByRole('heading', { name: 'scout' });
+  expect(lastRequest(server.requests, 'POST', '/agents')).toEqual({
+    name: 'scout',
+    description: null,
+    definition: '',
+    defaultModel: 'sonnet',
+    defaultEffort: 'medium',
+    tools: [],
+    roleIds: [],
+    ruleIds: [],
+    runbookIds: [],
+    projectIds: [],
+    excludedRuleIds: [],
+    excludedRunbookIds: [],
+  });
+  expect(screen.getByRole('option', { name: /scout/ })).toBeDefined();
+
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Delete the scout agent?' });
+  expect(server.requests.some((request) => request.method === 'DELETE')).toBe(false);
+  await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+  await within(await screen.findByRole('region', { name: 'Editor' })).findByText('No agents yet');
+  expect(
+    server.requests.filter((request) => request.method === 'DELETE').map((request) => request.path),
+  ).toEqual(['/agents/1']);
+  expect(screen.queryByRole('option', { name: /scout/ })).toBeNull();
+  // the page moved off the agent before its detail was dropped: nothing re-reads a deleted row
+  const deletedAt = server.requests.findIndex((request) => request.method === 'DELETE');
+  expect(
+    server.requests
+      .slice(deletedAt)
+      .some((request) => request.method === 'GET' && request.path === '/agents/1'),
+  ).toBe(false);
+});
+
+// Bug: deleting a rule does not say how many agents lose it, or leaves it in the list and selected. Tier: Medium (destructive user flow).
+test('deleting a rule says how many agents get it, then removes it and selects nothing', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
+
+  await user.click(await screen.findByRole('button', { name: 'Delete' }));
+  const confirm = await screen.findByRole('dialog', { name: 'Delete the reporting rule?' });
+  expect(confirm.textContent).toContain('1 agent gets this rule and will lose it');
+  await user.click(within(confirm).getByRole('button', { name: 'Delete' }));
+
+  await screen.findByText('Pick a rule');
+  expect(screen.queryByRole('option', { name: /reporting/ })).toBeNull();
+  expect(
+    server.requests.filter((request) => request.method === 'DELETE').map((request) => request.path),
+  ).toEqual(['/rules/101']);
+});
+
+// Bug: a role can be made and deleted from the picker but never renamed, so a typo means delete and recreate. Tier: Medium (user flow).
+test('renaming a role sends the new name and shows it in the picker', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
+
+  await user.click(await screen.findByRole('combobox', { name: 'Roles' }));
+  await user.click(screen.getByRole('button', { name: 'Rename role platform' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Rename the platform role' });
+  const name = within(dialog).getByRole('textbox', { name: 'Name' });
+  await user.clear(name);
+  await user.type(name, 'infrastructure');
+  await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(lastRequest(server.requests, 'PUT', '/roles/11')).toEqual({ name: 'infrastructure' });
+  await user.click(screen.getByRole('combobox', { name: 'Roles' }));
+  expect(screen.getByRole('option', { name: /infrastructure/ })).toBeDefined();
+});

@@ -1,4 +1,4 @@
-import type { claudeEffort, claudeModel } from '@shared/validation/Claude';
+import { claudeEffort, claudeModel } from '@shared/validation/Claude';
 
 import type { Agent } from '../api/types';
 
@@ -37,6 +37,25 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   excludedRunbookIds: agent.excludedRunbookIds,
 });
 
+/**
+ * A new agent before the user types: no name, no definition, and nothing attached. It starts on
+ * sonnet at medium effort, the middle of both scales, and has no tools until the user ticks some.
+ */
+export const newAgentDraft = (): AgentDraft => ({
+  name: '',
+  description: '',
+  definition: '',
+  defaultModel: claudeModel.SONNET,
+  defaultEffort: claudeEffort.MEDIUM,
+  tools: [],
+  roleIds: [],
+  ruleIds: [],
+  runbookIds: [],
+  projectIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
+});
+
 /** The description as the save sends it: trimmed, and null for none. */
 export const descriptionBody = (description: string): string | null =>
   description.trim() === '' ? null : description.trim();
@@ -57,6 +76,9 @@ const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   sameSet(a.projectIds, b.projectIds) &&
   sameSet(a.excludedRuleIds, b.excludedRuleIds) &&
   sameSet(a.excludedRunbookIds, b.excludedRunbookIds);
+
+/** True when a new agent's draft differs from the blank one. */
+export const isNewAgentDirty = (draft: AgentDraft): boolean => !isSameDraft(draft, newAgentDraft());
 
 /** True when saving the draft would change the agent; list order never counts as a change. */
 export const isDraftDirty = (draft: AgentDraft, agent: Agent): boolean =>

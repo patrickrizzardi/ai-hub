@@ -2,6 +2,8 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import {
+  dropAgent,
+  dropItem,
   libraryKeys,
   refreshItemUsage,
   removeRow,
@@ -155,6 +157,59 @@ export const useSaveAgent = (): UseMutationResult<Agent, ApiError, AgentSave> =>
   });
 };
 
+/** Creates an agent; the row joins the list, and its roles change who gets each rule and runbook. */
+export const useCreateAgent = (): UseMutationResult<Agent, ApiError> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<Agent>('POST', '/agents', body),
+    onSuccess: async (agent) => {
+      await swapAgent(client, agent);
+      await refreshItemUsage(client);
+    },
+  });
+};
+
+/**
+ * Deletes an agent (the delete answers with no body): its row leaves the list and every count.
+ * `onDeleted` runs first, before any cache is touched, and whether or not the caller is still on
+ * screen: the page must move off the agent before its detail is dropped, or the open editor
+ * re-reads a row that is gone and replaces itself (and the callbacks of `mutate` with it).
+ */
+export const useDeleteAgent = (
+  onDeleted: () => void,
+): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/agents/${id}`),
+    onSuccess: async (_nothing, id) => {
+      onDeleted();
+      await dropAgent(client, id);
+    },
+  });
+};
+
+/**
+ * Deletes a rule or a runbook. Every agent that had it loses it, so their rows, details and the
+ * item lists are re-read (the delete answers with no body to swap in). `onDeleted` runs first, as
+ * for an agent.
+ */
+export const useDeleteItem = (
+  kind: ItemKind,
+  onDeleted: () => void,
+): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/${itemPath[kind]}/${id}`),
+    onSuccess: async (_nothing, id) => {
+      onDeleted();
+      await dropItem(client, kind, id);
+    },
+  });
+};
+
 export const useBulkSave = (): UseMutationResult<
   { agents: Array<Agent> },
   ApiError,
@@ -209,6 +264,27 @@ export const useCreateRole = (): UseMutationResult<Role, ApiError, string> => {
   return useMutation({
     mutationFn: async (name) => request<Role>('POST', '/roles', { name }),
     onSuccess: (role) => swapRole(client, role),
+  });
+};
+
+/** Renames a role; its new name shows wherever the role does (agent groups, chips, usage lists). */
+export const useRenameRole = (): UseMutationResult<
+  Role,
+  ApiError,
+  { id: number; name: string }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, name }) => request<Role>('PUT', `/roles/${id}`, { name }),
+    onSuccess: async (role) => {
+      swapRole(client, role);
+      await Promise.all(
+        [libraryKeys.agentDetails, libraryKeys.itemAgentsAll].map(async (queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
   });
 };
 

@@ -13,7 +13,8 @@ import { TextInput } from '@/components/ui/TextInput';
 import { formatTokens } from '@/lib/tokens';
 
 import type { ItemKind, Rule, Runbook } from '../api/types';
-import { useSaveItem } from '../api/queries';
+import { useDeleteItem, useSaveItem } from '../api/queries';
+import { DeleteDialog } from '../components/DeleteDialog';
 import { setMember } from '../logic/agentDraft';
 import { JoinPreview } from '../roles/JoinPreview';
 import { RolePicker } from '../roles/RolePicker';
@@ -132,6 +133,49 @@ const editorFoot = (
   };
 };
 
+/** Who loses the item: "3 agents get this rule and will lose it." */
+const usedBy = (kind: ItemKind, count: number): string => {
+  if (count === 0) {
+    return `No agent gets this ${kind} right now.`;
+  }
+  return count === 1
+    ? `1 agent gets this ${kind} and will lose it.`
+    : `${count} agents get this ${kind} and will lose it.`;
+};
+
+/** Delete in the head, and the confirm it opens: it says how many agents lose the item. */
+const DeleteItem = ({
+  kind,
+  item,
+  onDeleted,
+}: {
+  readonly kind: ItemKind;
+  readonly item: Rule | Runbook;
+  readonly onDeleted: () => void;
+}): ReactElement => {
+  const [open, setOpen] = useState(false);
+  const remove = useDeleteItem(kind, onDeleted);
+  return (
+    <>
+      <Button variant="danger" size="sm" onClick={() => setOpen(true)}>
+        Delete
+      </Button>
+      <DeleteDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          remove.reset();
+        }}
+        title={`Delete the ${item.name} ${kind}?`}
+        description={`${usedBy(kind, item.agentCount)} This cannot be undone.`}
+        pending={remove.isPending}
+        error={remove.isError ? remove.error.message : null}
+        onConfirm={() => remove.mutate(item.id)}
+      />
+    </>
+  );
+};
+
 interface ItemEditorProps {
   readonly kind: ItemKind;
   /** The saved item, or null for a new one. */
@@ -140,6 +184,8 @@ interface ItemEditorProps {
   readonly onDraftChange: (draft: ItemDraft | null) => void;
   /** A new item was saved: the page selects it. */
   readonly onCreated: (id: number) => void;
+  /** The saved item was deleted: the page selects nothing and drops its draft. */
+  readonly onDeleted: () => void;
 }
 
 /** A rule or runbook in its own editor: one screen, no tabs. Nothing saves until Save. */
@@ -149,6 +195,7 @@ export const ItemEditor = ({
   draft: stored,
   onDraftChange,
   onCreated,
+  onDeleted,
 }: ItemEditorProps): ReactElement => {
   const [pendingRole, setPendingRole] = useState<number | null>(null);
   const { roles, usage } = useRoleOptions();
@@ -184,6 +231,9 @@ export const ItemEditor = ({
           }
         />
       }
+      {...(item === null
+        ? {}
+        : { actions: <DeleteItem kind={kind} item={item} onDeleted={onDeleted} /> })}
       {...editorFoot(dirty, save, () => onDraftChange(null), onSave)}
     >
       <Field label="Name">

@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { useReducer, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
@@ -19,6 +20,7 @@ import {
 import { useLibrarySocket } from './api/useLibrarySocket';
 import { AgentEditor } from './agent/AgentEditor';
 import { BudgetPanel } from './agent/BudgetPanel';
+import { NewAgentEditor } from './agent/NewAgentEditor';
 import { BulkEditor } from './bulk/BulkEditor';
 import { BulkSide } from './bulk/BulkSide';
 import { ItemEditor } from './item/ItemEditor';
@@ -69,10 +71,20 @@ const AgentSide = ({ agentId }: { readonly agentId: number }): ReactElement | nu
 const Nothing = ({
   title,
   description,
+  action,
 }: {
   readonly title: string;
   readonly description: string;
-}): ReactElement => <EmptyState className="h-full" title={title} description={description} />;
+  /** The one thing to do next, when there is one. */
+  readonly action?: ReactElement;
+}): ReactElement => (
+  <EmptyState
+    className="h-full"
+    title={title}
+    description={description}
+    {...(action === undefined ? {} : { action })}
+  />
+);
 
 /**
  * The Library: agents, rules and runbooks on the left, the open one's editor in the middle, and
@@ -116,6 +128,11 @@ export const LibraryPage = (): ReactElement => {
         const { [key]: _dropped, ...rest } = previous;
         return draft === null ? rest : { ...rest, [key]: draft };
       });
+  const changeBulk = (next: boolean): void => {
+    setBulk(next);
+    setPicked([]);
+    dispatch({ type: 'reset' });
+  };
   const selectedId = typeof id === 'number' ? id : null;
   const pickedAgents = (agents.data ?? []).filter((agent) => picked.includes(agent.id));
 
@@ -135,6 +152,7 @@ export const LibraryPage = (): ReactElement => {
             draft={draftFor<ItemDraft>(key)}
             onDraftChange={setDraft(key)}
             onCreated={(newId) => go(section, newId)}
+            onDeleted={() => undefined}
           />
         ),
         side: null,
@@ -147,8 +165,16 @@ export const LibraryPage = (): ReactElement => {
           <Spinner className="m-auto" label={`Loading the ${kind}s`} />
         ) : (
           <Nothing
-            title={`Pick a ${kind}`}
-            description={`Choose a ${kind} on the left, or make a new one.`}
+            {...(list?.length === 0
+              ? {
+                  title: `No ${kind}s yet`,
+                  description: `A ${kind} you make is loaded by every agent that gets it, by role or by hand.`,
+                }
+              : {
+                  title: `Pick a ${kind}`,
+                  description: `Choose a ${kind} on the left, or make a new one.`,
+                })}
+            action={<Button onClick={() => go(section, 'new')}>New {kind}</Button>}
           />
         ),
         side: null,
@@ -164,6 +190,10 @@ export const LibraryPage = (): ReactElement => {
           draft={draftFor<ItemDraft>(key)}
           onDraftChange={setDraft(key)}
           onCreated={() => undefined}
+          onDeleted={() => {
+            go(section, null);
+            setDraft(key)(null);
+          }}
         />
       ),
       side: isRule(item) ? <RuleSide rule={item} /> : <RunbookSide runbook={item} />,
@@ -197,11 +227,31 @@ export const LibraryPage = (): ReactElement => {
             side: null,
           };
     }
-    if (selectedId === null) {
+    if (id === 'new') {
       return {
         main: (
-          <Nothing title="Pick an agent" description="Choose an agent on the left to edit it." />
+          <NewAgentEditor
+            key="agent:new"
+            draft={draftFor<AgentEdit>('agent:new')}
+            onDraftChange={setDraft('agent:new')}
+            onCreated={(newId) => go('agents', newId)}
+          />
         ),
+        side: null,
+      };
+    }
+    if (selectedId === null) {
+      return {
+        main:
+          agents.data?.length === 0 ? (
+            <Nothing
+              title="No agents yet"
+              description="An agent is a name, a model and a definition. Make the first one, then give it tools, rules and projects."
+              action={<Button onClick={() => go('agents', 'new')}>New agent</Button>}
+            />
+          ) : (
+            <Nothing title="Pick an agent" description="Choose an agent on the left to edit it." />
+          ),
         side: null,
       };
     }
@@ -214,6 +264,11 @@ export const LibraryPage = (): ReactElement => {
           draft={draftFor<AgentEdit>(key)}
           onDraftChange={setDraft(key)}
           onOpenItem={(kind, itemId) => go(kind === 'rule' ? 'rules' : 'runbooks', itemId)}
+          onNewItem={(kind) => go(kind === 'rule' ? 'rules' : 'runbooks', 'new')}
+          onDeleted={() => {
+            go('agents', null);
+            setDraft(key)(null);
+          }}
         />
       ),
       side: <AgentSide agentId={selectedId} />,
@@ -237,13 +292,12 @@ export const LibraryPage = (): ReactElement => {
           onSectionChange={(next) => go(next, null)}
           selectedId={selectedId}
           onSelect={(next) => go(section, next)}
-          onNew={() => go(section, 'new')}
-          bulk={bulk}
-          onBulkChange={(next) => {
-            setBulk(next);
-            setPicked([]);
-            dispatch({ type: 'reset' });
+          onNew={() => {
+            changeBulk(false);
+            go(section, 'new');
           }}
+          bulk={bulk}
+          onBulkChange={changeBulk}
           picked={picked}
           onPickedChange={setPicked}
           stagedCount={stagedCounts(staged).total}

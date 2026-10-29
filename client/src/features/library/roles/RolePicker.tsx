@@ -9,6 +9,7 @@ import type { Role } from '../api/types';
 import { useCreateRole } from '../api/queries';
 import { sortRoles } from '../logic/libraryLists';
 import { DeleteRoleDialog } from './DeleteRoleDialog';
+import { RenameRoleDialog } from './RenameRoleDialog';
 
 /** A role name as the contract stores it: trimmed, inner runs of spaces as one, any case. */
 const roleKey = (name: string): string => roleNameKey(name.trim().replaceAll(/\s+/g, ' '));
@@ -31,7 +32,7 @@ interface RolePickerProps {
 /**
  * The one way roles are set: focus lists every role with where it is used, typing filters, and a
  * "Create role" row appears only for a name no role has (ignoring case and spacing). Nothing is
- * free-typed. Each role in the menu can also be deleted, through its impact dialog.
+ * free-typed. Each role in the menu can also be renamed, or deleted through its impact dialog.
  */
 export const RolePicker = ({
   roles,
@@ -46,6 +47,7 @@ export const RolePicker = ({
 }: RolePickerProps): ReactElement => {
   const createRole = useCreateRole();
   const [deleting, setDeleting] = useState<Role | null>(null);
+  const [renaming, setRenaming] = useState<Role | null>(null);
   const sorted = sortRoles(roles);
   const byId = new Map(roles.map((role) => [role.id, role]));
   const defaultChips = sortRoles(
@@ -84,6 +86,8 @@ export const RolePicker = ({
           })
         }
         onDeleteOption={(value) => setDeleting(byId.get(Number(value)) ?? null)}
+        onRenameOption={(value) => setRenaming(byId.get(Number(value)) ?? null)}
+        emptyText="No roles yet. Type a name to create the first one."
       />
       {createRole.isError ? (
         <span role="alert" className="text-small text-crit">
@@ -91,6 +95,7 @@ export const RolePicker = ({
         </span>
       ) : null}
       <DeleteRoleDialog role={deleting} onClose={() => setDeleting(null)} />
+      <RenameRoleDialog role={renaming} onClose={() => setRenaming(null)} />
     </div>
   );
 };

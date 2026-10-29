@@ -3,6 +3,7 @@ import { Fragment, useState } from 'react';
 
 import { CollapsibleGroupHeader } from '@/components/ui/CollapsibleGroupHeader';
 import { DenseHeaderRow, DenseList } from '@/components/ui/DenseRow';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { MixedValue } from '@/components/ui/MixedValue';
 import { NoteTag } from '@/components/ui/NoteTag';
@@ -232,6 +233,15 @@ export const BulkItems = ({
 }): ReactElement => {
   const { roles } = useRoleOptions();
   const field = kind === 'rule' ? 'rules' : 'runbooks';
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        className="h-full"
+        title={`No ${field} yet`}
+        description={`Leave bulk edit and open the ${field === 'rules' ? 'Rules' : 'Runbooks'} section to make one.`}
+      />
+    );
+  }
   return (
     <>
       <TokenSummary>
@@ -275,40 +285,47 @@ export const BulkProjects = ({
   staged,
   dispatch,
   projects,
-}: BulkContext & { readonly projects: ReadonlyArray<Project> }): ReactElement => (
-  <>
-    <TokenSummary>
-      Ticks apply to all {agents.length} selected agents · <b>{changeCount(staged, 'projects')}</b>{' '}
-      project changes staged
-    </TokenSummary>
-    <DenseList label="Projects">
-      <BulkHeader first="Project" scope="Where it lives" />
-      {byName(projects).map((project) => {
-        const have = agents.filter((agent) => agent.projectIds.includes(project.id)).length;
-        return (
-          <BulkRow
-            key={project.id}
-            name={project.name}
-            tag={project.status === 'ready' ? '' : project.status}
-            scope={projectPlace(project)}
-            have={have}
-            total={agents.length}
-            change={itemChange(staged.projects, project.id)}
-            onChange={(change) =>
-              // a project not ready cannot be launched in, so the cycle skips adding it
-              setItem(
-                dispatch,
-                'projects',
-                project.id,
-              )(
-                change === 'add' && project.status !== 'ready'
-                  ? nextItemChange('add', have, agents.length)
-                  : change,
-              )
-            }
-          />
-        );
-      })}
-    </DenseList>
-  </>
-);
+}: BulkContext & { readonly projects: ReadonlyArray<Project> }): ReactElement =>
+  projects.length === 0 ? (
+    <EmptyState
+      className="h-full"
+      title="No projects yet"
+      description="An agent can only run inside a project it is linked to, and none exists yet. Projects are not created from the Library."
+    />
+  ) : (
+    <>
+      <TokenSummary>
+        Ticks apply to all {agents.length} selected agents ·{' '}
+        <b>{changeCount(staged, 'projects')}</b> project changes staged
+      </TokenSummary>
+      <DenseList label="Projects">
+        <BulkHeader first="Project" scope="Where it lives" />
+        {byName(projects).map((project) => {
+          const have = agents.filter((agent) => agent.projectIds.includes(project.id)).length;
+          return (
+            <BulkRow
+              key={project.id}
+              name={project.name}
+              tag={project.status === 'ready' ? '' : project.status}
+              scope={projectPlace(project)}
+              have={have}
+              total={agents.length}
+              change={itemChange(staged.projects, project.id)}
+              onChange={(change) =>
+                // a project not ready cannot be launched in, so the cycle skips adding it
+                setItem(
+                  dispatch,
+                  'projects',
+                  project.id,
+                )(
+                  change === 'add' && project.status !== 'ready'
+                    ? nextItemChange('add', have, agents.length)
+                    : change,
+                )
+              }
+            />
+          );
+        })}
+      </DenseList>
+    </>
+  );

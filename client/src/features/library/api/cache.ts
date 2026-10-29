@@ -66,6 +66,38 @@ export const refreshItemUsage = async (client: QueryClient): Promise<void> => {
   );
 };
 
+/**
+ * An agent the server deleted: out of the list, and out of every item's users. Its own detail is
+ * left to expire rather than removed: an editor still open on it would re-read the gone row the
+ * moment the query vanished, and nothing opens a deleted id again.
+ */
+export const dropAgent = async (client: QueryClient, id: number): Promise<void> => {
+  client.setQueryData<Array<Agent>>(libraryKeys.agents, (list) => removeRow(list, id));
+  await refreshItemUsage(client);
+};
+
+/**
+ * A rule or runbook the server deleted: out of its list, and out of every agent that had it, whose
+ * row, groups and prompt totals are re-read. Its own users list is left to expire, as an agent's
+ * detail is (`dropAgent`).
+ */
+export const dropItem = async (
+  client: QueryClient,
+  kind: 'rule' | 'runbook',
+  id: number,
+): Promise<void> => {
+  if (kind === 'rule') {
+    client.setQueryData<Array<Rule>>(libraryKeys.rules, (list) => removeRow(list, id));
+  } else {
+    client.setQueryData<Array<Runbook>>(libraryKeys.runbooks, (list) => removeRow(list, id));
+  }
+  await Promise.all(
+    [libraryKeys.agents, libraryKeys.agentDetails].map(async (queryKey) =>
+      client.invalidateQueries({ queryKey }),
+    ),
+  );
+};
+
 export const swapRule = (client: QueryClient, rule: Rule): void => {
   client.setQueryData<Array<Rule>>(libraryKeys.rules, (list) => upsertRow(list, rule));
 };

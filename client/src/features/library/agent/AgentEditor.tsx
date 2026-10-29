@@ -12,7 +12,15 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { inBackground } from '@/lib/background';
 
 import type { AgentDetailView } from '../api/types';
-import { useAgent, useProjects, useRules, useSaveAgent, useTools } from '../api/queries';
+import {
+  useAgent,
+  useDeleteAgent,
+  useProjects,
+  useRules,
+  useSaveAgent,
+  useTools,
+} from '../api/queries';
+import { DeleteDialog } from '../components/DeleteDialog';
 import type { AgentDraft, AgentEdit, GroupKind } from '../logic/agentDraft';
 import {
   descriptionBody,
@@ -61,7 +69,42 @@ interface AgentEditorProps {
   readonly draft: AgentEdit | null;
   readonly onDraftChange: (draft: AgentEdit | null) => void;
   readonly onOpenItem: (kind: 'rule' | 'runbook', id: number) => void;
+  /** Opens a new rule or runbook, for a tab with none to attach. */
+  readonly onNewItem: (kind: 'rule' | 'runbook') => void;
+  /** The agent was deleted: the page selects nothing and drops its draft. */
+  readonly onDeleted: () => void;
 }
+
+/** Delete in the head, and the confirm it opens. */
+const DeleteAgent = ({
+  agent,
+  onDeleted,
+}: {
+  readonly agent: AgentDetailView;
+  readonly onDeleted: () => void;
+}): ReactElement => {
+  const [open, setOpen] = useState(false);
+  const remove = useDeleteAgent(onDeleted);
+  return (
+    <>
+      <Button variant="danger" size="sm" onClick={() => setOpen(true)}>
+        Delete
+      </Button>
+      <DeleteDialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          remove.reset();
+        }}
+        title={`Delete the ${agent.name} agent?`}
+        description={`${agent.live ? 'It is in a live session right now. ' : ''}Its roles and attachments go with it; rules and runbooks stay in the library. This cannot be undone.`}
+        pending={remove.isPending}
+        error={remove.isError ? remove.error.message : null}
+        onConfirm={() => remove.mutate(agent.id)}
+      />
+    </>
+  );
+};
 
 /** One agent in the tabbed editor. Nothing saves until Save; the save returns the row. */
 export const AgentEditor = (props: AgentEditorProps): ReactElement => {
@@ -91,6 +134,8 @@ const LoadedAgentEditor = ({
   draft: storedEdit,
   onDraftChange,
   onOpenItem,
+  onNewItem,
+  onDeleted,
 }: AgentEditorProps & { readonly agent: AgentDetailView }): ReactElement => {
   const [tab, setTab] = useState<Tab>('identity');
   const tools = useTools();
@@ -156,6 +201,7 @@ const LoadedAgentEditor = ({
             {...(agent.definitionTokens === null && !dirty ? { detail: 'counting tokens' } : {})}
           />
         }
+        actions={<DeleteAgent agent={agent} onDeleted={onDeleted} />}
         tabs={
           <TabsList aria-label="Agent settings">
             <TabsTrigger value="identity">Identity</TabsTrigger>
@@ -246,6 +292,7 @@ const LoadedAgentEditor = ({
             onToggle={toggle('rule')}
             onToggleGroup={toggleGroup('rule')}
             onOpen={(id) => onOpenItem('rule', id)}
+            onNew={() => onNewItem('rule')}
           />
         </TabsContent>
         <TabsContent value="runbooks" className={tabContent}>
@@ -259,6 +306,7 @@ const LoadedAgentEditor = ({
             onToggle={toggle('runbook')}
             onToggleGroup={toggleGroup('runbook')}
             onOpen={(id) => onOpenItem('runbook', id)}
+            onNew={() => onNewItem('runbook')}
           />
         </TabsContent>
         <TabsContent value="projects" className={tabContent}>

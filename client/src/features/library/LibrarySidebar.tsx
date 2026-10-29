@@ -10,6 +10,7 @@ import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Spinner } from '@/components/ui/Spinner';
 import { StatusDot } from '@/components/ui/StatusDot';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import { formatTokens } from '@/lib/tokens';
@@ -53,6 +54,8 @@ const TriggerTag = ({ by }: { readonly by: Rule['trigger']['by'] }): ReactElemen
   </span>
 );
 
+const singular: Record<string, string> = { agents: 'agent', rules: 'rule', runbooks: 'runbook' };
+
 interface ListState<Row> {
   readonly isPending: boolean;
   readonly isError: boolean;
@@ -66,6 +69,7 @@ const listStatus = <Row,>(
   query: ListState<Row>,
   noun: string,
   shown: number,
+  onNew: () => void,
 ): ReactElement | null => {
   if (query.isPending) {
     return (
@@ -92,6 +96,7 @@ const listStatus = <Row,>(
       <EmptyState
         title={`No ${noun} yet`}
         description={`${noun.charAt(0).toUpperCase()}${noun.slice(1)} you make show up here.`}
+        action={<Button onClick={onNew}>New {singular[noun] ?? noun}</Button>}
       />
     );
   }
@@ -165,6 +170,45 @@ const AgentRows = ({
   </>
 );
 
+/** The buttons beside the search box: Select (agents only, for bulk edit) and New. */
+const SectionActions = ({
+  section,
+  bulk,
+  canSelect,
+  onBulkChange,
+  onNew,
+}: {
+  readonly section: Section;
+  readonly bulk: boolean;
+  readonly canSelect: boolean;
+  readonly onBulkChange: (bulk: boolean) => void;
+  readonly onNew: () => void;
+}): ReactElement => (
+  <>
+    {section === 'agents' ? (
+      <Tooltip content="Tick several agents and edit them together. Nothing saves until you review it.">
+        <Button
+          variant="secondary"
+          className="px-2.5 py-2"
+          aria-pressed={bulk}
+          disabled={!bulk && !canSelect}
+          onClick={() => onBulkChange(!bulk)}
+        >
+          {bulk ? 'Done' : 'Select'}
+        </Button>
+      </Tooltip>
+    ) : null}
+    <Button
+      variant="secondary"
+      className="px-2.5 py-2"
+      aria-label={`New ${singular[section] ?? section}`}
+      onClick={onNew}
+    >
+      New
+    </Button>
+  </>
+);
+
 /**
  * The Library's left column: agents, rules and runbooks, each with a search box and filter
  * chips. Agents can switch to multi-select for bulk edit.
@@ -232,11 +276,11 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
   };
 
   const rows = {
-    agents: listStatus(agents, 'agents', agentRows.length) ?? (
+    agents: listStatus(agents, 'agents', agentRows.length, props.onNew) ?? (
       <AgentRows agents={agentRows} props={props} />
     ),
     rules:
-      listStatus(rules, 'rules', ruleRows.length) ??
+      listStatus(rules, 'rules', ruleRows.length, props.onNew) ??
       ruleRows.map((rule) => (
         <ListItem
           key={rule.id}
@@ -249,7 +293,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
         />
       )),
     runbooks:
-      listStatus(runbooks, 'runbooks', runbookRows.length) ??
+      listStatus(runbooks, 'runbooks', runbookRows.length, props.onNew) ??
       runbookRows.map((runbook: Runbook) => (
         <ListItem
           key={runbook.id}
@@ -283,20 +327,13 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
             aria-label={`Search ${section}`}
             className="flex-1"
           />
-          {section === 'agents' ? (
-            <Button
-              variant="secondary"
-              className="px-2.5 py-2"
-              aria-pressed={bulk}
-              onClick={() => props.onBulkChange(!bulk)}
-            >
-              {bulk ? 'Done' : 'Select'}
-            </Button>
-          ) : (
-            <Button variant="secondary" className="px-2.5 py-2" onClick={props.onNew}>
-              New
-            </Button>
-          )}
+          <SectionActions
+            section={section}
+            bulk={bulk}
+            canSelect={(agents.data?.length ?? 0) > 0}
+            onBulkChange={props.onBulkChange}
+            onNew={props.onNew}
+          />
         </div>
         <div role="group" aria-label={`Filter ${section}`} className="flex flex-wrap gap-0.5">
           {chips[section]}

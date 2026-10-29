@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import type { CheckState } from '@/components/ui/Checkbox';
 import { CollapsibleGroupHeader } from '@/components/ui/CollapsibleGroupHeader';
 import { DenseHeaderRow, DenseList, DenseRow } from '@/components/ui/DenseRow';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { RoleChip } from '@/components/ui/RoleChip';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
@@ -310,6 +311,8 @@ interface RoleItemsTabProps {
   readonly onToggle: (id: number, group: GroupKind) => void;
   readonly onToggleGroup: (ids: ReadonlyArray<number>, group: GroupKind, tick: boolean) => void;
   readonly onOpen: (id: number) => void;
+  /** Opens a new item, for a library that has none to attach. */
+  readonly onNew: () => void;
 }
 
 /**
@@ -327,6 +330,7 @@ export const RoleItemsTab = ({
   onToggle,
   onToggleGroup,
   onOpen,
+  onNew,
 }: RoleItemsTabProps): ReactElement => {
   const noun = kind === 'rule' ? 'rules' : 'runbooks';
   const [search, setSearch] = useState('');
@@ -356,6 +360,17 @@ export const RoleItemsTab = ({
       {...(numeric ? { align: 'end' as const } : {})}
     />
   );
+
+  if (all.length === 0) {
+    return (
+      <EmptyState
+        className="h-full"
+        title={`No ${noun} yet`}
+        description={`Make one in the library, then attach it to this agent here, or give it a role the agent has.`}
+        action={<Button onClick={onNew}>New {kind}</Button>}
+      />
+    );
+  }
 
   return (
     <>

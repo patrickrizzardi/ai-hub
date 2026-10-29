@@ -2,6 +2,7 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { DenseHeaderRow, DenseList, DenseRow } from '@/components/ui/DenseRow';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import type { SortState } from '@/lib/sort';
@@ -124,6 +125,15 @@ export const ProjectsTab = ({
       onSortChange={setSort}
     />
   );
+  if (projects.length === 0) {
+    return (
+      <EmptyState
+        className="h-full"
+        title="No projects yet"
+        description="An agent can only run inside a project it is linked to, and none exists yet. Projects are not created from the Library."
+      />
+    );
+  }
   return (
     <>
       <ListToolbar

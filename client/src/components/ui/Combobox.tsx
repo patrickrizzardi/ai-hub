@@ -33,8 +33,18 @@ interface ComboboxProps {
   readonly nameKey?: (name: string) => string;
   /** Set to give each option a delete button; it deletes the option itself, not a choice. */
   readonly onDeleteOption?: (value: string) => void;
+  /** Set to give each option a rename button beside its delete; it renames the option itself. */
+  readonly onRenameOption?: (value: string) => void;
+  /** What the list says when there is nothing to show at all, instead of "No matches". */
+  readonly emptyText?: string;
   readonly className?: string;
 }
+
+const optionColumns = [
+  'grid-cols-[16px_1fr_auto]',
+  'grid-cols-[16px_1fr_auto_20px]',
+  'grid-cols-[16px_1fr_auto_20px_20px]',
+];
 
 const rowKey = (row: ComboboxRow): string =>
   row.kind === 'option' ? `option:${row.option.value}` : 'create';
@@ -56,6 +66,8 @@ export const Combobox = ({
   chips,
   nameKey,
   onDeleteOption,
+  onRenameOption,
+  emptyText,
   className,
   ...rest
 }: ComboboxProps): ReactElement => {
@@ -67,6 +79,9 @@ export const Combobox = ({
   const rows = comboboxRows(options, query, onCreate !== undefined, nameKey);
   const active = Math.min(activeIndex, Math.max(rows.length - 1, 0));
   const optionId = (index: number): string => `${listId}-${index}`;
+  // one 20px slot after the detail for each per-option button
+  const buttons = (onRenameOption === undefined ? 0 : 1) + (onDeleteOption === undefined ? 0 : 1);
+  const rowColumns = optionColumns[buttons] ?? optionColumns[0];
 
   const pick = (row: ComboboxRow | undefined): void => {
     if (row === undefined) {
@@ -145,7 +160,9 @@ export const Combobox = ({
           onMouseDown={(event) => event.preventDefault()}
         >
           {rows.length === 0 ? (
-            <div className="px-2 py-[7px] text-ui text-faint">No matches</div>
+            <div className="px-2 py-[7px] text-ui text-faint">
+              {query === '' && emptyText !== undefined ? emptyText : 'No matches'}
+            </div>
           ) : (
             rows.map((row, index) => (
               <div
@@ -155,13 +172,7 @@ export const Combobox = ({
                 aria-selected={row.kind === 'option' && selected.includes(row.option.value)}
                 onClick={() => pick(row)}
                 onMouseEnter={() => setActiveIndex(index)}
-                className={cx(
-                  menuRow,
-                  onDeleteOption === undefined
-                    ? 'grid-cols-[16px_1fr_auto]'
-                    : 'grid-cols-[16px_1fr_auto_20px]',
-                  index === active && 'bg-hover',
-                )}
+                className={cx(menuRow, rowColumns, index === active && 'bg-hover')}
               >
                 {row.kind === 'option' ? (
                   <>
@@ -172,6 +183,23 @@ export const Combobox = ({
                       {row.option.label}
                     </span>
                     <span className="text-small text-faint">{row.option.detail}</span>
+                    {onRenameOption === undefined ? null : (
+                      <button
+                        type="button"
+                        aria-label={`Rename ${createNoun ?? ''} ${row.option.label}`.replace(
+                          /\s+/g,
+                          ' ',
+                        )}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setOpen(false);
+                          onRenameOption(row.option.value);
+                        }}
+                        className="grid size-5 place-items-center rounded-control border-0 bg-transparent p-0 text-faint hover:bg-surface-2 hover:text-fg"
+                      >
+                        <Icon name="edit" size={12} />
+                      </button>
+                    )}
                     {onDeleteOption === undefined ? null : (
                       <button
                         type="button"
@@ -207,7 +235,9 @@ export const Combobox = ({
                       )}
                     </span>
                     <span className="text-small text-faint">{createDetail}</span>
-                    {onDeleteOption === undefined ? null : <span />}
+                    {Array.from({ length: buttons }, (_, slot) => (
+                      <span key={slot} />
+                    ))}
                   </>
                 )}
               </div>
