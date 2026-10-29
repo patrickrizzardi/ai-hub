@@ -614,3 +614,20 @@
   totals in the Tools tab, and the bulk-save preview's token deltas counting tools.
 - **Trigger** — The next piece of work after the first Library deliverable lands; Patrick asked for
   it to be picked up immediately.
+
+## The session, hub and inbox pages have no shared atoms yet
+
+- **What** — The client's atom set covers the Library. Draft-4's other pages use more pieces that
+  repeat across screens: message bubbles (`.mine`, `.theirs`, queued `.pend`), transcript event rows
+  (`.evh`, `.out`, `.think`, `.interim`, `.final` and its footer), dispatch cards (`.dcard`), the
+  agent tree (`.atree`), the approval box (`.approve`), the composer with its grip (`.composer`),
+  code blocks with a language label and Copy (`.codeblk`), stat tiles (`.stats`), limit bars with a
+  projection (`.pbar .proj`, `.lim`), the inbox kind tag (`.kind`), diff rows and line notes
+  (`.drow`, `.dnote`), and chart legends (`.legend`).
+- **Why deferred** — None of them appears on the Library page, and an atom built before the page
+  that first uses it gets shaped by guesses instead of that page's needs.
+- **Cost later** — A page built without them hand-rolls each one, and the next page rolls its own
+  differently. That is the drift the atom set exists to stop. The fix is to build them as shared
+  atoms on /dev/ui, ported from the draft-4 classes named above, before any screen of that page.
+- **Trigger** — Work starting on the Sessions, Hub or Inbox page: the atoms come first, as that
+  work's opening step.
