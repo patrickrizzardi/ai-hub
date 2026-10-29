@@ -6,14 +6,21 @@ import { Sequelize } from 'sequelize';
 // columns also yields int8. Ids and token sums stay far below 2^53.
 pg.types.setTypeParser(20, (value: string) => Number.parseInt(value, 10));
 
+// No fallback: a default password in code would be the first one tried against a database that
+// has none. compose.yml passes it in from the root .env.
+const postgresPassword = Bun.env['POSTGRES_PASSWORD'];
+if (postgresPassword === undefined || postgresPassword === '') {
+  throw new Error('POSTGRES_PASSWORD is not set');
+}
+
 const initializeSequelize = (): Sequelize => {
   const sequelize = new Sequelize({
     dialect: 'postgres',
-    host: Bun.env['DATABASE_HOST'] ?? 'postgres',
-    port: Number(Bun.env['DATABASE_PORT'] ?? 5432),
-    username: Bun.env['DATABASE_USER'] ?? 'admin',
-    password: Bun.env['DATABASE_PASSWORD'] ?? 'password',
-    database: Bun.env['DATABASE_NAME'] ?? 'hub',
+    host: Bun.env['POSTGRES_HOST'] ?? 'postgres',
+    port: Number(Bun.env['POSTGRES_PORT'] ?? 5432),
+    username: Bun.env['POSTGRES_USER'] ?? 'admin',
+    password: postgresPassword,
+    database: Bun.env['POSTGRES_DB'] ?? 'hub',
     logging: false,
 
     pool: {

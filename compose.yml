@@ -16,6 +16,17 @@ services:
       - projects_data:/workspaces
     working_dir: /app
     command: bun start
+    # The database and Dragonfly passwords come from the root .env (POSTGRES_PASSWORD and
+    # DRAGONFLY_PASSWORD, never committed). Compose refuses to start without them. They reach only
+    # this process: a confined agent's environment is an allowlist (claude/settings.ts), and the
+    # sandbox cannot read this tree or this process.
+    environment:
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the root .env}'
+      DRAGONFLY_URL: 'redis://:${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}@dragonfly:6379'
+      CLAUDE_CODE_OAUTH_TOKEN: '${CLAUDE_CODE_OAUTH_TOKEN:?set CLAUDE_CODE_OAUTH_TOKEN in the root .env}'
+      TESSA_SECRETS_KEY: '${TESSA_SECRETS_KEY:?set TESSA_SECRETS_KEY in the root .env}'
+      GITHUB_TOKEN: '${GITHUB_TOKEN:?set GITHUB_TOKEN in the root .env}'
+      AUTH_STUB_USER_ID: '${AUTH_STUB_USER_ID:?set AUTH_STUB_USER_ID in the root .env}' # the user every request acts as, until real login exists (see .claude/plans/parked.md)
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc
@@ -27,10 +38,13 @@ services:
       - systempaths=unconfined
 
   # Redis-protocol store for the rate limiter's counters. No published port: only the server
-  # container reaches it.
+  # container reaches it, and it needs the password (DFLY_requirepass is Dragonfly's requirepass
+  # flag, set through the environment so it is not in the process arguments).
   dragonfly:
     image: docker.dragonflydb.io/dragonflydb/dragonfly:v1.30.0
     restart: unless-stopped
+    environment:
+      DFLY_requirepass: '${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}'
     ulimits:
       memlock: -1
 
@@ -39,10 +53,13 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: admin
-      POSTGRES_PASSWORD: password
+      # Only used when the data volume is first created; an existing database keeps its password
+      # until `ALTER USER admin PASSWORD ...` changes it.
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the root .env}'
       POSTGRES_DB: hub
     ports:
-      - '5432:5432'
+      # loopback only: the database is for this machine's tools, not the network
+      - '127.0.0.1:5432:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     shm_size: 128mb

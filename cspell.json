@@ -24,6 +24,7 @@
   // words - list of words to be always considered correct
   "words": [
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
+    "dfly", // the prefix of Dragonfly's environment-variable flags (`DFLY_requirepass`)
     "dragonflydb", // the Dragonfly image's registry path
     "fkey", // Postgres's default name suffix for a foreign key constraint
     "fsecret", // what `%2fsecret` leaves once the encoded slash is cut (a hook-matching example)

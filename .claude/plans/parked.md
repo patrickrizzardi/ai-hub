@@ -6,10 +6,13 @@
   wired as the SDK's spawn hook in `execute.ts`): it sees its own project directory read-write,
   `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and a fresh PID namespace. Proven by
   haiku runs through `startTurn` (with a resume turn) and plain `query()`: the hub's tree and
-  `server/.env`, a sibling workspace and the hub's processes are unreachable from Bash and from
+  the root `.env` (a stand-in file was planted for the proof), a sibling workspace and the hub's processes are unreachable from Bash and from
   the Read and Write tools, and the OAuth token is in no process environment inside the sandbox
-  (it reaches the CLI on a file descriptor). What stays open: (1) the network, in its own entry
-  below; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
+  (it reaches the CLI on a file descriptor). What stays open: (1) the network stays open, so a
+  confined agent can reach Postgres and Dragonfly's ports; only their long random passwords (in the
+  root `.env`, passed to the hub process by `compose.yml`, unreadable inside the sandbox) stand
+  between it and the data, and the hub's database role `admin` is a superuser, so a leaked password
+  is total access; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
   (and `~/.claude/.credentials.json` if one ever exists) into the resume directory the agent can
   read; none holds a secret today; (3) the container runs with Docker's default seccomp profile
   plus the namespace and mount calls, `apparmor=unconfined` and `systempaths=unconfined`
@@ -19,41 +22,18 @@
 - **Why deferred** — (2) and (4) carry no secret and no caller today; (3) is the price of running
   bubblewrap in this container, and a custom AppArmor profile in its place was not built or run.
   Today the only user is the owner, who already has every one of these secrets.
-- **Cost later** — (2) A credentials file in the hub's home would reach every resumed agent. (3) A
-  hole in the hub process has more kernel surface to use than under Docker's defaults. Fixes:
-  keep the hub's home free of credentials or strip the copies from the resume directory before
-  the spawn; write and test an AppArmor profile that allows only bwrap's mounts.
+- **Cost later** — (1) A password that leaks (a log line, a backup of the root `.env`) gives
+  superuser access to every user's data; the fix is a least-privilege database role for the hub,
+  or a network namespace for the sandbox that cannot route to the compose services. (2) A
+  credentials file in the hub's home would reach every resumed agent. (3) A hole in the hub process
+  has more kernel surface to use than under Docker's defaults. Fixes: keep the hub's home free of
+  credentials or strip the copies from the resume directory before the spawn; write and test an
+  AppArmor profile that allows only bwrap's mounts.
 - **Trigger** — A `.credentials.json` appearing in the hub's home, the first caller passing
   `plugins` or `mcpServers`, any deploy beyond the local compose stack, or a second real account.
   The per-project secrets table's rule still holds: the agent's runs get scoped dev and test
   secrets only, and real ones are injected by the hub at deploy, never through a process the agent
   can read.
-
-## A confined agent can still reach Postgres and Dragonfly
-
-- **What** — The agent sandbox shares the container's network on purpose (the network stays as it
-  was). From inside it, a TCP connection to `postgres:5432` succeeds (probe run), and Postgres
-  takes the `admin`/`password` that `compose.yml` sets, so an agent can read and write the hub's
-  whole database: every user's rows, the `accounts.token` column and the session transcripts.
-  Dragonfly (`dragonfly:6379`) has no password (a PING from inside the sandbox got PONG), so the
-  rate limiter's counters are writable too.
-- **Why deferred** — Patrick ruled network policy out of the confinement work: the agent keeps
-  open network for registries, git and the web. Closing these two services needs either a
-  network-level split (the agent sandbox on its own network namespace with only outbound
-  internet) or real credentials kept out of the agent's reach, and both change how the stack is
-  wired.
-- **Cost later** — One injected instruction in a cloned repository's files reads or rewrites any
-  account's data and tokens in the database. The fix is a non-default Postgres password held only in
-  the hub's `server/.env` (now unreadable to agents) plus a Dragonfly password, or a network
-  namespace for the sandbox that cannot route to the compose services; rotating whatever the
-  database held is the cleanup after an incident.
-- **Trigger** — The first agent dispatch being built (the first real agent run), a second real account,
-  the first cloned repository an agent works in, or any deploy beyond the local compose stack,
-  whichever comes first.
-- **Fired** — The dispatch seam (`modules/sessions/dispatch.ts`) is that first agent dispatch. The
-  Postgres and Dragonfly password change happens as its own step right after that build and before
-  the full run; meanwhile the build's proof runs used a benign prompt, with no tools, in a scratch
-  project.
 
 ## A confined agent has only the tools the image ships
 
@@ -106,7 +86,7 @@
 
 ## Every clone uses the owner's GitHub token
 
-- **What** — `server/modules/git/git.ts` reads one `GITHUB_TOKEN` from `server/.env` for every
+- **What** — `server/modules/git/git.ts` reads one `GITHUB_TOKEN` from the environment (the root `.env`, passed in by `compose.yml`) for every
   clone, whoever asks. Patrick asked for it that way for now.
 - **Why deferred** — The hub has one user (see "Auth is a stub"), so the token's reach and the
   caller's are the same. A per-user token needs the encrypted secrets store (`TESSA_SECRETS_KEY`),

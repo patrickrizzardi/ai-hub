@@ -168,17 +168,21 @@ export interface HarnessOptions {
   runner?: typeof startTurn;
 }
 
-const databaseConfig = (): { host: string; port: number; user: string; password: string } => ({
-  host: Bun.env['DATABASE_HOST'] ?? 'postgres',
-  port: Number(Bun.env['DATABASE_PORT'] ?? 5432),
-  user: Bun.env['DATABASE_USER'] ?? 'admin',
-  password: Bun.env['DATABASE_PASSWORD'] ?? 'password',
-});
+const postgresConfig = (): { host: string; port: number; user: string; password: string } => {
+  const password = Bun.env['POSTGRES_PASSWORD'];
+  if (password === undefined || password === '') throw new Error('POSTGRES_PASSWORD is not set');
+  return {
+    host: Bun.env['POSTGRES_HOST'] ?? 'postgres',
+    port: Number(Bun.env['POSTGRES_PORT'] ?? 5432),
+    user: Bun.env['POSTGRES_USER'] ?? 'admin',
+    password,
+  };
+};
 
 // Runs one statement on the server's maintenance database ("postgres", which every cluster has),
 // where CREATE and DROP DATABASE work.
 const adminQuery = async (sql: string): Promise<void> => {
-  const client = new pg.Client({ ...databaseConfig(), database: 'postgres' });
+  const client = new pg.Client({ ...postgresConfig(), database: 'postgres' });
   await client.connect();
   try {
     await client.query(sql);
@@ -229,11 +233,11 @@ export interface ScratchDatabase {
 }
 
 // Creates an empty scratch database and points the models at it; must run before anything
-// imports them, since they read DATABASE_NAME once, at import.
+// imports them, since they read POSTGRES_DB once, at import.
 const createScratchDatabase = async (): Promise<() => Promise<void>> => {
   const databaseName = `hub_test_${crypto.randomUUID().replaceAll('-', '')}`;
   await adminQuery(`CREATE DATABASE "${databaseName}"`);
-  Bun.env['DATABASE_NAME'] = databaseName;
+  Bun.env['POSTGRES_DB'] = databaseName;
   return async () => {
     await adminQuery(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
   };
