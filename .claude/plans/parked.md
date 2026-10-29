@@ -424,20 +424,6 @@
 - **Trigger** — The owner calling the interrupt slow, or the manager agent interrupting often
   enough that the restart shows in usage.
 
-## The transcript lists the CLI's interruption marker as a user message
-
-- **What** — When a turn is stopped, the CLI writes a user entry "[Request interrupted by user]" or
-  "[Request interrupted by user for tool use]" into the transcript, and
-  `GET /api/v1/sessions/:id/messages` (`sessions/transcript.ts`) returns it as a user message,
-  though the user never wrote it. Seen live after every interrupt and cancel.
-- **Why deferred** — Dropping it hides that a plain cancel happened (an interrupt's next message
-  already carries `interrupted`); turning it into a flag on the stopped answer is a choice of what
-  a history view shows, and no view exists.
-- **Cost later** — A history view shows the marker as if the user had typed it. Fix: leave out a
-  user entry whose whole text is one of the two markers, or return it as a `stopped` flag; indexes
-  after it shift once, which matters only to a client already holding them.
-- **Trigger** — The first history view built on the transcript route.
-
 ## The hub's settings have no page
 
 - **What** — The hub's global settings (`maxRunningSessions`, `waitTimeoutSeconds`,

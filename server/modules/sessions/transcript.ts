@@ -22,7 +22,9 @@ import { ownedSession } from './sessions';
  *  - `attachment` of type `queued_command` and mode `prompt`: a message the user sent while the
  *    turn was running, which the CLI folded in at a tool boundary (midTurn). The `queue-operation`
  *    entries around it are the same message again and are left out.
- * Everything else (titles, attachments of the CLI's own, prompt snapshots) is bookkeeping.
+ * Everything else (titles, attachments of the CLI's own, prompt snapshots) is bookkeeping. A `user`
+ * entry whose whole text is one of the CLI's interruption markers, `[Request interrupted by user]`
+ * or `[Request interrupted by user for tool use]`, is left out too.
  *
  * The rows are narrowed in SQL, down to the strings that matter, because a transcript's payloads
  * hold the tool schemas, tool results and whole system prompt, none of which a client wants and
@@ -55,6 +57,16 @@ WITH "entries" AS (
          OR ("type" = 'attachment'
              AND "payload"->'attachment'->>'type' = 'queued_command'
              AND "payload"->'attachment'->>'commandMode' = 'prompt'))
+    AND NOT COALESCE("type" = 'user' AND (
+      CASE jsonb_typeof("payload"->'message'->'content')
+        WHEN 'string' THEN "payload"->'message'->'content' #>> '{}'
+        WHEN 'array' THEN CASE
+          WHEN jsonb_array_length("payload"->'message'->'content') = 1
+            AND "payload"->'message'->'content'->0->>'type' = 'text'
+          THEN "payload"->'message'->'content'->0->>'text'
+        END
+      END
+    ) IN ('[Request interrupted by user]', '[Request interrupted by user for tool use]'), false)
     AND "payload"->'isMeta' IS DISTINCT FROM 'true'::jsonb
     AND "payload"->'isSidechain' IS DISTINCT FROM 'true'::jsonb
 ), "words" AS (

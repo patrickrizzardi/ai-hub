@@ -1664,6 +1664,13 @@ describe("a session's transcript", () => {
       timestamp: at(6),
       message: { role: 'user', content: 'a caveat the CLI wrote itself' },
     },
+    // the CLI's marker of an interrupted request, which is not something the user said
+    {
+      type: 'user',
+      uuid: crypto.randomUUID(),
+      timestamp: at(6),
+      message: { role: 'user', content: '[Request interrupted by user]' },
+    },
     // the first message of a turn an interrupt started: the hub's note, a message the stopped
     // turn never delivered (with its rules), then the new message
     {
@@ -1691,9 +1698,9 @@ describe("a session's transcript", () => {
   // Medium tier (an endpoint), with the authorization negative. Bug caught: a transcript that
   // shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
   // the middle of an interrupt's message included), or a hub message (the report of a dispatched
-  // session) as something the user typed, loses the interrupted or mid-turn marker or
-  // the order, lists tool results or the CLI's bookkeeping as messages, pages wrongly (after,
-  // limit), or answers another user's session.
+  // session) as something the user typed, loses the interrupted or mid-turn marker or the order,
+  // lists tool results, the CLI's bookkeeping or its interruption marker as messages, pages
+  // wrongly (after, limit), or answers another user's session.
   test(
     "returns the words in order with the hub's additions cut off, pages, and refuses another user",
     async () => {
@@ -1766,6 +1773,7 @@ describe("a session's transcript", () => {
         },
       ]);
       expect(all.text).not.toContain('argon2id');
+      expect(all.text).not.toContain('Request interrupted');
       expect(all.text).not.toContain('hub-note');
       expect(all.text).not.toContain('<hub-message>');
 
