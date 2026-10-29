@@ -1,15 +1,5 @@
 import * as v from 'valibot';
-
-// A whole number in a query string, within min and max.
-const queryNumber = (name: string, min: number, max: number): v.GenericSchema<string, number> =>
-  v.pipe(
-    v.string(),
-    v.regex(/^\d+$/, `${name} must be a whole number`),
-    v.transform(Number),
-    v.safeInteger(`${name} must be a whole number`),
-    v.minValue(min, `${name} must be at least ${min}`),
-    v.maxValue(max, `${name} must be at most ${max}`),
-  );
+import { queryNumber } from './queryNumber';
 
 /*
  * GET /api/v1/sessions/:id/messages?limit=<1..1000, default 200>&after=<index>: what a session's

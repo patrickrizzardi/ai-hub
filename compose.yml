@@ -50,13 +50,15 @@ services:
       RELEVANCE_PICKER: '${RELEVANCE_PICKER:-}'
       # the hub's settings when none is stored (PATCH /api/v1/settings stores one); unset means the
       # defaults: 8 running sessions per user, a 1800 s cap on one hub tool call, the run nudge at
-      # 1800 s of active time, the context nudge at 300000 tokens, the stall watchdog at 600 s
-      # (0 turns the last three off; shared/validation/HubSettings.ts)
+      # 1800 s of active time, the context nudge at 300000 tokens, the stall watchdog at 600 s, the
+      # cache-miss notice above 128 tokens missed (0 turns the last four off;
+      # shared/validation/HubSettings.ts)
       HUB_MAX_RUNNING_SESSIONS: '${HUB_MAX_RUNNING_SESSIONS:-}'
       HUB_TOOL_TIMEOUT_SECONDS: '${HUB_TOOL_TIMEOUT_SECONDS:-}'
       HUB_RUN_NUDGE_SECONDS: '${HUB_RUN_NUDGE_SECONDS:-}'
       HUB_CONTEXT_NUDGE_TOKENS: '${HUB_CONTEXT_NUDGE_TOKENS:-}'
       HUB_STALL_SECONDS: '${HUB_STALL_SECONDS:-}'
+      HUB_CACHE_MISS_TOKENS: '${HUB_CACHE_MISS_TOKENS:-}'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc

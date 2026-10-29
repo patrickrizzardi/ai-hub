@@ -23,6 +23,7 @@ afterAll(async () => {
 afterEach(() => {
   delete Bun.env['HUB_STALL_SECONDS'];
   delete Bun.env['HUB_RUN_NUDGE_SECONDS'];
+  delete Bun.env['HUB_CACHE_MISS_TOKENS'];
 });
 
 describe('the bounds of each setting', () => {
@@ -50,6 +51,11 @@ describe('the bounds of each setting', () => {
     ['contextNudgeTokens', 1000, true],
     ['contextNudgeTokens', 1_000_000, true],
     ['contextNudgeTokens', 1_000_001, false],
+    ['cacheMissTokens', 0, true],
+    ['cacheMissTokens', 1, true],
+    ['cacheMissTokens', -1, false],
+    ['cacheMissTokens', 1_000_000, true],
+    ['cacheMissTokens', 1_000_001, false],
     ['stallSeconds', 5.5, false],
     ['stallSeconds', '600', false],
     ['stallSeconds', null, true],
@@ -80,11 +86,20 @@ describe('reading and changing the settings', () => {
       expect(fresh.json.waitTimeoutSeconds.value).toBe(1800);
       expect(fresh.json.runNudgeSeconds.value).toBe(1800);
       expect(fresh.json.contextNudgeTokens.value).toBe(300_000);
+      expect(fresh.json.cacheMissTokens).toEqual({
+        value: 128,
+        source: 'default',
+        stored: null,
+        fallback: 128,
+      });
 
       Bun.env['HUB_STALL_SECONDS'] = '120';
       // out of bounds, so ignored with a warning
       Bun.env['HUB_RUN_NUDGE_SECONDS'] = '3';
+      Bun.env['HUB_CACHE_MISS_TOKENS'] = '0';
       const fromEnv = (await h.api(user, 'GET', '/api/v1/settings')).json;
+      expect(fromEnv.cacheMissTokens.source).toBe('environment');
+      expect(fromEnv.cacheMissTokens.value).toBe(0);
       expect(fromEnv.stallSeconds).toEqual({
         value: 120,
         source: 'environment',
@@ -96,6 +111,7 @@ describe('reading and changing the settings', () => {
       const patched = await h.api(user, 'PATCH', '/api/v1/settings', {
         stallSeconds: 0,
         contextNudgeTokens: 50_000,
+        cacheMissTokens: 512,
       });
       expect(patched.status).toBe(200);
       expect(patched.json.stallSeconds).toEqual({
@@ -105,6 +121,12 @@ describe('reading and changing the settings', () => {
         fallback: 120,
       });
       expect(patched.json.contextNudgeTokens.value).toBe(50_000);
+      expect(patched.json.cacheMissTokens).toEqual({
+        value: 512,
+        source: 'stored',
+        stored: 512,
+        fallback: 0,
+      });
       expect(patched.json.maxRunningSessions.value).toBe(8);
       expect(await h.api(user, 'GET', '/api/v1/settings')).toMatchObject({ json: patched.json });
 

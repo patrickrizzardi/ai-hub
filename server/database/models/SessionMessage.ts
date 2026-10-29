@@ -50,9 +50,11 @@ SessionMessage.init(
       type: DataTypes.TEXT,
       allowNull: false,
     },
-    // The whole entry exactly as the SDK sent it; resume needs it back deep-equal.
+    // The whole entry exactly as the SDK sent it, key order included: resume hands it back to the
+    // CLI, which sends a tool call's input to the model as stored, and a reordered one misses the
+    // prompt cache. So `json` (the text as written), never `jsonb` (migration 32).
     payload: {
-      type: DataTypes.JSONB,
+      type: DataTypes.JSON,
       allowNull: false,
     },
     createdAt: {

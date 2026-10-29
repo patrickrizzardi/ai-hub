@@ -27,8 +27,16 @@
  *                   (for a stop that fell back to another model, the one it fell back to is
  *                   `actualModel`), null where unknown; `message` is a short fixed sentence that
  *                   is safe to show. At most one about models per turn, sent after cost and before
- *                   turnEnd, and a stalled one after it. A stalled run the hub had to kill has no
- *                   cost or turnEnd: its stalled notice comes right before its error
+ *                   turnEnd, then a cacheMiss one, and a stalled one last. A stalled run the hub
+ *                   had to kill has no cost or turnEnd: its stalled notice comes right before its
+ *                   error.
+ *                   `kind` cacheMiss: a request of the run read less from the prompt cache than
+ *                   the session's previous request on that model had cached, by more than the
+ *                   cacheMissTokens setting, and nothing explains it (claude/cacheMiss.ts). At
+ *                   most one per run, about its first such request: `actualModel` is that
+ *                   request's model, `requestedModel` is null, and `message` carries the token
+ *                   numbers and the session id (numbers and ids only, still safe to show). Each
+ *                   request's numbers are at GET /api/v1/sessions/:id/requests
  * turnInterrupted   a message sent with `interrupt` stopped the running turn (sessions/dispatch.ts).
  *                   Sent after that turn's turnEnd (cancelled true) and before any event of the
  *                   turn the message starts. Text the stopped turn streamed is discarded: the model
@@ -61,7 +69,7 @@ export type SessionEventBody =
     }
   | {
       type: 'turnNotice';
-      kind: 'classifierStop' | 'modelChanged' | 'stalled';
+      kind: 'classifierStop' | 'modelChanged' | 'stalled' | 'cacheMiss';
       requestedModel: string | null;
       actualModel: string | null;
       message: string;

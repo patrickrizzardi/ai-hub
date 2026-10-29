@@ -18,6 +18,10 @@ import type { ScratchDatabase } from './harness';
  * The same fake checks which messages a turn reports delivered, which only the turn loop can tell
  * (its command_lifecycle frames are read nowhere else): a fake that reads the turn's prompt channel
  * learns the ids the hub stamped and streams lifecycle frames for them.
+ *
+ * And it streams the raw API events of several model steps, to check the row recorded for each
+ * request and the run's one cache-miss notice (modules/claude/requestLog.ts; the detector's own
+ * cases are in cache-miss.test.ts).
  */
 
 let db: ScratchDatabase;
@@ -135,6 +139,43 @@ const turnEvents = async (
 const notices = (events: Array<SessionEvent>): Array<SessionEvent> =>
   events.filter((event) => event.type === 'turnNotice');
 
+// One model step as the stream shows it: its start with the input and cache counts, its end with
+// the final output count.
+const step = (
+  model: string,
+  cacheRead: number,
+  cacheWrite: number,
+  output: number,
+): Array<Record<string, unknown>> => {
+  const streamEvent = (event: Record<string, unknown>): Record<string, unknown> => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    uuid: crypto.randomUUID(),
+    session_id: 'unused',
+    event,
+  });
+  return [
+    streamEvent({
+      type: 'message_start',
+      message: {
+        model,
+        usage: {
+          input_tokens: 3,
+          output_tokens: 1,
+          cache_read_input_tokens: cacheRead,
+          cache_creation_input_tokens: cacheWrite,
+          cache_creation: { ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: cacheWrite },
+        },
+      },
+    }),
+    streamEvent({
+      type: 'message_delta',
+      delta: { stop_reason: 'tool_use' },
+      usage: { output_tokens: output },
+    }),
+  ];
+};
+
 describe('a turn notice', () => {
   // Medium tier (a turn's events). Bug caught: a request the safety classifier stopped ending as
   // an ordinary completed turn that tells the session nothing, while the CLI carried on with a
@@ -220,6 +261,96 @@ describe('a turn notice', () => {
     ]);
     expect(notices(events)).toEqual([]);
     expect(events.at(-1)?.type).toBe('turnEnd');
+  });
+});
+
+describe("a run's API requests", () => {
+  // Medium tier (a run's records and events). Bug caught: a model step not recorded or recorded
+  // twice, its counts or CLI version not the stream's, a run's requests not compared with the
+  // session's earlier run, or a cache-miss notice per missed request instead of one per run, or
+  // one sent out of order or for a run that read everything.
+  test('records each model step and sends one cache-miss notice for the run', async () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { default: SessionRequest } = await import('../database/models/SessionRequest');
+    const id = crypto.randomUUID();
+    const runOn = async (
+      messages: Array<Record<string, unknown>>,
+      resume: boolean,
+    ): Promise<Array<SessionEvent>> => {
+      streamed = messages;
+      const events: Array<SessionEvent> = [];
+      await run('hello', { accountId, id, resume }, options, {
+        emit: (event) => events.push(event),
+      }).done;
+      return events;
+    };
+    const initWith = { ...init(SONNET_5_5), claude_code_version: '2.1.312' };
+    const done = result({ modelUsage: { [SONNET_5_5]: used() } });
+    try {
+      // the first run writes the conversation into the cache, then reads it back
+      const first = await runOn(
+        [initWith, ...step(SONNET_5_5, 0, 4156, 40), ...step(SONNET_5_5, 4156, 300, 20), done],
+        false,
+      );
+      expect(notices(first)).toEqual([]);
+      // the resume misses what the reorder bug made it miss, twice
+      const second = await runOn(
+        [
+          initWith,
+          ...step(SONNET_5_5, 3616, 900, 30),
+          ...step(SONNET_5_5, 3000, 2000, 10),
+          ...step(SONNET_5_5, 5000, 50, 5),
+          { ...done, uuid: crypto.randomUUID() },
+        ],
+        true,
+      );
+      expect(notices(second)).toEqual([
+        {
+          type: 'turnNotice',
+          kind: 'cacheMiss',
+          requestedModel: null,
+          actualModel: SONNET_5_5,
+          message: expect.stringContaining(
+            `missed 840 tokens in session ${id}: request 1 of this run read 3,616 of the 4,456`,
+          ),
+          sessionId: id,
+        },
+      ]);
+      expect(second.map((event) => event.type).slice(-3)).toEqual([
+        'cost',
+        'turnNotice',
+        'turnEnd',
+      ]);
+      expect(warn.mock.calls.flat().join(' ')).toContain('cacheMiss');
+
+      const rows = await SessionRequest.findAll({
+        where: { sessionId: id },
+        order: [['id', 'ASC']],
+      });
+      expect(
+        rows.map((row) => [
+          row.requestIndex,
+          row.model,
+          row.cliVersion,
+          row.outputTokens,
+          row.cacheReadTokens,
+          row.cacheCreationTokens,
+          row.cacheCreation1hTokens,
+          row.missTokens,
+          row.missExpected,
+          row.missAlarm,
+        ]),
+      ).toEqual([
+        [0, SONNET_5_5, '2.1.312', 40, 0, 4156, 4156, null, 'firstRequest', false],
+        [1, SONNET_5_5, '2.1.312', 20, 4156, 300, 300, 0, null, false],
+        [0, SONNET_5_5, '2.1.312', 30, 3616, 900, 900, 840, null, true],
+        [1, SONNET_5_5, '2.1.312', 10, 3000, 2000, 2000, 1516, null, true],
+        [2, SONNET_5_5, '2.1.312', 5, 5000, 50, 50, 0, null, false],
+      ]);
+      expect(new Set(rows.map((row) => row.runId)).size).toBe(2);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

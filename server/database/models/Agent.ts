@@ -39,7 +39,7 @@ Agent.init(
       type: DataTypes.STRING,
       allowNull: false,
     },
-    // One line for the people picking the agent; never sent to a model (migration 32).
+    // One line for the people picking the agent; never sent to a model (migration 34).
     description: {
       type: DataTypes.STRING,
       allowNull: true,

@@ -28,9 +28,14 @@ import { ownedSession } from './sessions';
  *
  * The rows are narrowed in SQL, down to the strings that matter, because a transcript's payloads
  * hold the tool schemas, tool results and whole system prompt, none of which a client wants and
- * which can be megabytes. The `index` is the message's place among the entries that carry words,
- * counted in SQL too, so a page is the rows after an index with no scan in the application. Entries
- * are only ever appended, so an index never moves.
+ * which can be megabytes. The payload is stored as `json`, the text as the CLI wrote it (migration
+ * 32), which has no path or containment operators, so each row the query reads is parsed into
+ * `jsonb` once, in the `stored` subquery; its `OFFSET 0` keeps Postgres from folding the subquery
+ * into the outer query, which would parse the payload again at every place it is read (measured on
+ * a 4,000-entry transcript: 175 ms with it, the same as the jsonb column took, and 400 ms without).
+ * The `index` is the message's place among the entries that carry words, counted in SQL too, so a
+ * page is the rows after an index with no scan in the application. Entries are only ever appended,
+ * so an index never moves.
  *
  * A user's text is cut off at the rules block the hub appended for the agent (withoutRules), and the
  * hub's interrupt note in front of it is left out (withoutInterruptNote). The message an interrupt
@@ -51,9 +56,13 @@ WITH "entries" AS (
         THEN jsonb_build_array("payload"->'message'->'content')
       ELSE jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
     END AS "texts"
-  FROM "sessionMessages"
-  WHERE "sessionId" = $1 AND "subpath" = ''
-    AND ("type" IN ('user', 'assistant')
+  FROM (
+    SELECT "id", "createdAt", "type", "payload"::jsonb AS "payload"
+    FROM "sessionMessages"
+    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')
+    OFFSET 0
+  ) AS "stored"
+  WHERE ("type" IN ('user', 'assistant')
          OR ("type" = 'attachment'
              AND "payload"->'attachment'->>'type' = 'queued_command'
              AND "payload"->'attachment'->>'commandMode' = 'prompt'))

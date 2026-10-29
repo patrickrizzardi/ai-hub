@@ -2,7 +2,8 @@ import * as v from 'valibot';
 
 /*
  * The hub's own settings: one value each for the whole hub, every agent and every user, stored in
- * the single row of `hubSettings` (migration 24) and read through server/modules/settings/.
+ * the single row of `hubSettings` (migration 24; cacheMissTokens added by 33) and read through
+ * server/modules/settings/.
  *
  * maxRunningSessions   how many of one user's sessions may have a run going at once; a dispatch
  *                      through the hub tools that would start another is refused
@@ -14,6 +15,10 @@ import * as v from 'valibot';
  *                      step and report; 0 turns it off
  * stallSeconds         how long a run may send nothing while no tool call is open before the hub
  *                      stops it; 0 turns it off
+ * cacheMissTokens      how many tokens a request may fail to read from the prompt cache, with
+ *                      nothing to explain it, before the hub tells the session once per run
+ *                      (claude/cacheMiss.ts); 0 turns the notice off, and every request's numbers
+ *                      are still recorded
  *
  * A run is one message to the agent's closing reply (the code calls it a turn).
  *
@@ -69,6 +74,13 @@ export const hubSettingSpecs = {
     max: DAY_SECONDS,
     zeroAllowed: true,
   },
+  cacheMissTokens: {
+    env: 'HUB_CACHE_MISS_TOKENS',
+    fallback: 128,
+    min: 1,
+    max: 1_000_000,
+    zeroAllowed: true,
+  },
 } as const satisfies Record<string, SettingSpec>;
 
 export type HubSettingName = keyof typeof hubSettingSpecs;
@@ -104,6 +116,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   runNudgeSeconds: v.optional(v.nullable(settingValue('runNudgeSeconds'))),
   contextNudgeTokens: v.optional(v.nullable(settingValue('contextNudgeTokens'))),
   stallSeconds: v.optional(v.nullable(settingValue('stallSeconds'))),
+  cacheMissTokens: v.optional(v.nullable(settingValue('cacheMissTokens'))),
 });
 
 export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
@@ -127,6 +140,7 @@ export const HubSettingsSchema = v.object({
   runNudgeSeconds: HubSettingSchema,
   contextNudgeTokens: HubSettingSchema,
   stallSeconds: HubSettingSchema,
+  cacheMissTokens: HubSettingSchema,
   updatedAt: v.string(),
 });
 

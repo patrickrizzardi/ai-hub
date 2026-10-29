@@ -653,3 +653,98 @@
   key at the top of `swapAgent`.
 - **Trigger** — The next change to `projects.ts` or `tokenCounts.ts`, or the first client that
   creates projects, whichever comes first.
+
+## A zombie bwrap process is left behind by each agent turn
+
+- **What** — In the first end-to-end run (a throwaway stack) every agent turn left one defunct
+  `bwrap` process, adopted by the container's main process: three turns left three of them, and
+  six turns left six. The container's main process is `bun start` (not an init) and compose.yml
+  has no `init: true`;
+  the likely cause is orphans nobody reaps, which `init: true` would fix. Not confirmed: a count in
+  the owner's hub container right after a restart read zero, and nothing was run in it since.
+- **Why deferred** — The diagnosis is a guess until a count after real turns shows the same
+  growth; changing the container's init on a guess is a fix for something not yet seen there.
+- **Cost later** — One process-table entry per turn, never freed until the container restarts;
+  harmless for days, a process-limit failure only after a very large number of turns. The fix is
+  one line plus a container recreate.
+- **Trigger** — The next count of defunct processes in `dev-server-1` after a few agent runs
+  (`/proc/*/stat` state Z) showing any, or a spawn failure from the process limit.
+
+## The UI warns when a run's cache miss was not expected
+
+- **What** — The warning in the UI. Everything under it is built: every API request of a session's
+  main conversation is recorded with its own token counts (`sessionRequests`, migration 33,
+  `server/modules/claude/requestLog.ts`), the detector stores on each request how many cached
+  tokens it missed, why a miss was expected (first request, model change, cache past its time to
+  live, new CLI version, compaction) and an alarm flag (`server/modules/claude/cacheMiss.ts`), and a
+  run with an unexplained miss above the `cacheMissTokens` setting sends one `turnNotice` of kind
+  `cacheMiss`. `GET /api/v1/sessions/:id/requests` returns the rows. What remains is a UI that shows
+  the notice next to the run and the per-request numbers.
+- **Why deferred** — No UI exists.
+- **Cost later** — None to build later; until then a miss is seen only in the server log and the
+  rows, and a miss on a very large conversation (500,000 tokens) costs about 1.9 times that many
+  base-input tokens with nobody looking.
+- **Trigger** — The session UI being built, or the first UI screen that shows a session's usage.
+
+## A rule, runbook, agent or wait-cap edit never reaches a resumed session
+
+- **What** — The CLI replays the system prompt and the tool definitions it stored when the session
+  started, so an edit to an ALWAYS rule, a runbook, an agent's definition, or the wait cap written
+  into a hub tool's description reaches only sessions started after it. A resumed session keeps the
+  old text. The hub's context breakdown and its record of what was sent (the system prompt parts
+  startTurn returns) can then claim text the model never saw, and the wait cap is enforced at the
+  new value while the model still reads the old one in the tool's description. Seen in the cache
+  spike: an ALWAYS rule edited between runs caused no cache miss, because nothing in the replayed
+  prompt changed.
+- **Why deferred** — Decided by the owner: a session keeps the rules it started with, and a fresh
+  agent gets the edit (pushing an edit into a running session would rewrite the cached prefix, a
+  full miss on every live session). The condition is that the UI says so clearly: every session
+  shows that it is running on the rules, runbooks and definition it started with, marks itself
+  stale once any of them has been edited since, and the breakdown shows what the session was
+  actually sent, not the current text. Not built: no UI exists, and the hub does not yet record
+  when a session's prompt was fixed against when the library was last edited.
+- **Cost later** — Until the UI shows it, an edit the owner makes to fix an agent's behaviour
+  silently does nothing for the sessions already running, and the breakdown misleads whoever reads
+  it. The stale marker needs the session's start time compared with each rule, runbook and agent's
+  last update, which the hub already stores; the wait cap in the hub tool's description should say
+  the hub's limit without a number, so the text cannot go out of date.
+- **Trigger** — The session UI or the breakdown screen being built, or the first report of an agent
+  ignoring a rule that was edited after its session started.
+
+## A cleared tool result saved to a file may point at a deleted path
+
+- **What** — Read in the CLI's code, not run: when the CLI clears old tool results after an idle
+  stretch, it may save them to a file and tell the agent the path to read them back. A hub agent's
+  HOME and /tmp are per launch and deleted when the process exits (`server/modules/claude/confine.ts`),
+  so on the next launch (every resume is one) that path no longer exists.
+- **Why deferred** — Unverified; the clearing was not triggered in the cache spike (it needs a long
+  idle gap), and whether the CLI writes such a file in this mode is not known.
+- **Cost later** — An agent that tries to read back an old result gets a missing file and may redo
+  work or give a wrong answer. A fix keeps those files somewhere that lives as long as the session.
+- **Trigger** — A run that shows a cleared tool result with a file path, or the first long-lived
+  session test (see "What the cache spike did not exercise").
+
+## The API's own cache diagnostics came back empty
+
+- **What** — The API response's `diagnostics` field and the CLI's `cache-diagnosis-2026-04-07`
+  beta, tried through the recording proxy in the cache spike, returned null on every request, so
+  the hub's detector works from the token counts alone and cannot name the block that changed.
+- **Why deferred** — The counts were enough to find and fix the reorder cause, and the detector's
+  reasons cover every miss the spike produced.
+- **Cost later** — A miss with no known reason needs a proxy run to trace by hand
+  (`spike-analyze.py` compared the prompt blocks of consecutive requests).
+- **Trigger** — An alarm the detector raises that none of its expected reasons explains and the
+  owner wants traced, or the field starting to carry data.
+
+## What the cache spike did not exercise
+
+- **What** — Prompt-cache behaviour the spike did not run, so the detector's handling of it is
+  reasoning, not measurement: a gap past the 1-hour time to live; the CLI's clearing of old tool
+  results after about 65 idle minutes; an auto-compaction, and what it costs; the date changing at
+  midnight (the date is frozen at session start in the cached prefix); images and very large
+  messages; and the stall-kill path (a run killed with no result).
+- **Why deferred** — Each needs a long-lived session or a contrived run; none has happened in use.
+- **Cost later** — A miss from one of these could be flagged as unexpected (a false alarm the owner
+  chases) or excused when it should not be. A run of the kept spike harness answers each.
+- **Trigger** — The first long-lived session, or a real miss the detector flags that one of these
+  could explain.
