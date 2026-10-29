@@ -16,7 +16,8 @@ import type { IndexedRule, PickAnswer, PickUsage, RulePicker } from './picker';
  * tokens after the index are written on every call, and the index is read from the cache (651
  * tokens for 7 long rules, 4,520 for 60, about 1,560 for the spike's 28); a small library whose
  * whole call stays near 700 tokens (7 short rules) was written every call and never read, which
- * fits a minimum cacheable length, and costs about $0.00015 a call either way.
+ * fits a minimum cacheable length, and costs about $0.00015 a call either way. A library whose
+ * index passes the minimum cacheable length starts reading the cache with no change to this code.
  *
  * What the model answers is untrusted: parsePick keeps only ids from the closed list it was given,
  * each once, at most MAX_PICKS, and anything that is not that JSON is a failure, never a guess.

@@ -335,15 +335,6 @@
 - **Trigger** — A GLOB rule seen missed on a Bash-made edit, an agent given Bash but not the edit
   tools, or the rule editor in the UI being built (the note goes beside the GLOB choice).
 
-## The picker's short rule index never reads its cache
-
-- **What** — The picker's index of 7 short rules never reads its cache (about 660 tokens written
-  each call): the call is under the minimum cacheable length, so it is cost-neutral.
-- **Why deferred** — It changes no answer and costs the same either way (about $0.00015 a call).
-- **Cost later** — None until a library is large enough to pass the cache minimum, when the same
-  index starts reading the cache without any change here.
-- **Trigger** — A library with enough rules to pass the cache minimum.
-
 ## The safety-stop notice is checked against fixtures only
 
 - **What** — `turnNotice` with kind `classifierStop` (`modules/claude/turnNotice.ts`) reads the
