@@ -83,6 +83,8 @@
   --text-body--line-height: 1.5;
   --text-title: 18px;
   --text-title--line-height: 1.25;
+  --text-figure: 28px; /* a side panel's headline figure, such as a prompt budget */
+  --text-figure--line-height: 1;
 
   /* Dense list rows and their column headers. */
   --spacing-row: 36px;

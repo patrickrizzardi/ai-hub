@@ -4,6 +4,7 @@ import { cx } from '@/lib/cx';
 
 import type { CheckState } from './Checkbox';
 import { Checkbox } from './Checkbox';
+import { Tooltip } from './Tooltip';
 
 /** The scrolling container for a header row and its rows. `label` names the table. */
 export const DenseList = ({
@@ -50,6 +51,10 @@ interface DenseRowProps {
   readonly onCheckedChange?: (checked: boolean) => void;
   /** Names the checkbox for screen readers, usually "Attach <item>". */
   readonly checkboxLabel?: string;
+  /** The box cannot change, such as a project that is not ready to be attached yet. */
+  readonly checkboxDisabled?: boolean;
+  /** What a click on the box will do, for a box that could be read two ways. */
+  readonly checkboxTip?: string;
   /** Called when the row itself is clicked or activated by keyboard, not its checkbox. */
   readonly onSelect?: () => void;
   /** A staged change waiting to be saved: a faint cyan wash. */
@@ -71,6 +76,8 @@ export const DenseRow = ({
   checked,
   onCheckedChange,
   checkboxLabel,
+  checkboxDisabled = false,
+  checkboxTip,
   onSelect,
   staged = false,
   expanded,
@@ -84,6 +91,15 @@ export const DenseRow = ({
     }
   };
   const stop = (event: MouseEvent<HTMLElement>): void => event.stopPropagation();
+  const box =
+    checked === undefined ? null : (
+      <Checkbox
+        checked={checked}
+        disabled={checkboxDisabled}
+        {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
+        {...(checkboxLabel === undefined ? {} : { 'aria-label': checkboxLabel })}
+      />
+    );
   return (
     <div
       role="row"
@@ -102,15 +118,11 @@ export const DenseRow = ({
         staged && !selected && expanded !== true && 'bg-acc-wash',
       )}
     >
-      {checked === undefined ? (
+      {box === null ? (
         <span />
       ) : (
         <span className="grid place-items-center" onClick={stop}>
-          <Checkbox
-            checked={checked}
-            {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
-            {...(checkboxLabel === undefined ? {} : { 'aria-label': checkboxLabel })}
-          />
+          {checkboxTip === undefined ? box : <Tooltip content={checkboxTip}>{box}</Tooltip>}
         </span>
       )}
       {children}

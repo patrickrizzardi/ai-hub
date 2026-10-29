@@ -1,0 +1,275 @@
+import type { ReactElement, ReactNode } from 'react';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/Button';
+import { ChipInput } from '@/components/ui/ChipInput';
+import { EditorFrame } from '@/components/ui/EditorFrame';
+import { Field } from '@/components/ui/Field';
+import type { SaveStatus } from '@/components/ui/SaveState';
+import { SaveState } from '@/components/ui/SaveState';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { TextArea } from '@/components/ui/TextArea';
+import { TextInput } from '@/components/ui/TextInput';
+import { formatTokens } from '@/lib/tokens';
+
+import type { ItemKind, Rule, Runbook } from '../api/types';
+import { useSaveItem } from '../api/queries';
+import { setMember } from '../logic/agentDraft';
+import { JoinPreview } from '../roles/JoinPreview';
+import { RolePicker } from '../roles/RolePicker';
+import { useRoleOptions } from '../roles/useRoleOptions';
+import type { ItemDraft, Trigger } from './itemDraft';
+import { draftFromItem, isItemDirty, itemBody, newItemDraft, withTrigger } from './itemDraft';
+
+// The contract's own wording for a RELEVANCE rule's description (shared/validation/Rule.ts).
+const situationalTip =
+  'Describe the situations where this rule applies, not what it says. Start with "Applies when" and name the concrete things someone would be asking for. Good: Applies when writing any code that handles logins, passwords, sessions, user input, uploads, secrets or database access. Weak: Security first programming.';
+
+const triggerNotes: Record<Trigger['by'], string> = {
+  ALWAYS: 'Loaded in full on every turn.',
+  GLOB: '',
+  RELEVANCE: 'Loaded when it looks relevant to the message.',
+};
+
+const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatus => {
+  if (saving) {
+    return 'saving';
+  }
+  if (failed) {
+    return 'error';
+  }
+  return dirty ? 'unsaved' : 'saved';
+};
+
+const TriggerField = ({
+  draft,
+  onDraftChange,
+}: {
+  readonly draft: ItemDraft;
+  readonly onDraftChange: (draft: ItemDraft) => void;
+}): ReactElement | null => {
+  const [globs, setGlobs] = useState<ReadonlyArray<string>>(
+    draft.trigger?.by === 'GLOB' ? draft.trigger.globs : [],
+  );
+  if (draft.trigger === null) {
+    return null;
+  }
+  const { trigger } = draft;
+  return (
+    <Field label="Trigger">
+      {() => (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <SegmentedControl<Trigger['by']>
+            aria-label="Trigger"
+            value={trigger.by}
+            onValueChange={(by) => onDraftChange(withTrigger(draft, by, globs))}
+            segments={[
+              { value: 'ALWAYS', label: 'Always' },
+              {
+                value: 'GLOB',
+                label: 'Glob',
+                tip: 'Loads when the agent reads, edits or writes a matching file with Read, Edit or Write (not through Bash).',
+              },
+              {
+                value: 'RELEVANCE',
+                label: 'Relevance',
+                tip: 'A model reads the name and description beside each message and sends the rule when it applies. It can miss: a rule that must never be missed is an Always rule.',
+              },
+            ]}
+          />
+          {trigger.by === 'GLOB' ? (
+            <ChipInput
+              aria-label="Glob patterns"
+              values={trigger.globs}
+              onValuesChange={(next) => {
+                setGlobs(next);
+                onDraftChange(withTrigger(draft, 'GLOB', next));
+              }}
+              placeholder="Add a pattern, Enter to keep it"
+            />
+          ) : (
+            <span className="text-label text-dim">{triggerNotes[trigger.by]}</span>
+          )}
+        </div>
+      )}
+    </Field>
+  );
+};
+
+/** The foot shows only with something to save or a failed save: the note and the two buttons. */
+const editorFoot = (
+  dirty: boolean,
+  save: ReturnType<typeof useSaveItem>,
+  onDiscard: () => void,
+  onSave: () => void,
+): { footNote?: ReactNode; footActions?: ReactNode } => {
+  if (!dirty && !save.isError) {
+    return {};
+  }
+  const issues = save.error?.issues ?? [];
+  const failure =
+    issues.length > 0
+      ? issues.map((issue) => `${issue.path}: ${issue.message}`).join(' · ')
+      : (save.error?.message ?? '');
+  return {
+    footNote: save.isError ? (
+      <span role="alert" className="text-crit">
+        {failure}
+      </span>
+    ) : (
+      'Unsaved changes'
+    ),
+    footActions: (
+      <>
+        <Button variant="secondary" disabled={save.isPending} onClick={onDiscard}>
+          Discard
+        </Button>
+        <Button disabled={save.isPending || !dirty} onClick={onSave}>
+          {save.isPending ? 'Saving…' : 'Save'}
+        </Button>
+      </>
+    ),
+  };
+};
+
+interface ItemEditorProps {
+  readonly kind: ItemKind;
+  /** The saved item, or null for a new one. */
+  readonly item: Rule | Runbook | null;
+  readonly draft: ItemDraft | null;
+  readonly onDraftChange: (draft: ItemDraft | null) => void;
+  /** A new item was saved: the page selects it. */
+  readonly onCreated: (id: number) => void;
+}
+
+/** A rule or runbook in its own editor: one screen, no tabs. Nothing saves until Save. */
+export const ItemEditor = ({
+  kind,
+  item,
+  draft: stored,
+  onDraftChange,
+  onCreated,
+}: ItemEditorProps): ReactElement => {
+  const [pendingRole, setPendingRole] = useState<number | null>(null);
+  const { roles, usage } = useRoleOptions();
+  const save = useSaveItem(kind);
+  const saved = item === null ? newItemDraft(kind) : draftFromItem(item);
+  const draft = stored ?? saved;
+  const dirty = isItemDirty(draft, saved);
+  const change = (next: ItemDraft): void => onDraftChange(isItemDirty(next, saved) ? next : null);
+  const roleName = roles.find((role) => role.id === pendingRole)?.name ?? '';
+  const onSave = (): void =>
+    save.mutate(
+      { id: item?.id ?? null, body: itemBody(draft, new Set(roles.map((role) => role.id))) },
+      {
+        onSuccess: (row) => {
+          onDraftChange(null);
+          if (item === null) {
+            onCreated(row.id);
+          }
+        },
+      },
+    );
+  const relevance = draft.trigger?.by === 'RELEVANCE';
+  const noun = kind === 'rule' ? 'rule' : 'runbook';
+
+  return (
+    <EditorFrame
+      title={item === null ? `New ${noun}` : draft.name || item.name}
+      subtitle={draft.description || `No description yet`}
+      status={
+        <SaveState
+          status={
+            item === null && !dirty ? 'unsaved' : saveStatus(dirty, save.isPending, save.isError)
+          }
+        />
+      }
+      {...editorFoot(dirty, save, () => onDraftChange(null), onSave)}
+    >
+      <Field label="Name">
+        {(id) => (
+          <TextInput
+            id={id}
+            value={draft.name}
+            onChange={(event) => change({ ...draft, name: event.target.value })}
+          />
+        )}
+      </Field>
+      <Field
+        label="Roles"
+        labelTip={`Every agent with one of these roles gets this ${noun} automatically. Adding a role here changes those agents’ prompts once saved.`}
+        aside={
+          <span className="text-meta font-normal">
+            agents with any of these roles get this {noun}
+          </span>
+        }
+      >
+        {(id) => (
+          <div className="grid gap-2">
+            <RolePicker
+              id={id}
+              aria-label="Roles"
+              roles={roles}
+              usage={usage}
+              selectedIds={draft.roleIds}
+              onPick={setPendingRole}
+              onRemove={(roleId) =>
+                change({ ...draft, roleIds: setMember(draft.roleIds, roleId, false) })
+              }
+            />
+            {pendingRole === null ? null : (
+              <JoinPreview
+                roleId={pendingRole}
+                roleName={roleName}
+                kind={kind}
+                itemId={item?.id ?? null}
+                onCancel={() => setPendingRole(null)}
+                onConfirm={() => {
+                  change({ ...draft, roleIds: setMember(draft.roleIds, pendingRole, true) });
+                  setPendingRole(null);
+                }}
+              />
+            )}
+          </div>
+        )}
+      </Field>
+      <Field
+        label={relevance ? 'Situational guidance' : 'Description'}
+        {...(relevance ? { labelTip: situationalTip } : {})}
+        aside={
+          <span className="text-meta font-normal">
+            {kind === 'rule'
+              ? 'shown to agents before the rule loads'
+              : 'the header agents see up front'}
+          </span>
+        }
+      >
+        {(id) => (
+          <TextArea
+            id={id}
+            prose
+            minHeight={64}
+            maxHeight={200}
+            value={draft.description}
+            onChange={(event) => change({ ...draft, description: event.target.value })}
+          />
+        )}
+      </Field>
+      <TriggerField draft={draft} onDraftChange={change} />
+      <div className="flex min-h-0 flex-1 flex-col gap-[7px]">
+        <div className="flex items-center gap-2.5 text-label leading-none font-medium text-dim">
+          <label htmlFor={`${kind}-content`}>{kind === 'rule' ? 'Content' : 'Steps'}</label>
+          <span className="font-mono text-meta font-normal">
+            {formatTokens(item?.contentTokens ?? null)} tokens
+          </span>
+        </div>
+        <TextArea
+          id={`${kind}-content`}
+          fill
+          value={draft.content}
+          onChange={(event) => change({ ...draft, content: event.target.value })}
+        />
+      </div>
+    </EditorFrame>
+  );
+};

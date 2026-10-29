@@ -1,11 +1,248 @@
 import type { ReactElement } from 'react';
+import { useReducer, useState } from 'react';
+import { useSearchParams } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
+import { Panel, Regions } from '@/components/ui/Panel';
+import { Spinner } from '@/components/ui/Spinner';
 
-export const LibraryPage = (): ReactElement => (
-  <EmptyState
-    title="Library"
-    description="Agents, rules and runbooks will be listed and edited here."
-    className="h-full"
-  />
-);
+import type { Rule, Runbook } from './api/types';
+import {
+  useAgent,
+  useAgents,
+  useBulkPreview,
+  useProjects,
+  useRules,
+  useRunbooks,
+} from './api/queries';
+import { useLibrarySocket } from './api/useLibrarySocket';
+import { AgentEditor } from './agent/AgentEditor';
+import { BudgetPanel } from './agent/BudgetPanel';
+import { BulkEditor } from './bulk/BulkEditor';
+import { BulkSide } from './bulk/BulkSide';
+import { ItemEditor } from './item/ItemEditor';
+import { RuleSide, RunbookSide } from './item/ItemSide';
+import type { ItemDraft } from './item/itemDraft';
+import type { Section } from './LibrarySidebar';
+import { LibrarySidebar } from './LibrarySidebar';
+import type { AgentDraft } from './logic/agentDraft';
+import { isRule } from './logic/libraryLists';
+import { emptyStaged, stagedCounts, stagedReducer, toChanges } from './logic/staged';
+
+const sections: ReadonlyArray<Section> = ['agents', 'rules', 'runbooks'];
+
+/** An id from the address: a positive whole number, "new", or nothing. */
+const parseId = (raw: string | null): number | 'new' | null => {
+  if (raw === 'new') {
+    return 'new';
+  }
+  const value = Number(raw);
+  return raw !== null && Number.isInteger(value) && value > 0 ? value : null;
+};
+
+/** Where the page is, kept in the address: ?section=rules&id=5, or id=new for a new item. */
+const useLocation = (): {
+  section: Section;
+  id: number | 'new' | null;
+  go: (section: Section, id: number | 'new' | null) => void;
+} => {
+  const [params, setParams] = useSearchParams();
+  const raw = params.get('section');
+  const section = sections.find((name) => name === raw) ?? 'agents';
+  const id = parseId(params.get('id'));
+  return {
+    section,
+    id,
+    go: (nextSection, nextId) =>
+      setParams(
+        nextId === null ? { section: nextSection } : { section: nextSection, id: String(nextId) },
+      ),
+  };
+};
+
+const AgentSide = ({ agentId }: { readonly agentId: number }): ReactElement | null => {
+  const agent = useAgent(agentId);
+  return agent.isSuccess ? <BudgetPanel agent={agent.data} /> : null;
+};
+
+const Nothing = ({
+  title,
+  description,
+}: {
+  readonly title: string;
+  readonly description: string;
+}): ReactElement => <EmptyState className="h-full" title={title} description={description} />;
+
+/**
+ * The Library: agents, rules and runbooks on the left, the open one's editor in the middle, and
+ * its budget or usage on the right. The server is the source of truth: everything reloads over
+ * GET on load and after a socket reconnect, and rowUpdated messages keep it current between.
+ */
+export const LibraryPage = (): ReactElement => {
+  useLibrarySocket();
+  const { section, id, go } = useLocation();
+  const agents = useAgents();
+  const rules = useRules();
+  const runbooks = useRunbooks();
+  const projects = useProjects();
+  const [drafts, setDrafts] = useState<Readonly<Record<string, AgentDraft | ItemDraft>>>({});
+  const [bulk, setBulk] = useState(false);
+  const [picked, setPicked] = useState<ReadonlyArray<number>>([]);
+  const [staged, dispatch] = useReducer(stagedReducer, emptyStaged);
+  const changes = toChanges(staged);
+  const inBulk = bulk && section === 'agents' && picked.length > 0;
+  const preview = useBulkPreview(
+    inBulk && changes !== null ? { agentIds: [...picked].sort((a, b) => a - b), changes } : null,
+  );
+
+  const draftFor = <Draft,>(key: string): Draft | null =>
+    (drafts[key] as Draft | undefined) ?? null;
+  const setDraft =
+    (key: string) =>
+    (draft: AgentDraft | ItemDraft | null): void =>
+      setDrafts((previous) => {
+        const { [key]: _dropped, ...rest } = previous;
+        return draft === null ? rest : { ...rest, [key]: draft };
+      });
+  const selectedId = typeof id === 'number' ? id : null;
+  const pickedAgents = (agents.data ?? []).filter((agent) => picked.includes(agent.id));
+
+  const itemPane = (
+    kind: 'rule' | 'runbook',
+    list: ReadonlyArray<Rule | Runbook> | undefined,
+    loading: boolean,
+  ): { main: ReactElement; side: ReactElement | null } => {
+    if (id === 'new') {
+      const key = `${kind}:new`;
+      return {
+        main: (
+          <ItemEditor
+            key={key}
+            kind={kind}
+            item={null}
+            draft={draftFor<ItemDraft>(key)}
+            onDraftChange={setDraft(key)}
+            onCreated={(newId) => go(section, newId)}
+          />
+        ),
+        side: null,
+      };
+    }
+    const item = list?.find((row) => row.id === selectedId) ?? null;
+    if (item === null) {
+      return {
+        main: loading ? (
+          <Spinner className="m-auto" label={`Loading the ${kind}s`} />
+        ) : (
+          <Nothing
+            title={`Pick a ${kind}`}
+            description={`Choose a ${kind} on the left, or make a new one.`}
+          />
+        ),
+        side: null,
+      };
+    }
+    const key = `${kind}:${item.id}`;
+    return {
+      main: (
+        <ItemEditor
+          key={key}
+          kind={kind}
+          item={item}
+          draft={draftFor<ItemDraft>(key)}
+          onDraftChange={setDraft(key)}
+          onCreated={() => undefined}
+        />
+      ),
+      side: isRule(item) ? <RuleSide rule={item} /> : <RunbookSide runbook={item} />,
+    };
+  };
+
+  const agentPane = (): { main: ReactElement; side: ReactElement | null } => {
+    if (bulk) {
+      return inBulk
+        ? {
+            main: (
+              <BulkEditor
+                agents={pickedAgents}
+                rules={rules.data ?? []}
+                runbooks={runbooks.data ?? []}
+                projects={projects.data ?? []}
+                staged={staged}
+                dispatch={dispatch}
+                preview={preview}
+              />
+            ),
+            side: <BulkSide agents={pickedAgents} preview={preview.data} />,
+          }
+        : {
+            main: (
+              <Nothing
+                title="Select agents to edit together"
+                description="Tick agents on the left. Changes are staged and reviewed before anything saves."
+              />
+            ),
+            side: null,
+          };
+    }
+    if (selectedId === null) {
+      return {
+        main: (
+          <Nothing title="Pick an agent" description="Choose an agent on the left to edit it." />
+        ),
+        side: null,
+      };
+    }
+    const key = `agent:${selectedId}`;
+    return {
+      main: (
+        <AgentEditor
+          key={key}
+          agentId={selectedId}
+          draft={draftFor<AgentDraft>(key)}
+          onDraftChange={setDraft(key)}
+          onOpenItem={(kind, itemId) => go(kind === 'rule' ? 'rules' : 'runbooks', itemId)}
+        />
+      ),
+      side: <AgentSide agentId={selectedId} />,
+    };
+  };
+
+  const pane =
+    section === 'agents'
+      ? agentPane()
+      : itemPane(
+          section === 'rules' ? 'rule' : 'runbook',
+          section === 'rules' ? rules.data : runbooks.data,
+          section === 'rules' ? rules.isPending : runbooks.isPending,
+        );
+
+  return (
+    <Regions columns="260px minmax(0,1fr) 300px" className="max-lg:h-auto max-lg:grid-cols-1">
+      <Panel tone="rail" aria-label="Library" className="max-lg:max-h-[50vh]">
+        <LibrarySidebar
+          section={section}
+          onSectionChange={(next) => go(next, null)}
+          selectedId={selectedId}
+          onSelect={(next) => go(section, next)}
+          onNew={() => go(section, 'new')}
+          bulk={bulk}
+          onBulkChange={(next) => {
+            setBulk(next);
+            setPicked([]);
+            dispatch({ type: 'reset' });
+          }}
+          picked={picked}
+          onPickedChange={setPicked}
+          stagedCount={stagedCounts(staged).total}
+        />
+      </Panel>
+      <Panel aria-label="Editor" className="max-lg:h-[760px]">
+        {pane.main}
+      </Panel>
+      <Panel tone="rail" aria-label="Details">
+        <div className="grid content-start gap-3.5 overflow-auto px-4 pt-4 pb-4">{pane.side}</div>
+      </Panel>
+    </Regions>
+  );
+};

@@ -1,0 +1,101 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
+
+/** Every key the Library caches under; one place, so a swap and a fetch never disagree. */
+export const libraryKeys = {
+  all: ['library'] as const,
+  agents: ['library', 'agents'] as const,
+  agent: (id: number) => ['library', 'agent', id] as const,
+  agentDetails: ['library', 'agent'] as const,
+  rules: ['library', 'rules'] as const,
+  runbooks: ['library', 'runbooks'] as const,
+  roles: ['library', 'roles'] as const,
+  tools: ['library', 'tools'] as const,
+  projects: ['library', 'projects'] as const,
+  itemAgents: (kind: 'rule' | 'runbook', id: number) =>
+    ['library', 'itemAgents', kind, id] as const,
+  itemAgentsAll: ['library', 'itemAgents'] as const,
+  joinPreview: (roleId: number, kind: 'rule' | 'runbook', itemId: number | null) =>
+    ['library', 'joinPreview', roleId, kind, itemId] as const,
+  deleteImpact: (roleId: number) => ['library', 'deleteImpact', roleId] as const,
+  bulkPreview: (body: unknown) => ['library', 'bulkPreview', body] as const,
+};
+
+/** Puts `row` into a cached list in place of the row with its id, or at the end when it is new. */
+export const upsertRow = <Row extends { id: number }>(
+  list: ReadonlyArray<Row> | undefined,
+  row: Row,
+): Array<Row> | undefined => {
+  if (list === undefined) {
+    return undefined;
+  }
+  return list.some((item) => item.id === row.id)
+    ? list.map((item) => (item.id === row.id ? row : item))
+    : [...list, row];
+};
+
+export const removeRow = <Row extends { id: number }>(
+  list: ReadonlyArray<Row> | undefined,
+  id: number,
+): Array<Row> | undefined => list?.filter((item) => item.id !== id);
+
+/**
+ * Swaps a saved agent's row into the list, and into its detail's own fields. The detail's groups
+ * and context breakdown are computed by the server from every library row, so they are marked
+ * stale and re-read: the row alone cannot say how the agent's tabs regroup.
+ */
+export const swapAgent = async (client: QueryClient, agent: Agent): Promise<void> => {
+  client.setQueryData<Array<Agent>>(libraryKeys.agents, (list) => upsertRow(list, agent));
+  client.setQueryData<AgentDetailView>(libraryKeys.agent(agent.id), (detail) =>
+    detail === undefined ? undefined : { ...detail, ...agent },
+  );
+  await Promise.all([
+    client.invalidateQueries({ queryKey: libraryKeys.agent(agent.id) }),
+    client.invalidateQueries({ queryKey: libraryKeys.itemAgentsAll }),
+  ]);
+};
+
+export const swapRule = (client: QueryClient, rule: Rule): void => {
+  client.setQueryData<Array<Rule>>(libraryKeys.rules, (list) => upsertRow(list, rule));
+};
+
+export const swapRunbook = (client: QueryClient, runbook: Runbook): void => {
+  client.setQueryData<Array<Runbook>>(libraryKeys.runbooks, (list) => upsertRow(list, runbook));
+};
+
+export const swapProject = (client: QueryClient, project: Project): void => {
+  client.setQueryData<Array<Project>>(libraryKeys.projects, (list) => upsertRow(list, project));
+};
+
+export const swapRole = (client: QueryClient, role: Role): void => {
+  client.setQueryData<Array<Role>>(libraryKeys.roles, (list) => upsertRow(list, role));
+};
+
+/**
+ * A row the server changed after its save (a token count measured seconds later): swap it in.
+ * A rule's or runbook's counts feed every agent's figures, so open agent details re-read.
+ */
+export const applyRowUpdated = async (client: QueryClient, message: RowUpdated): Promise<void> => {
+  switch (message.kind) {
+    case 'agent':
+      await swapAgent(client, message.row);
+      break;
+    case 'rule':
+      swapRule(client, message.row);
+      await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
+      break;
+    case 'runbook':
+      swapRunbook(client, message.row);
+      await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
+      break;
+    case 'role':
+      swapRole(client, message.row);
+      break;
+    case 'project':
+      swapProject(client, message.row);
+      break;
+    default:
+      break;
+  }
+};

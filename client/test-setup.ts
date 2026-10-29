@@ -24,6 +24,8 @@ const domGlobals = [
   'FocusEvent',
   'InputEvent',
   'MutationObserver',
+  // Radix's focus trap (every Dialog) walks the tree with a NodeFilter
+  'NodeFilter',
   'DocumentFragment',
   'ShadowRoot',
   'getComputedStyle',

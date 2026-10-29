@@ -1,0 +1,82 @@
+import type { ReactElement } from 'react';
+
+import { BulkCount } from '@/components/ui/BulkBar';
+import { DenseRow } from '@/components/ui/DenseRow';
+import { NoteTag } from '@/components/ui/NoteTag';
+
+import { bulkColumns, NameCell, ScopeCell, TagCell } from '../components/ListParts';
+import type { ItemChange } from '../logic/staged';
+import { nextItemChange, shownCheck } from '../logic/staged';
+
+/** What a click on the box will do, given how many of the selection have the item. */
+const boxTip = (change: ItemChange, have: number, total: number): string => {
+  if (change === 'add') {
+    return 'Staged: add to every selected agent that lacks it. Nothing changes until you save.';
+  }
+  if (change === 'remove') {
+    return 'Staged: remove from every selected agent. Nothing changes until you save.';
+  }
+  if (have >= total) {
+    return `All ${total} have it. Untick to remove it from all.`;
+  }
+  if (have <= 0) {
+    return `None have it. Tick to add it to all ${total}.`;
+  }
+  return `${have} of ${total} have it. Click to give it to all ${total}; click again to remove it from all; a third click keeps each as it is.`;
+};
+
+const stagedNote = (change: ItemChange, have: number, total: number): string | null => {
+  if (change === 'keep') {
+    return null;
+  }
+  const count = change === 'add' ? total - have : have;
+  return `${change === 'add' ? '+' : '−'} ${count} agent${count === 1 ? '' : 's'}`;
+};
+
+/**
+ * One item in bulk edit: the box shows whether all, some or none of the selection will have it
+ * after the save, "2 of 3" says how many have it today, and a staged change is marked.
+ */
+export const BulkRow = ({
+  name,
+  tag,
+  scope,
+  prose = false,
+  have,
+  total,
+  change,
+  onChange,
+}: {
+  readonly name: string;
+  readonly tag: string;
+  readonly scope: string;
+  readonly prose?: boolean;
+  readonly have: number;
+  readonly total: number;
+  readonly change: ItemChange;
+  readonly onChange: (change: ItemChange) => void;
+}): ReactElement => {
+  const check = shownCheck(change, have, total);
+  const note = stagedNote(change, have, total);
+  return (
+    <DenseRow
+      columns={bulkColumns}
+      indent
+      staged={change !== 'keep'}
+      checked={check}
+      checkboxLabel={`${name}: ${have} of ${total} have it`}
+      checkboxTip={boxTip(change, have, total)}
+      onCheckedChange={() => onChange(nextItemChange(change, have, total))}
+    >
+      <NameCell
+        name={name}
+        on={check !== false}
+        notes={note === null ? null : <NoteTag tone="accent">{note}</NoteTag>}
+      />
+      <TagCell tag={tag} />
+      <ScopeCell prose={prose}>{scope}</ScopeCell>
+      <BulkCount have={have} total={total} />
+      <span />
+    </DenseRow>
+  );
+};

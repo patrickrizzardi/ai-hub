@@ -1,0 +1,38 @@
+import type { AgentDetail, AgentSummary, AgentView } from '@shared/validation/Agent';
+import type { BulkAgentPreview, BulkAgentRequest } from '@shared/validation/BulkAgent';
+import type { ProjectAttributes } from '@shared/validation/Project';
+import type { RoleAttributes } from '@shared/validation/Role';
+import type { RoleDeleteImpact, RoleJoinPreview } from '@shared/validation/RoleImpact';
+import type { RowUpdatedMessage } from '@shared/validation/RowUpdated';
+import type { RuleView } from '@shared/validation/Rule';
+import type { RunbookView } from '@shared/validation/Runbook';
+import type { ToolCatalog } from '@shared/validation/ToolCatalog';
+
+/**
+ * A shared type as it arrives over HTTP or the socket: JSON carries every date as an ISO string,
+ * so a `Date` in the contract is a `string` here.
+ */
+export type Wire<T> = T extends Date
+  ? string
+  : T extends ReadonlyArray<infer Item>
+    ? Array<Wire<Item>>
+    : T extends object
+      ? { [Key in keyof T]: Wire<T[Key]> }
+      : T;
+
+export type Agent = Wire<AgentView>;
+export type AgentDetailView = Wire<AgentDetail>;
+export type Rule = Wire<RuleView>;
+export type Runbook = Wire<RunbookView>;
+export type Role = Wire<RoleAttributes>;
+export type Project = Wire<Omit<ProjectAttributes, 'userId'>>;
+export type Tools = ToolCatalog;
+export type AgentRef = AgentSummary;
+export type JoinPreview = RoleJoinPreview;
+export type DeleteImpact = RoleDeleteImpact;
+export type BulkPreview = BulkAgentPreview;
+export type BulkRequest = BulkAgentRequest;
+export type RowUpdated = Wire<RowUpdatedMessage>;
+
+/** A rule or a runbook: the two library items an agent loads, edited in one shared editor. */
+export type ItemKind = 'rule' | 'runbook';

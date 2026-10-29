@@ -1,14 +1,17 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
 /*
  * The page layout every screen builds on: one continuous surface split by 1px hairlines (the
  * page's divider colour shows through a 1px gap). Frame regions (top bar, side lists, the right
- * column) are `rail`, one shade darker than the `work` region in the middle.
+ * column) are `rail`, a shade lighter than the `work` region in the middle.
  */
 
-/** The grid of regions. `columns` is its grid-template-columns, such as "260px 1fr 300px". */
+/**
+ * The grid of regions. `columns` is its grid-template-columns, such as "260px 1fr 300px"; it is
+ * a custom property, so a `className` breakpoint (`max-lg:grid-cols-1`) can still restack it.
+ */
 export const Regions = ({
   columns,
   children,
@@ -19,8 +22,11 @@ export const Regions = ({
   readonly className?: string;
 }): ReactElement => (
   <div
-    style={{ gridTemplateColumns: columns }}
-    className={cx('grid h-full min-h-0 gap-px bg-line-solid', className)}
+    style={{ '--regions-columns': columns } as CSSProperties}
+    className={cx(
+      'grid h-full min-h-0 grid-cols-(--regions-columns) gap-px bg-line-solid',
+      className,
+    )}
   >
     {children}
   </div>

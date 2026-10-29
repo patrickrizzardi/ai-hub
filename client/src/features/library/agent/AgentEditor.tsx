@@ -1,0 +1,241 @@
+import type { ReactElement } from 'react';
+import { useState } from 'react';
+
+import { Button } from '@/components/ui/Button';
+import { EditorFrame } from '@/components/ui/EditorFrame';
+import { EmptyState } from '@/components/ui/EmptyState';
+import type { SaveStatus } from '@/components/ui/SaveState';
+import { SaveState } from '@/components/ui/SaveState';
+import { Spinner } from '@/components/ui/Spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
+import { inBackground } from '@/lib/background';
+
+import type { AgentDetailView } from '../api/types';
+import { useAgent, useProjects, useSaveAgent, useTools } from '../api/queries';
+import type { AgentDraft, GroupKind } from '../logic/agentDraft';
+import {
+  draftFromAgent,
+  isDraftDirty,
+  isItemTicked,
+  setMembers,
+  toggleItem,
+} from '../logic/agentDraft';
+import { useRoleOptions } from '../roles/useRoleOptions';
+import { IdentityTab } from './IdentityTab';
+import { ProjectsTab } from './ProjectsTab';
+import { RoleItemsTab } from './RoleItemsTab';
+import { ToolsTab } from './ToolsTab';
+
+type Tab = 'identity' | 'tools' | 'rules' | 'runbooks' | 'projects';
+
+const tabContent = 'flex min-h-0 flex-1 flex-col gap-4 data-[state=inactive]:hidden';
+
+/** How many items of a Rules or Runbooks tab the draft attaches, each once. */
+const tickedCount = (
+  groups: AgentDetailView['rules']['groups'] | AgentDetailView['runbooks']['groups'],
+  draft: AgentDraft,
+  kind: 'rule' | 'runbook',
+): number =>
+  groups.reduce(
+    (total, group) =>
+      total + group.items.filter((item) => isItemTicked(draft, kind, item.id, group.kind)).length,
+    0,
+  );
+
+const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatus => {
+  if (saving) {
+    return 'saving';
+  }
+  if (failed) {
+    return 'error';
+  }
+  return dirty ? 'unsaved' : 'saved';
+};
+
+interface AgentEditorProps {
+  readonly agentId: number;
+  /** The unsaved edits to this agent, kept by the page so switching away does not lose them. */
+  readonly draft: AgentDraft | null;
+  readonly onDraftChange: (draft: AgentDraft | null) => void;
+  readonly onOpenItem: (kind: 'rule' | 'runbook', id: number) => void;
+}
+
+/** One agent in the tabbed editor. Nothing saves until Save; the save returns the row. */
+export const AgentEditor = (props: AgentEditorProps): ReactElement => {
+  const agent = useAgent(props.agentId);
+  if (agent.isPending) {
+    return (
+      <div className="grid h-full place-items-center">
+        <Spinner label="Loading the agent" />
+      </div>
+    );
+  }
+  if (agent.isError) {
+    return (
+      <EmptyState
+        className="h-full"
+        title="This agent could not be loaded"
+        description={agent.error.message}
+        action={<Button onClick={() => inBackground(agent.refetch())}>Try again</Button>}
+      />
+    );
+  }
+  return <LoadedAgentEditor {...props} agent={agent.data} />;
+};
+
+const LoadedAgentEditor = ({
+  agent,
+  draft: storedDraft,
+  onDraftChange,
+  onOpenItem,
+}: AgentEditorProps & { readonly agent: AgentDetailView }): ReactElement => {
+  const [tab, setTab] = useState<Tab>('identity');
+  const tools = useTools();
+  const projects = useProjects();
+  const { roles } = useRoleOptions();
+  const save = useSaveAgent();
+  const draft = storedDraft ?? draftFromAgent(agent);
+  const dirty = isDraftDirty(draft, agent);
+  const change = (next: AgentDraft): void => onDraftChange(isDraftDirty(next, agent) ? next : null);
+  const toggle =
+    (kind: 'rule' | 'runbook') =>
+    (id: number, group: GroupKind): void =>
+      change(toggleItem(draft, kind, id, group));
+  const toggleGroup =
+    (kind: 'rule' | 'runbook') =>
+    (ids: ReadonlyArray<number>, group: GroupKind, tick: boolean): void =>
+      change(
+        ids.reduce(
+          (next, id) =>
+            isItemTicked(next, kind, id, group) === tick ? next : toggleItem(next, kind, id, group),
+          draft,
+        ),
+      );
+  const knownRoles = new Set(roles.map((role) => role.id));
+  const onSave = (): void =>
+    save.mutate(
+      // a role deleted while this draft was open is dropped rather than sent
+      {
+        id: agent.id,
+        body: { ...draft, roleIds: draft.roleIds.filter((id) => knownRoles.has(id)) },
+      },
+      { onSuccess: () => onDraftChange(null) },
+    );
+
+  return (
+    <Tabs value={tab} onValueChange={(value) => setTab(value as Tab)} className="h-full">
+      <EditorFrame
+        title={agent.name}
+        status={
+          <SaveState
+            status={saveStatus(dirty, save.isPending, save.isError)}
+            {...(agent.definitionTokens === null && !dirty ? { detail: 'counting tokens' } : {})}
+          />
+        }
+        tabs={
+          <TabsList aria-label="Agent settings">
+            <TabsTrigger value="identity">Identity</TabsTrigger>
+            <TabsTrigger value="tools" count={draft.tools.length}>
+              Tools
+            </TabsTrigger>
+            <TabsTrigger value="rules" count={tickedCount(agent.rules.groups, draft, 'rule')}>
+              Rules
+            </TabsTrigger>
+            <TabsTrigger
+              value="runbooks"
+              count={tickedCount(agent.runbooks.groups, draft, 'runbook')}
+            >
+              Runbooks
+            </TabsTrigger>
+            <TabsTrigger value="projects" count={draft.projectIds.length}>
+              Projects
+            </TabsTrigger>
+          </TabsList>
+        }
+        {...(dirty || save.isError
+          ? {
+              footNote: save.isError ? (
+                <span role="alert" className="text-crit">
+                  {save.error.message}
+                </span>
+              ) : (
+                'Unsaved changes'
+              ),
+              footActions: (
+                <>
+                  <Button
+                    variant="secondary"
+                    disabled={save.isPending}
+                    onClick={() => onDraftChange(null)}
+                  >
+                    Discard
+                  </Button>
+                  <Button disabled={save.isPending || !dirty} onClick={onSave}>
+                    {save.isPending ? 'Saving…' : 'Save'}
+                  </Button>
+                </>
+              ),
+            }
+          : {})}
+      >
+        <TabsContent value="identity" className={tabContent}>
+          <IdentityTab
+            draft={draft}
+            definitionTokens={agent.definitionTokens}
+            onDraftChange={change}
+          />
+        </TabsContent>
+        <TabsContent value="tools" className={tabContent}>
+          {tools.isSuccess ? (
+            <ToolsTab
+              groups={tools.data.groups}
+              tools={draft.tools}
+              onToolsChange={(names, attach) =>
+                change({ ...draft, tools: setMembers(draft.tools, names, attach) })
+              }
+            />
+          ) : (
+            <Spinner label="Loading the tools" />
+          )}
+        </TabsContent>
+        <TabsContent value="rules" className={tabContent}>
+          <RoleItemsTab
+            kind="rule"
+            groups={agent.rules.groups}
+            draft={draft}
+            roles={roles}
+            savedRoleIds={agent.roleIds}
+            onToggle={toggle('rule')}
+            onToggleGroup={toggleGroup('rule')}
+            onOpen={(id) => onOpenItem('rule', id)}
+          />
+        </TabsContent>
+        <TabsContent value="runbooks" className={tabContent}>
+          <RoleItemsTab
+            kind="runbook"
+            groups={agent.runbooks.groups}
+            draft={draft}
+            roles={roles}
+            savedRoleIds={agent.roleIds}
+            onToggle={toggle('runbook')}
+            onToggleGroup={toggleGroup('runbook')}
+            onOpen={(id) => onOpenItem('runbook', id)}
+          />
+        </TabsContent>
+        <TabsContent value="projects" className={tabContent}>
+          {projects.isSuccess ? (
+            <ProjectsTab
+              projects={projects.data}
+              projectIds={draft.projectIds}
+              onToggle={(id, link) =>
+                change({ ...draft, projectIds: setMembers(draft.projectIds, [id], link) })
+              }
+            />
+          ) : (
+            <Spinner label="Loading the projects" />
+          )}
+        </TabsContent>
+      </EditorFrame>
+    </Tabs>
+  );
+};
