@@ -303,10 +303,27 @@ const createScratchDatabase = async (): Promise<() => Promise<void>> => {
   };
 };
 
+/*
+ * Refuses to go on when the models are connected to any database but this file's scratch one. That
+ * happens when the test file imports, at its top, a module that imports the models: they connect
+ * before the scratch database is named, to the app's own database, and the tests would then write
+ * their rows there.
+ */
+const assertScratch = async (sequelize: Sequelize, drop: () => Promise<void>): Promise<void> => {
+  const connected = sequelize.getDatabaseName();
+  if (connected !== Bun.env['POSTGRES_DB']) {
+    await drop();
+    throw new Error(
+      `The models are connected to "${connected}", not the scratch database: a static import in the test file loads them too early; import them inside beforeAll instead`,
+    );
+  }
+};
+
 export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   startOnce();
   const drop = await createScratchDatabase();
   const { sequelize } = await import('../database/models');
+  await assertScratch(sequelize, drop);
   return {
     sequelize,
     stop: async () => {
@@ -396,6 +413,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   await replaceSeams(options, fixtureRoot);
 
   const { sequelize } = await import('../database/models');
+  await assertScratch(sequelize, dropDatabase);
   const { migrate } = await import('../database/migrate');
   await migrate();
   const { default: User } = await import('../database/models/User');

@@ -7,6 +7,8 @@ import type {
   WarmQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
+import { hubSettings } from '../settings/hubSettings';
+import { CONTEXT_NUDGE_MESSAGE, RUN_NUDGE_MESSAGE } from '../sessions/hubMessage';
 import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
 import { confinedSpawn } from './confine';
 import { composeSystemPrompt } from './platformPrompt';
@@ -16,10 +18,12 @@ import { defaultSettings } from './settings';
 import type { ProjectSettings } from './settings';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
-import { createModelWatch } from './turnNotice';
+import { createRunWatch } from './runWatch';
+import type { RunWatch, RunWatchActions } from './runWatch';
+import { createModelWatch, stallNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
 import { hubServer } from './tools';
-import type { HubToolDefinition } from './tools';
+import type { HubToolSet } from './tools';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
 import type { ClaudeModel, TurnTokens } from './usage';
 
@@ -46,14 +50,15 @@ export interface SessionRef {
  * on generating a title.
  * plugins, mcpServers and hooks are optional and simply absent when unused.
  * hubTools are the hub's own tools this turn's agent gets (tools/index.ts), already bound to the
- * calling session; startTurn serves them to the CLI as the in-process server `hub`. Their names
- * must also be in `tools`, which is what lets the CLI run them.
+ * calling session, with the timeout the CLI is to put on each call; startTurn serves them to the
+ * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
+ * CLI run them.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
-    hubTools?: Array<HubToolDefinition>;
+    hubTools?: HubToolSet;
     // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
     // (platformPrompt.ts), so the SDK never receives this value on its own
     systemPrompt: string;
@@ -125,6 +130,8 @@ export interface TurnResult {
   undelivered: Array<{ id: string; text: string }>;
   // the pieces of the system prompt that were sent, each with its owner, for the caller to persist
   systemPrompt: Array<PromptPart>;
+  // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
+  stalled: boolean;
 }
 
 // Inside a turn events are emitted without their session id; createSafeEmit stamps it on.
@@ -162,10 +169,21 @@ export interface Turn {
  */
 export class TurnError extends Error {
   override readonly name = 'TurnError';
+  // the stall watchdog stopped the turn and it had to be killed, so it ended with no result
+  // (runWatch.ts)
+  readonly stalled: boolean;
+
+  constructor(message: string, options: { cause?: unknown; stalled?: boolean } = {}) {
+    super(message, { cause: options.cause });
+    this.stalled = options.stalled ?? false;
+  }
 }
 
 const publicMessage = (e: unknown): string =>
   e instanceof TurnError ? e.message : 'The turn failed';
+
+const STALLED_MESSAGE =
+  'The run stalled: nothing arrived from the agent while no tool call was running, so the hub stopped it.';
 
 // How long a cancelled turn gets to wind down on its own before the process is killed. A kill ends
 // the stream without a result message, so no usage row is written for it.
@@ -361,6 +379,12 @@ interface TurnRun {
   models: ModelWatch;
   // the turn's first message and the earlier messages it carries; null once it has started
   opening: { id: string; carried: Array<string> } | null;
+  // the nudges and the stall watchdog (runWatch.ts)
+  watch: RunWatch;
+  // ids of the nudges the hub pushed into the turn: never reported delivered, never carried on
+  hubSent: Set<string>;
+  // whether the stall watchdog stopped the turn
+  stalled: () => boolean;
 }
 
 /*
@@ -373,6 +397,7 @@ interface TurnRun {
  */
 const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   if (c.state !== 'started') return;
+  if (run.hubSent.delete(c.command_uuid)) return;
   if (run.pending.delete(c.command_uuid)) {
     run.emit({ type: 'messageDelivered', id: c.command_uuid });
   } else if (run.opening?.id === c.command_uuid) {
@@ -412,6 +437,9 @@ const finishTurn = async (
     );
     emit(notice);
   }
+  // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
+  const stalled = run.stalled() && isCancelledResult(m);
+  if (stalled) emit(stallNotice());
   return {
     blocks: run.stream.blocks,
     resultUuid: m.uuid,
@@ -425,6 +453,7 @@ const finishTurn = async (
     contextMax: max,
     undelivered,
     systemPrompt: run.systemPrompt,
+    stalled,
   };
 };
 
@@ -433,6 +462,7 @@ const finishTurn = async (
 // of a message nobody will read.
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   for await (const m of response) {
+    run.watch.note(m);
     if (m.type === 'result') {
       run.control.finish();
       const undelivered = [...run.pending].map(([id, text]) => ({ id, text }));
@@ -447,6 +477,8 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     // only raw API stream events from the main loop carry live deltas and usage
     if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
     run.context.handle(m.event);
+    const used = run.context.used();
+    if (used !== null) run.watch.context(used);
     run.stream.handle(m.event);
   }
   throw new TurnError('The query ended without a result message');
@@ -470,7 +502,7 @@ const claimSession = async (session: SessionRef): Promise<void> => {
 // The hub's tools ride in mcpServers as the server `hub`, next to any server the caller passed.
 const spawn = async (
   session: SessionRef,
-  { hubTools = [], ...options }: Omit<RunOptions, 'context'>,
+  { hubTools, ...options }: Omit<RunOptions, 'context'>,
   settings: Partial<ProjectSettings>,
   abortController: AbortController,
 ): Promise<WarmQuery> =>
@@ -479,7 +511,7 @@ const spawn = async (
       ...defaultSettings,
       ...settings,
       ...options,
-      ...(hubTools.length === 0
+      ...(hubTools === undefined || hubTools.tools.length === 0
         ? {}
         : { mcpServers: { ...options.mcpServers, ...hubServer(hubTools) } }),
       // allowedTools mirrors tools: what the session can see is also what runs without a prompt
@@ -525,6 +557,11 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * is stored. The session row is created
  * first (the transcript and usage rows reference it).
  *
+ * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
+ * push a nudge into it, which is the hub's message and never reported to the caller, and stops it
+ * through cancel() when it stalls: a turnNotice of kind stalled then goes out before turnEnd, or,
+ * when the stalled agent had to be killed, before an error, and done rejects with a TurnError marked stalled.
+ *
  * Every turn ends with exactly one terminal event, turnEnd or error. A failure emits error, with
  * a message that is safe to show, and rejects done. A throwing emit means the client is gone: the
  * turn is cancelled and still runs to its result, so usage is recorded and done resolves.
@@ -546,13 +583,40 @@ export const startTurn = (
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
   const openingId = input.push(prompt);
 
+  // the nudges go in like a send(), but are the hub's: never reported, never carried on
+  const hubSent = new Set<string>();
+  let stalled = false;
+  const watchActions: RunWatchActions = {
+    nudge: (kind) => {
+      if (control.isFinished()) return;
+      hubSent.add(input.push(kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE, 'next'));
+      console.log(`Session ${session.id}: ${kind} nudge sent`);
+    },
+    stall: () => {
+      if (control.isFinished()) return;
+      stalled = true;
+      console.warn(`Session ${session.id}: stalled, stopping the run`);
+      control.cancel();
+    },
+  };
+  let watch: RunWatch | null = null;
+
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
     try {
       // Resolved before anything is spawned or written: an unknown model fails here, not
       // mid-stream.
       const max = contextWindow(modelFamily(options.model));
-      await claimSession(session);
+      const [limits] = await Promise.all([hubSettings(), claimSession(session)]);
+      // the run's clocks start here, the CLI's start-up included (runWatch.ts)
+      watch = createRunWatch(
+        {
+          runNudgeMs: limits.runNudgeSeconds * 1000,
+          contextNudgeTokens: limits.contextNudgeTokens,
+          stallMs: limits.stallSeconds * 1000,
+        },
+        watchActions,
+      );
       const warmup = await spawn(session, sdkOptions, settings, abort);
       const response = openQuery(warmup, input);
       const result = await consume(response, {
@@ -566,6 +630,9 @@ export const startTurn = (
         systemPrompt: system.parts,
         models: createModelWatch(),
         opening: { id: openingId, carried },
+        watch,
+        hubSent,
+        stalled: () => stalled,
       });
       emit({
         type: 'turnEnd',
@@ -578,9 +645,16 @@ export const startTurn = (
       turnEndSent = true;
       return result;
     } catch (e) {
+      // a stalled turn that had to be killed ends here, with no result
+      if (stalled && !turnEndSent) {
+        emit(stallNotice());
+        emit({ type: 'error', message: STALLED_MESSAGE });
+        throw new TurnError(STALLED_MESSAGE, { cause: e, stalled: true });
+      }
       if (!turnEndSent) emit({ type: 'error', message: publicMessage(e) });
       throw e;
     } finally {
+      watch?.stop();
       control.finish();
       input.close();
     }

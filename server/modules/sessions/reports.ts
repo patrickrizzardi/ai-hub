@@ -53,6 +53,7 @@ const noTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 
 const cutShort = (run: TurnEnded): boolean => run.interrupted && run.result?.cancelled === true;
 
 const endedOf = (run: TurnEnded): Pick<AgentReport, 'ended' | 'error'> => {
+  if (run.stalled) return { ended: 'stalled', error: null };
   if (run.result === null) return { ended: 'failed', error: run.failure };
   if (run.result.cancelled) {
     return { ended: run.interrupted ? 'interrupted' : 'stopped', error: null };

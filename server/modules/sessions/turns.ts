@@ -52,6 +52,8 @@ export interface TurnEnded {
   failure: string | null;
   // stopped by an interrupt (stopTurn) rather than by a plain cancel
   interrupted: boolean;
+  // stopped by the hub's stall watchdog (claude/runWatch.ts), whether it wound down or was killed
+  stalled: boolean;
 }
 
 type EndListener = (ended: TurnEnded) => void;
@@ -144,8 +146,11 @@ const register = (
   const settle = (): void => {
     if (running.get(sessionId)?.turn === turn) running.delete(sessionId);
   };
-  const ended = (end: Omit<TurnEnded, 'sessionId' | 'userId' | 'interrupted'>): void => {
-    const event = { sessionId, userId, interrupted: stopped.has(turn), ...end };
+  const ended = (
+    end: Omit<TurnEnded, 'sessionId' | 'userId' | 'interrupted' | 'stalled'>,
+    stalled: boolean,
+  ): void => {
+    const event = { sessionId, userId, interrupted: stopped.has(turn), stalled, ...end };
     for (const listener of endListeners) listener(event);
     settleIfIdle(sessionId);
   };
@@ -158,11 +163,14 @@ const register = (
           deliver({ sessionId, userId }, message.text, start, true);
         }
       }
-      ended({ result, failure: null });
+      ended({ result, failure: null }, result.stalled);
     },
     (error: unknown) => {
       settle();
-      ended({ result: null, failure: failureMessage(error) });
+      ended(
+        { result: null, failure: failureMessage(error) },
+        error instanceof TurnError && error.stalled,
+      );
     },
   );
 };

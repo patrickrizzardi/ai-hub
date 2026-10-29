@@ -1,0 +1,43 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { HubSettingName } from '../../../shared/validation/HubSettings';
+
+// The hub's one settings row (migration 24): a nullable column per setting, null when not stored.
+export type HubSettingsAttributes = Record<HubSettingName, number | null> & {
+  id: number;
+  updatedAt: Date;
+};
+
+export default class HubSettings
+  extends Model<HubSettingsAttributes, Partial<HubSettingsAttributes>>
+  implements HubSettingsAttributes
+{
+  declare readonly id: number;
+  declare readonly maxRunningSessions: number | null;
+  declare readonly waitTimeoutSeconds: number | null;
+  declare readonly runNudgeSeconds: number | null;
+  declare readonly contextNudgeTokens: number | null;
+  declare readonly stallSeconds: number | null;
+  declare readonly updatedAt: Date;
+}
+
+const setting = { type: DataTypes.INTEGER, allowNull: true };
+
+HubSettings.init(
+  {
+    id: { type: DataTypes.SMALLINT, primaryKey: true },
+    maxRunningSessions: { ...setting },
+    waitTimeoutSeconds: { ...setting },
+    runNudgeSeconds: { ...setting },
+    contextNudgeTokens: { ...setting },
+    stallSeconds: { ...setting },
+    updatedAt: { type: DataTypes.DATE, allowNull: false },
+  },
+  {
+    modelName: 'HubSettings', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'hubSettings',
+    timestamps: true,
+    createdAt: false,
+    sequelize,
+  },
+);

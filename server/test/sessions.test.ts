@@ -127,6 +127,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit, carried 
       turnUsd: 0,
       totalUsd: 0,
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      stalled: false,
       contextUsed: 10,
       contextMax: 200_000,
       undelivered: undelivered.map((id, i) => ({ id, text: sent[i] ?? '' })),
@@ -519,7 +520,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: b.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
-        [],
+        null,
       );
       expect(forged.context).toEqual([]);
       expect(forged.hooks).toBeUndefined();
@@ -528,7 +529,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: a.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
-        [],
+        null,
       );
       expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
       expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');

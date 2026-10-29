@@ -30,12 +30,13 @@ export type DispatchRequest =
  * How a session's work ended, measured by the hub over everything it did since its last report:
  * one run, or several when messages it had not read yet started another run after the first.
  * `ended` is how the last run ended: on its own (finished), with an error (failed), cancelled by a
- * stop (stopped), or cut short by an interrupt whose new message never started a run
- * (interrupted). `interruptions` counts the runs an interrupt cut short on the way.
+ * stop (stopped), cut short by an interrupt whose new message never started a run (interrupted),
+ * or stopped by the hub because it went silent with no tool call running (stalled,
+ * claude/runWatch.ts). `interruptions` counts the runs an interrupt cut short on the way.
  */
 export interface AgentReport {
   sessionId: string;
-  ended: 'finished' | 'failed' | 'stopped' | 'interrupted';
+  ended: 'finished' | 'failed' | 'stopped' | 'interrupted' | 'stalled';
   interruptions: number;
   // the last answer block of the last run; empty when it wrote none
   reply: string;
@@ -122,6 +123,8 @@ const endings: Record<AgentReport['ended'], (report: AgentReport) => string> = {
   failed: (report) => `FAILED (${report.error ?? 'no reason given'})`,
   stopped: () => 'stopped before it finished',
   interrupted: () => 'interrupted before it finished',
+  stalled: () =>
+    'STALLED: the hub stopped it because nothing arrived from it for too long while no tool call was running',
 };
 
 const endedText = (report: AgentReport): string => {

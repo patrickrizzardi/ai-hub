@@ -8,9 +8,16 @@ import type {
   OnDemandRule,
   PerUseItem,
 } from '../../../../shared/validation/ContextBreakdown';
-import { WAKE_UP_FIXED_TEXT } from '../../sessions/hubMessage';
+import {
+  CONTEXT_NUDGE_MESSAGE,
+  RUN_NUDGE_MESSAGE,
+  WAKE_UP_FIXED_TEXT,
+} from '../../sessions/hubMessage';
 import { INTERRUPT_NOTE_BLOCK } from '../../sessions/interruptNote';
 import { projectsRoot } from '../../projects/workspace';
+import { hubSettings } from '../../settings/hubSettings';
+import { hubToolLimits } from '../tools/settings';
+import type { HubSettingValues } from '../../../../shared/validation/HubSettings';
 import { composeSystemPrompt } from '../platformPrompt';
 import type { PromptPart } from '../platformPrompt';
 import { composeContext } from './composeContext';
@@ -21,6 +28,7 @@ import {
   HOOK_INJECTION_TOKENS,
   HUB_TOOLS_REQUEST_TOKENS,
   measureFixed,
+  MID_RUN_MESSAGE_TOKENS,
   measureHubTools,
   SAMPLE_WORKSPACE_ID,
   TOOL_PLACEHOLDER_TOKENS,
@@ -45,7 +53,8 @@ import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevan
  *
  * The hub's own tools (claude/tools/), for an agent that lists any, are an item of their own after
  * the agent's tool schemas, measured as a run serves them. The texts the hub adds each time
- * something happens (an interrupt's note, the report of a dispatched session) are listed per use.
+ * something happens (an interrupt's note, the report of a dispatched session, the two nudges while
+ * they are switched on) are listed per use.
  *
  * A count that is null (not measured yet) leaves the item's tokens null and `complete` false; it
  * is never counted as 0.
@@ -179,9 +188,40 @@ const environmentNote = (agent: AgentView): string =>
       : "the costliest of the agent's project folders"
   }; the CLI's real block differs by a few tokens with the date and the host.`;
 
+const minutes = (seconds: number): string =>
+  seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`;
+
+// The nudges in force (runWatch.ts): a message of its own, sent into a running run.
+const nudgeItems = (settings: HubSettingValues, measured: MeasuredTexts): Array<PerUseItem> => [
+  ...(settings.runNudgeSeconds === 0
+    ? []
+    : [
+        {
+          kind: 'runNudge' as const,
+          label: 'Hub: run time nudge',
+          tokens: total([measured.of(RUN_NUDGE_MESSAGE), MID_RUN_MESSAGE_TOKENS]),
+          note: `Sent at most once per run, when the run has been working for ${minutes(settings.runNudgeSeconds)} (time spent waiting on its agents not counted).`,
+        },
+      ]),
+  ...(settings.contextNudgeTokens === 0
+    ? []
+    : [
+        {
+          kind: 'contextNudge' as const,
+          label: 'Hub: context size nudge',
+          tokens: total([measured.of(CONTEXT_NUDGE_MESSAGE), MID_RUN_MESSAGE_TOKENS]),
+          note: `Sent at most once per run, once the context reaches ${settings.contextNudgeTokens.toLocaleString('en-US')} tokens.`,
+        },
+      ]),
+];
+
 // What one interrupt and one wake-up add. Each is a text block of its own in a user message, so
 // one join is counted with it, the same price as a join in the system prompt.
-const perUseItems = (agent: AgentView, measured: MeasuredTexts): Array<PerUseItem> => {
+const perUseItems = (
+  agent: AgentView,
+  measured: MeasuredTexts,
+  settings: HubSettingValues,
+): Array<PerUseItem> => {
   const blockJoin = measured.breakTokens;
   return [
     {
@@ -200,6 +240,7 @@ const perUseItems = (agent: AgentView, measured: MeasuredTexts): Array<PerUseIte
           },
         ]
       : []),
+    ...nudgeItems(settings, measured),
   ];
 };
 
@@ -213,19 +254,22 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
 
   const workspaces = await workspacePaths(agent);
   const builtIn = agent.tools.filter((name) => !isHubTool(name));
+  const settings = await hubSettings();
   const [measured, hubToolTokens] = await Promise.all([
     measureFixed([
       ...workspaces,
       ...RULES_BLOCK_TEXTS,
       INTERRUPT_NOTE_BLOCK,
       WAKE_UP_FIXED_TEXT,
+      RUN_NUDGE_MESSAGE,
+      CONTEXT_NUDGE_MESSAGE,
       ...parts.flatMap((part) => {
         if (part.source === 'hub') return [part.text];
         const piece = pieces.find((candidate) => candidate.part === part);
         return piece === undefined ? [] : [piece.fixedText];
       }),
     ]),
-    measureHubTools(agent.tools),
+    measureHubTools(agent.tools, hubToolLimits(settings)),
   ]);
 
   const tools: Array<Draft> = [
@@ -286,6 +330,6 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
       complete: onDemand.every((rule) => rule.tokens !== null),
       rules: onDemand,
     },
-    perUse: perUseItems(agent, measured),
+    perUse: perUseItems(agent, measured, settings),
   };
 };

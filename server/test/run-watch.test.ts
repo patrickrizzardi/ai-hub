@@ -1,0 +1,513 @@
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  jest,
+  mock,
+  spyOn,
+  test,
+} from 'bun:test';
+import * as sdk from '@anthropic-ai/claude-agent-sdk';
+import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
+import type { AgentReport } from '../modules/claude/tools/contract';
+import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { startScratchDatabase } from './harness';
+import type { ScratchDatabase } from './harness';
+
+/*
+ * The run nudges and the stall watchdog (modules/claude/runWatch.ts) as a run lives through them:
+ * the real startTurn, the real session and usage rows in a scratch database, the real settings
+ * module, and the real turns and reports modules for what a dispatcher is told. Only the SDK's
+ * `startup` is replaced, by a fake CLI the test feeds one message at a time, which reads the run's
+ * prompt channel as the CLI does (so a nudge is seen exactly as the CLI would get it) and answers an
+ * interrupt the way the test says. The clock is faked (bun's fake timers move setTimeout and
+ * Date.now together), so nothing here sleeps.
+ *
+ * Medium tier (a run's behaviour). Six tests where a Medium-tier unit gets about three, because the
+ * brief named six separate contracts and each catches a bug the others cannot: the run nudge's
+ * clock (once per run, wait time left out, fresh per run), the context nudge's threshold, the stall
+ * stop and what the dispatcher is told, the stall's exemption for open tool calls (a Bash command
+ * and a wait), the kill path when the agent does not wind down, and 0 turning each feature off.
+ */
+
+let db: ScratchDatabase;
+let run: typeof startTurn;
+let accountId: number;
+let settings: typeof import('../modules/settings/hubSettings');
+let hubMessages: typeof import('../modules/sessions/hubMessage');
+
+type Message = Record<string, unknown>;
+
+/*
+ * One fake CLI process. feed() hands it messages to stream; idle() resolves once it has streamed
+ * everything fed so far and the turn has read it. prompts holds every user message the turn pushed
+ * into it, in order. An interrupt is answered with a cancelled result unless `ignoresInterrupt`;
+ * the turn's abort ends the stream with an error, as killing the process does.
+ */
+interface FakeCli {
+  feed: (...messages: Array<Message>) => void;
+  idle: () => Promise<void>;
+  prompts: Array<SDKUserMessage>;
+  // resolves with the next prompt pushed after the ones already seen
+  nextPrompt: () => Promise<SDKUserMessage>;
+  interrupts: number;
+}
+
+let current: FakeCli | null = null;
+let ignoresInterrupt = false;
+
+const createFake = (prompt: AsyncIterable<SDKUserMessage>, abort: AbortSignal): FakeCli => {
+  const queue: Array<Message> = [];
+  let wake: (() => void) | null = null;
+  let idleWaiters: Array<() => void> = [];
+  let promptWaiters: Array<(message: SDKUserMessage) => void> = [];
+  const fake: FakeCli = {
+    feed: (...messages) => {
+      queue.push(...messages);
+      wake?.();
+    },
+    idle: async () =>
+      new Promise((resolve) => {
+        idleWaiters.push(resolve);
+      }),
+    prompts: [],
+    nextPrompt: async () =>
+      new Promise((resolve) => {
+        promptWaiters.push(resolve);
+      }),
+    interrupts: 0,
+  };
+  void (async () => {
+    for await (const message of prompt) {
+      fake.prompts.push(message);
+      const waiting = promptWaiters;
+      promptWaiters = [];
+      for (const resolve of waiting) resolve(message);
+    }
+  })();
+  abort.addEventListener('abort', () => wake?.());
+  const stream = async function* (): AsyncGenerator<Message, void> {
+    for (;;) {
+      if (abort.aborted) throw new Error('The operation was aborted');
+      const next = queue.shift();
+      if (next !== undefined) {
+        yield next;
+        if (next['type'] === 'result') return;
+        continue;
+      }
+      const waiting = idleWaiters;
+      idleWaiters = [];
+      for (const resolve of waiting) resolve();
+      await new Promise<void>((resolve) => {
+        wake = resolve;
+      });
+      wake = null;
+    }
+  };
+  return Object.assign(fake, { stream: stream() });
+};
+
+const used = (): Message => ({
+  inputTokens: 10,
+  outputTokens: 5,
+  cacheReadInputTokens: 0,
+  cacheCreationInputTokens: 0,
+  webSearchRequests: 0,
+  costUSD: 0.001,
+  contextWindow: 200_000,
+  maxOutputTokens: 64_000,
+});
+
+const result = (terminalReason: string): Message => ({
+  type: 'result',
+  subtype: 'success',
+  is_error: false,
+  terminal_reason: terminalReason,
+  stop_reason: 'end_turn',
+  result: '',
+  duration_ms: 1,
+  duration_api_ms: 1,
+  num_turns: 1,
+  total_cost_usd: 0.001,
+  usage: {},
+  modelUsage: { 'claude-haiku-5-5': used() },
+  permission_denials: [],
+  uuid: crypto.randomUUID(),
+  session_id: 'unused',
+});
+
+const fakeStartup = async ({
+  options,
+}: {
+  options: { abortController: AbortController };
+}): Promise<unknown> => ({
+  close: () => undefined,
+  query: (prompt: AsyncIterable<SDKUserMessage>) => {
+    const fake = createFake(prompt, options.abortController.signal) as FakeCli & {
+      stream: AsyncGenerator<Message, void>;
+    };
+    current = fake;
+    return Object.assign(fake.stream, {
+      close: () => undefined,
+      interrupt: async () => {
+        fake.interrupts += 1;
+        if (!ignoresInterrupt) fake.feed(result('aborted_streaming'));
+        return Promise.resolve();
+      },
+    });
+  },
+});
+
+const options: RunOptions = {
+  model: 'haiku',
+  effort: 'low',
+  cwd: '/workspaces/unused',
+  title: 'watch',
+  tools: [],
+  systemPrompt: '',
+  context: [],
+};
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  const { migrate } = await import('../database/migrate');
+  await migrate();
+  const { default: User } = await import('../database/models/User');
+  const { default: Account } = await import('../database/models/Account');
+  const user = await User.create({ email: 'w@test.local', password: 'unused', name: 'W' });
+  accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
+  await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
+  ({ startTurn: run } = await import('../modules/claude/execute'));
+  settings = await import('../modules/settings/hubSettings');
+  hubMessages = await import('../modules/sessions/hubMessage');
+}, 120_000);
+
+afterAll(async () => {
+  await db.stop();
+}, 60_000);
+
+afterEach(() => {
+  jest.useRealTimers();
+  ignoresInterrupt = false;
+  current = null;
+});
+
+const SECOND = 1000;
+
+// Every feature off but the ones named, so each test sees only its own.
+const only = async (values: {
+  runNudgeSeconds?: number;
+  contextNudgeTokens?: number;
+  stallSeconds?: number;
+}): Promise<void> => {
+  await settings.updateHubSettings({
+    runNudgeSeconds: 0,
+    contextNudgeTokens: 0,
+    stallSeconds: 0,
+    ...values,
+  });
+};
+
+interface Started {
+  turn: Turn;
+  fake: FakeCli;
+  events: Array<SessionEvent>;
+  sessionId: string;
+}
+
+const lifecycle = (uuid: string): Message => ({
+  type: 'command_lifecycle',
+  command_uuid: uuid,
+  state: 'started',
+});
+
+// Starts a turn and lets its first message start, so an interrupt can reach it.
+const startRun = async (sessionId: string = crypto.randomUUID()): Promise<Started> => {
+  const events: Array<SessionEvent> = [];
+  current = null;
+  const turn = run('hello', { accountId, id: sessionId }, options, {
+    emit: (event) => events.push(event),
+  });
+  return attach(turn, events, sessionId);
+};
+
+const attach = async (
+  turn: Turn,
+  events: Array<SessionEvent>,
+  sessionId: string,
+): Promise<Started> => {
+  // the turn's database work runs on real I/O, which a query of our own waits behind
+  while (current === null) await db.sequelize.query('SELECT 1');
+  const fake: FakeCli = current;
+  const first = fake.prompts[0] ?? (await fake.nextPrompt());
+  fake.feed(
+    { type: 'system', subtype: 'init', model: 'claude-haiku-5-5' },
+    lifecycle(first.uuid ?? ''),
+  );
+  await fake.idle();
+  return { turn, fake, events, sessionId };
+};
+
+const texts = (fake: FakeCli): Array<unknown> => fake.prompts.map((p) => p.message.content);
+
+const toolUse = (id: string, name: string): Message => ({
+  type: 'assistant',
+  parent_tool_use_id: null,
+  message: { content: [{ type: 'tool_use', id, name, input: {} }] },
+});
+
+const toolResult = (id: string): Message => ({
+  type: 'user',
+  parent_tool_use_id: null,
+  message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] },
+});
+
+const step = (input: number, cacheRead: number, cacheCreation: number): Array<Message> => [
+  {
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: {
+      type: 'message_start',
+      message: {
+        usage: {
+          input_tokens: input,
+          cache_read_input_tokens: cacheRead,
+          cache_creation_input_tokens: cacheCreation,
+          output_tokens: 1,
+        },
+      },
+    },
+  },
+  {
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    event: { type: 'message_delta', usage: { output_tokens: 10 } },
+  },
+];
+
+const finish = async ({ turn, fake }: Started): Promise<void> => {
+  fake.feed(result('completed'));
+  await turn.done;
+};
+
+describe('the run time nudge', () => {
+  // Medium tier. Bug caught: a lead blocked in wait_for_agents nudged for time it spent waiting, a
+  // nudge sent twice in one run, a second run inheriting the first's clock (never nudged, or nudged
+  // at once), or the nudge reported to the client as its own message or carried into a new run.
+  test('fires once per run after its active time, leaving out time spent waiting', async () => {
+    await only({ runNudgeSeconds: 60 });
+    const log = spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      jest.useFakeTimers();
+      const first = await startRun();
+      const nudge = hubMessages.RUN_NUDGE_MESSAGE;
+      jest.advanceTimersByTime(30 * SECOND);
+      first.fake.feed(toolUse('w1', 'mcp__hub__wait_for_agents'));
+      await first.fake.idle();
+      jest.advanceTimersByTime(600 * SECOND);
+      first.fake.feed(toolResult('w1'));
+      await first.fake.idle();
+      jest.advanceTimersByTime(29 * SECOND);
+      expect(texts(first.fake)).not.toContain(nudge);
+
+      const pushed = first.fake.nextPrompt();
+      jest.advanceTimersByTime(1 * SECOND);
+      const sent = await pushed;
+      expect(sent.message.content).toBe(nudge);
+      expect(sent.priority).toBe('next');
+      first.fake.feed(lifecycle(sent.uuid ?? ''));
+      await first.fake.idle();
+      jest.advanceTimersByTime(3600 * SECOND);
+      await finish(first);
+      expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
+      expect(first.events.filter((event) => event.type === 'messageDelivered')).toEqual([]);
+      expect(first.events.at(-1)).toMatchObject({ type: 'turnEnd', undelivered: [] });
+
+      // the next run of the same session starts its own clock
+      const second = await startRun(first.sessionId);
+      jest.advanceTimersByTime(59 * SECOND);
+      expect(texts(second.fake)).not.toContain(nudge);
+      const again = second.fake.nextPrompt();
+      jest.advanceTimersByTime(1 * SECOND);
+      expect((await again).message.content).toBe(nudge);
+      await finish(second);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe('the context size nudge', () => {
+  // Medium tier. Bug caught: the nudge never sent because the context is read only at the end of
+  // a run, sent below the threshold, sent at every step past it, or not sent early in a run that
+  // starts over the threshold.
+  test('fires once, at the first step at or over the threshold, in every run', async () => {
+    await only({ contextNudgeTokens: 1000 });
+    const log = spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const nudge = hubMessages.CONTEXT_NUDGE_MESSAGE;
+      const first = await startRun();
+      // 400 + 300 + 200 + 10 output = 910
+      first.fake.feed(...step(400, 300, 200));
+      await first.fake.idle();
+      expect(texts(first.fake)).not.toContain(nudge);
+      const pushed = first.fake.nextPrompt();
+      // 500 + 300 + 190 + 10 = 1000, exactly the threshold
+      first.fake.feed(...step(500, 300, 190));
+      expect((await pushed).message.content).toBe(nudge);
+      first.fake.feed(...step(900, 300, 200), ...step(1000, 300, 200));
+      await first.fake.idle();
+      await finish(first);
+      expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
+
+      const second = await startRun(first.sessionId);
+      const early = second.fake.nextPrompt();
+      second.fake.feed(...step(10, 1200, 0));
+      expect((await early).message.content).toBe(nudge);
+      await finish(second);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+describe('the stall watchdog', () => {
+  // Medium tier. Bug caught: a hung run left running forever, stopped by a path other than the
+  // cancel (so not wound down), stopped without a notice, or reported to its dispatcher as an
+  // ordinary stop instead of a stall.
+  test('stops a run that sends nothing, and its dispatcher is told it stalled', async () => {
+    await only({ stallSeconds: 600 });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { deliver } = await import('../modules/sessions/turns');
+      const { reportTo } = await import('../modules/sessions/reports');
+      jest.useFakeTimers();
+      const sessionId = crypto.randomUUID();
+      const reports: Array<AgentReport> = [];
+      reportTo(sessionId, { wake: (report) => reports.push(report) });
+      const events: Array<SessionEvent> = [];
+      let turn: Turn | null = null;
+      current = null;
+      deliver(
+        { sessionId, userId: 1 },
+        'hello',
+        (prompt) => {
+          turn = run(prompt, { accountId, id: sessionId }, options, {
+            emit: (event) => events.push(event),
+          });
+          return turn;
+        },
+        false,
+      );
+      if (turn === null) throw new Error('no turn started');
+      const { fake } = await attach(turn, events, sessionId);
+      jest.advanceTimersByTime(599 * SECOND);
+      expect(fake.interrupts).toBe(0);
+      jest.advanceTimersByTime(1 * SECOND);
+      expect(fake.interrupts).toBe(1);
+      const ended = await (turn as Turn).done;
+      expect([ended.cancelled, ended.stalled]).toEqual([true, true]);
+      expect(events.filter((event) => event.type === 'turnNotice')).toMatchObject([
+        { kind: 'stalled', requestedModel: null, actualModel: null },
+      ]);
+      expect(events.at(-1)).toMatchObject({ type: 'turnEnd', cancelled: true });
+      for (let i = 0; i < 50 && reports.length === 0; i += 1) await db.sequelize.query('SELECT 1');
+      expect(reports).toMatchObject([{ sessionId, ended: 'stalled', error: null }]);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Medium tier. Bug caught: a long Bash command, or a manager blocked in wait_for_agents, taken
+  // for a hung run and stopped; or the clock not starting again once the call returns.
+  test('leaves a run alone while a tool call is open, and counts again from its result', async () => {
+    await only({ stallSeconds: 600 });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      jest.useFakeTimers();
+      const started = await startRun();
+      const { fake } = started;
+      fake.feed(toolUse('b1', 'Bash'));
+      await fake.idle();
+      jest.advanceTimersByTime(3600 * SECOND);
+      fake.feed(toolResult('b1'), toolUse('w1', 'mcp__hub__wait_for_agents'));
+      await fake.idle();
+      jest.advanceTimersByTime(3600 * SECOND);
+      expect(fake.interrupts).toBe(0);
+      fake.feed(toolResult('w1'));
+      await fake.idle();
+      jest.advanceTimersByTime(600 * SECOND);
+      expect(fake.interrupts).toBe(1);
+      expect((await started.turn.done).stalled).toBe(true);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // Medium tier. Bug caught: a stalled agent that ignores the interrupt (a frozen process) left
+  // running, ended twice (an error and a turnEnd, or two errors), or reported to its dispatcher as
+  // a plain failure because the kill leaves no result.
+  test('kills a stalled run that does not wind down, ends it once and calls it stalled', async () => {
+    await only({ stallSeconds: 60 });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { onTurnEnd } = await import('../modules/sessions/turns');
+      const { deliver } = await import('../modules/sessions/turns');
+      const endings: Array<{ stalled: boolean; failure: string | null }> = [];
+      const sessionId = crypto.randomUUID();
+      onTurnEnd((ended) => {
+        if (ended.sessionId === sessionId) endings.push(ended);
+      });
+      ignoresInterrupt = true;
+      jest.useFakeTimers();
+      const events: Array<SessionEvent> = [];
+      let turn: Turn | null = null;
+      current = null;
+      deliver(
+        { sessionId, userId: 1 },
+        'hello',
+        (prompt) => {
+          turn = run(prompt, { accountId, id: sessionId }, options, {
+            emit: (event) => events.push(event),
+          });
+          return turn;
+        },
+        false,
+      );
+      if (turn === null) throw new Error('no turn started');
+      const { fake } = await attach(turn, events, sessionId);
+      jest.advanceTimersByTime(60 * SECOND);
+      expect(fake.interrupts).toBe(1);
+      jest.advanceTimersByTime(10 * SECOND);
+      await expect((turn as Turn).done).rejects.toThrow('The run stalled');
+      expect(events.slice(-2).map((event) => event.type)).toEqual(['turnNotice', 'error']);
+      expect(events.filter((event) => ['turnEnd', 'error'].includes(event.type))).toHaveLength(1);
+      for (let i = 0; i < 50 && endings.length === 0; i += 1) await db.sequelize.query('SELECT 1');
+      expect(endings).toMatchObject([{ stalled: true }]);
+      // nothing left to fire once the run is over
+      jest.advanceTimersByTime(3600 * SECOND);
+      expect(fake.interrupts).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe('a setting of 0', () => {
+  // Medium tier. Bug caught: 0 read as "at once" instead of "off", nudging or stopping every run
+  // the moment it starts.
+  test('turns each feature off', async () => {
+    await only({});
+    jest.useFakeTimers();
+    const started = await startRun();
+    started.fake.feed(...step(900_000, 0, 0));
+    await started.fake.idle();
+    jest.advanceTimersByTime(86_400 * SECOND);
+    expect(started.fake.interrupts).toBe(0);
+    expect(started.fake.prompts).toHaveLength(1);
+    await finish(started);
+  });
+});

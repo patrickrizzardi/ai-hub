@@ -12,8 +12,9 @@ import type {
   StopOutcome,
   WaitEntry,
 } from '../claude/tools/contract';
-import { hubToolSettings } from '../claude/tools/settings';
+import type { HubToolLimits } from '../claude/tools/settings';
 import { LibraryError } from '../library/errors';
+import { hubSettings } from '../settings/hubSettings';
 import { wakeUpMessage } from './hubMessage';
 import { awaitReport, lastActivity, reportTo } from './reports';
 import { busyFor, isBusy, runningCount, runningTurn } from './turns';
@@ -31,10 +32,12 @@ import { busyFor, isBusy, runningCount, runningTurn } from './turns';
  * it is refused with its own reason: those sessions are waiting on the caller, so each would wait
  * for the other until the tool timeout.
  *
- * The width limit (HUB_MAX_RUNNING_SESSIONS, claude/tools/settings.ts) counts the user's running
+ * The width limit (the maxRunningSessions setting, modules/settings/) counts the user's running
  * sessions plus the dispatches in flight that will start one, so two dispatches at once cannot
  * both take the last place. A message into a session that is already running starts nothing and is
  * not counted. There is no depth limit and no limit per dispatcher: the tool itself is the opt-in.
+ * The limit is read at each dispatch; a wait or a stop blocks for the run's own limits (`limits`),
+ * the ones its tools were built with, so it always answers before the CLI's cap on the call.
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -43,6 +46,8 @@ type Emit = (event: SessionEvent) => void;
 export interface HubContext extends HubCaller {
   // where events of a session the caller dispatches go: the caller's own subscribers
   attach: (sessionId: string) => Emit;
+  // the run's hub tool limits, the same the tools were built with (claude/tools/settings.ts)
+  limits: HubToolLimits;
   // dispatch.ts's dispatch, bound to the caller's runner and picker
   dispatch: (
     input:
@@ -111,8 +116,8 @@ const addressable = async (caller: HubCaller, id: string, above: Set<string>): P
 // Dispatches that will start a run and have not yet, per user (see the header).
 const starting = new Map<number, number>();
 
-const reserveRun = (userId: number): (() => void) => {
-  const { maxRunningSessions } = hubToolSettings();
+// Synchronous from the count to the increment, so two dispatches cannot both take the last place.
+const reserveRun = (userId: number, maxRunningSessions: number): (() => void) => {
   const inFlight = starting.get(userId) ?? 0;
   const running = runningCount(userId) + inFlight;
   if (running >= maxRunningSessions) {
@@ -192,10 +197,11 @@ const createDispatch =
       reportTo(sessionId, wakeCaller);
       return ctx.attach(sessionId);
     };
+    const { maxRunningSessions } = await hubSettings();
     const release =
       'sessionId' in input && runningTurn(input.sessionId) !== undefined
         ? (): void => undefined
-        : reserveRun(ctx.userId);
+        : reserveRun(ctx.userId, maxRunningSessions);
     try {
       const sessionId = await ctx.dispatch(input, request.text, attach);
       return { sessionId };
@@ -208,7 +214,7 @@ const createDispatch =
   };
 
 const createWait =
-  (caller: HubCaller): HubOps['wait'] =>
+  (caller: HubCaller, { waitMs }: HubToolLimits): HubOps['wait'] =>
   async (sessionIds, until, signal) => {
     const above = await lineage(caller);
     const ids: Array<string> = [];
@@ -231,7 +237,7 @@ const createWait =
       },
       () => undefined,
     );
-    if (pending.size > 0) await timeOrAbort(hubToolSettings().waitMs, enough.signal, signal);
+    if (pending.size > 0) await timeOrAbort(waitMs, enough.signal, signal);
     // a report already handed over is this wait's; the rest go on to their dispatcher
     for (const [id, waiter] of pending) {
       const report = waiter.taken();
@@ -286,7 +292,7 @@ const createStatus =
 // message. A message still being handed over when the stop comes (its relevance pick running) is
 // not stopped, exactly as for the user's cancel; its run starts after.
 const createStop =
-  (caller: HubCaller): HubOps['stop'] =>
+  (caller: HubCaller, { waitMs }: HubToolLimits): HubOps['stop'] =>
   async (sessionId, signal): Promise<StopOutcome> => {
     const id = sessionId.toLowerCase();
     if (!(await mayAddress(caller, id))) throw notFound();
@@ -300,7 +306,7 @@ const createStop =
         ended.abort();
         return taken;
       }),
-      timeOrAbort(hubToolSettings().waitMs, ended.signal, signal).then(() => null),
+      timeOrAbort(waitMs, ended.signal, signal).then(() => null),
     ]);
     const taken = report ?? waiter.taken();
     if (taken === null) {
@@ -314,8 +320,8 @@ export const createHubOps = (ctx: HubContext): HubOps => {
   const caller: HubCaller = { userId: ctx.userId, sessionId: ctx.sessionId };
   return {
     dispatch: createDispatch(ctx),
-    wait: createWait(caller),
+    wait: createWait(caller, ctx.limits),
     status: createStatus(caller),
-    stop: createStop(caller),
+    stop: createStop(caller, ctx.limits),
   };
 };

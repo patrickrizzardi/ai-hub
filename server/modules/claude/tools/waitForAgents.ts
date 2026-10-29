@@ -14,7 +14,7 @@ import type { HubOps, WaitEntry } from './contract';
 
 export const waitForAgentsDescription = (waitMs: number): string =>
   [
-    'Wait for agents you dispatched to finish their current work. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted), how long it ran and the tokens it used.',
+    'Wait for agents you dispatched to finish their current work. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted, stalled), how long it ran and the tokens it used.',
     `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
     'Each result is given once. An agent whose result already reached you in a <hub-message> is listed as idle.',
   ].join('\n\n');

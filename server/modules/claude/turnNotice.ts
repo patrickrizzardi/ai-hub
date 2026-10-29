@@ -32,6 +32,8 @@ type TurnNotice = Extract<SessionEventBody, { type: 'turnNotice' }>;
 const sentences: Record<TurnNotice['kind'], string> = {
   classifierStop: 'A safety check stopped this request, so the answer may be incomplete.',
   modelChanged: 'This turn ran on a different model than the agent asked for.',
+  stalled:
+    'Nothing arrived from the agent for too long while no tool call was running, so the hub stopped this run.',
 };
 
 export interface ModelWatch {
@@ -102,3 +104,16 @@ export const createModelWatch = (): ModelWatch => {
 
   return { note, noticeFor };
 };
+
+/*
+ * The notice for a run the stall watchdog stopped (runWatch.ts). It says nothing about models, so
+ * both model fields are null. It goes out on its own, after any classifierStop or modelChanged
+ * notice the same run owes.
+ */
+export const stallNotice = (): TurnNotice => ({
+  type: 'turnNotice',
+  kind: 'stalled',
+  requestedModel: null,
+  actualModel: null,
+  message: sentences.stalled,
+});

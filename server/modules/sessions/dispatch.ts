@@ -5,10 +5,12 @@ import type { RunOptions } from '../claude/execute';
 import { isHubTool } from '../../../shared/validation/Claude';
 import { loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
-import type { HubToolDefinition } from '../claude/tools';
+import type { HubToolSet } from '../claude/tools';
+import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
+import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
@@ -252,25 +254,27 @@ const handOver = async (
 
 /*
  * The hub tools the agent lists, bound to this session, its user and the attach its messages came
- * with; none when it lists none. What they dispatch runs through dispatch() with this dispatch's
- * runner and picker.
+ * with, under the hub's tool limits as they stand now (claude/tools/settings.ts); null when it
+ * lists none. What they dispatch runs through dispatch() with this dispatch's runner and picker.
  */
-const hubToolsOf = (
+const hubToolsOf = async (
   agentTools: Array<string>,
-  { userId, sessionId, attach }: Omit<HubContext, 'dispatch'>,
+  { userId, sessionId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
   runner: Runner,
   picker: RulePicker,
-): Array<HubToolDefinition> => {
-  if (!agentTools.some(isHubTool)) return [];
+): Promise<HubToolSet | null> => {
+  if (!agentTools.some(isHubTool)) return null;
+  const limits = hubToolLimits(await hubSettings());
   const ops = createHubOps({
     userId,
     sessionId,
     attach,
+    limits,
     dispatch: async (input, text, attachChild) =>
       // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
       dispatch({ ...input, text, attach: attachChild }, runner, picker),
   });
-  return hubToolsFor(agentTools, ops);
+  return hubToolsFor(agentTools, ops, limits);
 };
 
 const startSession = async (
@@ -292,7 +296,7 @@ const startSession = async (
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(text);
   const id = crypto.randomUUID();
-  const hubTools = hubToolsOf(agent.tools, { userId, sessionId: id, attach }, runner, picker);
+  const hubTools = await hubToolsOf(agent.tools, { userId, sessionId: id, attach }, runner, picker);
   const [options, rules] = await Promise.all([
     buildRunOptions(agent, cwd, title, hubTools),
     loadRelevanceRules(agent),
@@ -363,7 +367,12 @@ const continueSession = async (
             agent,
             cwd,
             session.title ?? sessionTitle(text),
-            hubToolsOf(agent.tools, { userId, sessionId: session.id, attach }, runner, picker),
+            await hubToolsOf(
+              agent.tools,
+              { userId, sessionId: session.id, attach },
+              runner,
+              picker,
+            ),
           ),
           emit,
         },

@@ -1,6 +1,7 @@
 import type { ClaudeModel } from '../usage';
 import { measureHubToolTokens, measureTokens } from '../tokenMeter';
 import { hubToolsToMeasure } from '../tools';
+import type { HubToolLimits } from '../tools/settings';
 
 /*
  * The token costs the context breakdown (contextBreakdown.ts) adds to the stored counts. Two kinds.
@@ -59,6 +60,13 @@ export const ENVIRONMENT_BLOCK_TOKENS: Record<ClaudeModel, number> = {
 // 204 are is not known, and an agent with hub tools and none of the SDK's was not measured.
 export const HUB_TOOLS_REQUEST_TOKENS = 204;
 
+// What the CLI puts around a message sent into a running run (a nudge, or any message the CLI takes
+// at a tool boundary), beyond the message's own text: 81 tokens, the same for the run nudge (84 of
+// text, 165 added) and the context nudge (96 of text, 177 added) in real runs on claude-haiku-5-5,
+// SDK 0.3.312, read from the step-to-step growth of the prompt against steps with the same tool
+// result and no message.
+export const MID_RUN_MESSAGE_TOKENS = 81;
+
 // What the CLI puts around a hook's text when it adds it to the conversation (the hook's name
 // and a message of its own), for a glob rule. A relevance rule is not sent through a hook: the hub
 // appends it to the user's message (relevanceRules.ts), and that block is measured instead.
@@ -100,11 +108,15 @@ const hubToolCache = new Map<string, Promise<number>>();
 
 /*
  * What the hub tools in this tool list cost as the CLI is sent them (schemas and descriptions),
+ * under these limits (the wait tool's description names the wait's length),
  * measured once per process for each set and wording, like the texts above; null when the
  * measurement failed, which the next breakdown tries again. 0 for a list with no hub tool.
  */
-export const measureHubTools = async (tools: Array<string>): Promise<number | null> => {
-  const definitions = hubToolsToMeasure(tools);
+export const measureHubTools = async (
+  tools: Array<string>,
+  limits: HubToolLimits,
+): Promise<number | null> => {
+  const definitions = hubToolsToMeasure(tools, limits).tools;
   if (definitions.length === 0) return 0;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
   let count = hubToolCache.get(key);

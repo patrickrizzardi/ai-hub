@@ -10,8 +10,7 @@ import { agentStatusTool } from './agentStatus';
 import { HubToolError } from './contract';
 import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
-import { hubToolSettings } from './settings';
-import type { HubToolSettings } from './settings';
+import type { HubToolLimits } from './settings';
 import { stopAgentTool } from './stopAgent';
 import { waitForAgentsTool } from './waitForAgents';
 
@@ -27,7 +26,8 @@ import { waitForAgentsTool } from './waitForAgents';
  * sandbox needs no route to the hub. Only the tools the agent lists are built, and the CLI runs
  * only names in the run's allowedTools, which mirrors the same list.
  *
- * One timeout covers every call of every hub tool (settings.ts). alwaysLoad keeps the tools in the
+ * One timeout covers every call of every hub tool, fixed for the run when its tools are built
+ * (settings.ts), and it travels with the tools (HubToolSet) to the server that enforces it. alwaysLoad keeps the tools in the
  * first request rather than behind tool search, should the CLI turn tool search on.
  */
 
@@ -46,45 +46,60 @@ const asMember = <Schema extends AnyZodRawShape>(
   definition: SdkMcpToolDefinition<Schema>,
 ): HubToolDefinition => definition as unknown as HubToolDefinition;
 
-const registry: Record<HubToolName, (ops: HubOps, settings: HubToolSettings) => HubToolDefinition> =
-  {
-    mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
-    mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
-    mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
-    mcp__hub__wait_for_agents: (ops, settings) => asMember(waitForAgentsTool(ops, settings.waitMs)),
-  };
+const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubToolDefinition> = {
+  mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
+  mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
+  mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
+};
+
+// The hub tools one run gets, with the timeout the CLI is to enforce on each call.
+export interface HubToolSet {
+  tools: Array<HubToolDefinition>;
+  timeoutMs: number;
+}
 
 // The name the agent's CLI knows a tool by, the one an agent's tool list holds.
 const listedName = (definition: HubToolDefinition): string =>
   `mcp__${HUB_SERVER_NAME}__${definition.name}`;
 
-// The hub tools in an agent's tool list, in its order, bound to `ops`; none when it lists none.
-export const hubToolsFor = (tools: Array<string>, ops: HubOps): Array<HubToolDefinition> => {
-  const settings = hubToolSettings();
-  return tools.filter(isHubTool).map((name) => {
-    const definition = registry[name](ops, settings);
+// The hub tools in an agent's tool list, in its order, bound to `ops` and the run's limits; no
+// tools when it lists none. `ops` must keep to the same limits (sessions/hubOps.ts).
+export const hubToolsFor = (
+  tools: Array<string>,
+  ops: HubOps,
+  limits: HubToolLimits,
+): HubToolSet => ({
+  tools: tools.filter(isHubTool).map((name) => {
+    const definition = registry[name](ops, limits);
     if (listedName(definition) !== name) {
       throw new Error(`Hub tool ${name} is registered as ${listedName(definition)}`);
     }
     return definition;
-  });
-};
+  }),
+  timeoutMs: limits.toolTimeoutMs,
+});
 
 const notForUse = async (): Promise<never> =>
   Promise.reject(new HubToolError('This copy of the tool only describes it'));
 
 // The same tools with handlers that refuse: what the context breakdown measures, never what runs.
-export const hubToolsToMeasure = (tools: Array<string>): Array<HubToolDefinition> =>
-  hubToolsFor(tools, { dispatch: notForUse, wait: notForUse, status: notForUse, stop: notForUse });
+export const hubToolsToMeasure = (tools: Array<string>, limits: HubToolLimits): HubToolSet =>
+  hubToolsFor(
+    tools,
+    { dispatch: notForUse, wait: notForUse, status: notForUse, stop: notForUse },
+    limits,
+  );
 
 // The server a run's mcpServers carries, under its name.
-export const hubServer = (
-  tools: Array<HubToolDefinition>,
-): Record<typeof HUB_SERVER_NAME, McpSdkServerConfigWithInstance> => ({
+export const hubServer = ({
+  tools,
+  timeoutMs,
+}: HubToolSet): Record<typeof HUB_SERVER_NAME, McpSdkServerConfigWithInstance> => ({
   [HUB_SERVER_NAME]: createSdkMcpServer({
     name: HUB_SERVER_NAME,
     tools,
-    timeout: hubToolSettings().toolTimeoutMs,
+    timeout: timeoutMs,
     alwaysLoad: true,
   }),
 });

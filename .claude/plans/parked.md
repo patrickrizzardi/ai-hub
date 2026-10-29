@@ -149,6 +149,10 @@
   same for one, two and four hub tools, so `HUB_TOOLS_REQUEST_TOKENS` (204) is added once for an
   agent with any of them (gap 0 on haiku for all three). Measured on claude-haiku-5-5 only, and not
   for an agent with hub tools and none of the SDK's, where the placeholder tool's 83 is assumed.
+  A message the CLI takes into a running run at a tool boundary (a nudge) costs its text plus 81
+  tokens of the CLI's framing (`MID_RUN_MESSAGE_TOKENS`), read from the prompt's step-to-step growth
+  in two real haiku runs (run nudge 84 + 81 = 165, context nudge 96 + 81 = 177, both gap 0); a
+  wake-up delivered mid-run is still counted with one join, as if it started a run.
 - **Why deferred** — The constants are worth what a CLI version and the models behind the aliases
   are worth: they cannot be derived at run time, so a bump or an alias move needs a person to
   re-measure them. The tool overcount needs a decision
@@ -165,7 +169,8 @@
   versions measured: 0.3.311 and 0.3.312), a model alias (`haiku`, `sonnet`, `opus`, `fable`) resolving to a new model
   (the init message's model names it), a context-size limit being enforced on the breakdown's
   numbers, a tool being added to `claudeTools` or `hubTools` (shared/validation/Claude.ts), a hub
-  tool's description or schema changing, or the first manager agent on a model other than haiku.
+  tool's description or schema changing, a nudge's text changing (`sessions/hubMessage.ts`), or
+  the first manager agent on a model other than haiku.
 
 ## The relevance picker's numbers need a place on the dashboard or an analysis tab
 
@@ -442,51 +447,55 @@
   after it shift once, which matters only to a client already holding them.
 - **Trigger** — The first history view built on the transcript route.
 
-## The most agents running at once and the tool timeout are set in the environment, not on a settings page
+## The hub's settings have no page
 
-- **What** — The dispatch tool's limit on how many agent sessions one user may have running at the
-  same time (the horizontal cap; depth is the org chart's job), and the one tool timeout every
-  agent's dispatch calls share (default 30 minutes, one global value, never per agent), are read
-  from environment variables with defaults: `HUB_MAX_RUNNING_SESSIONS` (8) and
-  `HUB_TOOL_TIMEOUT_SECONDS` (1800), read by `server/modules/claude/tools/settings.ts`, the one
-  reader everything asks. They belong on an org settings page, or a hub settings page for global
-  settings, stored in the database.
-- **Why deferred** — No settings or org UI exists and no settings table either; an environment
-  variable is enough for one owner, and the limit itself is not deferred, only where it lives.
-- **Cost later** — Changing the limit means editing the environment and restarting the hub; when
-  the page lands, the variable becomes the default for a missing row and the read moves to the
-  stored value.
-- **Trigger** — The first settings or org page in the UI, or a second owner of the hub.
+- **What** — The hub's global settings (`maxRunningSessions`, `waitTimeoutSeconds`,
+  `runNudgeSeconds`, `contextNudgeTokens`, `stallSeconds`) are stored in the one-row `hubSettings`
+  table (migration 24) and read through `server/modules/settings/hubSettings.ts`, with the
+  environment variables (`HUB_MAX_RUNNING_SESSIONS`, `HUB_TOOL_TIMEOUT_SECONDS`,
+  `HUB_RUN_NUDGE_SECONDS`, `HUB_CONTEXT_NUDGE_TOKENS`, `HUB_STALL_SECONDS`) and then the defaults
+  behind a stored null. `GET` and `PATCH /api/v1/settings` serve them, each with its value, its
+  source (stored, environment, default) and what clearing it falls back to. No UI page shows or
+  changes them.
+- **Why deferred** — No UI exists yet; the route answers with everything a page needs, so the page is
+  a thin caller.
+- **Cost later** — Until then the owner changes a setting with a PATCH by hand. The page needs the
+  bounds shown next to each field (`shared/validation/HubSettings.ts`), and 0 shown as "off" for
+  the nudges and the watchdog.
+- **Trigger** — The first settings or org page in the UI.
+
+## Any signed-in user may change the hub's settings
+
+- **What** — `PATCH /api/v1/settings` (`server/transport/http/settings.ts`) lets any signed-in user
+  change the settings every agent and every user runs under: the width limit, the tool timeout, the
+  nudges and the stall watchdog.
+- **Why deferred** — The hub has one user, its owner (see "Auth is a stub"), so the caller and the
+  owner are the same person; a role model does not exist to check against.
+- **Cost later** — With a second user, that user can raise the width limit (more agents on the
+  owner's subscription at once) or switch the stall watchdog off for everyone. The fix is one check
+  in the route (an owner or admin role on the user) and a 403; the module needs no change.
+- **Trigger** — A second user, the auth stub being replaced, or roles being added.
 
 ## A job keeps its agents' memory until the work is done
 
 - **What** — A session already keeps its full memory and resumes by id. Missing: a job (the tree
   under a root session, linked by the parent session column the dispatch build adds); a close
   tool, and a kill tool, that mark the tree finished and make the hub refuse further messages to
-  its sessions so new agents are dispatched; two soft nudges, each a hub message at the next tool
-  boundary asking the agent to finish its step, wrap up and report, never a stop: one when a
-  session's context passes a token threshold (default 300,000, so agents stay lean) and one when a
-  run's active time passes 30 minutes (a run is one message to the agent's closing reply, which the
-  code calls a turn; the SDK's own "turn" is each model step inside it, and the settings page calls
-  this one "run time"; time spent waiting on children is not counted, so a lead needs no
-  override). Both are global settings. The only hard stops are the dispatcher killing an agent,
-  the owner or a dispatcher interrupting it with a new message, and a stall watchdog (no stream
-  event for 10 minutes while no tool call is open, which is how a hung agent looks; a long tool
-  call is bounded by the CLI's own tool timeout setting). An agent can ignore a nudge; the
-  dispatcher's kill is the answer to that. Whether the usage numbers arrive mid-run, for the token
-  nudge, is unchecked. Every text the hub adds to a context shows in the context breakdown with
-  its token count: the two nudges, the interrupt note, the wake-up message and the dispatch tools'
-  descriptions, so the owner sees what takes up context outside his control. A debrief, the agent's closing
-  reply as a short checklist of items done and items not done, which is the same text the
-  dispatcher is woken with, the handoff given to a fresh agent dispatched into the same job, and
-  the close summary. Out-of-scope and non-blocker findings go to the separate parking system, not
-  the debrief, so nothing is reported twice. The hub defines no completion criteria: review agents decide, using
-  the tools and hooks, so another owner's idea of done changes nothing in the hub.
+  its sessions so new agents are dispatched; a debrief, the agent's closing reply as a short
+  checklist of items done and items not done, which is the same text the dispatcher is woken with,
+  the handoff given to a fresh agent dispatched into the same job, and the close summary.
+  Out-of-scope and non-blocker findings go to the separate parking system (the entry "Agents file
+  out-of-scope findings in a parking system, not the debrief"). The hub defines no completion
+  criteria: review agents decide, using the tools and hooks, so another owner's idea of done
+  changes nothing in the hub. Built already: the two soft nudges (run time and context size) and
+  the stall watchdog (`server/modules/claude/runWatch.ts`, global settings in
+  `server/modules/settings/`); the nudges ask for the same checklist the debrief is to be. The
+  only hard stops are the dispatcher killing an agent, an interrupt, and the stall watchdog.
 - **Why deferred** — Completion belongs to the org and hooks work, which is not designed; the
   dispatch build's parent link and its continue-or-fresh guidance carry the seam, so none of this
   needs a rewrite.
-- **Cost later** — Additive: a nullable closed marker on sessions, two tools, a hub message and a
-  timer. Until then nothing ends a session: idle ones cost database rows, and resuming an old one
+- **Cost later** — Additive: a nullable closed marker on sessions and two tools. Until then nothing
+  ends a session: idle ones cost database rows, and resuming an old one
   after its cache expired rewrites its whole context at full price.
 - **Trigger** — The org chart or hooks work, or a dispatcher reusing a finished agent in real use.
 
@@ -499,20 +508,23 @@
 - **Cost later** — None to the hub: the run times and usage are stored already.
 - **Trigger** — Building the planning and plan-execution tools.
 
-## The breakdown shows what one interrupt note or wake-up costs, not how often a session used them
+## The breakdown shows what one hub text costs, not how often a session received it
 
 - **What** — The context breakdown lists the hub's per-use texts (`perUse`: the interrupt note,
-  and for an agent with the dispatch tool the fixed text of a wake-up) with what one use adds. How
-  many times a session received each is not shown: the breakdown is built per agent, on the agent's
+  for an agent with the dispatch tool the fixed text of a wake-up, and the run and context nudges
+  while their settings are on) with what one use adds. How many times a session received each is
+  not shown: the breakdown is built per agent, on the agent's
   GET, and no view of one session's context exists. The wake-up's report (the child's closing reply
   and the hub's figures) varies per use and is not counted, only said to come on top.
 - **Why deferred** — Per-session counts need a session view of the breakdown, a different read than
   the per-agent one, and a record of which messages carried a note or a wake-up; the transcript can
-  tell them apart (`interrupted`, `fromHub`), so the data is already stored.
+  tell them apart (`interrupted`, `fromHub`; a nudge is `fromHub` too, told from a wake-up by its
+  fixed text), so the data is already stored.
 - **Cost later** — The owner cannot see how much of one session's context went to hub texts; with
   frequent wake-ups a manager's context grows by their reports unseen in any total. Fix: count the
   `interrupted` and `fromHub` entries of the session's transcript and multiply by the per-use cost,
-  plus the reports' own measured lengths.
+  plus the reports' own measured lengths. A nudge sent into a run that ended before its next tool
+  boundary was never delivered and costs nothing; only the transcript's entries count.
 - **Trigger** — A session view of the context breakdown being built, or a manager session whose
   context the owner cannot account for.
 
@@ -557,3 +569,56 @@
   anyway, and has to stop it again.
 - **Trigger** — A stop seen to miss its run in real use, or the "Stop and send" UI control (the
   user's cancel then needs the same fix).
+
+## A tool call has no hub timeout and no way for an agent to check on it
+
+- **What** — No hub setting bounds a single tool call; the CLI's own Bash timeout applies (2 minutes
+  unless the agent asks for more, 10 at most). A candidate is a global `toolTimeoutSeconds` passed
+  to the agent process as the CLI's Bash timeout variables, `BASH_DEFAULT_TIMEOUT_MS` and
+  `BASH_MAX_TIMEOUT_MS` (both read by the installed CLI, SDK 0.3.312; the process environment is
+  the allowlist `cliEnv` in `server/modules/claude/settings.ts`, which bubblewrap passes through).
+  No monitor exists either for an agent to check in on a tool call that is still running; one, the
+  other or both are options to discuss. The longer idea: every tool call runs in the background and
+  the agent waits on it, with the hub keeping the run alive; the dispatch spike saw that background
+  work dies when its run ends, so this is a run-loop redesign, not a setting.
+- **Why deferred** — Patrick wants to choose between the options first, and background-by-default
+  changes how every agent works.
+- **Cost later** — The setting and a status tool are additive; background-by-default is a
+  redesign.
+- **Trigger** — A run bound by a very long or hung tool call (a stalling test suite), or the first
+  multi-hour job that runs long tests.
+
+## Agents file out-of-scope findings in a parking system, not the debrief
+
+- **What** — A parking store, like the repo's parked ledger, where agents file out-of-scope and
+  non-blocker findings. They stay out of the done/not-done debrief checklist (the checklist the
+  nudges ask for, `server/modules/sessions/hubMessage.ts`) so nothing is reported twice, unless a
+  finding should be on it.
+- **Why deferred** — Its own feature; design not started.
+- **Cost later** — A store and a tool, additive.
+- **Trigger** — The job close and handoff build, or the first agent run whose closing reply carries
+  out-of-scope findings.
+
+## A nudge reaches the agent but no live event tells the client
+
+- **What** — A run nudge or context nudge (`server/modules/claude/runWatch.ts`) goes into the run as a
+  hub message; the websocket carries no event when it is sent or delivered (its id is kept out of
+  `messageDelivered` and `undelivered`, which are the client's own messages). A reloaded transcript
+  shows it, flagged `fromHub`; the live view sees only the agent wrapping up.
+- **Why deferred** — No UI exists, and the event's shape (a turnNotice kind, or a message of its
+  own carrying the text) is the UI's call.
+- **Cost later** — A user watching live sees an agent stop early with a checklist and no reason. The
+  fix is one event emitted in `trackDelivery` when a hub id starts (`claude/execute.ts`).
+- **Trigger** — The session UI being built.
+
+## A stalled run is recorded as stalled only in its events and report
+
+- **What** — A run the stall watchdog stopped is told to the client (a `turnNotice` of kind
+  `stalled`) and to its dispatcher (`ended: 'stalled'`), both live. Nothing in the database says so:
+  a run that wound down writes a usage row whose `terminalReason` is the SDK's own (an aborted
+  reason, like any cancel), and one the hub had to kill writes no usage row at all.
+- **Why deferred** — No history view reads why a run ended, and a column for it belongs with the
+  `runs` table the entry "A dispatched agent's result lives in process memory" proposes.
+- **Cost later** — After the fact a stall cannot be told from a cancel, so how often agents hang is
+  not countable. Fix: record the hub's stop reason with the run when that table lands.
+- **Trigger** — The `runs` table being built, or a question about how often runs stall.

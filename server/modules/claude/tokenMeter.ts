@@ -83,5 +83,7 @@ export const measureToolTokens = async (tools: Array<string>): Promise<number> =
 // The schemas, descriptions included, of these hub tools as a run's CLI is sent them.
 export const measureHubToolTokens = async (tools: Array<HubToolDefinition>): Promise<number> => {
   if (tools.length === 0) return 0;
-  return rowTokens({ systemPrompt: '', tools: [], mcpServers: hubServer(tools) }, 'mcp_tools');
+  // the timeout is never reached: measuring calls no tool
+  const server = hubServer({ tools, timeoutMs: 60_000 });
+  return rowTokens({ systemPrompt: '', tools: [], mcpServers: server }, 'mcp_tools');
 };

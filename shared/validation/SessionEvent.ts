@@ -20,10 +20,15 @@
  *                   a request, so the answer may be incomplete, and the CLI may have carried on
  *                   with a fallback model. `kind` modelChanged: the turn's usage names a model
  *                   other than the one the agent asked for (and no classifier stop explains it).
+ *                   `kind` stalled: the hub's stall watchdog stopped the run, because nothing
+ *                   arrived from the agent for the stallSeconds setting while no tool call was
+ *                   open (claude/runWatch.ts); both model fields are null.
  *                   `requestedModel` and `actualModel` are the model ids as the CLI names them
  *                   (for a stop that fell back to another model, the one it fell back to is
  *                   `actualModel`), null where unknown; `message` is a short fixed sentence that
- *                   is safe to show. At most one per turn, sent after cost and before turnEnd
+ *                   is safe to show. At most one about models per turn, sent after cost and before
+ *                   turnEnd, and a stalled one after it. A stalled run the hub had to kill has no
+ *                   cost or turnEnd: its stalled notice comes right before its error
  * turnInterrupted   a message sent with `interrupt` stopped the running turn (sessions/dispatch.ts).
  *                   Sent after that turn's turnEnd (cancelled true) and before any event of the
  *                   turn the message starts. Text the stopped turn streamed is discarded: the model
@@ -56,7 +61,7 @@ export type SessionEventBody =
     }
   | {
       type: 'turnNotice';
-      kind: 'classifierStop' | 'modelChanged';
+      kind: 'classifierStop' | 'modelChanged' | 'stalled';
       requestedModel: string | null;
       actualModel: string | null;
       message: string;

@@ -2,13 +2,15 @@ import { reportText } from '../claude/tools/contract';
 import type { AgentReport } from '../claude/tools/contract';
 
 /*
- * The message the hub sends an agent when a session it dispatched has finished and it was not
- * waiting for it (the wake-up, sessions/reports.ts): the session's report, the same text
- * wait_for_agents gives, and a line on what to do next. It is delivered like any message to the
- * agent, starting a run when the agent is idle and going into its running run otherwise, so the
- * whole message is one delimited block that says it is the hub's and not the user's.
+ * The messages the hub itself sends an agent, each one delimited block that says it is the hub's
+ * and not the user's.
  *
- * A transcript shows it flagged as the hub's (transcript.ts, withoutHubMessage). A message is
+ * The wake-up (sessions/reports.ts), when a session the agent dispatched has finished and it was
+ * not waiting for it: the session's report, the same text wait_for_agents gives, and a line on
+ * what to do next. It is delivered like any message to the agent, starting a run when the agent is
+ * idle and going into its running run otherwise. The nudges are described below.
+ *
+ * A transcript shows each flagged as the hub's (transcript.ts, withoutHubMessage). A message is
  * taken for the hub's when its whole text is one such block; a user who types one in that exact
  * shape sees their own message flagged in their own transcript, and the agent reads the same text
  * either way.
@@ -28,6 +30,21 @@ export const wakeUpMessage = (report: AgentReport): string =>
 
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');
+
+/*
+ * The two nudges (claude/runWatch.ts): sent into a running run when it has been working for a long
+ * time, or when its context has grown large, and taken by the model at its next tool boundary. They
+ * ask, and stop nothing. The text is fixed, so what one costs is measured exactly in the context
+ * breakdown, and a transcript flags it as the hub's like any hub message.
+ */
+export const RUN_NUDGE_TEXT =
+  'This run has been going for a long time. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done. Nothing else, and start no new work. This message is from the hub, not from the user.';
+
+export const CONTEXT_NUDGE_TEXT =
+  'Your context has grown large. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done, so a fresh agent can carry on from it. Nothing else, and start no new work. This message is from the hub, not from the user.';
+
+export const RUN_NUDGE_MESSAGE = [OPEN, RUN_NUDGE_TEXT, CLOSE].join('\n');
+export const CONTEXT_NUDGE_MESSAGE = [OPEN, CONTEXT_NUDGE_TEXT, CLOSE].join('\n');
 
 // A user message's text without the hub's wrapping, and whether it was a hub message.
 export const withoutHubMessage = (text: string): { text: string; fromHub: boolean } => {

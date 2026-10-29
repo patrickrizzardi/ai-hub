@@ -83,6 +83,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       turnUsd: 0,
       totalUsd: 0,
       tokens: TOKENS,
+      stalled: false,
       contextUsed: 10,
       contextMax: 200_000,
       undelivered: [],
@@ -208,7 +209,7 @@ type Call = (
 const toolsOf =
   (run: Run): Call =>
   async (tool, input, signal = new AbortController().signal) => {
-    const definition = (run.options.hubTools ?? []).find(
+    const definition = (run.options.hubTools?.tools ?? []).find(
       (candidate: HubToolDefinition) => candidate.name === tool,
     );
     if (definition === undefined) throw new Error(`the run has no ${tool}`);
@@ -472,7 +473,8 @@ describe("the hub tools in an agent's context breakdown", () => {
   // Low tier, named by the brief: the owner reads the breakdown to see what fills an agent's
   // context outside his control. Bug caught: the hub tools' descriptions and schemas missing from
   // it (or shown for an agent without them), measured from another tool set than the one a run
-  // serves, or the per-use hub texts (the interrupt note, the wake-up) not listed.
+  // serves, or the per-use hub texts (the interrupt note, the wake-up, the two nudges while they
+  // are on) not listed or not counted.
   test(
     'lists the hub tools as served, and the hub texts each use adds',
     async () => {
@@ -487,13 +489,38 @@ describe("the hub tools in an agent's context breakdown", () => {
       );
       expect(measuredHubTools.at(-1)).toHaveLength(4);
       expect(measuredHubTools.at(-1)).toContain(DISPATCH_AGENT_DESCRIPTION);
-      expect(perUse.map((item) => item.kind)).toEqual(['interruptNote', 'wakeUp']);
+      expect(perUse.map((item) => item.kind)).toEqual([
+        'interruptNote',
+        'wakeUp',
+        'runNudge',
+        'contextNudge',
+      ]);
       expect(perUse.every((item) => typeof item.tokens === 'number')).toBe(true);
+      // the stub meter counts characters: each nudge is its own measured text plus the CLI's framing
+      const { CONTEXT_NUDGE_MESSAGE, RUN_NUDGE_MESSAGE } =
+        await import('../modules/sessions/hubMessage');
+      const { MID_RUN_MESSAGE_TOKENS } = await import('../modules/claude/context/contextConstants');
+      expect(perUse.slice(2).map((item) => item.tokens)).toEqual([
+        RUN_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
+        CONTEXT_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
+      ]);
 
       const worker = await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`);
       const plain = worker.json.contextBreakdown as typeof manager.json.contextBreakdown;
       expect(plain.items.some((item: { kind: string }) => item.kind === 'hubTools')).toBe(false);
-      expect(plain.perUse.map((item: { kind: string }) => item.kind)).toEqual(['interruptNote']);
+      expect(plain.perUse.map((item: { kind: string }) => item.kind)).toEqual([
+        'interruptNote',
+        'runNudge',
+        'contextNudge',
+      ]);
+      // a nudge switched off is not listed
+      await h.api(w.user, 'PATCH', '/api/v1/settings', { runNudgeSeconds: 0 });
+      const off = (await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`)).json.contextBreakdown;
+      await h.api(w.user, 'PATCH', '/api/v1/settings', { runNudgeSeconds: null });
+      expect(off.perUse.map((item: { kind: string }) => item.kind)).toEqual([
+        'interruptNote',
+        'contextNudge',
+      ]);
     },
     LIVENESS,
   );

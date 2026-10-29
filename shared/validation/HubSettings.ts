@@ -1,0 +1,137 @@
+import * as v from 'valibot';
+
+/*
+ * The hub's own settings: one value each for the whole hub, every agent and every user, stored in
+ * the single row of `hubSettings` (migration 24) and read through server/modules/settings/.
+ *
+ * maxRunningSessions   how many of one user's sessions may have a run going at once; a dispatch
+ *                      through the hub tools that would start another is refused
+ * waitTimeoutSeconds   the longest one hub tool call may take (the CLI's cap on the hub's tool
+ *                      server); wait_for_agents answers 3 s before it
+ * runNudgeSeconds      a run's active time (waiting in wait_for_agents left out) after which the hub
+ *                      asks the agent once to finish its step and report; 0 turns it off
+ * contextNudgeTokens   the context size at which the hub asks the agent once per run to finish its
+ *                      step and report; 0 turns it off
+ * stallSeconds         how long a run may send nothing while no tool call is open before the hub
+ *                      stops it; 0 turns it off
+ *
+ * A run is one message to the agent's closing reply (the code calls it a turn).
+ *
+ * A stored value wins; a stored null means "not set here", and the value then comes from the
+ * environment variable, else the default. The bounds below apply to both.
+ */
+
+interface SettingSpec {
+  // the environment variable read when nothing is stored
+  env: string;
+  fallback: number;
+  min: number;
+  max: number;
+  // 0 is allowed below min and turns the feature off
+  zeroAllowed: boolean;
+}
+
+const DAY_SECONDS = 86_400;
+
+export const hubSettingSpecs = {
+  maxRunningSessions: {
+    env: 'HUB_MAX_RUNNING_SESSIONS',
+    fallback: 8,
+    min: 1,
+    max: 100,
+    zeroAllowed: false,
+  },
+  waitTimeoutSeconds: {
+    env: 'HUB_TOOL_TIMEOUT_SECONDS',
+    fallback: 1800,
+    min: 5,
+    max: DAY_SECONDS,
+    zeroAllowed: false,
+  },
+  runNudgeSeconds: {
+    env: 'HUB_RUN_NUDGE_SECONDS',
+    fallback: 1800,
+    min: 5,
+    max: DAY_SECONDS,
+    zeroAllowed: true,
+  },
+  contextNudgeTokens: {
+    env: 'HUB_CONTEXT_NUDGE_TOKENS',
+    fallback: 300_000,
+    min: 1000,
+    max: 1_000_000,
+    zeroAllowed: true,
+  },
+  stallSeconds: {
+    env: 'HUB_STALL_SECONDS',
+    fallback: 600,
+    min: 5,
+    max: DAY_SECONDS,
+    zeroAllowed: true,
+  },
+} as const satisfies Record<string, SettingSpec>;
+
+export type HubSettingName = keyof typeof hubSettingSpecs;
+
+export const hubSettingNames = Object.keys(hubSettingSpecs) as Array<HubSettingName>;
+
+// Whether a value is allowed for the setting: a whole number in its bounds, or 0 where 0 is "off".
+export const isAllowedValue = (name: HubSettingName, value: number): boolean => {
+  const spec: SettingSpec = hubSettingSpecs[name];
+  if (!Number.isSafeInteger(value)) return false;
+  if (value === 0 && spec.zeroAllowed) return true;
+  return value >= spec.min && value <= spec.max;
+};
+
+const boundsText = (name: HubSettingName): string => {
+  const spec: SettingSpec = hubSettingSpecs[name];
+  return `Must be a whole number from ${spec.min} to ${spec.max}${spec.zeroAllowed ? ', or 0' : ''}`;
+};
+
+const settingValue = (name: HubSettingName): v.GenericSchema<number> =>
+  v.pipe(
+    v.number(),
+    v.check((value) => isAllowedValue(name, value), boundsText(name)),
+  );
+
+/*
+ * PATCH /api/v1/settings: any subset of the settings; null clears a stored value so the
+ * environment or the default applies again. An unknown name is refused.
+ */
+export const HubSettingsPatchSchema = v.strictObject({
+  maxRunningSessions: v.optional(v.nullable(settingValue('maxRunningSessions'))),
+  waitTimeoutSeconds: v.optional(v.nullable(settingValue('waitTimeoutSeconds'))),
+  runNudgeSeconds: v.optional(v.nullable(settingValue('runNudgeSeconds'))),
+  contextNudgeTokens: v.optional(v.nullable(settingValue('contextNudgeTokens'))),
+  stallSeconds: v.optional(v.nullable(settingValue('stallSeconds'))),
+});
+
+export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
+
+// One setting as GET and PATCH return it.
+export const HubSettingSchema = v.object({
+  // the value in force
+  value: v.number(),
+  // where it comes from
+  source: v.picklist(['stored', 'environment', 'default']),
+  // what is stored, null when nothing is
+  stored: v.nullable(v.number()),
+  // what applies when nothing is stored: the environment's value, else the default
+  fallback: v.number(),
+});
+
+// GET /api/v1/settings and the answer to a PATCH: every setting, and when the row last changed.
+export const HubSettingsSchema = v.object({
+  maxRunningSessions: HubSettingSchema,
+  waitTimeoutSeconds: HubSettingSchema,
+  runNudgeSeconds: HubSettingSchema,
+  contextNudgeTokens: HubSettingSchema,
+  stallSeconds: HubSettingSchema,
+  updatedAt: v.string(),
+});
+
+export type HubSetting = v.InferOutput<typeof HubSettingSchema>;
+export type HubSettingsView = v.InferOutput<typeof HubSettingsSchema>;
+
+// The values in force, the shape everything in the hub that needs a setting reads.
+export type HubSettingValues = Record<HubSettingName, number>;
