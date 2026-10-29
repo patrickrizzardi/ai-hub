@@ -21,7 +21,19 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
   // so it is left out of the list and of what a save returns.
   api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
-    return { ...agent, contextBreakdown: await buildContextBreakdown(agent) };
+    // roles and the library sections have no backing tables yet: the backend work fills them in
+    const empty = {
+      groups: [],
+      attachedCount: 0,
+      totals: { upFront: 0, onDemand: 0, complete: true },
+    };
+    return {
+      ...agent,
+      roles: [],
+      rules: empty,
+      runbooks: empty,
+      contextBreakdown: await buildContextBreakdown(agent),
+    };
   });
 
   api.post('/agents', async (ctx: AuthedContext) => {
