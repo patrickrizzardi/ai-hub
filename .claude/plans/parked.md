@@ -694,3 +694,44 @@
   chases) or excused when it should not be. A run of the kept spike harness answers each.
 - **Trigger** — The first long-lived session, or a real miss the detector flags that one of these
   could explain.
+
+## The org chart canvas: what the UI has to do
+
+- **What** — Requirements for the org chart screens, from the owner (the logic side is in the org
+  plan's brief, not here). Two canvases over the same chart. The design canvas is a 2D flow chart:
+  shapes are agent definitions, lines between them are the relationships, the owner's own user is
+  the first node at the top, and the chart shows one hierarchy (one software developer under one
+  software architect). The running canvas shows the live session tree on the same layout: every
+  session the chart has spawned appears, so two software architects, each with their workers,
+  show as such, grouped by project, with animation along the lines for communicating, waiting
+  and finished. Each line type has its own look. Lines route themselves around boxes, never
+  through them, and lines that would overlap are staggered: a leader with five agents under it
+  shows five separate lines spread across the canvas, each ending at the agent it was dragged to,
+  never one trunk with branches. Drawing a delegate line that would make a loop, or run upward, is
+  refused in the editor with the reason; consult lines may run in any direction. The sessions view
+  lists only top-level seats (sessions with no parent: whatever sits directly under the owner;
+  several top-level seats are several sessions), and the owner can still open and message any
+  sub-agent's session from the tree, just not from that list. Roles are a library convenience: one
+  checkbox on a role checks every rule and runbook attached to it. The session UI must also say
+  a session runs on the rules it started with (see the resumed-session entry).
+- **Why deferred** — The UI is being built by another session and the org logic comes first; these
+  are recorded so none of it is lost.
+- **Cost later** — A canvas built without them gets reworked: line routing and staggering are
+  layout decisions made at the start, not styling added afterwards.
+- **Trigger** — The org chart screens being designed or built.
+
+## A transitive delegate line, so a seat can reach everything below it
+
+- **What** — The org chart's delegate line reaches only the seat it is drawn to (direct reach, a
+  chain of command: the chief of staff dispatches the tech lead, and the lead dispatches the
+  workers). A second line type would let a seat reach every seat below its target, skipping the
+  levels between. The two contradict each other, so the editor allows only one at a time between
+  the same pair of seats, and refuses a direct line to a seat already covered by a transitive one
+  above it. The owner picks per line when building the chart.
+- **Why deferred** — A good feature that nothing needs yet, and a direct line is the safer default:
+  the lead sees all of its workers' work and each agent's injected context lists only its own
+  direct lines.
+- **Cost later** — Additive: one more line type, a reach check that walks the delegate lines below
+  the target, and the context text for it; nothing built now has to change.
+- **Trigger** — The owner wanting a seat to dispatch past an intermediate level, or a chart where a
+  consult line is being used to skip a level.
