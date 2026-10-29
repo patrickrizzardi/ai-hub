@@ -1,5 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { mock } from 'bun:test';
 import pg from 'pg';
@@ -39,7 +40,8 @@ import type { startTurn } from '../modules/claude/execute';
  * real agent and spends nothing. Everything else in that module is the real one.
  *
  * Websockets: WS_ALLOWED_ORIGINS is set to TEST_ORIGIN, and `connect` opens /api/v1/ws as a user
- * with that Origin unless told otherwise.
+ * with that Origin unless told otherwise; `upgradeStatus` asks for the same upgrade and returns the
+ * status it was answered with.
  *
  * startScratchDatabase alone gives a migration test an empty scratch database and the real
  * Sequelize connection to it, with no migration run and no app.
@@ -80,6 +82,8 @@ export interface Harness {
   newAccount: (userId: number) => Promise<number>;
   // opens the session socket; null is a caller with no user, origin null sends no Origin header
   connect: (userId: number | null, options?: { origin?: string | null }) => SocketClient;
+  // the status an upgrade to the session socket is answered with, as connect would ask for it
+  upgradeStatus: (userId: number | null, options?: { origin?: string | null }) => Promise<number>;
   stop: () => Promise<void>;
 }
 
@@ -161,6 +165,43 @@ export const openSocket = (url: string, headers: Record<string, string>): Socket
     next,
     close,
   };
+};
+
+// The HTTP status a websocket upgrade to `url` is answered with: 101 when it is accepted, the
+// refusal's status otherwise. A WebSocket client reports a refusal without its status.
+export const upgradeStatus = async (
+  url: string,
+  headers: Record<string, string>,
+): Promise<number> => {
+  const { hostname, port, pathname } = new URL(url);
+  const key = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('base64');
+  const lines = [
+    `GET ${pathname} HTTP/1.1`,
+    `Host: ${hostname}:${port}`,
+    'Upgrade: websocket',
+    'Connection: Upgrade',
+    `Sec-WebSocket-Key: ${key}`,
+    'Sec-WebSocket-Version: 13',
+    ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`),
+  ];
+  return new Promise((resolve, reject) => {
+    let head = '';
+    const socket = createConnection({ host: hostname, port: Number(port) }, () => {
+      socket.write(`${lines.join('\r\n')}\r\n\r\n`);
+    });
+    socket.setEncoding('utf8');
+    socket.on('data', (chunk: string) => {
+      head += chunk;
+      const end = head.indexOf('\r\n');
+      if (end === -1) return;
+      socket.destroy();
+      resolve(Number(head.slice(0, end).split(' ')[1]));
+    });
+    socket.on('error', reject);
+    socket.on('close', () => {
+      reject(new Error(`no status line; received ${JSON.stringify(head)}`));
+    });
+  });
 };
 
 export interface HarnessOptions {
@@ -358,11 +399,17 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   };
 
   const wsUrl = `ws://127.0.0.1:${port}/api/v1/ws`;
-  const connect: Harness['connect'] = (userId, { origin = TEST_ORIGIN } = {}) =>
-    openSocket(wsUrl, {
-      ...(userId === null ? {} : { 'x-test-user': String(userId) }),
-      ...(origin === null ? {} : { origin }),
-    });
+  const socketHeaders = (
+    userId: number | null,
+    { origin = TEST_ORIGIN }: { origin?: string | null } = {},
+  ): Record<string, string> => ({
+    ...(userId === null ? {} : { 'x-test-user': String(userId) }),
+    ...(origin === null ? {} : { origin }),
+  });
+  const connect: Harness['connect'] = (userId, socketOptions) =>
+    openSocket(wsUrl, socketHeaders(userId, socketOptions));
+  const upgradeStatusOf: Harness['upgradeStatus'] = async (userId, socketOptions) =>
+    upgradeStatus(wsUrl, socketHeaders(userId, socketOptions));
 
   const stop: Harness['stop'] = async () => {
     await app.close();
@@ -380,6 +427,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     fixtureRepo,
     newAccount,
     connect,
+    upgradeStatus: upgradeStatusOf,
     stop,
   };
 };

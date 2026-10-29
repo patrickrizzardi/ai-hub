@@ -24,7 +24,7 @@
     "redis": "5.12.1",
     "sequelize": "^6.37.8",
     "valibot": "^1.5.0",
-    "yinzerflow": "0.9.0"
+    "yinzerflow": "0.10.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

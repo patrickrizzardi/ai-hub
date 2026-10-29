@@ -12,8 +12,9 @@ import { registerSessionSocket } from './ws/sessions';
  * The configured server, not yet listening. What the library already does is configuration here
  * and not code: security headers, body parsing limits, request ids, IP handling and the rate
  * limiter (counters kept in Dragonfly). What it cannot know is ours: who the caller is
- * (hooks/auth.ts), what a thrown error means (errors.ts) and which routes exist. Websocket routes
- * are registered through ws/register.ts only, which is where their authentication lives.
+ * (hooks/auth.ts), what a thrown error means (errors.ts) and which routes exist. A websocket upgrade
+ * passes the same global hooks, so requireUser refuses an unsigned one; websocket routes are
+ * registered through ws/register.ts only, which authenticates each upgrade again on its own.
  *
  * Not turned on yet, each until something needs it: CORS (no browser client yet) and the cookie
  * parser (no login yet).

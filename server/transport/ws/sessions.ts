@@ -24,8 +24,9 @@ export const SESSION_SOCKET_PATH = '/api/v1/ws';
 
 const channel = (sessionId: string): string => `session:${sessionId}`;
 
+// a reply to a connection that has closed is dropped by the library
 const reply = (ws: WsSocket, message: ServerMessage): void => {
-  if (isOpen(ws)) ws.send(JSON.stringify(message));
+  ws.send(JSON.stringify(message));
 };
 
 // Only messages written to be shown reach the client; anything else is logged and answered with a
@@ -45,7 +46,7 @@ const follow = (
   ws: WsSocket,
   sessionId: string,
 ): ((event: SessionEvent) => void) => {
-  // a connection that closed while the checks ran has nothing left to join
+  // a connection that closed while the checks ran would stay in the channel for good (register.ts)
   if (isOpen(ws)) ws.subscribe(channel(sessionId));
   return (event: SessionEvent): void => {
     app.publish(channel(sessionId), JSON.stringify(event));

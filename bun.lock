@@ -11,7 +11,7 @@
         "redis": "5.12.1",
         "sequelize": "^6.37.8",
         "valibot": "^1.5.0",
-        "yinzerflow": "0.9.0",
+        "yinzerflow": "0.10.0",
       },
       "devDependencies": {
         "@types/node": "^26.6.5",
@@ -651,7 +651,7 @@
 
     "yaml": ["yaml@2.9.1", "", { "bin": { "yaml": "bin.mjs" } }, "sha512-3NxN8+78OdzbT7C/WjGsyfPAtJaN3FNDsWxv7Y7mcDsT/oOmgW8BpyQQFFBnvZE3j9Y2Sdz1ULFLezL7Eb2yFw=="],
 
-    "yinzerflow": ["yinzerflow@0.9.0", "", { "peerDependencies": { "ioredis": "^5.0.0", "redis": "^5.0.0", "typescript": "^5.0.0" } }, "sha512-DU0PHYFeJ85HrmhGf5tQWHX7+ommpNIwNPojuyXxxmJ1kLIJ/0TyfGxCveTqFFIySeGKvmGMOF6MWu3UbqASQw=="],
+    "yinzerflow": ["yinzerflow@0.10.0", "", { "peerDependencies": { "ioredis": "^5.0.0", "redis": "^5.0.0", "typescript": "^5.0.0" } }, "sha512-QXK6PrMjPSKP6fMbUQmb0QrQ6BBT4p2sNqQTLTkt/o0g48uRmmC75zZKFqRi8NOLO0PsBQH0o+8UHpUaymnleg=="],
 
     "zod": ["zod@4.6.7", "", {}, "sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg=="],
 

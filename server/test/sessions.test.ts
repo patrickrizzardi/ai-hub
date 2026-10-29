@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { YinzerFlow } from 'yinzerflow';
 import type { RunOptions, SessionRef, startTurn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
-import { freePort, openSocket, startHarness, TEST_ORIGIN } from './harness';
+import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
 
 /*
@@ -10,9 +10,10 @@ import type { Harness, SocketClient } from './harness';
  * real database (harness.ts), with the agent runner replaced by a stub that streams a few events:
  * no real agent runs. Run with the compose stack up: see the harness header.
  *
- * Past the usual count on purpose: the upgrade gate, the registration helper, session ownership
- * and the launch checks are four separate High-tier contracts (authentication and authorization),
- * each tested at its edges; the whole flow is the one Medium-tier integration test at the end.
+ * Past the usual count on purpose: the route map, the upgrade gate, the registration helper,
+ * session ownership and the launch checks are five separate High-tier contracts (authentication
+ * and authorization), each tested at its edges; the whole flow is the one Medium-tier integration
+ * test at the end.
  */
 
 interface RunnerCall {
@@ -126,29 +127,51 @@ const nextError = async (client: SocketClient): Promise<string> => {
   return error.message as string;
 };
 
+describe('a path with no route', () => {
+  // High tier (authentication). Bug caught: the route map, an unsigned caller told 404 on a
+  // made-up path and 401 on a real one, so probing reveals which routes exist.
+  test(
+    'answers 401 unsigned and 404 signed in',
+    async () => {
+      const unsigned = await fetch(`${h.baseUrl}/api/v1/no-such-route`);
+      expect(unsigned.status).toBe(401);
+      const signedIn = await h.api(await h.newUser(), 'GET', '/api/v1/no-such-route');
+      expect(signedIn.status).toBe(404);
+    },
+    LIVENESS,
+  );
+});
+
 describe('opening the session socket', () => {
   // High tier (authentication). Bug caught: an upgrade accepted from a foreign page (cross-site
-  // websocket hijacking), from a client sending no Origin, or from nobody signed in.
+  // websocket hijacking) or from nobody signed in, or a refusal whose status says the wrong thing
+  // (401 is "sign in", 403 is "not from here").
   test.each([
-    ['a wrong origin', 'signed-in', 'https://evil.example'],
-    ['a lookalike origin', 'signed-in', `${TEST_ORIGIN}.evil.example`],
-    ['no origin', 'signed-in', null],
-    ['nobody signed in', 'anonymous', TEST_ORIGIN],
+    ['a wrong origin', 'signed-in', 'https://evil.example', 403],
+    ['a lookalike origin', 'signed-in', `${TEST_ORIGIN}.evil.example`, 403],
+    ['nobody signed in', 'anonymous', TEST_ORIGIN, 401],
+    ['nobody signed in, no origin', 'anonymous', null, 401],
   ] as const)(
     'refuses %s',
-    async (_case, who, origin) => {
+    async (_case, who, origin, status) => {
       const user = await h.newUser();
-      const client = h.connect(who === 'anonymous' ? null : user, { origin });
-      await expect(client.opened).rejects.toThrow();
+      expect(await h.upgradeStatus(who === 'anonymous' ? null : user, { origin })).toBe(status);
     },
     LIVENESS,
   );
 
-  // Paired with the refusals above: without it they would also pass if nothing could connect.
-  test(
-    'accepts a signed-in user from the allowed origin',
-    async () => {
-      const client = await opened(h.connect(await h.newUser()));
+  // Paired with the refusals above: without them these would also pass if nothing could connect.
+  // A client with no Origin header (curl, a bot, a backend such as the hub's own test client) is no
+  // browser: only a browser can be made to use a visitor's cookies, and it always sends Origin. Bug
+  // caught: that client locked out by an Origin check that stops nothing, since any client can send
+  // whatever Origin it likes.
+  test.each([
+    ['a signed-in user from the allowed origin', TEST_ORIGIN],
+    ['a signed-in client that sends no Origin header', null],
+  ] as const)(
+    'accepts %s',
+    async (_case, origin) => {
+      const client = await opened(h.connect(await h.newUser(), { origin }));
       client.send({ type: 'ping' });
       expect(await client.next((m) => m.type === 'pong')).toEqual({ type: 'pong' });
       await client.close();
@@ -156,11 +179,11 @@ describe('opening the session socket', () => {
     LIVENESS,
   );
 
-  // High tier (authentication). Bug caught: a websocket route that accepts anyone because its
-  // author wrote no upgrade handler; the library would accept it. Every route goes through the
-  // helper, so a route with no upgrade of its own must still refuse a caller with no user.
+  // High tier (authentication). Bug caught: a websocket route open to anyone on an app without the
+  // requireUser hook (a hook removed, or a route made public), because the helper stopped
+  // authenticating on its own. A bare app has no hook, so only the helper can refuse here.
   test(
-    'a route registered through the helper refuses a caller with no user',
+    'a route registered through the helper refuses a caller with no user without the hook',
     async () => {
       const { registerWsRoute } = await import('../transport/ws/register');
       const port = await freePort();
@@ -172,12 +195,17 @@ describe('opening the session socket', () => {
       registerWsRoute(app, {
         path: '/probe',
         allowedOrigins: [TEST_ORIGIN],
-        handlers: { message: (ws) => ws.send('{"type":"answered"}') },
+        handlers: {
+          message: (ws) => {
+            ws.send('{"type":"answered"}');
+          },
+        },
       });
       await app.listen();
       try {
-        const anonymous = openSocket(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN });
-        await expect(anonymous.opened).rejects.toThrow();
+        expect(await upgradeStatus(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN })).toBe(
+          401,
+        );
         const user = await h.newUser();
         const signedIn = await opened(
           openSocket(`ws://127.0.0.1:${port}/probe`, {
