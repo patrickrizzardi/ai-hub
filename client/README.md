@@ -1,0 +1,65 @@
+# Hub client
+
+The hub's web interface: a Vite, React and TypeScript single-page app styled with Tailwind. It is a
+bun workspace member (`"workspaces": ["client"]` in the root `package.json`), so its packages
+install into `client/node_modules`.
+
+## Running it
+
+Everything runs through compose. `docker compose up client` starts the Vite dev server on
+`127.0.0.1:5173` (`CLIENT_HOST_PORT` moves it). It forwards `/api`, including the session socket at
+`/api/v1/ws`, to the `server` service, so the browser talks to one origin.
+
+`bun run type-check:client` type-checks the client and is part of `bun run validate`. Tests run with
+the rest of the repo through `bun run test`; `bunfig.toml` at the root preloads a happy-dom
+environment (`test-setup.ts`) that adds only the DOM globals, leaving `fetch` and `URL` to Bun.
+
+`/dev/ui` renders every atom in its states. It exists only under `vite dev`.
+
+## Folder structure
+
+```
+src/
+  main.tsx            entry: providers, then the router
+  app/                what wraps every page
+    Providers.tsx       TanStack Query client and the shared tooltip delay
+    router.tsx          the route table
+    AppShell.tsx        top bar over the work area; pages render in its <Outlet />
+    TopBar.tsx          logo mark, section nav, meter slot, chat icon, avatar
+  components/ui/      atoms: one small typed component per file, no feature knowledge
+  features/<feature>/ one folder per page or domain (hub, library, dev); its pages, its
+                      components, and later its data hooks
+  lib/                plain TypeScript with no React: class-name join, clamp, sort helpers
+  styles/index.css    Tailwind import, font faces and every design token
+```
+
+A section appears in the top bar when it is added to `navSections` in `TopBar.tsx` and its route is
+added to `router.tsx`. A feature imports atoms from `components/ui` and helpers from `lib`; atoms
+never import from `features`. Import across folders with the `@/` alias (`@/lib/cx`).
+
+## Design tokens
+
+All colours, radii, type sizes and row heights are defined once in `src/styles/index.css` under
+`@theme`, ported from `docs/mockups/hub-draft-4.html`, and the locked rules in
+`docs/design/ui-standards.md` apply. Components use the token class names (`bg-hover`,
+`text-dim`, `rounded-control`, `text-ui`) and no raw colours. Cyan (`acc`) marks only what is live
+or clickable. Panels and controls have 3px corners, chips 2px, and nothing is a pill or carries a
+glow or shadow. The two fonts, Geist and Geist Mono, are served from the `geist` package.
+
+## Atoms
+
+`Button`, `IconButton`, `TextInput`, `TextArea` (grows by a drag grip or arrow keys, held between a
+minimum and maximum), `Select`, `Combobox` (type to filter, a "Create" row for a name that does not
+exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog`, `Tabs` (count badge slot),
+`FilterChip`, `SearchBox`, `SortableTableHeader`, `DenseRow` with `DenseList` and `DenseHeaderRow`
+(36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
+80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
+
+Radix primitives supply the behaviour for dialog, tooltip, checkbox, tabs and select. Menus and
+dialogs sit on a 1px hairline ring rather than a drop shadow.
+
+## Server state
+
+`Providers` holds a TanStack Query client. The transport rules in
+`.claude/rules/transport-and-state.md` apply: REST for reads and writes, the websocket for live
+events, and a reload over GET on page load and after every reconnect.

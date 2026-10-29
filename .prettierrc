@@ -9,5 +9,6 @@
   "arrowParens": "always",
   "endOfLine": "lf",
   "singleAttributePerLine": false,
-  "plugins": ["prettier-plugin-tailwindcss"]
+  "plugins": ["prettier-plugin-tailwindcss"],
+  "tailwindStylesheet": "./client/src/styles/index.css"
 }
