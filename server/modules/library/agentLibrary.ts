@@ -9,6 +9,7 @@ import type {
   RunbookRef,
   TokenTotals,
 } from '../../../shared/validation/AgentLibrary';
+import type { ItemAgent } from '../../../shared/validation/ItemAgents';
 import type { RoleSummary } from '../../../shared/validation/Role';
 import Role from '../../database/models/Role';
 import Rule from '../../database/models/Rules';
@@ -120,6 +121,36 @@ export const attachedItems = (
   const hand = handOf(agent, kind);
   const excluded = excludedOf(agent, kind);
   return itemsOf(library, kind).filter((item) => stateOf(item, roleIds, hand, excluded).attached);
+};
+
+// For every item of one kind, the agents that get it and why, in one pass over the agents (the
+// ItemAgents.ts contract): the list GET /rules/:id/agents answers with, and, by its length, the
+// `agentCount` of every row in the rule and runbook lists. Every item has an entry, empty when no
+// agent gets it; each list is by agent name.
+export const agentsByItem = (
+  library: Library,
+  agents: Array<AgentItems & { id: number; name: string }>,
+  kind: ItemKind,
+): Map<number, Array<ItemAgent>> => {
+  const items = itemsOf(library, kind);
+  const grouped = new Map<number, Array<ItemAgent>>(items.map((item) => [item.id, []]));
+  for (const agent of sortedByName(agents)) {
+    const roles = agentRolesOf(library, agent.roleIds);
+    const roleIds = roles.map((role) => role.id);
+    const hand = handOf(agent, kind);
+    const excluded = excludedOf(agent, kind);
+    for (const item of items) {
+      const state = stateOf(item, roleIds, hand, excluded);
+      if (!state.attached) continue;
+      grouped.get(item.id)?.push({
+        id: agent.id,
+        name: agent.name,
+        byHand: state.byHand,
+        viaRoles: roles.filter((role) => state.viaRoleIds.includes(role.id)),
+      });
+    }
+  }
+  return grouped;
 };
 
 // The first role (by name) of `roleIds` that is among the item's, and the rest of the item's

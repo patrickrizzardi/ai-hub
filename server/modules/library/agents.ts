@@ -16,7 +16,15 @@ import Runbook from '../../database/models/Runbook';
 import type { claudeTools } from '../../../shared/validation/Claude';
 import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
 import type { AgentDetail, AgentSummary, AgentView } from '../../../shared/validation/Agent';
-import { agentRolesOf, loadLibrary, ruleSection, runbookSection } from './agentLibrary';
+import type { ItemAgent } from '../../../shared/validation/ItemAgents';
+import {
+  agentRolesOf,
+  agentsByItem,
+  loadLibrary,
+  ruleSection,
+  runbookSection,
+} from './agentLibrary';
+import type { ItemKind } from './agentLibrary';
 import { LibraryError } from './errors';
 
 /*
@@ -268,6 +276,20 @@ export const findAgentSummaries = async (
     order: [['name', 'ASC']],
   });
   return agents.map(({ id, name }) => ({ id, name }));
+};
+
+// Who gets each rule or runbook of one kind, with the reason (agentLibrary.ts: the one resolver the
+// agent's tabs use), read for the user's whole library in one pass. Pass the transaction to read
+// what a save has just written.
+export const findItemAgents = async (
+  userId: number,
+  kind: ItemKind,
+  transaction?: Transaction,
+): Promise<Map<number, Array<ItemAgent>>> => {
+  const options = transaction === undefined ? {} : { transaction };
+  const library = await loadLibrary(userId, transaction);
+  const agents = await viewsOf(await Agent.findAll({ where: { userId }, ...options }), transaction);
+  return agentsByItem(library, agents, kind);
 };
 
 // The agent's detail beyond its view: its roles, and the rules and runbooks it gets with the reason

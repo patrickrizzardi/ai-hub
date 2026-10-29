@@ -5,9 +5,9 @@ import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Spinner } from '@/components/ui/Spinner';
 import { formatTokens } from '@/lib/tokens';
 
-import type { Rule, Runbook } from '../api/types';
-import { useAgents, useBulkSave } from '../api/queries';
-import { agentGets, byName } from '../logic/libraryLists';
+import type { ItemAgent, Rule, Runbook } from '../api/types';
+import { useAgents, useBulkSave, useItemAgents } from '../api/queries';
+import { byName } from '../logic/libraryLists';
 import { NameCell } from '../components/ListParts';
 import { PanelFigure, PanelSection } from '../components/PanelFigure';
 
@@ -18,10 +18,22 @@ const costNotes: Record<Rule['trigger']['by'], string> = {
 };
 
 /*
- * Who gets an item is read from the agents list (by hand, or through a shared role it does not
- * exclude), the same rule the sidebar counts with, so the two never disagree. GET /rules/:id/agents
- * and /runbooks/:id/agents are not used: they list only by-hand attachments.
+ * Who gets an item, and why, is what the server answers (GET /rules/:id/agents and
+ * /runbooks/:id/agents): by hand, or through a shared role the agent has not excluded. The client
+ * never works it out from roles itself, so the panel, the sidebar's count and the agent's own
+ * tabs cannot disagree.
  */
+
+/** How an agent gets the item, in a few words: "by hand", "via qa", or both. */
+const sourceOf = (entry: ItemAgent): string =>
+  [...(entry.byHand ? ['by hand'] : []), ...entry.viaRoles.map((role) => `via ${role.name}`)].join(
+    ' · ',
+  );
+
+const Source = ({ entry }: { readonly entry: ItemAgent | undefined }): ReactElement | null =>
+  entry === undefined ? null : (
+    <span className="flex-none truncate text-label text-faint">{sourceOf(entry)}</span>
+  );
 
 /**
  * A rule's side panel: what it costs, and every agent with a box for whether it gets the rule.
@@ -30,10 +42,9 @@ const costNotes: Record<Rule['trigger']['by'], string> = {
  */
 export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
   const agents = useAgents();
+  const users = useItemAgents('rule', rule.id);
   const bulk = useBulkSave();
-  const using = new Set(
-    (agents.data ?? []).filter((agent) => agentGets(agent, 'rule', rule)).map((agent) => agent.id),
-  );
+  const using = new Map((users.data ?? []).map((entry) => [entry.id, entry]));
   const attach = (agentId: number, on: boolean): void =>
     bulk.mutate({
       agentIds: [agentId],
@@ -47,7 +58,9 @@ export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
         note={costNotes[rule.trigger.by]}
       />
       <PanelSection heading={`Used by · ${using.size} agent${using.size === 1 ? '' : 's'}`}>
-        {agents.isPending ? <Spinner size={14} label="Loading its agents" /> : null}
+        {agents.isPending || users.isPending ? (
+          <Spinner size={14} label="Loading its agents" />
+        ) : null}
         <div role="table" aria-label="Agents using this rule" className="grid">
           {byName(agents.data ?? []).map((agent) => (
             <DenseRow
@@ -58,7 +71,11 @@ export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
               checkboxLabel={`${using.has(agent.id) ? 'Detach from' : 'Attach to'} ${agent.name}`}
               onCheckedChange={(on) => attach(agent.id, on)}
             >
-              <NameCell name={agent.name} on={using.has(agent.id)} />
+              <NameCell
+                name={agent.name}
+                on={using.has(agent.id)}
+                notes={<Source entry={using.get(agent.id)} />}
+              />
             </DenseRow>
           ))}
         </div>
@@ -74,17 +91,17 @@ export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
 
 /** A runbook's side panel: the agents that get it. */
 export const RunbookSide = ({ runbook }: { readonly runbook: Runbook }): ReactElement => {
-  const agents = useAgents();
-  const names = byName(agents.data ?? [])
-    .filter((agent) => agentGets(agent, 'runbook', runbook))
-    .map((agent) => agent.name);
+  const users = useItemAgents('runbook', runbook.id);
+  const entries = users.data ?? [];
   return (
     <PanelSection heading="Used by">
-      {agents.isPending ? (
+      {users.isPending ? (
         <Spinner size={14} label="Loading its agents" />
       ) : (
         <span className="text-label leading-normal text-dim">
-          {names.length === 0 ? 'No agents yet' : names.join(', ')}
+          {entries.length === 0
+            ? 'No agents yet'
+            : entries.map((entry) => `${entry.name} (${sourceOf(entry)})`).join(', ')}
         </span>
       )}
     </PanelSection>

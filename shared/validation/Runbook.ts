@@ -35,10 +35,13 @@ export const RunbookUpdateSchema = v.object({
 
 export type RunbookInput = v.InferOutput<typeof RunbookInputSchema>;
 
-// A runbook as the API returns it: the row plus the ids of its roles.
+// A runbook as the API returns it: the row, the ids of its roles, and `agentCount`, how many agents
+// get it (by hand, or through a shared role they have not excluded: ItemAgents.ts), worked out on
+// the server so a list never counts agents itself.
 export const RunbookViewSchema = v.object({
   ...RunbookSchema.entries,
   roleIds: v.array(v.number()),
+  agentCount: v.number(),
 });
 
 export type RunbookView = v.InferOutput<typeof RunbookViewSchema>;

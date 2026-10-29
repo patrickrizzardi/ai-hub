@@ -1,13 +1,12 @@
 import * as v from 'valibot';
-import AgentRunbook from '../../database/models/AgentRunbook';
 import Runbook from '../../database/models/Runbook';
 import RunbookRole from '../../database/models/RunbookRole';
 import { sequelize } from '../../database/models';
 import type { Transaction } from 'sequelize';
-import type { AgentSummary } from '../../../shared/validation/Agent';
+import type { ItemAgent } from '../../../shared/validation/ItemAgents';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import type { RunbookView } from '../../../shared/validation/Runbook';
-import { findAgentSummaries } from './agents';
+import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
 import { assertRolesOwned } from './roles';
 
@@ -22,13 +21,17 @@ export const viewsOfRunbooks = async (
   rows: Array<Runbook>,
   transaction?: Transaction,
 ): Promise<Array<RunbookView>> => {
-  if (rows.length === 0) return [];
+  const [first] = rows;
+  if (first === undefined) return [];
   const links = await RunbookRole.findAll({
     where: { runbookId: rows.map((row) => row.id) },
     ...(transaction === undefined ? {} : { transaction }),
   });
+  // one pass for the whole list; the rows are all one user's
+  const agents = await findItemAgents(first.userId, 'runbook', transaction);
   return rows.map((row) => ({
     ...row.get({ plain: true }),
+    agentCount: agents.get(row.id)?.length ?? 0,
     roleIds: links
       .filter((link) => link.runbookId === row.id)
       .map((link) => link.roleId)
@@ -88,7 +91,7 @@ export const saveRunbook = async (userId: number, input: unknown): Promise<Runbo
     return await sequelize.transaction(async (transaction) => {
       const created = await Runbook.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
-      return { ...created.get({ plain: true }), roleIds };
+      return viewOfRunbook(created, transaction);
     });
   } catch (error) {
     throw nameTaken('runbook', error);
@@ -112,7 +115,7 @@ export const updateRunbook = async (
         throw new LibraryError('No such runbook', 'notFound');
       }
       await replaceRoles(userId, id, roleIds, transaction);
-      return { ...updated.get({ plain: true }), roleIds };
+      return viewOfRunbook(updated, transaction);
     });
   } catch (error) {
     throw nameTaken('runbook', error);
@@ -124,15 +127,10 @@ export const deleteRunbook = async (userId: number, id: number): Promise<void> =
   if (removed === 0) throw new LibraryError('No such runbook', 'notFound');
 };
 
-// The agents that use this runbook, so a client can warn before a delete removes it from all of them.
-export const findRunbookAgents = async (
-  userId: number,
-  id: number,
-): Promise<Array<AgentSummary>> => {
+// The agents that get this runbook, by hand or through a shared role they have not excluded, each
+// with the reason (shared/validation/ItemAgents.ts), so a client can say who uses it and warn
+// before a delete removes it from all of them.
+export const findRunbookAgents = async (userId: number, id: number): Promise<Array<ItemAgent>> => {
   await findRunbookRow(userId, id);
-  const links = await AgentRunbook.findAll({ where: { runbookId: id, userId } });
-  return findAgentSummaries(
-    userId,
-    links.map((link) => link.agentId),
-  );
+  return (await findItemAgents(userId, 'runbook')).get(id) ?? [];
 };

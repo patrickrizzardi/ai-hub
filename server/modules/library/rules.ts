@@ -1,13 +1,12 @@
 import * as v from 'valibot';
-import AgentRule from '../../database/models/AgentRule';
 import Rule from '../../database/models/Rules';
 import RuleRole from '../../database/models/RuleRole';
 import { sequelize } from '../../database/models';
 import type { Transaction } from 'sequelize';
-import type { AgentSummary } from '../../../shared/validation/Agent';
+import type { ItemAgent } from '../../../shared/validation/ItemAgents';
 import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
 import type { RuleView } from '../../../shared/validation/Rule';
-import { findAgentSummaries } from './agents';
+import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
 import { assertRolesOwned } from './roles';
 
@@ -29,13 +28,17 @@ export const viewsOfRules = async (
   rows: Array<Rule>,
   transaction?: Transaction,
 ): Promise<Array<RuleView>> => {
-  if (rows.length === 0) return [];
+  const [first] = rows;
+  if (first === undefined) return [];
   const links = await RuleRole.findAll({
     where: { ruleId: rows.map((row) => row.id) },
     ...(transaction === undefined ? {} : { transaction }),
   });
+  // one pass for the whole list; the rows are all one user's
+  const agents = await findItemAgents(first.userId, 'rule', transaction);
   return rows.map((row) => ({
     ...row.get({ plain: true }),
+    agentCount: agents.get(row.id)?.length ?? 0,
     roleIds: links
       .filter((link) => link.ruleId === row.id)
       .map((link) => link.roleId)
@@ -89,7 +92,7 @@ export const saveRule = async (userId: number, input: unknown): Promise<RuleView
     return await sequelize.transaction(async (transaction) => {
       const created = await Rule.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
-      return { ...created.get({ plain: true }), roleIds };
+      return viewOfRule(created, transaction);
     });
   } catch (error) {
     throw nameTaken('rule', error);
@@ -109,7 +112,7 @@ export const updateRule = async (userId: number, id: number, input: unknown): Pr
         throw new LibraryError('No such rule', 'notFound');
       }
       await replaceRoles(userId, id, roleIds, transaction);
-      return { ...updated.get({ plain: true }), roleIds };
+      return viewOfRule(updated, transaction);
     });
   } catch (error) {
     throw nameTaken('rule', error);
@@ -121,12 +124,10 @@ export const deleteRule = async (userId: number, id: number): Promise<void> => {
   if (removed === 0) throw new LibraryError('No such rule', 'notFound');
 };
 
-// The agents that use this rule, so a client can warn before a delete removes it from all of them.
-export const findRuleAgents = async (userId: number, id: number): Promise<Array<AgentSummary>> => {
+// The agents that get this rule, by hand or through a shared role they have not excluded, each
+// with the reason (shared/validation/ItemAgents.ts), so a client can say who uses it and warn
+// before a delete removes it from all of them.
+export const findRuleAgents = async (userId: number, id: number): Promise<Array<ItemAgent>> => {
   await findRuleRow(userId, id);
-  const links = await AgentRule.findAll({ where: { ruleId: id, userId } });
-  return findAgentSummaries(
-    userId,
-    links.map((link) => link.agentId),
-  );
+  return (await findItemAgents(userId, 'rule')).get(id) ?? [];
 };

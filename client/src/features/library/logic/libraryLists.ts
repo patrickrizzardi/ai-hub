@@ -1,8 +1,9 @@
 import type { Agent, Role, Rule, Runbook } from '../api/types';
 
 /*
- * What the Library's lists derive from the list endpoints: who uses an item, where a role is used,
- * and the search and filter-chip matches. All of it reads stored ids only.
+ * What the Library's lists derive from the list endpoints: where a role is used and the search and
+ * filter-chip matches. All of it reads stored ids and counts only; who gets a rule or runbook is
+ * the server's to say (`agentCount`, GET /rules/:id/agents), never worked out here.
  */
 
 /** True when `query` (trimmed, any case) is in one of `texts`; an empty query matches all. */
@@ -10,29 +11,6 @@ export const matchesSearch = (query: string, ...texts: ReadonlyArray<string>): b
   const needle = query.trim().toLowerCase();
   return needle === '' || texts.some((text) => text.toLowerCase().includes(needle));
 };
-
-/**
- * Whether an agent gets a rule or runbook: attached by hand, or sharing a role with it and not
- * excluded. The same rule the server applies to the agent's tabs (AgentLibrary.ts), used here only
- * to count an item's agents in the sidebar.
- */
-export const agentGets = (
-  agent: Agent,
-  kind: 'rule' | 'runbook',
-  item: Rule | Runbook,
-): boolean => {
-  const byHand = (kind === 'rule' ? agent.ruleIds : agent.runbookIds).includes(item.id);
-  const excluded = (kind === 'rule' ? agent.excludedRuleIds : agent.excludedRunbookIds).includes(
-    item.id,
-  );
-  return byHand || (!excluded && item.roleIds.some((roleId) => agent.roleIds.includes(roleId)));
-};
-
-export const agentCount = (
-  agents: ReadonlyArray<Agent>,
-  kind: 'rule' | 'runbook',
-  item: Rule | Runbook,
-): number => agents.filter((agent) => agentGets(agent, kind, item)).length;
 
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
@@ -100,13 +78,12 @@ export const filterRules = (
 
 export const filterRunbooks = (
   runbooks: ReadonlyArray<Runbook>,
-  agents: ReadonlyArray<Agent>,
   query: string,
   chip: RunbookChip,
 ): Array<Runbook> =>
   runbooks.filter(
     (runbook) =>
-      (chip === 'all' || agentCount(agents, 'runbook', runbook) === 0) &&
+      (chip === 'all' || runbook.agentCount === 0) &&
       matchesSearch(query, runbook.name, runbook.description),
   );
 

@@ -452,6 +452,43 @@ describe('the rules and runbooks an agent gets', () => {
     },
     LIVENESS,
   );
+
+  // High tier (what an agent is sent, read the other way round). Bug caught: a rule's "used by"
+  // list or the list row's agentCount counting only hand attachments, or counting an agent that
+  // excluded the rule, so the panel and the sidebar disagree with what the turn is built from.
+  test(
+    'a rule lists the agents that get it, by hand or by role and not excluded, and the count agrees',
+    async () => {
+      const user = await h.newUser();
+      const dev = await role(user, 'Dev');
+      const shared = await rule(user, 'Shared', { roleIds: [dev] });
+      const [byHand, byRole, excluded] = [
+        await agent(user, 'A hand', { ruleIds: [shared] }),
+        await agent(user, 'B role', { roleIds: [dev] }),
+        await agent(user, 'C excluded', { roleIds: [dev], excludedRuleIds: [shared] }),
+      ];
+
+      const listed = await h.api(user, 'GET', `/api/v1/rules/${shared}/agents`);
+      expect(listed.status).toBe(200);
+      expect(listed.json).toEqual([
+        { id: byHand, name: 'A hand', byHand: true, viaRoles: [] },
+        { id: byRole, name: 'B role', byHand: false, viaRoles: [{ id: dev, name: 'Dev' }] },
+      ]);
+      const row = (await h.api(user, 'GET', '/api/v1/rules')).json.find(
+        (item: Json) => item.id === shared,
+      );
+      expect(row.agentCount).toBe(2);
+
+      // the turn context's own resolver reaches the same agents
+      const { effectiveRuleIds } = await import('../modules/library/agentLibrary');
+      for (const id of [byHand, byRole, excluded]) {
+        const view = (await getAgent(user, id)) as Json;
+        const gets = (await effectiveRuleIds(view)).includes(shared);
+        expect(listed.json.some((entry: Json) => entry.id === id)).toBe(gets);
+      }
+    },
+    LIVENESS,
+  );
 });
 
 describe('bulk edit of agents', () => {

@@ -17,14 +17,7 @@ import { claudeModel } from '@shared/validation/Claude';
 import type { Agent, Rule, Runbook } from './api/types';
 import { useAgents, useRules, useRunbooks } from './api/queries';
 import type { AgentChip, RuleChip, RunbookChip } from './logic/libraryLists';
-import {
-  agentCount,
-  byName,
-  filterAgents,
-  filterRules,
-  filterRunbooks,
-  ruleScope,
-} from './logic/libraryLists';
+import { byName, filterAgents, filterRules, filterRunbooks, ruleScope } from './logic/libraryLists';
 
 export type Section = 'agents' | 'rules' | 'runbooks';
 
@@ -172,9 +165,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
   const [runbookChip, setRunbookChip] = useState<RunbookChip>('all');
   const agentRows = byName(filterAgents(agents.data ?? [], search, agentChip));
   const ruleRows = byName(filterRules(rules.data ?? [], search, ruleChip));
-  const runbookRows = byName(
-    filterRunbooks(runbooks.data ?? [], agents.data ?? [], search, runbookChip),
-  );
+  const runbookRows = byName(filterRunbooks(runbooks.data ?? [], search, runbookChip));
   const isBulk = bulk && section === 'agents';
 
   const chips = {
@@ -236,7 +227,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           leading={<TriggerTag by={rule.trigger.by} />}
           title={rule.name}
           trailing={formatTokens(rule.contentTokens)}
-          meta={`${ruleScope(rule)} · ${agentsLabel(agentCount(agents.data ?? [], 'rule', rule))}`}
+          meta={`${ruleScope(rule)} · ${agentsLabel(rule.agentCount)}`}
           selected={props.selectedId === rule.id}
           onSelect={() => props.onSelect(rule.id)}
         />

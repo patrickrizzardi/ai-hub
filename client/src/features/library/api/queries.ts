@@ -1,7 +1,15 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
-import { libraryKeys, removeRow, swapAgent, swapRole, swapRule, swapRunbook } from './cache';
+import {
+  libraryKeys,
+  refreshItemUsage,
+  removeRow,
+  swapAgent,
+  swapRole,
+  swapRule,
+  swapRunbook,
+} from './cache';
 import type { ApiError } from './http';
 import { useRequest } from './http';
 import type {
@@ -10,6 +18,7 @@ import type {
   BulkPreview,
   BulkRequest,
   DeleteImpact,
+  ItemAgent,
   ItemKind,
   JoinPreview,
   Project,
@@ -50,6 +59,18 @@ export const useRunbooks = (): UseQueryResult<Array<Runbook>, ApiError> => {
   return useQuery({
     queryKey: libraryKeys.runbooks,
     queryFn: async () => request('GET', '/runbooks'),
+  });
+};
+
+/** The agents that get one rule or runbook, each with how (by hand, or through which role). */
+export const useItemAgents = (
+  kind: ItemKind,
+  id: number,
+): UseQueryResult<Array<ItemAgent>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: libraryKeys.itemAgents(kind, id),
+    queryFn: async () => request('GET', `/${itemPath[kind]}/${id}/agents`),
   });
 };
 
@@ -127,7 +148,10 @@ export const useSaveAgent = (): UseMutationResult<Agent, ApiError, AgentSave> =>
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, body }) => request<Agent>('PUT', `/agents/${id}`, body),
-    onSuccess: async (agent) => swapAgent(client, agent),
+    onSuccess: async (agent) => {
+      await swapAgent(client, agent);
+      await refreshItemUsage(client);
+    },
   });
 };
 
@@ -142,6 +166,7 @@ export const useBulkSave = (): UseMutationResult<
     mutationFn: async (body) => request<{ agents: Array<Agent> }>('PUT', '/agents/bulk', body),
     onSuccess: async ({ agents }) => {
       await Promise.all(agents.map(async (agent) => swapAgent(client, agent)));
+      await refreshItemUsage(client);
     },
   });
 };
@@ -168,8 +193,12 @@ export const useSaveItem = <Item extends Rule | Runbook>(
       } else {
         swapRunbook(client, item);
       }
-      // every agent's groups and figures follow the item's roles and counts
-      await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
+      // every agent's groups and figures follow the item's roles and counts, and who gets the item
+      await Promise.all(
+        [libraryKeys.agentDetails, libraryKeys.itemAgentsAll].map(async (queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
     },
   });
 };
@@ -195,10 +224,11 @@ export const useDeleteRole = (): UseMutationResult<undefined, ApiError, number> 
     onSuccess: async (_nothing, id) => {
       client.setQueryData<Array<Role>>(libraryKeys.roles, (list) => removeRow(list, id));
       await Promise.all(
-        [libraryKeys.agents, libraryKeys.agentDetails, libraryKeys.rules, libraryKeys.runbooks].map(
-          async (queryKey) => client.invalidateQueries({ queryKey }),
+        [libraryKeys.agents, libraryKeys.agentDetails].map(async (queryKey) =>
+          client.invalidateQueries({ queryKey }),
         ),
       );
+      await refreshItemUsage(client);
     },
   });
 };

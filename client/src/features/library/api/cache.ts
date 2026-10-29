@@ -10,6 +10,9 @@ export const libraryKeys = {
   agentDetails: ['library', 'agent'] as const,
   rules: ['library', 'rules'] as const,
   runbooks: ['library', 'runbooks'] as const,
+  itemAgentsAll: ['library', 'itemAgents'] as const,
+  itemAgents: (kind: 'rule' | 'runbook', id: number) =>
+    ['library', 'itemAgents', kind, id] as const,
   roles: ['library', 'roles'] as const,
   tools: ['library', 'tools'] as const,
   projects: ['library', 'projects'] as const,
@@ -48,6 +51,19 @@ export const swapAgent = async (client: QueryClient, agent: Agent): Promise<void
     detail === undefined ? undefined : { ...detail, ...agent },
   );
   await client.invalidateQueries({ queryKey: libraryKeys.agent(agent.id) });
+};
+
+/**
+ * Who gets a rule or runbook is worked out by the server from every agent, so a change to an agent
+ * (its roles, its attachments, its exclusions, or its deletion) makes every item's agent list and
+ * `agentCount` stale: they are re-read, never recomputed here.
+ */
+export const refreshItemUsage = async (client: QueryClient): Promise<void> => {
+  await Promise.all(
+    [libraryKeys.rules, libraryKeys.runbooks, libraryKeys.itemAgentsAll].map(async (queryKey) =>
+      client.invalidateQueries({ queryKey }),
+    ),
+  );
 };
 
 export const swapRule = (client: QueryClient, rule: Rule): void => {

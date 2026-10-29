@@ -7,7 +7,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 
 import type { Transport } from './api/http';
 import { TransportProvider } from './api/http';
-import type { Agent, AgentDetailView, Project, Role, Rule, Runbook } from './api/types';
+import type { Agent, AgentDetailView, ItemAgent, Project, Role, Rule, Runbook } from './api/types';
 import { LibraryPage } from './LibraryPage';
 
 /*
@@ -63,6 +63,7 @@ const rule = (
   createdAt: stamp,
   updatedAt: stamp,
   roleIds,
+  agentCount: 0,
 });
 
 export const makeLibrary = (): {
@@ -93,6 +94,7 @@ export const makeLibrary = (): {
       createdAt: stamp,
       updatedAt: stamp,
       roleIds: [],
+      agentCount: 0,
     },
   ],
   roles: [
@@ -234,6 +236,32 @@ type Handler = (library: Library, match: RegExpMatchArray, body: unknown) => Res
 
 const id = (match: RegExpMatchArray): number => Number(match[1]);
 
+const itemOf = <Item extends Rule | Runbook>(rows: Array<Item>, match: RegExpMatchArray): Item => {
+  const row = rows.find((candidate) => candidate.id === id(match));
+  if (row === undefined) {
+    throw new Error(`The test server has no item ${id(match)}`);
+  }
+  return row;
+};
+
+/**
+ * The agents that get a rule or runbook, as GET /rules/:id/agents answers: by hand, or through a
+ * role they share with it and have not excluded. The stand-in for the server's resolver.
+ */
+const gettersOf = (library: Library, item: Rule | Runbook): Array<ItemAgent> => {
+  const isRule = 'trigger' in item;
+  return library.agents.flatMap((row) => {
+    const byHand = (isRule ? row.ruleIds : row.runbookIds).includes(item.id);
+    const excluded = (isRule ? row.excludedRuleIds : row.excludedRunbookIds).includes(item.id);
+    const viaRoles = library.roles
+      .filter((role) => row.roleIds.includes(role.id) && item.roleIds.includes(role.id))
+      .map(({ id: roleId, name }) => ({ id: roleId, name }));
+    return byHand || (viaRoles.length > 0 && !excluded)
+      ? [{ id: row.id, name: row.name, byHand, viaRoles }]
+      : [];
+  });
+};
+
 const routes: Array<[string, RegExp, Handler]> = [
   ['GET', /^\/agents$/, (library) => json(library.agents)],
   [
@@ -277,8 +305,28 @@ const routes: Array<[string, RegExp, Handler]> = [
       return json({ agents: library.agents.filter((row) => request.agentIds.includes(row.id)) });
     },
   ],
-  ['GET', /^\/rules$/, (library) => json(library.rules)],
-  ['GET', /^\/runbooks$/, (library) => json(library.runbooks)],
+  [
+    'GET',
+    /^\/rules$/,
+    (library) =>
+      json(library.rules.map((row) => ({ ...row, agentCount: gettersOf(library, row).length }))),
+  ],
+  [
+    'GET',
+    /^\/rules\/(\d+)\/agents$/,
+    (library, match) => json(gettersOf(library, itemOf(library.rules, match))),
+  ],
+  [
+    'GET',
+    /^\/runbooks$/,
+    (library) =>
+      json(library.runbooks.map((row) => ({ ...row, agentCount: gettersOf(library, row).length }))),
+  ],
+  [
+    'GET',
+    /^\/runbooks\/(\d+)\/agents$/,
+    (library, match) => json(gettersOf(library, itemOf(library.runbooks, match))),
+  ],
   ['GET', /^\/roles$/, (library) => json(library.roles)],
   [
     'GET',
