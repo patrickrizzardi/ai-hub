@@ -10,7 +10,10 @@ export const TabsList = ({
   ...rest
 }: ComponentProps<typeof RadixTabs.List>): ReactElement => (
   <RadixTabs.List
-    className={cx('flex flex-none gap-1 border-b border-line px-3.5', className)}
+    className={cx(
+      'flex flex-none [scrollbar-width:none] gap-1 overflow-x-auto border-b border-line px-3.5',
+      className,
+    )}
     {...rest}
   />
 );

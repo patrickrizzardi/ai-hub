@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { InlineNotice } from '@/components/ui/InlineNotice';
-import { formatTokens } from '@/lib/tokens';
+import { formatTokenDelta, formatTokens } from '@/lib/tokens';
 
 import type { Agent, BulkPreview } from '../api/types';
 import { PanelSection } from '../components/PanelFigure';
@@ -52,7 +52,7 @@ export const BulkSide = ({
       {onDemand.length > 0 ? (
         <InlineNotice tip="Glob and relevance rules load only when they fire, so they are not in these totals.">
           {onDemand
-            .map((entry) => `${entry.agent.name} +${formatTokens(entry.delta.onDemand)}`)
+            .map((entry) => `${entry.agent.name} ${formatTokenDelta(entry.delta.onDemand)}`)
             .join(', ')}{' '}
           more when triggered rules fire
         </InlineNotice>

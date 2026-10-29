@@ -1,4 +1,4 @@
-import type { AgentDetail, AgentSummary, AgentView } from '@shared/validation/Agent';
+import type { AgentDetail, AgentView } from '@shared/validation/Agent';
 import type { BulkAgentPreview, BulkAgentRequest } from '@shared/validation/BulkAgent';
 import type { ProjectAttributes } from '@shared/validation/Project';
 import type { RoleAttributes } from '@shared/validation/Role';
@@ -27,7 +27,6 @@ export type Runbook = Wire<RunbookView>;
 export type Role = Wire<RoleAttributes>;
 export type Project = Wire<Omit<ProjectAttributes, 'userId'>>;
 export type Tools = ToolCatalog;
-export type AgentRef = AgentSummary;
 export type JoinPreview = RoleJoinPreview;
 export type DeleteImpact = RoleDeleteImpact;
 export type BulkPreview = BulkAgentPreview;

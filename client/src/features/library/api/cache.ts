@@ -13,9 +13,6 @@ export const libraryKeys = {
   roles: ['library', 'roles'] as const,
   tools: ['library', 'tools'] as const,
   projects: ['library', 'projects'] as const,
-  itemAgents: (kind: 'rule' | 'runbook', id: number) =>
-    ['library', 'itemAgents', kind, id] as const,
-  itemAgentsAll: ['library', 'itemAgents'] as const,
   joinPreview: (roleId: number, kind: 'rule' | 'runbook', itemId: number | null) =>
     ['library', 'joinPreview', roleId, kind, itemId] as const,
   deleteImpact: (roleId: number) => ['library', 'deleteImpact', roleId] as const,
@@ -50,10 +47,7 @@ export const swapAgent = async (client: QueryClient, agent: Agent): Promise<void
   client.setQueryData<AgentDetailView>(libraryKeys.agent(agent.id), (detail) =>
     detail === undefined ? undefined : { ...detail, ...agent },
   );
-  await Promise.all([
-    client.invalidateQueries({ queryKey: libraryKeys.agent(agent.id) }),
-    client.invalidateQueries({ queryKey: libraryKeys.itemAgentsAll }),
-  ]);
+  await client.invalidateQueries({ queryKey: libraryKeys.agent(agent.id) });
 };
 
 export const swapRule = (client: QueryClient, rule: Rule): void => {

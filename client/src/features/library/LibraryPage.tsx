@@ -241,7 +241,11 @@ export const LibraryPage = (): ReactElement => {
         {pane.main}
       </Panel>
       <Panel tone="rail" aria-label="Details">
-        <div className="grid content-start gap-3.5 overflow-auto px-4 pt-4 pb-4">{pane.side}</div>
+        {pane.side === null ? null : (
+          <div className="grid content-start gap-3.5 overflow-auto border-b border-line-solid px-4 pt-4 pb-4">
+            {pane.side}
+          </div>
+        )}
       </Panel>
     </Regions>
   );

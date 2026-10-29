@@ -278,20 +278,6 @@ const routes: Array<[string, RegExp, Handler]> = [
     },
   ],
   ['GET', /^\/rules$/, (library) => json(library.rules)],
-  [
-    'GET',
-    /^\/rules\/(\d+)\/agents$/,
-    (library, match) => {
-      const target = library.rules.find((candidate) => candidate.id === id(match));
-      const users = library.agents.filter(
-        (row) =>
-          target !== undefined &&
-          (row.ruleIds.includes(target.id) ||
-            target.roleIds.some((roleId) => row.roleIds.includes(roleId))),
-      );
-      return json(users.map((row) => ({ id: row.id, name: row.name })));
-    },
-  ],
   ['GET', /^\/runbooks$/, (library) => json(library.runbooks)],
   ['GET', /^\/roles$/, (library) => json(library.roles)],
   [

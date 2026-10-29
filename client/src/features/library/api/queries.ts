@@ -7,7 +7,6 @@ import { useRequest } from './http';
 import type {
   Agent,
   AgentDetailView,
-  AgentRef,
   BulkPreview,
   BulkRequest,
   DeleteImpact,
@@ -73,19 +72,6 @@ export const useProjects = (): UseQueryResult<Array<Project>, ApiError> => {
   return useQuery({
     queryKey: libraryKeys.projects,
     queryFn: async () => request('GET', '/projects'),
-  });
-};
-
-/** The agents that get a rule or runbook, by role or by hand. */
-export const useItemAgents = (
-  kind: ItemKind,
-  id: number | null,
-): UseQueryResult<Array<AgentRef>, ApiError> => {
-  const request = useRequest();
-  return useQuery({
-    queryKey: libraryKeys.itemAgents(kind, id ?? 0),
-    queryFn: async () => request('GET', `/${itemPath[kind]}/${id}/agents`),
-    enabled: id !== null,
   });
 };
 
@@ -182,11 +168,8 @@ export const useSaveItem = <Item extends Rule | Runbook>(
       } else {
         swapRunbook(client, item);
       }
-      // the agents that get the item, and their figures, follow its roles
-      await Promise.all([
-        client.invalidateQueries({ queryKey: libraryKeys.itemAgents(kind, item.id) }),
-        client.invalidateQueries({ queryKey: libraryKeys.agentDetails }),
-      ]);
+      // every agent's groups and figures follow the item's roles and counts
+      await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
     },
   });
 };

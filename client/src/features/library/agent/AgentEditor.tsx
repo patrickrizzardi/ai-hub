@@ -11,7 +11,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { inBackground } from '@/lib/background';
 
 import type { AgentDetailView } from '../api/types';
-import { useAgent, useProjects, useSaveAgent, useTools } from '../api/queries';
+import { useAgent, useProjects, useRules, useSaveAgent, useTools } from '../api/queries';
 import type { AgentDraft, GroupKind } from '../logic/agentDraft';
 import {
   draftFromAgent,
@@ -93,6 +93,12 @@ const LoadedAgentEditor = ({
   const tools = useTools();
   const projects = useProjects();
   const { roles } = useRoleOptions();
+  const rules = useRules();
+  const globs = new Map(
+    (rules.data ?? []).flatMap((rule) =>
+      rule.trigger.by === 'GLOB' ? [[rule.id, rule.trigger.globs] as const] : [],
+    ),
+  );
   const save = useSaveAgent();
   const draft = storedDraft ?? draftFromAgent(agent);
   const dirty = isDraftDirty(draft, agent);
@@ -204,6 +210,7 @@ const LoadedAgentEditor = ({
             groups={agent.rules.groups}
             draft={draft}
             roles={roles}
+            globs={globs}
             savedRoleIds={agent.roleIds}
             onToggle={toggle('rule')}
             onToggleGroup={toggleGroup('rule')}
@@ -216,6 +223,7 @@ const LoadedAgentEditor = ({
             groups={agent.runbooks.groups}
             draft={draft}
             roles={roles}
+            globs={globs}
             savedRoleIds={agent.roleIds}
             onToggle={toggle('runbook')}
             onToggleGroup={toggleGroup('runbook')}

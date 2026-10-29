@@ -88,7 +88,10 @@ export const ListBox = ({
             }
           }
         }}
-        className={cx('grid min-h-0 flex-1 content-start overflow-auto outline-none', className)}
+        className={cx(
+          'group/listbox grid min-h-0 flex-1 content-start overflow-auto outline-none',
+          className,
+        )}
       >
         {children}
       </div>
@@ -181,7 +184,8 @@ export const ListItem = ({
           ? 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]'
           : 'hover:bg-surface-2',
         dimmed && 'opacity-55',
-        active && 'outline-1 -outline-offset-1 outline-acc-edge',
+        active &&
+          'group-focus-visible/listbox:outline-1 group-focus-visible/listbox:-outline-offset-1 group-focus-visible/listbox:outline-acc-edge',
       )}
     >
       {hasLead ? <span className="flex items-center">{lead}</span> : null}

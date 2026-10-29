@@ -28,6 +28,16 @@ import {
 
 export type Section = 'agents' | 'rules' | 'runbooks';
 
+/** "opus · high · You execute exactly one phase…": settings, then the definition's first line. */
+const agentMeta = (agent: Agent): string => {
+  const firstLine = agent.definition
+    .split('\n')
+    .find((line) => line.trim() !== '')
+    ?.trim();
+  const settings = `${agent.defaultModel} · ${agent.defaultEffort}`;
+  return firstLine === undefined ? settings : `${settings} · ${firstLine}`;
+};
+
 const agentsLabel = (count: number): string => `${count} agent${count === 1 ? '' : 's'}`;
 
 const triggerTones = { ALWAYS: 'text-acc', GLOB: 'text-acc-2', RELEVANCE: 'text-warn' } as const;
@@ -125,7 +135,7 @@ const AgentRows = ({
         <ListItem
           key={agent.id}
           title={agent.name}
-          meta={`${agent.defaultModel} · ${agent.defaultEffort}`}
+          meta={agentMeta(agent)}
           {...(props.bulk
             ? {
                 checked: picked,
@@ -247,7 +257,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
 
   return (
     <>
-      <div className="grid flex-none gap-2 p-3">
+      <div className="grid flex-none grid-cols-[minmax(0,1fr)] gap-2 p-3">
         <SegmentedControl<Section>
           aria-label="Library section"
           value={section}

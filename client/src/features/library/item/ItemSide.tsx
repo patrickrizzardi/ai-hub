@@ -6,8 +6,8 @@ import { Spinner } from '@/components/ui/Spinner';
 import { formatTokens } from '@/lib/tokens';
 
 import type { Rule, Runbook } from '../api/types';
-import { useAgents, useBulkSave, useItemAgents } from '../api/queries';
-import { byName } from '../logic/libraryLists';
+import { useAgents, useBulkSave } from '../api/queries';
+import { agentGets, byName } from '../logic/libraryLists';
 import { NameCell } from '../components/ListParts';
 import { PanelFigure, PanelSection } from '../components/PanelFigure';
 
@@ -17,6 +17,12 @@ const costNotes: Record<Rule['trigger']['by'], string> = {
   RELEVANCE: 'only when picked as relevant',
 };
 
+/*
+ * Who gets an item is read from the agents list (by hand, or through a shared role it does not
+ * exclude), the same rule the sidebar counts with, so the two never disagree. GET /rules/:id/agents
+ * and /runbooks/:id/agents are not used: they list only by-hand attachments.
+ */
+
 /**
  * A rule's side panel: what it costs, and every agent with a box for whether it gets the rule.
  * A tick saves at once for that one agent through the bulk endpoint, the same change the agent's
@@ -24,9 +30,10 @@ const costNotes: Record<Rule['trigger']['by'], string> = {
  */
 export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
   const agents = useAgents();
-  const users = useItemAgents('rule', rule.id);
   const bulk = useBulkSave();
-  const using = new Set(users.data?.map((agent) => agent.id) ?? []);
+  const using = new Set(
+    (agents.data ?? []).filter((agent) => agentGets(agent, 'rule', rule)).map((agent) => agent.id),
+  );
   const attach = (agentId: number, on: boolean): void =>
     bulk.mutate({
       agentIds: [agentId],
@@ -40,16 +47,14 @@ export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
         note={costNotes[rule.trigger.by]}
       />
       <PanelSection heading={`Used by · ${using.size} agent${using.size === 1 ? '' : 's'}`}>
-        {users.isPending || agents.isPending ? (
-          <Spinner size={14} label="Loading its agents" />
-        ) : null}
+        {agents.isPending ? <Spinner size={14} label="Loading its agents" /> : null}
         <div role="table" aria-label="Agents using this rule" className="grid">
           {byName(agents.data ?? []).map((agent) => (
             <DenseRow
               key={agent.id}
               columns="16px minmax(0,1fr)"
               checked={using.has(agent.id)}
-              checkboxDisabled={bulk.isPending || users.isFetching}
+              checkboxDisabled={bulk.isPending}
               checkboxLabel={`${using.has(agent.id) ? 'Detach from' : 'Attach to'} ${agent.name}`}
               onCheckedChange={(on) => attach(agent.id, on)}
             >
@@ -69,11 +74,13 @@ export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => {
 
 /** A runbook's side panel: the agents that get it. */
 export const RunbookSide = ({ runbook }: { readonly runbook: Runbook }): ReactElement => {
-  const users = useItemAgents('runbook', runbook.id);
-  const names = byName(users.data ?? []).map((agent) => agent.name);
+  const agents = useAgents();
+  const names = byName(agents.data ?? [])
+    .filter((agent) => agentGets(agent, 'runbook', runbook))
+    .map((agent) => agent.name);
   return (
     <PanelSection heading="Used by">
-      {users.isPending ? (
+      {agents.isPending ? (
         <Spinner size={14} label="Loading its agents" />
       ) : (
         <span className="text-label leading-normal text-dim">

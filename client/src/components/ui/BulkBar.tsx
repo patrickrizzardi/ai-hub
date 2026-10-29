@@ -25,7 +25,7 @@ export const BulkBar = ({
 }: BulkBarProps): ReactElement => {
   const all = total > 0 && selected === total;
   return (
-    <div className="mx-2 mb-1.5 flex flex-none items-center gap-2.5 rounded-control bg-acc-soft px-3 py-2 text-ui leading-none font-medium text-acc">
+    <div className="mx-2 mb-1.5 flex flex-none flex-wrap items-center gap-x-2.5 gap-y-1.5 rounded-control bg-acc-soft px-3 py-2 text-ui leading-none font-medium whitespace-nowrap text-acc">
       <Checkbox
         checked={selected === 0 ? false : all || 'indeterminate'}
         onCheckedChange={(tick) => (tick && !all ? onSelectAll() : onClear())}

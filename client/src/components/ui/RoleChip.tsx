@@ -34,7 +34,7 @@ export const RoleChip = ({
   const look = cx(
     'inline-flex items-center gap-1.5 rounded-chip leading-none whitespace-nowrap',
     size === 'md'
-      ? 'px-[9px] py-[5px] text-small font-medium'
+      ? 'px-[9px] py-[5px] font-mono text-small font-medium'
       : 'px-1.5 py-0.5 font-mono text-meta font-medium',
     partial ? 'bg-surface-2 text-dim' : 'bg-acc-soft text-acc',
   );

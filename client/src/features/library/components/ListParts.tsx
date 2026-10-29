@@ -100,7 +100,7 @@ export const NameCell = ({
       className={cx(
         'truncate',
         on ? 'font-medium text-fg' : 'text-dim',
-        struck && 'text-faint line-through decoration-line-solid',
+        struck && 'text-faint line-through decoration-faint',
       )}
     >
       {name}

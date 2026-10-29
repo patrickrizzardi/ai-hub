@@ -49,8 +49,14 @@ const triggerScope = {
   RELEVANCE: 'picked by relevance',
 };
 
-const scopeOf = (item: Item): string =>
-  isRule(item) ? triggerScope[item.trigger] : item.description;
+/** Where an item loads: a GLOB rule's own patterns when the rules list has them. */
+const scopeOf = (item: Item, globs: ReadonlyMap<number, ReadonlyArray<string>>): string => {
+  if (!isRule(item)) {
+    return item.description;
+  }
+  const patterns = item.trigger === 'GLOB' ? globs.get(item.id) : undefined;
+  return patterns === undefined ? triggerScope[item.trigger] : patterns.join(', ');
+};
 
 const sumTokens = (items: ReadonlyArray<Item>): number =>
   items.reduce((total, item) => total + (item.tokens ?? 0), 0);
@@ -114,6 +120,7 @@ interface Shared {
   readonly kind: 'rule' | 'runbook';
   readonly draft: AgentDraft;
   readonly roleName: ReadonlyMap<number, string>;
+  readonly globs: ReadonlyMap<number, ReadonlyArray<string>>;
   readonly onToggle: (id: number, group: GroupKind) => void;
   readonly onOpen: (id: number) => void;
 }
@@ -191,7 +198,7 @@ const ItemRow = ({
           notes={<ItemNotes state={state} group={group} also={also} />}
         />
         <TagCell tag={isRule(item) ? item.trigger : 'header'} />
-        <ScopeCell prose={!isRule(item)}>{scopeOf(item)}</ScopeCell>
+        <ScopeCell prose={!isRule(item)}>{scopeOf(item, shared.globs)}</ScopeCell>
         <FigureCell>{formatTokens(item.tokens)}</FigureCell>
         <ChevronCell open={opened} />
       </DenseRow>
@@ -275,14 +282,18 @@ const ItemGroup = ({
   );
 };
 
-const cellOf = (item: Item, key: string): string | number => {
+const cellOf = (
+  item: Item,
+  key: string,
+  globs: ReadonlyMap<number, ReadonlyArray<string>>,
+): string | number => {
   if (key === 'tokens') {
     return item.tokens ?? Number.NaN;
   }
   if (key === 'trigger') {
     return isRule(item) ? item.trigger : 'header';
   }
-  return key === 'scope' ? scopeOf(item) : item.name;
+  return key === 'scope' ? scopeOf(item, globs) : item.name;
 };
 
 const groupKey = (group: Group): string => `${group.kind}:${group.role?.id ?? 'none'}`;
@@ -292,6 +303,8 @@ interface RoleItemsTabProps {
   readonly groups: ReadonlyArray<Group>;
   readonly draft: AgentDraft;
   readonly roles: ReadonlyArray<Role>;
+  /** A GLOB rule's patterns by id, from the rules list: the agent's groups carry only the trigger. */
+  readonly globs: ReadonlyMap<number, ReadonlyArray<string>>;
   /** The roles the agent has as saved: the server grouped the tab by these. */
   readonly savedRoleIds: ReadonlyArray<number>;
   readonly onToggle: (id: number, group: GroupKind) => void;
@@ -309,6 +322,7 @@ export const RoleItemsTab = ({
   groups,
   draft,
   roles,
+  globs,
   savedRoleIds,
   onToggle,
   onToggleGroup,
@@ -321,7 +335,7 @@ export const RoleItemsTab = ({
   // groups whose open state the user flipped from its default (open, except "available")
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set());
   const roleName = new Map(roles.map((role) => [role.id, role.name]));
-  const shared: Shared = { kind, draft, roleName, onToggle, onOpen };
+  const shared: Shared = { kind, draft, roleName, globs, onToggle, onOpen };
 
   const all = groups.flatMap((group) => group.items.map((item) => ({ item, group })));
   const count = (state: State): number =>
@@ -413,7 +427,7 @@ export const RoleItemsTab = ({
               ? shown
               : sortRows(
                   shown,
-                  (item) => cellOf(item, sort.key),
+                  (item) => cellOf(item, sort.key, globs),
                   sort.key === 'tokens' ? 'number' : 'text',
                   sort.direction,
                 );

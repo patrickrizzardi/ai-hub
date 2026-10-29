@@ -172,7 +172,9 @@ export const BulkTools = ({
         <Group
           key={`${group.source}:${group.category}`}
           label={group.label}
-          source={group.source === 'custom' ? 'custom' : 'built-in'}
+          source={
+            group.source === 'custom' ? <span className="text-acc-2">custom</span> : 'built-in'
+          }
         >
           {group.tools.map((tool) => (
             <BulkRow
