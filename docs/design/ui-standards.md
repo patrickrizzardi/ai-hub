@@ -13,7 +13,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 - Palette: Arc Graphite. Neutral near-black base; cyan is the one accent, used only where something is live or clickable.
 - Type: Geist for everything, Geist Mono for numbers and code; labels in sentence case.
-- Surface: one continuous surface split by 1px hairlines, not floating cards. Side areas sit one shade darker than the work area.
+- Surface: one continuous surface split by 1px hairlines, not floating cards. The frame (top bar, top strip and side panels) sits a shade lighter than the work area in the middle, as the approved mockup draws it (frame `#0e1013`, work area `#0c0d0f`).
 - Corners: 3px on panels and controls, 2px on chips; no pill shapes.
 
 ## Navigation

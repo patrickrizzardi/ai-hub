@@ -2,9 +2,15 @@ import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { LibraryNameSchema } from './LibraryItem';
 
+// Where a project's workspace is: 'cloning' while a clone from GitHub runs (it runs after the
+// request that created the project answers), then 'ready', or 'failed' with `failure` set. A
+// project made without an address is 'ready' at once. Only a 'ready' project can be launched in.
+export const projectStatus = ['cloning', 'ready', 'failed'] as const;
+
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
-// null if that account is deleted.
+// null if that account is deleted. `failure` is fixed text a user may be shown, set exactly when
+// the status is 'failed'; the clone's own output never reaches it.
 export const ProjectSchema = v.object({
   id: v.number(),
   userId: v.number(),
@@ -12,6 +18,8 @@ export const ProjectSchema = v.object({
   name: v.string(),
   githubUrl: v.nullable(v.pipe(v.string(), v.url())),
   workspacePath: v.nullable(v.string()),
+  status: v.picklist(projectStatus),
+  failure: v.nullable(v.string()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -20,7 +28,14 @@ export type ProjectAttributes = v.InferOutput<typeof ProjectSchema>;
 
 export type ProjectCreationAttributes = Optional<
   ProjectAttributes,
-  'id' | 'accountId' | 'githubUrl' | 'workspacePath' | 'createdAt' | 'updatedAt'
+  | 'id'
+  | 'accountId'
+  | 'githubUrl'
+  | 'workspacePath'
+  | 'status'
+  | 'failure'
+  | 'createdAt'
+  | 'updatedAt'
 >;
 
 /*

@@ -4,6 +4,10 @@ import type { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import AgentProject from '../../database/models/AgentProject';
+import AgentRole from '../../database/models/AgentRole';
+import AgentRuleExclusion from '../../database/models/AgentRuleExclusion';
+import AgentRunbookExclusion from '../../database/models/AgentRunbookExclusion';
+import Role from '../../database/models/Role';
 import AgentRule from '../../database/models/AgentRule';
 import AgentRunbook from '../../database/models/AgentRunbook';
 import Project from '../../database/models/Project';
@@ -11,20 +15,22 @@ import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
 import type { claudeTools } from '../../../shared/validation/Claude';
 import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
-import type { AgentSummary, AgentView } from '../../../shared/validation/Agent';
+import type { AgentDetail, AgentSummary, AgentView } from '../../../shared/validation/Agent';
+import { agentRolesOf, loadLibrary, ruleSection, runbookSection } from './agentLibrary';
 import { LibraryError } from './errors';
 
 /*
  * A user's agents: every way to read and write them, shaped like rules.ts (see there for how
- * ownership, validation and errors work). An agent is its own row plus the rules, runbooks and
- * projects it uses, so a save writes them in one transaction and every read returns them
+ * ownership, validation and errors work). An agent is its own row plus the roles, rules, runbooks
+ * and projects it uses and the rules and runbooks it excludes (agentLibrary.ts says what they
+ * add up to), so a save writes them in one transaction and every read returns them
  * (AgentView). A project link is the agent's permission to be launched in that project
  * (projects/launch.ts checks it). An update replaces the whole set of links, which makes it
  * idempotent: the same body twice leaves the same agent. The links cannot cross users: the ids are
  * checked against the caller's own rows here, and the composite foreign keys in the database
  * refuse it anyway. The definition and tools counts start null and are nulled by the database when
  * either changes; the count worker (countWorker.ts) fills them in. Deleting an agent also removes
- * its links to rules, runbooks and projects (the join tables cascade). Agent names are not unique,
+ * its links and exclusions (the join tables cascade). Agent names are not unique,
  * so a save has no 'conflict' to report.
  */
 
@@ -52,39 +58,53 @@ const idsByAgent = <T extends LinkRow>(
   return grouped;
 };
 
-// What an agent uses: the ids of its rules, runbooks and projects.
-interface AgentLinks {
+// What an agent uses: the ids of its roles, rules, runbooks and projects, and of the rules and
+// runbooks it excludes.
+export interface AgentLinks {
+  roleIds: Array<number>;
   ruleIds: Array<number>;
   runbookIds: Array<number>;
   projectIds: Array<number>;
+  excludedRuleIds: Array<number>;
+  excludedRunbookIds: Array<number>;
 }
 
-// Roles and exclusions have no tables yet: the backend work replaces the empty lists below with
-// the stored ones.
 const toView = (agent: Agent, links: AgentLinks): AgentView => ({
   ...agent.get({ plain: true }),
   ...links,
-  roleIds: [],
-  excludedRuleIds: [],
-  excludedRunbookIds: [],
 });
 
-const viewsOf = async (agents: Array<Agent>): Promise<Array<AgentView>> => {
+// The agents as views. The reads run one after another: with a transaction they share its one
+// connection, and without one the agents are few and each read is a single indexed query.
+export const viewsOf = async (
+  agents: Array<Agent>,
+  transaction?: Transaction,
+): Promise<Array<AgentView>> => {
   if (agents.length === 0) return [];
-  const agentId = agents.map((agent) => agent.id);
-  const [ruleLinks, runbookLinks, projectLinks] = await Promise.all([
-    AgentRule.findAll({ where: { agentId } }),
-    AgentRunbook.findAll({ where: { agentId } }),
-    AgentProject.findAll({ where: { agentId } }),
-  ]);
-  const rules = idsByAgent(ruleLinks, (link) => link.ruleId);
-  const runbooks = idsByAgent(runbookLinks, (link) => link.runbookId);
-  const projects = idsByAgent(projectLinks, (link) => link.projectId);
+  const options = {
+    where: { agentId: agents.map((agent) => agent.id) },
+    ...(transaction === undefined ? {} : { transaction }),
+  };
+  const roles = idsByAgent(await AgentRole.findAll(options), (link) => link.roleId);
+  const rules = idsByAgent(await AgentRule.findAll(options), (link) => link.ruleId);
+  const runbooks = idsByAgent(await AgentRunbook.findAll(options), (link) => link.runbookId);
+  const projects = idsByAgent(await AgentProject.findAll(options), (link) => link.projectId);
+  const excludedRules = idsByAgent(
+    await AgentRuleExclusion.findAll(options),
+    (link) => link.ruleId,
+  );
+  const excludedRunbooks = idsByAgent(
+    await AgentRunbookExclusion.findAll(options),
+    (link) => link.runbookId,
+  );
   return agents.map((agent) =>
     toView(agent, {
+      roleIds: roles.get(agent.id) ?? [],
       ruleIds: rules.get(agent.id) ?? [],
       runbookIds: runbooks.get(agent.id) ?? [],
       projectIds: projects.get(agent.id) ?? [],
+      excludedRuleIds: excludedRules.get(agent.id) ?? [],
+      excludedRunbookIds: excludedRunbooks.get(agent.id) ?? [],
     }),
   );
 };
@@ -92,21 +112,26 @@ const viewsOf = async (agents: Array<Agent>): Promise<Array<AgentView>> => {
 // Throws a 'notFound' unless every id is one of the caller's own rules (or runbooks, or projects).
 // The counts run one after another: they share the transaction's one connection, and pg warns of a
 // query issued while another is running on it (an error from pg 9).
-const assertOwned = async (
+export const assertOwned = async (
   userId: number,
   links: AgentLinks,
   transaction: Transaction,
 ): Promise<void> => {
+  const roles =
+    links.roleIds.length === 0
+      ? 0
+      : await Role.count({ where: { id: links.roleIds, userId }, transaction });
+  if (roles !== links.roleIds.length) throw new LibraryError('No such role', 'notFound');
+  const ruleIds = [...new Set([...links.ruleIds, ...links.excludedRuleIds])];
   const rules =
-    links.ruleIds.length === 0
-      ? 0
-      : await Rule.count({ where: { id: links.ruleIds, userId }, transaction });
-  if (rules !== links.ruleIds.length) throw new LibraryError('No such rule', 'notFound');
+    ruleIds.length === 0 ? 0 : await Rule.count({ where: { id: ruleIds, userId }, transaction });
+  if (rules !== ruleIds.length) throw new LibraryError('No such rule', 'notFound');
+  const runbookIds = [...new Set([...links.runbookIds, ...links.excludedRunbookIds])];
   const runbooks =
-    links.runbookIds.length === 0
+    runbookIds.length === 0
       ? 0
-      : await Runbook.count({ where: { id: links.runbookIds, userId }, transaction });
-  if (runbooks !== links.runbookIds.length) throw new LibraryError('No such runbook', 'notFound');
+      : await Runbook.count({ where: { id: runbookIds, userId }, transaction });
+  if (runbooks !== runbookIds.length) throw new LibraryError('No such runbook', 'notFound');
   const projects =
     links.projectIds.length === 0
       ? 0
@@ -120,9 +145,24 @@ const replaceLinks = async (
   links: AgentLinks,
   transaction: Transaction,
 ): Promise<void> => {
+  await AgentRole.destroy({ where: { agentId }, transaction });
   await AgentRule.destroy({ where: { agentId }, transaction });
   await AgentRunbook.destroy({ where: { agentId }, transaction });
   await AgentProject.destroy({ where: { agentId }, transaction });
+  await AgentRuleExclusion.destroy({ where: { agentId }, transaction });
+  await AgentRunbookExclusion.destroy({ where: { agentId }, transaction });
+  await AgentRole.bulkCreate(
+    links.roleIds.map((roleId) => ({ agentId, roleId, userId })),
+    { transaction },
+  );
+  await AgentRuleExclusion.bulkCreate(
+    links.excludedRuleIds.map((ruleId) => ({ agentId, ruleId, userId })),
+    { transaction },
+  );
+  await AgentRunbookExclusion.bulkCreate(
+    links.excludedRunbookIds.map((runbookId) => ({ agentId, runbookId, userId })),
+    { transaction },
+  );
   await AgentRule.bulkCreate(
     links.ruleIds.map((ruleId) => ({ agentId, ruleId, userId })),
     { transaction },
@@ -149,8 +189,23 @@ export const findAgent = async (userId: number, id: number): Promise<AgentView> 
 };
 
 export const saveAgent = async (userId: number, input: unknown): Promise<AgentView> => {
-  const { ruleIds, runbookIds, projectIds, ...fields } = v.parse(AgentInputSchema, input);
-  const links: AgentLinks = { ruleIds, runbookIds, projectIds };
+  const {
+    roleIds,
+    ruleIds,
+    runbookIds,
+    projectIds,
+    excludedRuleIds,
+    excludedRunbookIds,
+    ...fields
+  } = v.parse(AgentInputSchema, input);
+  const links: AgentLinks = {
+    roleIds,
+    ruleIds,
+    runbookIds,
+    projectIds,
+    excludedRuleIds,
+    excludedRunbookIds,
+  };
   return sequelize.transaction(async (transaction) => {
     await assertOwned(userId, links, transaction);
     const created = await Agent.create({ ...fields, userId }, { transaction });
@@ -164,8 +219,23 @@ export const updateAgent = async (
   id: number,
   input: unknown,
 ): Promise<AgentView> => {
-  const { ruleIds, runbookIds, projectIds, ...fields } = v.parse(AgentUpdateSchema, input);
-  const links: AgentLinks = { ruleIds, runbookIds, projectIds };
+  const {
+    roleIds,
+    ruleIds,
+    runbookIds,
+    projectIds,
+    excludedRuleIds,
+    excludedRunbookIds,
+    ...fields
+  } = v.parse(AgentUpdateSchema, input);
+  const links: AgentLinks = {
+    roleIds,
+    ruleIds,
+    runbookIds,
+    projectIds,
+    excludedRuleIds,
+    excludedRunbookIds,
+  };
   return sequelize.transaction(async (transaction) => {
     // The update comes first: it locks the agent row, so two saves of one agent run one after the
     // other and cannot interleave their delete and insert of the links.
@@ -198,4 +268,17 @@ export const findAgentSummaries = async (
     order: [['name', 'ASC']],
   });
   return agents.map(({ id, name }) => ({ id, name }));
+};
+
+// The agent's detail beyond its view: its roles, and the rules and runbooks it gets with the reason
+// for each (agentLibrary.ts), worked out on the server so a client never resolves roles itself.
+export const findAgentLibrary = async (
+  agent: AgentView,
+): Promise<Pick<AgentDetail, 'roles' | 'rules' | 'runbooks'>> => {
+  const library = await loadLibrary(agent.userId);
+  return {
+    roles: agentRolesOf(library, agent.roleIds),
+    rules: ruleSection(library, agent),
+    runbooks: runbookSection(library, agent),
+  };
 };

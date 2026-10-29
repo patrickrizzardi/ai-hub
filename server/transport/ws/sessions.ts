@@ -17,12 +17,19 @@ import type { WsSocket } from './register';
  * session is known to be the connection's user's: on a send (dispatch checks it before calling
  * attach) or on a subscribe. A turn's events are published to that channel, not to a connection,
  * so a turn keeps running and storing when its client goes away, and a client that comes back and
- * subscribes gets the events from then on; what it missed it reloads over REST.
+ * subscribes gets the events from then on; what it missed it reloads over REST. Apart from
+ * sessions, every connection follows its user's own channel from the moment it opens, for the
+ * "row updated" messages (library/rowUpdated.ts).
  */
 
 export const SESSION_SOCKET_PATH = '/api/v1/ws';
 
 const channel = (sessionId: string): string => `session:${sessionId}`;
+
+// Every connection of a user joins this channel when it opens: it carries what the server changes
+// after a response (rowUpdated), whatever session the connection follows. The user id is the
+// upgrade's own (register.ts), so a connection can only ever join its own user's channel.
+export const userChannel = (userId: number): string => `user:${userId}`;
 
 // a reply to a connection that has closed is dropped by the library
 const reply = (ws: WsSocket, message: ServerMessage): void => {
@@ -109,6 +116,10 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
     path: SESSION_SOCKET_PATH,
     allowedOrigins,
     handlers: {
+      open: (ws) => {
+        // a connection that closed during the upgrade would stay in the channel for good
+        if (isOpen(ws)) ws.subscribe(userChannel(ws.data.userId));
+      },
       message: async (ws, data) => {
         try {
           await handle(app, ws, parse(data));
