@@ -1,5 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { IdListSchema } from './IdList';
 import { LibraryContentSchema, LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
 
 export const RunbookSchema = v.object({
@@ -16,14 +17,31 @@ export const RunbookSchema = v.object({
   updatedAt: v.date(),
 });
 
-// What a user submits when saving a runbook; the output is what gets stored.
+// What a user submits when saving a runbook; the output is what gets stored. A runbook's roles
+// travel in the same body: the agents that have one of them get the runbook.
 export const RunbookInputSchema = v.object({
   name: LibraryNameSchema,
   description: LibraryDescriptionSchema,
   content: LibraryContentSchema,
+  roleIds: v.optional(IdListSchema, []),
+});
+
+// An update replaces the runbook's whole set of roles, so the list is required (see
+// RuleUpdateSchema).
+export const RunbookUpdateSchema = v.object({
+  ...RunbookInputSchema.entries,
+  roleIds: IdListSchema,
 });
 
 export type RunbookInput = v.InferOutput<typeof RunbookInputSchema>;
+
+// A runbook as the API returns it: the row plus the ids of its roles.
+export const RunbookViewSchema = v.object({
+  ...RunbookSchema.entries,
+  roleIds: v.array(v.number()),
+});
+
+export type RunbookView = v.InferOutput<typeof RunbookViewSchema>;
 
 export type RunbookAttributes = v.InferOutput<typeof RunbookSchema>;
 

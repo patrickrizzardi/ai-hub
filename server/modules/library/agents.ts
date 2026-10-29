@@ -59,9 +59,14 @@ interface AgentLinks {
   projectIds: Array<number>;
 }
 
+// Roles and exclusions have no tables yet: the backend work replaces the empty lists below with
+// the stored ones.
 const toView = (agent: Agent, links: AgentLinks): AgentView => ({
   ...agent.get({ plain: true }),
   ...links,
+  roleIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
 });
 
 const viewsOf = async (agents: Array<Agent>): Promise<Array<AgentView>> => {

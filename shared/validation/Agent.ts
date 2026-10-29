@@ -3,10 +3,14 @@ import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
 import { claudeEffort, claudeModel, claudeTools, hubTools } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
+import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
+import { IdListSchema, overlaps } from './IdList';
 import { LibraryNameSchema } from './LibraryItem';
+import { RoleSummarySchema } from './Role';
 
-// An agent's rules, runbooks and projects are join tables (AgentRule, AgentRunbook, AgentProject),
-// so each link carries a foreign key.
+// An agent's roles, rules, runbooks and projects are join tables (AgentRole, AgentRule,
+// AgentRunbook, AgentProject), and its exclusions two more (AgentRuleExclusion,
+// AgentRunbookExclusion), so each link carries a foreign key.
 export const AgentSchema = v.object({
   id: v.number(),
   userId: v.number(),
@@ -26,52 +30,101 @@ export const AgentSchema = v.object({
 // A set of tools stored as one canonical list (no duplicates, alphabetical), so the same set is
 // always the same value: the database compares it to decide whether the tool count is stale. The
 // SDK's tools and the hub's own (hubTools) share the list.
-const AgentToolsSchema = v.pipe(
+export const AgentToolsSchema = v.pipe(
   v.array(v.picklist([...claudeTools, ...hubTools])),
   // plain string order, not localeCompare: the canonical list must not depend on the locale
   v.transform((tools) => [...new Set(tools)].sort((a, b) => (a < b ? -1 : 1))),
 );
 
-// The ids of the rules, runbooks or projects an agent uses: a set, stored as one canonical list
-// (unique, ascending). The ids must be the caller's own; the module checks that against the database.
-const IdListSchema = v.pipe(
-  v.array(v.pipe(v.number(), v.safeInteger(), v.minValue(1))),
-  v.maxLength(500),
-  v.transform((ids) => [...new Set(ids)].sort((a, b) => a - b)),
-);
-
 // What a user submits when creating an agent; the output is what gets stored. `definition` is the
 // agent's own system prompt and may be empty; like a rule's content it is stored as it is injected.
-// The rules, runbooks and projects an agent uses are part of the agent, so they travel in the same
-// body. A project attached here is the agent's permission to be launched in it: an agent can only
-// ever work in a project on this list.
-export const AgentInputSchema = v.object({
+// The roles, rules, runbooks and projects an agent uses are part of the agent, so they travel in
+// the same body. A project attached here is the agent's permission to be launched in it: an agent
+// can only ever work in a project on this list.
+//
+// `roleIds` may be empty: an agent with no role gets only what is attached to it by hand, which is
+// every existing agent today. `ruleIds` and `runbookIds` are what is attached by hand, on top of
+// what the roles bring in. `excludedRuleIds` and `excludedRunbookIds` are items the agent does not
+// want although a role brings them in; an exclusion is stored whether or not a role brings the
+// item in now, and an item cannot be both attached and excluded.
+const agentEntries = {
   name: LibraryNameSchema,
   definition: v.pipe(v.string(), v.transform(normalizeMarkdown)),
   defaultModel: v.enum(claudeModel),
   defaultEffort: v.enum(claudeEffort),
   tools: v.optional(AgentToolsSchema, []),
+  roleIds: v.optional(IdListSchema, []),
   ruleIds: v.optional(IdListSchema, []),
   runbookIds: v.optional(IdListSchema, []),
   projectIds: v.optional(IdListSchema, []),
-});
+  excludedRuleIds: v.optional(IdListSchema, []),
+  excludedRunbookIds: v.optional(IdListSchema, []),
+};
 
-// An update replaces the agent's whole set of rules, runbooks and projects, so all three lists are
-// required: a client that leaves one out would otherwise clear it without meaning to.
-export const AgentUpdateSchema = v.object({
-  ...AgentInputSchema.entries,
+// An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
+// every list is required: a client that leaves one out would otherwise clear it without meaning to.
+const agentUpdateEntries = {
+  ...agentEntries,
+  roleIds: IdListSchema,
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
   projectIds: IdListSchema,
-});
+  excludedRuleIds: IdListSchema,
+  excludedRunbookIds: IdListSchema,
+};
+
+export const AgentInputSchema = v.pipe(
+  v.object(agentEntries),
+  v.forward(
+    v.partialCheck(
+      [['ruleIds'], ['excludedRuleIds']],
+      (agent) => !overlaps(agent.ruleIds, agent.excludedRuleIds),
+      'A rule cannot be both attached and excluded',
+    ),
+    ['excludedRuleIds'],
+  ),
+  v.forward(
+    v.partialCheck(
+      [['runbookIds'], ['excludedRunbookIds']],
+      (agent) => !overlaps(agent.runbookIds, agent.excludedRunbookIds),
+      'A runbook cannot be both attached and excluded',
+    ),
+    ['excludedRunbookIds'],
+  ),
+);
+
+export const AgentUpdateSchema = v.pipe(
+  v.object(agentUpdateEntries),
+  v.forward(
+    v.partialCheck(
+      [['ruleIds'], ['excludedRuleIds']],
+      (agent) => !overlaps(agent.ruleIds, agent.excludedRuleIds),
+      'A rule cannot be both attached and excluded',
+    ),
+    ['excludedRuleIds'],
+  ),
+  v.forward(
+    v.partialCheck(
+      [['runbookIds'], ['excludedRunbookIds']],
+      (agent) => !overlaps(agent.runbookIds, agent.excludedRunbookIds),
+      'A runbook cannot be both attached and excluded',
+    ),
+    ['excludedRunbookIds'],
+  ),
+);
 
 export type AgentInput = v.InferOutput<typeof AgentInputSchema>;
 
 export type AgentAttributes = v.InferOutput<typeof AgentSchema>;
 
-// An agent as the API returns it: the row plus the ids of the rules, runbooks and projects it uses.
+// An agent as the API returns it: the row plus the ids of the roles, rules, runbooks and projects
+// it uses and of the items it excludes. `ruleIds` and `runbookIds` are only what is attached by
+// hand; what the roles add is in the detail's `rules` and `runbooks`.
 export const AgentViewSchema = v.object({
   ...AgentSchema.entries,
+  roleIds: v.array(v.number()),
+  excludedRuleIds: v.array(v.number()),
+  excludedRunbookIds: v.array(v.number()),
   ruleIds: v.array(v.number()),
   runbookIds: v.array(v.number()),
   projectIds: v.array(v.number()),
@@ -80,10 +133,17 @@ export const AgentViewSchema = v.object({
 export type AgentView = v.InferOutput<typeof AgentViewSchema>;
 
 // One agent as its own GET returns it: the view plus what the agent sends the model before the
-// conversation starts. Computed on each read and never stored, so the list endpoint leaves it out.
+// conversation starts, and why each rule and runbook is or is not in the agent (AgentLibrary.ts).
+// Computed on each read and never stored, so the list endpoint leaves them out. `roles` are the
+// agent's roles in the order the library groups use (by name, ignoring case). A rule's or runbook's
+// token count arriving later (a rowUpdated message) changes figures here, so a client showing an
+// agent's detail reloads it then.
 export const AgentDetailSchema = v.object({
   ...AgentViewSchema.entries,
+  roles: v.array(RoleSummarySchema),
   contextBreakdown: ContextBreakdownSchema,
+  rules: AgentRuleSectionSchema,
+  runbooks: AgentRunbookSectionSchema,
 });
 
 export type AgentDetail = v.InferOutput<typeof AgentDetailSchema>;

@@ -1,5 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { IdListSchema } from './IdList';
 import { LibraryContentSchema, LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
 
 export const triggerBy = {
@@ -58,15 +59,32 @@ export const RuleSchema = v.object({
   updatedAt: v.date(),
 });
 
-// What a user submits when saving a rule; the output is what gets stored.
+// What a user submits when saving a rule; the output is what gets stored. A rule's roles travel in
+// the same body: the agents that have one of them get the rule.
 export const RuleInputSchema = v.object({
   name: LibraryNameSchema,
   description: LibraryDescriptionSchema,
   content: LibraryContentSchema,
   trigger: RuleTriggerSchema,
+  roleIds: v.optional(IdListSchema, []),
+});
+
+// An update replaces the rule's whole set of roles, so the list is required: a client that leaves
+// it out would otherwise clear the roles without meaning to.
+export const RuleUpdateSchema = v.object({
+  ...RuleInputSchema.entries,
+  roleIds: IdListSchema,
 });
 
 export type RuleInput = v.InferOutput<typeof RuleInputSchema>;
+
+// A rule as the API returns it: the row plus the ids of its roles.
+export const RuleViewSchema = v.object({
+  ...RuleSchema.entries,
+  roleIds: v.array(v.number()),
+});
+
+export type RuleView = v.InferOutput<typeof RuleViewSchema>;
 
 export type RuleAttributes = v.InferOutput<typeof RuleSchema>;
 
