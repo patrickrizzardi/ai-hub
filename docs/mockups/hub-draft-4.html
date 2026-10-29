@@ -582,6 +582,24 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .diff ins { text-decoration: none; color: var(--acc); }
 .efoot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--border); flex: none; }
 .efoot .sp { flex: 1; font: 12.5px var(--f-body); color: var(--dim); }
+/* bulk: same list, a count column, staged rows marked; the dialog lists each agent's changes before anything saves */
+.alist .hd.bh, .alist .arow:has(.bcnt) { grid-template-columns: 16px minmax(140px, 1.1fr) 92px minmax(0, 1.5fr) 64px 14px; }
+.bcnt { font: 12px/1 var(--f-mono); color: var(--faint); text-align: right; }
+.arow.pend { background: rgba(79,209,255,.05); }
+.pnote { font: 500 11px/1 var(--f-body); color: var(--acc); background: var(--acc-soft); padding: 3px 6px; border-radius: 2px; }
+.mixed { margin-left: auto; font: 11.5px var(--f-body); color: var(--warn); }
+.seg2 span.pendseg { box-shadow: inset 0 -2px 0 var(--acc); }
+.chip.rolech.part { color: var(--dim); background: var(--surface2); }
+.bnote { font-size: 13px; color: var(--dim); padding: 10px 12px; background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
+.tabs span em.pendem { color: var(--acc); background: var(--acc-soft); }
+.modal-back { position: absolute; inset: 0; background: rgba(0,0,0,.55); z-index: 20; }
+.modal { position: absolute; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 560px; max-height: 80%; display: flex; flex-direction: column; background: var(--surface2); border-radius: var(--r); box-shadow: 0 30px 80px rgba(0,0,0,.6), 0 0 0 1px var(--border); }
+.mbody { padding: 4px 18px 14px; display: grid; gap: 12px; overflow: auto; }
+.mag { display: grid; gap: 4px; padding: 10px 12px; background: var(--bg); border-radius: var(--r-sm); }
+.mah { display: flex; justify-content: space-between; align-items: center; font-size: 14px; margin-bottom: 2px; }
+.mline { display: grid; grid-template-columns: 14px 44px 1fr; gap: 8px; font: 12.5px/1.5 var(--f-mono); }
+.mline.add { color: var(--ok); } .mline.chg { color: var(--acc2); }
+.mline .kd { color: var(--faint); }
 
 .tiles { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border); }
 .tiles > div { padding: 14px 18px 18px; display: grid; gap: 6px; }
@@ -1113,16 +1131,59 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">the header agents see up front</span></label>' + tarea('bdesc', r[1], false, true, 64) + '</div>' +
       '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Steps</span><span class="dim mono" style="font-size:11.5px">' + r[2].split(' / ')[1] + ' tokens</span></label>' + tarea('bcontent', '1. Confirm main is green.\n2. Tag the release and push the tag.\n3. Watch the deploy\u2019s smoke checks.\n4. Roll back if any check fails.', true, false) + '</div></div></div>';
   }
+  /* ---------- bulk edit: the single-agent editor, with tri-state rows and a staged save ---------- */
+  var BSEL = ['executor', 'code-reviewer', 'planner'];
+  // how many of the 3 selected agents have each item today, and the change staged for it (null = keep)
+  var BTOOLS = { Read: 3, Edit: 2, Write: 2, Glob: 3, Grep: 3, Bash: 3, WebFetch: 1, WebSearch: 0, TodoWrite: 3, NotebookEdit: 0, hub_dispatch: 1, hub_sessions: 0, hub_approve: 0, git_status: 1, git_commit: 0, git_pr: 0 };
+  var BRULES = { 'no-duct-tape': 3, 'root-cause': 3, testing: 2, migrations: 1, coding: 2, 'transport-and-state': 2, devops: 1, worktree: 2, reporting: 2, 'decision-records': 1, delivery: 1, reader: 0, frontend: 0, 'design-fidelity': 0 };
+  var BPEND = { 'tools:WebFetch': 'all', 'tools:git_status': 'all', 'rules:testing': 'all' };
+  var BDIFF = [
+    ['executor', [['~', 'model', 'opus → sonnet'], ['+', 'tool', 'WebFetch']], '+270'],
+    ['code-reviewer', [['+', 'tool', 'git_status']], '+210'],
+    ['planner', [['~', 'model', 'opus → sonnet'], ['+', 'tool', 'WebFetch'], ['+', 'tool', 'git_status'], ['+', 'rule', 'testing (glob)']], '+480 · +1.9k on a test file']
+  ];
+  function bstate(n) { return n === 3 ? 'on' : n ? 'part' : ''; }
+  function brow(kind, name, n, cells) {
+    var p = BPEND[kind + ':' + name], show = p === 'all' ? 'on' : p === 'none' ? '' : bstate(n);
+    var tip = p ? 'Staged: ' + (p === 'all' ? 'add to every selected agent that lacks it' : 'remove from every selected agent') + '. Nothing changes until you save.' : n === 3 ? 'All 3 have it. Untick to remove from all.' : n ? n + ' of 3 have it. Click to give it to all 3; click again to remove from all; a third click keeps each as it is.' : 'None have it. Tick to add to all 3.';
+    return '<div class="arow' + (show === 'on' ? ' on' : '') + (p ? ' pend' : '') + '" data-name="' + name + '"><span class="cb ' + show + '" data-tip="' + tip + '"></span><span class="nm">' + name + (p ? '<span class="pnote">' + (p === 'all' ? '+ ' + (3 - n) + ' agent' + (3 - n === 1 ? '' : 's') : '− ' + n) + '</span>' : '') + '</span>' + cells + '<span class="bcnt" data-tip="How many of the selected agents have it today">' + n + ' of 3</span><span></span></div>';
+  }
+  function bulkTab() {
+    var t = state.tab;
+    if (t === 'identity') return '<div class="row3"><div class="fld"><label><span>Default model</span><span class="mixed" data-tip="The selected agents use different models today">mixed: opus ×2, sonnet ×1</span></label><div class="seg2"><span data-tip="Leave each agent on its own model">Keep</span><span>haiku</span><span class="on pendseg">sonnet</span><span>opus</span><span>fable</span></div></div>' +
+      '<div class="fld"><label><span>Effort</span><span class="mixed">mixed: high ×2, medium ×1</span></label><div class="seg2"><span class="on">Keep</span><span>low</span><span>medium</span><span>high</span><span>xhigh</span><span>max</span></div></div>' +
+      '<div class="fld"><label><span data-tip="A role on all 3 shows plain; a role on some shows its count">Roles</span></label><div class="globs"><span class="chip rolech">engineering 3/3 ×</span><span class="chip rolech part" data-tip="Only on executor. Click to give it to all 3.">platform 1/3</span><span class="chip rolech part">leadership 1/3</span><span class="add">Add a role to all 3</span></div></div></div>' +
+      '<div class="fld"><label>Definition</label><div class="bnote" data-tip="Each agent has its own definition, so it is edited one agent at a time.">Each agent keeps its own definition. Open one agent to edit it.</div></div>';
+    if (t === 'tools') return '<div class="asum">Ticks apply to all 3 selected agents · <b>2</b> tool changes staged</div><div class="alist"><div class="hd bh"><span></span><span>Tool</span><span></span><span>What it does</span><span>Have it</span><span></span></div>' +
+      TOOLGROUPS.map(function (g) { return '<div class="agrp open"><span></span><b>' + g.label + '</b><span class="src ' + g.src + '">' + (g.src === 'custom' ? 'custom' : 'built-in') + '</span><span></span><span></span><span></span></div>' + TOOLS.filter(function (x) { return x[5] === g.key; }).map(function (x) { return brow('tools', x[0], BTOOLS[x[0]], '<span></span><span class="sc txt">' + x[1] + '</span>'); }).join(''); }).join('') + '</div>';
+    if (t === 'rules') return '<div class="asum">Ticks apply to all 3 selected agents · <b>1</b> rule change staged · role-linked rules follow each agent’s roles</div><div class="alist"><div class="hd bh"><span></span><span>Rule</span><span>Trigger</span><span>When it loads</span><span>Have it</span><span></span></div>' +
+      ROLES.map(function (role) { var rs = RULES.filter(function (r) { return r[7][0] === role; }); return '<div class="agrp open"><span></span><b>' + role.charAt(0).toUpperCase() + role.slice(1) + '</b><span class="src">role</span><span></span><span></span><span></span></div>' + rs.map(function (r) { return brow('rules', r[0], BRULES[r[0]], '<span class="tg ' + r[1] + '">' + r[1] + '</span><span class="sc">' + r[2] + '</span>'); }).join(''); }).join('') + '</div>';
+    return '<div class="bnote">Nothing staged on this tab.</div>';
+  }
+  function bulkEditor() {
+    var tabs = [['identity', 'Identity', '1'], ['tools', 'Tools', '2'], ['rules', 'Rules', '1'], ['runbooks', 'Runbooks', ''], ['projects', 'Projects', '']];
+    return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">Editing 3 agents</h2><div style="display:flex;gap:6px">' + BSEL.map(function (n) { return '<span class="chip a">' + n + '</span>'; }).join('') + '</div></div><span class="savestate" data-tip="Bulk changes are staged, not saved as you tick, so a stray click never edits three agents at once."><span class="live-dot w"></span>4 changes staged · not saved</span></div>' +
+      '<div class="tabs">' + tabs.map(function (t) { return '<span data-atab="' + t[0] + '" class="' + (state.tab === t[0] ? 'on' : '') + '">' + t[1] + (t[2] ? '<em class="pendem" data-tip="Staged changes on this tab">' + t[2] + '</em>' : '') + '</span>'; }).join('') + '</div>' +
+      '<div class="ebody"><div class="main-tab">' + bulkTab() + '</div></div>' +
+      '<div class="efoot"><span class="sp">4 changes staged across 3 agents</span><button class="btn ghost" type="button" data-act="bulk">Discard</button><button class="btn" type="button" data-act="bconfirm">Review and save</button></div>' +
+      (state.bconfirm ? bulkConfirm() : '');
+  }
+  // budget while editing several: each selected agent's prompt now, and after the staged changes
+  function bulkSide() {
+    return '<div style="display:grid;gap:8px"><span class="h2">Prompt budget, before and after</span><span class="dim" style="font-size:12px">tokens before the first message, if you save</span></div>' +
+      '<div class="usedby">' + [['executor', '12.8k', '13.1k'], ['code-reviewer', '5.1k', '5.3k'], ['planner', '4.8k', '5.3k']].map(function (a) { return '<div class="arow on" style="grid-template-columns:1fr auto auto;cursor:default"><span class="nm">' + a[0] + '</span><span class="tk" style="color:var(--faint)">' + a[1] + '</span><span class="tk" style="color:var(--acc)">\u2192 ' + a[2] + '</span></div>'; }).join('') + '</div>' +
+      '<span class="dim" style="font-size:12px" data-tip="Glob rules load only when a matching file is touched, so they are not in these totals.">planner also gains testing, +1.9k when a test file is touched</span>';
+  }
+  function bulkConfirm() {
+    return '<div class="modal-back" data-act="bconfirm"></div><div class="modal" role="dialog" aria-label="Review bulk changes"><div class="ph"><h3 class="h1" style="font-size:16px">Save changes to 3 agents</h3><span data-act="bconfirm" class="dim" style="cursor:pointer">' + IC.close + '</span></div>' +
+      '<div class="mbody"><p class="dim" style="margin:0;font-size:13px">What each agent gains, loses or changes. Definitions are not touched.</p>' +
+      BDIFF.map(function (d) { return '<div class="mag"><div class="mah"><b>' + d[0] + '</b><span class="mono dim" style="font-size:12px">' + d[2] + ' tokens</span></div>' + d[1].map(function (c) { return '<div class="mline ' + (c[0] === '+' ? 'add' : 'chg') + '"><span class="sg">' + c[0] + '</span><span class="kd">' + c[1] + '</span><span>' + c[2] + '</span></div>'; }).join('') + '</div>'; }).join('') +
+      '</div><div class="efoot"><span class="sp">One undo restores all three</span><button class="btn ghost" type="button" data-act="bconfirm">Back</button><button class="btn" type="button">Save to 3 agents</button></div></div>';
+  }
   function editor() {
     if (state.libsec === 'rules') return ruleEditor();
     if (state.libsec === 'runbooks') return runbookEditor();
-    if (state.lib === 'bulk') return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">Editing 3 agents</h2><div style="display:flex;gap:6px"><span class="chip a">executor</span><span class="chip a">code-reviewer</span><span class="chip a">planner</span></div></div><span class="savestate">Fields left on “Keep” stay as each agent has them</span></div>' +
-      '<div class="bulkgrid"><div class="fld"><label>Default model</label><div class="seg2"><span>Keep</span><span>haiku</span><span class="on">sonnet</span><span>opus</span></div><span class="note">now: opus ×2, sonnet ×1</span></div>' +
-      '<div class="fld"><label>Effort</label><div class="seg2"><span class="on">Keep</span><span>low</span><span>medium</span><span>high</span></div><span class="note">now: high ×2, medium ×1</span></div>' +
-      '<div class="fld"><label>Tools</label><div class="toolgrid" style="grid-template-columns:1fr 1fr">' + [['Bash', 'all 3', 'on'], ['WebFetch', '1 of 3', 'part'], ['TodoWrite', 'all 3', 'on'], ['WebSearch', 'none', '']].map(function (x) { return '<div class="tog ' + x[2] + '"><span class="sw"></span><b>' + x[0] + '</b><span class="tk"></span><small>' + x[1] + '</small></div>'; }).join('') + '</div><span class="note">half-on = some of the three have it; leave it there to keep each as is</span></div>' +
-      '<div class="fld"><label>Rules</label>' + ritem(['GLOB', 't', 'testing', 'on 2 of 3 · attach to all', '1.9k'], 0) + ritem(['ALWAYS', 'a', 'reporting', 'on 3 of 3', '820'], 1) + '</div>' +
-      '<div class="fld" style="grid-column:1/-1"><label>Preview · 3 changes</label><div class="diff"><div><span class="acc">executor</span><span>model</span><s>opus</s><ins>→ sonnet</ins></div><div><span class="acc">planner</span><span>model</span><s>opus</s><ins>→ sonnet</ins></div><div><span class="acc">planner</span><span>rule</span><ins>+ testing</ins></div></div></div></div>' +
-      '<div class="efoot"><span class="sp">One undo restores all three</span><button class="btn ghost" type="button" data-act="bulk">Cancel</button><button class="btn" type="button">Apply to 3 agents</button></div>';
+    if (state.lib === 'bulk') return bulkEditor();
     return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">executor</h2><span class="dim" style="font-size:13px">Executes one phase of an approved plan and reports back.</span></div>' +
       '<span class="savestate"><span class="live-dot"></span>Saved · token count updated 4s ago</span></div>' +
       '<div class="tabs">' + TABS.map(function (t) { return '<span data-atab="' + t[0] + '" class="' + (state.tab === t[0] ? 'on' : '') + '">' + t[1] + (t[2] ? '<em>' + t[2] + '</em>' : '') + '</span>'; }).join('') + '</div>' +
@@ -1182,7 +1243,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     if (s.screen === 'hub') return { cls: 'S-ov' + navc, html: hubOverview() + chatDrawer() };
     var side = s.screen === 'library' ? libList() : s.screen === 'usage' ? usageSide() : sessionList();
     var main = s.screen === 'library' ? editor() : s.screen === 'usage' ? usage() : session();
-    var right = s.screen === 'session' ? (s.transcript === 'agents' ? agentPane() : s.transcript === 'split' ? actPane() : hud()) : s.screen === 'library' ? '<div class="hud">' + pw('', '<div class="pad" style="display:grid;gap:14px;padding-top:16px">' + (s.libsec === 'rules' ? ruleSide() : s.libsec === 'runbooks' ? '<div style="display:grid;gap:8px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">executor, planner</span></div>' : budget()) + '</div>') + '</div>' : hud();
+    var right = s.screen === 'session' ? (s.transcript === 'agents' ? agentPane() : s.transcript === 'split' ? actPane() : hud()) : s.screen === 'library' ? '<div class="hud">' + pw('', '<div class="pad" style="display:grid;gap:14px;padding-top:16px">' + (s.libsec === 'rules' ? ruleSide() : s.lib === 'bulk' && s.libsec === 'agents' ? bulkSide() : s.libsec === 'runbooks' ? '<div style="display:grid;gap:8px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">executor, planner</span></div>' : budget()) + '</div>') + '</div>' : hud();
     var min = s.hudMin && s.screen === 'session' && s.transcript === 'timeline';
     return { cls: 'L-deck' + navc + (min ? ' hud-min' : '') + (s.screen === 'session' && s.transcript === 'split' ? ' act-wide' : '') + (s.screen === 'session' && s.transcript === 'agents' ? ' agents-wide' : ''), html: navPanel() + pw('side-p', side) + pw('', main) + right + chatDrawer() };
   }
@@ -1283,6 +1344,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     if (el.dataset.act === 'bsel') state.bsel = el.dataset.id;
     if (el.dataset.act === 'openrule') { state.libsec = 'rules'; state.rsel = el.dataset.id; }
     if (el.dataset.act === 'defx') state.defx = !state.defx;
+    if (el.dataset.act === 'bconfirm') state.bconfirm = !state.bconfirm;
+    if (el.dataset.act === 'bulk') state.bconfirm = false;
     if (el.dataset.act === 'att') { e.stopPropagation(); el.classList.toggle('on'); el.closest('.arow').classList.toggle('on'); return; }
     if (el.dataset.act === 'apause') state.paused[el.dataset.id] = !state.paused[el.dataset.id];
     if (el.dataset.act === 'hl') state.hl = state.hl === el.dataset.id ? '' : el.dataset.id;
