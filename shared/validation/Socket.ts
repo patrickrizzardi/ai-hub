@@ -57,7 +57,7 @@ export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
  * pong        the answer to ping
  * error       a client message was refused; `message` is safe to show a user. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
- * rowUpdated  a library row (agent, rule, runbook or role) changed on the server after the
+ * rowUpdated  a library row (agent, rule, runbook, role) or a project changed on the server after the
  *             response that saved it, carrying the fresh row (RowUpdated.ts). Sent to every
  *             connection of the row's owner, whatever session it follows.
  */
