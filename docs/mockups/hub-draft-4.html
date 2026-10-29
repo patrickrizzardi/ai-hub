@@ -507,6 +507,8 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .agrp b { font-weight: 600; }
 .agrp .src { font: 500 11px/1 var(--f-mono); color: var(--faint); }
 .agrp .src.custom { color: var(--acc2); }
+.agrp .lnk { font: 500 11.5px/1 var(--f-body); color: var(--acc); background: var(--acc-soft); padding: 3px 7px; border-radius: 2px; justify-self: start; }
+.agrp:has(.lnk) { grid-template-columns: 16px auto auto auto 1fr 52px 14px; }
 .agrp .cnt { font-size: 12px; color: var(--faint); }
 .agrp .tk { font: 12px/1 var(--f-mono); color: var(--dim); text-align: right; }
 .agrp .chev { transform: rotate(0deg); }
@@ -752,7 +754,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
   var BULK = { 0: 1, 2: 1, 5: 1 };
   function libList() {
     var sec = state.libsec, bulk = state.lib === 'bulk' && sec === 'agents';
-    var head = '<div class="libhead"><div class="seg2" style="width:fit-content">' + [['agents', 'Agents', 6], ['rules', 'Rules', 14], ['runbooks', 'Runbooks', 5]].map(function (x) { return '<span data-act="libsec" data-id="' + x[0] + '" class="' + (sec === x[0] ? 'on' : '') + '">' + x[1] + ' ' + x[2] + '</span>'; }).join('') + '</div>' +
+    var head = '<div class="libhead"><div class="seg2" style="width:fit-content">' + [['agents', 'Agents', 6], ['rules', 'Rules', 14], ['runbooks', 'Runbooks', 7]].map(function (x) { return '<span data-act="libsec" data-id="' + x[0] + '" class="' + (sec === x[0] ? 'on' : '') + '">' + x[1] + ' ' + x[2] + '</span>'; }).join('') + '</div>' +
       '<div style="display:flex;gap:8px"><div class="search" style="flex:1">' + IC.search + '<input class="flt" data-kind="lib" placeholder="Search ' + sec + '" aria-label="Search ' + sec + '"></div>' + (sec === 'agents' ? '<span class="btn ghost" data-act="bulk" style="padding:8px 10px">' + (bulk ? 'Done' : 'Select') + '</span>' : '<span class="btn ghost" style="padding:8px 10px">New</span>') + '</div>';
     var f = state.flt['lib-' + sec] || 'all';
     var chips = sec === 'agents' ? [['all', 'All'], ['live', 'Live'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] : sec === 'rules' ? [['all', 'All'], ['ALWAYS', 'Always'], ['GLOB', 'Glob'], ['RELEVANCE', 'Relevance']] : [['all', 'All'], ['unused', 'Unused']];
@@ -931,7 +933,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       '<div class="legend">' + BUD.map(function (b) { return '<span><span><i style="background:' + b[2] + '"></i>' + b[0] + '</span><span>' + (b[1] / 1000).toFixed(1) + 'k</span></span>'; }).join('') + '</div>' +
       '<div style="display:grid;gap:6px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">2 live sessions · 1 project</span></div>';
   }
-  var TABS = [['identity', 'Identity', ''], ['tools', 'Tools', '8'], ['rules', 'Rules', '5'], ['runbooks', 'Runbooks', '2'], ['projects', 'Projects', '1']];
+  var TABS = [['identity', 'Identity', ''], ['tools', 'Tools', '8'], ['rules', 'Rules', '6'], ['runbooks', 'Runbooks', '2'], ['projects', 'Projects', '1']];
   var TOOLGROUPS = [{ key: 'files', label: 'File access', src: 'builtin' }, { key: 'shell', label: 'Shell', src: 'builtin' }, { key: 'web', label: 'Internet access', src: 'builtin' }, { key: 'work', label: 'Planning and notebooks', src: 'builtin' }, { key: 'hub', label: 'Hub management', src: 'custom' }, { key: 'git', label: 'Git', src: 'custom' }];
   var TOOLS = [
     ['Read', 'Read files and images', '520', 1, 'builtin', 'files'], ['Edit', 'Exact string edits to files', '410', 1, 'builtin', 'files'], ['Write', 'Create or overwrite files', '250', 1, 'builtin', 'files'], ['Glob', 'Find files by pattern', '160', 1, 'builtin', 'files'], ['Grep', 'Search file contents', '390', 1, 'builtin', 'files'],
@@ -950,22 +952,23 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     return '<div class="tarea' + (fill ? ' fill' : '') + '"><textarea id="ta-' + id + '" class="' + (prose ? 'prose' : '') + '"' + (fill ? '' : ' style="height:' + (state.taH[id] || h || 72) + 'px"') + ' aria-label="' + id + '">' + esc(text) + '</textarea>' + (fill ? '' : '<div class="tgrip" data-ta="ta-' + id + '" data-key="' + id + '" title="Drag to resize"></div>') + '</div>';
   }
   var RULES = [
-    ['no-duct-tape', 'ALWAYS', 'every turn', '612', 1, 'Fix it right at discovery; a deferral names four fields.', 6],
-    ['transport-and-state', 'ALWAYS', 'every turn', '388', 1, 'REST for create, read, update and delete; websockets for live events.', 3],
-    ['root-cause', 'ALWAYS', 'every turn', '940', 1, 'Name the producer before patching the product.', 5],
-    ['testing', 'GLOB', '**/*.test.ts', '1.9k', 1, 'Which tests should exist and how much each tier gets.', 4],
-    ['migrations', 'GLOB', 'server/database/migrations/**', '740', 1, 'Additive, idempotent, reversible migrations.', 2],
-    ['coding', 'RELEVANCE', 'picked by relevance', '1.1k', 0, 'Security outranks simplicity; mind Big O.', 3],
-    ['reporting', 'ALWAYS', 'every turn', '820', 0, 'Decisions as bullets; what is needed from you last.', 2],
-    ['frontend', 'GLOB', 'client/**/*.tsx', '1.3k', 0, 'Test what the user sees; no snapshot tests.', 1],
-    ['design-fidelity', 'ALWAYS', 'every turn', '560', 0, 'An approved mockup exists before UI is built.', 1],
-    ['devops', 'GLOB', '**/Dockerfile, compose.yml', '980', 0, 'Validators in pre-commit; smoke checks after deploy.', 1],
-    ['decision-records', 'ALWAYS', 'every turn', '430', 0, 'Decisions live in the commit that implements them.', 4],
-    ['worktree', 'ALWAYS', 'every turn', '610', 0, 'Work happens in a linked worktree.', 5],
-    ['delivery', 'RELEVANCE', 'picked by relevance', '1.4k', 0, 'Ship one tangible deliverable; three fix rounds max.', 2],
-    ['reader', 'RELEVANCE', 'picked by relevance', '520', 0, 'Name the reader, then write only to them.', 3]
+    ['no-duct-tape', 'ALWAYS', 'every turn', '612', 1, 'Fix it right at discovery; a deferral names four fields.', 6, 'engineering'],
+    ['transport-and-state', 'ALWAYS', 'every turn', '388', 1, 'REST for create, read, update and delete; websockets for live events.', 3, 'platform'],
+    ['root-cause', 'ALWAYS', 'every turn', '940', 1, 'Name the producer before patching the product.', 5, 'engineering'],
+    ['testing', 'GLOB', '**/*.test.ts', '1.9k', 1, 'Which tests should exist and how much each tier gets.', 4, 'engineering'],
+    ['migrations', 'GLOB', 'server/database/migrations/**', '740', 1, 'Additive, idempotent, reversible migrations.', 2, 'engineering'],
+    ['coding', 'RELEVANCE', 'picked by relevance', '1.1k', 1, 'Security outranks simplicity; mind Big O.', 3, 'engineering'],
+    ['reporting', 'ALWAYS', 'every turn', '820', 0, 'Decisions as bullets; what is needed from you last.', 2, 'leadership'],
+    ['frontend', 'GLOB', 'client/**/*.tsx', '1.3k', 0, 'Test what the user sees; no snapshot tests.', 1, 'design'],
+    ['design-fidelity', 'ALWAYS', 'every turn', '560', 0, 'An approved mockup exists before UI is built.', 1, 'design'],
+    ['devops', 'GLOB', '**/Dockerfile, compose.yml', '980', 0, 'Validators in pre-commit; smoke checks after deploy.', 1, 'platform'],
+    ['decision-records', 'ALWAYS', 'every turn', '430', 0, 'Decisions live in the commit that implements them.', 4, 'leadership'],
+    ['worktree', 'ALWAYS', 'every turn', '610', 0, 'Work happens in a linked worktree.', 5, 'platform'],
+    ['delivery', 'RELEVANCE', 'picked by relevance', '1.4k', 0, 'Ship one tangible deliverable; three fix rounds max.', 2, 'leadership'],
+    ['reader', 'RELEVANCE', 'picked by relevance', '520', 0, 'Name the reader, then write only to them.', 3, 'leadership']
   ];
-  var RUNBOOKS = [['release-checklist', 'Steps to cut and verify a release', '140 / 1.2k', 1], ['db-rollback', 'Roll a migration back safely', '160 / 900', 1], ['incident-triage', 'First 15 minutes of an incident', '120 / 1.6k', 0], ['dependency-bump', 'Upgrade a dependency and prove nothing broke', '110 / 700', 0], ['onboarding', 'Set up a new machine for this repo', '90 / 2.1k', 0]];
+  var RUNBOOKGROUPS = [{ key: 'leadership', label: 'Leadership', src: 'tag' }, { key: 'operations', label: 'Operations', src: 'tag' }, { key: 'maintenance', label: 'Maintenance', src: 'tag' }];
+  var RUNBOOKS = [['planning', 'Turn a goal into a phased plan with exit tests', '150 / 1.8k', 0, 'leadership'], ['strategic-operations', 'Weigh priorities across projects and decide what is next', '170 / 2.4k', 0, 'leadership'], ['release-checklist', 'Steps to cut and verify a release', '140 / 1.2k', 1, 'operations'], ['db-rollback', 'Roll a migration back safely', '160 / 900', 1, 'operations'], ['incident-triage', 'First 15 minutes of an incident', '120 / 1.6k', 0, 'operations'], ['dependency-bump', 'Upgrade a dependency and prove nothing broke', '110 / 700', 0, 'maintenance'], ['onboarding', 'Set up a new machine for this repo', '90 / 2.1k', 0, 'maintenance']];
   var PROJECTS = [['ai-hub', 'github.com/patrick/ai-hub · local clone', 1], ['yinzerflow', 'github.com/patrick/yinzerflow', 0], ['claude-v3', '~/development/claude-v3', 0]];
   // one list for every attach-many relation: search, filter chips, a header, dense rows, click a row for details
   function sortVal(v) {
@@ -994,7 +997,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
         var on = rs.filter(function (r) { return r.on; }).length, gid = 'grp:' + kind + ':' + g.key, open = isOpen(gid, true);
         var tok = rs.reduce(function (a, r) { return a + (r.on ? sortVal(r.tok) : 0); }, 0);
         return '<div class="agrp' + (open ? ' open' : '') + '" data-act="tog" data-id="' + gid + '"><span class="cb' + (on === rs.length ? ' on' : on ? ' part' : '') + '" data-act="att" title="Attach or detach the whole group"></span>' +
-          '<b>' + g.label + '</b><span class="src ' + g.src + '">' + (g.src === 'custom' ? 'custom' : 'built-in') + '</span><span class="cnt">' + on + ' of ' + rs.length + ' attached</span><span class="tk">' + (tok ? (tok >= 1000 ? (tok / 1000).toFixed(1) + 'k' : tok) : '') + '</span>' + CHEV + '</div>' +
+          '<b>' + g.label + '</b><span class="src ' + g.src + '">' + (g.src === 'custom' ? 'custom' : g.src === 'builtin' ? 'built-in' : 'tag') + '</span>' + (g.linked ? '<span class="lnk" title="New items given this tag attach to this agent automatically">linked \u00b7 new ones join automatically</span>' : '') + '<span class="cnt">' + on + ' of ' + rs.length + ' attached</span><span class="tk">' + (tok ? (tok >= 1000 ? (tok / 1000).toFixed(1) + 'k' : tok) : '') + '</span>' + CHEV + '</div>' +
           (open ? rs.map(row).join('') : '');
       }).join('') : shown.map(row).join('')) + '</div>';
     function row(r) {
@@ -1003,7 +1006,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
           (o ? '<div class="arow-x">' + r.detail + '</div>' : '');
     }
   }
-  function ruleRows() { return RULES.map(function (r) { return { name: r[0], tag: r[1], tagLabel: r[1], scope: r[2], tok: r[3], on: !!r[4], detail: '<div>' + r[5] + '</div><pre># ' + r[0] + '\n\n' + r[5] + '\n…</pre><span class="lk" data-act="openrule" data-id="' + r[0] + '">Open rule \u203a</span>' }; }); }
+  var RULEGROUPS = [{ key: 'engineering', label: 'Engineering', src: 'tag', linked: true }, { key: 'platform', label: 'Platform', src: 'tag' }, { key: 'leadership', label: 'Leadership', src: 'tag' }, { key: 'design', label: 'Design', src: 'tag' }];
+  function ruleRows() { return RULES.map(function (r) { return { name: r[0], tag: r[1], tagLabel: r[1], scope: r[2], tok: r[3], on: !!r[4], cat: r[7], detail: '<div>' + r[5] + '</div><pre># ' + r[0] + '\n\n' + r[5] + '\n…</pre><span class="lk" data-act="openrule" data-id="' + r[0] + '">Open rule \u203a</span>' }; }); }
   function tabBody() {
     var t = state.tab;
     if (t === 'identity') return '<div class="row3"><div class="fld"><label>Name</label><div class="inp">executor</div></div>' +
@@ -1014,8 +1018,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       var trows = TOOLS.map(function (x) { return { name: x[0], tag: 'TOOL', tagLabel: x[3] ? 'on' : 'off', scope: x[1], txt: 1, tok: x[2], on: !!x[3], src: x[4], cat: x[5], detail: '<div>' + (x[4] === 'custom' ? 'A hub tool. ' : '') + 'Its schema costs ' + x[2] + ' tokens on every turn while attached.</div>' }; });
       return attachList('tools', trows, [['all', 'All', TOOLS.length], ['on', 'Attached', 8], ['builtin', 'Built-in', 10], ['custom', 'Custom', 6]], ['Tool', 'State', 'What it does', 'Tokens'], '<b>8</b> attached · <b>4.6k</b> tokens of tool schemas on every turn', TOOLGROUPS);
     }
-    if (t === 'rules') return attachList('rules', ruleRows(), [['all', 'All', 14], ['on', 'Attached', 5], ['ALWAYS', 'Always', 7], ['GLOB', 'Glob', 4], ['RELEVANCE', 'Relevance', 3]], ['Rule', 'Trigger', 'When it loads', 'Tokens'], '<b>5</b> attached · <b>1.9k</b> tokens every turn · up to <b>2.6k</b> more when a matching file is touched');
-    if (t === 'runbooks') return attachList('runbooks', RUNBOOKS.map(function (r) { return { name: r[0], tag: 'RUNBOOK', tagLabel: 'header', scope: r[1], txt: 1, tok: r[2].split(' / ')[0], on: !!r[3], detail: '<div>' + r[1] + '. Only its header (' + r[2].split(' / ')[0] + ' tokens) loads up front; the full ' + r[2].split(' / ')[1] + ' loads when the agent opens it.</div><span class="lk">Open runbook \u203a</span>' }; }), [['all', 'All', 5], ['on', 'Attached', 2]], ['Runbook', 'Loads', 'What it is for', 'Tokens'], '<b>2</b> attached · <b>300</b> tokens of headers up front');
+    if (t === 'rules') return attachList('rules', ruleRows(), [['all', 'All', 14], ['on', 'Attached', 6], ['ALWAYS', 'Always', 7], ['GLOB', 'Glob', 4], ['RELEVANCE', 'Relevance', 3]], ['Rule', 'Trigger', 'When it loads', 'Tokens'], '<b>6</b> attached · <b>1.9k</b> tokens every turn · up to <b>2.6k</b> more on a matching file and <b>1.1k</b> when relevant', RULEGROUPS);
+    if (t === 'runbooks') return attachList('runbooks', RUNBOOKS.map(function (r) { return { name: r[0], tag: 'RUNBOOK', tagLabel: 'header', scope: r[1], txt: 1, tok: r[2].split(' / ')[0], on: !!r[3], cat: r[4], detail: '<div>' + r[1] + '. Only its header (' + r[2].split(' / ')[0] + ' tokens) loads up front; the full ' + r[2].split(' / ')[1] + ' loads when the agent opens it.</div><span class="lk">Open runbook \u203a</span>' }; }), [['all', 'All', 7], ['on', 'Attached', 2]], ['Runbook', 'Loads', 'What it is for', 'Tokens'], '<b>2</b> attached · <b>300</b> tokens of headers up front', RUNBOOKGROUPS);
     return attachList('projects', PROJECTS.map(function (p) { return { name: p[0], tag: 'PROJECT', tagLabel: p[2] ? 'linked' : '', scope: p[1], tok: '', on: !!p[2], detail: '<div>The agent may only run inside linked projects.</div>' }; }), [['all', 'All', 3], ['on', 'Linked', 1]], ['Project', 'State', 'Where it lives', ''], '');
   }
   function ruleEditor() {
@@ -1024,6 +1028,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[5] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved · token count updated 2s ago</span></div>' +
       '<div class="ebody"><div class="main-tab" style="padding-top:16px">' +
       '<div class="row3" style="grid-template-columns:minmax(0,1fr)"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div></div>' +
+      '<div class="fld"><label><span>Tags</span><span class="dim" style="font-size:11.5px;margin-left:auto">agents linked to a tag pick this rule up automatically</span></label><div class="globs"><span class="chip">' + r[7] + ' \u00d7</span><span class="add">Add a tag, Enter to keep it</span></div></div>' +
       '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">shown to agents before the rule loads</span></label>' + tarea('rdesc', r[5], false, true, 64) + '</div>' +
       '<div class="fld"><label>Trigger</label><div class="trig"><div class="seg2"><span' + (trig === 'ALWAYS' ? ' class="on"' : '') + '>Always</span><span' + (trig === 'GLOB' ? ' class="on"' : '') + '>Glob</span><span' + (trig === 'RELEVANCE' ? ' class="on"' : '') + '>Relevance</span></div>' +
         (trig === 'GLOB' ? '<div class="globs">' + r[2].split(', ').map(function (g) { return '<span class="chip">' + g + ' \u00d7</span>'; }).join('') + '<span class="add">Add a pattern, Enter to keep it</span></div>' : '<span class="dim" style="font-size:12.5px">' + (trig === 'ALWAYS' ? 'Loaded in full on every turn.' : 'Loaded when it looks relevant to the task.') + '</span>') + '</div></div>' +
