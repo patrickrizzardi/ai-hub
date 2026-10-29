@@ -508,12 +508,27 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .agrp .src { font: 500 11px/1 var(--f-mono); color: var(--faint); }
 .agrp .src.custom { color: var(--acc2); }
 .agrp .lnk { font: 500 11.5px/1 var(--f-body); color: var(--acc); background: var(--acc-soft); padding: 3px 7px; border-radius: 2px; justify-self: start; }
-.agrp:has(.lnk) { grid-template-columns: 16px auto auto auto 1fr 52px 14px; }
 .agrp .cnt { font-size: 12px; color: var(--faint); }
 .agrp .tk { font: 12px/1 var(--f-mono); color: var(--dim); text-align: right; }
 .agrp .chev { transform: rotate(0deg); }
 .agrp.open .chev { transform: rotate(90deg); }
 .agrp + .arow, .agrp ~ .arow { padding-left: 22px; }
+.agrp .lnkic { width: 16px; text-align: center; color: var(--acc); font-size: 13px; }
+.agrp.off b { color: var(--dim); }
+.arow .nm { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.arow.excl .nm { color: var(--faint); text-decoration: line-through; text-decoration-color: rgba(255,255,255,.25); }
+.xnote { font: 500 11px/1 var(--f-body); color: var(--warn); background: rgba(245,165,36,.1); padding: 3px 6px; border-radius: 2px; text-decoration: none; display: inline-block; }
+.also { font: 11px/1 var(--f-body); color: var(--faint); border: 1px solid var(--border-solid); padding: 2px 6px; border-radius: 2px; white-space: nowrap; }
+.rolechip { font: 500 11.5px/1 var(--f-mono); color: var(--acc); background: var(--acc-soft); padding: 2px 6px; border-radius: 2px; margin-left: 5px; }
+.chip.rolech { color: var(--acc); background: var(--acc-soft); }
+.warnline { font-size: 12px; color: var(--warn); }
+.warnline b { font-weight: 600; }
+/* tooltips: anything that could be read two ways explains itself on hover. One floating layer on the page,
+   so a row's clipping or scrolling can never cut a tooltip off */
+.tipfloat { position: fixed; z-index: 1000; max-width: 300px; padding: 8px 10px; background: #20252b; color: #eceef0; font: 400 12.5px/1.45 "Geist", system-ui, sans-serif; border-radius: 3px; box-shadow: 0 10px 30px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.06); pointer-events: none; }
+[data-tip] { cursor: help; }
+.arow [data-tip], .agrp [data-tip], .fchip[data-tip] { cursor: inherit; }
+.alist { overflow-x: hidden; }
 .arow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
 .arow.on .nm { color: var(--text); font-weight: 500; }
 .arow .tg { font: 500 11px/1 var(--f-mono); letter-spacing: .02em; }
@@ -582,7 +597,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
 <div class="wrap">
   <header class="lab-head">
     <h1>Hub Design Lab</h1>
-    <p>Library: every attach list (tools, rules, runbooks, projects) is one dense searchable, filterable list where the checkbox is the attachment. Text areas grow with a grip or Expand. Rules and runbooks have their own editors from the list on the left.</p>
+    <p>Library with roles: agents, rules and runbooks carry roles, an agent gets everything sharing a role, and every item shows once in the section that explains why it is there. Hover anything ambiguous for a tooltip.</p>
   </header>
 
   <div class="dock" id="dock">
@@ -933,7 +948,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       '<div class="legend">' + BUD.map(function (b) { return '<span><span><i style="background:' + b[2] + '"></i>' + b[0] + '</span><span>' + (b[1] / 1000).toFixed(1) + 'k</span></span>'; }).join('') + '</div>' +
       '<div style="display:grid;gap:6px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">2 live sessions · 1 project</span></div>';
   }
-  var TABS = [['identity', 'Identity', ''], ['tools', 'Tools', '8'], ['rules', 'Rules', '6'], ['runbooks', 'Runbooks', '2'], ['projects', 'Projects', '1']];
+  var TABS = [['identity', 'Identity', ''], ['tools', 'Tools', '8'], ['rules', 'Rules', '8'], ['runbooks', 'Runbooks', '4'], ['projects', 'Projects', '1']];
   var TOOLGROUPS = [{ key: 'files', label: 'File access', src: 'builtin' }, { key: 'shell', label: 'Shell', src: 'builtin' }, { key: 'web', label: 'Internet access', src: 'builtin' }, { key: 'work', label: 'Planning and notebooks', src: 'builtin' }, { key: 'hub', label: 'Hub management', src: 'custom' }, { key: 'git', label: 'Git', src: 'custom' }];
   var TOOLS = [
     ['Read', 'Read files and images', '520', 1, 'builtin', 'files'], ['Edit', 'Exact string edits to files', '410', 1, 'builtin', 'files'], ['Write', 'Create or overwrite files', '250', 1, 'builtin', 'files'], ['Glob', 'Find files by pattern', '160', 1, 'builtin', 'files'], ['Grep', 'Search file contents', '390', 1, 'builtin', 'files'],
@@ -952,23 +967,25 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     return '<div class="tarea' + (fill ? ' fill' : '') + '"><textarea id="ta-' + id + '" class="' + (prose ? 'prose' : '') + '"' + (fill ? '' : ' style="height:' + (state.taH[id] || h || 72) + 'px"') + ' aria-label="' + id + '">' + esc(text) + '</textarea>' + (fill ? '' : '<div class="tgrip" data-ta="ta-' + id + '" data-key="' + id + '" title="Drag to resize"></div>') + '</div>';
   }
   var RULES = [
-    ['no-duct-tape', 'ALWAYS', 'every turn', '612', 1, 'Fix it right at discovery; a deferral names four fields.', 6, 'engineering'],
-    ['transport-and-state', 'ALWAYS', 'every turn', '388', 1, 'REST for create, read, update and delete; websockets for live events.', 3, 'platform'],
-    ['root-cause', 'ALWAYS', 'every turn', '940', 1, 'Name the producer before patching the product.', 5, 'engineering'],
-    ['testing', 'GLOB', '**/*.test.ts', '1.9k', 1, 'Which tests should exist and how much each tier gets.', 4, 'engineering'],
-    ['migrations', 'GLOB', 'server/database/migrations/**', '740', 1, 'Additive, idempotent, reversible migrations.', 2, 'engineering'],
-    ['coding', 'RELEVANCE', 'picked by relevance', '1.1k', 1, 'Security outranks simplicity; mind Big O.', 3, 'engineering'],
-    ['reporting', 'ALWAYS', 'every turn', '820', 0, 'Decisions as bullets; what is needed from you last.', 2, 'leadership'],
-    ['frontend', 'GLOB', 'client/**/*.tsx', '1.3k', 0, 'Test what the user sees; no snapshot tests.', 1, 'design'],
-    ['design-fidelity', 'ALWAYS', 'every turn', '560', 0, 'An approved mockup exists before UI is built.', 1, 'design'],
-    ['devops', 'GLOB', '**/Dockerfile, compose.yml', '980', 0, 'Validators in pre-commit; smoke checks after deploy.', 1, 'platform'],
-    ['decision-records', 'ALWAYS', 'every turn', '430', 0, 'Decisions live in the commit that implements them.', 4, 'leadership'],
-    ['worktree', 'ALWAYS', 'every turn', '610', 0, 'Work happens in a linked worktree.', 5, 'platform'],
-    ['delivery', 'RELEVANCE', 'picked by relevance', '1.4k', 0, 'Ship one tangible deliverable; three fix rounds max.', 2, 'leadership'],
-    ['reader', 'RELEVANCE', 'picked by relevance', '520', 0, 'Name the reader, then write only to them.', 3, 'leadership']
+    ['no-duct-tape', 'ALWAYS', 'every turn', '612', 0, 'Fix it right at discovery; a deferral names four fields.', 6, ['engineering', 'platform']],
+    ['transport-and-state', 'ALWAYS', 'every turn', '388', 0, 'REST for create, read, update and delete; websockets for live events.', 3, ['platform']],
+    ['root-cause', 'ALWAYS', 'every turn', '940', 0, 'Name the producer before patching the product.', 5, ['engineering', 'leadership']],
+    ['testing', 'GLOB', '**/*.test.ts', '1.9k', 0, 'Which tests should exist and how much each tier gets.', 4, ['engineering']],
+    ['migrations', 'GLOB', 'server/database/migrations/**', '740', 0, 'Additive, idempotent, reversible migrations.', 2, ['engineering', 'platform']],
+    ['coding', 'RELEVANCE', 'picked by relevance', '1.1k', 0, 'Security outranks simplicity; mind Big O.', 3, ['engineering']],
+    ['reporting', 'ALWAYS', 'every turn', '820', 0, 'Decisions as bullets; what is needed from you last.', 2, ['leadership']],
+    ['frontend', 'GLOB', 'client/**/*.tsx', '1.3k', 0, 'Test what the user sees; no snapshot tests.', 1, ['design']],
+    ['design-fidelity', 'ALWAYS', 'every turn', '560', 0, 'An approved mockup exists before UI is built.', 1, ['design']],
+    ['devops', 'GLOB', '**/Dockerfile, compose.yml', '980', 0, 'Validators in pre-commit; smoke checks after deploy.', 1, ['platform']],
+    ['decision-records', 'ALWAYS', 'every turn', '430', 0, 'Decisions live in the commit that implements them.', 4, ['leadership']],
+    ['worktree', 'ALWAYS', 'every turn', '610', 0, 'Work happens in a linked worktree.', 5, ['platform']],
+    ['delivery', 'RELEVANCE', 'picked by relevance', '1.4k', 0, 'Ship one tangible deliverable; three fix rounds max.', 2, ['leadership']],
+    ['reader', 'RELEVANCE', 'picked by relevance', '520', 0, 'Name the reader, then write only to them.', 3, ['leadership', 'design']]
   ];
-  var RUNBOOKGROUPS = [{ key: 'leadership', label: 'Leadership', src: 'tag' }, { key: 'operations', label: 'Operations', src: 'tag' }, { key: 'maintenance', label: 'Maintenance', src: 'tag' }];
-  var RUNBOOKS = [['planning', 'Turn a goal into a phased plan with exit tests', '150 / 1.8k', 0, 'leadership'], ['strategic-operations', 'Weigh priorities across projects and decide what is next', '170 / 2.4k', 0, 'leadership'], ['release-checklist', 'Steps to cut and verify a release', '140 / 1.2k', 1, 'operations'], ['db-rollback', 'Roll a migration back safely', '160 / 900', 1, 'operations'], ['incident-triage', 'First 15 minutes of an incident', '120 / 1.6k', 0, 'operations'], ['dependency-bump', 'Upgrade a dependency and prove nothing broke', '110 / 700', 0, 'maintenance'], ['onboarding', 'Set up a new machine for this repo', '90 / 2.1k', 0, 'maintenance']];
+  var ROLES = ['engineering', 'platform', 'leadership', 'design'];
+  // executor's wiring: its roles pull items in; hand-attached items add to that; exclusions take single items back out
+  var AGENTROLES = { roles: ['engineering', 'platform'], rules: { hand: ['reporting'], excl: ['devops'] }, runbooks: { hand: [], excl: ['onboarding'] } };
+  var RUNBOOKS = [['planning', 'Turn a goal into a phased plan with exit tests', '150 / 1.8k', 0, ['leadership']], ['strategic-operations', 'Weigh priorities across projects and decide what is next', '170 / 2.4k', 0, ['leadership']], ['release-checklist', 'Steps to cut and verify a release', '140 / 1.2k', 0, ['platform']], ['db-rollback', 'Roll a migration back safely', '160 / 900', 0, ['platform', 'engineering']], ['incident-triage', 'First 15 minutes of an incident', '120 / 1.6k', 0, ['platform']], ['dependency-bump', 'Upgrade a dependency and prove nothing broke', '110 / 700', 0, ['engineering']], ['onboarding', 'Set up a new machine for this repo', '90 / 2.1k', 0, ['engineering']]];
   var PROJECTS = [['ai-hub', 'github.com/patrick/ai-hub · local clone', 1], ['yinzerflow', 'github.com/patrick/yinzerflow', 0], ['claude-v3', '~/development/claude-v3', 0]];
   // one list for every attach-many relation: search, filter chips, a header, dense rows, click a row for details
   function sortVal(v) {
@@ -1006,11 +1023,58 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
           (o ? '<div class="arow-x">' + r.detail + '</div>' : '');
     }
   }
-  var RULEGROUPS = [{ key: 'engineering', label: 'Engineering', src: 'tag', linked: true }, { key: 'platform', label: 'Platform', src: 'tag' }, { key: 'leadership', label: 'Leadership', src: 'tag' }, { key: 'design', label: 'Design', src: 'tag' }];
-  function ruleRows() { return RULES.map(function (r) { return { name: r[0], tag: r[1], tagLabel: r[1], scope: r[2], tok: r[3], on: !!r[4], cat: r[7], detail: '<div>' + r[5] + '</div><pre># ' + r[0] + '\n\n' + r[5] + '\n…</pre><span class="lk" data-act="openrule" data-id="' + r[0] + '">Open rule \u203a</span>' }; }); }
+  function roleSections(kind, items) {
+    var w = AGENTROLES[kind], mine = AGENTROLES.roles, placed = {}, out = [];
+    mine.forEach(function (role) {
+      var rs = items.filter(function (it) { return !placed[it.name] && it.roles.indexOf(role) >= 0; });
+      rs.forEach(function (it) { placed[it.name] = 1; it.state = w.excl.indexOf(it.name) >= 0 ? 'excl' : 'on'; it.via = role; it.also = it.roles.filter(function (x) { return x !== role && mine.indexOf(x) >= 0; }); });
+      if (rs.length) out.push({ key: 'via-' + role, label: 'Via ' + role, kind: 'via', role: role, rows: rs });
+    });
+    var hand = items.filter(function (it) { return !placed[it.name] && w.hand.indexOf(it.name) >= 0; });
+    hand.forEach(function (it) { placed[it.name] = 1; it.state = 'on'; it.also = []; });
+    if (hand.length) out.push({ key: 'hand', label: 'Attached by hand', kind: 'hand', rows: hand });
+    ROLES.filter(function (r) { return mine.indexOf(r) < 0; }).forEach(function (role) {
+      var rs = items.filter(function (it) { return !placed[it.name] && it.roles.indexOf(role) >= 0; });
+      rs.forEach(function (it) { placed[it.name] = 1; it.state = 'off'; it.also = it.roles.filter(function (x) { return x !== role; }); });
+      if (rs.length) out.push({ key: 'off-' + role, label: role, kind: 'off', role: role, rows: rs });
+    });
+    return out;
+  }
+  function roleList(kind, items, cols, summaryFn) {
+    var f = state.flt[kind] || 'all', secs = roleSections(kind, items), all = [].concat.apply([], secs.map(function (x) { return x.rows; }));
+    var cnt = function (st) { return all.filter(function (r) { return r.state === st; }).length; };
+    var tok = all.filter(function (r) { return r.state === 'on'; }).reduce(function (a, r) { return a + sortVal(r.tok); }, 0);
+    var chips = [['all', 'All', all.length, 'Everything in the library'], ['on', 'Attached', cnt('on'), 'On this agent, through a role or by hand'], ['excl', 'Excluded', cnt('excl'), 'Would come in through a role, but taken off this agent'], ['off', 'Not attached', cnt('off'), 'Not on this agent']];
+    var h = '<div class="ltool"><div class="search">' + IC.search + '<input class="flt" data-kind="' + kind + '" placeholder="Search ' + kind + '" aria-label="Search ' + kind + '"></div><div class="fchips">' +
+      chips.map(function (c) { return '<span class="fchip' + (f === c[0] ? ' on' : '') + '" data-act="flt" data-kind="' + kind + '" data-id="' + c[0] + '" data-tip="' + c[3] + '">' + c[1] + '<em>' + c[2] + '</em></span>'; }).join('') + '</div></div>' +
+      '<div class="asum"><span data-tip="Roles this agent has. Anything given one of these roles attaches here automatically.">Roles ' + AGENTROLES.roles.map(function (r) { return '<span class="rolechip">' + r + '</span>'; }).join('') + '</span> \u00b7 <b>' + cnt('on') + '</b> attached \u00b7 <b>' + (tok >= 1000 ? (tok / 1000).toFixed(1) + 'k' : tok) + '</b> tokens' + (cnt('excl') ? ' \u00b7 <b>' + cnt('excl') + '</b> excluded' : '') + '</div>' +
+      '<div class="alist"><div class="hd"><span></span>' + sh(kind, 0, cols[0]) + sh(kind, 1, cols[1]) + sh(kind, 2, cols[2]) + sh(kind, 3, cols[3], 'r') + '<span></span></div>';
+    secs.forEach(function (sec) {
+      var rows = sorted(kind, sec.rows.filter(function (r) { return f === 'all' || r.state === f; }), function (r, c) { return [r.name, r.trig, r.scope, r.tok][c]; });
+      if (!rows.length) return;
+      var gid = 'grp:' + kind + ':' + sec.key, open = isOpen(gid, sec.kind !== 'off'), on = sec.rows.filter(function (r) { return r.state === 'on'; }).length;
+      var t = sec.rows.filter(function (r) { return r.state === 'on'; }).reduce(function (a, r) { return a + sortVal(r.tok); }, 0);
+      var tip = sec.kind === 'via' ? 'This agent has the ' + sec.role + ' role, so everything with that role attaches automatically, including ones added later. Untick a row to exclude it from this agent only.' : sec.kind === 'hand' ? 'Ticked directly on this agent. No role brings these in.' : 'This agent does not have the ' + sec.role + ' role. Tick a row to attach it by hand, or give the agent the role to take them all.';
+      h += '<div class="agrp ' + sec.kind + (open ? ' open' : '') + '" data-act="tog" data-id="' + gid + '">' +
+        (sec.kind === 'via' ? '<span class="lnkic" data-tip="Linked through a role">\u21c4</span>' : '<span class="cb' + (sec.kind === 'hand' ? ' on' : '') + '"></span>') +
+        '<b data-tip="' + tip + '">' + (sec.kind === 'off' ? sec.label.charAt(0).toUpperCase() + sec.label.slice(1) : sec.label) + '</b>' +
+        (sec.kind === 'via' ? '<span class="lnk" data-tip="' + tip + '">role \u00b7 new ones join automatically</span>' : sec.kind === 'off' ? '<span class="src" data-tip="' + tip + '">role \u00b7 not on this agent</span>' : '<span class="src">by hand</span>') +
+        '<span class="cnt">' + (sec.kind === 'off' ? sec.rows.length + ' available' : on + ' of ' + sec.rows.length + ' attached') + '</span><span class="tk">' + (t ? (t >= 1000 ? (t / 1000).toFixed(1) + 'k' : t) : '') + '</span>' + CHEV + '</div>';
+      if (open) h += rows.map(function (r) {
+        var id = kind + ':' + r.name, o = isOpen(id);
+        var notes = (r.state === 'excl' ? '<span class="xnote" data-tip="The ' + r.via + ' role would attach this, but it is taken off this agent only. Other ' + r.via + ' agents still get it. Tick to include it again.">excluded</span>' : '') +
+          (r.also.length ? '<span class="also" data-tip="' + (r.state === 'off' ? 'Also has the ' + r.also.join(' and ') + ' role.' : 'The ' + r.also.join(' and ') + ' role would attach this too. It is listed once, here, and counted once.') + '">also ' + r.also.join(', ') + '</span>' : '');
+        return '<div class="arow ' + r.state + (o ? ' open' : '') + '" data-name="' + r.name + '" data-act="tog" data-id="' + id + '"><span class="cb' + (r.state === 'on' ? ' on' : '') + '" data-act="att" data-tip="' + (r.state === 'on' ? (sec.kind === 'via' ? 'Untick to exclude from this agent only' : 'Untick to detach') : r.state === 'excl' ? 'Tick to include again' : 'Tick to attach by hand') + '"></span>' +
+          '<span class="nm">' + r.name + notes + '</span><span class="tg ' + r.tg + '">' + r.trig + '</span><span class="sc' + (r.txt ? ' txt' : '') + '">' + r.scope + '</span><span class="tk">' + r.tok + '</span>' + CHEV + '</div>' +
+          (o ? '<div class="arow-x">' + r.detail + '</div>' : '');
+      }).join('');
+    });
+    return h + '</div>';
+  }
   function tabBody() {
     var t = state.tab;
     if (t === 'identity') return '<div class="row3"><div class="fld"><label>Name</label><div class="inp">executor</div></div>' +
+      '<div class="fld"><label><span data-tip="Rules and runbooks with any of these roles attach to this agent automatically, including ones given the role later.">Roles</span><span class="dim" style="font-size:11.5px;margin-left:auto">pull in every rule and runbook with the same role</span></label><div class="globs">' + AGENTROLES.roles.map(function (r) { return '<span class="chip rolech">' + r + ' \u00d7</span>'; }).join('') + '<span class="add">Add a role, Enter to keep it</span></div></div>' +
       '<div class="fld"><label>Default model</label><div class="seg2"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>' +
       '<div class="fld"><label>Effort</label><div class="seg2"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div></div>' +
       '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Definition</span><span class="dim mono" style="font-size:11.5px">2.1k tokens</span><span class="xp" data-act="defx">' + (state.defx ? 'Collapse' : 'Expand') + '</span></label>' + tarea('def', DEF, true, false) + '</div>';
@@ -1018,8 +1082,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       var trows = TOOLS.map(function (x) { return { name: x[0], tag: 'TOOL', tagLabel: x[3] ? 'on' : 'off', scope: x[1], txt: 1, tok: x[2], on: !!x[3], src: x[4], cat: x[5], detail: '<div>' + (x[4] === 'custom' ? 'A hub tool. ' : '') + 'Its schema costs ' + x[2] + ' tokens on every turn while attached.</div>' }; });
       return attachList('tools', trows, [['all', 'All', TOOLS.length], ['on', 'Attached', 8], ['builtin', 'Built-in', 10], ['custom', 'Custom', 6]], ['Tool', 'State', 'What it does', 'Tokens'], '<b>8</b> attached · <b>4.6k</b> tokens of tool schemas on every turn', TOOLGROUPS);
     }
-    if (t === 'rules') return attachList('rules', ruleRows(), [['all', 'All', 14], ['on', 'Attached', 6], ['ALWAYS', 'Always', 7], ['GLOB', 'Glob', 4], ['RELEVANCE', 'Relevance', 3]], ['Rule', 'Trigger', 'When it loads', 'Tokens'], '<b>6</b> attached · <b>1.9k</b> tokens every turn · up to <b>2.6k</b> more on a matching file and <b>1.1k</b> when relevant', RULEGROUPS);
-    if (t === 'runbooks') return attachList('runbooks', RUNBOOKS.map(function (r) { return { name: r[0], tag: 'RUNBOOK', tagLabel: 'header', scope: r[1], txt: 1, tok: r[2].split(' / ')[0], on: !!r[3], cat: r[4], detail: '<div>' + r[1] + '. Only its header (' + r[2].split(' / ')[0] + ' tokens) loads up front; the full ' + r[2].split(' / ')[1] + ' loads when the agent opens it.</div><span class="lk">Open runbook \u203a</span>' }; }), [['all', 'All', 7], ['on', 'Attached', 2]], ['Runbook', 'Loads', 'What it is for', 'Tokens'], '<b>2</b> attached · <b>300</b> tokens of headers up front', RUNBOOKGROUPS);
+    if (t === 'rules') return roleList('rules', RULES.map(function (r) { return { name: r[0], tg: r[1], trig: r[1], scope: r[2], tok: r[3], roles: r[7], detail: '<div>' + r[5] + ' Roles: ' + r[7].join(', ') + '.</div><pre># ' + r[0] + '\n\n' + r[5] + '\n…</pre><span class="lk" data-act="openrule" data-id="' + r[0] + '">Open rule \u203a</span>' }; }), ['Rule', 'Trigger', 'When it loads', 'Tokens']);
+    if (t === 'runbooks') return roleList('runbooks', RUNBOOKS.map(function (r) { return { name: r[0], tg: 'RUNBOOK', trig: 'header', scope: r[1], txt: 1, tok: r[2].split(' / ')[0], roles: r[4], detail: '<div>' + r[1] + '. Only its header (' + r[2].split(' / ')[0] + ' tokens) loads up front; the full ' + r[2].split(' / ')[1] + ' loads when the agent opens it. Roles: ' + r[4].join(', ') + '.</div><span class="lk">Open runbook \u203a</span>' }; }), ['Runbook', 'Loads', 'What it is for', 'Tokens']);
     return attachList('projects', PROJECTS.map(function (p) { return { name: p[0], tag: 'PROJECT', tagLabel: p[2] ? 'linked' : '', scope: p[1], tok: '', on: !!p[2], detail: '<div>The agent may only run inside linked projects.</div>' }; }), [['all', 'All', 3], ['on', 'Linked', 1]], ['Project', 'State', 'Where it lives', ''], '');
   }
   function ruleEditor() {
@@ -1028,7 +1092,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[5] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved · token count updated 2s ago</span></div>' +
       '<div class="ebody"><div class="main-tab" style="padding-top:16px">' +
       '<div class="row3" style="grid-template-columns:minmax(0,1fr)"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div></div>' +
-      '<div class="fld"><label><span>Tags</span><span class="dim" style="font-size:11.5px;margin-left:auto">agents linked to a tag pick this rule up automatically</span></label><div class="globs"><span class="chip">' + r[7] + ' \u00d7</span><span class="add">Add a tag, Enter to keep it</span></div></div>' +
+      '<div class="fld"><label><span data-tip="Every agent with one of these roles gets this rule automatically. Adding a role here changes those agents\u2019 prompts right away.">Roles</span><span class="dim" style="font-size:11.5px;margin-left:auto">agents with any of these roles get this rule</span></label><div class="globs">' + r[7].map(function (x) { return '<span class="chip rolech">' + x + ' \u00d7</span>'; }).join('') + '<span class="add">Add a role, Enter to keep it</span></div><span class="warnline" data-tip="Shown before you add a role, so a change never quietly grows several agents\u2019 prompts.">Adding <b>leadership</b> would attach this to <b>3 more agents</b> \u00b7 +' + r[3] + ' tokens each</span></div>' +
       '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">shown to agents before the rule loads</span></label>' + tarea('rdesc', r[5], false, true, 64) + '</div>' +
       '<div class="fld"><label>Trigger</label><div class="trig"><div class="seg2"><span' + (trig === 'ALWAYS' ? ' class="on"' : '') + '>Always</span><span' + (trig === 'GLOB' ? ' class="on"' : '') + '>Glob</span><span' + (trig === 'RELEVANCE' ? ' class="on"' : '') + '>Relevance</span></div>' +
         (trig === 'GLOB' ? '<div class="globs">' + r[2].split(', ').map(function (g) { return '<span class="chip">' + g + ' \u00d7</span>'; }).join('') + '<span class="add">Add a pattern, Enter to keep it</span></div>' : '<span class="dim" style="font-size:12.5px">' + (trig === 'ALWAYS' ? 'Loaded in full on every turn.' : 'Loaded when it looks relevant to the task.') + '</span>') + '</div></div>' +
@@ -1045,6 +1109,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     var r = RUNBOOKS.filter(function (x) { return x[0] === state.bsel; })[0] || RUNBOOKS[0];
     return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[1] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved</span></div>' +
       '<div class="ebody"><div class="main-tab" style="padding-top:16px"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div>' +
+      '<div class="fld"><label><span data-tip="Every agent with one of these roles gets this runbook automatically.">Roles</span></label><div class="globs">' + r[4].map(function (x) { return '<span class="chip rolech">' + x + ' \u00d7</span>'; }).join('') + '<span class="add">Add a role</span></div></div>' +
       '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">the header agents see up front</span></label>' + tarea('bdesc', r[1], false, true, 64) + '</div>' +
       '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Steps</span><span class="dim mono" style="font-size:11.5px">' + r[2].split(' / ')[1] + ' tokens</span></label>' + tarea('bcontent', '1. Confirm main is green.\n2. Tag the release and push the tag.\n3. Watch the deploy\u2019s smoke checks.\n4. Roll back if any check fails.', true, false) + '</div></div></div>';
   }
@@ -1267,6 +1332,15 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     var b = e.target.id === 'composer-input' ? document.getElementById('send-btn') : e.target.parentNode.querySelector('.row .btn:last-child'); if (e.target.id === 'composer-input') state.draft = ''; e.target.value = '';
     if (b) { b.textContent = 'Sent'; setTimeout(function () { b.textContent = 'Send'; }, 1200); }
   });
+  var tipEl = document.createElement('div'); tipEl.className = 'tipfloat'; tipEl.hidden = true; tipEl.setAttribute('role', 'tooltip'); document.body.appendChild(tipEl);
+  appEl.addEventListener('mouseover', function (e) {
+    var t = e.target.closest('[data-tip]'); if (!t) { tipEl.hidden = true; return; }
+    tipEl.textContent = t.dataset.tip; tipEl.hidden = false;
+    var r = t.getBoundingClientRect(), w = tipEl.offsetWidth, h = tipEl.offsetHeight;
+    var x = Math.min(Math.max(8, r.left), innerWidth - w - 8), y = r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8;
+    tipEl.style.left = x + 'px'; tipEl.style.top = y + 'px';
+  });
+  appEl.addEventListener('mouseleave', function () { tipEl.hidden = true; });
   document.getElementById('full').addEventListener('click', function () {
     var st = document.querySelector('.stage');
     try { var p = st.requestFullscreen && st.requestFullscreen(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
