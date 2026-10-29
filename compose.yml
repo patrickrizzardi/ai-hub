@@ -9,7 +9,8 @@ services:
     ports:
       # loopback only: the auth stub below trusts every caller, so the port must not be reachable
       # from the network
-      - 127.0.0.1:3200:3200
+      # HUB_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
+      - '127.0.0.1:${HUB_HOST_PORT:-3200}:3200'
     volumes:
       - ./:/app
       # project workspaces, outside the hub's own tree (/app) on purpose
@@ -88,7 +89,8 @@ services:
       POSTGRES_DB: hub
     ports:
       # loopback only: the database is for this machine's tools, not the network
-      - '127.0.0.1:5432:5432'
+      # POSTGRES_HOST_PORT in a worktree's .env moves it, so two stacks can run side by side
+      - '127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     shm_size: 128mb
