@@ -1,0 +1,69 @@
+# UI standards
+
+Locked decisions for the hub's interface. A line lands here only after Patrick agrees to it.
+
+## Direction
+
+- Clean and modern. No decorative effects: no glow, scanlines, grid backgrounds, hover shadows or dissolving edges.
+- Goals: looks good, intuitive, and shows what is happening at all times.
+- North-star reference: the "CyberDefend" dashboard (globe centre, panels around it).
+- Current approved design: `docs/mockups/hub-draft-4.html` (earlier drafts are kept beside it).
+
+## Look
+
+- Palette: Arc Graphite. Neutral near-black base; cyan is the one accent, used only where something is live or clickable.
+- Type: Geist for everything, Geist Mono for numbers and code; labels in sentence case.
+- Surface: one continuous surface split by 1px hairlines, not floating cards. Side areas sit one shade darker than the work area.
+- Corners: 3px on panels and controls, 2px on chips; no pill shapes.
+
+## Navigation
+
+- Top bar: logo mark, sections left-aligned, the always-on meters, a chat icon, the avatar. No search, alerts or theme buttons.
+- Always visible in the top bar: context fill of the current session, hourly usage, weekly usage. A meter turns amber from 80%.
+- Selection: one look everywhere. Selected items get a raised fill, plus a cyan edge where they mark location (bottom edge on tabs, left edge on lists).
+- Approvals live on an Inbox page; its nav item carries a pulsing dot while anything waits.
+- Quick chat: the chat icon opens a chat over the right side of any page. The Sessions page stays the full view, and a quick chat can move there.
+- Quick chat uses the same transcript as the session centre pane: your bubbles, the agent's narration and final answer, dispatch cards. With no agent pane beside it, its own tool calls show inline as collapsed rows you can open.
+
+## Hub page
+
+- An overview of everything that matters, on one screen with no scrolling.
+- Top: a full-width strip of today's numbers, with room to add more.
+- Left: agents, each with its current step and a one-click action. Amber when one needs you.
+- Centre: the globe (sessions orbiting their projects), with spend and limits below it. Limits show the pace projection to reset.
+- Right: inbox, activity feed, projects.
+
+## Workspace pages
+
+- Command Deck: list on the left, the work in the middle, a live telemetry column on the right.
+- Chat gets wide reading room; long answers never sit in a squeezed column.
+- Session page, agents view: the chat you talk to shows each dispatch as a live card (agent, task, current step, sub-agent count, cost).
+- A dispatch card stays where the dispatch happened and updates in place; it is never re-added further down. What the conductor says about it later lands at the bottom, in time order.
+- The right pane is the dispatch tree: every agent and the agents it dispatched, running in parallel, each with status and current step. Finished agents stay, dimmed.
+- Clicking a card or a tree row shows that agent's live thinking, tool calls, command output and replies below the tree, with a breadcrumb and approvals inline.
+- Every dispatched agent is its own session and can open full-width.
+- The agent pane keeps the tree pinned at the top; only the selected agent's stream scrolls.
+- The agent pane's foot has that agent's own message box plus Pause and Stop. Finished agents show a note in its place.
+- Composer: a text box you can drag taller from its top edge. Enter adds a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
+- Your messages sit on the right in a cyan-tinted bubble; the agent's sit on the left, unboxed, under its name.
+- Mid-turn narration is small and dim; the final answer gets full typography and a "Final answer" footer with time, tokens, cost and Copy.
+- Session list rows: context reads as "62% · 124k / 200k" above the row's bottom edge, which fills to the same share (amber from 80%).
+- The conductor is an agent like any other in the pane: select it to see its own tool calls, dispatches included.
+- Markdown renders on both sides: headings, lists, tables, links, and code blocks with a language label and a Copy button. HTML an agent writes is shown as code, never rendered into the page.
+- Library editors fit one screen: settings split into tabs or groups, never one long scroll.
+- Bulk editing is a first-class feature wherever a list can be edited.
+- Every table column that can be ordered sorts: click the header to sort, click again to reverse, and an arrow marks the active column and direction. Numbers sort by value (1.9k above 980), text alphabetically; number columns start high to low.
+- Every list has a search box and filter chips. Library sidebar: agents by Live and model, rules by trigger, runbooks by use.
+- Every "attach many" relation (tools, rules, runbooks, projects) uses one list: search and filter chips on top, a one-line summary of what is attached and its token cost, then dense one-line rows (36px) where the checkbox is the attachment. Click a row for its description and a preview.
+- Text areas that hold real prose (descriptions, definitions, rule and runbook content) can grow. A fixed-height box gets a drag grip underneath; a box that already fills the space left gets an Expand toggle that folds the other fields away. Neither ever makes the page scroll: growing one box shrinks the fill box beside it, and long text scrolls inside its own box.
+- Rules and runbooks open in their own editors from the library sidebar. A rule's side panel shows its token cost and which agents use it, with checkboxes to attach it to more.
+- Usage page: a cumulative chart of the week's use against the weekly limit, with last week's line, the pace projection to reset, a "Now" marker, and labels at the right edge.
+- Usage page: the week's use is stacked by model, with a "where this week went" bar giving each model's share, cost and session count.
+
+## Still open
+
+- Usage window: the hourly meter's real window (Claude plans limit by a rolling 5-hour window, not by the hour).
+- Plan-limit data: the top-bar meters, the usage chart and any per-turn "% of weekly" all need the plan's hourly and weekly utilisation. The SDK reports tokens and dollars per turn, not plan share; where the share comes from is unproven, so it needs a spike before those views are built. Until then a turn shows tokens and dollars.
+- Hub globe: the orbit concept is real; its rendering is a placeholder.
+- Inbox page: not designed yet.
+- Server work the agents view depends on: the session socket sends only thinking, answer, context, cost, delivery, turn end and error. It also needs tool calls, command output, and dispatches, and a session needs a link to the session that dispatched it. Pause needs the hub to hold an agent before its next tool call, since the SDK has no pause of its own.

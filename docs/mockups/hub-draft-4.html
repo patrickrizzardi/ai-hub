@@ -1,0 +1,1244 @@
+<title>Hub Design Lab</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Lab chrome: one dark workbench around a full-size mock of the hub. Single-theme by choice. */
+:root {
+  --lab-bg: #07080a; --lab-panel: #0e1013; --lab-line: #22262c; --lab-text: #e4e7eb;
+  --lab-dim: #8a929c; --lab-acc: #7fd4ff;
+  --lab-sans: "IBM Plex Sans", system-ui, sans-serif; --lab-mono: "JetBrains Mono", ui-monospace, monospace;
+  color-scheme: dark;
+}
+html, body { background: var(--lab-bg); color: var(--lab-text); }
+body { font-family: var(--lab-sans); font-size: 14px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; }
+.wrap { display: grid; gap: 14px; }
+.lab-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; }
+.lab-head h1 { font: 600 20px/1.2 var(--lab-sans); margin: 0; }
+.lab-head p { margin: 0; color: var(--lab-dim); max-width: 70ch; }
+.dock { position: relative; background: color-mix(in srgb, var(--lab-panel) 94%, transparent);
+  backdrop-filter: blur(10px); border: 1px solid var(--lab-line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 10px; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 30; background: var(--lab-bg); }
+.rows { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ctl > span { font: 500 10.5px/1 var(--lab-mono); text-transform: uppercase; letter-spacing: .12em; color: var(--lab-dim); min-width: 52px; }
+.seg { display: inline-flex; flex-wrap: wrap; border: 1px solid var(--lab-line); border-radius: 7px; overflow: hidden; }
+.seg button { font: 500 12.5px/1 var(--lab-sans); color: var(--lab-dim); background: transparent; border: 0; padding: 8px 11px; cursor: pointer; border-right: 1px solid var(--lab-line); }
+.seg button:last-child { border-right: 0; }
+.seg button:hover { color: var(--lab-text); background: #161a1f; }
+.seg button[aria-pressed="true"] { color: #061018; background: var(--lab-acc); }
+.seg button:focus-visible, .copy:focus-visible { outline: 2px solid var(--lab-acc); outline-offset: 2px; }
+.locked { font: 500 11.5px/1.3 var(--lab-mono); color: var(--lab-dim); border: 1px dashed var(--lab-line); border-radius: 6px; padding: 7px 10px; }
+.locked b { color: var(--lab-acc); font-weight: 500; }
+.notes { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--lab-dim); font-size: 12.5px; }
+.notes b { color: var(--lab-text); font-weight: 600; }
+.picks { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.picks code { font: 12px/1.4 var(--lab-mono); color: var(--lab-acc); background: #0a0c0f; border: 1px solid var(--lab-line); border-radius: 6px; padding: 6px 9px; user-select: all; overflow-wrap: anywhere; }
+.copy { font: 600 12px/1 var(--lab-sans); background: transparent; color: var(--lab-text); border: 1px solid var(--lab-line); border-radius: 6px; padding: 7px 10px; cursor: pointer; }
+.hint { color: var(--lab-dim); font-size: 12.5px; margin: 0; }
+.stage { overflow-x: auto; border-radius: 12px; border: 1px solid var(--lab-line); background: #030405; }
+.section-h { font: 500 11px/1 var(--lab-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--lab-dim); margin: 6px 0 0; }
+.stage:fullscreen { border: 0; border-radius: 0; }
+.stage:fullscreen .app { height: 100vh; }
+
+/* ===== The mock app: clean. Neutral near-black, one cyan accent used sparingly, hairlines, no effects ===== */
+.app {
+  --bg:#0a0b0d; --surface:#111316; --surface2:#171a1e; --hover:#1c2025;
+  --border:rgba(255,255,255,.07); --border-solid:#1f2328;
+  --text:#eceef0; --dim:#8b9199; --faint:#5d636b;
+  --acc:#4fd1ff; --acc2:#9fe6ff; --acc-soft:rgba(79,209,255,.12); --on-acc:#04131a;
+  --ok:#3ecf8e; --warn:#f5a524; --crit:#f2555a;
+  --m1:#4fd1ff; --m2:#2f7fa6; --m3:#9fe6ff;
+  --r:3px; --r-sm:3px; --r-chip:2px;
+  --f-display:"Geist", system-ui, sans-serif; --f-body:"Geist", system-ui, sans-serif; --f-mono:"Geist Mono", ui-monospace, monospace;
+  width: 100%; min-width: 1280px; height: clamp(760px, calc(100vh - 170px), 1300px); position: relative; overflow: hidden; display: grid; gap: 12px; padding: 12px;
+  background: var(--bg); color: var(--text); font-family: var(--f-body); font-size: 14px; line-height: 1.5; letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased; }
+
+/* padding counts inside every width, so a full-width column never spills past its panel */
+.app, .app *, .app *::before, .app *::after { box-sizing: border-box; }
+/* panels: a surface one step lighter than the page; hairline or tone alone separates them */
+.pw { position: relative; min-width: 0; min-height: 0; }
+.panel { height: 100%; background: #131619; border-radius: var(--r); overflow: hidden; }
+.panel > .in { height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+/* corner radius: --r for panels, --r-sm for controls, --r-chip for chips */
+
+/* atoms */
+.h1 { font: 600 18px/1.25 var(--f-display); letter-spacing: -0.015em; margin: 0; }
+.h2 { font: 500 13px/1.2 var(--f-body); color: var(--dim); margin: 0; letter-spacing: 0; }
+.mono { font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.dim { color: var(--dim); }
+.acc { color: var(--acc); }
+.ph { padding: 14px 16px 10px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex: none; }
+.chip { display: inline-flex; align-items: center; gap: 6px; font: 500 12px/1 var(--f-body); padding: 5px 9px; color: var(--dim); background: var(--surface2); border-radius: var(--r-chip); white-space: nowrap; }
+.chip.a { color: var(--acc); background: var(--acc-soft); }
+.chip.t { color: var(--acc2); }
+.chip.w { color: var(--warn); background: rgba(245,165,36,.12); }
+.chip.ok { color: var(--ok); background: rgba(62,207,142,.1); }
+.live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; flex: none; animation: pulse 2s ease-in-out infinite; }
+.live-dot.w { background: var(--warn); }
+.live-dot.i { background: var(--faint); animation: none; }
+@keyframes pulse { 50% { opacity: .4; } }
+.ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.logo { font: 600 15px/1 var(--f-display); letter-spacing: -0.01em; color: var(--text); display: flex; align-items: center; gap: 9px; }
+.logo i { width: 18px; height: 18px; border: 2px solid var(--acc); border-radius: 50%; display: inline-grid; place-items: center; }
+.logo i::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--acc); }
+.btn { font: 500 13px/1 var(--f-body); padding: 9px 14px; border: 0; color: var(--on-acc); background: var(--acc); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+.btn.ghost { background: var(--surface2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+.btn.warn { background: var(--warn); color: #1c1102; }
+.btn.stop { background: transparent; color: var(--crit); box-shadow: inset 0 0 0 1px rgba(242,85,90,.35); }
+.scroll { overflow: auto; min-height: 0; flex: 1; }
+.bar { height: 4px; background: var(--surface2); overflow: hidden; border-radius: 99px; }
+.bar > i { display: block; height: 100%; background: var(--acc); border-radius: 99px; }
+.seg2 { display: inline-flex; gap: 2px; padding: 3px; background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
+.seg2 span { white-space: nowrap; padding: 5px 10px; font: 500 12.5px/1 var(--f-body); color: var(--dim); border-radius: calc(var(--r-sm) - 2px); cursor: pointer; }
+.seg2 span.on { color: var(--text); background: var(--hover); }
+.app[data-nav="unified"] .seg2 { background: transparent; box-shadow: none; padding: 0; gap: 2px; }
+.app[data-nav="unified"] .seg2 span { padding: 6px 10px; }
+[data-act], [data-atab], [data-screen] { cursor: pointer; }
+
+/* top bar */
+.topbar { display: flex; align-items: center; gap: 18px; padding: 8px 12px 8px 16px; }
+.pillnav { margin: 0 auto 0 0; display: flex; gap: 2px; padding: 3px; background: var(--bg); border-radius: var(--r); box-shadow: inset 0 0 0 1px var(--border); }
+.pillnav a { display: flex; gap: 7px; align-items: center; padding: 7px 13px; font: 500 13px/1 var(--f-body); color: var(--dim); border-radius: var(--r-sm); }
+.pillnav a .ic { width: 15px; height: 15px; }
+.pillnav a:hover { color: var(--text); }
+.pillnav a.on { color: var(--text); background: var(--hover); }
+.pillnav a.on .ic { color: var(--acc); }
+.pillnav a b { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); animation: pulse 1.6s ease-in-out infinite; }
+.app[data-nav="unified"] .topbar { padding-top: 0; padding-bottom: 0; align-items: stretch; }
+.app[data-nav="unified"] .topbar > .logo, .app[data-nav="unified"] .topbar > .meters, .app[data-nav="unified"] .topbar > .iconbtn, .app[data-nav="unified"] .topbar > .av { align-self: center; }
+.app[data-nav="unified"] .pillnav { background: transparent; box-shadow: none; padding: 0; gap: 2px; }
+.app[data-nav="unified"] .pillnav a { padding: 0 14px; border-radius: 0; }
+.app[data-nav="unified"] .pillnav a:hover { background: var(--surface2); }
+.app[data-nav="unified"] .pillnav a.on { background: var(--hover); box-shadow: inset 0 -2px 0 var(--acc); }
+/* always-on meters: label and value over a thin bar, detail underneath; amber from 80% */
+.meters { display: flex; gap: 22px; padding-block: 8px; }
+.meter { display: grid; gap: 4px; width: 150px; }
+.meter .mt { display: flex; justify-content: space-between; font: 500 12px/1 var(--f-body); color: var(--dim); }
+.meter .mt b { font: 500 12px/1 var(--f-mono); color: var(--text); }
+.meter small { font: 11px/1 var(--f-body); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meter.hot .bar > i { background: var(--warn); }
+.meter.hot .mt b { color: var(--warn); }
+/* the bar tightens as the window narrows: detail lines go first, then nav icons */
+.app { container-type: inline-size; }
+@container (max-width: 1560px) { .meter { width: 116px; } .meter small { display: none; } .meters { gap: 16px; } }
+@container (max-width: 1400px) { .pillnav a .ic { display: none; } .pillnav a { padding: 0 11px; } }
+.iconbtn { width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--dim); cursor: pointer; }
+.iconbtn .ic { width: 18px; height: 18px; }
+.iconbtn:hover { background: var(--surface2); color: var(--text); }
+.iconbtn.on { background: var(--hover); color: var(--acc); }
+.av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font: 600 11.5px/1 var(--f-body); color: var(--text); background: var(--hover); flex: none; }
+/* quick chat: slides over the right of any page, under the top bar */
+.drawer { position: absolute; top: 74px; right: 12px; bottom: 12px; width: 440px; z-index: 10; display: flex; flex-direction: column;
+  background: var(--surface2); border-radius: var(--r); box-shadow: 0 24px 60px -12px rgba(0,0,0,.7), 0 0 0 1px var(--border); }
+.drawer { width: 480px; }
+.drawer .tx.qc { max-width: none; padding: 14px 16px 20px; }
+.drawer .final, .drawer .interim { padding-left: 24px; }
+.drawer .evs { padding-left: 16px; }
+.drawer .mine { max-width: 88%; }
+.qc-open { font-size: 12.5px; color: var(--dim); cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+.qc-open:hover { color: var(--text); }
+
+/* regions: the page background shows through a 1px gap as the divider; every area paints the same base */
+.app[data-surface="flat"] { gap: 1px; padding: 0; background: var(--border-solid); --region: #0c0d0f; --rail: #0e1013; }
+.app[data-surface="flat"] .panel { background: var(--region); border-radius: 0; }
+.app[data-surface="flat"] .r-top .panel, .app[data-surface="flat"] .side-p .panel, .app[data-surface="flat"] .hud .panel { background: var(--rail); }
+.app[data-surface="flat"] .hud { gap: 0; background: var(--rail); }
+.app[data-surface="flat"] .hud > .pw { border-bottom: 1px solid var(--border-solid); }
+.app[data-surface="flat"] .drawer { top: 52px; right: 0; bottom: 0; border-radius: 0; box-shadow: -24px 0 60px -20px rgba(0,0,0,.7), -1px 0 0 var(--border-solid); }
+.app[data-nav="unified"] .srow.on, .app[data-nav="unified"] .lrow.on { box-shadow: inset 2px 0 0 var(--acc); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.app[data-nav="unified"] .srow.on { border-radius: 0 var(--r-sm) 0 0; }
+.kv { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; font-size: 13px; }
+.kv dt { color: var(--dim); }
+.kv dd { margin: 0; text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+.chartwrap { padding: 4px 16px 12px; flex: 1; min-height: 0; }
+/* usage: cumulative use against the weekly limit, direct labels on the right like the reference */
+.cum { display: grid; gap: 12px; padding: 18px 20px 16px; }
+.cum .plot { position: relative; height: 320px; margin: 0 170px 0 44px; }
+.cum svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cum .yl { position: absolute; left: -44px; width: 36px; text-align: right; transform: translateY(-50%); font: 11px/1 var(--f-mono); color: var(--faint); }
+.cum .xl { position: absolute; top: calc(100% + 8px); transform: translateX(-50%); font: 11.5px/1 var(--f-mono); color: var(--faint); }
+.cum .rl { position: absolute; left: calc(100% + 12px); transform: translateY(-50%); font: 500 12.5px/1 var(--f-body); white-space: nowrap; display: flex; gap: 6px; align-items: center; }
+.cum .rl i { width: 7px; height: 7px; border-radius: 50%; }
+.cum .now { position: absolute; top: -18px; transform: translateX(-50%); font: 11.5px/1 var(--f-body); color: var(--dim); }
+.cum .pt { position: absolute; width: 9px; height: 9px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--acc); box-shadow: 0 0 0 3px var(--region, var(--bg)); }
+.cum .tag { position: absolute; transform: translate(-50%, -100%); margin-top: -12px; font: 600 12.5px/1 var(--f-body); color: var(--text); white-space: nowrap; }
+.cum .band { position: absolute; transform: translate(-50%, -50%); font: 600 12.5px/1 var(--f-body); color: var(--ok); white-space: nowrap; }
+.cum .mix { display: grid; gap: 8px; margin: 18px 0 0 44px; max-width: 760px; }
+.cum .mixbar { display: flex; height: 10px; border-radius: 2px; overflow: hidden; gap: 2px; }
+.cum .mixbar i { display: block; height: 100%; }
+.cum .mixl { display: flex; gap: 24px; flex-wrap: wrap; font: 13px/1 var(--f-body); color: var(--dim); }
+.cum .mixl b { color: var(--text); font-weight: 600; }
+.cum .lg { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 26px 0 0 44px; font-size: 13px; color: var(--dim); }
+.cum .lg span { display: flex; gap: 7px; align-items: center; }
+.cum .lg b { color: var(--text); font: 500 13px var(--f-mono); }
+.cum .lg i { width: 12px; height: 8px; border-radius: 2px; }
+.cum .lg i.ln { height: 2px; }
+.cum .lg i.dash { height: 0; border-top: 2px dashed; }
+.spend { height: 100%; display: grid; grid-template-rows: 1fr auto; gap: 6px; padding-left: 30px; }
+.spend .plot { position: relative; min-height: 0; margin-top: 16px; }
+.spend svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.spend .yl { position: absolute; left: -30px; transform: translateY(-50%); font: 11px/1 var(--f-mono); color: var(--faint); }
+.spend .mk { position: absolute; transform: translate(-50%, -50%); display: grid; justify-items: center; }
+.spend .mk i { width: 8px; height: 8px; background: var(--bg); box-shadow: inset 0 0 0 1.5px var(--acc2); transform: rotate(45deg); }
+.spend .mk b { position: absolute; bottom: 14px; font: 500 11.5px/1 var(--f-body); color: var(--acc2); white-space: nowrap; }
+.spend .xl { display: flex; justify-content: space-between; font: 11px/1 var(--f-mono); color: var(--faint); }
+
+/* hub overview: a 12-column grid of tiles. On Regions the gaps are hairlines; on Cards they are spaces */
+.S-ov { grid-template-columns: minmax(320px, 3fr) minmax(0, 3fr) minmax(0, 3fr) minmax(320px, 3fr); grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+.S-ov .r-top { grid-column: 1 / -1; grid-row: 1; }
+.S-ov .t-today { grid-column: 1 / -1; grid-row: 2; }
+.S-ov .t-live { grid-column: 1; grid-row: 3 / 6; }
+.S-ov .t-globe { grid-column: 2 / 4; grid-row: 3 / 5; }
+.S-ov .t-spend { grid-column: 2; grid-row: 5; }
+.S-ov .t-limits { grid-column: 3; grid-row: 5; }
+.S-ov .t-inbox { grid-column: 4; grid-row: 3; }
+.S-ov .t-feed { grid-column: 4; grid-row: 4; }
+.S-ov .t-projects { grid-column: 4; grid-row: 5; }
+.app[data-surface="flat"] .t-globe { background: var(--region); }
+.t-globe { position: relative; min-width: 0; min-height: 0; }
+.t-globe canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.t-globe .tl { position: absolute; top: 14px; left: 16px; display: grid; gap: 2px; }
+.t-globe .bc { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); }
+.ag { display: grid; gap: 6px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.ag:last-child { border-bottom: 0; }
+.ag-h { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.ag-h b { font-weight: 600; }
+.ag-h .sp { flex: 1; }
+.ag-t { font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-a { font: 12.5px/1.3 var(--f-mono); color: var(--acc2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ag-a.w { color: var(--warn); }
+.ag-a.i { color: var(--faint); }
+.ag-f { display: grid; grid-template-columns: 1fr auto auto auto; gap: 14px; align-items: center; font: 12px/1 var(--f-mono); color: var(--dim); }
+.ag-f .acts { display: flex; gap: 6px; }
+.ag-f .acts .btn { padding: 5px 9px; font-size: 12px; }
+.ib-item { display: grid; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.ib-item:last-child { border-bottom: 0; }
+.ib-item .q { font-size: 13.5px; }
+.ib-item code { font: 12px var(--f-mono); color: var(--acc2); background: var(--bg); padding: 2px 6px; border-radius: 2px; }
+.ib-item .acts { display: flex; gap: 6px; justify-content: flex-end; }
+.ib-item .acts .btn { padding: 6px 10px; font-size: 12.5px; }
+.feed { display: grid; padding: 4px 16px 12px; }
+.feed div { display: grid; grid-template-columns: 44px 1fr; gap: 10px; padding: 7px 0; font-size: 13px; border-bottom: 1px solid var(--border); }
+.feed div:last-child { border-bottom: 0; }
+.feed time { font: 12px/1.6 var(--f-mono); color: var(--faint); }
+.feed .ok { color: var(--ok); } .feed .w { color: var(--warn); } .feed .a { color: var(--acc); }
+.stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.stats > div { padding: 14px 18px 16px; display: grid; gap: 6px; border-right: 1px solid var(--border); }
+.stats > div:last-child { border-right: 0; }
+.stats .big { font-size: 26px; }
+.stats small { font-size: 12px; color: var(--faint); }
+.stats small.up { color: var(--warn); } .stats small.dn { color: var(--ok); }
+.lim { display: grid; gap: 7px; padding: 4px 16px 16px; }
+.lim + .lim { padding-top: 10px; border-top: 1px solid var(--border); }
+.lim .mt { display: flex; justify-content: space-between; font-size: 13px; }
+.lim .mt b { font: 500 13px var(--f-mono); }
+.pbar { position: relative; height: 6px; background: var(--surface2); border-radius: 99px; overflow: hidden; }
+.pbar i { position: absolute; inset: 0 auto 0 0; background: var(--acc); border-radius: 99px; }
+.pbar i.proj { background: repeating-linear-gradient(90deg, rgba(79,209,255,.45) 0 4px, transparent 4px 7px); }
+.lim small { font-size: 12px; color: var(--faint); }
+.prj { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; padding: 9px 16px; border-bottom: 1px solid var(--border); font-size: 13.5px; }
+.prj:last-child { border-bottom: 0; }
+.prj small { grid-column: 1 / -1; font-size: 12px; color: var(--faint); }
+
+/* workspace: command deck under the top bar */
+.L-deck { --hudw: 300px; }
+.L-deck.hud-min { --hudw: 48px; }
+.L-deck.nav-top { grid-template-columns: 260px 1fr var(--hudw); grid-template-rows: auto minmax(0, 1fr); }
+.L-deck.nav-top .r-top { grid-column: 1 / -1; }
+.collapsed-strip { height: 100%; display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 12px 0; color: var(--dim); }
+.collapsed-strip .vt { writing-mode: vertical-rl; font: 500 12px/1 var(--f-body); }
+.hud { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; height: 100%; min-width: 0; min-height: 0; }
+.ringwrap { display: grid; grid-template-columns: auto 1fr; gap: 16px; align-items: center; padding: 4px 16px 16px; }
+.ring-bg { stroke: var(--surface2); }
+.ring-fg { stroke: var(--acc); }
+.ring-txt { fill: var(--text); font: 600 20px var(--f-display); letter-spacing: -0.02em; }
+.ring-sub { fill: var(--dim); font: 10px var(--f-body); }
+.pad { padding: 4px 16px 16px; }
+.limits { display: grid; gap: 12px; }
+.limits .lr { display: grid; gap: 6px; }
+.limits .lr div:first-child { display: flex; justify-content: space-between; font-size: 13px; }
+
+.srow { padding: 9px 10px; margin: 0 8px; display: grid; gap: 5px; border-radius: var(--r-sm); }
+.srow:hover { background-color: var(--surface2); }
+.srow.on { background-color: var(--hover); }
+.srow .t { font-weight: 500; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.srow .m { display: flex; gap: 7px; align-items: center; font: 12px/1 var(--f-body); color: var(--dim); }
+/* context fill: the row's bottom edge is the bar, a faint track with the used share lit */
+.srow[style*="--ctx"] { background-image: linear-gradient(var(--acc), var(--acc)), linear-gradient(var(--surface2), var(--surface2)); background-size: var(--ctx) 2px, 100% 2px; background-position: left bottom, left bottom; background-repeat: no-repeat; padding-bottom: 10px; border-radius: var(--r-sm) var(--r-sm) 0 0; }
+.srow.hot[style*="--ctx"] { background-image: linear-gradient(var(--warn), var(--warn)), linear-gradient(var(--surface2), var(--surface2)); }
+.srow .cx { display: flex; justify-content: space-between; font: 11.5px/1 var(--f-mono); color: var(--faint); }
+.srow .cx span:first-child { color: var(--dim); }
+
+.sess-head { padding: 14px 20px 12px; border-bottom: 1px solid var(--border); display: grid; gap: 10px; flex: none; }
+.sess-head .r1 { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.strip { display: flex; gap: 24px; align-items: center; }
+.strip .ti { display: grid; gap: 4px; min-width: 96px; }
+.strip .ti small { font: 12px/1 var(--f-body); color: var(--dim); }
+.strip .ti b { font: 600 14px/1 var(--f-mono); }
+.convo { display: grid; gap: 16px; padding: 20px 24px 24px; align-content: start; max-width: 760px; margin: 0 auto; width: 100%; }
+.msg-user { justify-self: end; max-width: 85%; background: var(--surface2); padding: 10px 14px; border-radius: var(--r); }
+.who { font: 500 12px/1 var(--f-body); color: var(--dim); margin-bottom: 6px; display: flex; gap: 8px; align-items: center; }
+.think { padding: 0 0 0 12px; border-left: 2px solid var(--surface2); color: var(--dim); font-size: 13.5px; }
+.toolgrp { display: flex; gap: 8px; align-items: center; font: 12.5px/1.3 var(--f-body); padding: 8px 12px; background: var(--bg); border-radius: var(--r-sm); color: var(--dim); box-shadow: inset 0 0 0 1px var(--border); }
+.toolgrp .ok { color: var(--ok); margin-left: auto; font-family: var(--f-mono); font-size: 12px; }
+.answer p { margin: 0 0 10px; }
+.answer pre { margin: 4px 0 12px; padding: 12px 14px; font: 12.5px/1.6 var(--f-mono); background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); overflow-x: auto; color: var(--text); }
+.answer code { font-family: var(--f-mono); font-size: .88em; color: var(--acc2); background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
+.answer pre code { background: none; padding: 0; }
+.cursor { display: inline-block; width: 2px; height: 1.1em; background: var(--acc); vertical-align: -3px; margin-left: 2px; animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+/* ---- transcript: shared event rows ---- */
+.tx { display: grid; gap: 14px; padding: 20px 24px 28px; align-content: start; max-width: 820px; margin: 0 auto; width: 100%; }
+.prev { display: flex; gap: 10px; align-items: center; padding: 8px 10px; border-radius: var(--r-sm); color: var(--dim); font-size: 13px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); }
+.prev b { color: var(--text); font-weight: 500; }
+.prev .chev { margin-left: auto; }
+/* minmax(0,1fr): a long output line scrolls inside its block instead of widening the column */
+.evs { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; }
+.ev { position: relative; }
+.evh { display: flex; gap: 10px; align-items: center; padding: 6px 8px; border-radius: var(--r-sm); font-size: 13px; cursor: pointer; min-width: 0; }
+.evh:hover { background: var(--surface2); }
+.evh .ico { width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--faint); }
+.evh .ico .ic { width: 14px; height: 14px; }
+.evh .tn { font-weight: 600; flex: none; }
+.evh .tt { font: 12.5px/1.3 var(--f-mono); color: var(--text); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.evh .tm { font: 12px/1 var(--f-mono); color: var(--dim); flex: none; }
+.evh .okm { color: var(--ok); }
+.evh .runm { color: var(--acc); }
+.chev { color: var(--faint); transition: transform .15s; display: inline-grid; }
+.chev .ic { width: 14px; height: 14px; }
+.open > .evh .chev { transform: rotate(90deg); }
+.ev-think .tn { color: var(--acc2); font-weight: 500; }
+.think-prev { padding: 0 8px 6px 34px; color: var(--dim); font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.think-body { padding: 2px 8px 10px 34px; font-size: 14px; line-height: 1.65; color: #c3c8ce; display: grid; gap: 8px; }
+.think-body p { margin: 0; }
+.out { margin: 2px 0 8px 34px; padding: 10px 12px; background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); font: 12.5px/1.6 var(--f-mono); color: var(--dim); max-height: 210px; overflow: auto; white-space: pre; }
+.out .p { color: var(--text); } .out .g { color: var(--ok); } .out .r { color: var(--crit); } .out .h { color: var(--faint); }
+.out.live::after { content: ""; display: inline-block; width: 7px; height: 1.1em; background: var(--acc); vertical-align: -3px; animation: blink 1s steps(2) infinite; }
+.spin { width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--acc); border-right-color: transparent; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.okdot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+/* A: timeline. Every event sits on one rail, so the order of what happened is the first thing you read */
+.rail { position: relative; padding-left: 4px; }
+.rail::before { content: ""; position: absolute; left: 15px; top: 10px; bottom: 10px; width: 1px; background: var(--border); }
+.rail .evh .ico { background: var(--region, var(--bg)); position: relative; z-index: 1; }
+.ev-answer .body { padding: 4px 8px 6px 34px; }
+/* B: split. The conversation column holds only what was said; the work streams in its own pane */
+.actchip { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: var(--r-sm); font-size: 12.5px; color: var(--dim); cursor: pointer; width: fit-content; max-width: 100%; }
+.actchip:hover, .actchip.on { background: var(--surface2); color: var(--text); }
+.actchip .sep { color: var(--faint); }
+.actpane .evs { padding: 4px 8px 12px; }
+.actpane .out, .actpane .think-prev, .actpane .think-body { margin-left: 26px; padding-left: 0; }
+.actpane .out { padding-left: 10px; }
+.L-deck.act-wide { --hudw: 460px; }
+.actmeta { flex: none; display: flex; gap: 16px; padding: 0 16px 12px; font: 12px/1 var(--f-mono); color: var(--dim); border-bottom: 1px solid var(--border); }
+.actmeta b { color: var(--text); font-weight: 500; }
+/* D: agents. The chat you talk to shows each dispatch as a live card; the pane on the right is the whole
+   dispatch tree, and below it the live work of whichever agent is selected */
+.dcard { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r); background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; }
+.dcard:hover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.dcard.on { box-shadow: inset 0 0 0 1px rgba(79,209,255,.5); }
+.dcard .r1 { display: flex; gap: 8px; align-items: center; font-size: 13.5px; min-width: 0; }
+.dcard .r1 .k { color: var(--faint); font-size: 12.5px; }
+.dcard .r1 b { font-weight: 600; }
+.dcard .r1 .task { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.dcard .r1 .tm { font: 12px/1 var(--f-mono); color: var(--dim); flex: none; }
+.dcard .step { font: 12.5px/1.3 var(--f-mono); color: var(--acc2); padding-left: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dcard .step.w { color: var(--warn); } .dcard .step.i { color: var(--faint); }
+.dcard .ft { display: flex; gap: 14px; padding-left: 20px; font: 12px/1 var(--f-mono); color: var(--faint); }
+.dcard .ft .go { margin-left: auto; color: var(--dim); font-family: var(--f-body); display: flex; gap: 4px; align-items: center; }
+.sdot { width: 12px; height: 12px; display: grid; place-items: center; flex: none; }
+.sdot i { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+.sdot.w i { background: var(--warn); animation: pulse 1.6s ease-in-out infinite; }
+.sdot.i i { background: var(--faint); }
+.atree { display: grid; grid-template-columns: minmax(0, 1fr); padding: 6px 8px 10px; border-bottom: 1px solid var(--border); flex: none; max-height: 45%; overflow: auto; }
+.anode { position: relative; display: grid; gap: 3px; padding: 7px 8px; border-radius: var(--r-sm); cursor: pointer; }
+.anode:hover { background: var(--surface2); }
+.anode.on { background: var(--hover); box-shadow: inset 2px 0 0 var(--acc); border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.anode[data-d="1"] { margin-left: 18px; } .anode[data-d="2"] { margin-left: 36px; }
+.anode[data-d="1"]::before, .anode[data-d="2"]::before { content: ""; position: absolute; left: -10px; top: -4px; height: 22px; width: 8px; border-left: 1px solid var(--border-solid); border-bottom: 1px solid var(--border-solid); border-bottom-left-radius: 3px; }
+.anode .r1 { display: flex; gap: 8px; align-items: center; font-size: 13px; min-width: 0; }
+.anode .r1 b { font-weight: 600; flex: none; }
+.anode .r1 .task { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; flex: 1; }
+.anode .r1 .tm { font: 11.5px/1 var(--f-mono); color: var(--faint); flex: none; }
+.anode .step { font: 12px/1.3 var(--f-mono); color: var(--acc2); padding-left: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.anode .step.w { color: var(--warn); } .anode .step.i { color: var(--faint); }
+.crumb { flex: none; display: flex; gap: 6px; align-items: center; padding: 12px 16px 6px; font-size: 13px; color: var(--dim); }
+.crumb b { color: var(--text); font-weight: 600; }
+.crumb .sep { color: var(--faint); }
+.crumb .full { margin-left: auto; font-size: 12.5px; color: var(--dim); display: flex; gap: 4px; align-items: center; cursor: pointer; }
+.crumb .full:hover { color: var(--text); }
+.approve { margin: 6px 8px 8px 34px; padding: 10px 12px; border-radius: var(--r-sm); background: rgba(245,165,36,.08); box-shadow: inset 0 0 0 1px rgba(245,165,36,.3); display: grid; gap: 8px; font-size: 13px; }
+.approve code { font: 12px var(--f-mono); color: var(--acc2); background: var(--bg); padding: 2px 6px; border-radius: 2px; }
+.approve .acts { display: flex; gap: 6px; justify-content: flex-end; }
+.approve .acts .btn { padding: 6px 10px; font-size: 12.5px; }
+.L-deck.agents-wide { --hudw: 540px; }
+.agents-wide .hud { grid-template-rows: minmax(0, 1fr); }
+.acomp { border-top: 1px solid var(--border); padding: 10px 12px 12px; display: grid; gap: 8px; flex: none; }
+.acomp textarea { width: 100%; height: 56px; resize: none; border: 0; outline: none; padding: 9px 12px; border-radius: var(--r-sm); background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); font: 13.5px/1.5 var(--f-body); color: var(--text); }
+.acomp textarea:focus { box-shadow: inset 0 0 0 1px rgba(79,209,255,.45); }
+.acomp textarea::placeholder { color: var(--faint); }
+.acomp .row { display: flex; gap: 6px; align-items: center; }
+.acomp .row .sp { flex: 1; }
+.acomp .btn { padding: 7px 11px; font-size: 12.5px; }
+.acomp .hint { font-size: 11.5px; color: var(--faint); }
+.acomp .done { font-size: 12.5px; color: var(--dim); }
+.chip.pz { color: var(--warn); background: rgba(245,165,36,.12); }
+/* messages: yours sit right in a cyan-tinted bubble; the agent's sit left, unboxed, under its name */
+.mine { justify-self: end; max-width: 80%; display: grid; gap: 4px; }
+.mine .who { justify-content: flex-end; margin: 0; }
+.mine .bub { background: rgba(79,209,255,.09); box-shadow: inset 0 0 0 1px rgba(79,209,255,.16); padding: 10px 14px; border-radius: var(--r); }
+.mine .bub p { margin: 0 0 6px; } .mine .bub p:last-child { margin: 0; }
+.mine .bub ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.theirs { display: grid; gap: 6px; }
+.theirs > .who { margin: 0; color: var(--text); font-weight: 600; }
+.theirs > .who .mk { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--acc); display: inline-grid; place-items: center; }
+.theirs > .who .mk::after { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--acc); }
+/* mid-turn narration: small, dim, clearly not the answer */
+.interim { display: flex; gap: 8px; align-items: baseline; font-size: 13px; color: var(--dim); padding-left: 24px; }
+.interim::before { content: "\21b3"; color: var(--faint); }
+/* the final answer: full typography, rendered markdown, and a footer that marks it as the turn's result */
+.final { padding-left: 24px; display: grid; gap: 10px; font-size: 14.5px; line-height: 1.65; }
+.final h3 { font: 600 16px/1.3 var(--f-display); margin: 4px 0 0; letter-spacing: -0.01em; }
+.final p { margin: 0; }
+.final ol, .final ul { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+.final code { font: .88em var(--f-mono); color: var(--acc2); background: var(--surface2); padding: 1px 5px; border-radius: 2px; }
+.final a { color: var(--acc); text-decoration: none; border-bottom: 1px solid rgba(79,209,255,.35); }
+.final table { border-collapse: collapse; font-size: 13.5px; width: 100%; }
+.final th { text-align: left; font-weight: 500; color: var(--dim); padding: 6px 10px; border-bottom: 1px solid var(--border); }
+.final td { padding: 7px 10px; border-bottom: 1px solid var(--border); }
+.codeblk { position: relative; background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
+.codeblk .lang { position: absolute; top: 8px; left: 12px; font: 11px var(--f-mono); color: var(--faint); }
+.codeblk .copy { position: absolute; top: 5px; right: 6px; font: 500 12px var(--f-body); color: var(--dim); background: transparent; border: 0; padding: 4px 8px; border-radius: var(--r-sm); cursor: pointer; }
+.codeblk .copy:hover { background: var(--surface2); color: var(--text); }
+.codeblk pre { margin: 0; padding: 30px 14px 12px; font: 12.5px/1.6 var(--f-mono); overflow-x: auto; color: var(--text); }
+.codeblk .k { color: var(--acc); } .codeblk .s { color: #9fe6b8; } .codeblk .c { color: var(--faint); }
+.final .foot { display: flex; gap: 14px; align-items: center; font: 12px/1 var(--f-mono); color: var(--faint); padding-top: 2px; }
+.final .foot .ok { color: var(--ok); font-family: var(--f-body); }
+.final .foot .act { font-family: var(--f-body); color: var(--dim); cursor: pointer; }
+.final .foot .act:hover { color: var(--text); }
+.ref { display: inline-flex; gap: 6px; align-items: center; padding: 2px 8px; border-radius: var(--r-sm); background: var(--surface2); font-size: 13px; cursor: pointer; }
+.ref .okdot { width: 6px; height: 6px; }
+.composer { padding: 6px 16px 16px; display: grid; gap: 8px; flex: none; }
+.composer .grip { height: 10px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; }
+.composer .grip::after { content: ""; width: 40px; height: 3px; border-radius: 2px; background: var(--border-solid); }
+.composer .grip:hover::after { background: var(--faint); }
+.composer textarea.field { display: block; resize: none; font: 14px/1.55 var(--f-body); color: var(--text); border: 0; outline: none; min-height: 48px; }
+.composer textarea.field:focus { box-shadow: inset 0 0 0 1px rgba(79,209,255,.45); }
+.composer textarea.field::placeholder { color: var(--faint); }
+.composer .hint { font-size: 12px; color: var(--faint); }
+.composer .hint kbd { font: 11px var(--f-mono); padding: 1px 5px; border-radius: 2px; background: var(--surface2); color: var(--dim); }
+.composer > * { max-width: 760px; width: 100%; margin: 0 auto; }
+.composer .field { width: 100%; background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); padding: 12px 14px; color: var(--faint); min-height: 48px; border-radius: var(--r); }
+.composer .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.composer .row .sp { flex: 1; }
+
+.libhead { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px; flex: none; }
+.search { display: flex; gap: 8px; align-items: center; padding: 7px 10px; color: var(--faint); font-size: 13px; background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); }
+.lrow { display: grid; grid-template-columns: auto 1fr auto; gap: 3px 10px; align-items: center; padding: 9px 10px; margin: 0 8px; border-radius: var(--r-sm); }
+.lrow:hover { background: var(--surface2); }
+.lrow.on { background: var(--hover); }
+.lrow .n { font: 500 14px/1.2 var(--f-display); }
+.lrow .d { grid-column: 2 / -1; font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cb { width: 15px; height: 15px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--faint); display: inline-grid; place-items: center; }
+.cb.on { box-shadow: none; background: var(--acc); }
+.cb.on::after { content: ""; width: 7px; height: 4px; border: 2px solid var(--on-acc); border-top: 0; border-right: 0; transform: rotate(-45deg) translate(1px, -1px); }
+.cb.part { box-shadow: inset 0 0 0 1.5px var(--acc); }
+.cb.part::after { content: ""; width: 7px; height: 2px; background: var(--acc); }
+.ehead { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 16px 20px 0; flex: none; }
+.tabs { display: flex; gap: 4px; padding: 0 14px; border-bottom: 1px solid var(--border); flex: none; margin-top: 12px; }
+.tabs span { padding: 10px 8px; margin-bottom: -1px; font: 500 13px/1 var(--f-body); color: var(--dim); border-bottom: 2px solid transparent; display: flex; gap: 6px; align-items: center; }
+.tabs span em { font: normal 500 11px/1 var(--f-mono); padding: 2px 6px; background: var(--surface2); border-radius: var(--r-chip); color: var(--dim); }
+.tabs span.on { color: var(--text); border-color: var(--acc); }
+.app[data-nav="unified"] .tabs span { padding: 10px 12px; }
+.app[data-nav="unified"] .tabs span:hover { background: var(--surface2); }
+.app[data-nav="unified"] .tabs span.on { background: var(--hover); }
+.ebody { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr; }
+.ebody > .main-tab { padding: 18px 20px; min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow: hidden; }
+.ebody > .side-budget { display: none; }
+.fld { display: grid; gap: 7px; }
+.fld label { font: 500 12.5px/1 var(--f-body); color: var(--dim); }
+.inp { background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); padding: 9px 12px; font-size: 14px; border-radius: var(--r-sm); }
+.inp.ta { font: 13px/1.65 var(--f-mono); color: var(--text); flex: 1; min-height: 0; overflow: hidden; white-space: pre-wrap; }
+.row3 { display: grid; grid-template-columns: 1fr; gap: 16px; }
+.toolgrid { display: grid; grid-template-columns: 1fr; gap: 4px; }
+.tog { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 10px; border-radius: var(--r-sm); }
+.tog:hover { background: var(--surface2); }
+.tog .sw { width: 28px; height: 16px; border-radius: 9px; background: var(--hover); position: relative; grid-row: span 2; }
+.tog .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--dim); transition: left .2s; }
+.tog.on .sw { background: var(--acc); }
+.tog.on .sw::after { left: 14px; background: #fff; }
+.tog.part .sw { background: rgba(79,209,255,.35); }
+.tog.part .sw::after { left: 8px; background: #fff; }
+.tog b { font-weight: 500; font-size: 13.5px; }
+.tog small { grid-column: 2; color: var(--dim); font-size: 12px; display: none; }
+.tog .tk { grid-row: span 2; font: 12px var(--f-mono); color: var(--faint); }
+/* attach list: the one pattern for every "attach many" relation (tools, rules, runbooks, projects).
+   A toolbar of search and filter chips, then dense one-line rows; the checkbox is the attachment */
+.ltool { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; flex: none; }
+.ltool .search { flex: 1; min-width: 200px; }
+.libhead .search { min-width: 0; }
+.ltool .search input, .libhead .search input { all: unset; flex: 1; min-width: 0; font: 13px var(--f-body); color: var(--text); }
+.ltool .search input::placeholder, .libhead .search input::placeholder { color: var(--faint); }
+.fchips { display: flex; gap: 2px; flex-wrap: wrap; }
+.fchip { padding: 5px 9px; font: 500 12.5px/1 var(--f-body); color: var(--dim); border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; }
+.fchip:hover { background: var(--surface2); color: var(--text); }
+.fchip.on { background: var(--hover); color: var(--text); }
+.libhead .fchip { padding: 5px 7px; }
+.fchip em { font: normal 11px var(--f-mono); color: var(--faint); margin-left: 5px; }
+.asum { font: 12.5px/1.3 var(--f-body); color: var(--dim); flex: none; }
+.asum b { color: var(--text); font-weight: 500; font-family: var(--f-mono); }
+.alist { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; border-top: 1px solid var(--border); overflow: auto; min-height: 0; flex: 1; }
+.alist .hd, .arow { display: grid; grid-template-columns: 16px minmax(140px, 1.1fr) 92px minmax(0, 1.5fr) 52px 14px; gap: 12px; align-items: center; padding: 0 10px; }
+.alist .hd { height: 30px; font: 500 11.5px/1 var(--f-body); color: var(--faint); border-bottom: 1px solid var(--border); position: sticky; top: 0; background: var(--region, var(--surface)); z-index: 1; }
+.alist .hd span:nth-child(5) { text-align: right; }
+.sh { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; user-select: none; }
+.sh.r { justify-content: flex-end; width: 100%; }
+.sh i { font-style: normal; font-size: 11px; color: var(--faint); opacity: 0; }
+.sh:hover { color: var(--text); } .sh:hover i { opacity: 1; }
+.sh.on { color: var(--text); } .sh.on i { opacity: 1; color: var(--acc); }
+.arow { height: 36px; border-bottom: 1px solid var(--border); font-size: 13.5px; cursor: pointer; }
+.arow:hover { background: var(--surface2); }
+.arow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--dim); }
+.arow.on .nm { color: var(--text); font-weight: 500; }
+.arow .tg { font: 500 11px/1 var(--f-mono); letter-spacing: .02em; }
+.arow .tg.ALWAYS { color: var(--acc); } .arow .tg.GLOB { color: var(--acc2); } .arow .tg.RELEVANCE { color: var(--warn); } .arow .tg.TOOL, .arow .tg.RUNBOOK, .arow .tg.PROJECT { color: var(--faint); }
+.arow .sc { font: 12px/1 var(--f-mono); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.arow .sc.txt { font-family: var(--f-body); font-size: 12.5px; }
+.arow .tk { font: 12px/1 var(--f-mono); color: var(--dim); text-align: right; }
+.arow.open { background: var(--surface2); border-bottom-color: transparent; }
+.arow-x { display: grid; gap: 8px; padding: 0 10px 12px 38px; background: var(--surface2); border-bottom: 1px solid var(--border); font-size: 13px; color: var(--dim); }
+.arow-x pre { margin: 0; padding: 8px 10px; background: var(--bg); border-radius: var(--r-sm); font: 12px/1.55 var(--f-mono); color: var(--dim); white-space: pre-wrap; max-height: 110px; overflow: hidden; }
+.arow-x .lk { color: var(--acc); cursor: pointer; font-size: 12.5px; }
+/* text areas that hold real prose can grow: drag the grip under them, or Expand to take the whole tab */
+.tarea { display: flex; flex-direction: column; min-height: 0; }
+.tarea textarea { width: 100%; resize: none; border: 0; outline: none; padding: 10px 12px; border-radius: var(--r-sm) var(--r-sm) 0 0; background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); font: 13px/1.65 var(--f-mono); color: var(--text); }
+.tarea textarea.prose { font: 14px/1.6 var(--f-body); }
+.tarea textarea:focus { box-shadow: inset 0 0 0 1px rgba(79,209,255,.45); }
+.tgrip { height: 10px; display: grid; place-items: center; cursor: ns-resize; background: var(--bg); border-radius: 0 0 var(--r-sm) var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); touch-action: none; }
+.tgrip::after { content: ""; width: 32px; height: 3px; border-radius: 2px; background: var(--border-solid); }
+.tgrip:hover::after { background: var(--faint); }
+.tarea.fill { flex: 1; } .tarea.fill textarea { flex: 1; height: auto !important; border-radius: var(--r-sm); }
+.fld label .xp { margin-left: auto; color: var(--dim); cursor: pointer; display: inline-flex; gap: 4px; align-items: center; }
+.fld label .xp:hover { color: var(--text); }
+.fld label { display: flex; gap: 10px; align-items: center; }
+.main-tab.defx .row3, .main-tab.defx .hide-x { display: none; }
+.trig { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.globs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 6px 8px; min-height: 36px; background: var(--bg); border-radius: var(--r-sm); box-shadow: inset 0 0 0 1px var(--border); flex: 1; }
+.globs .chip { font-family: var(--f-mono); color: var(--acc2); }
+.globs span.add { font-size: 12.5px; color: var(--faint); }
+.usedby { display: grid; }
+.usedby .arow { grid-template-columns: 16px 1fr auto; height: 34px; }
+.duo { display: grid; grid-template-columns: 1fr; gap: 16px; flex: 1; min-height: 0; }
+.duo > div { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.ritem { display: grid; grid-template-columns: 86px 1fr auto auto; gap: 10px; align-items: center; padding: 7px 10px; border-radius: var(--r-sm); font-size: 13px; background: var(--surface2); }
+.ritem small { display: block; color: var(--dim); font: 11.5px var(--f-mono); }
+.ritem .x { color: var(--faint); font: 15px var(--f-body); }
+.ritem .plus { color: var(--acc); font: 500 16px var(--f-body); }
+.budget { display: flex; height: 8px; overflow: hidden; border-radius: 99px; gap: 2px; }
+.budget i { display: block; height: 100%; }
+.legend { display: grid; gap: 8px; font: 12.5px/1 var(--f-body); color: var(--dim); }
+.legend span { display: flex; justify-content: space-between; gap: 8px; }
+.legend span span:last-child { font-family: var(--f-mono); color: var(--text); }
+.legend i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 2px; }
+.legend.inline { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.savestate { display: flex; gap: 8px; align-items: center; font: 12.5px/1 var(--f-body); color: var(--dim); }
+.bulkbar { display: flex; gap: 10px; align-items: center; padding: 8px 12px; margin: 0 8px 6px; background: var(--acc-soft); border-radius: var(--r-sm); font: 500 13px/1 var(--f-body); color: var(--acc); flex: none; }
+.bulkgrid { display: grid; grid-template-columns: 1fr; gap: 14px; padding: 18px 20px; align-content: start; flex: 1; min-height: 0; }
+.bulkgrid .note { font: 12px/1.3 var(--f-body); color: var(--faint); }
+.diff { display: grid; gap: 6px; font: 12.5px/1.3 var(--f-mono); }
+.diff div { display: flex; gap: 10px; }
+.diff s { color: var(--faint); }
+.diff ins { text-decoration: none; color: var(--acc); }
+.efoot { display: flex; gap: 8px; align-items: center; justify-content: flex-end; padding: 12px 20px; border-top: 1px solid var(--border); flex: none; }
+.efoot .sp { flex: 1; font: 12.5px var(--f-body); color: var(--dim); }
+
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); border-bottom: 1px solid var(--border); }
+.tiles > div { padding: 14px 18px 18px; display: grid; gap: 6px; }
+.big { font: 600 28px/1 var(--f-display); letter-spacing: -0.03em; }
+table.t { width: 100%; border-collapse: collapse; font-size: 13px; }
+table.t th { text-align: left; font: 500 12px/1 var(--f-body); color: var(--dim); padding: 10px 18px; border-bottom: 1px solid var(--border); }
+table.t td { padding: 10px 18px; border-bottom: 1px solid var(--border); }
+table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric: tabular-nums; }
+
+@media (prefers-reduced-motion: reduce) { .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="lab-head">
+    <h1>Hub Design Lab</h1>
+    <p>Library: every attach list (tools, rules, runbooks, projects) is one dense searchable, filterable list where the checkbox is the attachment. Text areas grow with a grip or Expand. Rules and runbooks have their own editors from the list on the left.</p>
+  </header>
+
+  <div class="dock" id="dock">
+    <div class="rows" id="controls"></div>
+    <div class="rows"><span class="locked">Locked: <b>Command Deck</b> · <b>Top bar</b> · <b>Graphite, one cyan accent</b> · <b>Geist</b> · <b>Tone-only panels</b> · <b>3px corners</b> · <b>One selection style</b> · <b>Regions</b> · <b>Overview hub</b> · <b>Chat icon</b> · <b>Tabbed editors</b> · <b>Bulk edit</b></span></div>
+    <div class="notes" id="notes"></div>
+    <div class="picks"><button class="copy" id="full" type="button">Full screen</button><span class="hint">Or just widen the window: the mock fills it, down to 1280px.</span></div>
+  </div>
+
+  <div class="stage"><div id="app"></div></div>
+
+</div>
+
+<script>
+(function () {
+  var OPTS = {
+    screen: { label: 'Screen', items: [
+      ['hub', 'Hub', 'The home dashboard: every session orbiting its project.'],
+      ['session', 'Session', 'A live turn streaming. Collapse the right column for more reading room.'],
+      ['library', 'Library', 'The agent editor: tabs, not one long scroll.'],
+      ['usage', 'Usage', 'Weekly spend by model.']] },
+    chat: { label: 'Quick chat', items: [
+      ['closed', 'Closed', 'The chat icon in the top bar opens it from any page.'],
+      ['open', 'Open', 'A chat over the right side of any page; Open in Sessions moves it to the big view.']] },
+    transcript: { label: 'Session view', items: [
+      ['timeline', 'A · Timeline', 'Everything on one rail in the order it happened: thinking, each tool call, the answer. Click any row to open it; a running command opens itself and streams its output.'],
+      ['split', 'B · Split', 'The conversation shows only what was said, with one slim chip per batch of work. Thinking and tool calls stream in a live activity pane on the right.'],
+      ['agents', 'Agents', 'For agentic work. Your chat with the conductor shows each dispatch as a live card. The right pane is the whole dispatch tree (agents and the agents they dispatched), and below it the live work of whichever one you click.']] },
+    lib: { label: 'Library', items: [
+      ['one', 'Edit one', 'One agent open in the tabbed editor.'],
+      ['bulk', 'Bulk edit', 'Three agents selected; one form edits them all with a preview of every change.']] }
+  };
+  var state = { sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
+  try { var saved = JSON.parse(localStorage.getItem('hub-lab-16') || 'null'); if (saved) for (var k in saved) if (k in state && ['nav', 'open', 'draft', 'paused', 'flt'].indexOf(k) < 0) state[k] = saved[k]; } catch (e) {}
+
+  var IC = {
+    hub: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-20 12 12)"/></svg>',
+    session: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>',
+    library: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5l3.5 1-3.6 14-3.4-1"/></svg>',
+    projects: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>',
+    usage: '<svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>',
+    accounts: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+    search: '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>',
+    warn: '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>',
+    chev: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M9 6l6 6-6 6"/></svg>',
+    bell: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg>',
+    gear: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>',
+    inbox: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg>',
+    chat: '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+    close: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    chevl: '<svg class="ic" viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M15 6l-6 6 6 6"/></svg>'
+  };
+  var NAV = [['hub', 'Hub'], ['inbox', 'Inbox'], ['session', 'Sessions'], ['library', 'Library'], ['projects', 'Projects'], ['usage', 'Usage'], ['accounts', 'Accounts']];
+  function meter(label, pct, detail) {
+    return '<div class="meter' + (pct >= 80 ? ' hot' : '') + '" title="' + label + ': ' + detail + '"><div class="mt"><span>' + label + '</span><b>' + pct + '%</b></div><div class="bar"><i style="width:' + pct + '%"></i></div><small>' + detail + '</small></div>';
+  }
+  function topbar() {
+    return pw('r-top', '<div class="topbar"><div class="logo" title="Hub"><i></i></div><div class="pillnav">' + NAV.map(function (n) {
+      var go = n[0] === 'projects' || n[0] === 'accounts' || n[0] === 'inbox' ? '' : ' data-screen="' + n[0] + '"';
+      return '<a class="' + (n[0] === state.screen ? 'on' : '') + '"' + go + '>' + IC[n[0]] + n[1] + (n[0] === 'inbox' ? '<b title="2 waiting for approval"></b>' : '') + '</a>';
+    }).join('') + '</div><div class="meters">' +
+      meter('Context', 62, 'executor · 124k of 200k') + meter('Hourly', 47, 'resets in 23 min') + meter('Weekly', 33, 'resets in 4d') +
+      '</div><button class="iconbtn' + (state.chatOpen ? ' on' : '') + '" type="button" data-act="chat" title="Chat (⌘J)" aria-label="Chat">' + IC.chat + '</button><span class="av">PR</span></div>');
+  }
+  var QEV = [
+    { k: 'tool', id: 'q1', n: 'Read', verb: 'Read', t: 'library: executor', m: '5 rules', d: '0.1s', st: 'ok', out: 'no-duct-tape        ALWAYS     612\ntransport-and-state ALWAYS     388\nroot-cause          ALWAYS     940\ntesting             GLOB      1.9k\nmigrations          GLOB       740' },
+    { k: 'tool', id: 'q2', n: 'Grep', verb: 'Searched', t: '"updatedAt" in rules', m: '5 matches', d: '0.1s', st: 'ok', out: 'transport-and-state  updated 41 days ago\nroot-cause           updated 3 days ago' }
+  ];
+  function chatDrawer() {
+    if (!state.chatOpen) return '';
+    return '<aside class="drawer" aria-label="Quick chat"><div class="ph"><div style="display:grid;gap:6px"><h3 class="h1" style="font-size:15px">Quick chat</h3><div style="display:flex;gap:6px"><span class="chip a">conductor</span><span class="chip">ai-hub</span><span class="chip">sonnet</span></div></div>' +
+      '<span style="display:flex;gap:10px;align-items:center"><span class="qc-open" data-screen="session">Open in Sessions' + CHEV + '</span><span data-act="chat" class="dim" title="Close" style="cursor:pointer">' + IC.close + '</span></span></div>' +
+      '<div class="scroll"><div class="tx qc">' +
+      mine('<p>Which rules does executor load on every turn, and is any of them stale?</p>') +
+      theirs('conductor', interim('Checking executor’s attached rules and when each was last edited') + '<div class="evs">' + QEV.map(function (e) { return evRow(e, true); }).join('') + '</div>' +
+        '<div class="final"><p>Three load on every turn, 1.9k tokens together:</p><ul><li><code>no-duct-tape</code></li><li><code>transport-and-state</code>, last edited 41 days ago, before the websocket work. It is the one to review.</li><li><code>root-cause</code></li></ul><p>Two more load only when a matching file is touched: <code>testing</code> and <code>migrations</code>.</p>' +
+        '<div class="foot"><span class="ok">✓ Final answer</span><span>9s</span><span>3.2k tokens</span><span class="act">Copy</span></div></div>') +
+      '</div></div>' +
+      '<div class="acomp"><textarea class="agent-input" placeholder="Ask anything, from any page" aria-label="Quick chat message"></textarea><div class="row"><span class="hint">Saved as a session · Ctrl+Enter to send</span><span class="sp"></span><button class="btn" type="button">Send</button></div></div></aside>';
+  }
+
+  function navPanel() { return topbar(); }
+  function pw(cls, inner) { return '<section class="pw ' + cls + '"><div class="panel"><div class="in">' + inner + '</div></div></section>'; }
+  function ring(pct, size, label, sub) {
+    var r = size / 2 - 7, c = 2 * Math.PI * r, off = c * (1 - pct / 100), h = size / 2;
+    return '<svg width="' + size + '" height="' + size + '" viewBox="0 0 ' + size + ' ' + size + '" aria-hidden="true">' +
+      '<circle class="ring-bg" cx="' + h + '" cy="' + h + '" r="' + r + '" fill="none" stroke-width="6"/>' +
+      '<circle class="ring-fg" cx="' + h + '" cy="' + h + '" r="' + r + '" fill="none" stroke-width="6" stroke-linecap="round" stroke-dasharray="' + c.toFixed(1) + '" stroke-dashoffset="' + off.toFixed(1) + '" transform="rotate(-90 ' + h + ' ' + h + ')"/>' +
+      '<text class="ring-txt" x="50%" y="' + (sub ? '47%' : '53%') + '" text-anchor="middle" dominant-baseline="middle">' + label + '</text>' +
+      (sub ? '<text class="ring-sub" x="50%" y="66%" text-anchor="middle">' + sub + '</text>' : '') + '</svg>';
+  }
+
+  /* ---------- example data, shaped like the dev branch's tables ---------- */
+  var SESS = [
+    { a: 'executor', t: 'Wire session sockets to the composer', p: 'ai-hub', s: 'live', ctx: 62, cost: '$3.18', time: '00:47', model: 'opus' },
+    { a: 'security', t: 'Seccomp profile: drop unused syscalls', p: 'ai-hub', s: 'live', ctx: 38, cost: '$1.94', time: '02:13', model: 'opus' },
+    { a: 'author', t: 'Draft onboarding guide', p: 'claude-v3', s: 'err', ctx: 12, cost: '$0.21', time: 'failed', model: 'haiku' },
+    { a: 'recon', t: 'Recon: yinzerflow 0.10 websocket API', p: 'yinzerflow', s: 'idle', ctx: 24, cost: '$0.88', time: '3h ago', model: 'sonnet' },
+    { a: 'code-reviewer', t: 'Projects endpoint review', p: 'ai-hub', s: 'idle', ctx: 47, cost: '$1.12', time: 'Tue', model: 'sonnet' }
+  ];
+  function pill(s) { return s === 'live' ? '<span class="chip ok"><span class="live-dot"></span>streaming</span>' : s === 'err' ? '<span class="chip w"><span class="live-dot w"></span>needs you</span>' : '<span class="chip"><span class="live-dot i"></span>idle</span>'; }
+
+  /* ---------- HUB ---------- */
+  function spendChart() {
+    var v = [0.2, 0.1, 0, 0, 0, 0, 0, 0.1, 0.3, 0.6, 0.9, 0.7, 0.4, 0.5, 1.1, 0.8, 0.6, 0.9, 1.4, 1.0, 0.7, 1.2, 1.6, 0.9];
+    var max = 2, n = v.length;
+    var x = function (i) { return i / (n - 1) * 100; }, y = function (d) { return (1 - d / max) * 100; };
+    var pts = v.map(function (d, i) { return x(i).toFixed(2) + ',' + y(d).toFixed(2); }).join(' ');
+    var h = '<div class="spend" role="img" aria-label="Spend per hour, last 24 hours"><div class="plot">' +
+      '<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+      '<defs><linearGradient id="ar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--acc)" stop-opacity=".28"/><stop offset="1" stop-color="var(--acc)" stop-opacity="0"/></linearGradient></defs>';
+    [0, 1, 2].forEach(function (t) { h += '<line x1="0" x2="100" y1="' + y(t) + '" y2="' + y(t) + '" stroke="var(--border)" vector-effect="non-scaling-stroke"' + (t ? ' stroke-dasharray="2 4"' : '') + '/>'; });
+    h += '<polygon points="0,100 ' + pts + ' 100,100" fill="url(#ar)"/><polyline points="' + pts + '" fill="none" stroke="var(--acc)" stroke-width="1.5" vector-effect="non-scaling-stroke"/>';
+    [14, 18, 22].forEach(function (i) { h += '<line x1="' + x(i) + '" x2="' + x(i) + '" y1="' + y(v[i]) + '" y2="100" stroke="var(--acc2)" stroke-opacity=".3" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>'; });
+    h += '</svg>';
+    [0, 1, 2].forEach(function (t) { h += '<span class="yl" style="top:' + y(t) + '%">$' + t + '</span>'; });
+    [[14, 'recon'], [18, 'security'], [22, 'executor']].forEach(function (m) { h += '<span class="mk" style="left:' + x(m[0]) + '%;top:' + y(v[m[0]]) + '%"><i></i><b>' + m[1] + '</b></span>'; });
+    h += '</div><div class="xl"><span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>now</span></div></div>';
+    return h;
+  }
+
+  /* ---------- hub overview ---------- */
+  var LIVE = [
+    { a: 'executor', p: 'ai-hub', t: 'Wire session sockets to the composer', act: '\u25b8 Writing client/state/sessions.ts', c: '', dot: '', ctx: 62, cost: '$3.18', time: '00:47', acts: '<button class="btn ghost" type="button" data-screen="session">Open</button><button class="btn stop" type="button">Stop</button>' },
+    { a: 'security', p: 'ai-hub', t: 'Seccomp profile: drop unused syscalls', act: '\u23f8 Waiting for you: approve a command', c: ' w', dot: ' w', ctx: 38, cost: '$1.94', time: '02:13', acts: '<button class="btn ghost" type="button">Review</button>' },
+    { a: 'author', p: 'claude-v3', t: 'Draft onboarding guide', act: '\u2715 Turn failed: rate-limited, nothing saved', c: ' w', dot: ' w', ctx: 12, cost: '$0.21', time: '4m ago', acts: '<button class="btn ghost" type="button">Retry</button>' },
+    { a: 'recon', p: 'yinzerflow', t: 'Recon: yinzerflow 0.10 websocket API', act: 'Finished · report ready', c: ' i', dot: ' i', ctx: 24, cost: '$0.88', time: '3h ago', acts: '<button class="btn ghost" type="button">Open</button>' }
+  ];
+  function hubOverview() {
+    var live = '<div class="ph"><h3 class="h2">Agents</h3><span style="display:flex;gap:6px"><span class="chip ok"><span class="live-dot"></span>1 running</span><span class="chip w">2 need you</span></span></div><div class="scroll">' +
+      LIVE.map(function (l) {
+        return '<div class="ag"><div class="ag-h"><span class="live-dot' + l.dot + '"></span><b>' + l.a + '</b><span class="dim">' + l.p + '</span><span class="sp"></span><span class="mono dim" style="font-size:12px">' + l.time + '</span></div>' +
+          '<div class="ag-t">' + l.t + '</div><div class="ag-a' + l.c + '">' + l.act + '</div>' +
+          '<div class="ag-f"><div class="bar"><i style="width:' + l.ctx + '%"></i></div><span>' + l.ctx + '% ctx</span><span>' + l.cost + '</span><span class="acts">' + l.acts + '</span></div></div>';
+      }).join('') + '</div>';
+    var globe = '<div class="pw t-globe"><canvas class="globe" aria-label="Sessions orbiting their projects"></canvas><div class="tl"><span class="h2">Sessions by project</span><span class="mono dim" style="font-size:12px">3 projects · 5 sessions today</span></div></div>';
+    var inbox = '<div class="ph"><h3 class="h2">Inbox</h3><span class="chip w">2 waiting</span></div><div class="scroll">' +
+      '<div class="ib-item"><div class="q"><b>security</b> wants to run <code>bwrap --version</code></div><div class="acts"><button class="btn ghost" type="button">Deny</button><button class="btn" type="button">Approve</button></div></div>' +
+      '<div class="ib-item"><div class="q"><b>planner</b> has a plan ready: <span class="dim">hub UI, draft 2</span></div><div class="acts"><button class="btn ghost" type="button">Review plan</button></div></div></div>';
+    var feed = '<div class="ph"><h3 class="h2">Activity</h3><span class="dim" style="font-size:12px">live</span></div><div class="scroll"><div class="feed">' +
+      [['12:52', '<b>executor</b> ran tests <span class="ok">14 pass</span>'], ['12:51', '<b>security</b> <span class="w">paused for approval</span>'], ['12:49', '<b>author</b> <span class="w">turn failed</span>'], ['12:44', 'You saved rule <span class="a">testing</span> · 1.9k tokens'], ['12:40', '<b>recon</b> finished · $0.88'], ['12:31', '<b>executor</b> started turn 4'], ['12:20', 'You created session <span class="a">Seccomp profile</span>'], ['12:02', '<b>code-reviewer</b> finished · 3 findings']]
+        .map(function (f) { return '<div><time>' + f[0] + '</time><span>' + f[1] + '</span></div>'; }).join('') + '</div></div>';
+    var today = '<div class="stats">' + [['Spend today', '$11.84', '<small class="up">+18% vs yesterday</small>'], ['Turns', '37', '<small>9 per hour</small>'], ['Tokens', '2.1M', '<small>71% from cache</small>'], ['Live now', '1', '<small>2 waiting on you</small>'], ['Failed turns', '1', '<small class="up">author, 4m ago</small>'], ['Avg first token', '1.3s', '<small class="dn">-0.2s vs yesterday</small>']]
+      .map(function (x) { return '<div><span class="h2">' + x[0] + '</span><span class="big">' + x[1] + '</span>' + x[2] + '</div>'; }).join('') + '</div>';
+    var limits = '<div class="ph"><h3 class="h2">Limits</h3></div>' +
+      '<div class="lim"><div class="mt"><span>Hourly</span><b>47%</b></div><div class="pbar"><i class="proj" style="width:71%"></i><i style="width:47%"></i></div><small>Resets in 23 min. At this pace you reach 71% first.</small></div>' +
+      '<div class="lim"><div class="mt"><span>Weekly</span><b>33%</b></div><div class="pbar"><i class="proj" style="width:78%"></i><i style="width:33%"></i></div><small>Resets Mon 9 PM. On pace for 78% by then.</small></div>';
+    var projects = '<div class="ph"><h3 class="h2">Projects</h3></div><div class="scroll">' +
+      [['ai-hub', '<span class="chip ok">1 live</span>', 'dev · 5360d7c · last turn 1m ago'], ['claude-v3', '<span class="chip w">1 failed</span>', 'main · last turn 4m ago'], ['yinzerflow', '<span class="chip">idle</span>', 'main · last turn 3h ago']]
+        .map(function (p) { return '<div class="prj"><b style="font-weight:500">' + p[0] + '</b>' + p[1] + '<small>' + p[2] + '</small></div>'; }).join('') + '</div>';
+    return navPanel() + pw('t-live', live) + globe + pw('t-inbox', inbox) + pw('t-feed', feed) + pw('t-today', today) + pw('t-spend', '<div class="ph"><h3 class="h2">Spend · last 24 hours</h3><span class="mono acc" style="font-size:13px">$11.84</span></div><div class="chartwrap">' + spendChart() + '</div>') + pw('t-limits', limits) + pw('t-projects', projects);
+  }
+
+  /* ---------- workspace side lists ---------- */
+  function sessionList() {
+    return '<div class="ph"><h3 class="h2">Sessions</h3><span class="chip a">2 live</span></div><div class="scroll">' +
+      SESS.map(function (s, i) {
+        return '<div class="srow' + (i === 0 ? ' on' : '') + (s.ctx >= 80 ? ' hot' : '') + '" style="--ctx:' + s.ctx + '%"><div class="t">' + s.t + '</div><div class="m"><span class="live-dot' + (s.s === 'live' ? '' : s.s === 'err' ? ' w' : ' i') + '"></span><span>' + s.a + '</span><span>·</span><span>' + s.p + '</span><span style="margin-left:auto">' + s.time + '</span></div><div class="cx"><span>' + s.ctx + '%</span><span>' + Math.round(s.ctx * 2) + 'k / 200k</span></div></div>';
+      }).join('') + '</div>';
+  }
+    var AGENTS = [
+    ['executor', 'opus · high', 'Executes one phase of an approved plan and reports back.', '13.0k'],
+    ['recon', 'sonnet · medium', 'Reads the landscape before a plan is written.', '3.9k'],
+    ['code-reviewer', 'sonnet · high', 'Grades a diff for correctness, races and cleanup.', '5.1k'],
+    ['security', 'opus · medium', 'Secret scan and SAST, then a targeted read.', '6.4k'],
+    ['author', 'haiku · low', 'Writes and rewrites prose documents.', '2.6k'],
+    ['planner', 'opus · medium', 'Writes one complete plan from a brief.', '4.8k']
+  ];
+  var BULK = { 0: 1, 2: 1, 5: 1 };
+  function libList() {
+    var sec = state.libsec, bulk = state.lib === 'bulk' && sec === 'agents';
+    var head = '<div class="libhead"><div class="seg2" style="width:fit-content">' + [['agents', 'Agents', 6], ['rules', 'Rules', 14], ['runbooks', 'Runbooks', 5]].map(function (x) { return '<span data-act="libsec" data-id="' + x[0] + '" class="' + (sec === x[0] ? 'on' : '') + '">' + x[1] + ' ' + x[2] + '</span>'; }).join('') + '</div>' +
+      '<div style="display:flex;gap:8px"><div class="search" style="flex:1">' + IC.search + '<input class="flt" data-kind="lib" placeholder="Search ' + sec + '" aria-label="Search ' + sec + '"></div>' + (sec === 'agents' ? '<span class="btn ghost" data-act="bulk" style="padding:8px 10px">' + (bulk ? 'Done' : 'Select') + '</span>' : '<span class="btn ghost" style="padding:8px 10px">New</span>') + '</div>';
+    var f = state.flt['lib-' + sec] || 'all';
+    var chips = sec === 'agents' ? [['all', 'All'], ['live', 'Live'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']] : sec === 'rules' ? [['all', 'All'], ['ALWAYS', 'Always'], ['GLOB', 'Glob'], ['RELEVANCE', 'Relevance']] : [['all', 'All'], ['unused', 'Unused']];
+    head += '<div class="fchips">' + chips.map(function (c) { return '<span class="fchip' + (f === c[0] ? ' on' : '') + '" data-act="flt" data-kind="lib-' + sec + '" data-id="' + c[0] + '">' + c[1] + '</span>'; }).join('') + '</div></div>';
+    var rows;
+    if (sec === 'rules') rows = RULES.filter(function (r) { return f === 'all' || r[1] === f; }).map(function (r) {
+      return '<div class="lrow' + (state.rsel === r[0] ? ' on' : '') + '" data-name="' + r[0] + '" data-act="rsel" data-id="' + r[0] + '"><span class="arow" style="display:contents"><span class="tg ' + r[1] + '" style="font:500 10.5px/1 var(--f-mono);width:30px">' + r[1].slice(0, 3) + '</span></span><span class="n">' + r[0] + '</span><span class="mono dim" style="font-size:11.5px">' + r[3] + '</span><span class="d">' + r[2] + ' · ' + r[6] + ' agents</span></div>';
+    }).join('');
+    else if (sec === 'runbooks') rows = RUNBOOKS.map(function (r) {
+      return '<div class="lrow' + (state.bsel === r[0] ? ' on' : '') + '" data-name="' + r[0] + '" data-act="bsel" data-id="' + r[0] + '"><span class="live-dot i"></span><span class="n">' + r[0] + '</span><span class="mono dim" style="font-size:11.5px">' + r[2].split(' / ')[1] + '</span><span class="d">' + r[1] + '</span></div>';
+    }).join('');
+    else rows = AGENTS.filter(function (a, i) { return f === 'all' || (f === 'live' ? i < 2 : a[1].indexOf(f) === 0); }).map(function (a) {
+      var i = AGENTS.indexOf(a), on = bulk ? BULK[i] : i === 0;
+      return '<div class="lrow' + (on ? ' on' : '') + '" data-name="' + a[0] + '">' + (bulk ? '<span class="cb' + (BULK[i] ? ' on' : '') + '"></span>' : '<span class="live-dot' + (i < 2 ? '' : ' i') + '" title="' + (i < 2 ? 'in a live session' : 'idle') + '"></span>') +
+        '<span class="n">' + a[0] + '</span><span class="mono dim" style="font-size:11.5px">' + a[3] + '</span><span class="d">' + a[1] + ' · ' + a[2] + '</span></div>';
+    }).join('');
+    return head + (bulk ? '<div class="bulkbar"><span class="cb part"></span>3 selected<span style="margin-left:auto" class="dim">Select all</span></div>' : '') + '<div class="scroll">' + rows + '</div>';
+  }
+
+  function usageSide() {
+    var rows = [['This week', '$32.50'], ['Last week', '$41.12'], ['All time', '$486.07']];
+    return '<div class="ph"><h3 class="h2">Range</h3></div><div>' + rows.map(function (r, i) {
+      return '<div class="srow' + (i === 0 ? ' on' : '') + '"><div class="t" style="display:flex;justify-content:space-between">' + r[0] + '<span class="mono dim">' + r[1] + '</span></div></div>';
+    }).join('') + '</div>';
+  }
+
+
+  /* ---------- transcript: one event list, three ways to show it ---------- */
+  var EV = [
+    { k: 'think', id: 'th1', dur: '6s', tok: '1.4k', p: ['The handler already stamps sessionId on every event, so one connection can follow several sessions.', 'The client has to treat turnEnd or error as the single terminal event, never both, or a turn could close twice.', 'Before touching anything: read the socket module and run its tests to see what is already covered.'] },
+    { k: 'tool', id: 't1', n: 'Read', verb: 'Read', t: 'server/modules/sessions/socket.ts', m: '212 lines', d: '0.1s', st: 'ok', out: '<span class="h">  1</span>  import { SessionEventSchema } from \'shared/validation/SessionEvent\';\n<span class="h">  2</span>  import { startTurn, cancel } from \'./runner\';\n<span class="h"> ..</span>\n<span class="h"> 88</span>  export function onMessage(socket, raw) {\n<span class="h"> 89</span>    const msg = SessionEventSchema.parse(JSON.parse(raw));' },
+    { k: 'tool', id: 't2', n: 'Grep', verb: 'Searched', t: '"turnEnd" in server/', m: '9 matches · 3 files', d: '0.2s', st: 'ok', out: '<span class="p">server/modules/sessions/runner.ts</span>\n  141:  emit({ type: \'turnEnd\', resultUuid, cancelled, isError });\n<span class="p">server/test/sessions.test.ts</span>\n  58:   expect(last.type).toBe(\'turnEnd\');' },
+    { k: 'tool', id: 't3', n: 'Bash', verb: 'Ran', t: 'bun test server/test/sessions.test.ts', m: '14 pass', d: '3.2s', st: 'ok', out: '<span class="p">$ bun test server/test/sessions.test.ts</span>\nbun test v1.2.4\n\nserver/test/sessions.test.ts:\n<span class="g">✓</span> dispatches a turn over the socket [212ms]\n<span class="g">✓</span> ends every turn with exactly one terminal event [88ms]\n<span class="g">✓</span> stamps sessionId on every event [4ms]\n<span class="h">  … 11 more</span>\n\n<span class="g"> 14 pass</span>\n  0 fail' },
+    { k: 'answer', id: 'a1', html: '<p>The server half is already in place. Every event carries its <code>sessionId</code>, and every turn ends with exactly one <code>turnEnd</code> or <code>error</code>, so the client can close a turn the moment either arrives.</p><p>What is missing is on the client: a reducer that appends thinking and answer deltas by block number, so two blocks never run together. Writing it now.</p>' },
+    { k: 'tool', id: 't4', n: 'Edit', verb: 'Edited', t: 'client/state/sessions.ts', m: '+24 −3', d: '0.1s', st: 'ok', out: '<span class="h">@@ -40,6 +40,27 @@</span>\n<span class="r">-    default: return state;</span>\n<span class="g">+    case \'answer\': {</span>\n<span class="g">+      const turn = state.turns[e.sessionId];</span>\n<span class="g">+      turn.blocks[e.block] = (turn.blocks[e.block] ?? \'\') + e.text;</span>\n<span class="g">+      return { ...state };</span>\n<span class="g">+    }</span>' },
+    { k: 'tool', id: 't5', n: 'Bash', verb: 'Running', t: 'bun test client/state', m: 'running', d: '0:08', st: 'run', out: '<span class="p">$ bun test client/state</span>\nbun test v1.2.4\n\nclient/state/sessions.test.ts:\n<span class="g">✓</span> appends answer deltas by block [4ms]\n<span class="g">✓</span> starts a new block when the block number changes [2ms]\n<span class="g">✓</span> closes the turn on turnEnd [1ms]\n' }
+  ];
+  var TOOLIC = { Agent: 'M12 3l8 4.5v9L12 21l-8-4.5v-9z M12 12l8-4.5 M12 12v9 M12 12L4 7.5', Read: 'M6 3h9l4 4v14H6z M14 3v5h5', Grep: 'M11 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12z M20 20l-4.5-4.5', Bash: 'M4 6l5 5-5 5 M11 17h9', Edit: 'M14 4l6 6-11 11H3v-6z' };
+  function tic(n) { return '<svg class="ic" viewBox="0 0 24 24"><path d="' + (TOOLIC[n] || 'M5 12h14') + '"/></svg>'; }
+  var CHEV = '<span class="chev"><svg class="ic" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></span>';
+  function isOpen(id, dflt) { return id in state.open ? state.open[id] : !!dflt; }
+  function evRow(e, verbs) {
+    if (e.k === 'think') {
+      var o = isOpen(e.id);
+      return '<div class="ev ev-think' + (o ? ' open' : '') + '"><div class="evh" data-act="tog" data-id="' + e.id + '"><span class="ico"><svg class="ic" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0-3 11v3h6v-3a6 6 0 0 0-3-11z M10 21h4"/></svg></span><span class="tn">' + (verbs ? 'Thought for ' + e.dur : 'Thinking') + '</span><span class="tt" style="color:var(--dim);font-family:var(--f-body)">' + (verbs ? '' : e.dur + ' · ' + e.tok + ' tokens') + '</span>' + CHEV + '</div>' +
+        (o ? '<div class="think-body">' + e.p.map(function (p) { return '<p>' + p + '</p>'; }).join('') + '</div>' : '<div class="think-prev">' + e.p[0] + '</div>') + '</div>';
+    }
+    if (e.k === 'tool') {
+      var run = e.st === 'run', o2 = isOpen(e.id, run);
+      var status = run ? '<span class="tm runm">' + e.d + '</span><span class="spin"></span>' : '<span class="tm">' + e.m + ' · ' + e.d + '</span><span class="okm">✓</span>';
+      return '<div class="ev ev-tool' + (o2 ? ' open' : '') + '"><div class="evh" data-act="tog" data-id="' + e.id + '"><span class="ico">' + tic(e.n) + '</span><span class="tn">' + (verbs ? e.verb : e.n) + '</span><span class="tt">' + e.t + '</span>' + status + CHEV + '</div>' +
+        (o2 ? '<div class="out' + (run ? ' live' : '') + '">' + e.out + '</div>' : '') + '</div>';
+    }
+    if (e.k === 'answer') return '<div class="ev ev-answer"><div class="evh" style="cursor:default"><span class="ico" style="color:var(--acc)"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg></span><span class="tn">' + (e.who || 'reply') + '</span></div><div class="body answer">' + e.html + '</div></div>';
+    return '';
+  }
+  var USER = '<div class="msg-user"><div class="who">patrick</div>The composer needs to dispatch a turn over the session socket and show thinking live. Start with the server half; the socket handler already exists on dev.</div>';
+  function prevTurn(label) { return '<div class="prev" data-act="tog" data-id="prev"><span class="okdot"></span><span><b>Turn 3</b> · ' + label + '</span>' + CHEV + '</div>'; }
+  function txTimeline() {
+    return '<div class="tx">' + prevTurn('worked 2m 04s · 9 steps · edited 3 files') + USER + '<div class="evs rail">' + EV.map(function (e) {
+      if (e.k === 'answer') return '<div class="ev ev-answer"><div class="evh" style="cursor:default"><span class="ico" style="color:var(--acc)"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4" fill="currentColor"/></svg></span><span class="tn">executor</span></div><div class="body answer">' + e.html + '</div></div>';
+      return evRow(e, false);
+    }).join('') + '</div></div>';
+  }
+  function txSplit() {
+    var groups = [EV.slice(0, 4), EV.slice(5)];
+    function chip(g, id, live) {
+      var names = g.filter(function (e) { return e.k === 'tool'; }).map(function (e) { return e.n; });
+      var hasThink = g.some(function (e) { return e.k === 'think'; });
+      return '<div class="actchip' + (state.hl === id ? ' on' : '') + '" data-act="hl" data-id="' + id + '">' + (live ? '<span class="spin"></span>' : '<span class="okdot"></span>') + (hasThink ? 'Thought 6s<span class="sep">·</span>' : '') + names.join(' · ') + (live ? '<span class="sep">·</span><span class="acc">running</span>' : '<span class="sep">·</span><span style="color:var(--ok)">14 pass</span>') + CHEV + '</div>';
+    }
+    return '<div class="tx">' + prevTurn('9 steps · see activity') + USER + chip(groups[0], 'g1') + '<div class="answer"><div class="who">executor</div>' + EV[4].html + '</div>' + chip(groups[1], 'g2', true) + '</div>';
+  }
+  function actPane() {
+    return '<div class="hud">' + pw('actpane', '<div class="ph"><h3 class="h2">Live activity · turn 4</h3><span class="chip ok"><span class="live-dot"></span>running 1:12</span></div>' +
+      '<div class="actmeta"><span>cost <b>$0.42</b></span><span>first token <b>1.2s</b></span><span>steps <b>6</b></span></div>' +
+      '<div class="scroll"><div class="evs">' + EV.filter(function (e) { return e.k !== 'answer'; }).map(function (e) { return evRow(e, false); }).join('') + '</div></div>') + '</div>';
+  }
+  /* ---------- agents view: the conductor's chat, plus the whole dispatch tree ---------- */
+  var AG = {
+    conductor: { d: 0, name: 'conductor', task: 'your chat', st: 'run', step: 'Waiting on 2 agents', tm: '6:20', cost: '$0.31' },
+    executor: { d: 1, name: 'executor', task: 'Phase 2 · session socket client', st: 'run', step: '▸ Running bun test client/state', tm: '3:41', cost: '$1.42', steps: 6, kids: 2 },
+    recon: { d: 2, name: 'recon', task: 'map where client state is read', st: 'done', step: 'Done · report handed back', tm: '0:52', cost: '$0.08' },
+    'code-reviewer': { d: 2, name: 'code-reviewer', task: 'review the reducer diff', st: 'run', step: '▸ Reading client/state/sessions.ts', tm: '0:31', cost: '$0.11' },
+    security: { d: 1, name: 'security', task: 'Re-check the seccomp profile', st: 'wait', step: '⏸ Waiting for you: approve a command', tm: '2:13', cost: '$0.44', steps: 3, kids: 0 },
+    planner: { d: 1, name: 'planner', task: 'Plan for the inbox page', st: 'done', step: 'Done · plan ready to review', tm: '2:10', cost: '$0.27', steps: 8, kids: 0 }
+  };
+  var AGORDER = ['conductor', 'executor', 'recon', 'code-reviewer', 'security', 'planner'];
+  var AGEV = {
+    executor: EV.map(function (e) { return e.k === 'answer' ? { k: 'answer', who: 'executor', html: e.html } : e; }),
+    recon: [{ k: 'think', id: 'rth', dur: '3s', tok: '0.4k', p: ['Executor needs every place client state is read before it changes the reducer. A search for the hook, then read the store.'] }, { k: 'tool', id: 'r1', n: 'Grep', verb: 'Searched', t: '"useSession" in client/', m: '7 matches', d: '0.2s', st: 'ok', out: 'client/pages/Session.tsx\n  12:  const s = useSession(id);' }, { k: 'tool', id: 'r2', n: 'Read', verb: 'Read', t: 'client/state/sessions.ts', m: '88 lines', d: '0.1s', st: 'ok', out: '' }, { k: 'answer', who: 'recon \u2192 executor', html: '<p>Client state is read in three places: the session page, the hub fleet list and the quick-chat drawer. All go through <code>useSession</code>, so changing the reducer is safe as long as its output shape stays the same.</p>' }],
+    'code-reviewer': [{ k: 'tool', id: 'c1', n: 'Read', verb: 'Reading', t: 'client/state/sessions.ts', m: 'running', d: '0:31', st: 'run', out: '<span class="h"> 40</span>  case \'answer\': {\n<span class="h"> 41</span>    const turn = state.turns[e.sessionId];' }],
+    security: [{ k: 'tool', id: 's1', n: 'Read', verb: 'Read', t: 'seccomp.json', m: '412 lines', d: '0.1s', st: 'ok', out: '' }, { k: 'tool', id: 's2', n: 'Grep', verb: 'Searched', t: '"unshare" in seccomp.json', m: '2 matches', d: '0.1s', st: 'ok', out: '' }],
+    planner: [{ k: 'tool', id: 'p1', n: 'Write', verb: 'Wrote', t: '.claude/plans/inbox-page.md', m: '96 lines', d: '0.1s', st: 'ok', out: '' }],
+    conductor: [{ k: 'tool', id: 'k0', n: 'Read', verb: 'Read', t: '.claude/plans/session-socket.md', m: '140 lines', d: '0.1s', st: 'ok', out: '' },
+      { k: 'tool', id: 'k1', n: 'Agent', verb: 'Dispatched', t: 'executor · Phase 2 · session socket client', m: 'running', d: '3:41', st: 'run', out: '<span class="p">prompt</span>\nExecute phase 2 of .claude/plans/session-socket.md. Hand your diff to\ncode-reviewer before reporting back.' },
+      { k: 'tool', id: 'k2', n: 'Agent', verb: 'Dispatched', t: 'security · re-check seccomp profile', m: 'waiting', d: '2:13', st: 'ok', out: '' },
+      { k: 'tool', id: 'k3', n: 'Read', verb: 'Read', t: '.claude/plans/inbox-page.md', m: '96 lines', d: '0.1s', st: 'ok', out: '' }]
+  };
+  function sdot(st) { return st === 'run' ? '<span class="sdot"><span class="spin"></span></span>' : '<span class="sdot ' + (st === 'wait' ? 'w' : st === 'done' ? '' : 'i') + '"><i></i></span>'; }
+  function stepCls(st) { return st === 'wait' ? ' w' : st === 'done' ? ' i' : ''; }
+  function dcard(id) {
+    var a = AG[id];
+    return '<div class="dcard' + (state.asel === id ? ' on' : '') + '" data-act="asel" data-id="' + id + '"><div class="r1">' + sdot(a.st) + '<span class="k">Dispatched</span><b>' + a.name + '</b><span class="task">' + a.task + '</span><span class="tm">' + a.tm + '</span></div>' +
+      '<div class="step' + stepCls(a.st) + '">' + a.step + '</div><div class="ft"><span>' + a.steps + ' steps</span>' + (a.kids ? '<span>' + a.kids + ' sub-agents</span>' : '') + '<span>' + a.cost + '</span><span class="go">View' + CHEV + '</span></div></div>';
+  }
+  function esc(t) { return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function mine(html) { return '<div class="mine"><div class="who">You</div><div class="bub">' + html + '</div></div>'; }
+  function theirs(name, html) { return '<div class="theirs"><div class="who"><span class="mk"></span>' + name + '</div>' + html + '</div>'; }
+  function interim(t) { return '<div class="interim">' + t + '</div>'; }
+  function txAgents() {
+    return '<div class="tx">' + prevTurn('dispatched planner · plan ready') +
+      mine('<p>Build phase 2 of the session socket plan. While that runs, have security re-check the seccomp profile.</p>') +
+      theirs('conductor', interim('Reading the plan to split the work') + interim('Executor takes phase 2 and hands its diff to code-reviewer; security runs in parallel')) +
+      dcard('executor') + dcard('security') +
+      '<div class="final"><p>Both are running. Security is waiting on your approval for one command. I will report when executor’s phase passes review.</p><div class="foot"><span class="ok">✓ Final answer</span><span>14s</span><span>6.1k tokens</span><span>$0.04</span><span class="act">Copy</span></div></div>' +
+      mine('<p>What did planner come back with? Check it against my notes:</p><ul><li>approvals list first</li><li><b>no</b> email notifications</li><li>the dot pulses only while something waits</li></ul>') +
+      theirs('conductor', interim('Reading <span class="ref" data-act="asel" data-id="planner"><span class="okdot"></span>planner · plan ready</span>') +
+        '<div class="final"><h3>Inbox page plan</h3><p>The plan matches all three of your notes. It runs in three phases:</p>' +
+        '<table><thead><tr><th>Phase</th><th>What ships</th><th>Size</th></tr></thead><tbody><tr><td>1</td><td>Approvals list, newest first</td><td>small</td></tr><tr><td>2</td><td>Approve and deny over the session socket</td><td>medium</td></tr><tr><td>3</td><td>Pulsing nav dot, only while something waits</td><td>small</td></tr></tbody></table>' +
+        '<p>Phase 2 adds one message type to the socket:</p>' +
+        '<div class="codeblk"><span class="lang">typescript</span><button class="copy" type="button">Copy</button><pre><span class="k">type</span> Approval = {\n  type: <span class="s">\'approval\'</span>;\n  sessionId: <span class="k">string</span>;\n  command: <span class="k">string</span>;   <span class="c">// what the agent wants to run</span>\n};</pre></div>' +
+        '<p>No email anywhere, as you asked. The plan is at <a>.claude/plans/inbox-page.md</a>.</p>' +
+        '<div class="foot"><span class="ok">✓ Final answer</span><span>18s</span><span>12.4k tokens</span><span>$0.06</span><span class="act">Copy</span><span class="act">Raw markdown</span></div></div>') +
+      '</div>';
+  }
+  function acomp(id, a, paused) {
+    if (a.st === 'done') return '<div class="acomp"><span class="done">' + a.name + ' has finished. Its session stays open: Open full to pick it up again.</span></div>';
+    if (id === 'conductor') return '<div class="acomp"><span class="done">This is your main chat. Message it from the box in the middle.</span></div>';
+    return '<div class="acomp"><textarea class="agent-input" placeholder="Message ' + a.name + ' directly. It reaches the running turn without stopping it." aria-label="Message ' + a.name + '"></textarea>' +
+      '<div class="row">' + (paused ? '<button class="btn" type="button" data-act="apause" data-id="' + id + '">Resume</button>' : '<button class="btn ghost" type="button" data-act="apause" data-id="' + id + '">Pause</button>') +
+      '<button class="btn stop" type="button">Stop</button><span class="sp"></span><span class="hint">Ctrl+Enter to send</span><button class="btn" type="button">Send</button></div></div>';
+  }
+  function agentPane() {
+    var sel = state.asel || 'executor', a = AG[sel], paused = !!state.paused[sel];
+    var tree = '<div class="atree">' + AGORDER.map(function (id) {
+      var n = AG[id];
+      return '<div class="anode' + (sel === id ? ' on' : '') + '" data-d="' + n.d + '" data-act="asel" data-id="' + id + '"><div class="r1">' + sdot(n.st) + '<b>' + n.name + '</b><span class="task">' + n.task + '</span><span class="tm">' + n.tm + '</span></div><div class="step' + stepCls(n.st) + '">' + n.step + '</div></div>';
+    }).join('') + '</div>';
+    var path = sel === 'conductor' ? ['conductor'] : AG[sel].d === 2 ? ['conductor', 'executor', sel] : ['conductor', sel];
+    var crumb = '<div class="crumb">' + path.map(function (p, i) { return i === path.length - 1 ? '<b>' + p + '</b>' : '<span>' + p + '</span><span class="sep">›</span>'; }).join('') + '<span class="full" data-screen="session">Open full' + CHEV + '</span></div>';
+    var evs = (AGEV[sel] || []).map(function (e) { return evRow(e, false); }).join('');
+    if (sel === 'security') evs += '<div class="approve"><div><b>security</b> wants to run <code>bwrap --version</code> in ai-hub</div><div class="acts"><button class="btn ghost" type="button">Deny</button><button class="btn" type="button">Approve</button></div></div>';
+    return '<div class="hud">' + pw('actpane', '<div class="ph"><h3 class="h2">Agents</h3><span style="display:flex;gap:6px"><span class="chip ok"><span class="live-dot"></span>3 running</span><span class="chip w">1 needs you</span></span></div>' +
+      tree + crumb + '<div class="actmeta" style="padding-top:2px"><span>' + a.tm + '</span><span>cost <b>' + a.cost + '</b></span>' + (a.steps ? '<span>steps <b>' + a.steps + '</b></span>' : '') + (paused ? '<span class="chip pz">paused before its next step</span>' : '') + '</div><div class="scroll"><div class="evs" style="padding:6px 8px 12px">' + evs + '</div></div>' + acomp(sel, a, paused)) + '</div>';
+  }
+  /* ---------- session ---------- */
+  function strip() {
+    return '<div class="strip"><div class="ti"><small>Context</small><b class=" acc">62% · 124k</b><div class="bar"><i style="width:62%"></i></div></div>' +
+      '<div class="ti"><small>Turn / session</small><b>$0.42 · $3.18</b></div><div class="ti"><small>First token</small><b>1.2s</b></div>' +
+      '<div class="ti"><small>Weekly · opus</small><b>41%</b><div class="bar"><i style="width:41%;background:var(--acc2)"></i></div></div><div class="ti"><small>Elapsed</small><b>00:47</b></div></div>';
+  }
+  function session() {
+    var wide = state.hudMin && state.screen === 'session';
+    return '<div class="sess-head"><div class="r1"><div style="display:grid;gap:7px;min-width:0"><h2 class="h1">' + (state.transcript === 'agents' ? 'Session socket client, phase 2' : 'Wire session sockets to the composer') + '</h2>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' + (state.transcript === 'agents' ? '<span class="chip a">conductor</span><span class="chip">ai-hub</span><span class="chip">opus · high</span><span class="chip ok"><span class="live-dot"></span>3 agents running</span>' : '<span class="chip a">executor</span><span class="chip">ai-hub</span><span class="chip">opus · high</span><span class="chip ok"><span class="live-dot"></span>streaming</span>') + '</div></div>' +
+      (wide ? '' : '<span class="mono dim" style="font-size:12px">turn 4</span>') + '</div>' + (wide ? strip() : '') + '</div>' +
+      '<div class="scroll">' + (state.transcript === 'agents' ? txAgents() : state.transcript === 'split' ? txSplit() : txTimeline()) + '</div>' +
+      '<div class="composer"><div class="grip" title="Drag to resize" aria-hidden="true"></div><textarea id="composer-input" class="field" style="height:' + state.composerH + 'px" placeholder="Message ' + (state.transcript === 'agents' ? 'conductor' : 'executor') + '. It reaches the running turn without stopping it." aria-label="Message">' + esc(state.draft) + '</textarea>' +
+      '<div class="row"><span class="chip a">' + (state.transcript === 'agents' ? 'conductor' : 'executor') + '</span><span class="chip">opus</span><span class="chip">effort high</span><span class="chip">ai-hub</span><span class="sp"></span><span class="hint"><kbd>Enter</kbd> new line · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> send</span><button class="btn stop" type="button">Stop turn</button><button class="btn" id="send-btn" type="button">Send</button></div></div>';
+  }
+  function hud() {
+    if (state.hudMin && state.screen === 'session') return pw('', '<div class="collapsed-strip"><span data-act="hud" title="Show telemetry">' + IC.chevl + '</span>' + ring(62, 34, '', '') + '<span class="mono acc" style="font-size:11px">62%</span><span class="vt">Telemetry</span></div>');
+    return '<div class="hud">' + pw('', '<div class="ph"><h3 class="h2">Context</h3><span style="display:flex;gap:8px;align-items:center"><span class="chip ok"><span class="live-dot"></span>live</span><span data-act="hud" class="dim" title="Collapse telemetry">' + IC.chev + '</span></span></div><div class="ringwrap">' + ring(62, 104, '62%', 'used') + '<div style="display:grid;gap:4px"><span class="mono acc" style="font-size:15px">124.3k</span><span class="dim mono" style="font-size:11.5px">of 200k tokens</span></div></div>') +
+      pw('', '<div class="ph"><h3 class="h2">This turn</h3></div><dl class="kv pad"><dt>Cost</dt><dd class="acc">$0.42</dd><dt>Session total</dt><dd>$3.18</dd><dt>First token</dt><dd>1.2s</dd><dt>Elapsed</dt><dd>00:47</dd></dl>') +
+      pw('', '<div class="ph"><h3 class="h2">Weekly limit</h3><span class="mono dim" style="font-size:11px">resets in 4d</span></div><div class="limits pad">' +
+        [['opus', 41], ['sonnet', 18], ['all models', 33]].map(function (l) { return '<div class="lr"><div><span>' + l[0] + '</span><span class="mono">' + l[1] + '%</span></div><div class="bar"><i style="width:' + l[1] + '%"></i></div></div>'; }).join('') + '</div>') + '</div>';
+  }
+
+  /* ---------- library editor ---------- */
+  var BUD = [['definition', 2100, 'var(--m1)'], ['tools', 3400, 'var(--m2)'], ['rules · always', 4800, 'var(--acc2)'], ['rules · on glob', 2200, 'var(--m3)'], ['runbook headers', 300, 'var(--dim)']];
+  function budget() {
+    var tot = BUD.reduce(function (a, b) { return a + b[1]; }, 0);
+    return '<div style="display:grid;gap:8px"><span class="h2">Prompt budget</span><span class="big acc">' + (tot / 1000).toFixed(1) + 'k</span><span class="dim" style="font-size:12px">tokens before the first message</span></div>' +
+      '<div class="budget">' + BUD.map(function (b) { return '<i style="width:' + (b[1] / tot * 100).toFixed(2) + '%;background:' + b[2] + '"></i>'; }).join('') + '</div>' +
+      '<div class="legend">' + BUD.map(function (b) { return '<span><span><i style="background:' + b[2] + '"></i>' + b[0] + '</span><span>' + (b[1] / 1000).toFixed(1) + 'k</span></span>'; }).join('') + '</div>' +
+      '<div style="display:grid;gap:6px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">2 live sessions · 1 project</span></div>';
+  }
+  var TABS = [['identity', 'Identity', ''], ['tools', 'Tools', '7'], ['rules', 'Rules', '5'], ['runbooks', 'Runbooks', '2'], ['projects', 'Projects', '1']];
+  var TOOLS = [['Bash', 'Shell commands inside the project sandbox', '1.1k', 1], ['Edit', 'Exact string edits to files', '410', 1], ['Glob', 'Find files by pattern', '160', 1], ['Grep', 'Search file contents', '390', 1], ['Read', 'Read files and images', '520', 1], ['Write', 'Create or overwrite files', '250', 1], ['TodoWrite', 'Track a task list during a turn', '980', 1], ['NotebookEdit', 'Edit Jupyter cells', '300', 0], ['WebFetch', 'Fetch a URL', '270', 0], ['WebSearch', 'Search the web', '330', 0]];
+  var RULES_ON = [['ALWAYS', 'a', 'no-duct-tape', 'every turn', '612'], ['ALWAYS', 'a', 'transport-and-state', 'every turn', '388'], ['ALWAYS', 'a', 'root-cause', 'every turn', '940'], ['GLOB', 't', 'testing', '**/*.test.ts', '1.9k'], ['GLOB', 't', 'migrations', 'server/database/migrations/**', '740']];
+  var RULES_OFF = [['RELEVANCE', 'w', 'coding', 'picked by relevance', '1.1k'], ['ALWAYS', 'a', 'reporting', 'every turn', '820'], ['GLOB', 't', 'frontend', 'client/**/*.tsx', '1.3k'], ['ALWAYS', 'a', 'design-fidelity', 'every turn', '560'], ['GLOB', 't', 'devops', '**/Dockerfile, compose.yml', '980']];
+  function ritem(r, on) { return '<div class="ritem"><span class="chip ' + r[1] + '">' + r[0] + '</span><span>' + r[2] + '<small>' + r[3] + '</small></span><span class="mono dim">' + r[4] + '</span>' + (on ? '<span class="x" title="Detach">×</span>' : '<span class="plus" title="Attach">+</span>') + '</div>'; }
+  var DEF = 'You execute exactly one phase of an approved plan.\n\nRead the phase\u2019s steps and exit criteria from plan.md. Do the steps in order. Do not start the next phase, and do not widen the scope of this one.\n\nWhen a step cannot be done as written, stop and report the blocking fact instead of improvising a substitute.\n\nReturn a structured report: what changed, what was verified and how, and anything the conductor must decide.';
+  // fill: take the rest of the column; otherwise a fixed height the grip below can drag taller
+  function tarea(id, text, fill, prose, h) {
+    return '<div class="tarea' + (fill ? ' fill' : '') + '"><textarea id="ta-' + id + '" class="' + (prose ? 'prose' : '') + '"' + (fill ? '' : ' style="height:' + (state.taH[id] || h || 72) + 'px"') + ' aria-label="' + id + '">' + esc(text) + '</textarea>' + (fill ? '' : '<div class="tgrip" data-ta="ta-' + id + '" data-key="' + id + '" title="Drag to resize"></div>') + '</div>';
+  }
+  var RULES = [
+    ['no-duct-tape', 'ALWAYS', 'every turn', '612', 1, 'Fix it right at discovery; a deferral names four fields.', 6],
+    ['transport-and-state', 'ALWAYS', 'every turn', '388', 1, 'REST for create, read, update and delete; websockets for live events.', 3],
+    ['root-cause', 'ALWAYS', 'every turn', '940', 1, 'Name the producer before patching the product.', 5],
+    ['testing', 'GLOB', '**/*.test.ts', '1.9k', 1, 'Which tests should exist and how much each tier gets.', 4],
+    ['migrations', 'GLOB', 'server/database/migrations/**', '740', 1, 'Additive, idempotent, reversible migrations.', 2],
+    ['coding', 'RELEVANCE', 'picked by relevance', '1.1k', 0, 'Security outranks simplicity; mind Big O.', 3],
+    ['reporting', 'ALWAYS', 'every turn', '820', 0, 'Decisions as bullets; what is needed from you last.', 2],
+    ['frontend', 'GLOB', 'client/**/*.tsx', '1.3k', 0, 'Test what the user sees; no snapshot tests.', 1],
+    ['design-fidelity', 'ALWAYS', 'every turn', '560', 0, 'An approved mockup exists before UI is built.', 1],
+    ['devops', 'GLOB', '**/Dockerfile, compose.yml', '980', 0, 'Validators in pre-commit; smoke checks after deploy.', 1],
+    ['decision-records', 'ALWAYS', 'every turn', '430', 0, 'Decisions live in the commit that implements them.', 4],
+    ['worktree', 'ALWAYS', 'every turn', '610', 0, 'Work happens in a linked worktree.', 5],
+    ['delivery', 'RELEVANCE', 'picked by relevance', '1.4k', 0, 'Ship one tangible deliverable; three fix rounds max.', 2],
+    ['reader', 'RELEVANCE', 'picked by relevance', '520', 0, 'Name the reader, then write only to them.', 3]
+  ];
+  var RUNBOOKS = [['release-checklist', 'Steps to cut and verify a release', '140 / 1.2k', 1], ['db-rollback', 'Roll a migration back safely', '160 / 900', 1], ['incident-triage', 'First 15 minutes of an incident', '120 / 1.6k', 0], ['dependency-bump', 'Upgrade a dependency and prove nothing broke', '110 / 700', 0], ['onboarding', 'Set up a new machine for this repo', '90 / 2.1k', 0]];
+  var PROJECTS = [['ai-hub', 'github.com/patrick/ai-hub · local clone', 1], ['yinzerflow', 'github.com/patrick/yinzerflow', 0], ['claude-v3', '~/development/claude-v3', 0]];
+  // one list for every attach-many relation: search, filter chips, a header, dense rows, click a row for details
+  function sortVal(v) {
+    var t = String(v).replace(/[$,\s]/g, ''), m = t.match(/^(-?\d+(?:\.\d+)?)([kKmM]?)/);
+    if (!m) return String(v).toLowerCase();
+    return parseFloat(m[1]) * (/k/i.test(m[2]) ? 1e3 : /m/i.test(m[2]) ? 1e6 : 1);
+  }
+  function sorted(kind, rows, get) {
+    var st = state.sort[kind]; if (!st) return rows;
+    return rows.slice().sort(function (a, b) { var x = sortVal(get(a, st.col)), y = sortVal(get(b, st.col)); var r = x < y ? -1 : x > y ? 1 : 0; return st.dir === 'asc' ? r : -r; });
+  }
+  // a sortable header cell: click to sort, click again to reverse; the arrow shows the active column and direction
+  function sh(kind, col, label, cls) {
+    var st = state.sort[kind], on = st && st.col === col;
+    return '<span class="sh' + (on ? ' on' : '') + (cls ? ' ' + cls : '') + '" data-act="sort" data-kind="' + kind + '" data-col="' + col + '" role="button" aria-sort="' + (on ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none') + '">' + label + '<i>' + (on ? (st.dir === 'asc' ? '↑' : '↓') : '↕') + '</i></span>';
+  }
+  function attachList(kind, rows, chips, cols, summary) {
+    var f = state.flt[kind] || 'all';
+    var shown = sorted(kind, rows.filter(function (r) { return f === 'all' || (f === 'on' ? r.on : r.tag === f); }), function (r, c) { return [r.name, r.tagLabel, r.scope, r.tok][c]; });
+    return '<div class="ltool"><div class="search">' + IC.search + '<input class="flt" data-kind="' + kind + '" placeholder="Search ' + kind + '" aria-label="Search ' + kind + '"></div><div class="fchips">' +
+      chips.map(function (c) { return '<span class="fchip' + (f === c[0] ? ' on' : '') + '" data-act="flt" data-kind="' + kind + '" data-id="' + c[0] + '">' + c[1] + '<em>' + c[2] + '</em></span>'; }).join('') + '</div></div>' +
+      (summary ? '<div class="asum">' + summary + '</div>' : '') +
+      '<div class="alist"><div class="hd"><span></span>' + sh(kind, 0, cols[0]) + sh(kind, 1, cols[1]) + sh(kind, 2, cols[2]) + (cols[3] ? sh(kind, 3, cols[3], 'r') : '<span></span>') + '<span></span></div>' +
+      shown.map(function (r) {
+        var id = kind + ':' + r.name, o = isOpen(id);
+        return '<div class="arow' + (r.on ? ' on' : '') + (o ? ' open' : '') + '" data-name="' + r.name + '" data-act="tog" data-id="' + id + '"><span class="cb' + (r.on ? ' on' : '') + '" data-act="att" title="' + (r.on ? 'Detach' : 'Attach') + '"></span><span class="nm">' + r.name + '</span><span class="tg ' + r.tag + '">' + r.tagLabel + '</span><span class="sc' + (r.txt ? ' txt' : '') + '">' + r.scope + '</span><span class="tk">' + r.tok + '</span>' + CHEV + '</div>' +
+          (o ? '<div class="arow-x">' + r.detail + '</div>' : '');
+      }).join('') + '</div>';
+  }
+  function ruleRows() { return RULES.map(function (r) { return { name: r[0], tag: r[1], tagLabel: r[1], scope: r[2], tok: r[3], on: !!r[4], detail: '<div>' + r[5] + '</div><pre># ' + r[0] + '\n\n' + r[5] + '\n…</pre><span class="lk" data-act="openrule" data-id="' + r[0] + '">Open rule \u203a</span>' }; }); }
+  function tabBody() {
+    var t = state.tab;
+    if (t === 'identity') return '<div class="row3"><div class="fld"><label>Name</label><div class="inp">executor</div></div>' +
+      '<div class="fld"><label>Default model</label><div class="seg2"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>' +
+      '<div class="fld"><label>Effort</label><div class="seg2"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div></div>' +
+      '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Definition</span><span class="dim mono" style="font-size:11.5px">2.1k tokens</span><span class="xp" data-act="defx">' + (state.defx ? 'Collapse' : 'Expand') + '</span></label>' + tarea('def', DEF, true, false) + '</div>';
+    if (t === 'tools') return attachList('tools', TOOLS.map(function (x) { return { name: x[0], tag: 'TOOL', tagLabel: x[3] ? 'on' : 'off', scope: x[1], txt: 1, tok: x[2], on: !!x[3], detail: '<div>Schema cost ' + x[2] + ' tokens on every turn while attached.</div>' }; }), [['all', 'All', TOOLS.length], ['on', 'Attached', 7]], ['Tool', 'State', 'What it does', 'Tokens'], '<b>7</b> attached · <b>4.4k</b> tokens of tool schemas');
+    if (t === 'rules') return attachList('rules', ruleRows(), [['all', 'All', 14], ['on', 'Attached', 5], ['ALWAYS', 'Always', 7], ['GLOB', 'Glob', 4], ['RELEVANCE', 'Relevance', 3]], ['Rule', 'Trigger', 'When it loads', 'Tokens'], '<b>5</b> attached · <b>1.9k</b> tokens every turn · up to <b>2.6k</b> more when a matching file is touched');
+    if (t === 'runbooks') return attachList('runbooks', RUNBOOKS.map(function (r) { return { name: r[0], tag: 'RUNBOOK', tagLabel: 'header', scope: r[1], txt: 1, tok: r[2].split(' / ')[0], on: !!r[3], detail: '<div>' + r[1] + '. Only its header (' + r[2].split(' / ')[0] + ' tokens) loads up front; the full ' + r[2].split(' / ')[1] + ' loads when the agent opens it.</div><span class="lk">Open runbook \u203a</span>' }; }), [['all', 'All', 5], ['on', 'Attached', 2]], ['Runbook', 'Loads', 'What it is for', 'Tokens'], '<b>2</b> attached · <b>300</b> tokens of headers up front');
+    return attachList('projects', PROJECTS.map(function (p) { return { name: p[0], tag: 'PROJECT', tagLabel: p[2] ? 'linked' : '', scope: p[1], tok: '', on: !!p[2], detail: '<div>The agent may only run inside linked projects.</div>' }; }), [['all', 'All', 3], ['on', 'Linked', 1]], ['Project', 'State', 'Where it lives', ''], '');
+  }
+  function ruleEditor() {
+    var r = RULES.filter(function (x) { return x[0] === state.rsel; })[0] || RULES[3];
+    var trig = r[1];
+    return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[5] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved · token count updated 2s ago</span></div>' +
+      '<div class="ebody"><div class="main-tab" style="padding-top:16px">' +
+      '<div class="row3" style="grid-template-columns:minmax(0,1fr)"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div></div>' +
+      '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">shown to agents before the rule loads</span></label>' + tarea('rdesc', r[5], false, true, 64) + '</div>' +
+      '<div class="fld"><label>Trigger</label><div class="trig"><div class="seg2"><span' + (trig === 'ALWAYS' ? ' class="on"' : '') + '>Always</span><span' + (trig === 'GLOB' ? ' class="on"' : '') + '>Glob</span><span' + (trig === 'RELEVANCE' ? ' class="on"' : '') + '>Relevance</span></div>' +
+        (trig === 'GLOB' ? '<div class="globs">' + r[2].split(', ').map(function (g) { return '<span class="chip">' + g + ' \u00d7</span>'; }).join('') + '<span class="add">Add a pattern, Enter to keep it</span></div>' : '<span class="dim" style="font-size:12.5px">' + (trig === 'ALWAYS' ? 'Loaded in full on every turn.' : 'Loaded when it looks relevant to the task.') + '</span>') + '</div></div>' +
+      '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Content</span><span class="dim mono" style="font-size:11.5px">' + r[3] + ' tokens</span></label>' + tarea('rcontent', '# ' + r[0] + '\n\n' + r[5] + '\n\n- Name the bug a test catches before writing it.\n- Aim tests at contracts and at bugs that shipped.\n- Leave untested: getters, trivial mappings, framework behaviour.', true, false) + '</div>' +
+      '</div></div>';
+  }
+  function ruleSide() {
+    var r = RULES.filter(function (x) { return x[0] === state.rsel; })[0] || RULES[3];
+    var users = [['executor', 1], ['code-reviewer', 1], ['planner', 1], ['security', 1], ['recon', 0], ['author', 0]].slice(0, 6).map(function (u, i) { return [u[0], i < r[6]]; });
+    return '<div style="display:grid;gap:8px"><span class="h2">Token cost</span><span class="big acc">' + r[3] + '</span><span class="dim" style="font-size:12px">' + (r[1] === 'ALWAYS' ? 'on every turn of every agent using it' : r[1] === 'GLOB' ? 'only when a matching file is touched' : 'only when picked as relevant') + '</span></div>' +
+      '<div style="display:grid;gap:6px"><span class="h2">Used by \u00b7 ' + r[6] + ' agents</span><div class="usedby">' + users.map(function (u) { return '<div class="arow' + (u[1] ? ' on' : '') + '"><span class="cb' + (u[1] ? ' on' : '') + '"></span><span class="nm">' + u[0] + '</span><span class="tk"></span></div>'; }).join('') + '</div><span class="dim" style="font-size:12px">Tick an agent to attach this rule to it.</span></div>';
+  }
+  function runbookEditor() {
+    var r = RUNBOOKS.filter(function (x) { return x[0] === state.bsel; })[0] || RUNBOOKS[0];
+    return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[1] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved</span></div>' +
+      '<div class="ebody"><div class="main-tab" style="padding-top:16px"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div>' +
+      '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">the header agents see up front</span></label>' + tarea('bdesc', r[1], false, true, 64) + '</div>' +
+      '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Steps</span><span class="dim mono" style="font-size:11.5px">' + r[2].split(' / ')[1] + ' tokens</span></label>' + tarea('bcontent', '1. Confirm main is green.\n2. Tag the release and push the tag.\n3. Watch the deploy\u2019s smoke checks.\n4. Roll back if any check fails.', true, false) + '</div></div></div>';
+  }
+  function editor() {
+    if (state.libsec === 'rules') return ruleEditor();
+    if (state.libsec === 'runbooks') return runbookEditor();
+    if (state.lib === 'bulk') return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">Editing 3 agents</h2><div style="display:flex;gap:6px"><span class="chip a">executor</span><span class="chip a">code-reviewer</span><span class="chip a">planner</span></div></div><span class="savestate">Fields left on “Keep” stay as each agent has them</span></div>' +
+      '<div class="bulkgrid"><div class="fld"><label>Default model</label><div class="seg2"><span>Keep</span><span>haiku</span><span class="on">sonnet</span><span>opus</span></div><span class="note">now: opus ×2, sonnet ×1</span></div>' +
+      '<div class="fld"><label>Effort</label><div class="seg2"><span class="on">Keep</span><span>low</span><span>medium</span><span>high</span></div><span class="note">now: high ×2, medium ×1</span></div>' +
+      '<div class="fld"><label>Tools</label><div class="toolgrid" style="grid-template-columns:1fr 1fr">' + [['Bash', 'all 3', 'on'], ['WebFetch', '1 of 3', 'part'], ['TodoWrite', 'all 3', 'on'], ['WebSearch', 'none', '']].map(function (x) { return '<div class="tog ' + x[2] + '"><span class="sw"></span><b>' + x[0] + '</b><span class="tk"></span><small>' + x[1] + '</small></div>'; }).join('') + '</div><span class="note">half-on = some of the three have it; leave it there to keep each as is</span></div>' +
+      '<div class="fld"><label>Rules</label>' + ritem(['GLOB', 't', 'testing', 'on 2 of 3 · attach to all', '1.9k'], 0) + ritem(['ALWAYS', 'a', 'reporting', 'on 3 of 3', '820'], 1) + '</div>' +
+      '<div class="fld" style="grid-column:1/-1"><label>Preview · 3 changes</label><div class="diff"><div><span class="acc">executor</span><span>model</span><s>opus</s><ins>→ sonnet</ins></div><div><span class="acc">planner</span><span>model</span><s>opus</s><ins>→ sonnet</ins></div><div><span class="acc">planner</span><span>rule</span><ins>+ testing</ins></div></div></div></div>' +
+      '<div class="efoot"><span class="sp">One undo restores all three</span><button class="btn ghost" type="button" data-act="bulk">Cancel</button><button class="btn" type="button">Apply to 3 agents</button></div>';
+    return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">executor</h2><span class="dim" style="font-size:13px">Executes one phase of an approved plan and reports back.</span></div>' +
+      '<span class="savestate"><span class="live-dot"></span>Saved · token count updated 4s ago</span></div>' +
+      '<div class="tabs">' + TABS.map(function (t) { return '<span data-atab="' + t[0] + '" class="' + (state.tab === t[0] ? 'on' : '') + '">' + t[1] + (t[2] ? '<em>' + t[2] + '</em>' : '') + '</span>'; }).join('') + '</div>' +
+      '<div class="ebody"><div class="main-tab' + (state.defx && state.tab === 'identity' ? ' defx' : '') + '">' + tabBody() + '</div><div class="side-budget">' + budget() + '</div></div>';
+  }
+
+  /* ---------- usage ---------- */
+  function usageChart() {
+    // hours since the weekly reset (Mon 9 PM) against % of the weekly limit; now is Thu 1 AM = hour 52
+    var cur = [[0, 0], [6, 2], [12, 3], [18, 5], [24, 6], [27, 9], [30, 12], [36, 17], [40, 19], [44, 24], [48, 27], [50, 30], [52, 33]];
+    var last = [[0, 0], [12, 4], [24, 11], [36, 17], [48, 24], [60, 33], [72, 41], [84, 47], [96, 55], [108, 60], [120, 67], [132, 72], [144, 80], [156, 84], [168, 88]];
+    var X = function (h) { return h / 168 * 100; }, Y = function (v) { return (1 - v / 110) * 100; };
+    var pts = function (a) { return a.map(function (p) { return X(p[0]).toFixed(2) + ',' + Y(p[1]).toFixed(2); }).join(' '); };
+    var now = cur[cur.length - 1];
+    // each model's running share of the total: Opus grows from 60% to 71% over the week, Sonnet falls from 30% to 22%
+    var sh = function (h) { var f = h / 52; return { o: 0.6 + 0.11 * f, s: 0.3 - 0.08 * f }; };
+    var opus = cur.map(function (p) { return [p[0], p[1] * sh(p[0]).o]; });
+    var opSon = cur.map(function (p) { var k = sh(p[0]); return [p[0], p[1] * (k.o + k.s)]; });
+    var rev = function (a) { return a.slice().reverse(); };
+    var h = '<div class="cum"><div class="plot" role="img" aria-label="Weekly usage so far against the limit, last week, and the projection to reset"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">' +
+      '';
+    [0, 25, 50, 75].forEach(function (t) { h += '<line x1="0" x2="100" y1="' + Y(t) + '" y2="' + Y(t) + '" stroke="var(--border)" vector-effect="non-scaling-stroke"' + (t ? ' stroke-dasharray="2 4"' : '') + '/>'; });
+    h += '<polygon points="' + pts(cur) + ' ' + X(now[0]) + ',' + Y(100) + ' 0,' + Y(100) + '" fill="var(--ok)" fill-opacity=".09"/>' +
+      '<polygon points="' + pts(opus) + ' ' + X(now[0]) + ',100 0,100" fill="var(--m1)" fill-opacity=".55"/>' +
+      '<polygon points="' + pts(opSon) + ' ' + pts(rev(opus)) + '" fill="var(--m2)" fill-opacity=".7"/>' +
+      '<polygon points="' + pts(cur) + ' ' + pts(rev(opSon)) + '" fill="var(--m3)" fill-opacity=".55"/>' +
+      '<line x1="0" x2="100" y1="' + Y(100) + '" y2="' + Y(100) + '" stroke="var(--warn)" stroke-width="1.5" stroke-dasharray="5 4" vector-effect="non-scaling-stroke"/>' +
+      '<polyline points="' + pts(last) + '" fill="none" stroke="#8b9199" stroke-width="1.5" vector-effect="non-scaling-stroke"/>' +
+      '<polyline points="' + pts([now, [168, 78]]) + '" fill="none" stroke="var(--acc)" stroke-width="2" stroke-dasharray="6 5" vector-effect="non-scaling-stroke"/>' +
+      '<polyline points="' + pts(cur) + '" fill="none" stroke="var(--acc)" stroke-width="2.25" vector-effect="non-scaling-stroke"/>' +
+      '<line x1="' + X(now[0]) + '" x2="' + X(now[0]) + '" y1="0" y2="100" stroke="var(--faint)" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/></svg>';
+    [0, 25, 50, 75, 100].forEach(function (t) { h += '<span class="yl" style="top:' + Y(t) + '%">' + t + '%</span>'; });
+    ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Mon'].forEach(function (d, i) { h += '<span class="xl" style="left:' + X(3 + i * 24) + '%">' + d + '</span>'; });
+    h += '<span class="now" style="left:' + X(now[0]) + '%">Now</span>' +
+      '<span class="pt" style="left:' + X(now[0]) + '%;top:' + Y(now[1]) + '%"></span>' +
+      '<span class="tag" style="left:' + X(now[0]) + '%;top:' + Y(now[1]) + '%">33% used · $32.50</span>' +
+      '<span class="band" style="left:' + X(22) + '%;top:' + Y(58) + '%">67% left</span>' +
+      '<span class="pt" style="left:100%;top:' + Y(78) + '%;background:transparent;box-shadow:inset 0 0 0 2px var(--acc)"></span>' +
+      [['Limit · 100%', 100, 'var(--warn)'], ['Last week · 88%', 88, '#8b9199'], ['On pace · 78%', 78, 'var(--acc)']].map(function (r) { return '<span class="rl" style="top:' + Y(r[1]) + '%;color:' + r[2] + '"><i style="background:' + r[2] + '"></i>' + r[0] + '</span>'; }).join('') +
+      '</div><div class="lg"><span><i style="background:var(--m1);opacity:.8"></i>Opus <b>23%</b></span><span><i style="background:var(--m2)"></i>Sonnet <b>7%</b></span><span><i style="background:var(--m3);opacity:.8"></i>Haiku <b>2%</b></span><span><i style="background:rgba(62,207,142,.35)"></i>Left <b>67%</b></span><span><i class="dash" style="border-color:var(--acc)"></i>On pace for <b>78%</b> at reset</span><span><i class="ln" style="background:#8b9199"></i>Last week <b>88%</b></span><span><i class="dash" style="border-color:var(--warn)"></i>Weekly limit · resets Mon 9 PM</span></div>' +
+      '<div class="mix"><span class="h2">Where this week went</span><div class="mixbar"><i style="width:71%;background:var(--m1)"></i><i style="width:22%;background:var(--m2)"></i><i style="width:7%;background:var(--m3)"></i></div>' +
+      '<div class="mixl"><span><b>Opus</b> 71% · $26.10 · 18 sessions</span><span><b>Sonnet</b> 22% · $5.40 · 9 sessions</span><span><b>Haiku</b> 7% · $1.00 · 6 sessions</span></div></div></div>';
+    return h;
+  }
+  function usage() {
+    var tiles = [['This week', '$32.50', 'acc'], ['Tokens', '4.82M', ''], ['Cache reads', '71%', ''], ['Sessions', '23', '']];
+    var rows = [['Wire session sockets to the composer', 'opus', '412k', '$6.84'], ['Seccomp profile: drop unused syscalls', 'opus', '288k', '$4.91'], ['Token counts arrive after save', 'opus', '251k', '$4.10'], ['Recon: yinzerflow 0.10 websocket API', 'sonnet', '190k', '$1.22'], ['Projects endpoint review', 'sonnet', '133k', '$0.87']];
+    return '<div class="ph"><h2 class="h1">Usage · this week</h2><span class="dim" style="font-size:12.5px">Share of the weekly limit by model, so far and on pace</span></div>' +
+      '<div class="scroll"><div class="tiles">' + tiles.map(function (t) { return '<div><span class="h2">' + t[0] + '</span><span class="big ' + t[2] + '">' + t[1] + '</span></div>'; }).join('') + '</div>' +
+      usageChart() + '<table class="t"><thead><tr><th>' + sh('usage', 0, 'Session') + '</th><th>' + sh('usage', 1, 'Model') + '</th><th class="n">' + sh('usage', 2, 'Tokens', 'r') + '</th><th class="n">' + sh('usage', 3, 'Cost', 'r') + '</th></tr></thead><tbody>' +
+      sorted('usage', rows, function (r, c) { return r[c]; }).map(function (r) { return '<tr><td>' + r[0] + '</td><td><span class="chip">' + r[1] + '</span></td><td class="n">' + r[2] + '</td><td class="n">' + r[3] + '</td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+
+  /* ---------- compose ---------- */
+  function render(s) {
+    var navc = ' nav-' + s.nav;
+    if (s.screen === 'hub') return { cls: 'S-ov' + navc, html: hubOverview() + chatDrawer() };
+    var side = s.screen === 'library' ? libList() : s.screen === 'usage' ? usageSide() : sessionList();
+    var main = s.screen === 'library' ? editor() : s.screen === 'usage' ? usage() : session();
+    var right = s.screen === 'session' ? (s.transcript === 'agents' ? agentPane() : s.transcript === 'split' ? actPane() : hud()) : s.screen === 'library' ? '<div class="hud">' + pw('', '<div class="pad" style="display:grid;gap:14px;padding-top:16px">' + (s.libsec === 'rules' ? ruleSide() : s.libsec === 'runbooks' ? '<div style="display:grid;gap:8px"><span class="h2">Used by</span><span class="dim" style="font-size:12.5px">executor, planner</span></div>' : budget()) + '</div>') + '</div>' : hud();
+    var min = s.hudMin && s.screen === 'session' && s.transcript === 'timeline';
+    return { cls: 'L-deck' + navc + (min ? ' hud-min' : '') + (s.screen === 'session' && s.transcript === 'split' ? ' act-wide' : '') + (s.screen === 'session' && s.transcript === 'agents' ? ' agents-wide' : ''), html: navPanel() + pw('side-p', side) + pw('', main) + right + chatDrawer() };
+  }
+  function appHTML(s) {
+    var r = render(s);
+    return '<div class="app ' + r.cls + '" data-nav="' + s.navstyle + '" data-surface="' + s.surface + '">' + r.html + '</div>';
+  }
+
+  /* ---------- globe (canvas) ---------- */
+  var PTS = (function () { var n = 1400, out = [], g = Math.PI * (3 - Math.sqrt(5)); for (var i = 0; i < n; i++) { var y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), th = g * i, x = Math.cos(th) * r, z = Math.sin(th) * r, lat = Math.asin(y), lon = Math.atan2(z, x);
+    var land = Math.sin(lon * 2.2 + 0.8) * Math.cos(lat * 2.6) + 0.55 * Math.sin(lon * 5.1 + lat * 3.3); out.push([x, y, z, land > 0.25 ? 1 : 0.28]); } return out; })();
+  var ORBITS = [
+    { name: 'ai-hub', rx: 1.42, k: 0.30, rot: -0.22, sp: 0.00011, sats: [[0.3, 'executor', 'live'], [2.4, 'security', 'wait'], [4.3, 'code-reviewer', 'idle']] },
+    { name: 'yinzerflow', rx: 1.7, k: 0.22, rot: 0.32, sp: 0.00007, sats: [[1.2, 'recon', 'idle']] },
+    { name: 'claude-v3', rx: 1.22, k: 0.55, rot: 0.9, sp: 0.00009, sats: [[5.2, 'author', 'err']] }
+  ];
+  function drawGlobe(cv, t) {
+    var app = cv.closest('.app'), cs = getComputedStyle(app), col = function (v) { return cs.getPropertyValue(v).trim(); };
+    var acc = col('--acc'), dim = col('--dim'), warn = col('--warn'), bg = col('--bg'), text = col('--text'), acc2 = col('--acc2');
+    var w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    var c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, w, h);
+    var cx = w / 2, cy = h * 0.5, R = Math.min(w * 0.27, h * 0.33), a = t * 0.00009, b = 0.38, ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b);
+    var g = c.createRadialGradient(cx, cy, R * 0.6, cx, cy, R * 1.9); g.addColorStop(0, acc); g.addColorStop(1, 'transparent');
+    c.globalAlpha = 0.05; c.fillStyle = g; c.fillRect(0, 0, w, h); c.globalAlpha = 1;
+    function orbitPt(o, p) { var ex = R * o.rx * Math.cos(p), ey = R * o.rx * o.k * Math.sin(p), cr = Math.cos(o.rot), sr = Math.sin(o.rot); return [cx + ex * cr - ey * sr, cy + ex * sr + ey * cr, Math.sin(p)]; }
+    function orbitPath(o, front) { c.beginPath(); var first = true; for (var p = 0; p <= Math.PI * 2 + 0.01; p += 0.04) { var q = orbitPt(o, p); if ((q[2] >= 0) !== front) { first = true; continue; } if (first) { c.moveTo(q[0], q[1]); first = false; } else c.lineTo(q[0], q[1]); } }
+    var sats = [];
+    ORBITS.forEach(function (o) { o.sats.forEach(function (s) { var q = orbitPt(o, s[0] + t * o.sp); sats.push({ x: q[0], y: q[1], z: q[2], label: s[1], st: s[2], proj: o.name }); }); });
+    c.setLineDash([3, 5]); c.lineWidth = 1; c.strokeStyle = dim; c.globalAlpha = 0.35; ORBITS.forEach(function (o) { orbitPath(o, false); c.stroke(); }); c.setLineDash([]); c.globalAlpha = 1;
+    sats.filter(function (s) { return s.z < 0; }).forEach(function (s) { drawSat(s, 0.4); });
+    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fillStyle = bg; c.globalAlpha = 0.92; c.fill(); c.globalAlpha = 1;
+    c.fillStyle = acc;
+    for (var i = 0; i < PTS.length; i++) {
+      var p = PTS[i], x1 = p[0] * ca + p[2] * sa, z1 = -p[0] * sa + p[2] * ca, y2 = p[1] * cb - z1 * sb, z2 = p[1] * sb + z1 * cb;
+      if (z2 < -0.05) continue;
+      c.globalAlpha = (0.12 + 0.88 * Math.max(0, z2)) * p[3]; var sz = 0.8 + 1.1 * Math.max(0, z2) * p[3];
+      c.fillRect(cx + R * x1 - sz / 2, cy + R * y2 - sz / 2, sz, sz);
+    }
+    c.globalAlpha = 1;
+    var lat = 0.62; c.beginPath(); c.ellipse(cx, cy - R * Math.sin(lat) * cb, R * Math.cos(lat), R * Math.cos(lat) * sb, 0, 0, Math.PI * 2); c.strokeStyle = acc2; c.globalAlpha = 0.15; c.lineWidth = 1; c.stroke();
+    c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.strokeStyle = acc; c.globalAlpha = 0.3; c.lineWidth = 1; c.stroke(); c.globalAlpha = 1;
+    c.lineWidth = 1; c.strokeStyle = acc; c.globalAlpha = 0.35; ORBITS.forEach(function (o) { orbitPath(o, true); c.stroke(); }); c.globalAlpha = 1;
+    sats.filter(function (s) { return s.z >= 0; }).forEach(function (s) { drawSat(s, 1); });
+    sats.filter(function (s) { return s.st !== 'idle'; }).forEach(drawLabel);
+    function drawSat(s, al) {
+      var colr = s.st === 'live' ? acc : s.st === 'idle' ? dim : warn; c.globalAlpha = al;
+      c.beginPath(); c.arc(s.x, s.y, s.st === 'idle' ? 3.5 : 5, 0, Math.PI * 2); c.fillStyle = bg; c.fill(); c.lineWidth = 2; c.strokeStyle = colr; c.stroke();
+      c.beginPath(); c.arc(s.x, s.y, 1.8, 0, Math.PI * 2); c.fillStyle = colr; c.fill();
+      if (s.st !== 'idle') { var pr = 8 + ((t / 90) % 14); c.beginPath(); c.arc(s.x, s.y, pr, 0, Math.PI * 2); c.strokeStyle = colr; c.globalAlpha = al * (1 - (pr - 8) / 14) * 0.7; c.lineWidth = 1; c.stroke(); }
+      c.globalAlpha = 1;
+    }
+    function drawLabel(s) {
+      var colr = s.st === 'live' ? acc : warn, lx = s.x + 14, ly = s.y - 34, t1 = s.label, t2 = (s.st === 'err' ? 'Turn failed · ' : s.st === 'wait' ? 'Waiting for you · ' : 'Streaming · ') + s.proj;
+      var fb = col('--f-body'), fm = col('--f-mono');
+      c.font = '600 12.5px ' + fb; var w1 = c.measureText(t1).width; c.font = '11.5px ' + fb; var w2 = c.measureText(t2).width, bw = Math.max(w1, w2) + 22;
+      if (lx + bw > w - 6) lx = s.x - 14 - bw;
+      c.beginPath(); c.roundRect(lx, ly, bw, 38, 8); c.fillStyle = col('--surface2'); c.globalAlpha = 0.94; c.fill(); c.globalAlpha = 1;
+      c.strokeStyle = 'rgba(255,255,255,.08)'; c.lineWidth = 1; c.stroke();
+      c.beginPath(); c.arc(lx + 11, ly + 14, 3, 0, Math.PI * 2); c.fillStyle = colr; c.fill();
+      c.font = '600 12.5px ' + fb; c.fillStyle = text; c.fillText(t1, lx + 19, ly + 18);
+      c.font = '11.5px ' + fb; c.fillStyle = col('--dim'); c.fillText(t2, lx + 11, ly + 31);
+    }
+  }
+  var raf = 0, reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function animate() {
+    cancelAnimationFrame(raf);
+    var main = document.querySelector('#app canvas.globe');
+    if (!main) return;
+    if (reduce) { drawGlobe(main, 9000); return; }
+    (function loop(t) { drawGlobe(main, t + 9000); raf = requestAnimationFrame(loop); })(performance.now());
+  }
+
+  /* ---------- lab controls ---------- */
+  var controls = document.getElementById('controls');
+  Object.keys(OPTS).forEach(function (key) {
+    var o = OPTS[key], d = document.createElement('div');
+    d.className = 'ctl';
+    d.innerHTML = '<span>' + o.label + '</span><div class="seg" role="group" aria-label="' + o.label + '">' +
+      o.items.map(function (it) { return '<button type="button" id="opt-' + key + '-' + it[0] + '" data-k="' + key + '" data-v="' + it[0] + '">' + it[1] + '</button>'; }).join('') + '</div>';
+    controls.appendChild(d);
+  });
+  controls.addEventListener('click', function (e) { var b = e.target.closest('button[data-k]'); if (!b) return; state[b.dataset.k] = b.dataset.v; if (b.dataset.k === 'chat') state.chatOpen = b.dataset.v === 'open'; update(); });
+  document.getElementById('app').addEventListener('click', function (e) {
+    if (e.target.closest('input, textarea')) return;
+    var el = e.target.closest('[data-screen],[data-atab],[data-act]'); if (!el) return;
+    if (el.dataset.screen) state.screen = el.dataset.screen;
+    if (el.dataset.atab) state.tab = el.dataset.atab;
+    if (el.dataset.act === 'hud') state.hudMin = !state.hudMin;
+    if (el.dataset.act === 'chat') state.chatOpen = !state.chatOpen;
+    if (el.dataset.act === 'tog') { var id = el.dataset.id, cur = el.closest('.open') === el.parentNode; state.open[id] = !cur; }
+    if (el.dataset.act === 'asel') state.asel = el.dataset.id;
+    if (el.dataset.act === 'flt') state.flt[el.dataset.kind] = el.dataset.id;
+    if (el.dataset.act === 'sort') { var k = el.dataset.kind, c = +el.dataset.col, cur = state.sort[k]; state.sort[k] = { col: c, dir: cur && cur.col === c ? (cur.dir === 'asc' ? 'desc' : 'asc') : (c === 3 || (k === 'usage' && c >= 2) ? 'desc' : 'asc') }; }
+    if (el.dataset.act === 'libsec') state.libsec = el.dataset.id;
+    if (el.dataset.act === 'rsel') state.rsel = el.dataset.id;
+    if (el.dataset.act === 'bsel') state.bsel = el.dataset.id;
+    if (el.dataset.act === 'openrule') { state.libsec = 'rules'; state.rsel = el.dataset.id; }
+    if (el.dataset.act === 'defx') state.defx = !state.defx;
+    if (el.dataset.act === 'att') { e.stopPropagation(); el.classList.toggle('on'); el.closest('.arow').classList.toggle('on'); return; }
+    if (el.dataset.act === 'apause') state.paused[el.dataset.id] = !state.paused[el.dataset.id];
+    if (el.dataset.act === 'hl') state.hl = state.hl === el.dataset.id ? '' : el.dataset.id;
+    if (el.dataset.screen === 'session' && el.closest('.drawer')) state.chatOpen = false;
+    if (el.dataset.act === 'bulk') state.lib = state.lib === 'bulk' ? 'one' : 'bulk';
+    update();
+  });
+  function find(key, v) { return OPTS[key].items.filter(function (i) { return i[0] === v; })[0]; }
+  function update() {
+    state.chat = state.chatOpen ? 'open' : 'closed';
+    document.querySelectorAll('.seg button').forEach(function (b) { b.setAttribute('aria-pressed', String(state[b.dataset.k] === b.dataset.v)); });
+    document.getElementById('app').innerHTML = appHTML(state);
+    var keys = state.screen === 'library' ? ['chat', 'lib'] : state.screen === 'session' ? ['transcript'] : ['screen', 'chat'];
+    document.getElementById('notes').innerHTML = keys.map(function (k) { var i = find(k, state[k]); return '<span><b>' + i[1] + '</b> ' + i[2] + '</span>'; }).join('');
+    try { localStorage.setItem('hub-lab-16', JSON.stringify(state)); } catch (e) {}
+    // a live transcript follows the newest output, as the real one will while a turn streams
+    if (state.screen === 'session') document.querySelectorAll('#app .pw .scroll').forEach(function (el) { if (el.querySelector('.tx, .actpane .evs, .evs')) el.scrollTop = el.scrollHeight; });
+    requestAnimationFrame(animate);
+  }
+  // composer: drag the grip to resize; Enter keeps its default (a new line); Ctrl or Cmd + Enter sends
+  var appEl = document.getElementById('app'), drag = null;
+  appEl.addEventListener('pointerdown', function (e) {
+    var tg = e.target.closest('.tgrip');
+    if (tg) { var t = document.getElementById(tg.dataset.ta); drag = { y: e.clientY, h: t.offsetHeight, ta: t, down: true, key: tg.dataset.key }; tg.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    var g = e.target.closest('.grip'); if (!g) return;
+    var ta = document.getElementById('composer-input'); if (!ta) return;
+    drag = { y: e.clientY, h: ta.offsetHeight, ta: ta }; g.setPointerCapture(e.pointerId); e.preventDefault();
+  });
+  appEl.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var max = Math.max(120, appEl.querySelector('.app').clientHeight * 0.6);
+    if (drag.down) { var h = Math.round(Math.min(max, Math.max(48, drag.h + (e.clientY - drag.y)))); state.taH[drag.key] = h; drag.ta.style.height = h + 'px'; return; }
+    state.composerH = Math.round(Math.min(max, Math.max(48, drag.h + (drag.y - e.clientY))));
+    drag.ta.style.height = state.composerH + 'px';
+  });
+  appEl.addEventListener('pointerup', function () { if (drag) { drag = null; try { localStorage.setItem('hub-lab-16', JSON.stringify(state)); } catch (e) {} } });
+  appEl.addEventListener('input', function (e) {
+    if (e.target.id === 'composer-input') state.draft = e.target.value;
+    if (e.target.classList.contains('flt')) {
+      var q = e.target.value.toLowerCase(), scope = e.target.dataset.kind === 'lib' ? e.target.closest('.in') : e.target.closest('.main-tab');
+      scope.querySelectorAll('[data-name]').forEach(function (r) { var hit = r.dataset.name.toLowerCase().indexOf(q) >= 0; r.hidden = !hit; var x = r.nextElementSibling; if (x && x.classList.contains('arow-x')) x.hidden = !hit; });
+    }
+  });
+  appEl.addEventListener('keydown', function (e) {
+    if (!(e.target.id === 'composer-input' || e.target.classList.contains('agent-input')) || e.key !== 'Enter' || !(e.ctrlKey || e.metaKey)) return;
+    e.preventDefault();
+    var b = e.target.id === 'composer-input' ? document.getElementById('send-btn') : e.target.parentNode.querySelector('.row .btn:last-child'); if (e.target.id === 'composer-input') state.draft = ''; e.target.value = '';
+    if (b) { b.textContent = 'Sent'; setTimeout(function () { b.textContent = 'Send'; }, 1200); }
+  });
+  document.getElementById('full').addEventListener('click', function () {
+    var st = document.querySelector('.stage');
+    try { var p = st.requestFullscreen && st.requestFullscreen(); if (p && p.catch) p.catch(function () {}); } catch (e) {}
+  });
+  window.addEventListener('resize', function () { requestAnimationFrame(animate); });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { requestAnimationFrame(animate); });
+  update();
+})();
+</script>
