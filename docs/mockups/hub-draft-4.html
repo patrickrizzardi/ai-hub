@@ -12,6 +12,8 @@
   color-scheme: dark;
 }
 html, body { background: var(--lab-bg); color: var(--lab-text); }
+/* the hidden attribute wins over any display rule, so filtering rows and menus by toggling it always works */
+[hidden] { display: none !important; }
 body { font-family: var(--lab-sans); font-size: 14px; line-height: 1.5;
   padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 20px 48px; }
 .wrap { display: grid; gap: 14px; }
@@ -521,6 +523,22 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .also { font: 11px/1 var(--f-body); color: var(--faint); border: 1px solid var(--border-solid); padding: 2px 6px; border-radius: 2px; white-space: nowrap; }
 .rolechip { font: 500 11.5px/1 var(--f-mono); color: var(--acc); background: var(--acc-soft); padding: 2px 6px; border-radius: 2px; margin-left: 5px; }
 .chip.rolech { color: var(--acc); background: var(--acc-soft); }
+/* role picker: chips plus a type-to-filter input; the menu lists every role with where it is used, or offers to create the typed one */
+.combo { position: relative; flex: 1; }
+.combo .globs input { all: unset; flex: 1; min-width: 120px; font: 13px var(--f-body); color: var(--text); padding: 2px 4px; }
+.combo .globs input::placeholder { color: var(--faint); }
+.combo.open .globs { box-shadow: inset 0 0 0 1px rgba(79,209,255,.45); }
+.chip .rx { color: var(--faint); cursor: pointer; margin-left: 2px; }
+.chip .rx:hover { color: var(--text); }
+.cmenu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 15; width: 380px; padding: 4px; background: var(--surface2); border-radius: var(--r); box-shadow: 0 16px 40px rgba(0,0,0,.6), 0 0 0 1px var(--border); }
+.copt { display: grid; grid-template-columns: 16px 1fr auto; gap: 10px; align-items: center; padding: 7px 8px; border-radius: var(--r-sm); font-size: 13.5px; cursor: pointer; }
+.copt:hover, .copt:first-child { background: var(--hover); }
+.copt .ck { color: var(--acc); font-size: 12px; }
+.copt.on .rn { color: var(--acc); }
+.copt .ru { font-size: 12px; color: var(--faint); }
+.copt.create .rn b { font-weight: 600; color: var(--text); }
+.copt.create .ck { color: var(--ok); }
+.chint { font-size: 11.5px; color: var(--faint); padding: 6px 8px 4px; border-top: 1px solid var(--border); margin-top: 4px; }
 .warnline { font-size: 12px; color: var(--warn); }
 .warnline b { font-weight: 600; }
 /* tooltips: anything that could be read two ways explains itself on hover. One floating layer on the page,
@@ -648,8 +666,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       ['one', 'Edit one', 'One agent open in the tabbed editor.'],
       ['bulk', 'Bulk edit', 'Three agents selected; one form edits them all with a preview of every change.']] }
   };
-  var state = { sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
-  try { var saved = JSON.parse(localStorage.getItem('hub-lab-16') || 'null'); if (saved) for (var k in saved) if (k in state && ['nav', 'open', 'draft', 'paused', 'flt'].indexOf(k) < 0) state[k] = saved[k]; } catch (e) {}
+  var state = { roleOpen: '', sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
+  try { var saved = JSON.parse(localStorage.getItem('hub-lab-16') || 'null'); if (saved) for (var k in saved) if (k in state && ['nav', 'open', 'draft', 'paused', 'flt', 'roleOpen'].indexOf(k) < 0) state[k] = saved[k]; } catch (e) {}
 
   var IC = {
     hub: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-20 12 12)"/></svg>',
@@ -1089,10 +1107,18 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     });
     return h + '</div>';
   }
+  var ROLEUSE = { engineering: '3 agents \u00b7 6 rules', platform: '2 agents \u00b7 5 rules', leadership: '1 agent \u00b7 6 rules', design: 'no agents \u00b7 3 rules' };
+  function roleCombo(id, picked) {
+    var open = state.roleOpen === id;
+    return '<div class="combo' + (open ? ' open' : '') + '" data-combo="' + id + '"><div class="globs">' + picked.map(function (r) { return '<span class="chip rolech">' + r + ' <span class="rx" data-act="noop" data-tip="Remove this role">\u00d7</span></span>'; }).join('') +
+      '<input class="roleq" id="roleq-' + id + '" data-combo="' + id + '" placeholder="Add a role" aria-label="Add a role" autocomplete="off"></div>' +
+      (open ? '<div class="cmenu" role="listbox">' + ROLES.map(function (r) { var on = picked.indexOf(r) >= 0; return '<div class="copt' + (on ? ' on' : '') + '" data-name="' + r + '" role="option" aria-selected="' + on + '"><span class="ck">' + (on ? '\u2713' : '') + '</span><span class="rn">' + r + '</span><span class="ru">' + ROLEUSE[r] + '</span></div>'; }).join('') +
+        '<div class="copt create" hidden><span class="ck">+</span><span class="rn">Create role \u201c<b class="cq"></b>\u201d</span><span class="ru">new, on nothing yet</span></div><div class="chint">Type to filter or create \u00b7 Enter picks the top match</div></div>' : '') + '</div>';
+  }
   function tabBody() {
     var t = state.tab;
     if (t === 'identity') return '<div class="row3"><div class="fld"><label>Name</label><div class="inp">executor</div></div>' +
-      '<div class="fld"><label><span data-tip="Rules and runbooks with any of these roles attach to this agent automatically, including ones given the role later.">Roles</span><span class="dim" style="font-size:11.5px;margin-left:auto">pull in every rule and runbook with the same role</span></label><div class="globs">' + AGENTROLES.roles.map(function (r) { return '<span class="chip rolech">' + r + ' \u00d7</span>'; }).join('') + '<span class="add">Add a role, Enter to keep it</span></div></div>' +
+      '<div class="fld"><label><span data-tip="Rules and runbooks with any of these roles attach to this agent automatically, including ones given the role later.">Roles</span><span class="dim" style="font-size:11.5px;margin-left:auto">pull in every rule and runbook with the same role</span></label>' + roleCombo('agent', AGENTROLES.roles) + '</div>' +
       '<div class="fld"><label>Default model</label><div class="seg2"><span>haiku</span><span>sonnet</span><span class="on">opus</span><span>fable</span></div></div>' +
       '<div class="fld"><label>Effort</label><div class="seg2"><span>low</span><span>medium</span><span class="on">high</span><span>xhigh</span><span>max</span></div></div></div>' +
       '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Definition</span><span class="dim mono" style="font-size:11.5px">2.1k tokens</span><span class="xp" data-act="defx">' + (state.defx ? 'Collapse' : 'Expand') + '</span></label>' + tarea('def', DEF, true, false) + '</div>';
@@ -1110,7 +1136,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[5] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved · token count updated 2s ago</span></div>' +
       '<div class="ebody"><div class="main-tab" style="padding-top:16px">' +
       '<div class="row3" style="grid-template-columns:minmax(0,1fr)"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div></div>' +
-      '<div class="fld"><label><span data-tip="Every agent with one of these roles gets this rule automatically. Adding a role here changes those agents\u2019 prompts right away.">Roles</span><span class="dim" style="font-size:11.5px;margin-left:auto">agents with any of these roles get this rule</span></label><div class="globs">' + r[7].map(function (x) { return '<span class="chip rolech">' + x + ' \u00d7</span>'; }).join('') + '<span class="add">Add a role, Enter to keep it</span></div><span class="warnline" data-tip="Shown before you add a role, so a change never quietly grows several agents\u2019 prompts.">Adding <b>leadership</b> would attach this to <b>3 more agents</b> \u00b7 +' + r[3] + ' tokens each</span></div>' +
+      '<div class="fld"><label><span data-tip="Every agent with one of these roles gets this rule automatically. Adding a role here changes those agents\u2019 prompts right away.">Roles</span><span class="dim" style="font-size:11.5px;margin-left:auto">agents with any of these roles get this rule</span></label>' + roleCombo('rule', r[7]) + '<span class="warnline" data-tip="Shown before you add a role, so a change never quietly grows several agents\u2019 prompts.">Adding <b>leadership</b> would attach this to <b>3 more agents</b> \u00b7 +' + r[3] + ' tokens each</span></div>' +
       '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">shown to agents before the rule loads</span></label>' + tarea('rdesc', r[5], false, true, 64) + '</div>' +
       '<div class="fld"><label>Trigger</label><div class="trig"><div class="seg2"><span' + (trig === 'ALWAYS' ? ' class="on"' : '') + '>Always</span><span' + (trig === 'GLOB' ? ' class="on"' : '') + '>Glob</span><span' + (trig === 'RELEVANCE' ? ' class="on"' : '') + '>Relevance</span></div>' +
         (trig === 'GLOB' ? '<div class="globs">' + r[2].split(', ').map(function (g) { return '<span class="chip">' + g + ' \u00d7</span>'; }).join('') + '<span class="add">Add a pattern, Enter to keep it</span></div>' : '<span class="dim" style="font-size:12.5px">' + (trig === 'ALWAYS' ? 'Loaded in full on every turn.' : 'Loaded when it looks relevant to the task.') + '</span>') + '</div></div>' +
@@ -1127,7 +1153,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     var r = RUNBOOKS.filter(function (x) { return x[0] === state.bsel; })[0] || RUNBOOKS[0];
     return '<div class="ehead"><div style="display:grid;gap:6px"><h2 class="h1">' + r[0] + '</h2><span class="dim" style="font-size:13px">' + r[1] + '</span></div><span class="savestate"><span class="live-dot"></span>Saved</span></div>' +
       '<div class="ebody"><div class="main-tab" style="padding-top:16px"><div class="fld"><label>Name</label><div class="inp">' + r[0] + '</div></div>' +
-      '<div class="fld"><label><span data-tip="Every agent with one of these roles gets this runbook automatically.">Roles</span></label><div class="globs">' + r[4].map(function (x) { return '<span class="chip rolech">' + x + ' \u00d7</span>'; }).join('') + '<span class="add">Add a role</span></div></div>' +
+      '<div class="fld"><label><span data-tip="Every agent with one of these roles gets this runbook automatically.">Roles</span></label>' + roleCombo('runbook', r[4]) + '</div>' +
       '<div class="fld"><label><span>Description</span><span class="dim" style="font-size:11.5px;margin-left:auto">the header agents see up front</span></label>' + tarea('bdesc', r[1], false, true, 64) + '</div>' +
       '<div class="fld" style="flex:1;min-height:0;display:flex;flex-direction:column"><label><span>Steps</span><span class="dim mono" style="font-size:11.5px">' + r[2].split(' / ')[1] + ' tokens</span></label>' + tarea('bcontent', '1. Confirm main is green.\n2. Tag the release and push the tag.\n3. Watch the deploy\u2019s smoke checks.\n4. Roll back if any check fails.', true, false) + '</div></div></div>';
   }
@@ -1382,7 +1408,18 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     drag.ta.style.height = state.composerH + 'px';
   });
   appEl.addEventListener('pointerup', function () { if (drag) { drag = null; try { localStorage.setItem('hub-lab-16', JSON.stringify(state)); } catch (e) {} } });
+  appEl.addEventListener('focusin', function (e) {
+    if (!e.target.classList || !e.target.classList.contains('roleq') || state.roleOpen === e.target.dataset.combo) return;
+    state.roleOpen = e.target.dataset.combo; var id = e.target.id; update(); var el = document.getElementById(id); if (el) el.focus();
+  });
+  document.addEventListener('mousedown', function (e) { if (state.roleOpen && !e.target.closest('.combo')) { state.roleOpen = ''; update(); } });
   appEl.addEventListener('input', function (e) {
+    if (e.target.classList.contains('roleq')) {
+      var q = e.target.value.trim().toLowerCase(), menu = e.target.closest('.combo').querySelector('.cmenu'); if (!menu) return;
+      var exact = false;
+      menu.querySelectorAll('.copt[data-name]').forEach(function (o) { var n = o.dataset.name; o.hidden = n.indexOf(q) < 0; if (n === q) exact = true; });
+      var c = menu.querySelector('.create'); c.hidden = !q || exact; c.querySelector('.cq').textContent = q;
+    }
     if (e.target.id === 'composer-input') state.draft = e.target.value;
     if (e.target.classList.contains('flt')) {
       var q = e.target.value.toLowerCase(), scope = e.target.dataset.kind === 'lib' ? e.target.closest('.in') : e.target.closest('.main-tab');
