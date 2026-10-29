@@ -599,3 +599,18 @@
 - **Cost later** — After the fact a stall cannot be told from a cancel, so how often agents hang is
   not countable. Fix: record the hub's stop reason with the run when that table lands.
 - **Trigger** — The `runs` table being built, or a question about how often runs stall.
+
+## The Library's Tools tab shows no token cost per tool
+
+- **What** — The agent editor's Tools tab lists tools grouped built-in or custom and by category,
+  with group checkboxes, but no tool, group or attached-tools summary shows what it adds to the
+  agent's context. The tool catalog response carries no cost field.
+- **Why deferred** — Patrick's call, to keep the first Library deliverable to the editors, roles and
+  bulk edit. Per-tool costs come from the context breakdown (`contextBreakdown.ts`), whose tool
+  counts overstate a real request (see "What the CLI adds to a request, and tool counts that
+  overstate it"), so a per-tool number needs that settled first.
+- **Cost later** — Attaching tools is done blind to their context cost, the one thing the rest of
+  the attach lists show. The fix is a cost field on the catalog response, the group and summary
+  totals in the Tools tab, and the bulk-save preview's token deltas counting tools.
+- **Trigger** — The next piece of work after the first Library deliverable lands; Patrick asked for
+  it to be picked up immediately.
