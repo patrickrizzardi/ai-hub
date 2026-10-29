@@ -22,6 +22,8 @@ import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
 import { createModelWatch, stallNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
+import { createRequestLog } from './requestLog';
+import type { RequestLog } from './requestLog';
 import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
@@ -377,6 +379,8 @@ interface TurnRun {
   systemPrompt: Array<PromptPart>;
   // what the stream shows about the models, for the turnNotice (turnNotice.ts)
   models: ModelWatch;
+  // the run's API requests and the cache-miss detector (requestLog.ts)
+  requests: RequestLog;
   // the turn's first message and the earlier messages it carries; null once it has started
   opening: { id: string; carried: Array<string> } | null;
   // the nudges and the stall watchdog (runWatch.ts)
@@ -437,6 +441,12 @@ const finishTurn = async (
     );
     emit(notice);
   }
+  const missNotice = await run.requests.finish();
+  if (missNotice !== null) {
+    // numbers and ids only, never message text
+    console.warn(`Session ${session.id}: cacheMiss. ${missNotice.message}`);
+    emit(missNotice);
+  }
   // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
   const stalled = run.stalled() && isCancelledResult(m);
   if (stalled) emit(stallNotice());
@@ -474,9 +484,11 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
       continue;
     }
     run.models.note(m);
+    run.requests.note(m);
     // only raw API stream events from the main loop carry live deltas and usage
     if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
     run.context.handle(m.event);
+    run.requests.handle(m.event);
     const used = run.context.used();
     if (used !== null) run.watch.context(used);
     run.stream.handle(m.event);
@@ -553,9 +565,10 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * a context event after every API call, a messageDelivered for each send() the model picks up (and
  * for each carried message once the first message starts, see ExecuteExtras.carried),
  * then context, cost, a turnNotice when the CLI stopped a request with its safety classifier or
- * the turn ran on another model than asked for (turnNotice.ts), and turnEnd once the turn's result
- * is stored. The session row is created
- * first (the transcript and usage rows reference it).
+ * the turn ran on another model than asked for (turnNotice.ts), one when a request missed the
+ * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the turn's result is
+ * stored. Every API request of the turn is recorded as it ends (requestLog.ts). The session row is
+ * created first (the transcript, usage and request rows reference it).
  *
  * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
  * push a nudge into it, which is the hub's message and never reported to the caller, and stops it
@@ -600,6 +613,7 @@ export const startTurn = (
     },
   };
   let watch: RunWatch | null = null;
+  let requests: RequestLog | null = null;
 
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
@@ -617,6 +631,11 @@ export const startTurn = (
         },
         watchActions,
       );
+      requests = createRequestLog({
+        sessionId: session.id,
+        runId: crypto.randomUUID(),
+        thresholdTokens: limits.cacheMissTokens,
+      });
       const warmup = await spawn(session, sdkOptions, settings, abort);
       const response = openQuery(warmup, input);
       const result = await consume(response, {
@@ -629,6 +648,7 @@ export const startTurn = (
         pending,
         systemPrompt: system.parts,
         models: createModelWatch(),
+        requests,
         opening: { id: openingId, carried },
         watch,
         hubSent,
@@ -655,6 +675,8 @@ export const startTurn = (
       throw e;
     } finally {
       watch?.stop();
+      // a run that ended without its result still records the requests it made
+      requests?.finish().catch(() => undefined);
       control.finish();
       input.close();
     }

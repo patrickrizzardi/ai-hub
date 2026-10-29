@@ -14,6 +14,7 @@ import type { IndexedRule, PickAnswer, RulePicker } from '../modules/relevance/p
 import { renderHeader, renderRule } from '../../shared/utils/libraryText';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { SessionRequestsSchema } from '../../shared/validation/SessionRequest';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
@@ -30,7 +31,8 @@ import type { Harness, SocketClient } from './harness';
  * two more High-tier contracts (data integrity), tested at the end. The relevance picker's place in
  * dispatch is one Medium-tier flow tested as one scenario per way the hub treats a message
  * differently (picked, skipped, failed, mid-turn, after the turn ended), with the relevance picker
- * replaced by a fake: the model call is the one part the hub does not own.
+ * replaced by a fake: the model call is the one part the hub does not own. A session's request list
+ * is one more Medium-tier endpoint, tested once with its authorization negative.
  */
 
 interface RunnerCall {
@@ -1785,6 +1787,73 @@ describe("a session's transcript", () => {
         total: 5,
       });
       expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
+
+      const other = await h.newUser();
+      expect((await h.api(other, 'GET', path)).status).toBe(404);
+    },
+    LIVENESS,
+  );
+});
+
+describe("a session's API requests", () => {
+  // Medium tier (an endpoint), with the authorization negative. Bug caught: requests listed out
+  // of order or paged wrongly (after, limit), the session id or anything beyond the numbers
+  // returned, or another user's session answered.
+  test(
+    'lists the recorded requests in order, pages, and refuses another user',
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      let sessionId: string;
+      try {
+        sessionId = await startSession(socket, u.agentId, u.projectId);
+      } finally {
+        await socket.close();
+      }
+      const { default: SessionRequest } = await import('../database/models/SessionRequest');
+      const runId = crypto.randomUUID();
+      const at = new Date('2026-10-29T06:00:00.000Z');
+      for (const requestIndex of [0, 1, 2]) {
+        await SessionRequest.create({
+          sessionId,
+          runId,
+          requestIndex,
+          model: 'claude-sonnet-5-5',
+          cliVersion: '2.1.312',
+          inputTokens: 3,
+          outputTokens: 40,
+          cacheReadTokens: requestIndex === 2 ? 3616 : 4029,
+          cacheCreationTokens: 127,
+          cacheCreation5mTokens: 0,
+          cacheCreation1hTokens: 127,
+          missTokens: requestIndex === 0 ? null : requestIndex === 2 ? 540 : 0,
+          missExpected: requestIndex === 0 ? 'firstRequest' : null,
+          missAlarm: requestIndex === 2,
+          createdAt: new Date(at.getTime() + requestIndex * 1000),
+        });
+      }
+
+      const path = `/api/v1/sessions/${sessionId}/requests`;
+      const all = await h.api(u.user, 'GET', path);
+      expect(all.status).toBe(200);
+      const { requests } = v.parse(SessionRequestsSchema, all.json);
+      expect(requests.map((r) => [r.requestIndex, r.missTokens, r.missAlarm])).toEqual([
+        [0, null, false],
+        [1, 0, false],
+        [2, 540, true],
+      ]);
+      expect(requests[2]).toMatchObject({
+        runId,
+        cacheReadTokens: 3616,
+        missExpected: null,
+        createdAt: '2026-10-29T06:00:02.000Z',
+      });
+      expect(all.text).not.toContain(sessionId);
+
+      const [first] = requests;
+      const page = await h.api(u.user, 'GET', `${path}?after=${first?.id}&limit=1`);
+      expect(page.json.requests.map((r: { requestIndex: number }) => r.requestIndex)).toEqual([1]);
+      expect((await h.api(u.user, 'GET', `${path}?limit=0`)).status).toBe(400);
 
       const other = await h.newUser();
       expect((await h.api(other, 'GET', path)).status).toBe(404);

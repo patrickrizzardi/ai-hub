@@ -26,6 +26,19 @@ export const cliEnv: NonNullable<ProjectSettings['env']> = {
 // The CLI's own settings: no auto memory, and no attribution lines in what it writes.
 export const cliSettings = { autoMemoryEnabled: false, attribution: false };
 
+/*
+ * An agent's CLI settings: the above, and the prompt cache's time to live pinned at 1 hour for the
+ * agent's conversation. Left unset the CLI picks it (1 hour on a subscription within its limits,
+ * 5 minutes on an API key), and 5 minutes would make every resume after a short break write the
+ * whole conversation into the cache again. The relevance picker's one-shot calls keep the CLI's
+ * choice. The cache-miss detector reads the time to live from each request's numbers
+ * (cacheMiss.ts).
+ */
+export const agentCliSettings = {
+  ...cliSettings,
+  promptCacheTtl: '1h',
+} satisfies Exclude<NonNullable<ProjectSettings['settings']>, string>;
+
 export const defaultSettings: ProjectSettings = {
   maxTurns: 50,
   // summarized makes thinking deltas actually carry text
@@ -36,5 +49,5 @@ export const defaultSettings: ProjectSettings = {
   includePartialMessages: true,
   allowDangerouslySkipPermissions: true,
   env: cliEnv,
-  settings: cliSettings,
+  settings: agentCliSettings,
 };
