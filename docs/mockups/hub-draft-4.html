@@ -289,6 +289,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 /* editor: the hub bar on top, then VS Code filling the page */
 .S-editor.nav-top { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
 .hubbar { display: flex; gap: 14px; align-items: center; padding: 8px 14px; background: var(--rail, var(--surface)); font-size: 13px; }
+.wtpick { position: relative; display: flex; gap: 8px; align-items: center; padding: 5px 10px; border-radius: var(--r-sm); background: var(--bg); box-shadow: inset 0 0 0 1px var(--border); cursor: pointer; font-size: 13px; }
+.wtpick:hover { box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.wtpick .wtl { color: var(--faint); font-size: 12px; }
+.wtpick b { font-weight: 500; font-family: var(--f-mono); font-size: 12.5px; }
+.cmenu.wtmenu { width: 580px; }
+.wtmenu .rn, .wtmenu .ru { white-space: nowrap; }
 .hubbar .br { font: 12.5px var(--f-mono); color: var(--dim); }
 .agentwarn { color: var(--warn); font-size: 12.5px; }
 .hubbar .sp { flex: 1; }
@@ -742,7 +748,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       ['inbox', 'Inbox', 'Everything waiting on you. A review opens a pull-request style diff: approve, deny, or request changes.'],
       ['editor', 'Editor', 'VS Code in the browser on the project, with the hub\u2019s own bar on top: commit state and which agents are working here.']] },
     editor: { label: 'Editor', items: [
-      ['work', 'Working', 'Editing with uncommitted changes while an agent works in the same project.'],
+      ['work', 'Working', 'Editing in your own worktree; agents each work in theirs. Pick a worktree from the bar to open an agent\u2019s, or start a new one.'],
       ['leave', 'Leaving', 'Closing the editor with uncommitted changes: commit, keep for later, or discard. Nothing is thrown away or committed on its own.']] },
     chat: { label: 'Quick chat', items: [
       ['closed', 'Closed', 'The chat icon in the top bar opens it from any page.'],
@@ -755,7 +761,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       ['one', 'Edit one', 'One agent open in the tabbed editor.'],
       ['bulk', 'Bulk edit', 'Three agents selected; one form edits them all with a preview of every change.']] }
   };
-  var state = { editor: 'work', isel: 'r1', dfile: 0, roleOpen: '', sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
+  var state = { wt: 'mine', wtOpen: false, editor: 'work', isel: 'r1', dfile: 0, roleOpen: '', sort: {}, flt: {}, taH: {}, libsec: 'agents', rsel: 'testing', bsel: 'release-checklist', defx: false, paused: {}, composerH: 64, draft: '', open: {}, hl: '', transcript: 'agents', asel: 'executor', screen: 'hub', nav: 'top', navstyle: 'unified', surface: 'flat', chat: 'closed', chatOpen: false, lib: 'one', tab: 'identity', hudMin: false };
   try { var saved = JSON.parse(localStorage.getItem('hub-lab-16') || 'null'); if (saved) for (var k in saved) if (k in state && ['nav', 'open', 'draft', 'paused', 'flt', 'roleOpen'].indexOf(k) < 0) state[k] = saved[k]; } catch (e) {}
 
   var IC = {
@@ -785,7 +791,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       var go = n[0] === 'projects' || n[0] === 'accounts' ? '' : ' data-screen="' + n[0] + '"';
       return '<a class="' + (n[0] === state.screen ? 'on' : '') + '"' + go + '>' + IC[n[0]] + n[1] + (n[0] === 'inbox' ? '<b title="2 waiting for approval"></b>' : '') + '</a>';
     }).join('') + '</div><div class="meters">' +
-      meter('Context', 62, 'executor · 124k of 200k') + meter('Hourly', 47, 'resets in 23 min') + meter('Weekly', 33, 'resets in 4d') +
+      meter('Context', 62, 'executor · 124k of 200k') + meter('5-hour', 47, 'window resets in 2h 14m') + meter('Weekly', 33, 'resets in 4d') +
       '</div><button class="iconbtn' + (state.chatOpen ? ' on' : '') + '" type="button" data-act="chat" title="Chat (⌘J)" aria-label="Chat">' + IC.chat + '</button><span class="av">PR</span></div>');
   }
   var QEV = [
@@ -900,7 +906,15 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
   function editorPage() {
     var code = ["import { SessionEvent } from 'shared/validation/SessionEvent';", "", "// The client's view of every live session, built from socket events.", "export function reduce(state, e) {", "  switch (e.type) {", "    case 'answer': {", "      const turn = state.turns[e.sessionId];", "      turn.blocks[e.block] = (turn.blocks[e.block] ?? '') + e.text;", "      return { ...state };", "    }", "    case 'turnEnd': return closeTurn(state, e.sessionId);", "    default: return state;", "  }", "}"];
     var tree = [['client', 0, 'dir'], ['pages', 1, 'dir'], ['Session.tsx', 2, 'M'], ['state', 1, 'dir'], ['sessions.ts', 2, 'M', 1], ['sessions.test.ts', 2, ''], ['server', 0, 'dirc'], ['shared', 0, 'dirc'], ['compose.yml', 0, ''], ['package.json', 0, '']];
-    return '<div class="hubbar"><span class="seg2"><span class="on">ai-hub ▾</span></span><span class="br">⎇ dev</span><span class="agentwarn" data-tip="An agent is changing files in this project right now. Edits to the same files can collide; the editor marks any file it touches.">● executor is working in ai-hub · edits to the same files can collide</span><span class="sp"></span><span class="unc" data-tip="Your edits stay on disk until you commit or discard them. Nothing is committed or thrown away on its own.">2 files changed · not committed</span><button class="btn" type="button">Commit…</button><button class="btn ghost" type="button" data-act="leave">Close editor</button></div>' +
+    return '<div class="hubbar"><span class="seg2"><span class="on">ai-hub \u25be</span></span>' +
+      '<div class="wtpick" data-act="wtopen"' + (state.wtOpen ? '' : ' data-tip="Every agent works in its own worktree, and so do you. Switch here to see or edit an agent\u2019s, or start a new one."') + '><span class="wtl">Worktree</span><b>' + (state.wt === 'executor' ? 'executor \u00b7 phase-2-socket' : 'yours \u00b7 patrick-ui') + '</b><span class="dim">\u25be</span>' +
+      (state.wtOpen ? '<div class="cmenu wtmenu" role="listbox">' +
+        [['mine', 'yours \u00b7 patrick-ui', 'your worktree \u00b7 branched from dev 2h ago', ''], ['executor', 'executor \u00b7 phase-2-socket', 'agent \u00b7 working now', 'run'], ['planner', 'planner \u00b7 inbox-plan', 'agent \u00b7 done, in review', ''], ['security', 'security \u00b7 seccomp-recheck', 'agent \u00b7 waiting for approval', 'wait']]
+          .map(function (w) { var on = (state.wt || 'mine') === w[0]; return '<div class="copt' + (on ? ' on' : '') + '" data-act="wtsel" data-id="' + w[0] + '"><span class="ck">' + (on ? '\u2713' : '') + '</span><span class="rn">' + w[1] + '</span><span class="ru">' + (w[3] === 'run' ? '<span class="live-dot"></span> ' : w[3] === 'wait' ? '<span class="live-dot w"></span> ' : '') + w[2] + '</span></div>'; }).join('') +
+        '<div class="copt create" data-act="wtsel" data-id="mine"><span class="ck">+</span><span class="rn">New worktree from dev</span><span class="ru">your own, separate</span></div></div>' : '') + '</div>' +
+      '<span class="br">\u2387 ' + (state.wt === 'executor' ? 'phase-2-socket' : 'patrick-ui') + '</span>' +
+      (state.wt === 'executor' ? '<span class="agentwarn" data-tip="You opened an agent\u2019s worktree, usually to review or fix its work. Edits here land on its branch while it is still running.">\u25cf In executor\u2019s worktree while it works \u00b7 your edits land on its branch</span>' : '<span class="dim" style="font-size:12.5px" data-tip="Agents each have their own worktree, so nothing they do touches yours.">3 agents working in their own worktrees</span>') +
+      '<span class="sp"></span><span class="unc" data-tip="Your edits stay on disk until you commit or discard them. Nothing is committed or thrown away on its own.">2 files changed · not committed</span><button class="btn" type="button">Commit…</button><button class="btn ghost" type="button" data-act="leave">Close editor</button></div>' +
       '<div class="vsc"><div class="vact">' + ['M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z', 'M11 4a6 6 0 1 0 0 12 6 6 0 0 0 0-12zM20 20l-4.5-4.5', 'M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 4-12 6', 'M4 6h16M4 12h16M4 18h10'].map(function (d, i) { return '<span class="' + (i === 0 ? 'on' : '') + '"><svg class="ic" viewBox="0 0 24 24"><path d="' + d + '"/></svg>' + (i === 2 ? '<b>2</b>' : '') + '</span>'; }).join('') + '</div>' +
       '<div class="vexp"><div class="vh">Explorer · ai-hub</div>' + tree.map(function (t) { return '<div class="vt' + (t[3] ? ' on' : '') + '" style="padding-left:' + (10 + t[1] * 14) + 'px"><span class="vi">' + (t[2] === 'dir' ? '▾' : t[2] === 'dirc' ? '▸' : '') + '</span><span class="vn' + (t[2] === 'M' ? ' mod' : '') + '">' + t[0] + '</span>' + (t[2] === 'M' ? '<span class="vm">M</span>' : '') + '</div>'; }).join('') + '</div>' +
       '<div class="vmain"><div class="vtabs"><span class="on">sessions.ts<i>●</i></span><span>Session.tsx<i>●</i></span></div><div class="vcode">' + code.map(function (l, i) { return '<div class="vl"><span class="vln">' + (i + 1) + '</span><span class="vtx">' + (i === 6 ? hl(l).replace('turn', '<span class="squig" data-tip="oxc: prefer-const is satisfied; this squiggle stands in for a live lint warning">turn</span>') : hl(l)) + '</span></div>'; }).join('') + '</div>' +
@@ -933,7 +947,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     var today = '<div class="stats">' + [['Spend today', '$11.84', '<small class="up">+18% vs yesterday</small>'], ['Turns', '37', '<small>9 per hour</small>'], ['Tokens', '2.1M', '<small>71% from cache</small>'], ['Live now', '1', '<small>2 waiting on you</small>'], ['Failed turns', '1', '<small class="up">author, 4m ago</small>'], ['Avg first token', '1.3s', '<small class="dn">-0.2s vs yesterday</small>']]
       .map(function (x) { return '<div><span class="h2">' + x[0] + '</span><span class="big">' + x[1] + '</span>' + x[2] + '</div>'; }).join('') + '</div>';
     var limits = '<div class="ph"><h3 class="h2">Limits</h3></div>' +
-      '<div class="lim"><div class="mt"><span>Hourly</span><b>47%</b></div><div class="pbar"><i class="proj" style="width:71%"></i><i style="width:47%"></i></div><small>Resets in 23 min. At this pace you reach 71% first.</small></div>' +
+      '<div class="lim"><div class="mt"><span data-tip="Claude limits usage over a rolling 5-hour window; this is how much of it is used">5-hour window</span><b>47%</b></div><div class="pbar"><i class="proj" style="width:71%"></i><i style="width:47%"></i></div><small>Window resets in 2h 14m. At this pace you reach 71% first.</small></div>' +
       '<div class="lim"><div class="mt"><span>Weekly</span><b>33%</b></div><div class="pbar"><i class="proj" style="width:78%"></i><i style="width:33%"></i></div><small>Resets Mon 9 PM. On pace for 78% by then.</small></div>';
     var projects = '<div class="ph"><h3 class="h2">Projects</h3></div><div class="scroll">' +
       [['ai-hub', '<span class="chip ok">1 live</span>', 'dev · 5360d7c · last turn 1m ago'], ['claude-v3', '<span class="chip w">1 failed</span>', 'main · last turn 4m ago'], ['yinzerflow', '<span class="chip">idle</span>', 'main · last turn 3h ago']]
@@ -1534,6 +1548,8 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     if (el.dataset.act === 'bconfirm') state.bconfirm = !state.bconfirm;
     if (el.dataset.act === 'isel') state.isel = el.dataset.id;
     if (el.dataset.act === 'dfile') state.dfile = +el.dataset.id;
+    if (el.dataset.act === 'wtopen') state.wtOpen = !state.wtOpen;
+    if (el.dataset.act === 'wtsel') { e.stopPropagation(); state.wt = el.dataset.id; state.wtOpen = false; }
     if (el.dataset.act === 'leave') state.editor = state.editor === 'leave' ? 'work' : 'leave';
     if (el.dataset.act === 'bulk') state.bconfirm = false;
     if (el.dataset.act === 'att') { e.stopPropagation(); el.classList.toggle('on'); el.closest('.arow').classList.toggle('on'); return; }

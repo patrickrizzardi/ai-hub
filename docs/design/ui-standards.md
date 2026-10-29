@@ -19,7 +19,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 ## Navigation
 
 - Top bar: logo mark, sections left-aligned, the always-on meters, a chat icon, the avatar. No search, alerts or theme buttons.
-- Always visible in the top bar: context fill of the current session, hourly usage, weekly usage. A meter turns amber from 80%.
+- Always visible in the top bar: context fill of the current session, the 5-hour window, weekly usage. The usage meters follow Claude's own limit windows (a rolling 5 hours, and the week), so they show how close you are to being stopped. A meter turns amber from 80%.
 - Selection: one look everywhere. Selected items get a raised fill, plus a cyan edge where they mark location (bottom edge on tabs, left edge on lists).
 - Approvals live on an Inbox page; its nav item carries a pulsing dot while anything waits.
 - Quick chat: the chat icon opens a chat over the right side of any page. The Sessions page stays the full view, and a quick chat can move there.
@@ -76,13 +76,13 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 ## Editor
 
 - The Editor is VS Code in the browser (openvscode-server) on the project: extensions from Open VSX (oxc, Prettier, ESLint), the TypeScript server, the full project tree, git, and a terminal. It runs inside the project's sandbox and is reachable only through the hub's login.
-- A hub bar sits above it: project, branch, which agents are working in the same project (amber, since edits can collide), and how many of your files are changed but not committed.
+- Every agent works in its own git worktree, and so do you; nothing shares a working copy. The editor's hub bar has a worktree picker: yours by default, any agent's (with its status) to see or fix its work, or "New worktree from dev".
+- The hub bar also shows the branch and how many of your files are changed but not committed. Opening an agent's worktree while it is still running shows an amber warning that your edits land on its branch; that is the only time two of you touch one worktree.
 - Closing the editor with uncommitted changes asks: Commit, Keep for later, or Discard (which asks again). Nothing is committed or thrown away on its own; kept changes stay flagged everywhere until dealt with.
 
 ## Still open
 
-- Usage window: the hourly meter's real window (Claude plans limit by a rolling 5-hour window, not by the hour).
-- Plan-limit data: the top-bar meters, the usage chart and any per-turn "% of weekly" all need the plan's hourly and weekly utilisation. The SDK reports tokens and dollars per turn, not plan share; where the share comes from is unproven, so it needs a spike before those views are built. Until then a turn shows tokens and dollars.
+- Plan-limit data: the top-bar meters, the usage chart and any per-turn "% of weekly" all need the plan's 5-hour and weekly utilisation. The SDK reports tokens and dollars per turn, not plan share; where the share comes from is unproven, so it needs a spike before those views are built. Until then a turn shows tokens and dollars.
 - Hub globe: the orbit concept is real; its rendering is a placeholder.
 - Inbox page: not designed yet.
 - Roles need their own table, separate from the project tags table: tags are labels, roles change what an agent loads.
