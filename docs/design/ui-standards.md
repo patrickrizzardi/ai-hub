@@ -46,6 +46,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - The agent pane's foot has that agent's own message box plus Pause and Stop. Finished agents show a note in its place.
 - Composer: a text box you can drag taller from its top edge. Enter adds a new line; Ctrl+Enter (Cmd+Enter on a Mac) sends.
 - Your messages sit on the right in a cyan-tinted bubble; the agent's sit on the left, unboxed, under its name.
+- A message you send while the agent is busy shows as queued (dashed outline) with what it is waiting on: "Reaches executor after its current step: bun test, 0:08". While that step can be stopped, an amber Interrupt button sits beside it, which stops the step and hands over your message at once. The same appears in the sessions chat, quick chat and the agent pane.
 - Mid-turn narration is small and dim; the final answer gets full typography and a "Final answer" footer with time, tokens, cost and Copy.
 - Session list rows: context reads as "62% · 124k / 200k" above the row's bottom edge, which fills to the same share (amber from 80%).
 - The conductor is an agent like any other in the pane: select it to see its own tool calls, dispatches included.

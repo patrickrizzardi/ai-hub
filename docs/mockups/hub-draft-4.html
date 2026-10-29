@@ -472,6 +472,12 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .mine .who { justify-content: flex-end; margin: 0; }
 .mine .bub { background: rgba(79,209,255,.09); box-shadow: inset 0 0 0 1px rgba(79,209,255,.16); padding: 10px 14px; border-radius: var(--r); }
 .mine .bub p { margin: 0 0 6px; } .mine .bub p:last-child { margin: 0; }
+.mine.pend .bub { background: transparent; box-shadow: inset 0 0 0 1px rgba(79,209,255,.35); border: 0; outline: 1px dashed rgba(79,209,255,.35); outline-offset: -1px; }
+.qbar { display: flex; gap: 8px; align-items: center; justify-content: flex-end; font-size: 12px; color: var(--dim); }
+.qbar b { font-weight: 500; color: var(--text); font-family: var(--f-mono); font-size: 11.5px; }
+.btn.int { padding: 5px 10px; font-size: 12px; background: transparent; color: var(--warn); box-shadow: inset 0 0 0 1px rgba(245,165,36,.45); }
+.btn.int:hover { background: rgba(245,165,36,.1); }
+.actpane .mine { max-width: 100%; }
 .mine .bub ul { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
 .theirs { display: grid; gap: 6px; }
 .theirs > .who { margin: 0; color: var(--text); font-weight: 600; }
@@ -795,6 +801,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       theirs('conductor', interim('Checking executor’s attached rules and when each was last edited') + '<div class="evs">' + QEV.map(function (e) { return evRow(e, true); }).join('') + '</div>' +
         '<div class="final"><p>Three load on every turn, 1.9k tokens together:</p><ul><li><code>no-duct-tape</code></li><li><code>transport-and-state</code>, last edited 41 days ago, before the websocket work. It is the one to review.</li><li><code>root-cause</code></li></ul><p>Two more load only when a matching file is touched: <code>testing</code> and <code>migrations</code>.</p>' +
         '<div class="foot"><span class="ok">✓ Final answer</span><span>9s</span><span>3.2k tokens</span><span class="act">Copy</span></div></div>') +
+      queued('<p>And which runbooks?</p>', 'conductor', 'searching rules, 0:02') +
       '</div></div>' +
       '<div class="acomp"><textarea class="agent-input" placeholder="Ask anything, from any page" aria-label="Quick chat message"></textarea><div class="row"><span class="hint">Saved as a session · Ctrl+Enter to send</span><span class="sp"></span><button class="btn" type="button">Send</button></div></div></aside>';
   }
@@ -1060,6 +1067,10 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
       '<div class="step' + stepCls(a.st) + '">' + a.step + '</div><div class="ft"><span>' + a.steps + ' steps</span>' + (a.kids ? '<span>' + a.kids + ' sub-agents</span>' : '') + '<span>' + a.cost + '</span><span class="go">View' + CHEV + '</span></div></div>';
   }
   function esc(t) { return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  function queued(html, agent, step) {
+    return '<div class="mine pend"><div class="who">You · queued</div><div class="bub">' + html + '</div><div class="qbar"><span class="spin"></span><span>Reaches ' + agent + ' after its current step: <b>' + step + '</b></span>' +
+      '<button class="btn int" type="button" data-tip="Stops ' + agent + '’s current step and hands it your message now. Shown only while that step can be stopped; once it finishes the message is delivered anyway.">Interrupt</button></div></div>';
+  }
   function mine(html) { return '<div class="mine"><div class="who">You</div><div class="bub">' + html + '</div></div>'; }
   function theirs(name, html) { return '<div class="theirs"><div class="who"><span class="mk"></span>' + name + '</div>' + html + '</div>'; }
   function interim(t) { return '<div class="interim">' + t + '</div>'; }
@@ -1077,6 +1088,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
         '<div class="codeblk"><span class="lang">typescript</span><button class="copy" type="button">Copy</button><pre><span class="k">type</span> Approval = {\n  type: <span class="s">\'approval\'</span>;\n  sessionId: <span class="k">string</span>;\n  command: <span class="k">string</span>;   <span class="c">// what the agent wants to run</span>\n};</pre></div>' +
         '<p>No email anywhere, as you asked. The plan is at <a>.claude/plans/inbox-page.md</a>.</p>' +
         '<div class="foot"><span class="ok">✓ Final answer</span><span>18s</span><span>12.4k tokens</span><span>$0.06</span><span class="act">Copy</span><span class="act">Raw markdown</span></div></div>') +
+      queued('<p>Tell executor to skip the e2e suite this round.</p>', 'conductor', 'reading the plan, 0:04') +
       '</div>';
   }
   function acomp(id, a, paused) {
@@ -1097,7 +1109,7 @@ table.t .n { text-align: right; font-family: var(--f-mono); font-variant-numeric
     var evs = (AGEV[sel] || []).map(function (e) { return evRow(e, false); }).join('');
     if (sel === 'security') evs += '<div class="approve"><div><b>security</b> wants to run <code>bwrap --version</code> in ai-hub</div><div class="acts"><button class="btn ghost" type="button">Deny</button><button class="btn" type="button">Approve</button></div></div>';
     return '<div class="hud">' + pw('actpane', '<div class="ph"><h3 class="h2">Agents</h3><span style="display:flex;gap:6px"><span class="chip ok"><span class="live-dot"></span>3 running</span><span class="chip w">1 needs you</span></span></div>' +
-      tree + crumb + '<div class="actmeta" style="padding-top:2px"><span>' + a.tm + '</span><span>cost <b>' + a.cost + '</b></span>' + (a.steps ? '<span>steps <b>' + a.steps + '</b></span>' : '') + (paused ? '<span class="chip pz">paused before its next step</span>' : '') + '</div><div class="scroll"><div class="evs" style="padding:6px 8px 12px">' + evs + '</div></div>' + acomp(sel, a, paused)) + '</div>';
+      tree + crumb + '<div class="actmeta" style="padding-top:2px"><span>' + a.tm + '</span><span>cost <b>' + a.cost + '</b></span>' + (a.steps ? '<span>steps <b>' + a.steps + '</b></span>' : '') + (paused ? '<span class="chip pz">paused before its next step</span>' : '') + '</div><div class="scroll"><div class="evs" style="padding:6px 8px 12px">' + evs + '</div>' + (a.st === 'run' && sel !== 'conductor' ? '<div style="padding:0 12px 12px">' + queued('<p>Skip the e2e suite this round.</p>', a.name, 'bun test, 0:08') + '</div>' : '') + '</div>' + acomp(sel, a, paused)) + '</div>';
   }
   /* ---------- session ---------- */
   function strip() {
