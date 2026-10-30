@@ -90,6 +90,27 @@ export const isCancelledResult = (result: SDKResultMessage): boolean =>
 export const isErrorResult = (result: SDKResultMessage): boolean =>
   !isCancelledResult(result) && (result.is_error || result.subtype !== 'success');
 
+// Told after a session's usage rows have been written, so what a listener reads from the usage
+// table is already true. The one listener is the session views' push (sessions/sessions.ts
+// watchSessions), which this file cannot import.
+type UsageListener = (sessionId: string) => void;
+
+const usageListeners = new Set<UsageListener>();
+
+export const onUsageRecorded = (listener: UsageListener): void => {
+  usageListeners.add(listener);
+};
+
+const usageRecorded = (sessionId: string): void => {
+  for (const listener of usageListeners) {
+    try {
+      listener(sessionId);
+    } catch (error) {
+      console.error('A usage listener failed', error);
+    }
+  }
+};
+
 // The tokens one turn spent, all model families together, as its usage rows record them.
 export interface TurnTokens {
   input: number;
@@ -110,7 +131,8 @@ export interface TurnTokens {
  *
  * Several model ids can share a family (an alias and its full id, two versions), so they are
  * summed first: the (resultUuid, model) unique key would otherwise keep only one of them.
- * Error results are recorded like any other; they spent tokens too.
+ * Error results are recorded like any other; they spent tokens too. Once the rows are written the
+ * onUsageRecorded listeners are told, so the session's costs reach its owner's clients.
  */
 export const recordUsage = async (
   result: SDKResultMessage,
@@ -152,6 +174,7 @@ export const recordUsage = async (
   }
   // A retried write of the same result hits the (resultUuid, model) unique key and is dropped.
   await Usage.bulkCreate(rows, { ignoreDuplicates: true });
+  usageRecorded(session.id);
 
   const [total] = await sequelize.query<{ totalMicros: number }>(
     `SELECT COALESCE(SUM("costMicros"), 0) AS "totalMicros" FROM "usage" WHERE "sessionId" = :sessionId`,

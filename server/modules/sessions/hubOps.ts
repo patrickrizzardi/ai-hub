@@ -3,6 +3,7 @@ import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
+import type { FlowMessage } from '../../../shared/validation/Socket';
 import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
@@ -33,8 +34,8 @@ import {
   withdrawQuestion,
 } from './questions';
 import type { Question } from './questions';
-import { awaitReport, lastActivity, reportTo } from './reports';
-import { markWaiting } from './runState';
+import { awaitReport, lastActivity, messageFlow, reportTo } from './reports';
+import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from './turns';
 
 /*
@@ -303,11 +304,12 @@ const timeOrAbort = async (
 };
 
 // What a request resolves to once the org allows it: what to hand dispatch.ts, the text the
-// session is sent, and the seat of the definition it goes to.
+// session is sent, the seat of the definition it goes to, and the kind of line it travels.
 interface Resolved {
   input: Parameters<HubContext['dispatch']>[0];
   text: string;
   seat: DelegateTarget;
+  line: FlowMessage['line'];
 }
 
 const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Promise<Resolved> => {
@@ -324,6 +326,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
       },
       text,
       seat,
+      line: seat.mode === 'consult' ? 'consult' : 'delegate',
     };
   }
   const seat = dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId);
@@ -339,6 +342,7 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
     },
     text,
     seat,
+    line: 'delegate',
   };
 };
 
@@ -355,6 +359,7 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
       input: { userId: caller.userId, sessionId, interrupt: false, skipRelevance: false },
       text: request.text,
       seat,
+      line: 'consult',
     };
   }
   const seat = consultable(await consultReach(caller.userId, caller.agentId), request.agentId);
@@ -377,6 +382,7 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
     },
     text: consultMessage({ name: asker.name, sessionId: caller.sessionId }, request.text),
     seat,
+    line: 'consult',
   };
 };
 
@@ -403,7 +409,7 @@ const reservePlaces = async (
 // back to the caller.
 const sendResolved = async (
   ctx: HubContext,
-  { input, text, seat }: Resolved,
+  { input, text, seat, line }: Resolved,
 ): Promise<{ sessionId: string }> => {
   // the hub's report of the dispatched session's work comes back to this caller
   const wakeCaller = {
@@ -441,6 +447,7 @@ const sendResolved = async (
       : await reservePlaces(ctx.userId, seat, maxRunningSessions);
   try {
     const sessionId = await ctx.dispatch(input, text, attach);
+    messageFlow(ctx.userId, ctx.sessionId, sessionId, line);
     return { sessionId };
   } catch (error) {
     if (error instanceof LibraryError) throw new HubToolError(error.message);
@@ -494,7 +501,7 @@ const createWait =
     );
     if (pending.size > 0) {
       // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
-      const resume = markWaiting(caller.sessionId, 'agents');
+      const resume = markSessionWaiting(caller.userId, caller.sessionId, 'agents');
       try {
         await timeOrAbort(waitMs, enough.signal, signal);
       } finally {
@@ -648,9 +655,11 @@ const createAsk =
       throw new HubToolError('you already have a question open; wait for its answer first.');
     }
     const { question, heard } = opened;
+    messageFlow(caller.userId, caller.sessionId, answererId, 'delegate');
     const started = Date.now();
     // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
-    const resume = markWaiting(caller.sessionId, 'answer');
+    // for an ask this is also the push of the question just opened
+    const resume = markSessionWaiting(caller.userId, caller.sessionId, 'answer');
     try {
       if (!heard) {
         sendQuestion(question).catch((error: unknown) => {
@@ -670,6 +679,7 @@ const createAsk =
     }
     const delivered = question.state === 'delivered';
     if (withdrawQuestion(question.id)) {
+      publishSessionUpdated(caller.userId, caller.sessionId);
       return { state: 'unanswered', delivered, waitedMs: Date.now() - started };
     }
     return { state: 'answered', answer: await question.answer };
@@ -678,11 +688,15 @@ const createAsk =
 const createAnswer =
   (caller: OrgCaller): HubOps['answer'] =>
   async (questionId, text) => {
-    if (!answerQuestion(questionId.toLowerCase(), caller.sessionId, text)) {
+    const id = questionId.toLowerCase();
+    const asker = questionsFor(caller.sessionId).find((question) => question.id === id)?.askerId;
+    if (asker === undefined || !answerQuestion(id, caller.sessionId, text)) {
       throw new HubToolError(
         'no open question with that questionId was asked of you. It may have been withdrawn: an agent stops waiting for an answer when the hub tool timeout runs out or its run ends.',
       );
     }
+    messageFlow(caller.userId, caller.sessionId, asker, 'delegate');
+    publishSessionUpdated(caller.userId, asker);
     return Promise.resolve();
   };
 

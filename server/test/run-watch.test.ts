@@ -306,7 +306,8 @@ const finish = async ({ turn, fake }: Started): Promise<void> => {
 describe('the run time nudge', () => {
   // Medium tier. Bug caught: a lead blocked in wait_for_agents nudged for time it spent waiting, a
   // nudge sent twice in one run, a second run inheriting the first's clock (never nudged, or nudged
-  // at once), or the nudge reported to the client as its own message or carried into a new run.
+  // at once), or the nudge reported to the client as its own message or carried into a new run, or
+  // delivered into the run with no nudge event for the live view.
   test('fires once per run after its active time, leaving out time spent waiting', async () => {
     await only({ runNudgeSeconds: 60 });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
@@ -334,6 +335,14 @@ describe('the run time nudge', () => {
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
       expect(first.events.filter((event) => event.type === 'messageDelivered')).toEqual([]);
+      expect(first.events.filter((event) => event.type === 'nudge')).toEqual([
+        {
+          type: 'nudge',
+          kind: 'run',
+          text: hubMessages.RUN_NUDGE_TEXT,
+          sessionId: first.sessionId,
+        },
+      ]);
       expect(first.events.at(-1)).toMatchObject({ type: 'turnEnd', undelivered: [] });
 
       // the next run of the same session starts its own clock
@@ -466,10 +475,23 @@ describe('the stall watchdog', () => {
     try {
       const { onTurnEnd } = await import('../modules/sessions/turns');
       const { deliver } = await import('../modules/sessions/turns');
+      const { onRunChange } = await import('../modules/sessions/runLog');
+      const { default: Run } = await import('../database/models/Run');
       const endings: Array<{ stalled: boolean; failure: string | null }> = [];
       const sessionId = await ownedSession();
       onTurnEnd((ended) => {
         if (ended.sessionId === sessionId) endings.push(ended);
+      });
+      // The run's row is closed in the background, after the turn's end. onRunChange is told once
+      // each write has landed (the open, then the close), so this settles on the first change that
+      // finds a closed row, with no polling.
+      const closedRows = new Promise<Array<InstanceType<typeof Run>>>((resolve, reject) => {
+        onRunChange((_user, changed) => {
+          if (changed !== sessionId) return;
+          Run.findAll({ where: { sessionId, endedAt: { [Op.ne]: null } } }).then((rows) => {
+            if (rows.length > 0) resolve(rows);
+          }, reject);
+        });
       });
       ignoresInterrupt = true;
       jest.useFakeTimers();
@@ -495,15 +517,9 @@ describe('the stall watchdog', () => {
       await expect((turn as Turn).done).rejects.toThrow('The run stalled');
       expect(events.slice(-2).map((event) => event.type)).toEqual(['turnNotice', 'error']);
       expect(events.filter((event) => ['turnEnd', 'error'].includes(event.type))).toHaveLength(1);
-      for (let i = 0; i < 50 && endings.length === 0; i += 1) await db.sequelize.query('SELECT 1');
+      const closed = await closedRows;
       expect(endings).toMatchObject([{ stalled: true }]);
-      const { default: Run } = await import('../database/models/Run');
-      const closed = async (): Promise<Array<InstanceType<typeof Run>>> =>
-        Run.findAll({ where: { sessionId, endedAt: { [Op.ne]: null } } });
-      for (let i = 0; i < 50 && (await closed()).length === 0; i += 1) {
-        await db.sequelize.query('SELECT 1');
-      }
-      expect((await closed()).map((row) => [row.outcome, row.error])).toEqual([['stalled', null]]);
+      expect(closed.map((row) => [row.outcome, row.error])).toEqual([['stalled', null]]);
       // nothing left to fire once the run is over
       jest.advanceTimersByTime(3600 * SECOND);
       expect(fake.interrupts).toBe(1);

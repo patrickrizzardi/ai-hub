@@ -8,7 +8,12 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
 import { hubSettings } from '../settings/hubSettings';
-import { CONTEXT_NUDGE_MESSAGE, RUN_NUDGE_MESSAGE } from '../sessions/hubMessage';
+import {
+  CONTEXT_NUDGE_MESSAGE,
+  CONTEXT_NUDGE_TEXT,
+  RUN_NUDGE_MESSAGE,
+  RUN_NUDGE_TEXT,
+} from '../sessions/hubMessage';
 import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
 import { confinedSpawn } from './confine';
 import { composeSystemPrompt } from './platformPrompt';
@@ -372,6 +377,12 @@ const isCommandLifecycle = (m: unknown): m is CommandLifecycle =>
   'state' in m &&
   typeof m.state === 'string';
 
+// A nudge the hub pushed into a turn: its kind and its text as the client shows it.
+interface HubNudge {
+  kind: 'run' | 'context';
+  text: string;
+}
+
 // Everything the stream loop needs to know about one running turn.
 interface TurnRun {
   session: SessionRef;
@@ -392,8 +403,9 @@ interface TurnRun {
   opening: { id: string; carried: Array<string> } | null;
   // the nudges and the stall watchdog (runWatch.ts)
   watch: RunWatch;
-  // ids of the nudges the hub pushed into the turn: never reported delivered, never carried on
-  hubSent: Set<string>;
+  // the nudges the hub pushed into the turn, by id: never reported delivered, never carried on; a
+  // nudge's own event goes out when the model begins it
+  hubSent: Map<string, HubNudge>;
   // whether the stall watchdog stopped the turn
   stalled: () => boolean;
 }
@@ -402,13 +414,19 @@ interface TurnRun {
  * The model began a pushed message: it is part of the turn now, so it is no longer pending. When the
  * message is the turn's first, the turn can now be interrupted (TurnControl.arm), and the messages
  * it carries from an earlier turn that never delivered them are reported, under the ids that turn
- * gave them. Only a lifecycle frame of this turn counts: an interrupted turn's stream is read to its
+ * gave them. A nudge the hub pushed is no message of the caller's: its own nudge event goes out
+ * instead. Only a lifecycle frame of this turn counts: an interrupted turn's stream is read to its
  * result and no further (readStream), so a message the CLI starts after the stop is never reported
  * by the turn that was stopped.
  */
 const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   if (c.state !== 'started') return;
-  if (run.hubSent.delete(c.command_uuid)) return;
+  const nudge = run.hubSent.get(c.command_uuid);
+  if (nudge !== undefined) {
+    run.hubSent.delete(c.command_uuid);
+    run.emit({ type: 'nudge', ...nudge });
+    return;
+  }
   if (run.pending.delete(c.command_uuid)) {
     run.emit({ type: 'messageDelivered', id: c.command_uuid });
   } else if (run.opening?.id === c.command_uuid) {
@@ -578,7 +596,8 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * created first (the transcript, usage and request rows reference it).
  *
  * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
- * push a nudge into it, which is the hub's message and never reported to the caller, and stops it
+ * push a nudge into it, which is the hub's message and never reported as a delivered one (the
+ * nudge event goes out when the model begins it), and stops it
  * through cancel() when it stalls: a turnNotice of kind stalled then goes out before turnEnd, or,
  * when the stalled agent had to be killed, before an error, and done rejects with a TurnError marked stalled.
  *
@@ -604,12 +623,14 @@ export const startTurn = (
   const openingId = input.push(prompt);
 
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
-  const hubSent = new Set<string>();
+  const hubSent = new Map<string, HubNudge>();
   let stalled = false;
   const watchActions: RunWatchActions = {
     nudge: (kind) => {
       if (control.isFinished()) return;
-      hubSent.add(input.push(kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE, 'next'));
+      const message = kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE;
+      const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
+      hubSent.set(input.push(message, 'next'), { kind, text });
       console.log(`Session ${session.id}: ${kind} nudge sent`);
     },
     stall: () => {
