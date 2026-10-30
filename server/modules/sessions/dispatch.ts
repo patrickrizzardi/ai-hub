@@ -24,7 +24,7 @@ import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
 import { noteMessageDelivered } from './questions';
 import { noteActivity, noteRunMode } from './reports';
-import { ownedSession } from './sessions';
+import { ownedSession, publishSessionUpdated } from './sessions';
 import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
 import type { Owned, StartTurn, StoppedTurn } from './turns';
 
@@ -35,7 +35,8 @@ import type { Owned, StartTurn, StoppedTurn } from './turns';
  * A new session (no sessionId) names its agent and its project. The agent must be the user's and
  * the project attached to it (projects/launch.ts), and the user must have a Claude account. The
  * session row is written with its owner, account, agent and project before the turn starts, and
- * its id is minted here. Its title is the first message (sessionTitle), or for a consultant, whose
+ * its id is minted here; the owner's open clients are then sent its view (sessions.ts
+ * publishSessionUpdated), as they are after a mode change below. Its title is the first message (sessionTitle), or for a consultant, whose
  * first message opens with the hub's block, its agent's name and the question; every turn of the
  * session runs under that title.
  *
@@ -367,6 +368,7 @@ const startSession = async (
     grantedHubTools: granted,
     mode,
   });
+  publishSessionUpdated(userId, id);
   const emit = attach(id);
   const start = turnStarter({ sessionId: id, accountId, options, mode, emit }, runner);
   return inSessionOrder(userId, id, async () => {
@@ -411,7 +413,10 @@ const continueSession = async (
     }
     const agent = await findAgent(userId, agentId);
     const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
-    if (mode !== undefined && mode !== session.mode) await session.update({ mode });
+    if (mode !== undefined && mode !== session.mode) {
+      await session.update({ mode });
+      publishSessionUpdated(userId, session.id);
+    }
     const rules = await loadRelevanceRules(agent);
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:

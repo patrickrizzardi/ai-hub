@@ -100,10 +100,10 @@ const stateOf = (
 
 /*
  * The one rule for whether an agent gets a rule or runbook: attached by hand always wins, and a role
- * brings an item in unless the agent excluded it. Every resolver (the library views, and the ids a
- * turn is built from) decides through this.
+ * brings an item in unless the agent excluded it. Every resolver (the library views, the ids a turn
+ * is built from, and a session view's stale items, sessions/sessions.ts) decides through this.
  */
-const getsItem = (byHand: boolean, viaRole: boolean, excluded: boolean): boolean =>
+export const getsItem = (byHand: boolean, viaRole: boolean, excluded: boolean): boolean =>
   byHand || (viaRole && !excluded);
 
 // The ids of one kind an agent gets, from its hand-attached ids, the ids its roles bring in, and

@@ -77,6 +77,22 @@ export type SessionCreationAttributes = Optional<
  *  - lastOutcome  how the session's most recent closed run ended; null before any has
  *  - lastRunAt    when the open run started, or else when the last run ended; null before any run
  *  - runCount     how many runs the session has had, the open one included
+ *  - asking       true while this session has a question open that it asked its dispatcher
+ *                 (ask_agent) and nobody has answered; false once it is answered or withdrawn.
+ *                 Kept in process memory with the question, so false after a hub restart
+ *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
+ *                 dispatcher to approve its back brief
+ *  - stale        true when something the session's system prompt was built from has been edited
+ *                 since the session started: its agent's definition, the text of one of the
+ *                 agent's ALWAYS rules (name or content), or the line of one of its runbooks (name
+ *                 or description). The prompt is fixed when a session starts and every later run
+ *                 replays it, so a stale session is still running on the old text; a new session
+ *                 gets the edit. GLOB and RELEVANCE rules are sent as they are when triggered and
+ *                 never make a session stale; neither does attaching or detaching an item, nor any
+ *                 other change to the agent (model, tools, name). Judged on what the agent has now:
+ *                 an item detached since the session started is not looked at
+ *  - staleItems   the items behind stale, empty when it is false: the agent first, then rules, then
+ *                 runbooks, each by name. `name` is the item's name now
  */
 export const sessionStates = ['running', 'waiting', 'idle'] as const;
 
@@ -86,6 +102,15 @@ export type SessionState = v.InferOutput<typeof SessionStateSchema>;
 
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
+// One item a session's prompt was built from that has been edited since it started (stale above).
+export const StaleItemSchema = v.object({
+  kind: v.picklist(['rule', 'runbook', 'agent']),
+  id: v.number(),
+  name: v.string(),
+});
+
+export type StaleItem = v.InferOutput<typeof StaleItemSchema>;
+
 // Times as ISO text, as they arrive in JSON.
 export const SessionViewSchema = v.object({
   ...v.omit(SessionSchema, [
@@ -93,7 +118,6 @@ export const SessionViewSchema = v.object({
     'userId',
     'lineContext',
     'grantedHubTools',
-    'mode',
     'createdAt',
     'updatedAt',
   ]).entries,
@@ -103,6 +127,9 @@ export const SessionViewSchema = v.object({
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
   runCount: count,
+  asking: v.boolean(),
+  stale: v.boolean(),
+  staleItems: v.array(StaleItemSchema),
 });
 
 export type SessionView = v.InferOutput<typeof SessionViewSchema>;
@@ -119,8 +146,9 @@ export const SessionsQuerySchema = v.object({
  * One session of GET /api/v1/sessions/:id/tree, the session and everything below it: its view plus
  * what it cost, in millionths of a dollar summed from its usage rows. ownCostMicros is the
  * session's own spend; subtreeCostMicros adds every session below it, so a dispatcher's card can
- * show what its whole team spent. This route is the only place a child's spend is added to its
- * dispatcher's.
+ * show what its whole team spent. The same entry is the row of a session's rowUpdated push
+ * (RowUpdated.ts), equal to the one this route answers for that session; those two are the only
+ * places a child's spend is added to its dispatcher's.
  */
 export const SessionTreeEntrySchema = v.object({
   ...SessionViewSchema.entries,

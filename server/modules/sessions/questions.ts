@@ -46,6 +46,13 @@ export const questionsFor = (answererId: string): Array<Question> =>
     .map((entry) => entry.question)
     .filter((question) => question.answererId === answererId);
 
+// Whether this session has a question open that it asked and nobody has answered (an asker has at
+// most one): the `asking` of its view (shared/validation/Session.ts).
+export const isAsking = (sessionId: string): boolean => {
+  for (const entry of questions.values()) if (entry.question.askerId === sessionId) return true;
+  return false;
+};
+
 const close = (id: string): void => {
   questions.delete(id);
   for (const [sendId, questionId] of sends) if (questionId === id) sends.delete(sendId);
