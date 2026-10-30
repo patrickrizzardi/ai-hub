@@ -36,8 +36,10 @@ export const ThinkingEvent = ({
   >
     {open ? (
       <div className="grid gap-2 pt-0.5 pr-2 pb-2.5 pl-[34px] text-body leading-[1.65] text-prose">
-        {paragraphs.map((paragraph) => (
-          <p key={paragraph} className="m-0">
+        {paragraphs.map((paragraph, index) => (
+          // paragraphs are a fixed split of one text that never reorders, so the index is stable
+          // eslint-disable-next-line react/no-array-index-key
+          <p key={index} className="m-0">
             {paragraph}
           </p>
         ))}

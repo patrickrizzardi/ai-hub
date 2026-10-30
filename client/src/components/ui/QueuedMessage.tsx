@@ -45,6 +45,9 @@ export const QueuedMessage = ({
   fill = false,
 }: QueuedMessageProps): ReactElement => {
   const [confirming, setConfirming] = useState(false);
+  // The step the dialog would stop has ended: close it, so a late confirm never stops the next step
+  // (and it does not reopen by itself when the next stoppable step starts).
+  if (confirming && !canStopAndSend) setConfirming(false);
   return (
     <div className={cx('grid gap-1 justify-self-end', fill ? 'w-full' : 'max-w-[80%]')}>
       <span className="text-right text-small leading-none font-medium text-dim">You · queued</span>
