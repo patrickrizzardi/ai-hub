@@ -27,6 +27,10 @@ export type DispatchRequest =
   | { agentId: number; projectId: number; text: string }
   | { sessionId: string; text: string; interrupt: boolean };
 
+// A question for a new consultant of a definition, or a follow-up to one the caller asked before.
+export type ConsultRequest =
+  { agentId: number; text: string } | { sessionId: string; text: string };
+
 /*
  * How a session's work ended, measured by the hub over everything it did since its last report:
  * one run, or several when messages it had not read yet started another run after the first.
@@ -75,6 +79,8 @@ export type StopOutcome =
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
+  // the same, for a read-only consultant run in the caller's project
+  consult: (request: ConsultRequest) => Promise<{ sessionId: string }>;
   wait: (
     sessionIds: Array<string>,
     until: 'all' | 'any',

@@ -21,10 +21,14 @@ import type { Harness } from './harness';
  * ran out, sent as a new run when the dispatcher is idle, taken by a stop. Four tests for the
  * dispatch flow, one over the three a Medium-tier unit gets: the hand-back paths each lose or double
  * a result in their own way. The context breakdown is a separate contract (what the owner is shown).
+ * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
+ * consultant's read-only hook is its own table (claude/modeHook.test.ts).
  */
 
 interface Run {
   sessionId: string;
+  // whether the run continued the session's stored transcript
+  resume: boolean;
   prompt: string;
   options: RunOptions;
   // what was sent into the running turn
@@ -50,6 +54,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   const text = newestText(prompt);
   const run: Run = {
     sessionId: session.id,
+    resume: session.resume ?? false,
     prompt: text,
     options,
     sent: [],
@@ -638,6 +643,134 @@ describe('getting the results back', () => {
       );
       // one wake-up run in all: the stopped child's result went to stop_agent only
       expect(runs.filter((run) => run.sessionId === manager.sessionId)).toHaveLength(2);
+    },
+    LIVENESS,
+  );
+});
+
+const CONSULTING = ['Read', 'mcp__hub__consult_agent', ...HUB_TOOLS];
+
+describe('consulting along consult lines', () => {
+  // High tier (authorization). Bug caught, one row each: a consult line honoured in one direction
+  // only; a definition with no line, or only a delegate line, consulted (a delegate line read as a
+  // consult line); another user's agent consulted; a refusal without the list of those the caller
+  // may consult; a follow-up sent through consult_agent to a session that is not a consultant the
+  // caller asked (one it dispatched to work, or another user's consultant).
+  test(
+    'reaches the seats a consult line joins it to, in either direction, and nothing else',
+    async () => {
+      const w = await setUp();
+      const other = await setUp();
+      const asker = await extraAgent(w, 'Asker', CONSULTING);
+      const askerSeat = await seat(w.user, asker);
+      const down = await extraAgent(w, 'Down', ['Read']);
+      const up = await extraAgent(w, 'Up', ['Read']);
+      const lead = await extraAgent(w, 'Lead', ['Read']);
+      const stranger = await extraAgent(w, 'Stranger', ['Read']);
+      await line(w.user, askerSeat, await seat(w.user, down), 'consult');
+      await line(w.user, await seat(w.user, up), askerSeat, 'consult');
+      await line(w.user, askerSeat, await seat(w.user, lead));
+      await seat(w.user, stranger);
+      const otherAsker = await extraAgent(other, 'Asker', CONSULTING);
+      const otherAskerSeat = await seat(other.user, otherAsker);
+      await line(other.user, otherAskerSeat, other.workerSeat, 'consult');
+
+      const askerRun = await startOwn(w.user, asker, w.alpha, 'GATE creach-a ask');
+      const call = toolsOf(askerRun);
+      const allowed = `Down (agentId ${down}), Up (agentId ${up})`;
+      for (const [agentId, expected] of [
+        [down, 'sessionId: '],
+        [up, 'sessionId: '],
+        [
+          lead,
+          `Consult refused: agent ${lead} is not one you may consult. Your seat's consult lines reach: ${allowed}.`,
+        ],
+        [
+          stranger,
+          `Consult refused: agent ${stranger} is not one you may consult. Your seat's consult lines reach: ${allowed}.`,
+        ],
+        [
+          other.worker,
+          `Consult refused: agent ${other.worker} is not one you may consult. Your seat's consult lines reach: ${allowed}.`,
+        ],
+      ] as const) {
+        const answer = textOf(await call('consult_agent', { agentId, text: 'which file?' }));
+        expect([agentId, answer.startsWith('sessionId: ') ? 'sessionId: ' : answer]).toEqual([
+          agentId,
+          expected,
+        ]);
+      }
+
+      const worker = dispatched(
+        await call('dispatch_agent', { agentId: lead, projectId: w.alpha, text: 'GATE creach-l' }),
+      );
+      const otherRun = await startOwn(other.user, otherAsker, other.alpha, 'GATE creach-o');
+      const foreign = dispatched(
+        await toolsOf(otherRun)('consult_agent', { agentId: other.worker, text: 'theirs' }),
+      );
+      for (const sessionId of [worker, foreign]) {
+        expect(textOf(await call('consult_agent', { sessionId, text: 'more' }))).toBe(
+          'Consult refused: No such session',
+        );
+      }
+      for (const gate of ['creach-a', 'creach-l', 'creach-o']) release(gate);
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (the consult flow). Bug caught: a consultant started with hub tools, a writable
+  // project or no read-only hook, not recorded as the asker's child, not told what it is and who
+  // asked, or not listed by agent_status; its answer not reaching the asker the way a dispatched
+  // agent's does; a follow-up starting a fresh conversation instead of resuming, or losing the
+  // read-only mode; or the asker not told in its prompt whom it may consult.
+  test(
+    'a consultant runs read-only as the asker’s child, its answer comes back, and a follow-up resumes it',
+    async () => {
+      const w = await setUp();
+      const asker = await extraAgent(w, 'Asker', CONSULTING);
+      const expert = await extraAgent(w, 'Expert', ['Read', 'Write', 'Bash', ...HUB_TOOLS]);
+      await line(w.user, await seat(w.user, asker), await seat(w.user, expert), 'consult');
+      const askerRun = await startOwn(w.user, asker, w.alpha, 'GATE cflow-a ask');
+      expect(
+        askerRun.options.context.find((part) => part.source === 'lineContext')?.text,
+      ).toContain(`- Expert (agentId ${expert})`);
+      const call = toolsOf(askerRun);
+
+      const consultant = dispatched(
+        await call('consult_agent', { agentId: expert, text: 'Which file holds the config?' }),
+      );
+      const first = await until(() => runs.find((run) => run.sessionId === consultant));
+      expect(first.prompt).toStartWith(
+        '<hub-message>\nYou are a read-only consultant. The agent Asker',
+      );
+      expect(first.prompt).toEndWith('\n\nWhich file holds the config?');
+      expect([
+        first.resume,
+        first.options.readOnlyProject,
+        first.options.hooks?.PreToolUse?.length,
+        first.options.hubTools,
+        first.options.tools,
+        first.options.cwd,
+      ]).toEqual([false, true, 1, undefined, ['Bash', 'Read', 'Write'], askerRun.options.cwd]);
+      const view = await h.api(w.user, 'GET', `/api/v1/sessions/${consultant}`);
+      expect(view.json.parentSessionId).toBe(askerRun.sessionId);
+      expect(textOf(await call('agent_status', {}))).toContain(consultant);
+
+      const [answer] = await until(() => (askerRun.sent.length > 0 ? askerRun.sent : undefined));
+      expect(answer).toContain(`Session ${consultant}: finished.`);
+      expect(answer).toContain('Which file holds the config?');
+
+      expect(
+        textOf(await call('consult_agent', { sessionId: consultant, text: 'And the tests?' })),
+      ).toBe(`sessionId: ${consultant}`);
+      const second = await until(() => runs.find((run) => run.prompt === 'And the tests?'));
+      expect([second.sessionId, second.resume, second.options.readOnlyProject]).toEqual([
+        consultant,
+        true,
+        true,
+      ]);
+      await until(() => (askerRun.sent.length > 1 ? true : undefined));
+      release('cflow-a');
     },
     LIVENESS,
   );

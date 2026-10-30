@@ -527,7 +527,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: b.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
-        { hubTools: null, lineContext: [] },
+        { hubTools: null, lineContext: [], mode: 'work' },
       );
       expect(forged.context).toEqual([]);
       expect(forged.hooks).toBeUndefined();
@@ -536,7 +536,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: a.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
-        { hubTools: null, lineContext: [] },
+        { hubTools: null, lineContext: [], mode: 'work' },
       );
       expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
       expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');

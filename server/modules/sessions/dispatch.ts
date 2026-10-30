@@ -1,4 +1,5 @@
 import Session from '../../database/models/Session';
+import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions } from '../claude/execute';
@@ -80,6 +81,11 @@ import type { StartTurn, StoppedTurn } from './turns';
  * A new session also builds the hub's text about its agent's own lines in the org chart
  * (context/lineContext.ts) and stores it on the session row. Every later turn of the session is
  * sent that stored text, so a chart edit reaches only the sessions started after it.
+ *
+ * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
+ * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
+ * read-only (runOptions.ts), gets no hub tools and no text about its own lines, since it can use
+ * neither.
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -94,6 +100,8 @@ export type DispatchInput = DispatchTarget & {
   text: string;
   // a new session only: the session whose agent dispatched it through the hub tools
   parentSessionId?: string;
+  // a new session only: what it may do; absent is work
+  mode?: SessionMode;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -291,6 +299,7 @@ const startSession = async (
     projectId,
     text,
     parentSessionId,
+    mode = 'work',
     skipRelevance = false,
     interrupt = false,
     attach,
@@ -303,15 +312,18 @@ const startSession = async (
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(text);
   const id = crypto.randomUUID();
-  const hubTools = await hubToolsOf(
-    agent.tools,
-    { userId, sessionId: id, agentId: agent.id, attach },
-    runner,
-    picker,
-  );
-  const lineContext = await buildLineContext(agent);
+  const consult = mode === 'consult';
+  const hubTools = consult
+    ? null
+    : await hubToolsOf(
+        agent.tools,
+        { userId, sessionId: id, agentId: agent.id, attach },
+        runner,
+        picker,
+      );
+  const lineContext = consult ? [] : await buildLineContext(agent);
   const [options, rules] = await Promise.all([
-    buildRunOptions(agent, cwd, title, { hubTools, lineContext }),
+    buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode }),
     loadRelevanceRules(agent),
   ]);
   await Session.create({
@@ -323,6 +335,7 @@ const startSession = async (
     title,
     parentSessionId: parentSessionId ?? null,
     lineContext,
+    mode,
   });
   const emit = attach(id);
   const start = turnStarter({ sessionId: id, accountId, options, emit }, runner);
@@ -378,13 +391,17 @@ const continueSession = async (
           accountId: session.accountId,
           // a session from before titles has none stored; it gets one made the same way, not saved
           options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
-            hubTools: await hubToolsOf(
-              agent.tools,
-              { userId, sessionId: session.id, agentId, attach },
-              runner,
-              picker,
-            ),
+            hubTools:
+              session.mode === 'consult'
+                ? null
+                : await hubToolsOf(
+                    agent.tools,
+                    { userId, sessionId: session.id, agentId, attach },
+                    runner,
+                    picker,
+                  ),
             lineContext: session.lineContext,
+            mode: session.mode,
           }),
           emit,
         },

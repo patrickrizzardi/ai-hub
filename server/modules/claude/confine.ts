@@ -15,8 +15,9 @@ import { isWorkspacePath } from '../projects/workspace';
  * spawnClaudeCodeProcess hook (execute.ts).
  *
  * Inside, the agent sees:
- *  - its project directory, read-write, at the same path as outside, and nothing else under the
- *    workspaces root;
+ *  - its project directory, at the same path as outside, and nothing else under the workspaces
+ *    root: read-write, or read-only for a launch that asks for it (a consultant's, modeHook.ts),
+ *    so a write into the project then fails in the kernel whatever tool attempts it;
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the CLI binary itself, read-only, at its own path; the rest of the hub's tree is absent;
@@ -58,8 +59,10 @@ const TOKEN_FD_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR';
 const TOKEN_FD = 3;
 
 interface Sandbox {
-  // the project directory, the only writable path besides HOME and /tmp
+  // the project directory, the only writable path besides HOME and /tmp unless readOnly
   cwd: string;
+  // true mounts the project directory read-only
+  readOnly: boolean;
   // the CLI binary the SDK asked for
   command: string;
   // HOME as the CLI sees it
@@ -70,7 +73,14 @@ interface Sandbox {
   configDir: string | undefined;
 }
 
-const sandboxArgs = ({ cwd, command, home, scratch, configDir }: Sandbox): Array<string> => [
+const sandboxArgs = ({
+  cwd,
+  readOnly,
+  command,
+  home,
+  scratch,
+  configDir,
+}: Sandbox): Array<string> => [
   '--unshare-all',
   '--share-net',
   // a user namespace of its own, and none creatable inside it, so mounts cannot be redone
@@ -112,7 +122,7 @@ const sandboxArgs = ({ cwd, command, home, scratch, configDir }: Sandbox): Array
   '--ro-bind',
   command,
   command,
-  '--bind',
+  readOnly ? '--ro-bind' : '--bind',
   cwd,
   cwd,
   // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
@@ -138,10 +148,10 @@ const tailOf = (stream: NodeJS.ReadableStream): (() => string) => {
 /*
  * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
  * modules/projects/launch.ts); it must be a workspace, so the hub's own tree can never be the
- * writable directory.
+ * writable directory. readOnly mounts it read-only.
  */
 export const confinedSpawn =
-  (cwd: string): ((options: SpawnOptions) => SpawnedProcess) =>
+  (cwd: string, { readOnly }: { readOnly: boolean }): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
     if (!isWorkspacePath(cwd)) throw new Error('An agent can only run in a project workspace');
     const home = env['HOME'];
@@ -165,7 +175,7 @@ export const confinedSpawn =
     mkdirSync(join(scratch, 'tmp'));
     const child = spawn(
       'bwrap',
-      [...sandboxArgs({ cwd, command, home, scratch, configDir }), ...args],
+      [...sandboxArgs({ cwd, readOnly, command, home, scratch, configDir }), ...args],
       {
         cwd,
         env: childEnv,

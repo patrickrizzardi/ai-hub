@@ -1,9 +1,12 @@
 import type { AgentView } from '../../../shared/validation/Agent';
+import { isHubTool } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
+import type { SessionMode } from '../../../shared/validation/Session';
 import { composeContext } from '../claude/context/composeContext';
 import { globRules } from '../claude/context/globRules';
 import { loadContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
+import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
 import { recordRuleInjections } from './ruleInjections';
 
@@ -17,24 +20,36 @@ import { recordRuleInjections } from './ruleInjections';
  * rules are not part of a turn's options: the hub sends them with the message itself
  * (sessions/relevance.ts). hubTools are the hub's own tools the agent lists (null for none), already bound to
  * the session (dispatch.ts); their names are in agent.tools, so `tools` lets the CLI run them.
+ *
+ * A consult session's turn (shared/validation/Session.ts SessionMode) also gets the mode hook,
+ * which denies every tool but Read, Grep and Glob (claude/modeHook.ts), and its project folder
+ * mounted read-only. It is never served hub tools, so their names leave its tool list; its other
+ * tools stay listed and the hook refuses them.
  */
 export const buildRunOptions = async (
   agent: AgentView,
   cwd: string,
   title: string,
-  { hubTools, lineContext }: { hubTools: HubToolSet | null; lineContext: Array<LineContextBlock> },
+  {
+    hubTools,
+    lineContext,
+    mode,
+  }: { hubTools: HubToolSet | null; lineContext: Array<LineContextBlock>; mode: SessionMode },
 ): Promise<RunOptions> => {
   const { runbooks, rules } = await loadContextRows(agent);
-  const hooks = globRules(rules, cwd, recordRuleInjections);
+  const globHooks = globRules(rules, cwd, recordRuleInjections);
+  const consult = mode === 'consult';
+  const hooks = consult ? { ...globHooks, ...modeHooks(() => mode) } : globHooks;
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,
-    tools: agent.tools,
+    tools: consult ? agent.tools.filter((name) => !isHubTool(name)) : agent.tools,
     cwd,
     title,
     systemPrompt: agent.definition,
     context: composeContext({ runbooks, rules, lineContext }).map((piece) => piece.part),
     ...(hooks === null ? {} : { hooks }),
-    ...(hubTools === null ? {} : { hubTools }),
+    ...(hubTools === null || consult ? {} : { hubTools }),
+    ...(consult ? { readOnlyProject: true } : {}),
   };
 };

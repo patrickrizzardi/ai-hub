@@ -1,15 +1,18 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
+import type { SessionMode } from '../../../shared/validation/Session';
 
 /*
  * What the org chart lets an agent reach through its hub tools (modules/sessions/hubOps.ts). Reach
  * is direct: an agent's seat reaches the seats its own delegate lines are drawn to, and no further
- * (a seat two levels down is its lead's to dispatch). Consult lines grant no dispatch. An agent
- * whose definition has no seat reaches nothing. Read on every call, so a line drawn or removed
- * applies to the next tool call of a run already going.
+ * (a seat two levels down is its lead's to dispatch). Consult lines grant no dispatch: a consult
+ * line between two seats, drawn in either direction, lets each ask the other's definition questions
+ * as a read-only consultant (consult_agent), and nothing else. An agent whose definition has no
+ * seat reaches nothing. Read on every call, so a line drawn or removed applies to the next tool
+ * call of a run already going.
  */
 
-// A seat the caller's seat delegates to.
+// A seat the caller's seat delegates to, or may consult.
 export interface DelegateTarget {
   agentId: number;
   // the agent's name, for the messages the dispatching agent reads
@@ -50,21 +53,53 @@ export const delegateReach = async (userId: number, agentId: number): Promise<De
   };
 };
 
+// The seats the caller's seat has a consult line with, either direction, each once.
+export const consultReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
+  const rows = await sequelize.query<ReachRow>(
+    `SELECT DISTINCT "other"."agentId", "a"."name", "other"."maxRunning"
+     FROM "orgSeats" AS "me"
+     LEFT JOIN "orgLines" AS "l" ON "l"."kind" = 'consult'
+       AND ("l"."fromSeatId" = "me"."id" OR "l"."toSeatId" = "me"."id")
+     LEFT JOIN "orgSeats" AS "other" ON "other"."id" =
+       CASE WHEN "l"."fromSeatId" = "me"."id" THEN "l"."toSeatId" ELSE "l"."fromSeatId" END
+     LEFT JOIN "agents" AS "a" ON "a"."id" = "other"."agentId"
+     WHERE "me"."agentId" = :agentId AND "me"."userId" = :userId
+     ORDER BY "a"."name", "other"."agentId"`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return {
+    seated: rows.length > 0,
+    targets: rows.flatMap(({ agentId: target, name, maxRunning }) =>
+      target === null || name === null ? [] : [{ agentId: target, name, maxRunning }],
+    ),
+  };
+};
+
+// A session the caller may address, with its seat and the session's mode.
+export type AddressedTarget = DelegateTarget & { mode: SessionMode };
+
 /*
- * A session the caller may address, with its seat: one the caller's own session dispatched, whose
- * definition the caller's seat still has a delegate line to. null for any other session: a
- * grandchild, a sibling, a session the user started, another user's, or one whose line was removed.
+ * A session the caller may address, with its seat: one the caller's own session started, along a
+ * line the caller's seat still has to its definition. A work session needs a delegate line from
+ * the caller's seat to its seat; a consultant (mode consult) a consult line between the two, in
+ * either direction. null for any other session: a grandchild, a sibling, a session the user
+ * started, another user's, or one whose line was removed.
  */
 export const addressableTarget = async (
   caller: { userId: number; sessionId: string; agentId: number },
   targetId: string,
-): Promise<DelegateTarget | null> => {
-  const [row] = await sequelize.query<DelegateTarget>(
-    `SELECT "t"."agentId", "a"."name", "to"."maxRunning"
+): Promise<AddressedTarget | null> => {
+  const [row] = await sequelize.query<AddressedTarget>(
+    `SELECT "t"."agentId", "a"."name", "to"."maxRunning", "t"."mode"
      FROM "sessions" AS "t"
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
-     JOIN "orgLines" AS "l" ON "l"."toSeatId" = "to"."id" AND "l"."kind" = 'delegate'
-     JOIN "orgSeats" AS "from" ON "from"."id" = "l"."fromSeatId" AND "from"."agentId" = :callerAgentId
+     JOIN "orgSeats" AS "from" ON "from"."agentId" = :callerAgentId AND "from"."userId" = "t"."userId"
+     JOIN "orgLines" AS "l" ON
+       ("t"."mode" = 'work' AND "l"."kind" = 'delegate'
+         AND "l"."fromSeatId" = "from"."id" AND "l"."toSeatId" = "to"."id")
+       OR ("t"."mode" = 'consult' AND "l"."kind" = 'consult'
+         AND (("l"."fromSeatId" = "from"."id" AND "l"."toSeatId" = "to"."id")
+           OR ("l"."fromSeatId" = "to"."id" AND "l"."toSeatId" = "from"."id")))
      JOIN "agents" AS "a" ON "a"."id" = "t"."agentId"
      WHERE "t"."id" = :targetId AND "t"."userId" = :userId AND "t"."parentSessionId" = :callerId
      LIMIT 1`,

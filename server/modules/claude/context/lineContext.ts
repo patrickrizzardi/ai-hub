@@ -1,6 +1,6 @@
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
-import { delegateReach } from '../../org/reach';
+import { consultReach, delegateReach } from '../../org/reach';
 import { measureFixed } from './contextConstants';
 import type { ContextPiece } from './piece';
 
@@ -58,8 +58,33 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
   };
 };
 
+// The agents the seat may consult, from the same read consult_agent's reach check uses.
+const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const { targets } = await consultReach(userId, agentId);
+  if (targets.length === 0) return null;
+  const title = 'Agents you can consult';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'Your seat in the org chart lets you ask these agents questions, and only these:',
+      '',
+      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      '',
+      'Ask one with consult_agent, giving its agentId and your question. It answers as a read-only ' +
+        'consultant in your project: it can read files, but changes nothing and starts no agents. ' +
+        "consult_agent returns at once with the consultant's sessionId, and the answer reaches you " +
+        "like a dispatched agent's report: through wait_for_agents, or as a <hub-message> when it " +
+        'finishes. Ask a follow-up with consult_agent and its sessionId: it remembers your earlier ' +
+        'questions.',
+    ].join('\n'),
+  };
+};
+
 const BLOCKS: Record<string, (seat: Seat) => Promise<BlockText | null>> = {
   delegate: delegateBlock,
+  consult: consultBlock,
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.

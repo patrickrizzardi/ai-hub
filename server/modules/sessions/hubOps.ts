@@ -1,10 +1,12 @@
-import { QueryTypes } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
+import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
+  ConsultRequest,
   DispatchRequest,
   HubCaller,
   HubOps,
@@ -13,11 +15,12 @@ import type {
   WaitEntry,
 } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
+import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
-import { addressableTarget, delegateReach } from '../org/reach';
-import type { DelegateReach, DelegateTarget } from '../org/reach';
+import { addressableTarget, consultReach, delegateReach } from '../org/reach';
+import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
-import { wakeUpMessage } from './hubMessage';
+import { consultMessage, wakeUpMessage } from './hubMessage';
 import { awaitReport, lastActivity, reportTo } from './reports';
 import { markWaiting } from './runState';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from './turns';
@@ -36,6 +39,13 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from '.
  * caller's; a session the user started, a sibling's and another user's are never reachable. An
  * agent whose definition has no seat reaches nothing. Removing a line cuts the dispatcher off from
  * the sessions it dispatched along it; their results still reach it when they finish.
+ *
+ * consult works the same way along consult lines, drawn in either direction: a new consultant may be
+ * asked only of a definition the caller's seat has a consult line with, and runs as a read-only
+ * child of the caller (mode consult, dispatch.ts) in the caller's own project. A consultant the
+ * caller asked is addressed like a session it dispatched (sent to, waited on, looked at, stopped)
+ * while that consult line stands, and its answer comes back the same way. A consultant counts
+ * toward both limits below like any session.
  *
  * Apart from that rule, a send or a wait aimed at the caller's own session or at any session above
  * it is refused with its own reason: those sessions are waiting on the caller, so each would wait
@@ -65,7 +75,13 @@ export interface HubContext extends HubCaller {
   // dispatch.ts's dispatch, bound to the caller's runner and picker
   dispatch: (
     input:
-      | { userId: number; agentId: number; projectId: number; parentSessionId: string }
+      | {
+          userId: number;
+          agentId: number;
+          projectId: number;
+          parentSessionId: string;
+          mode: SessionMode;
+        }
       | { userId: number; sessionId: string; interrupt: boolean; skipRelevance: boolean },
     text: string,
     attach: (sessionId: string) => Emit,
@@ -94,9 +110,9 @@ const lineage = async ({ userId, sessionId }: HubCaller): Promise<Set<string>> =
   return new Set(rows.map((row) => row.id));
 };
 
-// The target's seat when the caller may send to, wait on, look at or stop it (see the header);
-// null otherwise.
-const reachable = async (caller: OrgCaller, targetId: string): Promise<DelegateTarget | null> =>
+// The target's seat and mode when the caller may send to, wait on, look at or stop it (see the
+// header); null otherwise.
+const reachable = async (caller: OrgCaller, targetId: string): Promise<AddressedTarget | null> =>
   UUID.test(targetId) ? addressableTarget(caller, targetId.toLowerCase()) : null;
 
 export const mayAddress = async (caller: OrgCaller, targetId: string): Promise<boolean> =>
@@ -112,7 +128,7 @@ const addressable = async (
   caller: OrgCaller,
   id: string,
   above: Set<string>,
-): Promise<{ sessionId: string; seat: DelegateTarget }> => {
+): Promise<{ sessionId: string; seat: AddressedTarget }> => {
   const canonical = id.toLowerCase();
   if (above.has(canonical)) throw deadlock();
   const seat = await reachable(caller, canonical);
@@ -139,6 +155,25 @@ const dispatchable = ({ seated, targets }: DelegateReach, agentId: number): Dele
   }
   throw new HubToolError(
     `agent ${agentId} is not one you may dispatch. Your seat's delegate lines reach: ${agentList(targets)}.`,
+  );
+};
+
+// The seat of a new consultant the caller may ask, or a refusal naming those it may.
+const consultable = ({ seated, targets }: DelegateReach, agentId: number): DelegateTarget => {
+  const target = targets.find((candidate) => candidate.agentId === agentId);
+  if (target !== undefined) return target;
+  if (!seated) {
+    throw new HubToolError(
+      'your agent has no seat in the org chart, so there are no agents you may consult.',
+    );
+  }
+  if (targets.length === 0) {
+    throw new HubToolError(
+      'your seat in the org chart has no consult lines, so there are no agents you may consult.',
+    );
+  }
+  throw new HubToolError(
+    `agent ${agentId} is not one you may consult. Your seat's consult lines reach: ${agentList(targets)}.`,
   );
 };
 
@@ -235,12 +270,15 @@ const timeOrAbort = async (
   clearTimeout(timer);
 };
 
-// What a dispatch request resolves to once the org allows it: what to hand dispatch.ts, and the
-// seat of the definition it goes to.
-const resolveRequest = async (
-  caller: OrgCaller,
-  request: DispatchRequest,
-): Promise<{ input: Parameters<HubContext['dispatch']>[0]; seat: DelegateTarget }> => {
+// What a request resolves to once the org allows it: what to hand dispatch.ts, the text the
+// session is sent, and the seat of the definition it goes to.
+interface Resolved {
+  input: Parameters<HubContext['dispatch']>[0];
+  text: string;
+  seat: DelegateTarget;
+}
+
+const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Promise<Resolved> => {
   if ('sessionId' in request) {
     const { sessionId, seat } = await addressable(caller, request.sessionId, await lineage(caller));
     return {
@@ -250,6 +288,7 @@ const resolveRequest = async (
         interrupt: request.interrupt,
         skipRelevance: false,
       },
+      text: request.text,
       seat,
     };
   }
@@ -259,8 +298,46 @@ const resolveRequest = async (
       agentId: request.agentId,
       projectId: request.projectId,
       parentSessionId: caller.sessionId,
+      mode: 'work',
     },
+    text: request.text,
     seat: dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId),
+  };
+};
+
+/*
+ * A follow-up goes to a consultant the caller asked before (any other session answers "No such
+ * session"). A new consultant runs in the caller's own project, whose definition must be attached
+ * to it like any launch (dispatch.ts), and is sent the hub's consultant message first.
+ */
+const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promise<Resolved> => {
+  if ('sessionId' in request) {
+    const { sessionId, seat } = await addressable(caller, request.sessionId, await lineage(caller));
+    if (seat.mode !== 'consult') throw notFound();
+    return {
+      input: { userId: caller.userId, sessionId, interrupt: false, skipRelevance: false },
+      text: request.text,
+      seat,
+    };
+  }
+  const seat = consultable(await consultReach(caller.userId, caller.agentId), request.agentId);
+  const [own, asker] = await Promise.all([
+    Session.findOne({ where: { id: caller.sessionId, userId: caller.userId } }),
+    findAgent(caller.userId, caller.agentId),
+  ]);
+  if (own?.projectId === null || own?.projectId === undefined) {
+    throw new HubToolError('your session has no project for a consultant to read.');
+  }
+  return {
+    input: {
+      userId: caller.userId,
+      agentId: request.agentId,
+      projectId: own.projectId,
+      parentSessionId: caller.sessionId,
+      mode: 'consult',
+    },
+    text: consultMessage({ name: asker.name, sessionId: caller.sessionId }, request.text),
+    seat,
   };
 };
 
@@ -283,52 +360,61 @@ const reservePlaces = async (
   }
 };
 
-const createDispatch =
-  (ctx: HubContext): HubOps['dispatch'] =>
-  async (request: DispatchRequest) => {
-    const { input, seat } = await resolveRequest(
-      { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId },
-      request,
-    );
-    // the hub's report of the dispatched session's work comes back to this caller
-    const wakeCaller = {
-      wake: (report: AgentReport): void => {
-        ctx
-          .dispatch(
-            {
-              userId: ctx.userId,
-              sessionId: ctx.sessionId,
-              interrupt: false,
-              skipRelevance: true,
-            },
-            wakeUpMessage(report),
-            ctx.attach,
-          )
-          .catch((error: unknown) => {
-            console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
-          });
-      },
-    };
-    const attach = (sessionId: string): Emit => {
-      reportTo(sessionId, wakeCaller);
-      return ctx.attach(sessionId);
-    };
-    const { maxRunningSessions } = await hubSettings();
-    // a message into a session that is already running starts nothing, so no cap applies to it
-    const release =
-      'sessionId' in input && runningTurn(input.sessionId) !== undefined
-        ? (): void => undefined
-        : await reservePlaces(ctx.userId, seat, maxRunningSessions);
-    try {
-      const sessionId = await ctx.dispatch(input, request.text, attach);
-      return { sessionId };
-    } catch (error) {
-      if (error instanceof LibraryError) throw new HubToolError(error.message);
-      throw error;
-    } finally {
-      release();
-    }
+// Hands a resolved request to dispatch.ts under both limits, with the session's report bound to come
+// back to the caller.
+const sendResolved = async (
+  ctx: HubContext,
+  { input, text, seat }: Resolved,
+): Promise<{ sessionId: string }> => {
+  // the hub's report of the dispatched session's work comes back to this caller
+  const wakeCaller = {
+    wake: (report: AgentReport): void => {
+      ctx
+        .dispatch(
+          {
+            userId: ctx.userId,
+            sessionId: ctx.sessionId,
+            interrupt: false,
+            skipRelevance: true,
+          },
+          wakeUpMessage(report),
+          ctx.attach,
+        )
+        .catch((error: unknown) => {
+          console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
+        });
+    },
   };
+  const attach = (sessionId: string): Emit => {
+    reportTo(sessionId, wakeCaller);
+    return ctx.attach(sessionId);
+  };
+  const { maxRunningSessions } = await hubSettings();
+  // a message into a session that is already running starts nothing, so no cap applies to it
+  const release =
+    'sessionId' in input && runningTurn(input.sessionId) !== undefined
+      ? (): void => undefined
+      : await reservePlaces(ctx.userId, seat, maxRunningSessions);
+  try {
+    const sessionId = await ctx.dispatch(input, text, attach);
+    return { sessionId };
+  } catch (error) {
+    if (error instanceof LibraryError) throw new HubToolError(error.message);
+    throw error;
+  } finally {
+    release();
+  }
+};
+
+const createDispatch =
+  (ctx: HubContext, caller: OrgCaller): HubOps['dispatch'] =>
+  async (request) =>
+    sendResolved(ctx, await resolveRequest(caller, request));
+
+const createConsult =
+  (ctx: HubContext, caller: OrgCaller): HubOps['consult'] =>
+  async (request) =>
+    sendResolved(ctx, await resolveConsult(caller, request));
 
 const createWait =
   (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['wait'] =>
@@ -394,13 +480,21 @@ const createStatus =
   (caller: OrgCaller): HubOps['status'] =>
   async (sessionIds) => {
     if (sessionIds === undefined) {
-      // the sessions it dispatched that it may still address (see the header)
-      const { targets } = await delegateReach(caller.userId, caller.agentId);
+      // the sessions it dispatched or asked that it may still address (see the header)
+      const [delegates, consultants] = await Promise.all([
+        delegateReach(caller.userId, caller.agentId),
+        consultReach(caller.userId, caller.agentId),
+      ]);
+      const agentIds = ({ targets }: DelegateReach): Array<number> =>
+        targets.map((target) => target.agentId);
       const children = await Session.findAll({
         where: {
           userId: caller.userId,
           parentSessionId: caller.sessionId,
-          agentId: targets.map((target) => target.agentId),
+          [Op.or]: [
+            { mode: 'work', agentId: agentIds(delegates) },
+            { mode: 'consult', agentId: agentIds(consultants) },
+          ],
         },
         order: [['createdAt', 'ASC']],
       });
@@ -450,7 +544,8 @@ const createStop =
 export const createHubOps = (ctx: HubContext): HubOps => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
   return {
-    dispatch: createDispatch(ctx),
+    dispatch: createDispatch(ctx, caller),
+    consult: createConsult(ctx, caller),
     wait: createWait(caller, ctx.limits),
     status: createStatus(caller),
     stop: createStop(caller, ctx.limits),

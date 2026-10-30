@@ -4,6 +4,7 @@ import type { LineContextBlock } from '../../../shared/validation/ContextBreakdo
 import type {
   SessionAttributes,
   SessionCreationAttributes,
+  SessionMode,
 } from '../../../shared/validation/Session';
 
 export default class Session
@@ -20,6 +21,7 @@ export default class Session
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
   declare readonly lineContext: Array<LineContextBlock>;
+  declare readonly mode: SessionMode;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -76,6 +78,12 @@ Session.init(
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: [],
+    },
+    // work or consult (migration 37, shared/validation/Session.ts), written once with the row.
+    mode: {
+      type: DataTypes.TEXT,
+      allowNull: false,
+      defaultValue: 'work',
     },
     createdAt: {
       allowNull: false,

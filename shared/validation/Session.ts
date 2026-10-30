@@ -3,6 +3,18 @@ import * as v from 'valibot';
 import { LineContextBlockSchema } from './ContextBreakdown';
 import { RunOutcomeSchema } from './Run';
 
+/*
+ * What a session may do (migration 37). work: whatever its agent's tools allow. consult: a
+ * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
+ * Glob in a project mounted read-only, and has no hub tools (server/modules/claude/modeHook.ts).
+ * Fixed when the session starts and kept on every later run.
+ */
+export const sessionModes = ['work', 'consult'] as const;
+
+export const SessionModeSchema = v.picklist(sessionModes);
+
+export type SessionMode = v.InferOutput<typeof SessionModeSchema>;
+
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   accountId: v.number(),
@@ -22,6 +34,7 @@ export const SessionSchema = v.object({
   // What the hub injected about the agent's org chart lines when the session started (migration
   // 36); an empty list for a session with none, and for every session from before it.
   lineContext: v.array(LineContextBlockSchema),
+  mode: SessionModeSchema,
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -38,6 +51,7 @@ export type SessionCreationAttributes = Optional<
   | 'contextTokens'
   | 'contextWindow'
   | 'lineContext'
+  | 'mode'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -66,7 +80,7 @@ const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 // Times as ISO text, as they arrive in JSON.
 export const SessionViewSchema = v.object({
-  ...v.omit(SessionSchema, ['accountId', 'userId', 'lineContext', 'createdAt', 'updatedAt'])
+  ...v.omit(SessionSchema, ['accountId', 'userId', 'lineContext', 'mode', 'createdAt', 'updatedAt'])
     .entries,
   createdAt: v.string(),
   updatedAt: v.string(),

@@ -28,6 +28,25 @@ export const WAKE_UP_GUIDANCE =
 export const wakeUpMessage = (report: AgentReport): string =>
   [OPEN, WAKE_UP_INTRO, reportText(report), WAKE_UP_GUIDANCE, CLOSE].join('\n');
 
+/*
+ * The first message of a consultant (consult_agent, hubOps.ts): the hub's block saying what the
+ * session is, who asked and what to do, then the asking agent's question as it wrote it. Later
+ * questions to the same consultant arrive as they were written.
+ */
+export const consultMessage = (
+  asker: { name: string; sessionId: string },
+  question: string,
+): string =>
+  [
+    [
+      OPEN,
+      `You are a read-only consultant. The agent ${asker.name} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
+      'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.',
+      CLOSE,
+    ].join('\n'),
+    question,
+  ].join('\n\n');
+
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');
 

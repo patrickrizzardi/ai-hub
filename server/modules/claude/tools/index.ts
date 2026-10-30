@@ -7,6 +7,7 @@ import type {
 import { isHubTool } from '../../../../shared/validation/Claude';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import { agentStatusTool } from './agentStatus';
+import { consultAgentTool } from './consultAgent';
 import { HubToolError } from './contract';
 import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
@@ -48,6 +49,7 @@ const asMember = <Schema extends AnyZodRawShape>(
 
 const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubToolDefinition> = {
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
+  mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
@@ -87,7 +89,13 @@ const notForUse = async (): Promise<never> =>
 export const hubToolsToMeasure = (tools: Array<string>, limits: HubToolLimits): HubToolSet =>
   hubToolsFor(
     tools,
-    { dispatch: notForUse, wait: notForUse, status: notForUse, stop: notForUse },
+    {
+      dispatch: notForUse,
+      consult: notForUse,
+      wait: notForUse,
+      status: notForUse,
+      stop: notForUse,
+    },
     limits,
   );
 

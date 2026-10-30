@@ -742,3 +742,19 @@
   that reads it never sees idle beside the previous outcome; and emit the edge events from
   dispatch, wait, the wake-up and the run's close.
 - **Trigger** — The library branch being merged, or the running canvas being built.
+
+## Loose ends in the consult session's context and wording
+
+- **What** — Four small gaps left by the consult tool. A consult session's context breakdown still
+  lists a `hubTools` item though the consultant gets none. An agent that has `consult_agent` but
+  not `dispatch_agent` gets wake-ups, but its breakdown has no wake-up item. The cap refusals and the
+  wake-up text say "dispatch" even when the session is a consultant. What the SDK does when the
+  consult hook times out (set to 5 s) was not checked; the read-only mount still stops any write,
+  and the hook denies WebFetch and WebSearch while it runs.
+- **Why deferred** — None of them changes what a consultant can do; they are wording and breakdown
+  accuracy, and the owner asked for no scope beyond the consult tool.
+- **Cost later** — A breakdown that overstates a consultant's tools by one item, and refusals that
+  read slightly wrong. The hook timeout is the only one that could matter: a hook that never
+  answers might let a WebFetch through, though no write.
+- **Trigger** — The breakdown or the wake-up text being edited next, or a consultant that is given
+  WebFetch or WebSearch on its definition.
