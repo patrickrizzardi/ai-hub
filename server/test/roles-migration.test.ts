@@ -4,7 +4,7 @@ import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
- * Migrations 25 to 31 and 34 (roles, their three link tables, the two exclusion tables, a project's
+ * Migrations 25 to 31 and 40 (roles, their three link tables, the two exclusion tables, a project's
  * clone status and an agent's description), applied to a database that already holds two users' agents, rules, runbooks and
  * projects, then rolled back and applied again. High tier (migration and data integrity): each case
  * names the bug it catches. Run with the compose stack up: see harness.ts.
@@ -39,7 +39,7 @@ const run = async (name: string, direction: 'up' | 'down'): Promise<void> => {
   );
 };
 
-// the names this suite applies and reverts: 25 to 31 and 34 (32 and 33 are session migrations)
+// the names this suite applies and reverts: 25 to 31 and 40 (32 to 39 are session, run and org chart migrations)
 const OURS = [
   '25-roles',
   '26-agent-roles',
@@ -48,7 +48,7 @@ const OURS = [
   '29-agent-rule-exclusions',
   '30-agent-runbook-exclusions',
   '31-project-status',
-  '36-agent-description',
+  '40-agent-description',
 ];
 const ours = (): Array<string> => names.filter((name) => OURS.includes(name));
 
@@ -140,7 +140,7 @@ afterAll(async () => {
   await db.stop();
 }, 60_000);
 
-describe('migrations 25 to 31 and 34 on a database with data', () => {
+describe('migrations 25 to 31 and 40 on a database with data', () => {
   // Bug caught: the status column added with no default or a wrong one, so every project that
   // exists today reads as cloning (never launchable) or has no status at all.
   test('every existing project is ready, with no failure, and the rest of the data is untouched', async () => {

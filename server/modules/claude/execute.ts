@@ -55,12 +55,15 @@ export interface SessionRef {
  * calling session, with the timeout the CLI is to put on each call; startTurn serves them to the
  * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
  * CLI run them.
+ * readOnlyProject mounts the project folder read-only in the agent's sandbox (confine.ts); absent
+ * or false, it is read-write.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
     // a plain list only (no preset), because startTurn() mirrors it into allowedTools
     tools: Array<string>;
     hubTools?: HubToolSet;
+    readOnlyProject?: boolean;
     // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
     // (platformPrompt.ts), so the SDK never receives this value on its own
     systemPrompt: string;
@@ -518,7 +521,7 @@ const claimSession = async (session: SessionRef): Promise<void> => {
 // The hub's tools ride in mcpServers as the server `hub`, next to any server the caller passed.
 const spawn = async (
   session: SessionRef,
-  { hubTools, ...options }: Omit<RunOptions, 'context'>,
+  { hubTools, readOnlyProject = false, ...options }: Omit<RunOptions, 'context'>,
   settings: Partial<ProjectSettings>,
   abortController: AbortController,
 ): Promise<WarmQuery> =>
@@ -538,7 +541,7 @@ const spawn = async (
       sessionStore,
       ...pinned,
       // the agent process runs confined to its project directory (confine.ts)
-      spawnClaudeCodeProcess: confinedSpawn(options.cwd),
+      spawnClaudeCodeProcess: confinedSpawn(options.cwd, { readOnly: readOnlyProject }),
     },
   });
 

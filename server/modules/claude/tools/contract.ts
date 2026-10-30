@@ -23,9 +23,15 @@ export class HubToolError extends Error {
   override readonly name = 'HubToolError';
 }
 
+// approve: true approves the back brief of a session in brief mode (sessions/hubOps.ts); text may
+// then be empty. Without it, a message to a session in brief mode is an addendum to its task.
 export type DispatchRequest =
   | { agentId: number; projectId: number; text: string }
-  | { sessionId: string; text: string; interrupt: boolean };
+  | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
+
+// A question for a new consultant of a definition, or a follow-up to one the caller asked before.
+export type ConsultRequest =
+  { agentId: number; text: string } | { sessionId: string; text: string };
 
 /*
  * How a session's work ended, measured by the hub over everything it did since its last report:
@@ -47,13 +53,32 @@ export interface AgentReport {
   // wall clock from the first run's start to the end of the last
   runMs: number;
   tokens: TurnTokens;
+  // the last run was a back brief (mode brief): the session waits for its dispatcher's approval
+  backBrief: boolean;
 }
 
 export type WaitEntry =
   | { sessionId: string; state: 'finished'; report: AgentReport }
   | { sessionId: string; state: 'running'; runMs: number }
   // not running, and its last result has already reached the dispatcher
-  | { sessionId: string; state: 'idle' };
+  | { sessionId: string; state: 'idle' }
+  // a question an agent the caller dispatched is blocked on (ask_agent); sessionId is the asker's
+  | ({ state: 'question' } & AskedQuestion);
+
+// A question asked of the caller and not yet answered.
+export interface AskedQuestion {
+  questionId: string;
+  // the asking session and its agent's name
+  sessionId: string;
+  agentName: string;
+  text: string;
+}
+
+// How an ask ended: the answer, or no answer by the time the call had to return.
+export type AskOutcome =
+  | { state: 'answered'; answer: string }
+  // whether the question had reached the agent it was asked of (sessions/questions.ts)
+  | { state: 'unanswered'; delivered: boolean; waitedMs: number };
 
 export interface StatusEntry {
   sessionId: string;
@@ -64,6 +89,8 @@ export interface StatusEntry {
   contextTokens: number | null;
   contextWindow: number | null;
   lastActivity: Date;
+  // in brief mode: writing its back brief, or waiting for the caller to approve it
+  backBrief: boolean;
 }
 
 export type StopOutcome =
@@ -75,6 +102,8 @@ export type StopOutcome =
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
+  // the same, for a read-only consultant run in the caller's project
+  consult: (request: ConsultRequest) => Promise<{ sessionId: string }>;
   wait: (
     sessionIds: Array<string>,
     until: 'all' | 'any',
@@ -83,6 +112,12 @@ export interface HubOps {
   // no ids: the sessions the caller dispatched itself
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   stop: (sessionId: string, signal: AbortSignal | undefined) => Promise<StopOutcome>;
+  // asks the session that dispatched the caller, and answers once it is answered or the cap runs out
+  ask: (text: string, signal: AbortSignal | undefined) => Promise<AskOutcome>;
+  // answers a question asked of the caller
+  answer: (questionId: string, text: string) => Promise<void>;
+  // the questions asked of the caller and not yet answered
+  questions: () => Promise<Array<AskedQuestion>>;
 }
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
@@ -141,11 +176,24 @@ const endedText = (report: AgentReport): string => {
 const tokensText = ({ input, output, cacheRead, cacheWrite }: TurnTokens): string =>
   `${count(input + output + cacheRead + cacheWrite)} tokens (input ${count(input)}, output ${count(output)}, cache read ${count(cacheRead)}, cache write ${count(cacheWrite)})`;
 
-// One finished session as the agent reads it: how it ended, the hub's measurements, its reply.
+// What a dispatcher reads under a back brief: what it is and the two ways to answer it.
+const backBriefText = (sessionId: string): string =>
+  `This is a back brief, awaiting your approval: the agent has restated its task and how it will do it, and has not started the work. To approve it, call dispatch_agent with sessionId ${sessionId} and approve: true (any text you give goes with the approval); the agent then starts the work. To change the task instead, send an addendum: dispatch_agent with sessionId ${sessionId} and your text, without approve; the agent then briefs you again.`;
+
+// One finished session as the agent reads it: how it ended, the hub's measurements, its reply, and
+// for a back brief what to do with it.
 export const reportText = (report: AgentReport): string =>
   [
     `Session ${report.sessionId}: ${endedText(report)}. Ran ${seconds(report.runMs)}, used ${tokensText(report.tokens)}.`,
     report.reply.trim() === ''
       ? 'It wrote no closing reply.'
       : `Its closing reply:\n${report.reply.trim()}`,
+    ...(report.backBrief ? [backBriefText(report.sessionId)] : []),
+  ].join('\n');
+
+// A question asked of the caller as the agent reads it, in wait_for_agents and agent_status.
+export const questionText = ({ questionId, sessionId, agentName, text }: AskedQuestion): string =>
+  [
+    `Session ${sessionId} (${agentName}) asks you a question (questionId ${questionId}). It is blocked until you answer it with answer_agent:`,
+    text.trim(),
   ].join('\n');

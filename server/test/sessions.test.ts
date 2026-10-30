@@ -530,7 +530,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: b.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
-        null,
+        { hubTools: null, lineContext: [], mode: 'work' },
       );
       expect(forged.context).toEqual([]);
       expect(forged.hooks).toBeUndefined();
@@ -539,7 +539,7 @@ describe("one user's session, reached by another", () => {
         { ...agent.json, userId: a.user, ruleIds, runbookIds },
         h.workspaceRoot,
         't',
-        null,
+        { hubTools: null, lineContext: [], mode: 'work' },
       );
       expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
       expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
@@ -1683,6 +1683,7 @@ describe("a session's transcript", () => {
     error: null,
     runMs: 1200,
     tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+    backBrief: false,
   });
 
   // The entries of a real two-message turn as the SDK mirrors them, in the shapes a live run

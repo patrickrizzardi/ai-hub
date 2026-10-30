@@ -1,3 +1,4 @@
+import type { SessionMode } from '../../../shared/validation/Session';
 import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
 import { endingOf } from './runLog';
@@ -18,6 +19,10 @@ import type { TurnEnded } from './turns';
  *     dispatcher's ops deliver;
  *  3. otherwise, for a session no agent dispatched, it is dropped: the user watches it live.
  * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
+ *
+ * A report says whether its session's last run was a back brief, a run in brief mode
+ * (shared/validation/Session.ts), noted when each run starts (noteRunMode), so the dispatcher is
+ * told it waits for approval rather than that the work is done.
  *
  * Process memory, like the turns: a restart forgets waiters, dispatchers and unfinished reports.
  * How each run ended and its closing reply are also stored with the run (runLog.ts), which is
@@ -44,6 +49,9 @@ export interface Dispatcher {
 
 const dispatchers = new Map<string, Dispatcher>();
 
+// The sessions whose latest run started in brief mode.
+const briefing = new Set<string>();
+
 const add = (a: TurnTokens, b: TurnTokens): TurnTokens => ({
   input: a.input + b.input,
   output: a.output + b.output,
@@ -68,6 +76,7 @@ const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): Age
     reply,
     runMs,
     tokens,
+    backBrief: briefing.has(sessionId),
   };
 };
 
@@ -97,14 +106,20 @@ onSettled((sessionId, busyMs) => {
   const done = work.get(sessionId);
   work.delete(sessionId);
   lastActive.delete(sessionId);
-  if (done === undefined) return;
-  const report = reportOf(sessionId, done, busyMs);
+  const report = done === undefined ? null : reportOf(sessionId, done, busyMs);
+  briefing.delete(sessionId);
   if (report !== null) hand(report);
 });
 
 // The session's latest message came from this dispatcher; its next report is owed to it.
 export const reportTo = (sessionId: string, dispatcher: Dispatcher): void => {
   dispatchers.set(sessionId, dispatcher);
+};
+
+// A run of the session is starting in this mode; every run notes its own.
+export const noteRunMode = (sessionId: string, mode: SessionMode): void => {
+  if (mode === 'brief') briefing.add(sessionId);
+  else briefing.delete(sessionId);
 };
 
 export const noteActivity = (sessionId: string): void => {

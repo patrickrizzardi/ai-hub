@@ -175,9 +175,11 @@ const detailOf = (library: Library, row: Agent): AgentDetailView => ({
     ],
     onDemand: { tokens: 0, complete: true, rules: [] },
     perUse: [],
+    lineContext: [],
   },
   rules: { groups: ruleGroups(library, row), attachedCount: 0, totals },
   runbooks: { groups: [], attachedCount: 0, totals },
+  grantedHubTools: [],
 });
 
 interface Changes {

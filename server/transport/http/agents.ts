@@ -3,6 +3,7 @@ import type { RouteGroup } from 'yinzerflow';
 import { buildContextBreakdown } from '../../modules/claude/context/contextBreakdown';
 import { statusOf, withStatus } from '../../modules/library/agentStatus';
 import { bulkPreview, bulkSave } from '../../modules/library/bulkAgents';
+import { grantedHubTools } from '../../modules/org/reach';
 import {
   deleteAgent,
   findAgent,
@@ -34,11 +35,12 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
     return { agents: await withStatus(ctx.state.userId, agents) };
   });
 
-  // The one read that carries the context breakdown: computed from stored counts on each request,
-  // so it is left out of the list and of what a save returns.
+  // The one read that carries the context breakdown and the hub tools the agent's lines grant:
+  // computed on each request, so they are left out of the list and of what a save returns.
   api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
-    const contextBreakdown = await buildContextBreakdown(agent);
+    const granted = await grantedHubTools(agent.userId, agent.id);
+    const contextBreakdown = await buildContextBreakdown(agent, granted);
     return {
       ...agent,
       // the list's figure is this breakdown's total, so the two cannot differ
@@ -48,6 +50,7 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
       }),
       ...(await findAgentLibrary(agent)),
       contextBreakdown,
+      grantedHubTools: granted,
     };
   });
 

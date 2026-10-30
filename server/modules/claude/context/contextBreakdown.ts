@@ -2,9 +2,11 @@ import { join } from 'node:path';
 import Project from '../../../database/models/Project';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import { isHubTool } from '../../../../shared/validation/Claude';
+import type { HubToolName } from '../../../../shared/validation/Claude';
 import type {
   ContextBreakdown,
   ContextItem,
+  LineContextBlock,
   OnDemandRule,
   PerUseItem,
 } from '../../../../shared/validation/ContextBreakdown';
@@ -17,6 +19,7 @@ import { INTERRUPT_NOTE_BLOCK } from '../../sessions/interruptNote';
 import { attachedItems, loadLibrary } from '../../library/agentLibrary';
 import { findRulesByIds } from '../../library/rules';
 import { findRunbooksByIds } from '../../library/runbooks';
+import { grantedHubTools } from '../../org/reach';
 import { projectsRoot } from '../../projects/workspace';
 import { hubSettings } from '../../settings/hubSettings';
 import { hubToolLimits } from '../tools/settings';
@@ -39,6 +42,7 @@ import {
 } from './contextConstants';
 import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
+import { buildLineContext } from './lineContext';
 import { loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
 import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevanceRules';
@@ -55,8 +59,8 @@ import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevan
  * Order, as the API request carries it: the tool schemas, then the system prompt (the CLI's own
  * line, then the parts), then the environment block, which the CLI attaches to the first message.
  *
- * The hub's own tools (claude/tools/), for an agent that lists any, are an item of their own after
- * the agent's tool schemas, measured as a run serves them. The texts the hub adds each time
+ * The hub's own tools (claude/tools/), for an agent whose seat is granted any, are an item of their
+ * own after the agent's tool schemas, measured as a run serves them. The texts the hub adds each time
  * something happens (an interrupt's note, the report of a dispatched session, the two nudges while
  * they are switched on) are listed per use.
  *
@@ -86,6 +90,12 @@ interface SystemContext {
   lead: number | null;
 }
 
+const systemItemKind = {
+  runbookIndex: 'runbooks',
+  alwaysRules: 'rules',
+  lineContext: 'lineContext',
+} as const;
+
 // The item for a part of the system prompt.
 const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemContext): Draft => {
   if (part.source === 'hub') {
@@ -104,11 +114,12 @@ const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemCo
   }
   if (piece === undefined) throw new Error(`No piece composed the ${part.source} part`);
   return {
-    kind: part.source === 'runbookIndex' ? 'runbooks' : 'rules',
+    kind: systemItemKind[part.source],
     label: piece.label,
     tokens: total([
       piece.tokens,
-      measured.of(piece.fixedText),
+      // a line context block's count is its whole text: it has no introduction to measure
+      piece.fixedText === '' ? 0 : measured.of(piece.fixedText),
       measured.breakTokens === null ? null : piece.joins * measured.breakTokens,
       lead,
     ]),
@@ -225,7 +236,7 @@ const nudgeItems = (settings: HubSettingValues, measured: MeasuredTexts): Array<
 // What one interrupt and one wake-up add. Each is a text block of its own in a user message, so
 // one join is counted with it, the same price as a join in the system prompt.
 const perUseItems = (
-  agent: AgentView,
+  granted: Array<HubToolName>,
   measured: MeasuredTexts,
   settings: HubSettingValues,
 ): Array<PerUseItem> => {
@@ -237,7 +248,7 @@ const perUseItems = (
       tokens: total([measured.of(INTERRUPT_NOTE_BLOCK), blockJoin]),
       note: 'Sent in front of a message that interrupted the agent, once per interrupt.',
     },
-    ...(agent.tools.includes('mcp__hub__dispatch_agent')
+    ...(granted.includes('mcp__hub__dispatch_agent')
       ? [
           {
             kind: 'wakeUp' as const,
@@ -251,10 +262,13 @@ const perUseItems = (
   ];
 };
 
-// What an agent's breakdown is made from, read: its effective runbooks and rules and its folders.
+// What an agent's breakdown is made from, read: its effective runbooks and rules, its folders, and
+// the line context blocks (the ones a session started with, or those a session started now would
+// get from the agent's lines in the chart).
 interface Sources {
   runbooks: ContextInput['runbooks'];
   rules: ContextInput['rules'];
+  lineContext: Array<LineContextBlock>;
   workspaces: Array<string>;
 }
 
@@ -262,13 +276,13 @@ interface Sources {
 // measured to count them (what measureFixed is asked for).
 const compose = (
   agent: AgentView,
-  { runbooks, rules, workspaces }: Sources,
+  { runbooks, rules, lineContext, workspaces }: Sources,
 ): {
   pieces: Array<ContextPiece>;
   parts: Array<PromptPart>;
   texts: Array<string>;
 } => {
-  const pieces = composeContext({ runbooks, rules });
+  const pieces = composeContext({ runbooks, rules, lineContext });
   const { parts } = composeSystemPrompt(
     agent.definition,
     pieces.map((piece) => piece.part),
@@ -286,7 +300,7 @@ const compose = (
       ...parts.flatMap((part) => {
         if (part.source === 'hub') return [part.text];
         const piece = pieces.find((candidate) => candidate.part === part);
-        return piece === undefined ? [] : [piece.fixedText];
+        return piece === undefined || piece.fixedText === '' ? [] : [piece.fixedText];
       }),
     ],
   };
@@ -298,7 +312,10 @@ interface Assembly {
   sources: Sources;
   composed: ReturnType<typeof compose>;
   measured: MeasuredTexts;
-  // what the hub tools in the agent's list cost; null when that could not be measured
+  // the hub tools the agent's seat is granted (org/reach.ts grantedHubTools), or those a session
+  // started with
+  granted: Array<HubToolName>;
+  // what the granted hub tools cost; null when that could not be measured
   hubToolTokens: number | null;
   settings: HubSettingValues;
 }
@@ -306,16 +323,17 @@ interface Assembly {
 const assemble = (
   agent: AgentView,
   {
-    sources: { rules, workspaces },
+    sources: { rules, lineContext, workspaces },
     composed: { pieces, parts },
     measured,
+    granted,
     hubToolTokens,
     settings,
   }: Assembly,
 ): ContextBreakdown => {
   const builtIn = agent.tools.filter((name) => !isHubTool(name));
   const tools: Array<Draft> = [
-    ...(agent.tools.length === 0
+    ...(builtIn.length + granted.length === 0
       ? []
       : [
           {
@@ -325,14 +343,14 @@ const assemble = (
             note: 'The tool schemas, with the placeholder tool the CLI adds whenever an agent has tools.',
           },
         ]),
-    ...(builtIn.length === agent.tools.length
+    ...(granted.length === 0
       ? []
       : [
           {
             kind: 'hubTools' as const,
             label: 'Hub tools',
             tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
-            note: "The hub's own tools the agent lists (dispatching other agents), their descriptions and input schemas.",
+            note: "The hub's own tools the agent's org chart lines grant it (dispatching, consulting or asking other agents), their descriptions and input schemas.",
           },
         ]),
   ];
@@ -372,27 +390,42 @@ const assemble = (
       complete: onDemand.every((rule) => rule.tokens !== null),
       rules: onDemand,
     },
-    perUse: perUseItems(agent, measured, settings),
+    perUse: perUseItems(granted, measured, settings),
+    lineContext,
   };
 };
 
-export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBreakdown> => {
+// `granted` is the hub tools the agent's seat is granted (org/reach.ts grantedHubTools), or those
+// a session started with. `lineContext` is the blocks a session started with; without it, the
+// blocks a session started now would get from the agent's lines in the chart.
+export const buildContextBreakdown = async (
+  agent: AgentView,
+  granted: Array<HubToolName>,
+  lineContext?: Array<LineContextBlock>,
+): Promise<ContextBreakdown> => {
   const { runbooks, rules } = await loadContextRows(agent);
-  const sources = { runbooks, rules, workspaces: workspacesOf(await projectPaths(agent)) };
+  const sources = {
+    runbooks,
+    rules,
+    lineContext: lineContext ?? (await buildLineContext(agent)),
+    workspaces: workspacesOf(await projectPaths(agent)),
+  };
   const composed = compose(agent, sources);
   const settings = await hubSettings();
   const [measured, hubToolTokens] = await Promise.all([
     measureFixed(composed.texts),
-    measureHubTools(agent.tools, hubToolLimits(settings)),
+    measureHubTools(granted, hubToolLimits(settings)),
   ]);
-  return assemble(agent, { sources, composed, measured, hubToolTokens, settings });
+  return assemble(agent, { sources, composed, measured, granted, hubToolTokens, settings });
 };
 
 /*
  * What every one of these agents sends before its first message (the breakdown's `upFrontTokens`
  * and `complete`), for the agent list. The same `assemble` as the agent's GET, fed from reads
  * made once for all of them: the library (who gets which rule and runbook is resolved in memory by
- * agentLibrary.ts), the rows those agents get, their projects' folders and the settings. The texts
+ * agentLibrary.ts), the rows those agents get, their projects' folders and the settings. What each agent's lines in
+ * the chart give it (its granted hub tools and line context blocks, as a session started now would
+ * get them) is read for each agent in turn, as the GET reads it for one. The texts
  * to measure are gathered across the agents and measured in one call, so a cold start boots the
  * meter once, not once per agent. `complete` is false while anything is unmeasured, and the total
  * is then a lower bound.
@@ -423,28 +456,41 @@ export const promptTotals = async (
   const pathOf = new Map(projects.map(({ id, workspacePath }) => [id, workspacePath]));
   const settings = await hubSettings();
 
-  const prepared = attached.map(({ agent, ruleIds, runbookIds }) => {
+  // What the agents' lines in the chart give them, per agent: the granted hub tools and the line
+  // context blocks, as a session started now would get them.
+  const seats = await Promise.all(
+    agents.map(async (agent) => ({
+      granted: await grantedHubTools(userId, agent.id),
+      lineContext: await buildLineContext(agent),
+    })),
+  );
+
+  const prepared = attached.map(({ agent, ruleIds, runbookIds }, i) => {
+    const seat = seats[i];
+    if (seat === undefined) throw new Error(`No seat read for agent ${agent.id}`);
     const sources: Sources = {
       runbooks: runbooks.filter((row) => runbookIds.has(row.id)),
       rules: rules.filter((row) => ruleIds.has(row.id)),
+      lineContext: seat.lineContext,
       workspaces: workspacesOf(
         agent.projectIds.flatMap((id) => (pathOf.has(id) ? [pathOf.get(id) ?? null] : [])),
       ),
     };
-    return { agent, sources, composed: compose(agent, sources) };
+    return { agent, granted: seat.granted, sources, composed: compose(agent, sources) };
   });
   const [measured, hubTools] = await Promise.all([
     measureFixed(prepared.flatMap(({ composed }) => composed.texts)),
     Promise.all(
-      prepared.map(async ({ agent }) => measureHubTools(agent.tools, hubToolLimits(settings))),
+      prepared.map(async ({ granted }) => measureHubTools(granted, hubToolLimits(settings))),
     ),
   ]);
   return new Map(
-    prepared.map(({ agent, sources, composed }, i) => {
+    prepared.map(({ agent, granted, sources, composed }, i) => {
       const breakdown = assemble(agent, {
         sources,
         composed,
         measured,
+        granted,
         hubToolTokens: hubTools[i] ?? null,
         settings,
       });

@@ -1,0 +1,173 @@
+import * as v from 'valibot';
+import { hubSettingSpecs } from './HubSettings';
+
+/*
+ * The org chart: which agent definitions an agent may dispatch, and who may consult whom
+ * (orgSeats and orgLines, migration 35; server/modules/org/). The owner is the root of the chart
+ * and has no row. A seat is one agent definition placed in the chart; a seat that no delegate line
+ * points at sits directly under the owner, a top-level seat.
+ *
+ *  - delegate line  from a seat to one below it: the upper seat's agent may dispatch the lower
+ *                   seat's definition and address the sessions it dispatched of it. Lines run down
+ *                   only, never form a loop, and a seat has at most one delegate line into it.
+ *                   Reach is the seat the line is drawn to and no further. backBrief is the
+ *                   line's startup back brief switch, off by default.
+ *  - consult line   a question line between two seats, in either direction; exempt from the
+ *                   direction, loop and one-parent rules. It grants no dispatch.
+ *
+ * A seat's maxRunning caps how many sessions of its definition may run at once when an agent
+ * dispatches it; null is no cap. The hub's maxRunningSessions setting still caps all of a user's
+ * sessions together. x and y are where the editor drew the seat; null until placed.
+ *
+ * Every write answers with the full row, which a client swaps into its chart; GET /org returns the
+ * whole chart and is the source of truth after a reload or a reconnect.
+ */
+
+export const orgLineKinds = ['delegate', 'consult'] as const;
+
+export const OrgLineKindSchema = v.picklist(orgLineKinds, 'kind must be delegate or consult');
+
+export type OrgLineKind = v.InferOutput<typeof OrgLineKindSchema>;
+
+const IdSchema = v.pipe(
+  v.number('Must be a positive whole number'),
+  v.safeInteger('Must be a positive whole number'),
+  v.minValue(1, 'Must be a positive whole number'),
+);
+
+// The same bounds as the hub-wide limit: a seat cannot allow more than the hub ever could.
+const { min: CAP_MIN, max: CAP_MAX } = hubSettingSpecs.maxRunningSessions;
+
+const MaxRunningSchema = v.nullable(
+  v.pipe(
+    v.number(),
+    v.safeInteger('maxRunning must be a whole number'),
+    v.minValue(CAP_MIN, `maxRunning must be at least ${CAP_MIN}, or null for no cap`),
+    v.maxValue(CAP_MAX, `maxRunning must be at most ${CAP_MAX}`),
+  ),
+);
+
+const COORDINATE_LIMIT = 1_000_000;
+
+const CoordinateSchema = v.nullable(
+  v.pipe(
+    v.number(),
+    v.finite('A position must be a finite number'),
+    v.minValue(-COORDINATE_LIMIT, `A position must be at least -${COORDINATE_LIMIT}`),
+    v.maxValue(COORDINATE_LIMIT, `A position must be at most ${COORDINATE_LIMIT}`),
+  ),
+);
+
+// POST /org/seats: place an agent in the chart.
+export const OrgSeatInputSchema = v.strictObject(
+  {
+    agentId: IdSchema,
+    maxRunning: v.optional(MaxRunningSchema, null),
+    x: v.optional(CoordinateSchema, null),
+    y: v.optional(CoordinateSchema, null),
+  },
+  'A seat is an object of agentId, maxRunning, x and y only',
+);
+
+export type OrgSeatInput = v.InferOutput<typeof OrgSeatInputSchema>;
+
+// PATCH /org/seats/:id: the fields named change, the rest stay. A seat's agent never changes:
+// delete the seat and place the other agent instead.
+export const OrgSeatPatchSchema = v.strictObject(
+  {
+    maxRunning: v.optional(MaxRunningSchema),
+    x: v.optional(CoordinateSchema),
+    y: v.optional(CoordinateSchema),
+  },
+  "Only a seat's maxRunning, x and y can change; to seat another agent, delete this seat and place that one",
+);
+
+export type OrgSeatPatch = v.InferOutput<typeof OrgSeatPatchSchema>;
+
+// POST /org/lines, and what a PATCH's merged result must be.
+export const OrgLineInputSchema = v.pipe(
+  v.strictObject(
+    {
+      fromSeatId: IdSchema,
+      toSeatId: IdSchema,
+      kind: OrgLineKindSchema,
+      backBrief: v.optional(v.boolean(), false),
+    },
+    'A line is an object of fromSeatId, toSeatId, kind and backBrief only',
+  ),
+  v.check(
+    (line) => line.kind === 'delegate' || !line.backBrief,
+    'A back brief can only be switched on for a delegate line',
+  ),
+);
+
+export type OrgLineInput = v.InferOutput<typeof OrgLineInputSchema>;
+
+// PATCH /org/lines/:id: the fields named change, the rest stay; the result is checked as a new
+// line would be (the line itself left out of the chart it is checked against).
+export const OrgLinePatchSchema = v.strictObject(
+  {
+    fromSeatId: v.optional(IdSchema),
+    toSeatId: v.optional(IdSchema),
+    kind: v.optional(OrgLineKindSchema),
+    backBrief: v.optional(v.boolean()),
+  },
+  'A line is an object of fromSeatId, toSeatId, kind and backBrief only',
+);
+
+export type OrgLinePatch = v.InferOutput<typeof OrgLinePatchSchema>;
+
+// Times as ISO text, as they arrive in JSON.
+export const OrgSeatViewSchema = v.object({
+  id: v.number(),
+  agentId: v.number(),
+  maxRunning: v.nullable(v.number()),
+  x: v.nullable(v.number()),
+  y: v.nullable(v.number()),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type OrgSeatView = v.InferOutput<typeof OrgSeatViewSchema>;
+
+export const OrgLineViewSchema = v.object({
+  id: v.number(),
+  fromSeatId: v.number(),
+  toSeatId: v.number(),
+  kind: OrgLineKindSchema,
+  backBrief: v.boolean(),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type OrgLineView = v.InferOutput<typeof OrgLineViewSchema>;
+
+// GET /org: the user's whole chart, seats by id and lines by id.
+export const OrgChartViewSchema = v.object({
+  seats: v.array(OrgSeatViewSchema),
+  lines: v.array(OrgLineViewSchema),
+});
+
+export type OrgChartView = v.InferOutput<typeof OrgChartViewSchema>;
+
+export interface OrgSeatAttributes {
+  id: number;
+  userId: number;
+  agentId: number;
+  maxRunning: number | null;
+  x: number | null;
+  y: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgLineAttributes {
+  id: number;
+  userId: number;
+  fromSeatId: number;
+  toSeatId: number;
+  kind: OrgLineKind;
+  backBrief: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}

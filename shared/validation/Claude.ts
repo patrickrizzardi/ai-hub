@@ -27,11 +27,15 @@ export const claudeTools = [
 /*
  * The hub's own tools an agent may be given, by the name the agent's CLI knows them by: each is
  * served by the hub process itself (server/modules/claude/tools/), not by the SDK, and lets an agent
- * dispatch other agents and follow their work. They sit in an agent's tool list beside claudeTools,
- * and only an agent that lists one gets it.
+ * dispatch or consult other agents, follow their work, and ask or answer questions along a delegate
+ * line. An agent's org chart lines grant them (server/modules/org/reach.ts grantedHubTools); a name
+ * here in an agent's tool list grants nothing.
  */
 export const hubTools = [
   'mcp__hub__agent_status',
+  'mcp__hub__answer_agent',
+  'mcp__hub__ask_agent',
+  'mcp__hub__consult_agent',
   'mcp__hub__dispatch_agent',
   'mcp__hub__stop_agent',
   'mcp__hub__wait_for_agents',

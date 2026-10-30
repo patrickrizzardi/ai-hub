@@ -7,8 +7,9 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *
  *  - The run nudge (runNudgeMs): once the run's active time passes it, the hub asks the agent once
  *    to finish its step and report. Active time is wall clock from the run's start, leaving out the
- *    time a wait_for_agents call was open, so a lead waiting on its agents does not trip it; a long
- *    tool call of any other kind counts.
+ *    time a wait_for_agents or ask_agent call was open, so a lead waiting on its agents, or an agent
+ *    waiting for the answer to its question, does not trip it; a long tool call of any other kind
+ *    counts.
  *  - The context nudge (contextNudgeTokens): the first time in the run that the context after a
  *    model step is at or over it, the same ask, worded for a large context. A run that starts over
  *    it asks at its first step. The reading is the one the session's context event carries
@@ -48,7 +49,11 @@ export interface RunWatch {
   stop: () => void;
 }
 
-export const WAIT_TOOL_NAME = 'mcp__hub__wait_for_agents';
+// the calls that wait on another agent, whose open time is not active time
+export const WAIT_TOOL_NAMES: ReadonlySet<string> = new Set([
+  'mcp__hub__wait_for_agents',
+  'mcp__hub__ask_agent',
+]);
 
 interface OpenCall {
   name: string;
@@ -94,7 +99,7 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
   // run nudge
   let runNudged = false;
   let runTimer: Timer | null = null;
-  // time spent with a wait_for_agents call open, closed stretches only
+  // time spent with a waiting call open (WAIT_TOOL_NAMES), closed stretches only
   let waitedMs = 0;
   // when the current stretch with a wait open began; null while none is open
   let waitingSince: number | null = null;
@@ -121,7 +126,7 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
 
   const waitsOpen = (): number => {
     let count = 0;
-    for (const call of open.values()) if (call.name === WAIT_TOOL_NAME) count += 1;
+    for (const call of open.values()) if (WAIT_TOOL_NAMES.has(call.name)) count += 1;
     return count;
   };
 

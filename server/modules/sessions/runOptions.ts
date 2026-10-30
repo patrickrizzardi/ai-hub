@@ -1,38 +1,61 @@
 import type { AgentView } from '../../../shared/validation/Agent';
+import { isHubTool } from '../../../shared/validation/Claude';
+import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
+import type { SessionMode } from '../../../shared/validation/Session';
 import { composeContext } from '../claude/context/composeContext';
 import { globRules } from '../claude/context/globRules';
 import { loadContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
+import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
 import { recordRuleInjections } from './ruleInjections';
 
 /*
  * What one turn of an agent runs with: the agent's own model, effort, tools and definition, in the
  * project directory the launch resolved, under the session's title, plus what the hub injects
- * after the definition (composeContext), and the hook that sends its glob-triggered rules when it
+ * after the definition (composeContext, whose org chart blocks are the ones the session started
+ * with, never read from the chart again), and the hook that sends its glob-triggered rules when it
  * touches a matching file (globRules). The one place a session's turn is configured. Everything
  * injected is read in one query per kind, as the agent's owner's own rows. Relevance-triggered
  * rules are not part of a turn's options: the hub sends them with the message itself
- * (sessions/relevance.ts). hubTools are the hub's own tools the agent lists (null for none), already bound to
- * the session (dispatch.ts); their names are in agent.tools, so `tools` lets the CLI run them.
+ * (sessions/relevance.ts). hubTools are the hub's own tools the session's org chart lines granted
+ * (null for none), already bound to the session (dispatch.ts); `tools` is the agent's other tools
+ * plus their names, which lets the CLI run them. A hub tool named on the agent itself is left out.
+ *
+ * A consult session's turn (shared/validation/Session.ts SessionMode) also gets the mode hook,
+ * which denies every tool but Read, Grep and Glob (claude/modeHook.ts), and its project folder
+ * mounted read-only. It is never served hub tools, so their names leave its tool list; its other
+ * tools stay listed and the hook refuses them. A brief session's turn gets the same hook, which
+ * refuses everything but those three, its hub tools included, while its project stays writable
+ * and its hub tools stay served: the hook alone holds it until its back brief is approved.
  */
 export const buildRunOptions = async (
   agent: AgentView,
   cwd: string,
   title: string,
-  hubTools: HubToolSet | null,
+  {
+    hubTools,
+    lineContext,
+    mode,
+  }: { hubTools: HubToolSet | null; lineContext: Array<LineContextBlock>; mode: SessionMode },
 ): Promise<RunOptions> => {
   const { runbooks, rules } = await loadContextRows(agent);
-  const hooks = globRules(rules, cwd, recordRuleInjections);
+  const globHooks = globRules(rules, cwd, recordRuleInjections);
+  const consult = mode === 'consult';
+  const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,
-    tools: agent.tools,
+    tools: [
+      ...agent.tools.filter((name) => !isHubTool(name)),
+      ...(hubTools === null || consult ? [] : hubTools.names),
+    ],
     cwd,
     title,
     systemPrompt: agent.definition,
-    context: composeContext({ runbooks, rules }).map((piece) => piece.part),
+    context: composeContext({ runbooks, rules, lineContext }).map((piece) => piece.part),
     ...(hooks === null ? {} : { hooks }),
-    ...(hubTools === null ? {} : { hubTools }),
+    ...(hubTools === null || consult ? {} : { hubTools }),
+    ...(consult ? { readOnlyProject: true } : {}),
   };
 };

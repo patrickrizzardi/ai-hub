@@ -48,6 +48,18 @@ const CUSTOM: Record<(typeof hubTools)[number], { category: Category; descriptio
     description: 'Checks how a dispatched agent is doing',
   },
   mcp__hub__stop_agent: { category: 'hub', description: 'Stops a dispatched agent' },
+  mcp__hub__answer_agent: {
+    category: 'hub',
+    description: 'Answers a question a dispatched agent asked',
+  },
+  mcp__hub__ask_agent: {
+    category: 'hub',
+    description: 'Asks the agent that dispatched this one a question',
+  },
+  mcp__hub__consult_agent: {
+    category: 'hub',
+    description: 'Asks another agent a read-only question',
+  },
 };
 
 const groupsOf = (

@@ -33,7 +33,8 @@ export const AgentSchema = v.object({
 
 // A set of tools stored as one canonical list (no duplicates, alphabetical), so the same set is
 // always the same value: the database compares it to decide whether the tool count is stale. The
-// SDK's tools and the hub's own (hubTools) share the list.
+// SDK's tools and the hub's own (hubTools) share the list, though a hub tool listed here is never
+// served: the agent's org chart lines alone grant those (server/modules/org/reach.ts).
 export const AgentToolsSchema = v.pipe(
   v.array(v.picklist([...claudeTools, ...hubTools])),
   // plain string order, not localeCompare: the canonical list must not depend on the locale
@@ -168,7 +169,9 @@ export type AgentListView = v.InferOutput<typeof AgentListViewSchema>;
 // One agent as its own GET returns it: the list view plus what the agent sends the model before the
 // conversation starts, and why each rule and runbook is or is not in the agent (AgentLibrary.ts).
 // Computed on each read and never stored, so the list endpoint leaves them out. `roles` are the
-// agent's roles in the order the library groups use (by name, ignoring case). A rule's or runbook's
+// agent's roles in the order the library groups use (by name, ignoring case). `grantedHubTools` are
+// the hub tools its org chart lines grant it (read-only: a hub tool named in `tools` grants
+// nothing). A rule's or runbook's
 // token count arriving later (a rowUpdated message) changes figures here, so a client showing an
 // agent's detail reloads it then.
 export const AgentDetailSchema = v.object({
@@ -177,6 +180,7 @@ export const AgentDetailSchema = v.object({
   contextBreakdown: ContextBreakdownSchema,
   rules: AgentRuleSectionSchema,
   runbooks: AgentRunbookSectionSchema,
+  grantedHubTools: v.array(v.picklist(hubTools)),
 });
 
 export type AgentDetail = v.InferOutput<typeof AgentDetailSchema>;

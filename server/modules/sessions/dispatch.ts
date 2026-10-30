@@ -1,13 +1,16 @@
 import Session from '../../database/models/Session';
+import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions } from '../claude/execute';
-import { isHubTool } from '../../../shared/validation/Claude';
+import type { HubToolName } from '../../../shared/validation/Claude';
+import { buildLineContext } from '../claude/context/lineContext';
 import { loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
+import { grantedHubTools } from '../org/reach';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { hubSettings } from '../settings/hubSettings';
@@ -19,7 +22,8 @@ import type { HubContext } from './hubOps';
 import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
-import { noteActivity } from './reports';
+import { noteMessageDelivered } from './questions';
+import { noteActivity, noteRunMode } from './reports';
 import { ownedSession } from './sessions';
 import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
 import type { Owned, StartTurn, StoppedTurn } from './turns';
@@ -31,7 +35,8 @@ import type { Owned, StartTurn, StoppedTurn } from './turns';
  * A new session (no sessionId) names its agent and its project. The agent must be the user's and
  * the project attached to it (projects/launch.ts), and the user must have a Claude account. The
  * session row is written with its owner, account, agent and project before the turn starts, and
- * its id is minted here. Its title is the first message (sessionTitle), and every turn of the
+ * its id is minted here. Its title is the first message (sessionTitle), or for a consultant, whose
+ * first message opens with the hub's block, its agent's name and the question; every turn of the
  * session runs under that title.
  *
  * A continued session is looked up among the user's own; any other id, someone else's included,
@@ -70,11 +75,25 @@ import type { Owned, StartTurn, StoppedTurn } from './turns';
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
  *
- * An agent that lists hub tools (claude/tools/) gets them on every turn, bound to its own session
+ * An agent whose org chart lines grant it hub tools (claude/tools/, org/reach.ts grantedHubTools)
+ * gets the ones its session started with on every turn, bound to its own session
  * and user (hubOps.ts): what it dispatches through them comes back here with the same runner,
  * picker and attach, a new session recording the dispatching session as its parent
  * (parentSessionId). The session is busy for the turns (turns.ts) from the moment a message is
  * queued until it is handed over, so the hub can tell when a dispatched session has settled.
+ *
+ * A new session also builds the hub's text about its agent's own lines in the org chart
+ * (context/lineContext.ts) and stores it on the session row. Every later turn of the session is
+ * sent that stored text, so a chart edit reaches only the sessions started after it.
+ *
+ * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
+ * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
+ * read-only (runOptions.ts), gets no hub tools and no text about its own lines, since it can use
+ * neither. A brief session, a delegate writing its back brief (hubOps.ts), gets both like a work
+ * session, and the mode hook refuses its hub tools until it is approved. The approval is the one
+ * change of mode: a message to a continued session can carry the mode it switches to, which is
+ * stored, in the session's order, before the turn that message starts is built; a turn already
+ * running keeps the mode it started with. Each turn's mode is noted for its report (reports.ts).
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -89,6 +108,11 @@ export type DispatchInput = DispatchTarget & {
   text: string;
   // a new session only: the session whose agent dispatched it through the hub tools
   parentSessionId?: string;
+  // a new session: what it may do, absent is work; a continued session: the mode it switches to
+  // before this message, absent is no change
+  mode?: SessionMode;
+  // a new session only: its title, when it is not to be made from the first message (a consultant's)
+  title?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -101,14 +125,18 @@ interface TurnSetup {
   sessionId: string;
   accountId: number;
   options: RunOptions;
+  // the mode the options were built for
+  mode: SessionMode;
   emit: Emit;
 }
 
-// Every event a session streams also marks it active, for the hub's agent_status.
+// Every event a session streams also marks it active, for the hub's agent_status, and a delivered
+// message may be a question an agent asked it (questions.ts).
 const noting =
   (emit: Emit): Emit =>
   (event) => {
     noteActivity(event.sessionId);
+    if (event.type === 'messageDelivered') noteMessageDelivered(event.id);
     emit(event);
   };
 
@@ -120,13 +148,15 @@ export const sessionTitle = (text: string): string =>
   Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
 
 const turnStarter =
-  ({ sessionId, accountId, options, emit }: TurnSetup, runner: Runner): StartTurn =>
-  (prompt, resume, carried, runId) =>
-    runner(prompt, { accountId, id: sessionId, resume }, options, {
+  ({ sessionId, accountId, options, mode, emit }: TurnSetup, runner: Runner): StartTurn =>
+  (prompt, resume, carried, runId) => {
+    noteRunMode(sessionId, mode);
+    return runner(prompt, { accountId, id: sessionId, resume }, options, {
       emit: noting(emit),
       runId,
       ...(carried.length === 0 ? {} : { carried }),
     });
+  };
 
 // Each session's messages, one after another in the order they arrived, keyed by user and session.
 const queues = new Map<string, Promise<void>>();
@@ -262,28 +292,30 @@ const handOver = async (
 };
 
 /*
- * The hub tools the agent lists, bound to this session, its user and the attach its messages came
- * with, under the hub's tool limits as they stand now (claude/tools/settings.ts); null when it
- * lists none. What they dispatch runs through dispatch() with this dispatch's runner and picker.
+ * The granted hub tools, bound to this session, its user, its agent (whose seat in the org chart
+ * decides what the tools reach) and the attach its messages came with, under the hub's tool limits
+ * as they stand now (claude/tools/settings.ts); null when none are granted. What they dispatch runs
+ * through dispatch() with this dispatch's runner and picker.
  */
 const hubToolsOf = async (
-  agentTools: Array<string>,
-  { userId, sessionId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
+  granted: Array<HubToolName>,
+  { userId, sessionId, agentId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
   runner: Runner,
   picker: RulePicker,
 ): Promise<HubToolSet | null> => {
-  if (!agentTools.some(isHubTool)) return null;
+  if (granted.length === 0) return null;
   const limits = hubToolLimits(await hubSettings());
   const ops = createHubOps({
     userId,
     sessionId,
+    agentId,
     attach,
     limits,
     dispatch: async (input, text, attachChild) =>
       // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
       dispatch({ ...input, text, attach: attachChild }, runner, picker),
   });
-  return hubToolsFor(agentTools, ops, limits);
+  return hubToolsFor(granted, ops, limits);
 };
 
 const startSession = async (
@@ -293,6 +325,8 @@ const startSession = async (
     projectId,
     text,
     parentSessionId,
+    mode = 'work',
+    title: givenTitle,
     skipRelevance = false,
     interrupt = false,
     attach,
@@ -303,11 +337,22 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const { cwd } = await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await resolveAccount(userId, projectId);
-  const title = sessionTitle(text);
+  const title = sessionTitle(givenTitle ?? text);
   const id = crypto.randomUUID();
-  const hubTools = await hubToolsOf(agent.tools, { userId, sessionId: id, attach }, runner, picker);
+  const consult = mode === 'consult';
+  // fixed for the session here and stored with it, like its line context
+  const granted = consult ? [] : await grantedHubTools(userId, agent.id);
+  const hubTools = consult
+    ? null
+    : await hubToolsOf(
+        granted,
+        { userId, sessionId: id, agentId: agent.id, attach },
+        runner,
+        picker,
+      );
+  const lineContext = consult ? [] : await buildLineContext(agent);
   const [options, rules] = await Promise.all([
-    buildRunOptions(agent, cwd, title, hubTools),
+    buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode }),
     loadRelevanceRules(agent),
   ]);
   await Session.create({
@@ -318,9 +363,12 @@ const startSession = async (
     projectId,
     title,
     parentSessionId: parentSessionId ?? null,
+    lineContext,
+    grantedHubTools: granted,
+    mode,
   });
   const emit = attach(id);
-  const start = turnStarter({ sessionId: id, accountId, options, emit }, runner);
+  const start = turnStarter({ sessionId: id, accountId, options, mode, emit }, runner);
   return inSessionOrder(userId, id, async () => {
     await handOver(
       {
@@ -347,6 +395,7 @@ const continueSession = async (
     userId,
     sessionId,
     text,
+    mode,
     skipRelevance = false,
     interrupt = false,
     attach,
@@ -362,6 +411,7 @@ const continueSession = async (
     }
     const agent = await findAgent(userId, agentId);
     const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
+    if (mode !== undefined && mode !== session.mode) await session.update({ mode });
     const rules = await loadRelevanceRules(agent);
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
@@ -372,17 +422,20 @@ const continueSession = async (
           sessionId: session.id,
           accountId: session.accountId,
           // a session from before titles has none stored; it gets one made the same way, not saved
-          options: await buildRunOptions(
-            agent,
-            cwd,
-            session.title ?? sessionTitle(text),
-            await hubToolsOf(
-              agent.tools,
-              { userId, sessionId: session.id, attach },
-              runner,
-              picker,
-            ),
-          ),
+          options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
+            hubTools:
+              session.mode === 'consult'
+                ? null
+                : await hubToolsOf(
+                    session.grantedHubTools,
+                    { userId, sessionId: session.id, agentId, attach },
+                    runner,
+                    picker,
+                  ),
+            lineContext: session.lineContext,
+            mode: session.mode,
+          }),
+          mode: session.mode,
           emit,
         },
         runner,

@@ -1,8 +1,11 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import type { HubToolName } from '../../../shared/validation/Claude';
+import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type {
   SessionAttributes,
   SessionCreationAttributes,
+  SessionMode,
 } from '../../../shared/validation/Session';
 
 export default class Session
@@ -18,6 +21,9 @@ export default class Session
   declare readonly parentSessionId: string | null;
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
+  declare readonly lineContext: Array<LineContextBlock>;
+  declare readonly grantedHubTools: Array<HubToolName>;
+  declare readonly mode: SessionMode;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -67,6 +73,27 @@ Session.init(
     contextWindow: {
       type: DataTypes.INTEGER,
       allowNull: true,
+    },
+    // What the hub injected about the agent's org chart lines when the session started (migration
+    // 36), written once with the row.
+    lineContext: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: [],
+    },
+    // The hub tools the agent's org chart lines granted it when the session started (migration
+    // 38), written once with the row.
+    grantedHubTools: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: [],
+    },
+    // work, consult or brief (migrations 37 and 39, shared/validation/Session.ts), written with the
+    // row; an approved back brief turns brief to work (sessions/dispatch.ts).
+    mode: {
+      type: DataTypes.TEXT,
+      allowNull: false,
+      defaultValue: 'work',
     },
     createdAt: {
       allowNull: false,

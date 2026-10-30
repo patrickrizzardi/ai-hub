@@ -1,6 +1,23 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { hubTools } from './Claude';
+import { LineContextBlockSchema } from './ContextBreakdown';
 import { RunOutcomeSchema } from './Run';
+
+/*
+ * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
+ * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
+ * Glob in a project mounted read-only, and has no hub tools (server/modules/claude/modeHook.ts).
+ * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
+ * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
+ * tools are served but refused) until its dispatcher approves, which turns it to work.
+ * Set when the session starts and kept on every later run; the approval is the one change.
+ */
+export const sessionModes = ['work', 'consult', 'brief'] as const;
+
+export const SessionModeSchema = v.picklist(sessionModes);
+
+export type SessionMode = v.InferOutput<typeof SessionModeSchema>;
 
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
@@ -18,6 +35,13 @@ export const SessionSchema = v.object({
   // Context fill after the latest response: tokens in use, and the model's window size.
   contextTokens: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
   contextWindow: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  // What the hub injected about the agent's org chart lines when the session started (migration
+  // 36); an empty list for a session with none, and for every session from before it.
+  lineContext: v.array(LineContextBlockSchema),
+  // The hub tools the agent's org chart lines granted it when the session started (migration 38);
+  // every turn of the session is served these. An empty list for a session with none.
+  grantedHubTools: v.array(v.picklist(hubTools)),
+  mode: SessionModeSchema,
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -33,6 +57,9 @@ export type SessionCreationAttributes = Optional<
   | 'parentSessionId'
   | 'contextTokens'
   | 'contextWindow'
+  | 'lineContext'
+  | 'grantedHubTools'
+  | 'mode'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -61,7 +88,15 @@ const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 // Times as ISO text, as they arrive in JSON.
 export const SessionViewSchema = v.object({
-  ...v.omit(SessionSchema, ['accountId', 'userId', 'createdAt', 'updatedAt']).entries,
+  ...v.omit(SessionSchema, [
+    'accountId',
+    'userId',
+    'lineContext',
+    'grantedHubTools',
+    'mode',
+    'createdAt',
+    'updatedAt',
+  ]).entries,
   createdAt: v.string(),
   updatedAt: v.string(),
   state: SessionStateSchema,

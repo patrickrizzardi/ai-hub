@@ -8,7 +8,8 @@ import type { DispatchRequest, HubOps } from './contract';
  * the caller already dispatched (sessions/dispatch.ts, both paths, the interrupt included). It
  * answers as soon as the message is handed over, with the session id and nothing else, so the model
  * cannot take the answer for a result; results come from wait_for_agents or as a hub message when
- * the run ends (sessions/reports.ts).
+ * the run ends (sessions/reports.ts). `approve` answers a back brief (sessions/hubOps.ts); only an
+ * approval may have empty text.
  *
  * Not marked read-only: the CLI runs two calls of it from one message one after another. Each
  * answers within seconds, and the agents themselves run side by side either way.
@@ -19,6 +20,7 @@ export const DISPATCH_AGENT_DESCRIPTION = [
   "New agent: give agentId, projectId and text. To continue an agent's session, give sessionId and text instead; it runs in the project it started in. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
   'Several agents can work at once. Agents in different projects can always run in parallel. Two agents in the same project share one folder and one git checkout (files, index, branch), so run them in parallel only when their work does not overlap: never the same files, never git commands that change state (add, commit, checkout, branch) at the same time. Otherwise dispatch them one after another.',
   "A closing reply is the agent's own claim, and anything it started in the background stops when its run ends, so check what matters.",
+  'Some agents send a back brief before they start: their report says so. Approve it with sessionId and approve: true (text optional); send text without approve to add to the task instead.',
   'Never pass your own session id, or the session of an agent above you (one that dispatched you, or dispatched that one): they are waiting on you. When too many agents are already running, the call is refused; wait for some to finish, then dispatch the rest.',
 ].join('\n\n');
 
@@ -42,8 +44,17 @@ const inputSchema = {
     .describe(
       'A session you dispatched earlier, to continue it (instead of agentId and projectId)',
     ),
-  text: z.string().min(1).max(100_000).describe('The message to the agent'),
+  text: z
+    .string()
+    .max(100_000)
+    .describe('The message to the agent; may be empty only with approve'),
   interrupt: z.boolean().optional().describe(INTERRUPT_DESCRIPTION),
+  approve: z
+    .boolean()
+    .optional()
+    .describe(
+      'Only with sessionId, for an agent whose back brief has reached you: true approves it and the agent starts the work, with your text if you give any',
+    ),
 };
 
 type Input = { [K in keyof typeof inputSchema]: z.infer<(typeof inputSchema)[K]> };
@@ -55,17 +66,22 @@ const requestOf = ({
   sessionId,
   text,
   interrupt = false,
+  approve = false,
 }: Input): DispatchRequest | string => {
+  if (text === '' && !(approve && sessionId !== undefined)) {
+    return 'text is empty; only an approval (sessionId and approve: true) may leave it empty.';
+  }
   if (sessionId !== undefined) {
     if (agentId !== undefined || projectId !== undefined) {
       return 'give either agentId and projectId (a new agent) or sessionId (an agent you started), not both.';
     }
-    return { sessionId, text, interrupt };
+    return { sessionId, text, interrupt, approve };
   }
   if (agentId === undefined || projectId === undefined) {
     return 'a new agent needs both agentId and projectId; to continue one, give its sessionId.';
   }
   if (interrupt) return 'interrupt needs the sessionId of a running agent.';
+  if (approve) return 'approve needs the sessionId of the agent whose back brief you approve.';
   return { agentId, projectId, text };
 };
 
