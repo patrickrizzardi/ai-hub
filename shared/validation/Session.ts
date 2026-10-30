@@ -77,6 +77,11 @@ export type SessionCreationAttributes = Optional<
  *  - lastOutcome  how the session's most recent closed run ended; null before any has
  *  - lastRunAt    when the open run started, or else when the last run ended; null before any run
  *  - runCount     how many runs the session has had, the open one included
+ *  - asking       true while this session has a question open that it asked its dispatcher
+ *                 (ask_agent) and nobody has answered; false once it is answered or withdrawn.
+ *                 Kept in process memory with the question, so false after a hub restart
+ *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
+ *                 dispatcher to approve its back brief
  */
 export const sessionStates = ['running', 'waiting', 'idle'] as const;
 
@@ -93,7 +98,6 @@ export const SessionViewSchema = v.object({
     'userId',
     'lineContext',
     'grantedHubTools',
-    'mode',
     'createdAt',
     'updatedAt',
   ]).entries,
@@ -103,6 +107,7 @@ export const SessionViewSchema = v.object({
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
   runCount: count,
+  asking: v.boolean(),
 });
 
 export type SessionView = v.InferOutput<typeof SessionViewSchema>;

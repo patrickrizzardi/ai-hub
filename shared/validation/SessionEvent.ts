@@ -37,6 +37,13 @@
  *                   request's model, `requestedModel` is null, and `message` carries the token
  *                   numbers and the session id (numbers and ids only, still safe to show). Each
  *                   request's numbers are at GET /api/v1/sessions/:id/requests
+ * nudge            the hub's run nudge or context nudge (claude/runWatch.ts) reached the model: it
+ *                   began the hub message at its next tool boundary. `kind` run: the run has been
+ *                   going a long time; `kind` context: its context has grown large. `text` is the
+ *                   hub's wording without its wrapper, as a reloaded transcript shows it (fromHub).
+ *                   Sent once per kind per run at most, when the nudge is delivered, not when it is
+ *                   sent; the agent usually wraps up with a checklist right after. Other hub
+ *                   messages (a wake-up, an answer) send no event
  * turnInterrupted   a message sent with `interrupt` stopped the running turn (sessions/dispatch.ts).
  *                   Sent after that turn's turnEnd (cancelled true) and before any event of the
  *                   turn the message starts. Text the stopped turn streamed is discarded: the model
@@ -82,6 +89,7 @@ export type SessionEventBody =
       terminalReason: string | null;
       undelivered: Array<string>;
     }
+  | { type: 'nudge'; kind: 'run' | 'context'; text: string }
   | { type: 'turnInterrupted' }
   | { type: 'error'; message: string };
 

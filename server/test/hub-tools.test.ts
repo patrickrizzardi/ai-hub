@@ -895,8 +895,8 @@ describe('asking the agent that dispatched you', () => {
   // Bug caught: a dispatcher blocked in wait_for_agents not told of the question until its wait
   // runs out; the question also sent as a hub message on top of the wait's answer; an answer not
   // reaching the blocked asker, or the asker not carrying on after it; the asker's session view not
-  // saying it is waiting while it is blocked; a session nobody dispatched left blocked instead of
-  // refused.
+  // saying it is waiting while it is blocked, or asking while its question is open and not after
+  // it is answered; a session nobody dispatched left blocked instead of refused.
   test(
     'a waiting dispatcher gets the question early, and its answer unblocks the asker',
     async () => {
@@ -924,6 +924,8 @@ describe('asking the agent that dispatched you', () => {
       const childRun = await until(() => runs.find((run) => run.sessionId === child));
       const stateOf = async (sessionId: string): Promise<string> =>
         (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.state as string;
+      const askingOf = async (sessionId: string): Promise<boolean> =>
+        (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.asking as boolean;
       const reaches = async (sessionId: string, state: string): Promise<void> => {
         while ((await stateOf(sessionId)) !== state) await Bun.sleep(2);
       };
@@ -940,11 +942,13 @@ describe('asking the agent that dispatched you', () => {
       expect(early).toContain('Which branch?');
       expect(early).toContain(`Session ${child}: still running`);
       expect(await stateOf(child)).toBe('waiting');
+      expect(await askingOf(child)).toBe(true);
       expect(textOf(await call('answer_agent', { questionId, text: 'Use dev.' }))).toBe(
         'Answer delivered; the agent carries on with it.',
       );
       expect(textOf(await asking)).toBe('Use dev.');
       expect(await stateOf(child)).toBe('running');
+      expect(await askingOf(child)).toBe(false);
       expect(leadRun.sent).toEqual([]);
 
       // released once the wait blocks, or the result would go out as a hub message instead

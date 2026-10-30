@@ -34,7 +34,7 @@ import {
 } from './questions';
 import type { Question } from './questions';
 import { awaitReport, lastActivity, reportTo } from './reports';
-import { markWaiting } from './runState';
+import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from './turns';
 
 /*
@@ -494,7 +494,7 @@ const createWait =
     );
     if (pending.size > 0) {
       // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
-      const resume = markWaiting(caller.sessionId, 'agents');
+      const resume = markSessionWaiting(caller.userId, caller.sessionId, 'agents');
       try {
         await timeOrAbort(waitMs, enough.signal, signal);
       } finally {
@@ -650,7 +650,8 @@ const createAsk =
     const { question, heard } = opened;
     const started = Date.now();
     // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
-    const resume = markWaiting(caller.sessionId, 'answer');
+    // for an ask this is also the push of the question just opened
+    const resume = markSessionWaiting(caller.userId, caller.sessionId, 'answer');
     try {
       if (!heard) {
         sendQuestion(question).catch((error: unknown) => {
@@ -670,6 +671,7 @@ const createAsk =
     }
     const delivered = question.state === 'delivered';
     if (withdrawQuestion(question.id)) {
+      publishSessionUpdated(caller.userId, caller.sessionId);
       return { state: 'unanswered', delivered, waitedMs: Date.now() - started };
     }
     return { state: 'answered', answer: await question.answer };
@@ -678,11 +680,14 @@ const createAsk =
 const createAnswer =
   (caller: OrgCaller): HubOps['answer'] =>
   async (questionId, text) => {
-    if (!answerQuestion(questionId.toLowerCase(), caller.sessionId, text)) {
+    const id = questionId.toLowerCase();
+    const asker = questionsFor(caller.sessionId).find((question) => question.id === id)?.askerId;
+    if (!answerQuestion(id, caller.sessionId, text)) {
       throw new HubToolError(
         'no open question with that questionId was asked of you. It may have been withdrawn: an agent stops waiting for an answer when the hub tool timeout runs out or its run ends.',
       );
     }
+    if (asker !== undefined) publishSessionUpdated(caller.userId, asker);
     return Promise.resolve();
   };
 

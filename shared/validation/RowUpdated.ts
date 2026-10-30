@@ -4,9 +4,10 @@ import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
+import { SessionViewSchema } from './Session';
 
 /*
- * `rowUpdated`: a library row changed on the server after the response that saved it, sent on the
+ * `rowUpdated`: a library row or a session changed on the server after the response that saved it, sent on the
  * user's socket (not tied to a session). It is how a token count measured seconds after a save
  * reaches the client, and how a project's clone, which runs after the request that created it,
  * reports its end. `kind` names the resource and `row` is the whole row as the matching REST
@@ -20,6 +21,13 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('role'), row: RoleSchema }),
   // a project whose clone finished, or failed (status and failure say which)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('project'), row: ProjectSchema }),
+  // a session whose state changed, `row` its view (Session.ts) as GET /api/v1/sessions/:id answers
+  // it. Sent when the session is created, a run of it opens or closes, it starts or stops waiting,
+  // its mode changes, or a question it asked is opened, answered or withdrawn: never per turn or
+  // per tool call. The row is read after the write it reports, so a closed run's row never shows
+  // idle beside the previous run's outcome, and the last row a client receives for a session is
+  // never older than the last change.
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('session'), row: SessionViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

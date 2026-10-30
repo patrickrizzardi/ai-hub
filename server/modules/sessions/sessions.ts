@@ -5,8 +5,11 @@ import Session from '../../database/models/Session';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
 import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
-import { runActivity } from './runState';
-import type { RunActivity } from './runState';
+import { publishRowUpdated } from '../library/rowUpdated';
+import { isAsking } from './questions';
+import { onRunChange } from './runLog';
+import { markWaiting, runActivity } from './runState';
+import type { RunActivity, WaitReason } from './runState';
 
 /*
  * A user's sessions, read. Every read is scoped to the caller: a session that is someone else's
@@ -18,6 +21,11 @@ import type { RunActivity } from './runState';
  * all the sessions of one answer in one query. The tree of a session is everything its agents
  * dispatched, and what they dispatched in turn, down the parent links (migration 23), with what
  * each session cost on its own and with everything below it.
+ *
+ * A view also changes with no request: a run opens or closes, the session waits, its mode turns to
+ * work, a question it asked is opened or answered. publishSessionUpdated sends the owner's open
+ * clients the fresh view as a rowUpdated message (library/rowUpdated.ts) at each of those, called
+ * after the write it reports has landed.
  */
 
 const notFound = (): LibraryError => new LibraryError('No such session', 'notFound');
@@ -38,11 +46,67 @@ const toView = (session: Session, activity: RunActivity | undefined): SessionVie
   lastOutcome: activity?.lastOutcome ?? null,
   lastRunAt: activity?.lastRunAt?.toISOString() ?? null,
   runCount: activity?.runCount ?? 0,
+  asking: isAsking(session.id),
+  mode: session.mode,
 });
 
 const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> => {
   const activity = await runActivity(sessions.map((session) => session.id));
   return sessions.map((session) => toView(session, activity.get(session.id)));
+};
+
+/*
+ * Sends the owner the session's view as it is now, one rowUpdated of kind session. Read when the
+ * push runs, not when it was asked for, and never two reads of one session at once: a change that
+ * comes while the view is being read is read once more after, so the last row sent is never older
+ * than the last change, however the reads finish. A session deleted since has nothing to send. Never
+ * throws and is not awaited: a push that fails is logged, and the client reads over GET on load and
+ * on every reconnect (.claude/rules/transport-and-state.md).
+ */
+const pushing = new Map<string, boolean>();
+
+const pushView = async (userId: number, sessionId: string): Promise<void> => {
+  if (pushing.has(sessionId)) {
+    pushing.set(sessionId, true);
+    return;
+  }
+  try {
+    do {
+      pushing.set(sessionId, false);
+      const session = await Session.findOne({ where: { id: sessionId, userId } });
+      if (session === null) return;
+      for (const row of await viewsOf([session])) {
+        publishRowUpdated(userId, { type: 'rowUpdated', kind: 'session', row });
+      }
+    } while (pushing.get(sessionId) === true);
+  } finally {
+    pushing.delete(sessionId);
+  }
+};
+
+export const publishSessionUpdated = (userId: number, sessionId: string): void => {
+  pushView(userId, sessionId).catch((error: unknown) => {
+    console.error(`Pushing session ${sessionId} failed`, error);
+  });
+};
+
+// markWaiting (runState.ts), with the session's view pushed as the wait starts and as it ends.
+export const markSessionWaiting = (
+  userId: number,
+  sessionId: string,
+  reason: WaitReason,
+): (() => void) => {
+  const resume = markWaiting(sessionId, reason);
+  publishSessionUpdated(userId, sessionId);
+  return () => {
+    resume();
+    publishSessionUpdated(userId, sessionId);
+  };
+};
+
+// Pushes a session's view when a run of it opens or closes; the app wires it once at start.
+export const watchSessions = (): void => {
+  onRunChange(publishSessionUpdated);
 };
 
 // The row of a session the user owns, or notFound. The id is checked for shape first, because the

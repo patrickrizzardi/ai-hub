@@ -572,18 +572,6 @@
 - **Trigger** — The job close and handoff build, or the first agent run whose closing reply carries
   out-of-scope findings.
 
-## A nudge reaches the agent but no live event tells the client
-
-- **What** — A run nudge or context nudge (`server/modules/claude/runWatch.ts`) goes into the run as a
-  hub message; the websocket carries no event when it is sent or delivered (its id is kept out of
-  `messageDelivered` and `undelivered`, which are the client's own messages). A reloaded transcript
-  shows it, flagged `fromHub`; the live view sees only the agent wrapping up.
-- **Why deferred** — No UI exists, and the event's shape (a turnNotice kind, or a message of its
-  own carrying the text) is the UI's call.
-- **Cost later** — A user watching live sees an agent stop early with a checklist and no reason. The
-  fix is one event emitted in `trackDelivery` when a hub id starts (`claude/execute.ts`).
-- **Trigger** — The session UI being built.
-
 ## The Library's Tools tab shows no token cost per tool
 
 - **What** — The agent editor's Tools tab lists tools grouped built-in or custom and by category,
@@ -780,23 +768,6 @@
 - **Trigger** — The owner wanting a seat to dispatch past an intermediate level, or a chart where a
   consult line is being used to skip a level.
 
-## A session's state and outcome are not pushed over the websocket
-
-- **What** — A session's state (`running`, `waiting`, `idle`), last outcome and run count are on
-  every session view (`GET /api/v1/sessions`, `/:id`, `/:id/children`, `/:id/tree`), read when the
-  client asks. Nothing tells a client when they change: no "row updated" message for a session, and
-  none of the activity events the running canvas animates along its lines (a session spawned,
-  waiting on its agents, messaging one, finished). A client sees a change only on its next GET.
-- **Why deferred** — The library branch has a "row updated" push for library rows that sessions
-  should reuse once it is merged; building a second mechanism here would duplicate it. The edge
-  events' shapes are the running canvas's call.
-- **Cost later** — Until then a sessions page or canvas has to poll. Fix: send the session's fresh
-  view as a row-updated message when a run opens, closes or starts or stops waiting
-  (`sessions/runLog.ts`, `sessions/runState.ts`), sent after the run's row is written so a client
-  that reads it never sees idle beside the previous outcome; and emit the edge events from
-  dispatch, wait, the wake-up and the run's close.
-- **Trigger** — The library branch being merged, or the running canvas being built.
-
 ## Bulk role preview loads every agent on each tick
 
 - **What** — `planBulk` in `server/modules/library/bulkItemRoles.ts` loads and resolves all of the
@@ -918,3 +889,19 @@
   the consult block's text.
 - **Trigger** — A consultant that runs away or a seat that needs to stop one, or the consult block
   being edited next.
+
+## Loose ends from pushing a session's state over the websocket
+
+- **What** — Two gaps. `createAsk` (`sessions/hubOps.ts`) opens a question and withdraws it with no
+  `finally`, so an exception between the two leaves the question open: the session's `asking`
+  field then stays true and `wait_for_agents` keeps returning at once for its dispatcher. And the
+  stall watchdog test ("kills a stalled run that does not wind down…" in `run-watch.test.ts`)
+  failed once in three full runs; the failure was not reproduced alone, and nobody ran a baseline
+  without the push work, so it may predate it.
+- **Why deferred** — The leak needs an exception in a short window and a hub restart clears it
+  (questions live in process memory). The flake could not be reproduced, so there is nothing yet to
+  fix or to delete.
+- **Cost later** — A stuck `asking` shows a canvas node as asking forever, and a dispatcher that
+  keeps waking with nothing to do. The fix is a `try`/`finally` around the withdraw.
+- **Trigger** — A node stuck on asking, or the watchdog test failing a second time (then fix or
+  delete it, never retry).

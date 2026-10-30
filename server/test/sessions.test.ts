@@ -1974,7 +1974,9 @@ describe("a session's state, runs and tree", () => {
 
   // Medium tier (the session view and the runs endpoint). Bug caught: a running session shown
   // idle or an ended one still running, the last outcome or run count wrong or stale, a cancel
-  // recorded as a finish, runs listed oldest first or paged wrongly, or the run time missing.
+  // recorded as a finish, runs listed oldest first or paged wrongly, or the run time missing; over
+  // the socket, a run's open and close not pushed as session rows in order, or a closed run pushed
+  // as idle beside the previous run's outcome.
   test(
     'shows a run as running, then how it ended, and lists the runs newest first',
     async () => {
@@ -1994,6 +1996,27 @@ describe("a session's state, runs and tree", () => {
         socket.send({ type: 'cancel', sessionId });
         const stopped = await viewWhen(u.user, sessionId, (view) => view.lastOutcome === 'stopped');
         expect(stopped).toMatchObject({ state: 'idle', runCount: 2 });
+
+        // the same states arrived on the socket, as session rows in order, none a closed run's
+        // row with the previous run's outcome (a push read before the close landed)
+        const isRow = (m: { type: string; kind?: string; row?: { id: string } }): boolean =>
+          m.type === 'rowUpdated' && m.kind === 'session' && m.row?.id === sessionId;
+        await socket.next((m) => isRow(m) && m.row.lastOutcome === 'stopped');
+        const pushed: Array<SessionView> = socket.received.filter(isRow).map((m) => m.row);
+        const at = (state: string, lastOutcome: string | null, runCount: number): number =>
+          pushed.findIndex(
+            (row) =>
+              row.state === state && row.lastOutcome === lastOutcome && row.runCount === runCount,
+          );
+        const order = [
+          at('running', null, 1),
+          at('idle', 'finished', 1),
+          at('running', 'finished', 2),
+          at('idle', 'stopped', 2),
+        ];
+        expect(order.every((index, i) => index > (order[i - 1] ?? -1))).toBe(true);
+        expect(at('idle', null, 1)).toBe(-1);
+        expect(at('idle', 'finished', 2)).toBe(-1);
 
         const path = `/api/v1/sessions/${sessionId}/runs`;
         const { runs } = v.parse(SessionRunsSchema, (await h.api(u.user, 'GET', path)).json);
