@@ -58,6 +58,10 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
         delay = retryFrom;
         open.current = {
           send: (frame): boolean => {
+            // a half-open socket (closing, or dropped without a close event yet) swallows a frame
+            if (attempt.readyState !== WebSocket.OPEN) {
+              return false;
+            }
             attempt.send(frame);
             return true;
           },

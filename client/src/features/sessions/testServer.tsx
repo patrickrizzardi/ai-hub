@@ -73,6 +73,8 @@ const stored = (index: number, role: 'user' | 'assistant', text: string): Transc
 });
 
 export interface FakeSocket extends SocketLike {
+  /** Settable so a test can make the socket half-open. */
+  readyState: number;
   /** Every frame the page sent, parsed. */
   readonly sent: Array<Record<string, unknown>>;
   open: () => Promise<void>;
@@ -91,6 +93,7 @@ const fakeSocket = (): FakeSocket => {
     onopen: null,
     onmessage: null,
     onclose: null,
+    readyState: 1,
     sent: [],
     send: (data) => {
       socket.sent.push(JSON.parse(data) as Record<string, unknown>);

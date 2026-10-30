@@ -24,7 +24,7 @@ export type Part =
   | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string };
 
 export type Entry =
-  | { kind: 'user'; key: string; text: string; who: string }
+  | { kind: 'user'; key: string; text: string; who: string; undelivered: boolean }
   | { kind: 'agent'; key: string; parts: ReadonlyArray<Part> };
 
 interface Atom {
@@ -35,7 +35,7 @@ interface Atom {
   readonly ms: number | null;
   readonly anchor?: number | undefined;
   readonly body:
-    | { kind: 'user'; text: string; who: string }
+    | { kind: 'user'; text: string; who: string; undelivered: boolean }
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'thinking'; text: string; seconds: number }
     | { kind: 'notice'; tone: 'warn' | 'info'; text: string }
@@ -65,7 +65,7 @@ const storedAtom = (message: TranscriptMessage, dispatcher: string | null): Atom
   } else if (message.interrupted) {
     who = 'You · interrupted the step';
   }
-  return { ...base, body: { kind: 'user', text: message.text, who } };
+  return { ...base, body: { kind: 'user', text: message.text, who, undelivered: false } };
 };
 
 const liveAtoms = (live: LiveSession): Array<Atom> =>
@@ -73,7 +73,18 @@ const liveAtoms = (live: LiveSession): Array<Atom> =>
     const base = { key: item.key, ms: null };
     switch (item.kind) {
       case 'user':
-        return [{ ...base, body: { kind: 'user', text: item.text, who: 'You' } }];
+        return [
+          {
+            ...base,
+            anchor: item.anchor,
+            body: {
+              kind: 'user',
+              text: item.text,
+              who: 'You',
+              undelivered: item.undelivered === true,
+            },
+          },
+        ];
       case 'answer':
         return [
           { ...base, anchor: item.anchor, body: { kind: 'say', text: item.text, cut: item.cut } },
@@ -191,7 +202,13 @@ export const assembleTranscript = ({
   const entries: Array<Entry> = [];
   for (const atom of atoms) {
     if (atom.body.kind === 'user') {
-      entries.push({ kind: 'user', key: atom.key, text: atom.body.text, who: atom.body.who });
+      entries.push({
+        kind: 'user',
+        key: atom.key,
+        text: atom.body.text,
+        who: atom.body.who,
+        undelivered: atom.body.undelivered,
+      });
       continue;
     }
     const part = partOf(atom);

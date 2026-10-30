@@ -9,6 +9,8 @@ export interface SocketLike {
   onopen: ((event: Event) => void) | null;
   onmessage: ((event: MessageEvent) => void) | null;
   onclose: ((event: CloseEvent) => void) | null;
+  /** The browser's `readyState`; only `WebSocket.OPEN` (1) accepts a frame. */
+  readonly readyState: number;
   /** Queues one text frame; only called once `onopen` has fired. */
   send: (data: string) => void;
   close: () => void;

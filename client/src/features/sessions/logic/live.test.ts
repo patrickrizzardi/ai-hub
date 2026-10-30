@@ -69,6 +69,7 @@ test('an interrupt marks the stopped turn’s streamed text discarded and settle
     sessionId: id,
     through: 1,
     total: 7,
+    generation: 0,
   });
   const [kept] = live.items.filter((item) => item.kind === 'answer');
   expect(kept).toMatchObject({ cut: 'discarded', text: 'half a thou', anchor: 7 });
@@ -81,14 +82,51 @@ test('an error ends the turn, drops queued messages with a notice, and the notic
     sent('go'),
     sent('wait for me', true),
     event({ type: 'error', message: 'The agent crashed' }),
-    { type: 'settle', sessionId: id, through: 1, total: 2 },
+    { type: 'settle', sessionId: id, through: 1, total: 2, generation: 0 },
   );
   expect(live.open).toBe(false);
   expect(live.queued).toEqual([]);
   expect(texts(live.items)).toEqual([
+    'go',
     'The agent crashed',
     '1 message you sent was not delivered: the turn failed',
   ]);
+});
+
+// Bug: a turn that ends in an error stores nothing, and settle drops the user's sent message, so it vanishes with no sign it was never delivered. Tier: High (reducer; error persistence contract in SessionEvent.ts).
+test('a message sent into a turn that errors stays after settle, marked undelivered and anchored', () => {
+  const live = run(sent('go'), event({ type: 'error', message: 'boom' }), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 4,
+    generation: 0,
+  });
+  const [user] = live.items.filter((item) => item.kind === 'user');
+  expect(user).toMatchObject({ text: 'go', undelivered: true, anchor: 4 });
+});
+
+// Bug: a settle still in flight when the socket reconnects lands against the restarted turn counter and wipes the new turn's streamed items. Tier: High (reducer; reset restarts the counter the settle compares against).
+test('a settle that started before a reset is ignored, one started after it applies', () => {
+  const before = run(sent('one'), answer('first'), turnEnd()).generation;
+  expect(before).toBe(0);
+  const afterReset = [sent('one'), answer('first'), turnEnd(), { type: 'reset' } as LiveAction];
+  const stale = run(...afterReset, sent('two'), answer('second'), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 2,
+    generation: before,
+  });
+  expect(texts(stale.items)).toEqual(['two', 'second']);
+  const fresh = run(...afterReset, sent('two'), answer('second'), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 2,
+    generation: stale.generation,
+  });
+  expect(texts(fresh.items)).toEqual([]);
 });
 
 // Bug: the nudge never reaches the screen, or a nudge the transcript already holds as a hub message shows twice after reload. Tier: Medium (live notice with a reload rule).
@@ -110,7 +148,7 @@ test('a nudge shows as a notice that settle drops, a stop notice settle keeps', 
   ]);
   const settled = liveReducer(
     { [id]: live },
-    { type: 'settle', sessionId: id, through: 1, total: 3 },
+    { type: 'settle', sessionId: id, through: 1, total: 3, generation: 0 },
   )[id];
   expect(texts(settled?.items ?? [])).toEqual(['A safety check stopped a request.']);
 });
@@ -122,6 +160,7 @@ test('settle drops only the turns the transcript holds', () => {
     sessionId: id,
     through: 1,
     total: 2,
+    generation: 0,
   });
   expect(kinds(live.items)).toEqual(['answer']);
   expect(texts(live.items)).toEqual(['second answer']);

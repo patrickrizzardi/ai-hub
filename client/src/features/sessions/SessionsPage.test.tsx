@@ -87,3 +87,21 @@ test('a message sent mid-turn queues, Stop and send sends it with interrupt, and
   });
   expect(await screen.findByText(/Run-time nudge: This run has been going/)).toBeDefined();
 });
+
+// Bug: a send on a half-open socket reports success, so the draft is cleared and the message is lost with no sign. Tier: Medium (the Composer's not-sent flow).
+test('a send while the socket is not open keeps the draft and says nothing was sent', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  const box = await screen.findByRole('textbox', { name: 'Message planner' });
+  await user.type(box, 'are you there');
+  await server.socket.open();
+  server.socket.readyState = 2;
+  const sentBefore = server.socket.sent.length;
+  await user.keyboard('{Control>}{Enter}{/Control}');
+
+  expect(server.socket.sent).toHaveLength(sentBefore);
+  expect(await screen.findByText(/nothing was sent/)).toBeDefined();
+  expect((box as HTMLTextAreaElement).value).toBe('are you there');
+});

@@ -46,8 +46,16 @@ const pageSize = 1_000;
  * What a session's conversation said, the words only. A transcript only grows and a message's
  * index never changes, so a re-read asks for what follows the last message held (`after`) and
  * appends it, instead of reading the whole conversation again.
+ *
+ * While the live copy still holds turns the transcript will contain (`holdsLive`), nothing but
+ * the turn's own end re-reads it: a remount or the browser coming back online would append words
+ * the live items already show, and they would appear twice. The socket's reconnect clears the live
+ * copy and invalidates the query, so the reload after a gap stays authoritative.
  */
-export const useTranscript = (id: string | null): UseQueryResult<Transcript, ApiError> => {
+export const useTranscript = (
+  id: string | null,
+  holdsLive: boolean,
+): UseQueryResult<Transcript, ApiError> => {
   const request = useRequest();
   const client = useQueryClient();
   return useQuery({
@@ -70,7 +78,8 @@ export const useTranscript = (id: string | null): UseQueryResult<Transcript, Api
       }
     },
     enabled: id !== null,
-    // a refetch mid-turn could hold a message the live copy still shows, and show it twice
     refetchOnWindowFocus: false,
+    refetchOnMount: !holdsLive,
+    refetchOnReconnect: !holdsLive,
   });
 };

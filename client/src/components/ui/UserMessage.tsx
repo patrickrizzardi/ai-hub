@@ -14,6 +14,8 @@ interface UserMessageProps {
   readonly who?: string;
   /** Takes the whole width of its column, as in the narrow agent pane, instead of 80%. */
   readonly fill?: boolean;
+  /** The turn it started failed before the agent saw it: amber outline instead of the cyan tint. */
+  readonly undelivered?: boolean;
 }
 
 /**
@@ -24,10 +26,16 @@ export const UserMessage = ({
   source,
   who = 'You',
   fill = false,
+  undelivered = false,
 }: UserMessageProps): ReactElement => (
   <div className={cx('grid gap-1 justify-self-end', fill ? 'w-full' : 'max-w-[80%]')}>
     <span className="text-right text-small leading-none font-medium text-dim">{who}</span>
-    <div className={cx(bubbleLook, 'bg-acc-tint ring-acc-hair')}>
+    <div
+      className={cx(
+        bubbleLook,
+        undelivered ? 'bg-warn-wash ring-warn-hair' : 'bg-acc-tint ring-acc-hair',
+      )}
+    >
       <Markdown source={source} size="bubble" />
     </div>
   </div>

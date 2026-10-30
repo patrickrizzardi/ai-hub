@@ -20,7 +20,16 @@ export interface LiveContext {
 export type CutState = 'stopped' | 'discarded';
 
 export type LiveItem =
-  | { kind: 'user'; key: string; turn: number; text: string; at: number }
+  | {
+      kind: 'user';
+      key: string;
+      turn: number;
+      text: string;
+      at: number;
+      /** The turn ended in an error, which stores nothing: the message never reached the agent. */
+      undelivered?: boolean;
+      anchor?: number;
+    }
   | {
       kind: 'thinking';
       key: string;
@@ -76,6 +85,11 @@ export interface LiveSession {
   readonly context: LiveContext | null;
   readonly totalUsd: number | null;
   readonly seq: number;
+  /**
+   * Resets so far. A settle belongs to the generation it started in: after a reset the turn
+   * counter restarts, and an older settle's `through` would drop the new turn's items.
+   */
+  readonly generation: number;
 }
 
 export type LiveState = Readonly<Record<string, LiveSession>>;
@@ -90,6 +104,7 @@ export const emptyLive: LiveSession = {
   context: null,
   totalUsd: null,
   seq: 0,
+  generation: 0,
 };
 
 export type LiveAction =
@@ -101,7 +116,14 @@ export type LiveAction =
   /** The user stopped the turn: messages still waiting for it are dropped with it. */
   | { type: 'cancelled'; sessionId: string; at: number }
   /** The transcript now holds turns before `through`; `total` is its length. */
-  | { type: 'settle'; sessionId: string; through: number; total: number }
+  | {
+      type: 'settle';
+      sessionId: string;
+      through: number;
+      total: number;
+      /** The session's `generation` when the settle started; a settle from before a reset is ignored. */
+      generation: number;
+    }
   | { type: 'reset' };
 
 const plural = (count: number): string => (count === 1 ? 'message' : 'messages');
@@ -181,6 +203,14 @@ const ended = (s: LiveSession, cut: CutState | null): LiveSession => ({
       : s.items.map((item) =>
           item.kind === 'answer' && item.turn === s.turn ? { ...item, cut } : item,
         ),
+});
+
+/** The turn failed and stored nothing: the messages it was handed never reached the agent. */
+const undelivered = (s: LiveSession): LiveSession => ({
+  ...s,
+  items: s.items.map((item) =>
+    item.kind === 'user' && item.turn === s.turn ? { ...item, undelivered: true } : item,
+  ),
 });
 
 /** Drops the queue with a notice: those messages will never reach the agent. */
@@ -285,7 +315,7 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
     case 'error':
       return ended(
         dropQueue(
-          notice(s, { tone: 'warn', text: event.message, keep: true }, at),
+          notice(undelivered(s), { tone: 'warn', text: event.message, keep: true }, at),
           'the turn failed',
           at,
         ),
@@ -312,7 +342,13 @@ const onFlow = (s: LiveSession, message: FlowMessage, at: number): LiveSession =
 
 /** What `settle` keeps of an ended turn: text and notices the transcript will never hold. */
 const survivesSettle = (item: LiveItem): boolean =>
-  (item.kind === 'answer' && item.cut !== null) || (item.kind === 'notice' && item.keep);
+  (item.kind === 'answer' && item.cut !== null) ||
+  (item.kind === 'notice' && item.keep) ||
+  (item.kind === 'user' && item.undelivered === true);
+
+/** Whether `settle` has something to drop: a turn is open, or items the transcript will hold. */
+export const awaitsSettle = (s: LiveSession): boolean =>
+  s.open || s.items.some((item) => !survivesSettle(item));
 
 const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
   switch (action.type) {
@@ -349,13 +385,16 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
     case 'cancelled':
       return dropQueue(s, 'the turn was stopped first', action.at);
     case 'settle':
+      if (action.generation !== s.generation) {
+        return s;
+      }
       return {
         ...s,
         items: s.items
           .filter((item) => item.turn >= action.through || survivesSettle(item))
           .map((item) =>
             item.turn < action.through &&
-            (item.kind === 'answer' || item.kind === 'notice') &&
+            (item.kind === 'answer' || item.kind === 'notice' || item.kind === 'user') &&
             item.anchor === undefined
               ? { ...item, anchor: action.total }
               : item,
@@ -386,7 +425,13 @@ const sessionOf = (action: LiveAction): string | null => {
 
 export const liveReducer = (state: LiveState, action: LiveAction): LiveState => {
   if (action.type === 'reset') {
-    return {};
+    // every session's items go, but its generation is kept and bumped so a settle already in flight can tell
+    return Object.fromEntries(
+      Object.entries(state).map(([key, s]) => [
+        key,
+        { ...emptyLive, generation: s.generation + 1 },
+      ]),
+    );
   }
   const id = sessionOf(action);
   if (id === null) {

@@ -18,6 +18,7 @@ import { cx } from '@/lib/cx';
 import { useTranscript } from '../api/queries';
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession, QueuedItem } from '../logic/live';
+import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { agentStatus, clockOf, descendants, stepLine } from '../logic/present';
@@ -149,8 +150,8 @@ export const SessionStream = ({
   onSelectAgent,
   onStopAndSend,
 }: SessionStreamProps): ReactElement => {
-  const transcript = useTranscript(session.id);
   const live = useLiveSession(store, session.id);
+  const transcript = useTranscript(session.id, awaitsSettle(live));
   const entries = useMemo(
     () =>
       assembleTranscript({
@@ -255,7 +256,13 @@ export const SessionStream = ({
         ) : null}
         {entries.map((entry) =>
           entry.kind === 'user' ? (
-            <UserMessage key={entry.key} source={entry.text} who={entry.who} fill={compact} />
+            <UserMessage
+              key={entry.key}
+              source={entry.text}
+              who={entry.undelivered ? `${entry.who} · not delivered` : entry.who}
+              undelivered={entry.undelivered}
+              fill={compact}
+            />
           ) : (
             <AgentMessage key={entry.key} name={name}>
               {entry.parts.map(renderPart)}

@@ -9,7 +9,7 @@ import * as v from 'valibot';
 
 import { applyRowUpdated } from '../../library/api/cache';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
-import { readRowUpdated } from '../../library/api/useLibrarySocket';
+import { readRowUpdated } from '../../library/api/rowUpdated';
 import type { LiveStore } from '../logic/liveStore';
 import { sessionKeys, swapSession } from './cache';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
@@ -110,7 +110,8 @@ export const useSessionSocket = ({
           const { event } = frame;
           const state = store.dispatch({ type: 'event', event, at: Date.now() });
           if (event.type === 'turnEnd' || event.type === 'error') {
-            inBackground(settle(event.sessionId, state[event.sessionId]?.turn ?? 0));
+            const live = state[event.sessionId];
+            inBackground(settle(event.sessionId, live?.turn ?? 0, live?.generation ?? 0));
           }
           return;
         }
@@ -161,7 +162,7 @@ export const useSessionSocket = ({
    * The turn is over and the server has stored its words: read them, then drop the live copy.
    * A transcript nobody has loaded has nothing to refresh; its first read holds everything.
    */
-  const settle = async (sessionId: string, through: number): Promise<void> => {
+  const settle = async (sessionId: string, through: number, generation: number): Promise<void> => {
     const key = sessionKeys.transcript(sessionId);
     if (client.getQueryData<Transcript>(key) !== undefined) {
       await client.refetchQueries({ queryKey: key, type: 'all' });
@@ -174,6 +175,7 @@ export const useSessionSocket = ({
       type: 'settle',
       sessionId,
       through,
+      generation,
       total: client.getQueryData<Transcript>(key)?.total ?? Number.POSITIVE_INFINITY,
     });
   };
