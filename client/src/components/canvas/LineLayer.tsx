@@ -1,4 +1,4 @@
-import type { ReactElement } from 'react';
+import type { CSSProperties, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -16,6 +16,13 @@ export interface DrawnPath {
   readonly preview?: boolean;
   /** Not a line of the chart (the owner's own): it is drawn but cannot be clicked. */
   readonly inert?: boolean;
+  /**
+   * How the line reads against the selection on a live view: `traced` is on the path being
+   * followed (heavier), `dimmed` is off it, `finished` is a line whose session is done (half faded).
+   */
+  readonly tone?: 'traced' | 'dimmed' | 'finished';
+  /** The line draws itself in once, from its start to its head, as it first appears. */
+  readonly drawIn?: boolean;
 }
 
 interface LineLayerProps {
@@ -80,11 +87,30 @@ const widthOf = (line: DrawnPath): string => {
   if (line.selected === true) {
     return '[stroke-width:calc(3.25px*var(--ls,1))]';
   }
+  if (line.tone === 'traced') {
+    return '[stroke-width:calc(3px*var(--ls,1))]';
+  }
   if (line.preview === true) {
     return '[stroke-width:calc(2px*var(--ls,1))]';
   }
   return '[stroke-width:calc(1.5px*var(--ls,1))] group-hover/line:[stroke-width:calc(2.25px*var(--ls,1))]';
 };
+
+const fades = { dimmed: 'opacity-25', finished: 'opacity-50' };
+
+/** The path's length in world units, for the stroke that draws it in (a little over, so the end lands). */
+const lengthOf = (pts: ReadonlyArray<Point>): number =>
+  pts.reduce(
+    (sum, point, index) =>
+      sum +
+      (index === 0
+        ? 0
+        : Math.abs(point[0] - (pts[index - 1]?.[0] ?? 0)) +
+          Math.abs(point[1] - (pts[index - 1]?.[1] ?? 0))),
+    0,
+  ) *
+    1.04 +
+  4;
 
 const dashOf = (line: DrawnPath): string => {
   const bad = line.bad === true;
@@ -125,7 +151,14 @@ export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => 
         dot = 'fill-region [stroke-width:calc(1.5px*var(--ls,1))]';
       }
       return (
-        <g key={line.id} data-line={line.id} className="group/line">
+        <g
+          key={line.id}
+          data-line={line.id}
+          className={cx(
+            'group/line',
+            line.tone === undefined || line.tone === 'traced' ? '' : fades[line.tone],
+          )}
+        >
           {line.preview === true || line.inert === true ? null : (
             <path
               d={d}
@@ -141,7 +174,15 @@ export const LineLayer = ({ paths, onSelect }: LineLayerProps): ReactElement => 
             strokeLinejoin="round"
             strokeLinecap="round"
             markerEnd={`url(#org-head-${bad ? 'bad-' : ''}${line.kind})`}
-            className={cx(stroke, dashOf(line), widthOf(line))}
+            style={
+              line.drawIn === true ? ({ '--len': lengthOf(line.pts) } as CSSProperties) : undefined
+            }
+            className={cx(
+              stroke,
+              dashOf(line),
+              widthOf(line),
+              line.drawIn === true && 'animate-line-draw',
+            )}
           />
           {line.preview === true || start === undefined ? null : (
             <circle

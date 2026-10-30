@@ -30,6 +30,8 @@ export interface CanvasApi {
   /** The world rectangle on screen now. */
   readonly visibleRect: () => { x: number; y: number; w: number; h: number };
   readonly fit: (animate?: boolean) => void;
+  /** Moves the camera so a world point is in the middle of the canvas, keeping the zoom. */
+  readonly centreOn: (worldX: number, worldY: number) => void;
   /** Moves keyboard focus to the canvas, so its keys work after a press on a node. */
   readonly focus: () => void;
   /** Space is held: a press on a node pans instead of grabbing the node. */
@@ -134,10 +136,11 @@ export const Canvas = ({
       },
       visibleRect: (): Rect => viewRect(viewRef.current, sizeRef.current),
       fit,
+      centreOn,
       focus: (): void => host.current?.focus({ preventScroll: true }),
       panHeld: (): boolean => space.current,
     }),
-    [fit, host, viewRef, sizeRef],
+    [fit, centreOn, host, viewRef, sizeRef],
   );
   useImperativeHandle(ref, () => api, [api]);
 

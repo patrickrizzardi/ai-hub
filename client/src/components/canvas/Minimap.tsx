@@ -6,9 +6,25 @@ import { cx } from '@/lib/cx';
 import type { MapFrame, Rect, Size, View } from './view';
 import { mapFrame, viewRect } from './view';
 
+/** What an item's rectangle is filled with on the minimap (cyan, dim cyan, amber, red, grey). */
+export type MapTone = 'on' | 'run' | 'wait' | 'warn' | 'crit' | 'faint';
+
+const mapFills: Record<MapTone, string> = {
+  on: 'fill-acc',
+  run: 'fill-acc',
+  wait: 'fill-acc-deep',
+  warn: 'fill-warn',
+  crit: 'fill-crit',
+  faint: 'fill-faint',
+};
+
 export interface CanvasItem extends Rect {
-  /** `on` fills the item cyan: the selection. */
-  readonly tone?: 'on';
+  /** `on` fills the item cyan: the selection. A live view colours each item by its state. */
+  readonly tone?: MapTone;
+  /** Counts toward what Fit and the minimap frame, but is not drawn on the minimap. */
+  readonly frameOnly?: boolean;
+  /** Outlined on the minimap: the picked item on a view that colours by state. */
+  readonly picked?: boolean;
 }
 
 const MAP: Size = { w: 200, h: 132 };
@@ -87,17 +103,22 @@ export const Minimap = ({ items, view, size, onCenter }: MinimapProps): ReactEle
         className="absolute inset-0 size-full"
         aria-hidden="true"
       >
-        {items.map((item, index) => (
-          <rect
-            key={index}
-            className={cx(item.tone === 'on' ? 'fill-acc' : 'fill-hover')}
-            x={(item.x - frame.bx) * frame.s + frame.ox}
-            y={(item.y - frame.by) * frame.s + frame.oy}
-            width={Math.max(2, item.w * frame.s)}
-            height={Math.max(2, item.h * frame.s)}
-            rx={1}
-          />
-        ))}
+        {items
+          .filter((item) => item.frameOnly !== true)
+          .map((item, index) => (
+            <rect
+              key={index}
+              className={cx(
+                item.tone === undefined ? 'fill-hover' : mapFills[item.tone],
+                item.picked === true && 'stroke-fg [stroke-width:1.5]',
+              )}
+              x={(item.x - frame.bx) * frame.s + frame.ox}
+              y={(item.y - frame.by) * frame.s + frame.oy}
+              width={Math.max(2, item.w * frame.s)}
+              height={Math.max(2, item.h * frame.s)}
+              rx={1}
+            />
+          ))}
       </svg>
       <div
         className="absolute cursor-grab bg-acc-soft ring-1 ring-acc ring-inset"

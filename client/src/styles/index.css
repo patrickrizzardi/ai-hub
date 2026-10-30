@@ -109,6 +109,10 @@
   --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
   --animate-spinner: spinner 0.8s linear infinite;
   --animate-caret: caret 1s steps(2) infinite;
+  /* the org chart's Running view: a line draws in, its node fades in as it lands, a message travels */
+  --animate-line-draw: line-draw 1s linear backwards;
+  --animate-node-in: node-in 450ms ease-out 550ms backwards;
+  --animate-travel: travel 1.8s linear backwards;
   --radius-box: 4px; /* checkboxes */
 
   @keyframes pulse-dot {
@@ -126,6 +130,32 @@
   @keyframes spinner {
     to {
       transform: rotate(360deg);
+    }
+  }
+
+  @keyframes line-draw {
+    from {
+      stroke-dasharray: var(--len);
+      stroke-dashoffset: var(--len);
+    }
+    to {
+      stroke-dasharray: var(--len);
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes node-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  @keyframes travel {
+    from {
+      offset-distance: 0%;
+    }
+    to {
+      offset-distance: 100%;
     }
   }
 }
