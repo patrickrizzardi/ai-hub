@@ -306,7 +306,8 @@ const finish = async ({ turn, fake }: Started): Promise<void> => {
 describe('the run time nudge', () => {
   // Medium tier. Bug caught: a lead blocked in wait_for_agents nudged for time it spent waiting, a
   // nudge sent twice in one run, a second run inheriting the first's clock (never nudged, or nudged
-  // at once), or the nudge reported to the client as its own message or carried into a new run.
+  // at once), or the nudge reported to the client as its own message or carried into a new run, or
+  // delivered into the run with no nudge event for the live view.
   test('fires once per run after its active time, leaving out time spent waiting', async () => {
     await only({ runNudgeSeconds: 60 });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
@@ -334,6 +335,14 @@ describe('the run time nudge', () => {
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
       expect(first.events.filter((event) => event.type === 'messageDelivered')).toEqual([]);
+      expect(first.events.filter((event) => event.type === 'nudge')).toEqual([
+        {
+          type: 'nudge',
+          kind: 'run',
+          text: hubMessages.RUN_NUDGE_TEXT,
+          sessionId: first.sessionId,
+        },
+      ]);
       expect(first.events.at(-1)).toMatchObject({ type: 'turnEnd', undelivered: [] });
 
       // the next run of the same session starts its own clock

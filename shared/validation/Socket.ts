@@ -50,6 +50,29 @@ export const ClientMessageSchema = v.variant('type', [
 export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
 
 /*
+ * `flow`: one hub message went from one session to another, sent once per message when the hub
+ * sends it, never per delivery attempt. `line` is consult when it travels a consult line (to or from
+ * a consultant session, mode consult), else delegate. `what`:
+ *  - debrief   the closing report a dispatched session sends up when its run ends, the run finished
+ *  - backBrief that report when the run was a back brief (mode brief)
+ *  - failure   that report when the run did not finish (failed, stopped, stalled or interrupted);
+ *              a failed back brief is a failure
+ *  - message   every other one: a dispatch's text, an addendum, an approval, a consult question, a
+ *              question asked up the line (ask_agent), its answer, and a consultant's reply
+ * From the sender to the receiver: a dispatch goes parent to child, a report or a question child
+ * to parent, an answer parent to child. A message the user types is no flow.
+ */
+export const FlowMessageSchema = v.object({
+  type: v.literal('flow'),
+  fromSessionId: SessionIdSchema,
+  toSessionId: SessionIdSchema,
+  line: v.picklist(['delegate', 'consult']),
+  what: v.picklist(['message', 'backBrief', 'debrief', 'failure']),
+});
+
+export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
+
+/*
  * What the server sends: the session events of every session the connection follows (each carries
  * its sessionId), plus
  *
@@ -57,13 +80,17 @@ export type ClientMessage = v.InferOutput<typeof ClientMessageSchema>;
  * pong        the answer to ping
  * error       a client message was refused; `message` is safe to show a user. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
- * rowUpdated  a library row (agent, rule, runbook, role) or a project changed on the server after the
- *             response that saved it, carrying the fresh row (RowUpdated.ts). Sent to every
- *             connection of the row's owner, whatever session it follows.
+ * rowUpdated  a library row (agent, rule, runbook, role), a project or a session changed on the
+ *             server after the response that saved it, carrying the fresh row (RowUpdated.ts; a
+ *             session's is its tree entry, state and costs included). Sent to every connection of
+ *             the row's owner, whatever session it follows.
+ * flow        a hub message went from one session to another (FlowMessage above). Sent like
+ *             rowUpdated, to every connection of the owner, with no subscribe.
  */
 export type ServerMessage =
   | SessionEvent
   | RowUpdatedMessage
+  | FlowMessage
   | { type: 'subscribed'; sessionId: string }
   | { type: 'pong' }
   | { type: 'error'; message: string };
