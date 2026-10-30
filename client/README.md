@@ -55,6 +55,12 @@ exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog`, `Tabs` (count badge
 (36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
 80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
 
+The session page's atoms: `UserMessage`, `QueuedMessage` (carries the confirmed "Stop and send"),
+`AgentMessage` with `InterimLine` and `FinalAnswer`, `Markdown` (renders untrusted text: raw HTML is
+shown as code, images are not loaded), `CodeBlock` with `CopyButton`, `EventRow` under `ToolEvent`
+(with `ToolOutput`) and `ThinkingEvent`, `DispatchCard`, `AgentTree` (a `ListBox` of `ListItem`s with
+a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge) and `Legend`.
+
 Radix primitives supply the behaviour for dialog, tooltip, checkbox, tabs and select. Menus and
 dialogs sit on a 1px hairline ring rather than a drop shadow.
 
