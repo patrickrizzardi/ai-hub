@@ -30,8 +30,8 @@ src/
   components/canvas/  the infinite canvas (pan, zoom, minimap, shortcuts) and what every view of it
                       shares: the line router, the line layer and the notice card. The org chart's
                       Design view uses it; Running and the Projects page will
-  features/<feature>/ one folder per page or domain (hub, library, dev); its pages, its
-                      components, and later its data hooks
+  features/<feature>/ one folder per page or domain (hub, library, sessions, org, dev); its pages,
+                      its components and its data hooks
   lib/                plain TypeScript with no React: class-name join, clamp, sort helpers
   styles/index.css    Tailwind import, font faces and every design token
 ```
@@ -58,8 +58,23 @@ exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog`, `Tabs` (count badge
 (36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
 80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
 
+The session page's atoms: `UserMessage`, `QueuedMessage` (carries the confirmed "Stop and send"),
+`AgentMessage` with `InterimLine` and `FinalAnswer`, `Markdown` (renders untrusted text: raw HTML is
+shown as code, images are not loaded), `CodeBlock` with `CopyButton`, `EventRow` under `ToolEvent`
+(with `ToolOutput`) and `ThinkingEvent`, `DispatchCard`, `AgentTree` (a `ListBox` of `ListItem`s with
+a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge; `variant="pane"` is the narrow box at the foot of the agent pane, with a slot for Pause) and `Legend`.
+
 Radix primitives supply the behaviour for dialog, tooltip, checkbox, tabs and select. Menus and
 dialogs sit on a 1px hairline ring rather than a drop shadow.
+
+## Pages
+
+`/library` edits agents, rules and runbooks. `/sessions` is the Sessions page: your sessions on the
+left (top-level only, with search, filter chips and sort), the open one's conversation in the middle,
+and the dispatch tree with the selected agent's stream on the right. It composes the session atoms
+and the Library's list parts, and reads through the Library's request and socket plumbing
+(`features/library/api`). Its live state (what a turn is streaming, a message waiting for the agent)
+is folded by `features/sessions/logic/live.ts` and dropped once the transcript holds the turn.
 
 ## Server state
 

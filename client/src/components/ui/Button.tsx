@@ -2,7 +2,7 @@ import type { ComponentProps, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn';
+export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'warn-outline';
 export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
@@ -11,6 +11,8 @@ const variants: Record<ButtonVariant, string> = {
   ghost: 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
   danger: 'bg-transparent text-crit ring-1 ring-crit-edge ring-inset hover:bg-surface-2',
   warn: 'bg-warn text-on-warn',
+  // the amber twin of `danger`: a step you can take that costs something, such as stopping a run
+  'warn-outline': 'bg-transparent text-warn ring-1 ring-warn-edge ring-inset hover:bg-warn-soft',
 };
 
 const sizes: Record<ButtonSize, { text: string; icon: string }> = {

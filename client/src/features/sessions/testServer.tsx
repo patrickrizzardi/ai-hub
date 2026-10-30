@@ -1,0 +1,190 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { useState } from 'react';
+import { MemoryRouter } from 'react-router';
+
+import { TooltipProvider } from '@/components/ui/Tooltip';
+
+import type { SocketLike, Transport } from '../library/api/http';
+import { TransportProvider } from '../library/api/http';
+import { fakeServer } from '../library/testServer';
+import type { SessionTreeEntry, TranscriptMessage } from './api/types';
+import { SessionsPage } from './SessionsPage';
+
+/*
+ * A small in-memory hub for the Sessions page's flow tests. Like the Library's, the network is
+ * mocked at the HTTP boundary (the injected fetch answers the sessions routes, and hands the
+ * library routes the page also reads, agents and projects, to the Library's test server), and the
+ * socket is a stand-in the test opens, pushes frames through and reads the sent frames from.
+ */
+
+export const rootId = '11111111-1111-4111-8111-111111111111';
+export const childId = '22222222-2222-4222-8222-222222222222';
+
+const stamp = '2026-10-30T12:00:00.000Z';
+
+export const sessionEntry = (
+  id: string,
+  over: Partial<SessionTreeEntry> = {},
+): SessionTreeEntry => ({
+  id,
+  agentId: 3,
+  projectId: 1,
+  title: 'Wire session sockets to the composer',
+  parentSessionId: null,
+  contextTokens: 124_000,
+  contextWindow: 200_000,
+  mode: 'work',
+  createdAt: stamp,
+  updatedAt: stamp,
+  state: 'running',
+  lastOutcome: null,
+  lastRunAt: stamp,
+  runCount: 1,
+  asking: false,
+  stale: false,
+  staleItems: [],
+  ownCostMicros: 420_000,
+  subtreeCostMicros: 1_420_000,
+  ...over,
+});
+
+/** The agent the root dispatched: recon, running, a child of the root. */
+export const childEntry = (over: Partial<SessionTreeEntry> = {}): SessionTreeEntry =>
+  sessionEntry(childId, {
+    agentId: 2,
+    title: 'Re-check the seccomp profile',
+    parentSessionId: rootId,
+    ownCostMicros: 1_000_000,
+    subtreeCostMicros: 1_000_000,
+    ...over,
+  });
+
+const stored = (index: number, role: 'user' | 'assistant', text: string): TranscriptMessage => ({
+  index,
+  role,
+  text,
+  timestamp: stamp,
+  midTurn: false,
+  rulesAdded: false,
+  interrupted: false,
+  fromHub: false,
+});
+
+export interface FakeSocket extends SocketLike {
+  /** Settable so a test can make the socket half-open. */
+  readyState: number;
+  /** Every frame the page sent, parsed. */
+  readonly sent: Array<Record<string, unknown>>;
+  open: () => Promise<void>;
+  /** Delivers one server frame to the page. */
+  push: (frame: unknown) => Promise<void>;
+}
+
+/** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
+const settle = async (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+const fakeSocket = (): FakeSocket => {
+  const socket: FakeSocket = {
+    onopen: null,
+    onmessage: null,
+    onclose: null,
+    readyState: 1,
+    sent: [],
+    send: (data) => {
+      socket.sent.push(JSON.parse(data) as Record<string, unknown>);
+    },
+    close: () => undefined,
+    open: async () =>
+      act(async () => {
+        socket.onopen?.(new Event('open'));
+        await settle();
+      }),
+    push: async (frame) =>
+      act(async () => {
+        socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+        await settle();
+      }),
+  };
+  return socket;
+};
+
+export interface SessionsServer {
+  readonly transport: Transport;
+  readonly socket: FakeSocket;
+  readonly requests: Array<{ method: string; path: string }>;
+}
+
+/** The hub with one top-level session that has dispatched one agent, both running. */
+export const fakeSessionsServer = (): SessionsServer => {
+  const library = fakeServer();
+  const socket = fakeSocket();
+  const requests: SessionsServer['requests'] = [];
+  const tree = [sessionEntry(rootId), childEntry()];
+  const json = (body: unknown): Response =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+
+  const transport: Transport = {
+    openSocket: () => socket,
+    fetch: async (input, init) => {
+      await Promise.resolve();
+      const url = new URL(input, 'http://localhost');
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      if (!path.startsWith('/sessions')) {
+        return library.transport.fetch(input, init);
+      }
+      requests.push({ method: init?.method ?? 'GET', path });
+      if (path === '/sessions') {
+        return json([tree[0]]);
+      }
+      if (path === `/sessions/${rootId}/tree`) {
+        return json(tree);
+      }
+      if (path === `/sessions/${rootId}/messages`) {
+        return json({
+          messages: [
+            stored(0, 'user', 'Build phase 2 of the session socket plan.'),
+            stored(1, 'assistant', 'Reading the plan to split the work'),
+          ],
+          total: 2,
+        });
+      }
+      if (path === `/sessions/${childId}/messages`) {
+        return json({ messages: [], total: 0 });
+      }
+      return json({ error: `No fake route for ${path}` });
+    },
+  };
+  return { transport, socket, requests };
+};
+
+/** The Sessions page at `entry`, wired to `transport`, with retries off so a failure shows at once. */
+export const SessionsHarness = ({
+  transport,
+  entry,
+}: {
+  readonly transport: Transport;
+  readonly entry: string;
+}): ReactElement => {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      }),
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <TransportProvider transport={transport}>
+          <MemoryRouter initialEntries={[entry]}>
+            <SessionsPage />
+          </MemoryRouter>
+        </TransportProvider>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+};

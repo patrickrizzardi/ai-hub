@@ -21,6 +21,11 @@ interface TextAreaProps extends Omit<ComponentProps<'textarea'>, 'style'> {
    * scrolls inside it, and the column's own Expand toggle is what gives it more room.
    */
   readonly fill?: boolean;
+  /**
+   * Where the grip sits. `bottom` (the default) is the editors' grip under the box: drag down to
+   * grow it. `top` is a composer's grip on the box's top edge: drag up to grow it.
+   */
+  readonly gripEdge?: 'top' | 'bottom';
 }
 
 /**
@@ -33,20 +38,23 @@ export const TextArea = ({
   maxHeight = 480,
   prose = false,
   fill = false,
+  gripEdge = 'bottom',
   className,
   ...rest
 }: TextAreaProps): ReactElement => {
   const [height, setHeight] = useState(minHeight);
   const drag = useRef<{ startY: number; startHeight: number } | null>(null);
   const resizeTo = (next: number): void => setHeight(clamp(next, minHeight, maxHeight));
+  // the grip sits on the edge that moves: a top grip grows the box as it goes up
+  const growDirection = gripEdge === 'top' ? -1 : 1;
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      resizeTo(height + gripKeyStep);
+      resizeTo(height + growDirection * gripKeyStep);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      resizeTo(height - gripKeyStep);
+      resizeTo(height - growDirection * gripKeyStep);
     }
   };
   const onPointerDown = (event: PointerEvent<HTMLDivElement>): void => {
@@ -55,7 +63,7 @@ export const TextArea = ({
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     if (drag.current !== null) {
-      resizeTo(drag.current.startHeight + event.clientY - drag.current.startY);
+      resizeTo(drag.current.startHeight + growDirection * (event.clientY - drag.current.startY));
     }
   };
   const onPointerUp = (): void => {
@@ -78,36 +86,45 @@ export const TextArea = ({
       </div>
     );
   }
+  const top = gripEdge === 'top';
+  const grip = (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize text box"
+      aria-valuenow={height}
+      aria-valuemin={minHeight}
+      aria-valuemax={maxHeight}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onPointerCancel={onPointerUp}
+      className={cx(
+        'group grid h-2.5 cursor-ns-resize touch-none place-items-center bg-bg ring-1 ring-line ring-inset',
+        top ? 'rounded-t-control' : 'rounded-b-control',
+      )}
+    >
+      <span className="h-[3px] w-8 rounded-chip bg-line-solid group-hover:bg-faint" />
+    </div>
+  );
   return (
     <div className="flex min-h-0 flex-col">
+      {top ? grip : null}
       <textarea
         style={{ height }}
         className={cx(
           fieldSurface,
-          'w-full resize-none rounded-b-none border-0 px-3 py-2.5 outline-none',
+          'w-full resize-none border-0 px-3 py-2.5 outline-none',
+          top ? 'rounded-t-none' : 'rounded-b-none',
           'placeholder:text-faint',
           face,
           className,
         )}
         {...rest}
       />
-      <div
-        role="separator"
-        aria-orientation="horizontal"
-        aria-label="Resize text box"
-        aria-valuenow={height}
-        aria-valuemin={minHeight}
-        aria-valuemax={maxHeight}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        className="group grid h-2.5 cursor-ns-resize touch-none place-items-center rounded-b-control bg-bg ring-1 ring-line ring-inset"
-      >
-        <span className="h-[3px] w-8 rounded-chip bg-line-solid group-hover:bg-faint" />
-      </div>
+      {top ? null : grip}
     </div>
   );
 };

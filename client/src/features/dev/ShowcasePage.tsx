@@ -32,6 +32,7 @@ import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import { LibraryAtomsSections } from './ShowcaseLibraryAtoms';
+import { SessionAtomsSections } from './ShowcaseSessionAtoms';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
 
@@ -58,6 +59,7 @@ const buttonVariants: ReadonlyArray<ButtonVariant> = [
   'ghost',
   'danger',
   'warn',
+  'warn-outline',
 ];
 const badgeTones: ReadonlyArray<BadgeTone> = ['neutral', 'accent', 'teal', 'ok', 'warn', 'outline'];
 
@@ -177,7 +179,7 @@ const ButtonsSection = (): ReactElement => (
       <Row key={size}>
         {buttonVariants.map((variant) => (
           <Button key={variant} variant={variant} size={size}>
-            {variant === 'warn' ? 'Interrupt' : `Button ${variant}`}
+            {variant === 'warn-outline' ? 'Stop and send' : `Button ${variant}`}
           </Button>
         ))}
         <Button size={size} disabled>
@@ -492,7 +494,7 @@ const FeedbackSection = (): ReactElement => {
 
 /** Every atom in its states, for checking the build against docs/mockups/hub-draft-4.html. Dev only. */
 export const ShowcasePage = (): ReactElement => (
-  <div className="grid gap-6 p-6">
+  <div className="grid grid-cols-[minmax(0,1fr)] gap-6 p-6">
     <header>
       <h1 className="m-0 text-title leading-tight font-semibold">UI atoms</h1>
       <p className="m-0 text-ui text-dim">
@@ -537,6 +539,7 @@ export const ShowcasePage = (): ReactElement => (
     <ListSection />
     <SidebarRowsSection />
     <LibraryAtomsSections />
+    <SessionAtomsSections />
     <FeedbackSection />
   </div>
 );

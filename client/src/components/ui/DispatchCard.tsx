@@ -1,0 +1,73 @@
+import type { ReactElement } from 'react';
+
+import { cx } from '@/lib/cx';
+
+import type { AgentStatus } from './AgentStatus';
+import { AgentStatusMark, stepTones } from './AgentStatus';
+import { Icon } from './Icon';
+
+interface DispatchCardProps {
+  /** The agent that was dispatched: "executor". */
+  readonly agent: string;
+  /** What it was asked to do. */
+  readonly task: string;
+  readonly status: AgentStatus;
+  /** Its current step, such as "▸ Running bun test client/state". */
+  readonly step: string;
+  /** How long it has run: "3:41". */
+  readonly elapsed: string;
+  readonly steps?: number;
+  readonly subAgents?: number;
+  /** What it has cost so far, as shown: "$1.42". */
+  readonly cost: string;
+  /** This agent's stream is the one open in the pane. */
+  readonly selected?: boolean;
+  readonly onSelect: () => void;
+}
+
+/**
+ * A dispatch, live in the chat where it happened: agent, task, current step, counts and cost. It
+ * stays where it was placed and updates in place; clicking it opens that agent's stream.
+ */
+export const DispatchCard = ({
+  agent,
+  task,
+  status,
+  step,
+  elapsed,
+  steps,
+  subAgents,
+  cost,
+  selected = false,
+  onSelect,
+}: DispatchCardProps): ReactElement => (
+  <button
+    type="button"
+    aria-pressed={selected}
+    onClick={onSelect}
+    className={cx(
+      'grid w-full min-w-0 gap-1.5 rounded-control border-0 bg-bg px-3 py-2.5 text-left ring-1 ring-inset',
+      selected ? 'ring-acc-edge' : 'ring-line hover:ring-line-strong',
+    )}
+  >
+    <span className="flex min-w-0 items-center gap-2 text-row">
+      <AgentStatusMark status={status} />
+      <span className="flex-none text-label text-faint">Dispatched</span>
+      <b className="flex-none font-semibold">{agent}</b>
+      <span className="min-w-0 flex-1 truncate text-dim">{task}</span>
+      <span className="flex-none font-mono text-small text-dim">{elapsed}</span>
+    </span>
+    <span className={cx('truncate pl-5 font-mono text-label leading-[1.3]', stepTones[status])}>
+      {step}
+    </span>
+    <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pl-5 font-mono text-small leading-none text-faint">
+      {steps === undefined ? null : <span>{steps} steps</span>}
+      {subAgents === undefined || subAgents === 0 ? null : <span>{subAgents} sub-agents</span>}
+      <span>{cost}</span>
+      <span className="ml-auto flex items-center gap-1 font-sans text-dim">
+        View
+        <Icon name="chevron" size={14} className="text-faint" />
+      </span>
+    </span>
+  </button>
+);

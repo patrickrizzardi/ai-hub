@@ -6,7 +6,8 @@ import type { ReactElement, ReactNode } from 'react';
 import { libraryKeys } from './cache';
 import type { SocketLike, Transport } from './http';
 import { TransportProvider } from './http';
-import { readRowUpdated, useLibrarySocket } from './useLibrarySocket';
+import { readRowUpdated } from './rowUpdated';
+import { useLibrarySocket } from './useLibrarySocket';
 
 const realSetTimeout = globalThis.setTimeout;
 let retries: Array<() => void> = [];
@@ -35,6 +36,8 @@ const mountSocket = (): { sockets: Array<SocketLike>; invalidated: Array<unknown
         onopen: null,
         onmessage: null,
         onclose: null,
+        readyState: 1,
+        send: () => undefined,
         close: () => undefined,
       };
       sockets.push(socket);

@@ -1,0 +1,196 @@
+import { expect, test } from 'bun:test';
+
+import type { SessionEventBody } from '@shared/validation/SessionEvent';
+
+import type { SessionEvent } from '../api/types';
+import type { LiveAction, LiveItem, LiveSession } from './live';
+import { emptyLive, liveReducer } from './live';
+
+const id = 's1';
+
+/** Folds the actions into one session's live state, the way the socket and the page feed it. */
+const run = (...actions: Array<LiveAction>): LiveSession =>
+  actions.reduce(liveReducer, {})[id] ?? emptyLive;
+
+const event = (body: SessionEventBody, at = 1_000): LiveAction => ({
+  type: 'event',
+  event: { ...body, sessionId: id } as SessionEvent,
+  at,
+});
+const answer = (text: string, block = 0): LiveAction => event({ type: 'answer', block, text });
+const sent = (text: string, busy = false): LiveAction => ({
+  type: 'sent',
+  sessionId: id,
+  text,
+  busy,
+  at: 1_000,
+});
+const turnEnd = (cancelled = false): LiveAction =>
+  event({
+    type: 'turnEnd',
+    resultUuid: 'r',
+    isError: false,
+    cancelled,
+    terminalReason: null,
+    undelivered: [],
+  });
+
+const kinds = (items: ReadonlyArray<LiveItem>): Array<string> =>
+  items.map((item) =>
+    item.kind === 'answer' && item.cut !== null ? `cut:${item.cut}` : item.kind,
+  );
+const texts = (items: ReadonlyArray<LiveItem>): Array<string> =>
+  items.flatMap((item) => ('text' in item ? [item.text] : []));
+
+// Bug: answer deltas overwrite each other, or two blocks run together into one paragraph. Tier: High (event-to-transcript reducer, the page's only view of a running turn).
+test('answer deltas join within a block and a new block number starts a new item', () => {
+  const live = run(answer('Hel'), answer('lo'), answer('Next', 1));
+  expect(texts(live.items)).toEqual(['Hello', 'Next']);
+  expect(live.open).toBe(true);
+});
+
+// Bug: a message sent mid-turn shows as sent at once (no queued state), or its delivery pairs it with the wrong bubble. Tier: High (reducer; the queue is matched to deliveries by order only).
+test('a message sent while the agent works queues, and each delivery hands over the oldest', () => {
+  const queued = run(sent('first'), sent('second', true), sent('third', true));
+  expect(texts(queued.items)).toEqual(['first']);
+  expect(queued.queued.map((item) => item.text)).toEqual(['second', 'third']);
+
+  const delivered = liveReducer({ [id]: queued }, event({ type: 'messageDelivered', id: 'm1' }))[
+    id
+  ];
+  expect(delivered?.queued.map((item) => item.text)).toEqual(['third']);
+  expect(texts(delivered?.items ?? [])).toEqual(['first', 'second']);
+});
+
+// Bug: text the agent never saw (streamed before an interrupt) reads as part of the conversation, or vanishes from the screen when the transcript reloads. Tier: High (reducer, interrupt contract in Socket.ts).
+test('an interrupt marks the stopped turn’s streamed text discarded and settle keeps it', () => {
+  const live = run(answer('half a thou'), turnEnd(true), event({ type: 'turnInterrupted' }), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 7,
+    generation: 0,
+  });
+  const [kept] = live.items.filter((item) => item.kind === 'answer');
+  expect(kept).toMatchObject({ cut: 'discarded', text: 'half a thou', anchor: 7 });
+  expect(live.turn).toBe(1);
+});
+
+// Bug: a failed turn leaves messages waiting forever, or its error is dropped when the transcript reloads. Tier: High (reducer; the hub drops a failed turn's pending messages).
+test('an error ends the turn, drops queued messages with a notice, and the notice survives settle', () => {
+  const live = run(
+    sent('go'),
+    sent('wait for me', true),
+    event({ type: 'error', message: 'The agent crashed' }),
+    { type: 'settle', sessionId: id, through: 1, total: 2, generation: 0 },
+  );
+  expect(live.open).toBe(false);
+  expect(live.queued).toEqual([]);
+  expect(texts(live.items)).toEqual([
+    'go',
+    'The agent crashed',
+    '1 message you sent was not delivered: the turn failed',
+  ]);
+});
+
+// Bug: a turn that ends in an error stores nothing, and settle drops the user's sent message, so it vanishes with no sign it was never delivered. Tier: High (reducer; error persistence contract in SessionEvent.ts).
+test('a message sent into a turn that errors stays after settle, marked undelivered and anchored', () => {
+  const live = run(sent('go'), event({ type: 'error', message: 'boom' }), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 4,
+    generation: 0,
+  });
+  const [user] = live.items.filter((item) => item.kind === 'user');
+  expect(user).toMatchObject({ text: 'go', undelivered: true, anchor: 4 });
+});
+
+// Bug: a settle still in flight when the socket reconnects lands against the restarted turn counter and wipes the new turn's streamed items. Tier: High (reducer; reset restarts the counter the settle compares against).
+test('a settle that started before a reset is ignored, one started after it applies', () => {
+  const before = run(sent('one'), answer('first'), turnEnd()).generation;
+  expect(before).toBe(0);
+  const afterReset = [sent('one'), answer('first'), turnEnd(), { type: 'reset' } as LiveAction];
+  const stale = run(...afterReset, sent('two'), answer('second'), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 2,
+    generation: before,
+  });
+  expect(texts(stale.items)).toEqual(['two', 'second']);
+  const fresh = run(...afterReset, sent('two'), answer('second'), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 2,
+    generation: stale.generation,
+  });
+  expect(texts(fresh.items)).toEqual([]);
+});
+
+// Bug: the nudge never reaches the screen, or a nudge the transcript already holds as a hub message shows twice after reload. Tier: Medium (live notice with a reload rule).
+test('a nudge shows as a notice that settle drops, a stop notice settle keeps', () => {
+  const live = run(
+    event({ type: 'nudge', kind: 'context', text: 'Your context is large.' }),
+    event({
+      type: 'turnNotice',
+      kind: 'classifierStop',
+      requestedModel: null,
+      actualModel: null,
+      message: 'A safety check stopped a request.',
+    }),
+    turnEnd(),
+  );
+  expect(texts(live.items)).toEqual([
+    'Context nudge: Your context is large.',
+    'A safety check stopped a request.',
+  ]);
+  const settled = liveReducer(
+    { [id]: live },
+    { type: 'settle', sessionId: id, through: 1, total: 3, generation: 0 },
+  )[id];
+  expect(texts(settled?.items ?? [])).toEqual(['A safety check stopped a request.']);
+});
+
+// Bug: settling after turn 1's reload also wipes turn 2, already streaming, off the screen. Tier: High (reducer; settle races the next turn).
+test('settle drops only the turns the transcript holds', () => {
+  const live = run(sent('one'), answer('first answer'), turnEnd(), answer('second answer'), {
+    type: 'settle',
+    sessionId: id,
+    through: 1,
+    total: 2,
+    generation: 0,
+  });
+  expect(kinds(live.items)).toEqual(['answer']);
+  expect(texts(live.items)).toEqual(['second answer']);
+});
+
+// Bug: every message down a delegate line adds another card, so a dispatch card is re-added further down the chat. Tier: Medium (ui-standards: a card stays where the dispatch happened).
+test('only the first delegate message to a child places its card', () => {
+  const flow = (what: 'message' | 'debrief'): LiveAction => ({
+    type: 'flow',
+    message: { type: 'flow', fromSessionId: id, toSessionId: 'c1', line: 'delegate', what },
+    at: 1_000,
+  });
+  const live = run(flow('message'), flow('message'), flow('debrief'));
+  expect(live.items.filter((item) => item.kind === 'dispatch')).toHaveLength(1);
+});
+
+// Bug: Stop and send leaves a second bubble for the same message, or Stop turn leaves waiting messages that will never arrive. Tier: Medium (page-level queue handling).
+test('stop and send keeps one bubble, and a user cancel drops the waiting messages with a notice', () => {
+  const queued = run(sent('go'), sent('now', true));
+  const key = queued.queued[0]?.key ?? '';
+  const interrupting = liveReducer({ [id]: queued }, { type: 'stopAndSend', sessionId: id, key })[
+    id
+  ];
+  expect(interrupting?.queued).toMatchObject([{ text: 'now', interrupting: true }]);
+
+  const cancelled = liveReducer({ [id]: queued }, { type: 'cancelled', sessionId: id, at: 2_000 })[
+    id
+  ];
+  expect(cancelled?.queued).toEqual([]);
+  expect(texts(cancelled?.items ?? [])).toContain(
+    '1 message you sent was not delivered: the turn was stopped first',
+  );
+});

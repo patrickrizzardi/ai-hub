@@ -1,0 +1,153 @@
+import type { ReactElement } from 'react';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Panel, Regions } from '@/components/ui/Panel';
+import { Spinner } from '@/components/ui/Spinner';
+
+import { useAgents, useProjects } from '../library/api/queries';
+import { sortedBy } from '../library/logic/libraryLists';
+import { useSessions } from './api/queries';
+import type { SessionView } from './api/types';
+import { AgentPane } from './components/AgentPane';
+import { Conversation } from './components/Conversation';
+import { SessionList } from './components/SessionList';
+import { createLiveStore, useLiveSession } from './logic/liveStore';
+import { rowOf, sessionColumns } from './logic/sessionList';
+import { useOpenSession } from './useOpenSession';
+import { useSessionActions } from './useSessionActions';
+
+/** Agent and project names for a session row; a loading or deleted one reads as a plain word. */
+const useNames = (): {
+  agentName: (session: SessionView) => string;
+  projectName: (session: SessionView) => string;
+} => {
+  const agents = useAgents();
+  const projects = useProjects();
+  return {
+    agentName: (session) => {
+      if (session.agentId === null) {
+        return 'deleted agent';
+      }
+      return agents.data?.find((agent) => agent.id === session.agentId)?.name ?? 'agent';
+    },
+    projectName: (session) => {
+      if (session.projectId === null) {
+        return 'deleted project';
+      }
+      return projects.data?.find((project) => project.id === session.projectId)?.name ?? 'project';
+    },
+  };
+};
+
+/** What the middle shows while no session is open: nothing picked, the open one failed, or loading. */
+const NoSession = ({
+  selectedId,
+  failure,
+}: {
+  readonly selectedId: string | null;
+  readonly failure: string | null;
+}): ReactElement => {
+  if (selectedId === null) {
+    return (
+      <EmptyState
+        className="h-full"
+        title="Pick a session"
+        description="Choose a session on the left to read its conversation and watch its agents."
+      />
+    );
+  }
+  return failure === null ? (
+    <Spinner className="m-auto" label="Loading the session" />
+  ) : (
+    <EmptyState className="h-full" title="That session could not be opened" description={failure} />
+  );
+};
+
+/**
+ * The Sessions page: your sessions on the left, the open one's conversation in the middle, and
+ * the dispatch tree with the selected agent's stream on the right. The server is the source of
+ * truth: the page reads everything over GET on load and after a socket reconnect, a pushed
+ * session row swaps into the list and tree, and the socket's events fill in what is being written.
+ */
+export const SessionsPage = (): ReactElement => {
+  const [params, setParams] = useSearchParams();
+  const sessions = useSessions();
+  const agents = useAgents();
+  const names = useNames();
+  const [store] = useState(createLiveStore);
+  const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
+
+  const rows = (sessions.data ?? []).map((session) =>
+    rowOf(session, names.agentName(session), names.projectName(session)),
+  );
+  const [newest] = sortedBy(rows, sessionColumns, { key: 'recent', direction: 'desc' });
+  const selectedId = params.get('id') ?? newest?.session.id ?? null;
+
+  const { session, entries, failure, follow } = useOpenSession(selectedId);
+  const actions = useSessionActions({ store, follow, entries });
+  const live = useLiveSession(store, selectedId);
+
+  // the agent picked in the tree belongs to the session it was picked in
+  const pickedHere =
+    pickedAgent?.root === selectedId && entries?.some((entry) => entry.id === pickedAgent.id);
+  const selectedAgentId = pickedHere === true ? pickedAgent.id : (selectedId ?? '');
+  const pick = (id: string): void => {
+    if (session !== undefined) {
+      setPickedAgent({ root: session.id, id });
+    }
+  };
+
+  return (
+    <Regions columns="260px minmax(0,1fr) 540px" className="max-lg:h-auto max-lg:grid-cols-1">
+      <Panel tone="rail" aria-label="Sessions" className="max-lg:max-h-[50vh]">
+        <SessionList
+          rows={rows}
+          status={sessions.status}
+          errorMessage={sessions.error?.message ?? ''}
+          onRetry={sessions.refetch}
+          selectedId={selectedId}
+          onSelect={(id) => setParams({ id })}
+          liveContext={
+            selectedId !== null && live.context !== null
+              ? { id: selectedId, context: live.context }
+              : null
+          }
+        />
+      </Panel>
+      <Panel aria-label="Conversation" className="max-lg:h-[760px]">
+        {session === undefined ? (
+          <NoSession selectedId={selectedId} failure={failure} />
+        ) : (
+          <Conversation
+            session={session}
+            tree={entries ?? []}
+            store={store}
+            actions={actions}
+            agent={agents.data?.find((candidate) => candidate.id === session.agentId)}
+            agentName={names.agentName}
+            projectName={names.projectName(session)}
+            selectedAgentId={selectedAgentId}
+            onSelectAgent={pick}
+          />
+        )}
+      </Panel>
+      <Panel tone="rail" aria-label="Agents" className="max-lg:h-[760px]">
+        {session === undefined || entries === undefined ? null : (
+          <AgentPane
+            root={session}
+            tree={entries}
+            store={store}
+            agentName={names.agentName}
+            selectedId={selectedAgentId}
+            onSelect={pick}
+            onSend={actions.send}
+            onStop={actions.stop}
+            onStopAndSend={actions.stopAndSend}
+          />
+        )}
+      </Panel>
+    </Regions>
+  );
+};

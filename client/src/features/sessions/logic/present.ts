@@ -1,0 +1,128 @@
+import type { AgentNode } from '@/components/ui/AgentTree';
+import type { AgentStatus } from '@/components/ui/AgentStatus';
+import { formatAgo, formatElapsed } from '@/lib/duration';
+
+import type { SessionTreeEntry, SessionView } from '../api/types';
+import type { LiveSession } from './live';
+
+/*
+ * How a session row reads on screen: its status, its current-step line and its clock. All of it
+ * comes from the session's view (shared/validation/Session.ts) and, for a session the socket
+ * follows, what it last streamed. The socket carries no tool-call events, so a step line says
+ * what the agent is doing in general ("Thinking", "Writing its answer"), never which tool.
+ */
+
+/** Waiting for an answer takes the amber mark; running, and waiting on dispatched agents, the spinner. */
+export const agentStatus = (session: SessionView): AgentStatus => {
+  if (session.asking) {
+    return 'waiting';
+  }
+  if (session.mode === 'brief' && session.state === 'idle' && session.lastOutcome === 'finished') {
+    return 'waiting';
+  }
+  if (session.state !== 'idle') {
+    return 'running';
+  }
+  return session.lastOutcome === 'failed' || session.lastOutcome === 'stalled' ? 'failed' : 'done';
+};
+
+const outcomeWords = {
+  finished: 'Done',
+  failed: 'Failed',
+  stalled: 'Stalled: the hub stopped it',
+  stopped: 'Stopped',
+  interrupted: 'Interrupted',
+} as const;
+
+const since = (session: SessionView, now: number): number =>
+  session.lastRunAt === null ? 0 : now - Date.parse(session.lastRunAt);
+
+/** The agent's current step, in the dispatch tree's words: "▸ Thinking", "Done · 4m ago". */
+export const stepLine = (
+  session: SessionView,
+  now: number,
+  live: LiveSession | undefined,
+  runningChildren: number,
+): string => {
+  if (session.asking) {
+    return '? Asked a question, waiting for an answer';
+  }
+  if (session.mode === 'brief' && session.state === 'idle' && session.lastOutcome === 'finished') {
+    return '⏸ Back brief ready, waiting for approval';
+  }
+  if (session.state === 'waiting') {
+    return runningChildren > 0
+      ? `▸ Waiting on ${runningChildren} ${runningChildren === 1 ? 'agent' : 'agents'}`
+      : '▸ Waiting on its agents';
+  }
+  if (session.state === 'running') {
+    if (live?.activity === 'thinking') {
+      return '▸ Thinking';
+    }
+    return live?.activity === 'writing' ? '▸ Writing its answer' : '▸ Working';
+  }
+  if (session.lastOutcome === null) {
+    return 'Not run yet';
+  }
+  const ago = session.lastRunAt === null ? '' : ` · ${formatAgo(since(session, now))}`;
+  return `${outcomeWords[session.lastOutcome]}${ago}`;
+};
+
+/** A running session's clock ("3:41") or, once idle, how long ago it last ran. */
+export const clockOf = (session: SessionView, now: number): string => {
+  if (session.lastRunAt === null) {
+    return '';
+  }
+  return session.state === 'idle'
+    ? formatAgo(since(session, now))
+    : formatElapsed(since(session, now));
+};
+
+export interface ContextFill {
+  readonly percent: number;
+  readonly used: number;
+  readonly max: number;
+}
+
+/** The session's context fill, from the live stream when it has one newer than the row. */
+export const contextOf = (session: SessionView, live?: LiveSession): ContextFill | null => {
+  if (live?.context !== null && live?.context !== undefined) {
+    return live.context;
+  }
+  const { contextTokens, contextWindow } = session;
+  return contextTokens === null || contextWindow === null || contextWindow === 0
+    ? null
+    : { percent: (contextTokens / contextWindow) * 100, used: contextTokens, max: contextWindow };
+};
+
+/** The tree's rows, parent first, with each one's depth below the session the pane is rooted at. */
+export const treeNodes = (
+  tree: ReadonlyArray<SessionTreeEntry>,
+  now: number,
+  nameOf: (session: SessionView) => string,
+  liveOf: (id: string) => LiveSession | undefined,
+): Array<AgentNode> => {
+  const depths = new Map<string, number>();
+  return tree.map((entry, position) => {
+    const depth = position === 0 ? 0 : (depths.get(entry.parentSessionId ?? '') ?? 0) + 1;
+    depths.set(entry.id, depth);
+    const runningChildren = tree.filter(
+      (other) => other.parentSessionId === entry.id && other.state !== 'idle',
+    ).length;
+    return {
+      id: entry.id,
+      depth: Math.min(depth, 2) as 0 | 1 | 2,
+      name: nameOf(entry),
+      task: entry.title ?? 'Untitled session',
+      status: agentStatus(entry),
+      step: stepLine(entry, now, liveOf(entry.id), runningChildren),
+      elapsed: clockOf(entry, now),
+    };
+  });
+};
+
+/** How many sessions sit below `id`, at any depth. */
+export const descendants = (tree: ReadonlyArray<SessionTreeEntry>, id: string): number => {
+  const direct = tree.filter((entry) => entry.parentSessionId === id);
+  return direct.reduce((total, entry) => total + descendants(tree, entry.id), direct.length);
+};
