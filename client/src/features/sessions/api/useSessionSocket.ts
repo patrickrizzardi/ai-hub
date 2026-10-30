@@ -78,11 +78,14 @@ export interface SessionSocket {
 }
 
 interface SessionSocketOptions {
-  readonly store: LiveStore;
+  /** Where session events are folded; a page that follows no session's stream passes none. */
+  readonly store?: LiveStore | undefined;
   /** The sessions whose live events the page shows; each is subscribed once per connection. */
   readonly follow: ReadonlyArray<string>;
   /** The server refused a message the page sent; `message` is written to be shown. */
-  readonly onRefused: (message: string) => void;
+  readonly onRefused?: ((message: string) => void) | undefined;
+  /** A hub message went from one session to another (the org chart animates it on its line). */
+  readonly onFlow?: ((message: FlowMessage) => void) | undefined;
 }
 
 /**
@@ -96,6 +99,7 @@ export const useSessionSocket = ({
   store,
   follow,
   onRefused,
+  onFlow,
 }: SessionSocketOptions): SessionSocket => {
   const client = useQueryClient();
   const subscribed = useRef(new Set<string>());
@@ -108,6 +112,9 @@ export const useSessionSocket = ({
       switch (frame.kind) {
         case 'event': {
           const { event } = frame;
+          if (store === undefined) {
+            return;
+          }
           const state = store.dispatch({ type: 'event', event, at: Date.now() });
           if (event.type === 'turnEnd' || event.type === 'error') {
             const live = state[event.sessionId];
@@ -116,10 +123,11 @@ export const useSessionSocket = ({
           return;
         }
         case 'flow':
-          store.dispatch({ type: 'flow', message: frame.message, at: Date.now() });
+          store?.dispatch({ type: 'flow', message: frame.message, at: Date.now() });
+          onFlow?.(frame.message);
           return;
         case 'refused':
-          onRefused(frame.message);
+          onRefused?.(frame.message);
           return;
         case 'other': {
           const row = readRowUpdated(frame.data);
@@ -140,7 +148,7 @@ export const useSessionSocket = ({
     onOpen: (afterGap) => {
       subscribed.current.clear();
       if (afterGap) {
-        store.dispatch({ type: 'reset' });
+        store?.dispatch({ type: 'reset' });
         inBackground(client.invalidateQueries({ queryKey: sessionKeys.all }));
       }
       subscribeAll();
@@ -171,7 +179,7 @@ export const useSessionSocket = ({
         return;
       }
     }
-    store.dispatch({
+    store?.dispatch({
       type: 'settle',
       sessionId,
       through,

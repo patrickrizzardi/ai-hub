@@ -1,5 +1,5 @@
 import type { UseQueryResult } from '@tanstack/react-query';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
@@ -14,6 +14,15 @@ export const useSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
   return useQuery({
     queryKey: sessionKeys.list,
     queryFn: async () => request('GET', '/sessions?topLevel=true'),
+  });
+};
+
+/** Every session, dispatched ones too: the Running view builds its trees from these rows. */
+export const useAllSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: sessionKeys.every,
+    queryFn: async () => request('GET', '/sessions'),
   });
 };
 
@@ -36,6 +45,21 @@ export const useSessionTree = (
     queryKey: sessionKeys.tree(id ?? ''),
     queryFn: async () => request('GET', `/sessions/${id}/tree`),
     enabled: id !== null,
+  });
+};
+
+/**
+ * The trees of several sessions at once, under the same keys as `useSessionTree` so the Sessions
+ * page and this share one cache, flattened to the entries loaded so far (each carries its cost).
+ */
+export const useSessionTrees = (ids: ReadonlyArray<string>): ReadonlyArray<SessionTreeEntry> => {
+  const request = useRequest();
+  return useQueries({
+    queries: ids.map((id) => ({
+      queryKey: sessionKeys.tree(id),
+      queryFn: async () => request<Array<SessionTreeEntry>>('GET', `/sessions/${id}/tree`),
+    })),
+    combine: (results) => results.flatMap((result) => result.data ?? []),
   });
 };
 
