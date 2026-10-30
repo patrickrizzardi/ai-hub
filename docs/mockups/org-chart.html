@@ -1,0 +1,6585 @@
+<title>Org chart lab</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+/>
+<style>
+  /* Lab chrome: one dark workbench around a full-size mock of the hub. Single-theme by choice. */
+  :root {
+    --lab-bg: #07080a;
+    --lab-line: #22262c;
+    --lab-text: #e4e7eb;
+    --lab-dim: #8a929c;
+    --lab-acc: #7fd4ff;
+    --lab-sans: 'IBM Plex Sans', system-ui, sans-serif;
+    color-scheme: dark;
+  }
+  html,
+  body {
+    background: var(--lab-bg);
+    color: var(--lab-text);
+  }
+  /* the hidden attribute wins over any display rule, so filtering rows and menus by toggling it always works */
+  [hidden] {
+    display: none !important;
+  }
+  body {
+    font-family: var(--lab-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 20px 32px;
+  }
+  .wrap {
+    display: grid;
+    gap: 14px;
+  }
+  .lab-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+  }
+  .lab-head h1 {
+    font: 600 20px/1.2 var(--lab-sans);
+    margin: 0 0 4px;
+  }
+  .lab-head p {
+    margin: 0;
+    color: var(--lab-dim);
+    max-width: 90ch;
+    font-size: 13.5px;
+  }
+  .copy {
+    font: 600 12px/1 var(--lab-sans);
+    background: transparent;
+    color: var(--lab-text);
+    border: 1px solid var(--lab-line);
+    border-radius: 6px;
+    padding: 8px 11px;
+    cursor: pointer;
+  }
+  .copy:focus-visible {
+    outline: 2px solid var(--lab-acc);
+    outline-offset: 2px;
+  }
+  .stage {
+    overflow-x: auto;
+    border-radius: 12px;
+    border: 1px solid var(--lab-line);
+    background: #030405;
+  }
+  .stage:fullscreen {
+    border: 0;
+    border-radius: 0;
+  }
+  .stage:fullscreen .app {
+    height: 100vh;
+  }
+
+  /* ===== The mock app: clean. Neutral near-black, one cyan accent used sparingly, hairlines, no effects ===== */
+  .app {
+    --bg: #0a0b0d;
+    --surface: #111316;
+    --surface2: #171a1e;
+    --hover: #1c2025;
+    --border: rgba(255, 255, 255, 0.07);
+    --border-solid: #1f2328;
+    --text: #eceef0;
+    --dim: #8b9199;
+    --faint: #5d636b;
+    --acc: #4fd1ff;
+    --acc2: #9fe6ff;
+    --acc-soft: rgba(79, 209, 255, 0.12);
+    --on-acc: #04131a;
+    --ok: #3ecf8e;
+    --warn: #f5a524;
+    --crit: #f2555a;
+    --m1: #4fd1ff;
+    --m2: #2f7fa6;
+    --m3: #9fe6ff;
+    --r: 3px;
+    --r-sm: 3px;
+    --r-chip: 2px;
+    --f-display: 'Geist', system-ui, sans-serif;
+    --f-body: 'Geist', system-ui, sans-serif;
+    --f-mono: 'Geist Mono', ui-monospace, monospace;
+    width: 100%;
+    min-width: 1280px;
+    height: clamp(760px, calc(100vh - 170px), 1300px);
+    position: relative;
+    overflow: hidden;
+    display: grid;
+    gap: 12px;
+    padding: 12px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--f-body);
+    font-size: 14px;
+    line-height: 1.5;
+    letter-spacing: -0.005em;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* padding counts inside every width, so a full-width column never spills past its panel */
+  .app,
+  .app *,
+  .app *::before,
+  .app *::after {
+    box-sizing: border-box;
+  }
+  /* panels: a surface one step lighter than the page; hairline or tone alone separates them */
+  .pw {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+  }
+  .panel {
+    height: 100%;
+    background: #131619;
+    border-radius: var(--r);
+    overflow: hidden;
+  }
+  .panel > .in {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  /* corner radius: --r for panels, --r-sm for controls, --r-chip for chips */
+
+  /* atoms */
+  .h1 {
+    font: 600 18px/1.25 var(--f-display);
+    letter-spacing: -0.015em;
+    margin: 0;
+  }
+  .h2 {
+    font: 500 13px/1.2 var(--f-body);
+    color: var(--dim);
+    margin: 0;
+    letter-spacing: 0;
+  }
+  .mono {
+    font-family: var(--f-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .dim {
+    color: var(--dim);
+  }
+  .acc {
+    color: var(--acc);
+  }
+  .ph {
+    padding: 14px 16px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex: none;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font: 500 12px/1 var(--f-body);
+    padding: 5px 9px;
+    color: var(--dim);
+    background: var(--surface2);
+    border-radius: var(--r-chip);
+    white-space: nowrap;
+  }
+  .chip.a {
+    color: var(--acc);
+    background: var(--acc-soft);
+  }
+  .chip.t {
+    color: var(--acc2);
+  }
+  .chip.w {
+    color: var(--warn);
+    background: rgba(245, 165, 36, 0.12);
+  }
+  .chip.ok {
+    color: var(--ok);
+    background: rgba(62, 207, 142, 0.1);
+  }
+  .live-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--ok);
+    display: inline-block;
+    flex: none;
+    animation: pulse 2s ease-in-out infinite;
+  }
+  .live-dot.w {
+    background: var(--warn);
+  }
+  .live-dot.i {
+    background: var(--faint);
+    animation: none;
+  }
+  @keyframes pulse {
+    50% {
+      opacity: 0.4;
+    }
+  }
+  .ic {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    flex: none;
+  }
+  .logo {
+    font: 600 15px/1 var(--f-display);
+    letter-spacing: -0.01em;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 9px;
+  }
+  .logo i {
+    width: 18px;
+    height: 18px;
+    border: 2px solid var(--acc);
+    border-radius: 50%;
+    display: inline-grid;
+    place-items: center;
+  }
+  .logo i::after {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+  .btn {
+    font: 500 13px/1 var(--f-body);
+    padding: 9px 14px;
+    border: 0;
+    color: var(--on-acc);
+    background: var(--acc);
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .btn.ghost {
+    background: var(--surface2);
+    color: var(--text);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .btn.warn {
+    background: var(--warn);
+    color: #1c1102;
+  }
+  .btn.stop {
+    background: transparent;
+    color: var(--crit);
+    box-shadow: inset 0 0 0 1px rgba(242, 85, 90, 0.35);
+  }
+  .scroll {
+    overflow: auto;
+    min-height: 0;
+    flex: 1;
+  }
+  .bar {
+    height: 4px;
+    background: var(--surface2);
+    overflow: hidden;
+    border-radius: 99px;
+  }
+  .bar > i {
+    display: block;
+    height: 100%;
+    background: var(--acc);
+    border-radius: 99px;
+  }
+  .seg2 {
+    display: inline-flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--bg);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .seg2 span {
+    white-space: nowrap;
+    padding: 5px 10px;
+    font: 500 12.5px/1 var(--f-body);
+    color: var(--dim);
+    border-radius: calc(var(--r-sm) - 2px);
+    cursor: pointer;
+  }
+  .seg2 span.on {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .app[data-nav='unified'] .seg2 {
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    gap: 2px;
+  }
+  .app[data-nav='unified'] .seg2 span {
+    padding: 6px 10px;
+  }
+  [data-act],
+  [data-atab],
+  [data-screen] {
+    cursor: pointer;
+  }
+
+  /* top bar */
+  .topbar {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 8px 12px 8px 16px;
+  }
+  .pillnav {
+    margin: 0 auto 0 0;
+    display: flex;
+    gap: 2px;
+    padding: 3px;
+    background: var(--bg);
+    border-radius: var(--r);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .pillnav a {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+    padding: 7px 13px;
+    font: 500 13px/1 var(--f-body);
+    color: var(--dim);
+    border-radius: var(--r-sm);
+  }
+  .pillnav a .ic {
+    width: 15px;
+    height: 15px;
+  }
+  .pillnav a:hover {
+    color: var(--text);
+  }
+  .pillnav a.on {
+    color: var(--text);
+    background: var(--hover);
+  }
+  .pillnav a.on .ic {
+    color: var(--acc);
+  }
+  .pillnav a b {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--warn);
+    animation: pulse 1.6s ease-in-out infinite;
+  }
+  .app[data-nav='unified'] .topbar {
+    padding-top: 0;
+    padding-bottom: 0;
+    align-items: stretch;
+  }
+  .app[data-nav='unified'] .topbar > .logo,
+  .app[data-nav='unified'] .topbar > .meters,
+  .app[data-nav='unified'] .topbar > .iconbtn,
+  .app[data-nav='unified'] .topbar > .av {
+    align-self: center;
+  }
+  .app[data-nav='unified'] .pillnav {
+    background: transparent;
+    box-shadow: none;
+    padding: 0;
+    gap: 2px;
+  }
+  .app[data-nav='unified'] .pillnav a {
+    padding: 0 14px;
+    border-radius: 0;
+  }
+  .app[data-nav='unified'] .pillnav a:hover {
+    background: var(--surface2);
+  }
+  .app[data-nav='unified'] .pillnav a.on {
+    background: var(--hover);
+    box-shadow: inset 0 -2px 0 var(--acc);
+  }
+  /* always-on meters: label and value over a thin bar, detail underneath; amber from 80% */
+  .meters {
+    display: flex;
+    gap: 22px;
+    padding-block: 8px;
+  }
+  .meter {
+    display: grid;
+    gap: 4px;
+    width: 150px;
+  }
+  .meter .mt {
+    display: flex;
+    justify-content: space-between;
+    font: 500 12px/1 var(--f-body);
+    color: var(--dim);
+  }
+  .meter .mt b {
+    font: 500 12px/1 var(--f-mono);
+    color: var(--text);
+  }
+  .meter small {
+    font: 11px/1 var(--f-body);
+    color: var(--faint);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .meter.hot .bar > i {
+    background: var(--warn);
+  }
+  .meter.hot .mt b {
+    color: var(--warn);
+  }
+  /* the bar tightens as the window narrows: detail lines go first, then nav icons */
+  .app {
+    container-type: inline-size;
+  }
+  @container (max-width: 1560px) {
+    .meter {
+      width: 116px;
+    }
+    .meter small {
+      display: none;
+    }
+    .meters {
+      gap: 16px;
+    }
+  }
+  @container (max-width: 1400px) {
+    .pillnav a .ic {
+      display: none;
+    }
+    .pillnav a {
+      padding: 0 11px;
+    }
+  }
+  .iconbtn {
+    width: 34px;
+    height: 34px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    color: var(--dim);
+    cursor: pointer;
+  }
+  .iconbtn .ic {
+    width: 18px;
+    height: 18px;
+  }
+  .iconbtn:hover {
+    background: var(--surface2);
+    color: var(--text);
+  }
+  .iconbtn.on {
+    background: var(--hover);
+    color: var(--acc);
+  }
+  .av {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font: 600 11.5px/1 var(--f-body);
+    color: var(--text);
+    background: var(--hover);
+    flex: none;
+  }
+
+  /* regions: the page background shows through a 1px gap as the divider; every area paints the same base */
+  .app[data-surface='flat'] {
+    gap: 1px;
+    padding: 0;
+    background: var(--border-solid);
+    --region: #0c0d0f;
+    --rail: #0e1013;
+  }
+  .app[data-surface='flat'] .panel {
+    background: var(--region);
+    border-radius: 0;
+  }
+  .app[data-surface='flat'] .r-top .panel,
+  .app[data-surface='flat'] .side-p .panel,
+  .app[data-surface='flat'] .hud .panel {
+    background: var(--rail);
+  }
+  .app[data-surface='flat'] .hud {
+    gap: 0;
+    background: var(--rail);
+  }
+  .app[data-surface='flat'] .hud > .pw {
+    border-bottom: 1px solid var(--border-solid);
+  }
+  .app[data-surface='flat'] .drawer {
+    top: 52px;
+    right: 0;
+    bottom: 0;
+    border-radius: 0;
+    box-shadow:
+      -24px 0 60px -20px rgba(0, 0, 0, 0.7),
+      -1px 0 0 var(--border-solid);
+  }
+
+  .kv {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    font-size: 13px;
+  }
+  .kv dt {
+    color: var(--dim);
+  }
+  .kv dd {
+    margin: 0;
+    text-align: right;
+    font-family: var(--f-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .search {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    padding: 7px 10px;
+    color: var(--faint);
+    font-size: 13px;
+    background: var(--bg);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  .tabs {
+    display: flex;
+    gap: 4px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--border);
+    flex: none;
+    margin-top: 12px;
+  }
+  .tabs span {
+    padding: 10px 8px;
+    margin-bottom: -1px;
+    font: 500 13px/1 var(--f-body);
+    color: var(--dim);
+    border-bottom: 2px solid transparent;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .tabs span em {
+    font: normal 500 11px/1 var(--f-mono);
+    padding: 2px 6px;
+    background: var(--surface2);
+    border-radius: var(--r-chip);
+    color: var(--dim);
+  }
+  .tabs span.on {
+    color: var(--text);
+    border-color: var(--acc);
+  }
+  .app[data-nav='unified'] .tabs span {
+    padding: 10px 12px;
+  }
+  .app[data-nav='unified'] .tabs span:hover {
+    background: var(--surface2);
+  }
+  .app[data-nav='unified'] .tabs span.on {
+    background: var(--hover);
+  }
+
+  .tog {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 12px;
+    align-items: center;
+    padding: 8px 10px;
+    border-radius: var(--r-sm);
+  }
+  .tog:hover {
+    background: var(--surface2);
+  }
+  .tog .sw {
+    width: 28px;
+    height: 16px;
+    border-radius: 9px;
+    background: var(--hover);
+    position: relative;
+    grid-row: span 2;
+  }
+  .tog .sw::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--dim);
+    transition: left 0.2s;
+  }
+  .tog.on .sw {
+    background: var(--acc);
+  }
+  .tog.on .sw::after {
+    left: 14px;
+    background: #fff;
+  }
+  .tog.part .sw {
+    background: rgba(79, 209, 255, 0.35);
+  }
+  .tog.part .sw::after {
+    left: 8px;
+    background: #fff;
+  }
+  .tog b {
+    font-weight: 500;
+    font-size: 13.5px;
+  }
+  .tog small {
+    grid-column: 2;
+    color: var(--dim);
+    font-size: 12px;
+    display: none;
+  }
+  .tog .tk {
+    grid-row: span 2;
+    font: 12px var(--f-mono);
+    color: var(--faint);
+  }
+
+  .fchips {
+    display: flex;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .fchip {
+    padding: 5px 9px;
+    font: 500 12.5px/1 var(--f-body);
+    color: var(--dim);
+    border-radius: var(--r-sm);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .fchip:hover {
+    background: var(--surface2);
+    color: var(--text);
+  }
+  .fchip.on {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .libhead .fchip {
+    padding: 5px 7px;
+  }
+  .fchip em {
+    font: normal 11px var(--f-mono);
+    color: var(--faint);
+    margin-left: 5px;
+  }
+
+  /* tooltips: anything that could be read two ways explains itself on hover. One floating layer on the page,
+   so a row's clipping or scrolling can never cut a tooltip off */
+  .tipfloat {
+    position: fixed;
+    z-index: 1000;
+    max-width: 300px;
+    padding: 8px 10px;
+    background: #20252b;
+    color: #eceef0;
+    font:
+      400 12.5px/1.45 'Geist',
+      system-ui,
+      sans-serif;
+    border-radius: 3px;
+    box-shadow:
+      0 10px 30px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
+    pointer-events: none;
+  }
+  [data-tip] {
+    cursor: help;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app *,
+    .app *::before,
+    .app *::after {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+
+  /* ===== Org chart page: built from the atoms above, same tokens, no new accent ===== */
+  .app .chip.cr {
+    color: var(--crit);
+    background: rgba(242, 85, 90, 0.1);
+  }
+  .app .chip.m {
+    color: color-mix(in srgb, var(--m2) 72%, #fff);
+    background: rgba(47, 127, 166, 0.16);
+  }
+  .app .chip.mono {
+    font: 500 11.5px/1 var(--f-mono);
+  }
+  .S-org {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .org {
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+  }
+  .orghead {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 9px 16px;
+    background: var(--rail);
+    border-bottom: 1px solid var(--border-solid);
+  }
+  .orghead .sp {
+    flex: 1;
+  }
+  .orghead .sub {
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  .orgbody {
+    display: grid;
+    gap: 1px;
+    background: var(--border-solid);
+    min-height: 0;
+  }
+  .orgbody.e1,
+  .orgbody.e3,
+  .orgbody.run {
+    grid-template-columns: minmax(0, 1fr) 322px;
+  }
+  .orgbody.e2 {
+    grid-template-columns: 320px minmax(0, 1fr);
+  }
+  .oc {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--region);
+  }
+  .ocbar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 6px 12px;
+    min-height: 42px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  .ocbar .sp {
+    flex: 1;
+  }
+  .ocbar b {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .ocbar .btn {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .ocs {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    position: relative;
+  }
+  .oclg {
+    flex: none;
+    display: grid;
+    gap: 7px;
+    padding: 9px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--rail);
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .lgr {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px 16px;
+  }
+  .lgr > em {
+    font: normal 500 10.5px/1 var(--f-mono);
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    min-width: 62px;
+  }
+  .lgi {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    cursor: help;
+  }
+  .lgi svg.sw {
+    width: 30px;
+    height: 10px;
+    flex: none;
+    overflow: visible;
+  }
+  .lgi.off {
+    opacity: 0.5;
+    border: 1px dashed var(--border-solid);
+    border-radius: var(--r-chip);
+    padding: 2px 6px;
+  }
+
+  @keyframes travel {
+    from {
+      offset-distance: 0%;
+    }
+    to {
+      offset-distance: 100%;
+    }
+  }
+  .pulse {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 11px;
+    height: 11px;
+    background: var(--acc);
+    clip-path: polygon(0 0, 100% 50%, 0 100%);
+    offset-rotate: auto;
+    offset-anchor: 50% 50%;
+    offset-distance: 0%;
+    animation: travel var(--dur, 2.6s) linear infinite;
+    pointer-events: none;
+    z-index: 3;
+  }
+  .pulse.ok {
+    background: var(--ok);
+  }
+  .pulse.warn {
+    background: var(--warn);
+  }
+  .pulse.crit {
+    background: var(--crit);
+  }
+  .lchip {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    z-index: 4;
+    font: 500 10.5px/1 var(--f-mono);
+    padding: 3px 6px;
+    border-radius: var(--r-chip);
+    background: var(--surface2);
+    color: var(--dim);
+    white-space: nowrap;
+    box-shadow: inset 0 0 0 1px var(--border);
+    cursor: help;
+  }
+  .lchip.a {
+    color: var(--acc);
+    background: #0f2530;
+  }
+  .lchip.w {
+    color: var(--warn);
+    background: #2a2010;
+  }
+  .lchip.cr {
+    color: var(--crit);
+    background: #2a1416;
+  }
+  .lchip.ok {
+    color: var(--ok);
+    background: #10231b;
+  }
+  .lchip.m {
+    color: color-mix(in srgb, var(--m2) 72%, #fff);
+    background: #112029;
+  }
+
+  /* seats */
+  .seat {
+    position: absolute;
+    z-index: 2;
+    background: var(--surface);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    cursor: pointer;
+    overflow: visible;
+  }
+  .seat:hover {
+    background: var(--surface2);
+  }
+  .seat.on {
+    background: var(--hover);
+    box-shadow:
+      inset 2px 0 0 var(--acc),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  }
+  .seat .sh {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 28px;
+    padding: 0 6px 0 9px;
+  }
+  .seat .sh b {
+    flex: 1;
+    min-width: 0;
+    font: 500 12.5px/1 var(--f-body);
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .seat .sm {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 20px;
+    padding: 0 10px;
+    font: 11px/1 var(--f-mono);
+    color: var(--faint);
+  }
+  .seat .sm .cap {
+    margin-left: auto;
+    font: 500 10.5px/1 var(--f-mono);
+    color: var(--dim);
+    background: var(--surface2);
+    padding: 2px 5px;
+    border-radius: var(--r-chip);
+  }
+  .seat.on .sm .cap {
+    background: var(--surface);
+  }
+  .seat .chv {
+    width: 13px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    color: var(--faint);
+    border-radius: var(--r-chip);
+    flex: none;
+  }
+  .seat .chv:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .seat .chv svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .seat.pat {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 0 10px;
+    cursor: default;
+  }
+  .seat.pat .av {
+    width: 28px;
+    height: 28px;
+    font-size: 11px;
+    box-shadow: inset 0 0 0 1px var(--acc);
+  }
+  .seat.pat b {
+    font: 500 13px/1.2 var(--f-body);
+    display: block;
+  }
+  .seat.pat small {
+    font: 11px/1.2 var(--f-mono);
+    color: var(--faint);
+  }
+  .seat.src {
+    box-shadow:
+      inset 0 0 0 1px var(--acc),
+      inset 2px 0 0 var(--acc);
+    background: var(--hover);
+  }
+  .seat.okt {
+    box-shadow: inset 0 0 0 1px rgba(79, 209, 255, 0.5);
+  }
+  .seat.no {
+    opacity: 0.4;
+  }
+  .seat.badt {
+    opacity: 1;
+    background: #1a1213;
+    box-shadow: inset 0 0 0 1px var(--crit);
+  }
+  .bubble {
+    position: absolute;
+    z-index: 7;
+    width: 200px;
+    padding: 9px 11px 10px;
+    background: var(--surface2);
+    border-radius: var(--r-sm);
+    box-shadow:
+      inset 2px 0 0 var(--crit),
+      inset 0 0 0 1px var(--border);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .bubble b {
+    display: block;
+    color: var(--crit);
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  .bubble p {
+    margin: 0;
+    color: var(--dim);
+  }
+  .bubble .btn {
+    margin-top: 8px;
+    padding: 6px 9px;
+    font-size: 12px;
+  }
+  .bubble.wide {
+    width: 300px;
+  }
+  .bubble.wide b {
+    display: inline;
+    margin: 0 5px 0 0;
+  }
+  .bubble.okb {
+    box-shadow:
+      inset 2px 0 0 var(--acc),
+      inset 0 0 0 1px var(--border);
+  }
+  .bubble.okb b {
+    color: var(--acc);
+  }
+  .g {
+    display: grid;
+    place-items: center;
+  }
+  .g svg {
+    width: 10px;
+    height: 10px;
+    display: block;
+  }
+  .g-run {
+    color: var(--acc);
+  }
+  .g-need {
+    color: var(--warn);
+  }
+  .g-wait {
+    color: var(--m2);
+  }
+  .g-idle {
+    color: var(--faint);
+  }
+  .g-done {
+    color: var(--ok);
+  }
+  .g-fail {
+    color: var(--crit);
+  }
+  .g-stall {
+    color: var(--warn);
+  }
+  .g-stop {
+    color: var(--dim);
+  }
+  .g-run svg,
+  .g-need svg {
+    animation: pulse 2s ease-in-out infinite;
+  }
+  /* side column */
+  .os {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    background: var(--rail);
+  }
+  .os .tabs {
+    margin-top: 0;
+    padding-top: 4px;
+    flex: none;
+  }
+  .os .tabs span {
+    cursor: pointer;
+  }
+  .osb {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .osh {
+    padding: 12px 14px 10px;
+    display: grid;
+    gap: 7px;
+    border-bottom: 1px solid var(--border);
+  }
+  .osh .t {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .osh h2 {
+    margin: 0;
+    font: 600 15px/1.25 var(--f-display);
+    letter-spacing: -0.01em;
+  }
+  .osh .m {
+    font: 12px/1.4 var(--f-mono);
+    color: var(--dim);
+  }
+  .osh p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--dim);
+    line-height: 1.45;
+  }
+  .lnk {
+    color: var(--acc);
+    cursor: pointer;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .lnk:hover {
+    color: var(--acc2);
+  }
+  .fld {
+    display: grid;
+    gap: 7px;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--border);
+  }
+  .fld > label,
+  .fld > .lb {
+    font: 500 12px/1 var(--f-body);
+    color: var(--dim);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .fld .row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 10px;
+  }
+  .fld small {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--faint);
+  }
+  .inp {
+    all: unset;
+    box-sizing: border-box;
+    width: 78px;
+    font: 13px/1 var(--f-mono);
+    color: var(--text);
+    padding: 7px 9px;
+    background: var(--bg);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+  .inp::placeholder {
+    color: var(--faint);
+  }
+  .inp:focus {
+    box-shadow: inset 0 0 0 1px var(--acc);
+  }
+  .lrow2 {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    min-height: 30px;
+    padding: 4px 8px;
+    margin: 0 -8px;
+    border-radius: var(--r-sm);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .lrow2:hover {
+    background: var(--surface2);
+  }
+  .lrow2.on {
+    background: var(--hover);
+    box-shadow: inset 2px 0 0 var(--acc);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  }
+  .lrow2 .li {
+    color: var(--dim);
+    display: grid;
+    place-items: center;
+  }
+  .lrow2 .li svg {
+    width: 16px;
+    height: 10px;
+    overflow: visible;
+  }
+  .lrow2 .lt {
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lrow2 .lt small {
+    color: var(--faint);
+    font-size: 12px;
+    margin-right: 6px;
+  }
+  .lrow2 .tg {
+    font: 500 10.5px/1 var(--f-mono);
+    color: var(--dim);
+    background: var(--surface2);
+    padding: 3px 5px;
+    border-radius: var(--r-chip);
+  }
+  .lrow2 .tg.on {
+    color: var(--acc);
+    background: var(--acc-soft);
+  }
+  .grp {
+    font: 500 11px/1 var(--f-body);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+    padding: 12px 14px 6px;
+    display: flex;
+    justify-content: space-between;
+  }
+  .grp b {
+    font: 500 11.5px/1 var(--f-mono);
+    color: var(--dim);
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .lbox {
+    padding: 0 14px 4px;
+    display: grid;
+    gap: 2px;
+  }
+  .cblk {
+    border-bottom: 1px solid var(--border);
+  }
+  .cblk > .chd {
+    display: grid;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    padding: 9px 14px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .cblk > .chd:hover {
+    background: var(--surface2);
+  }
+  .cblk .chd small {
+    display: block;
+    color: var(--faint);
+    font-size: 11.5px;
+  }
+  .cblk .chd .tk {
+    font: 12px var(--f-mono);
+    color: var(--dim);
+  }
+  .cblk .chd svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: var(--faint);
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .cblk pre {
+    margin: 0 14px 10px;
+    padding: 9px 10px;
+    background: var(--bg);
+    border-radius: var(--r-sm);
+    box-shadow: inset 2px 0 0 var(--m2);
+    font: 12px/1.6 var(--f-mono);
+    color: var(--dim);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .cblk pre.con {
+    box-shadow: inset 2px 0 0 var(--faint);
+  }
+  .ctot {
+    padding: 10px 14px 12px;
+    display: grid;
+    gap: 6px;
+    font-size: 12.5px;
+    color: var(--dim);
+  }
+  .ctot .tt {
+    display: flex;
+    justify-content: space-between;
+    color: var(--text);
+    font-size: 13px;
+  }
+  .ctot .tt b {
+    font: 500 13px var(--f-mono);
+  }
+  .note2 {
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 9px 10px;
+    background: var(--surface2);
+    border-radius: var(--r-sm);
+    box-shadow: inset 2px 0 0 var(--acc);
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--dim);
+  }
+  .note2 b {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .msgs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+    font-size: 12px;
+  }
+  .msgs > div {
+    background: var(--rail);
+    padding: 8px 10px;
+    display: grid;
+    gap: 4px;
+    color: var(--dim);
+    line-height: 1.4;
+  }
+  .msgs b {
+    color: var(--text);
+    font: 500 11px/1 var(--f-mono);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .msgs .no {
+    color: var(--faint);
+  }
+  .tog .sw {
+    cursor: pointer;
+  }
+  .tog {
+    cursor: pointer;
+    padding: 6px 0;
+  }
+  .tog small {
+    display: block;
+    grid-column: 2;
+    color: var(--faint);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .btns {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .btns .btn {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+  .demo {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--dim);
+  }
+  .demo b {
+    color: var(--text);
+    font-weight: 500;
+  }
+  .sum {
+    display: grid;
+    gap: 0;
+  }
+  .attn {
+    display: grid;
+    grid-template-columns: 16px minmax(0, 1fr) auto;
+    gap: 9px;
+    align-items: center;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .attn:hover {
+    background: var(--surface2);
+  }
+  .attn small {
+    display: block;
+    color: var(--faint);
+    font-size: 12px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app .pulse {
+      animation: none !important;
+      offset-distance: 62% !important;
+    }
+  }
+
+  /* ===== Org chart: one infinite canvas shared by the Design and Running views ===== */
+  /* Line colours by type, added at Patrick's request: the one place the palette carries more than the cyan accent. */
+  .app {
+    --line-delegate: #5b8def;
+    --line-consult: #a77cf0;
+    height: clamp(760px, calc(100vh - 130px), 1300px);
+  }
+  .app[data-theme='light'] {
+    --line-delegate: #2f6fe0;
+    --line-consult: #7a45d6;
+  }
+  .btn[disabled] {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .btn.ghost:not([disabled]):hover {
+    background: var(--hover);
+  }
+  .orgbody.design,
+  .orgbody.run {
+    grid-template-columns: minmax(0, 1fr) 322px;
+  }
+  .orgbody.states {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ocs {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+    overflow: hidden;
+  }
+  .ocbar {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .ocbar .lgi {
+    cursor: default;
+  }
+  .ocbar .vsep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-solid);
+  }
+
+  /* canvas: a transformed layer inside a clipped viewport; no scrollbars, no grid */
+  .vp {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: var(--region);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    outline: none;
+  }
+  .vp:focus-visible {
+    box-shadow: inset 0 0 0 1px var(--acc);
+  }
+  .vp.space,
+  .vp.panning {
+    cursor: grab;
+  }
+  .vp.panning {
+    cursor: grabbing;
+  }
+  .vp.linking {
+    cursor: crosshair;
+  }
+  .world {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    transform-origin: 0 0;
+  }
+  .world > svg.lines {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 1px;
+    height: 1px;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .ovl {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 15;
+  }
+  .ovl > * {
+    pointer-events: auto;
+  }
+  .marq {
+    position: absolute;
+    z-index: 16;
+    border: 1px solid var(--acc);
+    background: var(--acc-soft);
+    pointer-events: none;
+  }
+
+  /* lines: colour says the type, dashes say it twice for anyone who cannot tell blue from purple */
+  .ln {
+    --lc: var(--dim);
+  }
+  .ln.del {
+    --lc: var(--line-delegate);
+  }
+  .ln.con {
+    --lc: var(--line-consult);
+  }
+  .ln .vis {
+    fill: none;
+    stroke: var(--lc);
+    stroke-width: calc(1.5px * var(--ls, 1));
+    stroke-linejoin: round;
+    stroke-linecap: round;
+  }
+  .ln.con .vis {
+    stroke-dasharray: calc(6px * var(--ls, 1)) calc(4px * var(--ls, 1));
+  }
+  .ln .hit {
+    fill: none;
+    stroke: transparent;
+    stroke-width: calc(14px * var(--ls, 1));
+    pointer-events: stroke;
+    cursor: pointer;
+  }
+  .ln:hover .vis {
+    stroke-width: calc(2.25px * var(--ls, 1));
+  }
+  .ln.sel .vis {
+    stroke-width: calc(3.25px * var(--ls, 1));
+  }
+  .ln .pt {
+    fill: var(--lc);
+  }
+  .ln .pt.o {
+    fill: var(--region);
+    stroke: var(--lc);
+    stroke-width: calc(1.5px * var(--ls, 1));
+  }
+  .ln.hl .vis {
+    stroke-width: calc(3px * var(--ls, 1));
+  }
+  .ln.dm {
+    opacity: 0.25;
+  }
+  .ln.fin {
+    opacity: 0.5;
+  }
+  .ln.bad .vis {
+    stroke: var(--crit);
+  }
+  .ln.rb {
+    pointer-events: none;
+  }
+  .ln.rb .hit {
+    display: none;
+  }
+  .ln.rb .vis {
+    stroke-width: calc(2px * var(--ls, 1));
+  }
+  .ln.rb.bad .vis {
+    stroke-dasharray: calc(4px * var(--ls, 1)) calc(4px * var(--ls, 1));
+  }
+  .lgi svg.sw {
+    width: 34px;
+  }
+
+  /* seats on the design canvas */
+  .seat {
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+  .seat.free {
+    background: transparent;
+    box-shadow: none;
+    outline: 1px dashed var(--faint);
+    outline-offset: -1px;
+  }
+  .seat.free.on {
+    background: var(--hover);
+  }
+  .seat.drag {
+    background: var(--hover);
+  }
+  .seat.okt.d {
+    box-shadow: inset 0 0 0 1.5px var(--line-delegate);
+  }
+  .seat.okt.c {
+    box-shadow: inset 0 0 0 1.5px var(--line-consult);
+  }
+  .seat.src {
+    box-shadow:
+      inset 0 0 0 1px var(--lc2, var(--acc)),
+      inset 2px 0 0 var(--lc2, var(--acc));
+  }
+  .seat.no {
+    opacity: 0.35;
+  }
+  .seat .sm .nm2 {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .seat .sh {
+    height: 30px;
+  }
+  .seat .sm {
+    height: 22px;
+  }
+  /* handles: the bottom one delegates, the side ones consult, each in its line's colour */
+  .hd {
+    display: none;
+    position: absolute;
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    background: var(--region);
+    z-index: 5;
+    cursor: crosshair;
+  }
+  .hd::before {
+    content: '';
+    position: absolute;
+    inset: -7px;
+  }
+  .hd.hb {
+    left: 50%;
+    bottom: -6px;
+    margin-left: -5.5px;
+    box-shadow: inset 0 0 0 1.5px var(--line-delegate);
+  }
+  .hd.hl,
+  .hd.hr {
+    top: 50%;
+    margin-top: -5.5px;
+    box-shadow: inset 0 0 0 1.5px var(--line-consult);
+  }
+  .hd.hl {
+    left: -6px;
+  }
+  .hd.hr {
+    right: -6px;
+  }
+  .hd.hl::after,
+  .hd.hr::after {
+    content: '';
+    position: absolute;
+    inset: 3px;
+    border-radius: 50%;
+    border: 1px dashed var(--line-consult);
+  }
+  .hd:hover.hb {
+    background: var(--line-delegate);
+  }
+  .hd:hover.hl,
+  .hd:hover.hr {
+    background: color-mix(in srgb, var(--line-consult) 40%, var(--region));
+  }
+  .seat:hover .hd,
+  .seat.on .hd,
+  .seat.src .hd {
+    display: block;
+  }
+  .seat.pat .hd.hl,
+  .seat.pat .hd.hr {
+    display: none !important;
+  }
+  .vp.linking .seat .hd {
+    display: none;
+  }
+  .vp.linking .seat.src .hd {
+    display: block;
+  }
+
+  /* popovers and notices sit over the canvas at screen size, whatever the zoom */
+  .pop {
+    position: absolute;
+    z-index: 18;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 8px 7px 10px;
+    background: var(--surface2);
+    border-radius: var(--r-sm);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 2px 0 0 var(--lc2, var(--acc));
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  .pop b {
+    font-weight: 500;
+  }
+  .pop .btn {
+    padding: 5px 9px;
+    font-size: 12px;
+  }
+  .pop .arr {
+    color: var(--faint);
+  }
+  .toast {
+    position: absolute;
+    z-index: 19;
+    left: 50%;
+    bottom: 14px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    max-width: min(560px, calc(100% - 460px));
+    padding: 8px 8px 8px 12px;
+    background: var(--surface2);
+    border-radius: var(--r-sm);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+      inset 2px 0 0 var(--tc, var(--acc));
+    font-size: 12.5px;
+    line-height: 1.4;
+  }
+  .toast.bad {
+    --tc: var(--crit);
+  }
+  .toast .btn {
+    padding: 5px 9px;
+    font-size: 12px;
+    flex: none;
+  }
+  .bubble {
+    z-index: 17;
+  }
+  .bubble.okb.c {
+    box-shadow:
+      inset 2px 0 0 var(--line-consult),
+      inset 0 0 0 1px var(--border);
+  }
+  .bubble.okb.c b {
+    color: var(--line-consult);
+  }
+  .bubble.okb.d {
+    box-shadow:
+      inset 2px 0 0 var(--line-delegate),
+      inset 0 0 0 1px var(--border);
+  }
+  .bubble.okb.d b {
+    color: var(--line-delegate);
+  }
+  .bubble .btn.ghost {
+    margin-right: 6px;
+  }
+
+  /* canvas controls: zoom bottom left, minimap bottom right, shortcuts top right */
+  .zc {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    background: var(--rail);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border-solid);
+  }
+  .zc button,
+  .hlp {
+    all: unset;
+    box-sizing: border-box;
+    height: 30px;
+    min-width: 30px;
+    padding: 0 9px;
+    display: grid;
+    place-items: center;
+    font: 500 13px/1 var(--f-body);
+    color: var(--dim);
+    cursor: pointer;
+    text-align: center;
+  }
+  .zc button:hover,
+  .hlp:hover {
+    background: var(--surface2);
+    color: var(--text);
+  }
+  .zc button:focus-visible,
+  .hlp:focus-visible {
+    outline: 1px solid var(--acc);
+    outline-offset: -2px;
+  }
+  .zc .pc {
+    min-width: 54px;
+    font: 500 12px/1 var(--f-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .zc i {
+    width: 1px;
+    align-self: stretch;
+    margin: 6px 0;
+    background: var(--border-solid);
+  }
+  .mm {
+    position: absolute;
+    right: 12px;
+    bottom: 12px;
+    z-index: 20;
+    width: 200px;
+    height: 132px;
+    background: var(--rail);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border-solid);
+    overflow: hidden;
+    cursor: pointer;
+    touch-action: none;
+  }
+  .mm svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .mm rect {
+    fill: var(--hover);
+  }
+  .mm rect.on {
+    fill: var(--acc);
+  }
+  .mm rect.s-run {
+    fill: var(--acc);
+  }
+  .mm rect.s-wait {
+    fill: var(--m2);
+  }
+  .mm rect.s-need,
+  .mm rect.s-stall {
+    fill: var(--warn);
+  }
+  .mm rect.s-fail {
+    fill: var(--crit);
+  }
+  .mm rect.s-done,
+  .mm rect.s-stop {
+    fill: var(--faint);
+  }
+  .mm rect.s-idle {
+    fill: var(--faint);
+  }
+  .mm rect.sel {
+    stroke: var(--text);
+    stroke-width: 1.5;
+  }
+  .mm .vr {
+    position: absolute;
+    box-shadow: inset 0 0 0 1px var(--acc);
+    background: var(--acc-soft);
+    cursor: grab;
+  }
+  .hlp {
+    position: absolute;
+    right: 12px;
+    top: 12px;
+    z-index: 20;
+    background: var(--rail);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px var(--border-solid);
+  }
+  .hlpop {
+    position: absolute;
+    right: 12px;
+    top: 48px;
+    z-index: 25;
+    width: 360px;
+    max-width: calc(100% - 24px);
+    max-height: calc(100% - 60px);
+    overflow: auto;
+    padding: 12px 14px 8px;
+    background: var(--surface2);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    font-size: 12.5px;
+  }
+  .hlpop h4 {
+    margin: 6px 0 6px;
+    font: 500 11px/1 var(--f-body);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .hlpop h4:first-child {
+    margin-top: 0;
+  }
+  .hlpop dl {
+    margin: 0 0 8px;
+    display: grid;
+    gap: 6px;
+  }
+  .hlpop dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 14px;
+    color: var(--dim);
+  }
+  .hlpop dd {
+    margin: 0;
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    color: var(--text);
+  }
+  kbd {
+    font: 500 11px/1 var(--f-mono);
+    color: var(--text);
+    background: var(--bg);
+    padding: 3px 5px;
+    border-radius: 2px;
+    box-shadow: inset 0 0 0 1px var(--border);
+  }
+
+  /* running canvas: a live graph per project */
+  .plabel {
+    position: absolute;
+    z-index: 1;
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 0 2px 9px;
+    border-bottom: 1px solid var(--border-solid);
+    white-space: nowrap;
+  }
+  .plabel b {
+    font: 600 16px/1.2 var(--f-display);
+    letter-spacing: -0.01em;
+  }
+  .plabel .pm {
+    font: 12px/1 var(--f-mono);
+    color: var(--dim);
+  }
+  .plabel .pm.w {
+    color: var(--warn);
+  }
+  .plabel .pm.cr {
+    color: var(--crit);
+  }
+  .plabel .chip {
+    align-self: center;
+  }
+  .rn {
+    position: absolute;
+    z-index: 2;
+    background: var(--surface);
+    border-radius: var(--r-sm);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+    cursor: pointer;
+    padding: 9px 11px 8px;
+    display: grid;
+    gap: 5px;
+    align-content: start;
+  }
+  .rn:hover {
+    background: var(--surface2);
+  }
+  .rn.on {
+    background: var(--hover);
+    box-shadow:
+      inset 2px 0 0 var(--acc),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  }
+  .rn .rh {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    height: 15px;
+  }
+  .rn .rh b {
+    flex: 1;
+    min-width: 0;
+    font: 500 13px/1.15 var(--f-body);
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rn .rh time {
+    font: 11px/1 var(--f-mono);
+    color: var(--faint);
+    flex: none;
+  }
+  .rn .rs {
+    font: 12px/1.35 var(--f-body);
+    color: var(--dim);
+    height: 32px;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+  .rn .rm {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font: 10.5px/1 var(--f-mono);
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .rn .rm .stl {
+    display: inline-grid;
+    width: 11px;
+    color: var(--dim);
+    vertical-align: middle;
+  }
+  .rn .rm .stl svg {
+    width: 11px;
+    height: 11px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .rn.need {
+    background: rgba(245, 165, 36, 0.1);
+  }
+  .rn.need.on {
+    background: rgba(245, 165, 36, 0.16);
+  }
+  .rn.fail {
+    background: rgba(242, 85, 90, 0.08);
+    box-shadow: inset 0 0 0 1px rgba(242, 85, 90, 0.7);
+  }
+  .rn.stall {
+    box-shadow: none;
+    outline: 1px dashed var(--warn);
+    outline-offset: -1px;
+  }
+  .rn.done,
+  .rn.stop {
+    opacity: 0.55;
+  }
+  .rn.on.done,
+  .rn.on.stop {
+    opacity: 0.85;
+  }
+  .rn.root::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 2px;
+    background: var(--faint);
+    border-radius: 3px 3px 0 0;
+  }
+  .rn.static {
+    position: relative;
+    width: 260px;
+    max-width: 100%;
+    justify-self: start;
+    cursor: default;
+  }
+  .rn.static:hover {
+    background: var(--surface);
+  }
+
+  /* States tab */
+  .sttab {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 18px 20px 28px;
+    display: grid;
+    gap: 18px;
+    align-content: start;
+    background: var(--region);
+  }
+  .sttab > p {
+    margin: 0;
+    max-width: 78ch;
+    color: var(--dim);
+    font-size: 13px;
+  }
+  .stgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 12px;
+  }
+  .stc {
+    display: grid;
+    gap: 9px;
+    align-content: start;
+    padding: 12px 14px 14px;
+    background: var(--rail);
+    border-radius: var(--r);
+    box-shadow: inset 0 0 0 1px var(--border-solid);
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--dim);
+  }
+  .stc h3 {
+    margin: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font: 500 13.5px/1.2 var(--f-body);
+    color: var(--text);
+  }
+  .stc p {
+    margin: 0;
+  }
+  .stc .rn.static {
+    margin-top: 2px;
+  }
+  .sthead {
+    margin: 4px 0 -6px;
+    font: 500 11px/1 var(--f-body);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+  .stc .chiprow {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .lrow2 .li.del {
+    color: var(--line-delegate);
+  }
+  .lrow2 .li.con {
+    color: var(--line-consult);
+  }
+  .lrow2 .li svg {
+    width: 18px;
+  }
+  .osb .empty {
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--dim);
+    line-height: 1.5;
+  }
+  .osb .empty p {
+    margin: 0;
+  }
+  .simbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .simbtn svg {
+    width: 11px;
+    height: 11px;
+    fill: currentColor;
+  }
+  .simnote {
+    color: var(--faint);
+  }
+</style>
+
+<div class="wrap">
+  <header class="lab-head">
+    <div>
+      <h1>Org chart lab</h1>
+      <p>
+        The Org page on an infinite canvas. Design is the editor: drag seats, draw delegate and
+        consult lines, pan and zoom. Running draws each project’s live sessions as a tree rooted at
+        the session that started the work, with a simulation you can play. States explains every
+        dot, ring and chevron. Everything here is sample data and nothing is saved.
+      </p>
+    </div>
+    <button class="copy" id="full" type="button">Full screen</button>
+  </header>
+
+  <div class="stage"><div id="app"></div></div>
+</div>
+
+<script>
+  (function () {
+    'use strict';
+
+    /* ---------- constants (px) ---------- */
+    var SW = 144, // design seat width
+      SH = 56, // design seat height
+      GAP_MIN = 48, // a delegate sits at least this far below its delegator
+      LANE0 = 9, // first lane below a box
+      LSTEP = 8, // lane spacing
+      CLEAR = 4, // clearance a line keeps from a box
+      SEP = 6, // parallel lines stay at least this far apart
+      MAX_DEL = 6, // delegates per seat
+      MAX_CON = 4, // consult lines per seat
+      NW = 208, // running node width
+      NH = 88, // running node height
+      HG = 40, // gap between sibling subtrees
+      VP = 168, // level pitch
+      PG = 150, // gap between projects
+      CGAP = 56, // gap between a session and its consultant
+      PMIN = 460, // narrowest a project's tree is laid out, so its label always fits
+      PY = 128; // top of every project's root row
+    var REDUCED = !!(
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+    var $app = document.getElementById('app');
+
+    /* ---------- helpers ---------- */
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+    function r1(n) {
+      return Math.round(n * 10) / 10;
+    }
+    function clamp(v, a, b) {
+      return Math.max(a, Math.min(b, v));
+    }
+    function snap8(v) {
+      return Math.round(v / 8) * 8;
+    }
+    function dist(a, b) {
+      return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
+    }
+    function ease(t) {
+      return 1 - Math.pow(1 - t, 3);
+    }
+    function pw(cls, inner) {
+      return (
+        '<section class="pw ' +
+        cls +
+        '"><div class="panel"><div class="in">' +
+        inner +
+        '</div></div></section>'
+      );
+    }
+    function plural(n, one, many) {
+      return n + ' ' + (n === 1 ? one : many || one + 's');
+    }
+
+    /* ---------- svg path helpers ---------- */
+    function clean(pts) {
+      var o = [pts[0]];
+      for (var i = 1; i < pts.length; i++) {
+        var p = o[o.length - 1];
+        if (Math.abs(p[0] - pts[i][0]) > 0.01 || Math.abs(p[1] - pts[i][1]) > 0.01) o.push(pts[i]);
+      }
+      return o;
+    }
+    function dpath(pts, rad) {
+      pts = clean(pts);
+      var d = 'M' + r1(pts[0][0]) + ' ' + r1(pts[0][1]);
+      for (var i = 1; i < pts.length - 1; i++) {
+        var a = pts[i - 1],
+          b = pts[i],
+          c = pts[i + 1],
+          l1 = dist(a, b),
+          l2 = dist(b, c),
+          rr = Math.min(rad, l1 / 2, l2 / 2);
+        d +=
+          ' L' + r1(b[0] + ((a[0] - b[0]) / l1) * rr) + ' ' + r1(b[1] + ((a[1] - b[1]) / l1) * rr);
+        d +=
+          ' Q' +
+          r1(b[0]) +
+          ' ' +
+          r1(b[1]) +
+          ' ' +
+          r1(b[0] + ((c[0] - b[0]) / l2) * rr) +
+          ' ' +
+          r1(b[1] + ((c[1] - b[1]) / l2) * rr);
+      }
+      var e = pts[pts.length - 1];
+      return d + ' L' + r1(e[0]) + ' ' + r1(e[1]);
+    }
+    function plen(pts) {
+      var n = 0;
+      for (var i = 0; i < pts.length - 1; i++) n += dist(pts[i], pts[i + 1]);
+      return n;
+    }
+    function defs() {
+      function tri(id, col) {
+        return (
+          '<marker id="' +
+          id +
+          '" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 1L10 5L0 9z" style="fill:var(--' +
+          col +
+          ')"/></marker>'
+        );
+      }
+      function chev(id, col) {
+        return (
+          '<marker id="' +
+          id +
+          '" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M1.5 1.5L8 5L1.5 8.5" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" style="stroke:var(--' +
+          col +
+          ')"/></marker>'
+        );
+      }
+      return (
+        '<defs>' +
+        tri('md-del', 'line-delegate') +
+        chev('mc-con', 'line-consult') +
+        tri('md-bad', 'crit') +
+        chev('mc-bad', 'crit') +
+        '</defs>'
+      );
+    }
+    /* kind del|con, cls extra classes, prog 0..1 draws the line in */
+    function lineSVG(l, cls, prog) {
+      var d = dpath(l.pts, 6),
+        p0 = l.pts[0],
+        drawing = prog !== undefined && prog < 1,
+        bad = / bad/.test(' ' + cls),
+        mk = l.kind === 'del' ? (bad ? 'md-bad' : 'md-del') : bad ? 'mc-bad' : 'mc-con',
+        st = '';
+      if (drawing) {
+        var L = plen(l.pts) * 1.04 + 4;
+        st = ' style="stroke-dasharray:' + r1(L) + ';stroke-dashoffset:' + r1(L * (1 - prog)) + '"';
+      }
+      return (
+        '<g class="ln ' +
+        l.kind +
+        ' ' +
+        cls +
+        '" data-line="' +
+        l.id +
+        '">' +
+        (l.noHit ? '' : '<path class="hit" d="' + d + '"/>') +
+        '<path class="vis" d="' +
+        d +
+        '"' +
+        st +
+        (drawing || l.noHead ? '' : ' marker-end="url(#' + mk + ')"') +
+        '/>' +
+        (drawing && prog < 0.02
+          ? ''
+          : l.kind === 'del'
+            ? '<circle class="pt" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="2.6"/>'
+            : '<circle class="pt o" cx="' + r1(p0[0]) + '" cy="' + r1(p0[1]) + '" r="3"/>') +
+        '</g>'
+      );
+    }
+    function chipPos(l, frac) {
+      var n = l.pts.length,
+        a = l.pts[n - 2],
+        b = l.pts[n - 1];
+      if (dist(a, b) < 30) {
+        var best = 0,
+          bi = 0;
+        for (var i = 0; i < n - 1; i++) {
+          var dd = dist(l.pts[i], l.pts[i + 1]);
+          if (dd > best) {
+            best = dd;
+            bi = i;
+          }
+        }
+        a = l.pts[bi];
+        b = l.pts[bi + 1];
+        frac = 0.5;
+      }
+      return [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac];
+    }
+    function chip(l, frac, cls, text, tip) {
+      var p = chipPos(l, frac);
+      return (
+        '<span class="lchip ' +
+        cls +
+        '" style="left:' +
+        r1(p[0]) +
+        'px;top:' +
+        r1(p[1]) +
+        'px" data-tip="' +
+        esc(tip) +
+        '">' +
+        text +
+        '</span>'
+      );
+    }
+    function pulse(l, rev, cls, dur, delay) {
+      var pts = rev ? l.pts.slice().reverse() : l.pts;
+      return (
+        '<i class="pulse ' +
+        (cls || '') +
+        '" style="offset-path:path(\'' +
+        dpath(pts, 6) +
+        "');--dur:" +
+        dur +
+        's;animation-delay:-' +
+        delay +
+        's"></i>'
+      );
+    }
+
+    /* ---------- router: orthogonal lanes, one lane and one port per line, no line enters a box ---------- */
+    function segHit(a, b, bx, m) {
+      var x1 = bx.x - m,
+        x2 = bx.x + bx.w + m,
+        y1 = bx.y - m,
+        y2 = bx.y + bx.h + m;
+      if (Math.abs(a[1] - b[1]) < 0.01)
+        return a[1] > y1 && a[1] < y2 && Math.max(a[0], b[0]) > x1 && Math.min(a[0], b[0]) < x2;
+      return a[0] > x1 && a[0] < x2 && Math.max(a[1], b[1]) > y1 && Math.min(a[1], b[1]) < y2;
+    }
+    function segOverlap(s, t, tol) {
+      var sh = Math.abs(s[0][1] - s[1][1]) < 0.01,
+        th = Math.abs(t[0][1] - t[1][1]) < 0.01;
+      if (sh !== th) return false;
+      var c = sh ? 1 : 0,
+        d = sh ? 0 : 1;
+      if (Math.abs(s[0][c] - t[0][c]) > tol) return false;
+      var lo = Math.max(Math.min(s[0][d], s[1][d]), Math.min(t[0][d], t[1][d])),
+        hi = Math.min(Math.max(s[0][d], s[1][d]), Math.max(t[0][d], t[1][d]));
+      return hi - lo > 1;
+    }
+    function tryPts(ctx, pts, skip) {
+      pts = clean(pts);
+      for (var i = 0; i < pts.length - 1; i++) {
+        for (var j = 0; j < ctx.ids.length; j++) {
+          var id = ctx.ids[j];
+          if (skip[id]) continue;
+          if (segHit(pts[i], pts[i + 1], ctx.B[id], CLEAR)) return false;
+        }
+        for (var k = 0; k < ctx.alloc.length; k++)
+          if (segOverlap([pts[i], pts[i + 1]], ctx.alloc[k], SEP)) return false;
+      }
+      return true;
+    }
+    function take(ctx, pts) {
+      pts = clean(pts);
+      for (var i = 0; i < pts.length - 1; i++) ctx.alloc.push([pts[i], pts[i + 1]]);
+    }
+    /* B: id -> {x,y,w,h}; dels/cons: [{id,from,to}]. Returns lines (every line has pts, a failed one also has err). */
+    function routeScene(B, dels, cons, nameOf) {
+      var ids = Object.keys(B),
+        ctx = { B: B, ids: ids, alloc: [] },
+        lines = [],
+        errors = [];
+      function fail(line, msg) {
+        line.err = msg;
+        errors.push(msg);
+      }
+      var byPar = {};
+      dels.forEach(function (d) {
+        (byPar[d.from] = byPar[d.from] || []).push(d);
+      });
+      function cxOf(id) {
+        return B[id].x + B[id].w / 2;
+      }
+      Object.keys(byPar)
+        .sort(function (a, b) {
+          return B[a].y - B[b].y || B[a].x - B[b].x;
+        })
+        .forEach(function (p) {
+          var P = B[p],
+            list = byPar[p].slice().sort(function (a, b) {
+              return cxOf(a.to) - cxOf(b.to);
+            }),
+            n = list.length,
+            bot = P.y + P.h;
+          var items = list.map(function (d, i) {
+            var px = P.x + (P.w * (i + 1)) / (n + 1),
+              cx = cxOf(d.to);
+            return { d: d, px: px, cx: cx, straight: Math.abs(px - cx) < 0.75 };
+          });
+          var left = items
+            .filter(function (t) {
+              return !t.straight && t.cx < t.px;
+            })
+            .sort(function (a, b) {
+              return a.cx - b.cx;
+            });
+          var right = items
+            .filter(function (t) {
+              return !t.straight && t.cx > t.px;
+            })
+            .sort(function (a, b) {
+              return b.cx - a.cx;
+            });
+          items
+            .filter(function (t) {
+              return t.straight;
+            })
+            .concat(left, right)
+            .forEach(function (t) {
+              var C = B[t.d.to],
+                skip = {},
+                pts = null,
+                line = { id: t.d.id, kind: 'del', from: p, to: t.d.to, pts: null };
+              skip[p] = 1;
+              skip[t.d.to] = 1;
+              if (C.y - bot < GAP_MIN) {
+                line.pts = [
+                  [t.px, bot],
+                  [t.px, bot + 1],
+                  [t.cx, bot + 1],
+                  [t.cx, C.y],
+                ];
+                fail(
+                  line,
+                  nameOf(t.d.to) +
+                    ' sits too close to ' +
+                    nameOf(p) +
+                    '. Delegate lines point down, so a delegate needs room below its delegator.',
+                );
+              } else {
+                if (t.straight) {
+                  var s = [
+                    [t.px, bot],
+                    [t.px, C.y],
+                  ];
+                  if (tryPts(ctx, s, skip)) pts = s;
+                } else {
+                  for (var y = bot + LANE0; y <= C.y - LANE0; y += LSTEP) {
+                    var c = [
+                      [t.px, bot],
+                      [t.px, y],
+                      [t.cx, y],
+                      [t.cx, C.y],
+                    ];
+                    if (tryPts(ctx, c, skip)) {
+                      pts = c;
+                      break;
+                    }
+                  }
+                }
+                if (pts) take(ctx, pts);
+                else {
+                  line.pts = t.straight
+                    ? [
+                        [t.px, bot],
+                        [t.px, C.y],
+                      ]
+                    : [
+                        [t.px, bot],
+                        [t.px, bot + LANE0],
+                        [t.cx, bot + LANE0],
+                        [t.cx, C.y],
+                      ];
+                  fail(
+                    line,
+                    'The delegate line from ' +
+                      nameOf(p) +
+                      ' to ' +
+                      nameOf(t.d.to) +
+                      ' has no clear path: another seat or line is in the way.',
+                  );
+                }
+                if (pts) line.pts = pts;
+              }
+              lines.push(line);
+            });
+        });
+      /* consult lines leave a side port; a seat's side ports are spread so no two lines share one */
+      var info = cons.map(function (c) {
+        var s = B[c.from],
+          t = B[c.to],
+          sr = s.x + s.w,
+          tr = t.x + t.w,
+          o = { c: c, mode: 'C', ss: 'r', ts: 'r', os: 0, ot: 0 };
+        if (sr + 24 <= t.x) {
+          o.mode = 'Z';
+          o.ss = 'r';
+          o.ts = 'l';
+        } else if (tr + 24 <= s.x) {
+          o.mode = 'Z';
+          o.ss = 'l';
+          o.ts = 'r';
+        } else o.ss = o.ts = t.x + t.w / 2 >= s.x + s.w / 2 ? 'r' : 'l';
+        return o;
+      });
+      var slots = {};
+      info.forEach(function (o) {
+        var s = B[o.c.from],
+          t = B[o.c.to];
+        (slots[o.c.from + '|' + o.ss] = slots[o.c.from + '|' + o.ss] || []).push({
+          o: o,
+          k: 'os',
+          oy: t.y + t.h / 2,
+        });
+        (slots[o.c.to + '|' + o.ts] = slots[o.c.to + '|' + o.ts] || []).push({
+          o: o,
+          k: 'ot',
+          oy: s.y + s.h / 2,
+        });
+      });
+      Object.keys(slots).forEach(function (key) {
+        var l = slots[key].sort(function (a, b) {
+          return a.oy - b.oy;
+        });
+        l.forEach(function (e, i) {
+          e.o[e.k] = (i - (l.length - 1) / 2) * 8;
+        });
+      });
+      info.forEach(function (o) {
+        var S = B[o.c.from],
+          T = B[o.c.to],
+          skip = {},
+          pts = null,
+          line = { id: o.c.id, kind: 'con', from: o.c.from, to: o.c.to, pts: null };
+        skip[o.c.from] = 1;
+        skip[o.c.to] = 1;
+        var xa = o.ss === 'r' ? S.x + S.w : S.x,
+          xb = o.ts === 'l' ? T.x : T.x + T.w,
+          y1 = S.y + S.h / 2 + o.os,
+          y2 = T.y + T.h / 2 + o.ot;
+        if (o.mode === 'Z') {
+          if (Math.abs(y1 - y2) < 0.5) {
+            var st = [
+              [xa, y1],
+              [xb, y1],
+            ];
+            if (tryPts(ctx, st, skip)) pts = st;
+          } else {
+            var lo = Math.min(xa, xb) + 12,
+              hi = Math.max(xa, xb) - 12,
+              mid = (xa + xb) / 2,
+              cand = [];
+            for (var x = Math.ceil(lo / 8) * 8; x <= hi; x += 8) cand.push(x);
+            cand.sort(function (a, b) {
+              return Math.abs(a - mid) - Math.abs(b - mid);
+            });
+            for (var i = 0; i < cand.length; i++) {
+              var z = [
+                [xa, y1],
+                [cand[i], y1],
+                [cand[i], y2],
+                [xb, y2],
+              ];
+              if (tryPts(ctx, z, skip)) {
+                pts = z;
+                break;
+              }
+            }
+          }
+        } else {
+          var dir = o.ss === 'r' ? 1 : -1,
+            base = dir > 0 ? Math.max(xa, xb) : Math.min(xa, xb);
+          for (var j = 0; j < 12; j++) {
+            var xc = base + dir * (16 + 8 * j),
+              cp = [
+                [xa, y1],
+                [xc, y1],
+                [xc, y2],
+                [xb, y2],
+              ];
+            if (tryPts(ctx, cp, skip)) {
+              pts = cp;
+              break;
+            }
+          }
+        }
+        if (pts) {
+          take(ctx, pts);
+          line.pts = pts;
+        } else {
+          line.pts = [
+            [xa, y1],
+            [xb, y2],
+          ];
+          if (Math.abs(y1 - y2) > 0.5)
+            line.pts = [
+              [xa, y1],
+              [xa, y2],
+              [xb, y2],
+            ];
+          fail(
+            line,
+            'The consult line from ' +
+              nameOf(o.c.from) +
+              ' to ' +
+              nameOf(o.c.to) +
+              ' has no clear path: another seat or line is in the way.',
+          );
+        }
+        lines.push(line);
+      });
+      return { B: B, ids: ids, lines: lines, errors: errors };
+    }
+
+    /* ---------- geometry self-check: no line enters a box, no two lines share a segment ---------- */
+    function segs(l) {
+      var out = [],
+        p = clean(l.pts);
+      for (var i = 0; i < p.length - 1; i++) out.push([p[i], p[i + 1]]);
+      return out;
+    }
+    function checkScene(sc, name) {
+      var bad = [],
+        E = 0.6;
+      sc.lines.forEach(function (l) {
+        if (l.err) bad.push(name + ': line ' + l.id + ' has no route: ' + l.err);
+        segs(l).forEach(function (s, si) {
+          sc.ids.forEach(function (id) {
+            var bx = sc.B[id];
+            if (segHit(s[0], s[1], bx, -E))
+              bad.push(name + ': line ' + l.id + ' segment ' + si + ' enters box ' + id);
+          });
+        });
+      });
+      for (var i = 0; i < sc.lines.length; i++)
+        for (var j = i + 1; j < sc.lines.length; j++)
+          segs(sc.lines[i]).forEach(function (s) {
+            segs(sc.lines[j]).forEach(function (t) {
+              if (segOverlap(s, t, 0.6))
+                bad.push(
+                  name +
+                    ': lines ' +
+                    sc.lines[i].id +
+                    ' and ' +
+                    sc.lines[j].id +
+                    ' share a segment',
+                );
+            });
+          });
+      return bad;
+    }
+    function crossings(sc) {
+      var n = 0;
+      for (var i = 0; i < sc.lines.length; i++)
+        for (var j = i + 1; j < sc.lines.length; j++)
+          segs(sc.lines[i]).forEach(function (s) {
+            segs(sc.lines[j]).forEach(function (t) {
+              var sh = Math.abs(s[0][1] - s[1][1]) < 0.01,
+                th = Math.abs(t[0][1] - t[1][1]) < 0.01;
+              if (sh === th) return;
+              var H = sh ? s : t,
+                V = sh ? t : s,
+                y = H[0][1],
+                x = V[0][0];
+              if (
+                x > Math.min(H[0][0], H[1][0]) + 0.5 &&
+                x < Math.max(H[0][0], H[1][0]) - 0.5 &&
+                y > Math.min(V[0][1], V[1][1]) + 0.5 &&
+                y < Math.max(V[0][1], V[1][1]) - 0.5
+              )
+                n++;
+            });
+          });
+      return n;
+    }
+
+    /* ---------- the canvas engine: one pan/zoom surface for both views ---------- */
+    function helpHTML(extra) {
+      function row(label, keys) {
+        return '<div><span>' + label + '</span><dd>' + keys + '</dd></div>';
+      }
+      function k(t) {
+        return '<kbd>' + t + '</kbd>';
+      }
+      var h =
+        '<h4>Move around</h4><dl>' +
+        row('Pan', 'Drag empty canvas') +
+        row(
+          'Pan with the keyboard',
+          k('Space') + ' drag, or ' + k('←') + k('↑') + k('→') + k('↓'),
+        ) +
+        row('Pan with a trackpad or wheel', 'Scroll') +
+        '</dl><h4>Zoom</h4><dl>' +
+        row('Zoom toward the pointer', k('Ctrl') + ' scroll') +
+        row('Zoom in and out', k('Ctrl') + k('=') + ' ' + k('Ctrl') + k('−')) +
+        row('Back to 100%', k('Ctrl') + k('0')) +
+        row('Fit everything', k('Shift') + k('1')) +
+        '</dl>';
+      (extra || []).forEach(function (g) {
+        h +=
+          '<h4>' +
+          g[0] +
+          '</h4><dl>' +
+          g[1]
+            .map(function (r) {
+              return row(r[0], r[1]);
+            })
+            .join('') +
+          '</dl>';
+      });
+      return (
+        h +
+        '<p class="dim" style="margin:0 0 6px;font-size:12px">On a Mac, use ⌘ where this says Ctrl.</p>'
+      );
+    }
+    function makeCanvas(host, o) {
+      host.innerHTML =
+        '<div class="vp" tabindex="0" role="application" aria-label="' +
+        esc(o.label) +
+        '">' +
+        '<div class="world"></div><div class="ovl"></div><div class="marq" hidden></div>' +
+        '<div class="zc" data-nopan role="group" aria-label="Zoom"><button type="button" data-z="out" aria-label="Zoom out" data-tip="Zoom out (Ctrl and −)">−</button><button type="button" data-z="reset" class="pc" data-tip="Reset to 100% (Ctrl and 0)">100%</button><button type="button" data-z="in" aria-label="Zoom in" data-tip="Zoom in (Ctrl and =)">+</button><i></i><button type="button" data-z="fit" data-tip="Fit everything (Shift and 1)">Fit</button></div>' +
+        '<div class="mm" data-nopan aria-label="Minimap of the whole chart"><svg></svg><div class="vr"></div></div>' +
+        '<button class="hlp" type="button" data-nopan aria-label="Keyboard shortcuts" aria-expanded="false" data-tip="Keyboard shortcuts">?</button>' +
+        '<div class="hlpop" data-nopan hidden>' +
+        helpHTML(o.help) +
+        '</div></div>';
+      var vp = host.firstChild,
+        world = vp.querySelector('.world'),
+        ovl = vp.querySelector('.ovl'),
+        marq = vp.querySelector('.marq'),
+        mm = vp.querySelector('.mm'),
+        mmSvg = mm.querySelector('svg'),
+        vr = mm.querySelector('.vr'),
+        pc = vp.querySelector('.pc'),
+        hlp = vp.querySelector('.hlp'),
+        hlpop = vp.querySelector('.hlpop');
+      var V = o.view ? { x: o.view.x, y: o.view.y, k: o.view.k } : { x: 0, y: 0, k: 1 },
+        MAP = null,
+        frozen = false,
+        spaceDown = false,
+        hover = false,
+        last = null,
+        raf = 0,
+        flyRaf = 0,
+        drag = null,
+        dead = false;
+      var KMIN = 0.25,
+        KMAX = 2;
+
+      function size() {
+        return { w: vp.clientWidth, h: vp.clientHeight };
+      }
+      function viewRect() {
+        var s = size();
+        return { x: -V.x / V.k, y: -V.y / V.k, w: s.w / V.k, h: s.h / V.k };
+      }
+      function toWorld(e) {
+        var r = vp.getBoundingClientRect();
+        return { x: (e.clientX - r.left - V.x) / V.k, y: (e.clientY - r.top - V.y) / V.k };
+      }
+      function toScreen(wx, wy) {
+        return { x: wx * V.k + V.x, y: wy * V.k + V.y };
+      }
+      function apply() {
+        world.style.transform = 'translate(' + r1(V.x) + 'px,' + r1(V.y) + 'px) scale(' + V.k + ')';
+        world.style.setProperty('--ls', String(Math.max(1, 1 / V.k)));
+        pc.textContent = Math.round(V.k * 100) + '%';
+        schedMM();
+        if (o.onView) o.onView(V);
+      }
+      function setView(x, y, k) {
+        V.k = clamp(k, KMIN, KMAX);
+        V.x = x;
+        V.y = y;
+        apply();
+      }
+      function zoomAt(cx, cy, nk) {
+        nk = clamp(nk, KMIN, KMAX);
+        var wx = (cx - V.x) / V.k,
+          wy = (cy - V.y) / V.k;
+        V.k = nk;
+        V.x = cx - wx * nk;
+        V.y = cy - wy * nk;
+        apply();
+      }
+      function stopFly() {
+        if (flyRaf) cancelAnimationFrame(flyRaf);
+        flyRaf = 0;
+      }
+      function flyTo(x, y, k, ms) {
+        stopFly();
+        k = clamp(k, KMIN, KMAX);
+        if (REDUCED || !ms) {
+          setView(x, y, k);
+          return;
+        }
+        var f = { x: V.x, y: V.y, k: V.k },
+          t0 = performance.now();
+        (function step(now) {
+          var t = clamp((now - t0) / ms, 0, 1),
+            e = ease(t);
+          /* zoom in log space so a zoom looks even */
+          var kk = Math.exp(Math.log(f.k) + (Math.log(k) - Math.log(f.k)) * e);
+          V.k = kk;
+          V.x = f.x + (x - f.x) * e;
+          V.y = f.y + (y - f.y) * e;
+          apply();
+          flyRaf = t < 1 ? requestAnimationFrame(step) : 0;
+        })(t0);
+      }
+      function boundsNow() {
+        var b = o.bounds();
+        return b && isFinite(b.x1) ? b : null;
+      }
+      function fitTarget() {
+        var b = boundsNow(),
+          s = size();
+        if (!b || !s.w) return { x: 0, y: 0, k: 1 };
+        var pad = 64,
+          bw = Math.max(1, b.x2 - b.x1),
+          bh = Math.max(1, b.y2 - b.y1),
+          k = clamp(Math.min((s.w - pad * 2) / bw, (s.h - pad * 2) / bh, 1), KMIN, KMAX);
+        return { x: (s.w - bw * k) / 2 - b.x1 * k, y: (s.h - bh * k) / 2 - b.y1 * k, k: k };
+      }
+      function fit(ms) {
+        var t = fitTarget();
+        flyTo(t.x, t.y, t.k, ms);
+      }
+      function centerOn(wx, wy, k, ms) {
+        var s = size();
+        flyTo(s.w / 2 - wx * k, s.h / 2 - wy * k, k, ms);
+      }
+      function zoomBy(f) {
+        var s = size(),
+          r = vp.getBoundingClientRect(),
+          cx = s.w / 2,
+          cy = s.h / 2;
+        if (hover && last) {
+          cx = last[0] - r.left;
+          cy = last[1] - r.top;
+        }
+        stopFly();
+        zoomAt(cx, cy, V.k * f);
+      }
+
+      /* minimap */
+      function schedMM() {
+        if (raf || dead) return;
+        raf = requestAnimationFrame(function () {
+          raf = 0;
+          drawMM();
+        });
+      }
+      function drawMM() {
+        if (dead) return;
+        var W = mm.clientWidth,
+          H = mm.clientHeight,
+          items = (o.items && o.items()) || [],
+          r = viewRect();
+        if (!frozen || !MAP) {
+          var x1 = r.x,
+            y1 = r.y,
+            x2 = r.x + r.w,
+            y2 = r.y + r.h;
+          items.forEach(function (it) {
+            x1 = Math.min(x1, it.x);
+            y1 = Math.min(y1, it.y);
+            x2 = Math.max(x2, it.x + it.w);
+            y2 = Math.max(y2, it.y + it.h);
+          });
+          var pad = 20,
+            bw = x2 - x1 + pad * 2,
+            bh = y2 - y1 + pad * 2,
+            s = Math.min(W / bw, H / bh);
+          MAP = { bx: x1 - pad, by: y1 - pad, s: s, ox: (W - bw * s) / 2, oy: (H - bh * s) / 2 };
+        }
+        mmSvg.setAttribute('viewBox', '0 0 ' + W + ' ' + H);
+        mmSvg.innerHTML = items
+          .map(function (it) {
+            return (
+              '<rect class="' +
+              (it.cls || '') +
+              '" x="' +
+              r1((it.x - MAP.bx) * MAP.s + MAP.ox) +
+              '" y="' +
+              r1((it.y - MAP.by) * MAP.s + MAP.oy) +
+              '" width="' +
+              r1(Math.max(2, it.w * MAP.s)) +
+              '" height="' +
+              r1(Math.max(2, it.h * MAP.s)) +
+              '" rx="1"/>'
+            );
+          })
+          .join('');
+        vr.style.left = r1((r.x - MAP.bx) * MAP.s + MAP.ox) + 'px';
+        vr.style.top = r1((r.y - MAP.by) * MAP.s + MAP.oy) + 'px';
+        vr.style.width = r1(r.w * MAP.s) + 'px';
+        vr.style.height = r1(r.h * MAP.s) + 'px';
+      }
+      function mmWorld(e) {
+        var rc = mm.getBoundingClientRect();
+        return {
+          x: MAP.bx + (e.clientX - rc.left - MAP.ox) / MAP.s,
+          y: MAP.by + (e.clientY - rc.top - MAP.oy) / MAP.s,
+        };
+      }
+      var mmDrag = null;
+      mm.addEventListener('pointerdown', function (e) {
+        e.preventDefault();
+        stopFly();
+        if (!MAP) drawMM();
+        var p = mmWorld(e),
+          r = viewRect(),
+          inside = p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+        frozen = true;
+        mmDrag = {
+          id: e.pointerId,
+          off: inside ? { x: p.x - (r.x + r.w / 2), y: p.y - (r.y + r.h / 2) } : { x: 0, y: 0 },
+        };
+        try {
+          mm.setPointerCapture(e.pointerId);
+        } catch (er) {}
+        mmMove(e);
+      });
+      function mmMove(e) {
+        if (!mmDrag || e.pointerId !== mmDrag.id) return;
+        var p = mmWorld(e),
+          s = size();
+        V.x = s.w / 2 - (p.x - mmDrag.off.x) * V.k;
+        V.y = s.h / 2 - (p.y - mmDrag.off.y) * V.k;
+        apply();
+      }
+      mm.addEventListener('pointermove', mmMove);
+      function mmEnd(e) {
+        if (!mmDrag || e.pointerId !== mmDrag.id) return;
+        mmDrag = null;
+        frozen = false;
+        schedMM();
+      }
+      mm.addEventListener('pointerup', mmEnd);
+      mm.addEventListener('pointercancel', mmEnd);
+
+      /* wheel: plain scroll pans, Ctrl or Cmd scroll zooms toward the pointer, the page never scrolls or zooms */
+      vp.addEventListener(
+        'wheel',
+        function (e) {
+          e.preventDefault();
+          stopFly();
+          var r = vp.getBoundingClientRect(),
+            unit = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? r.height : 1,
+            dx = e.deltaX * unit,
+            dy = e.deltaY * unit;
+          if (e.ctrlKey || e.metaKey) {
+            zoomAt(e.clientX - r.left, e.clientY - r.top, V.k * Math.exp(-dy * 0.0022));
+            return;
+          }
+          if (e.shiftKey && !dx) {
+            dx = dy;
+            dy = 0;
+          }
+          V.x -= dx;
+          V.y -= dy;
+          apply();
+        },
+        { passive: false },
+      );
+      ['gesturestart', 'gesturechange'].forEach(function (n) {
+        vp.addEventListener(n, function (e) {
+          e.preventDefault();
+        });
+      });
+
+      /* pointer: the view's hit() may claim the press for a drag of its own; otherwise it pans, and a press that never moves is a click */
+      vp.addEventListener('pointerdown', function (e) {
+        if (e.target.closest('[data-nopan]')) return;
+        var mid = e.button === 1;
+        if (e.button !== 0 && !mid) return;
+        e.preventDefault();
+        vp.focus({ preventScroll: true });
+        stopFly();
+        hlpop.hidden = true;
+        hlp.setAttribute('aria-expanded', 'false');
+        var w = toWorld(e),
+          h = null;
+        if (!mid && !spaceDown && o.hit) h = o.hit(e, w) || null;
+        try {
+          vp.setPointerCapture(e.pointerId);
+        } catch (er) {}
+        if (h && h.drag) {
+          drag = { type: 'h', h: h.drag, id: e.pointerId };
+          return;
+        }
+        drag = {
+          type: 'pan',
+          id: e.pointerId,
+          sx: e.clientX,
+          sy: e.clientY,
+          vx: V.x,
+          vy: V.y,
+          moved: false,
+          click: h && h.click,
+        };
+      });
+      vp.addEventListener('pointermove', function (e) {
+        last = [e.clientX, e.clientY];
+        if (!drag || e.pointerId !== drag.id) return;
+        if (drag.type === 'h') {
+          drag.h.move(e, toWorld(e));
+          return;
+        }
+        var dx = e.clientX - drag.sx,
+          dy = e.clientY - drag.sy;
+        if (!drag.moved && Math.hypot(dx, dy) < 3) return;
+        if (!drag.moved) {
+          drag.moved = true;
+          vp.classList.add('panning');
+        }
+        V.x = drag.vx + dx;
+        V.y = drag.vy + dy;
+        apply();
+      });
+      function endPtr(e, cancel) {
+        if (!drag || e.pointerId !== drag.id) return;
+        var d = drag;
+        drag = null;
+        vp.classList.remove('panning');
+        try {
+          vp.releasePointerCapture(e.pointerId);
+        } catch (er) {}
+        if (d.type === 'h') {
+          if (cancel) d.h.cancel && d.h.cancel();
+          else d.h.up(e, toWorld(e));
+          return;
+        }
+        if (!d.moved && !cancel) {
+          if (d.click) d.click(e, toWorld(e));
+          else if (o.onBgClick) o.onBgClick(e);
+        }
+      }
+      vp.addEventListener('pointerup', function (e) {
+        endPtr(e, false);
+      });
+      vp.addEventListener('pointercancel', function (e) {
+        endPtr(e, true);
+      });
+      vp.addEventListener('pointerenter', function () {
+        hover = true;
+      });
+      vp.addEventListener('pointerleave', function () {
+        hover = false;
+      });
+
+      /* chrome */
+      vp.querySelector('.zc').addEventListener('click', function (e) {
+        var b = e.target.closest('button[data-z]');
+        if (!b) return;
+        var z = b.dataset.z,
+          s = size();
+        stopFly();
+        if (z === 'in') zoomAt(s.w / 2, s.h / 2, V.k * 1.25);
+        else if (z === 'out') zoomAt(s.w / 2, s.h / 2, V.k / 1.25);
+        else if (z === 'reset') zoomAt(s.w / 2, s.h / 2, 1);
+        else fit(REDUCED ? 0 : 250);
+      });
+      hlp.addEventListener('click', function () {
+        hlpop.hidden = !hlpop.hidden;
+        hlp.setAttribute('aria-expanded', hlpop.hidden ? 'false' : 'true');
+      });
+
+      /* keyboard: only while the pointer is over the canvas or it has focus */
+      function active() {
+        return hover || document.activeElement === vp;
+      }
+      function onKey(e) {
+        if (dead || !active()) return;
+        var t = e.target;
+        if (
+          t &&
+          (t.tagName === 'INPUT' ||
+            t.tagName === 'TEXTAREA' ||
+            t.tagName === 'SELECT' ||
+            t.isContentEditable)
+        )
+          return;
+        var mod = e.ctrlKey || e.metaKey,
+          onSurface = t === vp || t === document.body || t === document.documentElement,
+          s = size();
+        if (mod && (e.key === '=' || e.key === '+')) {
+          e.preventDefault();
+          zoomBy(1.2);
+          return;
+        }
+        if (mod && (e.key === '-' || e.key === '_')) {
+          e.preventDefault();
+          zoomBy(1 / 1.2);
+          return;
+        }
+        if (mod && e.key === '0') {
+          e.preventDefault();
+          stopFly();
+          var r = vp.getBoundingClientRect();
+          if (hover && last) zoomAt(last[0] - r.left, last[1] - r.top, 1);
+          else zoomAt(s.w / 2, s.h / 2, 1);
+          return;
+        }
+        if (e.shiftKey && !mod && (e.code === 'Digit1' || e.key === '!')) {
+          e.preventDefault();
+          fit(REDUCED ? 0 : 250);
+          return;
+        }
+        if (!mod && onSurface && e.key.indexOf('Arrow') === 0) {
+          e.preventDefault();
+          var st = e.shiftKey ? 192 : 48;
+          stopFly();
+          if (e.key === 'ArrowLeft') V.x += st;
+          else if (e.key === 'ArrowRight') V.x -= st;
+          else if (e.key === 'ArrowUp') V.y += st;
+          else V.y -= st;
+          apply();
+          return;
+        }
+        if (e.code === 'Space' && onSurface) {
+          e.preventDefault();
+          if (!spaceDown) {
+            spaceDown = true;
+            vp.classList.add('space');
+          }
+          return;
+        }
+        if (e.key === 'Escape' && !hlpop.hidden) {
+          hlpop.hidden = true;
+          hlp.setAttribute('aria-expanded', 'false');
+          return;
+        }
+        if (o.onKey && onSurface) o.onKey(e);
+      }
+      function onKeyUp(e) {
+        if (e.code === 'Space') {
+          spaceDown = false;
+          vp.classList.remove('space');
+        }
+      }
+      document.addEventListener('keydown', onKey);
+      document.addEventListener('keyup', onKeyUp);
+      var ro =
+        typeof ResizeObserver === 'function'
+          ? new ResizeObserver(function () {
+              schedMM();
+              if (o.onView) o.onView(V);
+            })
+          : null;
+      if (ro) ro.observe(vp);
+
+      apply();
+      return {
+        vp: vp,
+        world: world,
+        ovl: ovl,
+        marq: marq,
+        view: function () {
+          return V;
+        },
+        setView: setView,
+        fit: fit,
+        flyTo: flyTo,
+        centerOn: centerOn,
+        toWorld: toWorld,
+        toScreen: toScreen,
+        size: size,
+        viewRect: viewRect,
+        refresh: schedMM,
+        setLinking: function (on) {
+          vp.classList.toggle('linking', !!on);
+        },
+        destroy: function () {
+          dead = true;
+          stopFly();
+          if (raf) cancelAnimationFrame(raf);
+          if (ro) ro.disconnect();
+          document.removeEventListener('keydown', onKey);
+          document.removeEventListener('keyup', onKeyUp);
+          return { x: V.x, y: V.y, k: V.k };
+        },
+      };
+    }
+
+    /* ---------- glyphs and shared copy ---------- */
+    var GL = {
+      run: '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="3" fill="currentColor"/></svg>',
+      need: '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="3.5" fill="currentColor"/></svg>',
+      wait: '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.7" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>',
+      idle: '<svg viewBox="0 0 10 10"><circle cx="5" cy="5" r="2.2" fill="currentColor"/></svg>',
+      done: '<svg viewBox="0 0 10 10"><path d="M1.8 5.4l2.2 2.3 4.2-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+      fail: '<svg viewBox="0 0 10 10"><path d="M2.4 2.4l5.2 5.2M7.6 2.4L2.4 7.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>',
+      stall:
+        '<svg viewBox="0 0 10 10"><path d="M5 1.8v4.2M5 8.1v.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>',
+      stop: '<svg viewBox="0 0 10 10"><rect x="2.4" y="2.4" width="5.2" height="5.2" rx=".6" fill="currentColor"/></svg>',
+    };
+    function glyph(st) {
+      return '<span class="g g-' + st + '">' + GL[st] + '</span>';
+    }
+    var CHV = {
+      open: '<svg viewBox="0 0 12 12"><path d="M2.5 4.5L6 8l3.5-3.5"/></svg>',
+      shut: '<svg viewBox="0 0 12 12"><path d="M4.5 2.5L8 6l-3.5 3.5"/></svg>',
+    };
+    var REFRESH =
+      '<svg viewBox="0 0 12 12"><path d="M10 6a4 4 0 1 1-1.2-2.8"/><path d="M10 1.8v2.4H7.6"/></svg>';
+    var LI = {
+      del: '<svg viewBox="0 0 16 10"><path d="M0 5H11" stroke="currentColor" stroke-width="1.4" fill="none"/><path d="M10.5 1.5L15.5 5L10.5 8.5z" fill="currentColor"/></svg>',
+      con: '<svg viewBox="0 0 16 10"><path d="M0 5H12" stroke="currentColor" stroke-width="1.4" stroke-dasharray="3 2.5" fill="none"/><path d="M10.5 1.8L14.8 5L10.5 8.2" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+    };
+    var SWT = {
+      del: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H24" stroke="var(--line-delegate)" stroke-width="1.75" fill="none"/><path d="M23.5 1.5L32 5L23.5 8.5z" fill="var(--line-delegate)"/><circle cx="1.8" cy="5" r="2.2" fill="var(--line-delegate)"/></svg>',
+      con: '<svg class="sw" viewBox="0 0 34 10"><path d="M4.5 5H25" stroke="var(--line-consult)" stroke-width="1.75" stroke-dasharray="5 3.5" fill="none"/><path d="M24 1.8L31 5L24 8.2" stroke="var(--line-consult)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="2" cy="5" r="2.2" fill="var(--region)" stroke="var(--line-consult)" stroke-width="1.5"/></svg>',
+      msg: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--dim)" stroke-width="1.25"/><path d="M14 0.5L23 5L14 9.5z" fill="var(--acc)"/></svg>',
+      trans:
+        '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H24" stroke="var(--faint)" stroke-width="1.25" stroke-dasharray="2 2" fill="none"/><path d="M23.5 1.5L32 5L23.5 8.5z" fill="var(--faint)"/></svg>',
+    };
+    var TRANS_TIP =
+      'Transitive delegate: a seat delegates to a seat further down through the one between, skipping the middle seat. It cannot coexist with a direct delegate line between the same pair. Parked; not available yet.';
+    var TIP_DEL =
+      'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. Each seat has exactly one delegator, so these lines form a tree.';
+    var TIP_CON =
+      'Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange.';
+    var STL = {
+      run: ['Running', 'a', 'Cyan: the session is working now.'],
+      need: ['Needs you', 'w', 'Amber: only you can unblock this.'],
+      wait: ['Waiting on agent', 'm', 'Dim cyan: waiting for another agent, not for you.'],
+      idle: ['Idle', '', 'Grey: open, nothing to do.'],
+      done: ['Done', 'ok', 'Green: finished and reported.'],
+      fail: ['Failed', 'cr', 'Red: ended with an error.'],
+      stall: ['Stalled', 'w', 'Amber: no activity past the stall timeout.'],
+      stop: ['Stopped', '', 'Grey: you stopped it (Interrupted shows the same way).'],
+    };
+
+    /* ================= DESIGN: the chart as a model on a free canvas ================= */
+    var BASE = {
+      pat: { name: 'Patrick', col: 3.5, row: 0 },
+      res: {
+        name: 'Researcher',
+        slug: 'researcher',
+        model: 'sonnet',
+        col: 0,
+        row: 1,
+        par: 'pat',
+        cap: null,
+        desc: 'Answers a question from the sources it reads; read-only and never dispatches.',
+      },
+      cond: {
+        name: 'Conductor',
+        slug: 'conductor',
+        model: 'opus',
+        col: 2,
+        row: 1,
+        par: 'pat',
+        cap: null,
+        desc: 'Drives a plan end to end: reads the brief, dispatches the seats below it, reports to Patrick.',
+      },
+      rel: {
+        name: 'Release manager',
+        slug: 'release-manager',
+        model: 'sonnet',
+        col: 5,
+        row: 1,
+        par: 'pat',
+        cap: null,
+        desc: 'Owns versioning, changelogs and the release checklist.',
+      },
+      sa: {
+        name: 'Software architect',
+        slug: 'software-architect',
+        model: 'opus',
+        col: 0,
+        row: 2,
+        par: 'cond',
+        cap: 3,
+        desc: 'Turns a phase into a design and splits it between executors.',
+      },
+      plan: {
+        name: 'Planner',
+        slug: 'planner',
+        model: 'opus',
+        col: 1,
+        row: 2,
+        par: 'cond',
+        cap: null,
+        desc: 'Writes plan.md from a brief.',
+      },
+      cr: {
+        name: 'Code reviewer',
+        slug: 'code-reviewer',
+        model: 'sonnet',
+        col: 2,
+        row: 2,
+        par: 'cond',
+        cap: null,
+        desc: 'Grades a diff for correctness and reuse.',
+      },
+      rec: {
+        name: 'Recon',
+        slug: 'recon',
+        model: 'sonnet',
+        col: 3,
+        row: 2,
+        par: 'cond',
+        cap: null,
+        desc: 'Reads the landscape for a brief; never plans.',
+      },
+      sec: {
+        name: 'Security reviewer',
+        slug: 'security-reviewer',
+        model: 'opus',
+        col: 4,
+        row: 2,
+        par: 'cond',
+        cap: null,
+        desc: 'Scans a diff for secrets, injection and auth holes.',
+      },
+      dep: {
+        name: 'Deployer',
+        slug: 'deployer',
+        model: 'haiku',
+        col: 5,
+        row: 2,
+        par: 'rel',
+        cap: null,
+        desc: 'Ships a tagged build and runs the smoke checks.',
+      },
+      ex: {
+        name: 'Executor',
+        slug: 'executor',
+        model: 'sonnet',
+        col: 0,
+        row: 3,
+        par: 'sa',
+        cap: 4,
+        desc: 'Does one phase of an approved plan.',
+      },
+      mig: {
+        name: 'Schema migrator',
+        slug: 'schema-migrator',
+        model: 'sonnet',
+        col: 1,
+        row: 3,
+        par: 'sa',
+        cap: 1,
+        desc: 'Writes and checks database migrations; one at a time.',
+      },
+      tw: {
+        name: 'Test writer',
+        slug: 'test-writer',
+        model: 'sonnet',
+        col: 0,
+        row: 4,
+        par: 'ex',
+        cap: null,
+        desc: 'Writes the tests a phase names.',
+      },
+      fb: {
+        name: 'Fixture builder',
+        slug: 'fixture-builder',
+        model: 'haiku',
+        col: 0,
+        row: 5,
+        par: 'tw',
+        cap: null,
+        desc: 'Builds realistic fixtures for a test.',
+      },
+    };
+    var ADD_POOL = [
+      {
+        name: 'Debugger',
+        slug: 'debugger',
+        model: 'sonnet',
+        desc: 'Reproduces a failure, finds the cause and reports it; does not fix.',
+      },
+      {
+        name: 'Technical writer',
+        slug: 'technical-writer',
+        model: 'sonnet',
+        desc: 'Writes and updates docs from the code as it now stands.',
+      },
+      {
+        name: 'Performance reviewer',
+        slug: 'performance-reviewer',
+        model: 'sonnet',
+        desc: 'Grades a diff for slow queries, hot loops and needless allocation.',
+      },
+      {
+        name: 'Accessibility reviewer',
+        slug: 'accessibility-reviewer',
+        model: 'sonnet',
+        desc: 'Grades UI changes for keyboard use, semantics and contrast.',
+      },
+      {
+        name: 'Doc auditor',
+        slug: 'doc-auditor',
+        model: 'haiku',
+        desc: 'Checks that every claim in a doc is true of the code.',
+      },
+      {
+        name: 'Data analyst',
+        slug: 'data-analyst',
+        model: 'sonnet',
+        desc: 'Answers a question from a dataset and shows the query it used.',
+      },
+    ];
+    function mkDesign() {
+      var seats = {};
+      Object.keys(BASE).forEach(function (id) {
+        var b = BASE[id];
+        seats[id] = { name: b.name, x: 40 + b.col * 176, y: 56 + b.row * 136 };
+        if (id !== 'pat') {
+          seats[id].slug = b.slug;
+          seats[id].model = b.model;
+          seats[id].par = b.par;
+          seats[id].cap = b.cap;
+          seats[id].desc = b.desc;
+        }
+      });
+      return {
+        rev: 16,
+        dirty: false,
+        saved: '14:38',
+        seats: seats,
+        cons: [
+          { id: 'k1', from: 'plan', to: 'cr' },
+          { id: 'k2', from: 'mig', to: 'sec' },
+          { id: 'k3', from: 'dep', to: 'cond' },
+          { id: 'k4', from: 'sa', to: 'res' },
+        ],
+        bb: { sa: true, rel: true },
+        nextSeat: 1,
+        nextCon: 5,
+      };
+    }
+    var DD = mkDesign(),
+      UNDO = [];
+    var S = {
+      view: 'design',
+      tab: 'seat',
+      cOpen: {},
+      seats: {},
+      line: null,
+      pop: null,
+      conn: null,
+      ref: null,
+      drag: null,
+      toast: null,
+      rsel: null,
+      vw: { design: null, run: null },
+    };
+    var CV = null,
+      drawQ = 0,
+      toastT = 0;
+
+    function nm(id) {
+      return DD.seats[id].name;
+    }
+    function kids(id) {
+      return Object.keys(DD.seats)
+        .filter(function (c) {
+          return DD.seats[c].par === id;
+        })
+        .sort(function (a, b) {
+          return DD.seats[a].x - DD.seats[b].x;
+        });
+    }
+    function ancestors(id) {
+      var a = [],
+        c = DD.seats[id].par;
+      while (c) {
+        a.push(c);
+        c = DD.seats[c].par;
+      }
+      return a;
+    }
+    function conCount(id) {
+      return DD.cons.filter(function (c) {
+        return c.from === id || c.to === id;
+      }).length;
+    }
+    function tok(t) {
+      return Math.round(t.length / 3.9);
+    }
+    function seatLive(id) {
+      return Object.keys(N).filter(function (k) {
+        return N[k].agent === id && ['run', 'need', 'wait', 'idle', 'stall'].indexOf(N[k].st) >= 0;
+      }).length;
+    }
+
+    /* may a delegate line run from src to dst? */
+    function canDelegate(src, dst) {
+      var s = DD.seats[src],
+        d = DD.seats[dst];
+      if (src === dst)
+        return {
+          ok: false,
+          title: 'Same seat',
+          msg: nm(dst) + ' is the seat the line starts from.',
+        };
+      if (dst === 'pat')
+        return {
+          ok: false,
+          title: 'Points up',
+          msg: 'Patrick is the top of the chart. A seat cannot delegate to its owner.',
+          alt: true,
+        };
+      if (d.par === src)
+        return {
+          ok: false,
+          title: 'Already there',
+          msg: nm(src) + ' already delegates to ' + nm(dst) + '.',
+        };
+      var anc = ancestors(src);
+      if (anc.indexOf(dst) >= 0) {
+        var mid = anc.slice(0, anc.indexOf(dst)).reverse().map(nm);
+        return {
+          ok: false,
+          title: 'Makes a loop',
+          msg:
+            nm(dst) +
+            ' already delegates down to ' +
+            nm(src) +
+            (mid.length ? ', through ' + mid.join(' and ') : '') +
+            '. A line back would make a loop.',
+          alt: true,
+        };
+      }
+      if (d.y < s.y + SH + GAP_MIN)
+        return {
+          ok: false,
+          title: 'Points up',
+          msg:
+            nm(dst) +
+            ' does not sit below ' +
+            nm(src) +
+            '. Delegate lines only point down: work flows down, never up. Move ' +
+            nm(dst) +
+            ' lower first.',
+          alt: true,
+        };
+      if (kids(src).length >= MAX_DEL)
+        return {
+          ok: false,
+          title: 'Cap reached',
+          msg:
+            nm(src) +
+            ' already delegates to ' +
+            MAX_DEL +
+            ' seats, the most one seat can hand work to. Remove a line or delegate through another seat.',
+        };
+      var old = d.par;
+      return {
+        ok: true,
+        msg:
+          'Release to delegate to ' +
+          nm(dst) +
+          (old ? '. It replaces ' + nm(old) + ' → ' + nm(dst) + '.' : '.'),
+      };
+    }
+    function canConsult(src, dst) {
+      if (src === dst)
+        return {
+          ok: false,
+          title: 'Same seat',
+          msg: nm(dst) + ' is the seat the line starts from.',
+        };
+      if (dst === 'pat')
+        return {
+          ok: false,
+          title: 'Not an agent',
+          msg: 'Patrick is you, not an agent. A consult line ends on an agent seat.',
+        };
+      if (src === 'pat')
+        return {
+          ok: false,
+          title: 'Not an agent',
+          msg: 'Patrick is you, not an agent. A consult line starts from an agent seat.',
+        };
+      var dup = DD.cons.some(function (c) {
+        return c.from === src && c.to === dst;
+      });
+      if (dup)
+        return {
+          ok: false,
+          title: 'Already there',
+          msg: nm(src) + ' already consults ' + nm(dst) + '.',
+        };
+      if (conCount(src) >= MAX_CON)
+        return {
+          ok: false,
+          title: 'Cap reached',
+          msg: nm(src) + ' already has ' + MAX_CON + ' consult lines, the most one seat can hold.',
+        };
+      if (conCount(dst) >= MAX_CON)
+        return {
+          ok: false,
+          title: 'Cap reached',
+          msg: nm(dst) + ' already has ' + MAX_CON + ' consult lines, the most one seat can hold.',
+        };
+      return {
+        ok: true,
+        msg:
+          'Release to let ' +
+          nm(src) +
+          ' consult ' +
+          nm(dst) +
+          '. A consult line can point any way.',
+      };
+    }
+
+    function routeD() {
+      var B = {},
+        dels = [],
+        ids = Object.keys(DD.seats),
+        bad = {},
+        errors = [];
+      ids.forEach(function (id) {
+        var s = DD.seats[id];
+        B[id] = { x: s.x, y: s.y, w: SW, h: SH };
+        if (s.par) dels.push({ id: 'd:' + id, from: s.par, to: id });
+      });
+      for (var i = 0; i < ids.length; i++)
+        for (var j = i + 1; j < ids.length; j++) {
+          var a = B[ids[i]],
+            b = B[ids[j]];
+          if (
+            a.x < b.x + b.w + 16 &&
+            a.x + a.w + 16 > b.x &&
+            a.y < b.y + b.h + 16 &&
+            a.y + a.h + 16 > b.y
+          ) {
+            bad[ids[i]] = bad[ids[j]] = true;
+            errors.push(
+              nm(ids[i]) +
+                ' and ' +
+                nm(ids[j]) +
+                ' would overlap. Seats need a little room between them.',
+            );
+          }
+        }
+      var R = routeScene(B, dels, DD.cons, nm);
+      R.lines.forEach(function (l) {
+        if (l.err) {
+          bad[l.from] = bad[l.to] = true;
+        }
+      });
+      R.errors = errors.concat(R.errors);
+      R.bad = bad;
+      return R;
+    }
+    function lineInfo(id) {
+      if (id.indexOf('d:') === 0) {
+        var to = id.slice(2);
+        return DD.seats[to] && DD.seats[to].par
+          ? { kind: 'del', from: DD.seats[to].par, to: to }
+          : null;
+      }
+      for (var i = 0; i < DD.cons.length; i++)
+        if (DD.cons[i].id === id) return { kind: 'con', from: DD.cons[i].from, to: DD.cons[i].to };
+      return null;
+    }
+    function lineTip(l) {
+      if (l.kind === 'del')
+        return (
+          'Delegate line: ' +
+          nm(l.from) +
+          ' → ' +
+          nm(l.to) +
+          '. Work flows down. ' +
+          nm(l.to) +
+          ' may ask, send a back brief and send a debrief up, but never assign work up.'
+        );
+      return (
+        'Consult line: ' +
+        nm(l.from) +
+        ' asks ' +
+        nm(l.to) +
+        '. Communication only. The consultant is read-only, cannot dispatch and keeps memory across the exchange.'
+      );
+    }
+    function depthMax() {
+      var m = 0;
+      Object.keys(DD.seats).forEach(function (id) {
+        if (id !== 'pat') m = Math.max(m, ancestors(id).length);
+      });
+      return m;
+    }
+
+    function sanitizeSel() {
+      Object.keys(S.seats).forEach(function (id) {
+        if (!DD.seats[id]) delete S.seats[id];
+      });
+      if (S.line && !lineInfo(S.line)) {
+        S.line = null;
+        S.pop = null;
+      }
+    }
+    function toast(msg, bad, undo) {
+      S.toast = { msg: msg, bad: !!bad, undo: !!undo };
+      clearTimeout(toastT);
+      toastT = setTimeout(function () {
+        S.toast = null;
+        if (CV && S.view === 'design') drawOverlay();
+      }, 7000);
+    }
+    /* run an edit; if it breaks a rule or leaves a line with no path, roll it back and say why */
+    function mutate(fn) {
+      var snap = JSON.stringify(DD),
+        err = fn();
+      var R = routeD();
+      if (err || R.errors.length) {
+        DD = JSON.parse(snap);
+        toast(err || R.errors[0], true);
+        return false;
+      }
+      UNDO.push(snap);
+      if (UNDO.length > 60) UNDO.shift();
+      DD.dirty = true;
+      sanitizeSel();
+      return true;
+    }
+    function midPoint(pts) {
+      var p = clean(pts),
+        tot = plen(p),
+        acc = 0;
+      for (var i = 0; i < p.length - 1; i++) {
+        var d = dist(p[i], p[i + 1]);
+        if (acc + d >= tot / 2) {
+          var f = (tot / 2 - acc) / d;
+          return {
+            x: p[i][0] + (p[i + 1][0] - p[i][0]) * f,
+            y: p[i][1] + (p[i + 1][1] - p[i][1]) * f,
+          };
+        }
+        acc += d;
+      }
+      return { x: p[0][0], y: p[0][1] };
+    }
+    function selectLineAt(id, w) {
+      S.line = id;
+      S.seats = {};
+      S.ref = null;
+      S.tab = 'seat';
+      S.pop = w;
+      drawAll();
+    }
+    function connect(src, dst, kind) {
+      var newLine = null,
+        msg = null;
+      var ok = mutate(function () {
+        if (kind === 'del') {
+          var res = canDelegate(src, dst);
+          if (!res.ok) return res.msg;
+          var old = DD.seats[dst].par;
+          DD.seats[dst].par = src;
+          newLine = 'd:' + dst;
+          if (old)
+            msg =
+              nm(dst) +
+              ' now reports to ' +
+              nm(src) +
+              '. The line from ' +
+              nm(old) +
+              ' was replaced.';
+        } else {
+          var rc = canConsult(src, dst);
+          if (!rc.ok) return rc.msg;
+          newLine = 'k' + DD.nextCon++;
+          DD.cons.push({ id: newLine, from: src, to: dst });
+        }
+        return null;
+      });
+      if (!ok) return false;
+      var R = routeD(),
+        l = R.lines.filter(function (x) {
+          return x.id === newLine;
+        })[0];
+      S.line = newLine;
+      S.seats = {};
+      S.pop = l ? midPoint(l.pts) : null;
+      S.ref = null;
+      if (msg) toast(msg, false, true);
+      return true;
+    }
+    function delLine(id) {
+      var info = lineInfo(id);
+      if (!info) return;
+      var ok = mutate(function () {
+        if (info.kind === 'del') DD.seats[info.to].par = null;
+        else
+          DD.cons = DD.cons.filter(function (c) {
+            return c.id !== id;
+          });
+        return null;
+      });
+      if (ok) {
+        S.line = null;
+        S.pop = null;
+        toast(
+          info.kind === 'del'
+            ? 'Removed the delegate line. ' + nm(info.to) + ' has no delegator now.'
+            : 'Removed the consult line from ' + nm(info.from) + ' to ' + nm(info.to) + '.',
+          false,
+          true,
+        );
+      }
+      drawAll();
+    }
+    function lineToConsult(id) {
+      var info = lineInfo(id);
+      if (!info || info.kind !== 'del') return;
+      var rc = canConsult(info.from, info.to),
+        nid = null;
+      if (!rc.ok) {
+        toast(rc.msg, true);
+        drawAll();
+        return;
+      }
+      var ok = mutate(function () {
+        DD.seats[info.to].par = null;
+        nid = 'k' + DD.nextCon++;
+        DD.cons.push({ id: nid, from: info.from, to: info.to });
+        return null;
+      });
+      if (ok) S.line = nid;
+      drawAll();
+    }
+    function swapLine(id) {
+      var ok = mutate(function () {
+        for (var i = 0; i < DD.cons.length; i++)
+          if (DD.cons[i].id === id) {
+            var f = DD.cons[i].from;
+            DD.cons[i].from = DD.cons[i].to;
+            DD.cons[i].to = f;
+          }
+        return null;
+      });
+      if (ok) {
+        var R = routeD(),
+          l = R.lines.filter(function (x) {
+            return x.id === id;
+          })[0];
+        S.pop = l ? midPoint(l.pts) : S.pop;
+      }
+      drawAll();
+    }
+    function overlapsAny(x, y) {
+      return Object.keys(DD.seats).some(function (id) {
+        var s = DD.seats[id];
+        return x < s.x + SW + 16 && x + SW + 16 > s.x && y < s.y + SH + 16 && y + SH + 16 > s.y;
+      });
+    }
+    function addSeat() {
+      if (!CV) return;
+      var def = ADD_POOL.filter(function (a) {
+        return !Object.keys(DD.seats).some(function (id) {
+          return DD.seats[id].slug === a.slug;
+        });
+      })[0];
+      var n = DD.nextSeat;
+      if (!def)
+        def = {
+          name: 'New seat ' + n,
+          slug: 'new-seat-' + n,
+          model: 'sonnet',
+          desc: 'A seat with no agent definition chosen yet.',
+        };
+      var r = CV.viewRect(),
+        x0 = snap8(r.x + r.w / 2 - SW / 2),
+        y0 = snap8(r.y + r.h / 2 - SH / 2),
+        pos = null;
+      for (var k = 0; k < 10 && !pos; k++)
+        for (var dx = -k; dx <= k && !pos; dx++)
+          for (var dy = -k; dy <= k && !pos; dy++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== k) continue;
+            var x = x0 + dx * 176,
+              y = y0 + dy * 80;
+            if (!overlapsAny(x, y)) pos = { x: x, y: y };
+          }
+      var id = 'n' + n;
+      var ok = mutate(function () {
+        DD.seats[id] = {
+          name: def.name,
+          slug: def.slug,
+          model: def.model,
+          par: null,
+          cap: null,
+          desc: def.desc,
+          x: pos.x,
+          y: pos.y,
+        };
+        DD.nextSeat++;
+        return null;
+      });
+      if (ok) {
+        S.seats = {};
+        S.seats[id] = true;
+        S.line = null;
+        S.pop = null;
+        S.tab = 'seat';
+        toast(
+          'Added ' +
+            def.name +
+            '. Drag from a seat’s bottom handle onto it to give it a delegator.',
+          false,
+          true,
+        );
+      }
+      drawAll();
+    }
+    function delSel() {
+      var ids = Object.keys(S.seats).filter(function (id) {
+        return id !== 'pat';
+      });
+      if (S.line) {
+        delLine(S.line);
+        return;
+      }
+      if (!ids.length) return;
+      var names = ids.map(nm),
+        moved = 0;
+      var ok = mutate(function () {
+        ids.forEach(function (id) {
+          var par = DD.seats[id].par;
+          Object.keys(DD.seats).forEach(function (c) {
+            if (DD.seats[c].par === id) {
+              DD.seats[c].par = par;
+              moved++;
+            }
+          });
+          DD.cons = DD.cons.filter(function (c) {
+            return c.from !== id && c.to !== id;
+          });
+          delete DD.bb[id];
+          delete DD.seats[id];
+        });
+        return null;
+      });
+      if (ok) {
+        S.seats = {};
+        toast(
+          'Removed ' +
+            (names.length > 2 ? names.length + ' seats' : names.join(' and ')) +
+            (moved ? '. ' + plural(moved, 'delegate') + ' moved up to the seat above.' : '.'),
+          false,
+          true,
+        );
+      }
+      drawAll();
+    }
+    function undo() {
+      if (!UNDO.length) return;
+      DD = JSON.parse(UNDO.pop());
+      sanitizeSel();
+      S.ref = null;
+      toast('Undid the last change.', false, false);
+      drawAll();
+    }
+    function saveChart() {
+      DD.rev++;
+      DD.dirty = false;
+      DD.saved = 'just now';
+      toast(
+        'Saved as chart revision ' + DD.rev + '. It reaches only sessions started from now on.',
+        false,
+        false,
+      );
+      drawAll();
+    }
+
+    /* ---------- drawing ---------- */
+    function scheduleDraw() {
+      if (drawQ) return;
+      drawQ = requestAnimationFrame(function () {
+        drawQ = 0;
+        if (CV && S.view === 'design') drawDesign();
+      });
+    }
+    function seatHTML(id, R, cx) {
+      var s = DD.seats[id],
+        b = R.B[id],
+        pos =
+          'left:' + r1(b.x) + 'px;top:' + r1(b.y) + 'px;width:' + b.w + 'px;height:' + b.h + 'px',
+        cls = '',
+        style = '';
+      if (S.seats[id]) cls += ' on';
+      if (S.drag && S.drag.ids[id]) cls += ' drag';
+      if (R.bad[id] && S.drag) cls += ' badt';
+      if (id !== 'pat' && !s.par) cls += ' free';
+      if (cx) {
+        if (id === cx.src) {
+          cls += ' src';
+          style = ';--lc2:var(--line-' + (cx.kind === 'del' ? 'delegate' : 'consult') + ')';
+        } else {
+          var res = cx.res[id];
+          cls += res.ok ? ' okt ' + (cx.kind === 'del' ? 'd' : 'c') : ' no';
+          if (cx.tgt === id) cls = cls.replace(' no', '') + (res.ok ? ' src' : ' badt');
+        }
+      }
+      var hd =
+        '<i class="hd hb" data-k="b" data-tip="Drag from here onto a seat to delegate work to it"></i><i class="hd hl" data-k="l" data-tip="Drag from here onto a seat to consult it"></i><i class="hd hr" data-k="r" data-tip="Drag from here onto a seat to consult it"></i>';
+      if (id === 'pat')
+        return (
+          '<div class="seat pat' +
+          cls +
+          '" data-seat="pat" style="' +
+          pos +
+          style +
+          '"><span class="av">PR</span><div><b>Patrick</b><small>you · owner</small></div>' +
+          hd +
+          '</div>'
+        );
+      var tail = !s.par
+        ? '<span class="cap" data-tip="Nothing delegates to this seat yet. Drag a delegate line onto it.">no delegator</span>'
+        : s.cap
+          ? '<span class="cap" data-tip="Cap: at most ' +
+            s.cap +
+            ' sessions of this seat run at once.">cap ' +
+            s.cap +
+            '</span>'
+          : '';
+      return (
+        '<div class="seat' +
+        cls +
+        '" data-seat="' +
+        id +
+        '" style="' +
+        pos +
+        style +
+        '"><div class="sh"><b>' +
+        esc(s.name) +
+        '</b></div><div class="sm"><span>' +
+        s.model +
+        '</span>' +
+        tail +
+        '</div>' +
+        hd +
+        '</div>'
+      );
+    }
+    function rubber(R) {
+      var c = S.conn;
+      if (!c || !c.w) return '';
+      var s = R.B[c.src],
+        sx,
+        sy;
+      if (c.kind === 'del') {
+        sx = s.x + s.w / 2;
+        sy = s.y + s.h;
+      } else {
+        sx = c.side === 'r' ? s.x + s.w : s.x;
+        sy = s.y + s.h / 2;
+      }
+      var ex = c.w.x,
+        ey = c.w.y,
+        res = c.tgt ? c.res[c.tgt] : null;
+      if (c.tgt && res.ok) {
+        var t = R.B[c.tgt];
+        if (c.kind === 'del') {
+          ex = t.x + t.w / 2;
+          ey = t.y;
+        } else {
+          ex = sx < t.x + t.w / 2 ? t.x : t.x + t.w;
+          ey = t.y + t.h / 2;
+        }
+      }
+      var pts;
+      if (c.kind === 'del') {
+        var my = Math.max(sy + 16, (sy + ey) / 2);
+        pts = [
+          [sx, sy],
+          [sx, my],
+          [ex, my],
+          [ex, ey],
+        ];
+      } else
+        pts = [
+          [sx, sy],
+          [ex, sy],
+          [ex, ey],
+        ];
+      var bad = c.tgt && !res.ok;
+      return lineSVG(
+        { id: 'rb', kind: c.kind, pts: pts, noHit: true, noHead: false },
+        'rb' + (bad ? ' bad' : ''),
+      );
+    }
+    function drawDesign() {
+      var R = (S.R = routeD()),
+        ids = Object.keys(DD.seats),
+        cx = null;
+      if (S.conn && S.conn.w) {
+        cx = { src: S.conn.src, kind: S.conn.kind, tgt: S.conn.tgt, res: {} };
+        ids.forEach(function (id) {
+          if (id !== S.conn.src)
+            cx.res[id] =
+              S.conn.kind === 'del' ? canDelegate(S.conn.src, id) : canConsult(S.conn.src, id);
+        });
+        S.conn.res = cx.res;
+      }
+      var svg = defs();
+      R.lines.forEach(function (l) {
+        svg += lineSVG(l, (l.id === S.line ? 'sel' : '') + (l.err ? ' bad' : ''));
+      });
+      svg += rubber(R);
+      var html = '';
+      R.lines.forEach(function (l) {
+        if (l.kind === 'del' && DD.bb[l.to])
+          html += chip(
+            l,
+            0.62,
+            'a',
+            'back brief',
+            'Startup back brief is on: ' +
+              nm(l.to) +
+              ' restates the task and waits for ' +
+              (l.from === 'pat' ? 'you' : nm(l.from)) +
+              ' to approve or add an addendum before it starts.',
+          );
+      });
+      CV.world.innerHTML =
+        '<svg class="lines">' +
+        svg +
+        '</svg>' +
+        ids
+          .map(function (id) {
+            return seatHTML(id, R, cx);
+          })
+          .join('') +
+        html;
+      CV.setLinking(!!S.conn);
+      drawOverlay();
+      CV.refresh();
+    }
+    function seatScreenRect(id) {
+      var b = S.R.B[id],
+        a = CV.toScreen(b.x, b.y),
+        z = CV.toScreen(b.x + b.w, b.y + b.h);
+      return { l: a.x, t: a.y, r: z.x, b: z.y };
+    }
+    function drawOverlay() {
+      if (!CV) return;
+      var h = '',
+        vs = CV.size();
+      if (S.line && S.pop && !S.drag && !S.conn) {
+        var info = lineInfo(S.line);
+        if (info) {
+          var p = CV.toScreen(S.pop.x, S.pop.y),
+            isC = info.kind === 'con',
+            left = clamp(p.x + 12, 8, vs.w - 360),
+            top = clamp(p.y + 12, 8, vs.h - 60);
+          h +=
+            '<div class="pop" data-nopan style="left:' +
+            r1(left) +
+            'px;top:' +
+            r1(top) +
+            'px;--lc2:var(--line-' +
+            (isC ? 'consult' : 'delegate') +
+            ')">' +
+            '<span class="chip">' +
+            (isC ? 'Consult' : 'Delegate') +
+            '</span><span><b>' +
+            esc(nm(info.from)) +
+            '</b> <span class="arr">' +
+            (isC ? 'asks' : '→') +
+            '</span> <b>' +
+            esc(nm(info.to)) +
+            '</b></span>' +
+            '<button class="btn stop" type="button" data-act="delline">Delete</button></div>';
+        }
+      }
+      var bub = null;
+      if (S.conn && S.conn.tgt && S.conn.res && S.conn.res[S.conn.tgt])
+        bub = {
+          tgt: S.conn.tgt,
+          res: S.conn.res[S.conn.tgt],
+          kind: S.conn.kind,
+          src: S.conn.src,
+          live: true,
+        };
+      else if (S.ref) bub = S.ref;
+      if (bub && S.R && S.R.B[bub.tgt]) {
+        var sr = seatScreenRect(bub.tgt),
+          BW = 300,
+          bl = sr.r + 10;
+        if (bl + BW > vs.w - 8) bl = sr.l - BW - 10;
+        bl = clamp(bl, 8, Math.max(8, vs.w - BW - 8));
+        var bt = clamp(sr.t - 6, 8, Math.max(8, vs.h - 150)),
+          ok = bub.res.ok;
+        h +=
+          '<div class="bubble wide' +
+          (ok ? ' okb ' + (bub.kind === 'del' ? 'd' : 'c') : '') +
+          '" data-nopan style="left:' +
+          r1(bl) +
+          'px;top:' +
+          r1(bt) +
+          'px"><b>' +
+          (ok ? (bub.kind === 'del' ? 'Delegate.' : 'Consult.') : bub.res.title + '.') +
+          '</b>' +
+          esc(bub.res.msg) +
+          (!ok && !bub.live && bub.kind === 'del' && bub.res.alt && canConsult(bub.src, bub.tgt).ok
+            ? '<div><button class="btn ghost" type="button" data-act="mkcon">Make it a consult line</button><button class="btn ghost" type="button" data-act="dismiss">Dismiss</button></div>'
+            : !ok && !bub.live
+              ? '<div><button class="btn ghost" type="button" data-act="dismiss">Dismiss</button></div>'
+              : '') +
+          '</div>';
+      }
+      if (S.toast)
+        h +=
+          '<div class="toast' +
+          (S.toast.bad ? ' bad' : '') +
+          '" data-nopan role="status"><span>' +
+          esc(S.toast.msg) +
+          '</span>' +
+          (S.toast.undo
+            ? '<button class="btn ghost" type="button" data-act="undo">Undo</button>'
+            : '') +
+          '</div>';
+      CV.ovl.innerHTML = h;
+    }
+
+    /* ---------- pointer work on the design canvas ---------- */
+    function seatAtPoint(e) {
+      var els = document.elementsFromPoint(e.clientX, e.clientY);
+      for (var i = 0; i < els.length; i++) {
+        var s = els[i].closest && els[i].closest('.seat[data-seat]');
+        if (s) return s.dataset.seat;
+      }
+      return null;
+    }
+    function seatDrag(id, e0) {
+      var multi = e0.shiftKey,
+        was = !!S.seats[id],
+        px = e0.clientX,
+        py = e0.clientY,
+        st = { moved: false, snap: null, start: {}, ids: {} };
+      S.line = null;
+      S.pop = null;
+      if (multi) {
+        if (was) delete S.seats[id];
+        else S.seats[id] = true;
+      } else if (!was)
+        S.seats = (function () {
+          var o = {};
+          o[id] = true;
+          return o;
+        })();
+      var movable = Object.keys(S.seats);
+      if (movable.indexOf(id) < 0) movable = [];
+      drawAll();
+      return {
+        move: function (ev) {
+          if (!movable.length) return;
+          if (!st.moved && Math.hypot(ev.clientX - px, ev.clientY - py) < 4) return;
+          var k = CV.view().k;
+          if (!st.moved) {
+            st.moved = true;
+            st.snap = JSON.stringify(DD);
+            movable.forEach(function (i) {
+              st.start[i] = { x: DD.seats[i].x, y: DD.seats[i].y };
+              st.ids[i] = true;
+            });
+            S.drag = { ids: st.ids };
+          }
+          var sx = snap8((ev.clientX - px) / k),
+            sy = snap8((ev.clientY - py) / k),
+            lo = -Infinity,
+            hi = Infinity;
+          movable.forEach(function (i) {
+            var p = DD.seats[i].par;
+            if (p && !st.ids[p]) lo = Math.max(lo, DD.seats[p].y + SH + GAP_MIN - st.start[i].y);
+            kids(i).forEach(function (c) {
+              if (!st.ids[c]) hi = Math.min(hi, DD.seats[c].y - SH - GAP_MIN - st.start[i].y);
+            });
+          });
+          if (lo <= hi) sy = clamp(sy, lo, hi);
+          movable.forEach(function (i) {
+            DD.seats[i].x = st.start[i].x + sx;
+            DD.seats[i].y = st.start[i].y + sy;
+          });
+          scheduleDraw();
+        },
+        up: function () {
+          if (st.moved) {
+            var R = routeD(),
+              changed = movable.some(function (i) {
+                return DD.seats[i].x !== st.start[i].x || DD.seats[i].y !== st.start[i].y;
+              });
+            S.drag = null;
+            if (R.errors.length) {
+              movable.forEach(function (i) {
+                DD.seats[i].x = st.start[i].x;
+                DD.seats[i].y = st.start[i].y;
+              });
+              toast('Put back: ' + R.errors[0], true);
+            } else if (changed) {
+              UNDO.push(st.snap);
+              DD.dirty = true;
+            }
+          } else if (!multi && was && Object.keys(S.seats).length > 1) {
+            S.seats = {};
+            S.seats[id] = true;
+          }
+          drawAll();
+        },
+        cancel: function () {
+          if (st.moved)
+            movable.forEach(function (i) {
+              DD.seats[i].x = st.start[i].x;
+              DD.seats[i].y = st.start[i].y;
+            });
+          S.drag = null;
+          drawAll();
+        },
+      };
+    }
+    function connectHandler(src, k, e0) {
+      var kind = k === 'b' ? 'del' : 'con',
+        px = e0.clientX,
+        py = e0.clientY,
+        go = false;
+      S.seats = {};
+      S.seats[src] = true;
+      S.line = null;
+      S.pop = null;
+      S.ref = null;
+      drawAll();
+      return {
+        move: function (ev, w) {
+          if (!go && Math.hypot(ev.clientX - px, ev.clientY - py) < 4) return;
+          go = true;
+          var t = seatAtPoint(ev);
+          if (t === src) t = null;
+          S.conn = S.conn || { src: src, kind: kind, side: k };
+          S.conn.w = w;
+          S.conn.tgt = t;
+          scheduleDraw();
+        },
+        up: function (ev) {
+          var c = S.conn;
+          S.conn = null;
+          if (c && c.tgt) {
+            var res = kind === 'del' ? canDelegate(src, c.tgt) : canConsult(src, c.tgt);
+            if (res.ok) connect(src, c.tgt, kind);
+            else S.ref = { tgt: c.tgt, res: res, kind: kind, src: src };
+          }
+          drawAll();
+        },
+        cancel: function () {
+          S.conn = null;
+          drawAll();
+        },
+      };
+    }
+    function marquee(e0) {
+      var rc = CV.vp.getBoundingClientRect(),
+        sx = e0.clientX - rc.left,
+        sy = e0.clientY - rc.top,
+        m = CV.marq;
+      S.ref = null;
+      return {
+        move: function (ev) {
+          var x = ev.clientX - rc.left,
+            y = ev.clientY - rc.top,
+            l = Math.min(sx, x),
+            t = Math.min(sy, y),
+            w = Math.abs(x - sx),
+            h = Math.abs(y - sy);
+          m.hidden = false;
+          m.style.cssText = 'left:' + l + 'px;top:' + t + 'px;width:' + w + 'px;height:' + h + 'px';
+          var v = CV.view(),
+            x1 = (l - v.x) / v.k,
+            y1 = (t - v.y) / v.k,
+            x2 = (l + w - v.x) / v.k,
+            y2 = (t + h - v.y) / v.k;
+          S.seats = {};
+          S.line = null;
+          S.pop = null;
+          Object.keys(DD.seats).forEach(function (id) {
+            var s = DD.seats[id];
+            if (s.x < x2 && s.x + SW > x1 && s.y < y2 && s.y + SH > y1) S.seats[id] = true;
+          });
+          scheduleDraw();
+        },
+        up: function () {
+          m.hidden = true;
+          drawAll();
+        },
+        cancel: function () {
+          m.hidden = true;
+          drawAll();
+        },
+      };
+    }
+    function dHit(e, w) {
+      var t = e.target;
+      if (S.ref || (S.toast && !S.toast.undo)) {
+        S.ref = null;
+        S.toast = null;
+        drawOverlay();
+      }
+      var hd = t.closest('.hd');
+      if (hd) return { drag: connectHandler(hd.closest('.seat').dataset.seat, hd.dataset.k, e) };
+      var se = t.closest('.seat');
+      if (se) return { drag: seatDrag(se.dataset.seat, e) };
+      var ln = t.closest('.ln');
+      if (ln)
+        return {
+          click: function (ev, ww) {
+            selectLineAt(ln.dataset.line, ww);
+          },
+        };
+      if (e.shiftKey) return { drag: marquee(e) };
+      return null;
+    }
+    function dKey(e) {
+      var mod = e.ctrlKey || e.metaKey;
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        delSel();
+      } else if (e.key === 'Escape') {
+        S.conn = null;
+        S.ref = null;
+        S.seats = {};
+        S.line = null;
+        S.pop = null;
+        drawAll();
+      } else if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undo();
+      } else if (mod && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        S.seats = {};
+        Object.keys(DD.seats).forEach(function (id) {
+          S.seats[id] = true;
+        });
+        S.line = null;
+        S.pop = null;
+        drawAll();
+      }
+    }
+
+    /* ---------- design: the side column ---------- */
+    function ctxBlocks(id) {
+      var s = DD.seats[id],
+        out = [];
+      if (s.par) {
+        var P = nm(s.par),
+          bb = !!DD.bb[id];
+        var t =
+          s.par === 'pat'
+            ? 'Patrick started you directly. Do the task you were given and nothing wider.\nYou may ask Patrick a question, send a back brief, and send a debrief when you finish.\nYou report up; you never assign work up.\n'
+            : 'You were dispatched by ' +
+              P +
+              ' (' +
+              DD.seats[s.par].slug +
+              '). Do the task you were given and nothing wider.\nYou may ask ' +
+              P +
+              ' a question, send a back brief, and send a debrief when you finish.\nYou report up; you never assign work up.\n';
+        t += bb
+          ? 'Startup back brief is ON: before you touch anything, restate the task in your own words with your plan in three lines, then wait for ' +
+            (s.par === 'pat' ? 'Patrick' : P) +
+            ' to approve or send an addendum.'
+          : 'Startup back brief is off: start work straight away.';
+        out.push({
+          key: 'u:' + id,
+          title: 'As a delegate of ' + P,
+          sub: 'delegate line, your side',
+          t: t,
+          k: 'del',
+          line: 'd:' + id,
+        });
+      }
+      kids(id).forEach(function (c) {
+        var t =
+          'You delegate to ' +
+          nm(c) +
+          ' (' +
+          DD.seats[c].slug +
+          '). Hand it work with the dispatch tool; it works in its own session.\nIt may ask you questions, send a back brief and send a debrief.\n' +
+          (DD.bb[c]
+            ? 'Its startup back brief is ON: approve it or send an addendum before it starts.\n'
+            : '') +
+          'You cannot take work back. Start a new dispatch instead.';
+        out.push({
+          key: 'd:' + c,
+          title: 'As delegator to ' + nm(c),
+          sub: 'delegate line, your side',
+          t: t,
+          k: 'del',
+          line: 'd:' + c,
+        });
+      });
+      DD.cons.forEach(function (c) {
+        if (c.from === id)
+          out.push({
+            key: c.id + 'a',
+            title: 'May consult ' + nm(c.to),
+            sub: 'consult line, asking side',
+            k: 'con',
+            line: c.id,
+            t:
+              'You may consult ' +
+              nm(c.to) +
+              ' (' +
+              DD.seats[c.to].slug +
+              ') for advice.\nA consult is read-only: it cannot edit files or dispatch. It keeps memory of this exchange, so follow-up questions are cheap.\nIts answer is advice, not an order.',
+          });
+        if (c.to === id)
+          out.push({
+            key: c.id + 'b',
+            title: 'Consulted by ' + nm(c.from),
+            sub: 'consult line, answering side',
+            k: 'con',
+            line: c.id,
+            t:
+              nm(c.from) +
+              ' may consult you. Answer from your own definition.\nIn a consult you are read-only: no edits, no dispatches. You keep memory of this exchange until it ends.\nYou cannot assign ' +
+              nm(c.from) +
+              ' work.',
+          });
+      });
+      out.forEach(function (b) {
+        b.tok = tok(b.t);
+      });
+      return out;
+    }
+    function ctxTotal(bl) {
+      return bl.reduce(function (a, b) {
+        return a + b.tok;
+      }, 0);
+    }
+    function ctxList(bl) {
+      var html = '';
+      bl.forEach(function (b, i) {
+        var open = S.cOpen[b.key] === undefined ? i === 0 : S.cOpen[b.key];
+        html +=
+          '<div class="cblk"><div class="chd" data-open="' +
+          (open ? 1 : 0) +
+          '" data-act="cop:' +
+          b.key +
+          '"><span>' +
+          (open ? CHV.open : CHV.shut) +
+          '</span><div>' +
+          esc(b.title) +
+          '<small>' +
+          b.sub +
+          '</small></div><span class="tk">' +
+          b.tok +
+          ' tok</span></div>' +
+          (open ? '<pre class="' + b.k + '">' + esc(b.t) + '</pre>' : '') +
+          '</div>';
+      });
+      return (
+        html ||
+        '<div class="empty"><p>This seat has no lines yet, so the hub adds nothing to its prompt.</p></div>'
+      );
+    }
+    function ctxFoot(bl, seatIds) {
+      var run = 0;
+      seatIds.forEach(function (i) {
+        run += seatLive(i);
+      });
+      return (
+        '<div class="ctot"><div class="tt"><span>Added by the hub</span><b>' +
+        ctxTotal(bl) +
+        ' tok · ' +
+        bl.length +
+        ' blocks</b></div>' +
+        '<div class="note2"><span>A chart edit reaches only sessions started afterwards. ' +
+        (run
+          ? '<b>' +
+            plural(run, 'session') +
+            ' running now</b> keep' +
+            (run > 1 ? '' : 's') +
+            ' the text ' +
+            (run > 1 ? 'they' : 'it') +
+            ' started with.'
+          : 'No session of this seat is running now.') +
+        '</span></div></div>'
+      );
+    }
+    function lineRow(lid, lab, textHtml, tag, on) {
+      var kind = lid.charAt(0) === 'k' ? 'con' : 'del';
+      return (
+        '<div class="lrow2' +
+        (on ? ' on' : '') +
+        '" data-line="' +
+        lid +
+        '"><span class="li ' +
+        kind +
+        '">' +
+        LI[kind] +
+        '</span><span class="lt"><small>' +
+        lab +
+        '</small>' +
+        textHtml +
+        '</span>' +
+        (tag || '') +
+        '</div>'
+      );
+    }
+    function seatInsp(id) {
+      var s = DD.seats[id],
+        bl = ctxBlocks(id),
+        n = seatLive(id),
+        lr = '',
+        body;
+      if (id === 'pat') {
+        return (
+          '<div class="osh"><div class="t"><h2>Patrick</h2><span class="chip">owner</span></div><p>The first node. The seats directly under him are top-level seats, and there can be several. You assign them work the way a delegator would.</p></div>' +
+          '<div class="osb"><div class="grp"><span>Top-level seats</span><b>' +
+          kids('pat').length +
+          '</b></div><div class="lbox">' +
+          kids('pat')
+            .map(function (c) {
+              return lineRow(
+                'd:' + c,
+                'Delegates to',
+                esc(nm(c)),
+                DD.bb[c] ? '<span class="tg on">back brief on</span>' : '',
+              );
+            })
+            .join('') +
+          '</div></div>'
+        );
+      }
+      var head =
+        '<div class="osh"><div class="t"><h2>' +
+        esc(s.name) +
+        '</h2><span class="chip mono">' +
+        s.model +
+        '</span>' +
+        (n ? '<span class="chip a">' + n + ' live</span>' : '') +
+        (!s.par ? '<span class="chip w">no delegator</span>' : '') +
+        '</div>' +
+        '<div class="m">' +
+        s.slug +
+        ' · agent definition</div><p>' +
+        esc(s.desc) +
+        '</p><div><span class="lnk" data-tip="Opens this agent definition in the Library">Open definition in Library →</span></div></div>' +
+        '<div class="tabs"><span data-act="tab:seat" class="' +
+        (S.tab === 'seat' ? 'on' : '') +
+        '">Seat</span><span data-act="tab:ctx" class="' +
+        (S.tab === 'ctx' ? 'on' : '') +
+        '">Line context <em>' +
+        ctxTotal(bl) +
+        ' tok</em></span></div>';
+      if (S.tab === 'ctx') body = ctxList(bl) + ctxFoot(bl, [id]);
+      else {
+        if (s.par)
+          lr += lineRow(
+            'd:' + id,
+            'Delegator',
+            esc(nm(s.par)),
+            '<span class="tg' +
+              (DD.bb[id] ? ' on' : '') +
+              '" data-tip="Startup back brief">' +
+              (DD.bb[id] ? 'back brief on' : 'back brief off') +
+              '</span>',
+            false,
+          );
+        kids(id).forEach(function (c) {
+          lr += lineRow(
+            'd:' + c,
+            'Delegates to',
+            esc(nm(c)),
+            DD.bb[c] ? '<span class="tg on">back brief on</span>' : '',
+          );
+        });
+        DD.cons.forEach(function (c) {
+          if (c.from === id)
+            lr += lineRow(c.id, 'Asks', esc(nm(c.to)), '<span class="tg">consult</span>');
+          if (c.to === id)
+            lr += lineRow(c.id, 'Asked by', esc(nm(c.from)), '<span class="tg">consult</span>');
+        });
+        var nl = lr.split('lrow2').length - 1;
+        if (!nl)
+          lr =
+            '<div class="dim" style="font-size:12.5px;padding:6px 0">This seat has no lines yet. Drag from its bottom handle to delegate, or from a side handle to consult.</div>';
+        body =
+          '<div class="fld"><label>Concurrent sessions cap <span class="dim" style="font-weight:400">optional</span></label><div class="row"><input class="inp" data-cap="' +
+          id +
+          '" placeholder="No cap" value="' +
+          (s.cap || '') +
+          '" inputmode="numeric" aria-label="Concurrent sessions cap"/><span class="dim" style="font-size:12.5px">sessions of this seat at once</span></div>' +
+          '<small>Empty means no cap. Depth is never capped. The running-sessions limit for the whole hub is set on <span class="lnk">Settings →</span></small></div>' +
+          '<div class="grp"><span>Lines</span><b>' +
+          nl +
+          '</b></div><div class="lbox">' +
+          lr +
+          '</div>' +
+          '<div class="fld" style="border-bottom:0"><div class="lb"><span>Hub-added context</span><b class="mono" style="color:var(--text);font-weight:500">' +
+          ctxTotal(bl) +
+          ' tok</b></div><small>Each line adds text to this seat’s prompt. <span class="lnk" data-act="tab:ctx">Preview the exact text →</span></small></div>' +
+          '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the seat and its lines. Its delegates move up to this seat’s delegator, and Undo brings it all back.">Remove seat</button></div></div>';
+      }
+      return head + '<div class="osb">' + body + '</div>';
+    }
+    function lineInsp(lid) {
+      var info = lineInfo(lid),
+        isC = info.kind === 'con',
+        from = info.from,
+        to = info.to,
+        bll = isC
+          ? ctxBlocks(from)
+              .filter(function (b) {
+                return b.line === lid;
+              })
+              .concat(
+                ctxBlocks(to).filter(function (b) {
+                  return b.line === lid;
+                }),
+              )
+          : ctxBlocks(from)
+              .concat(ctxBlocks(to))
+              .filter(function (b) {
+                return b.line === lid;
+              });
+      var h =
+        '<div class="osh"><div class="t"><h2>' +
+        (isC ? 'Consult line' : 'Delegate line') +
+        '</h2><span class="chip' +
+        (isC ? '' : ' a') +
+        '" style="' +
+        (isC ? 'color:var(--line-consult)' : 'color:var(--line-delegate)') +
+        '">' +
+        (isC ? 'purple, dashed' : 'blue, solid') +
+        '</span></div><div class="m">' +
+        esc(nm(from)) +
+        (isC ? ' asks ' : ' → ') +
+        esc(nm(to)) +
+        '</div>' +
+        '<p>' +
+        (isC
+          ? 'Communication only, in any direction. ' +
+            esc(nm(to)) +
+            ' answers read-only: it cannot dispatch, and it keeps memory across the exchange.'
+          : 'Work flows down. ' +
+            esc(nm(to)) +
+            ' may ask ' +
+            (from === 'pat' ? 'you' : esc(nm(from))) +
+            ' questions, send a back brief and send a debrief up, but never assign work up.') +
+        '</p></div>' +
+        '<div class="tabs"><span data-act="tab:seat" class="' +
+        (S.tab !== 'ctx' ? 'on' : '') +
+        '">Line</span><span data-act="tab:ctx" class="' +
+        (S.tab === 'ctx' ? 'on' : '') +
+        '">Line context <em>' +
+        ctxTotal(bll) +
+        ' tok</em></span></div>';
+      var body;
+      if (S.tab === 'ctx') body = ctxList(bll) + ctxFoot(bll, [from, to]);
+      else if (!isC) {
+        body =
+          '<div class="fld"><div class="tog' +
+          (DD.bb[to] ? ' on' : '') +
+          '" data-act="bb:' +
+          to +
+          '" role="switch" aria-checked="' +
+          !!DD.bb[to] +
+          '" tabindex="0"><span class="sw"></span><b>Startup back brief</b><small>Off by default. When on, ' +
+          esc(nm(to)) +
+          ' restates the task before it starts, and ' +
+          (from === 'pat' ? 'you' : esc(nm(from))) +
+          ' approves it or sends an addendum.</small></div></div>' +
+          '<div class="fld"><div class="lb"><span>What can travel on this line</span></div><div class="msgs"><div><b>↓ Down</b>Tasks and addenda, from ' +
+          (from === 'pat' ? 'you' : esc(nm(from))) +
+          '</div><div><b>↑ Up</b>Questions, the back brief and the debrief, from ' +
+          esc(nm(to)) +
+          '</div></div><small>Assigning work up is not possible on a delegate line; use a consult line to ask upward.</small></div>' +
+          '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn ghost" type="button" data-act="tocon" data-tip="A consult is always allowed; a delegate line is not, if it would make a loop. The seat is left with no delegator.">Change to consult</button><button class="btn stop" type="button" data-act="delline">Delete line</button></div></div>';
+      } else {
+        body =
+          '<div class="fld"><div class="lb"><span>Asking seat</span></div><div class="row"><span class="chip">' +
+          esc(nm(from)) +
+          '</span><span class="dim">asks</span><span class="chip">' +
+          esc(nm(to)) +
+          '</span><button class="btn ghost" type="button" style="padding:5px 9px;font-size:12px;margin-left:auto" data-act="swap" data-tip="Swap which seat asks and which answers. Consult lines may point up, down or sideways.">Swap</button></div><small>The arrowhead sits on the consultant. Consult lines are exempt from the loop and upward rules.</small></div>' +
+          '<div class="fld"><div class="lb"><span>The consultant’s session</span></div><div class="msgs" style="grid-template-columns:1fr"><div><b>Read-only</b>No edits, no dispatches</div><div><b>Keeps memory</b>Across the whole exchange, until it ends</div></div></div>' +
+          '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="delline">Delete line</button></div></div>';
+      }
+      return h + '<div class="osb">' + body + '</div>';
+    }
+    function multiInsp(ids) {
+      var names = ids.map(nm);
+      return (
+        '<div class="osh"><div class="t"><h2>' +
+        ids.length +
+        ' seats selected</h2></div><p>' +
+        esc(names.slice(0, 6).join(', ')) +
+        (names.length > 6 ? ' and ' + (names.length - 6) + ' more' : '') +
+        '. Drag any one of them to move the group together.</p></div>' +
+        '<div class="osb"><div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the selected seats and their lines. Their delegates move up to the seat above, and Undo brings it all back.">Remove ' +
+        ids.length +
+        ' seats</button></div></div></div>'
+      );
+    }
+    function emptyInsp() {
+      var seats = Object.keys(DD.seats).length - 1,
+        free = Object.keys(DD.seats).filter(function (i) {
+          return i !== 'pat' && !DD.seats[i].par;
+        }).length;
+      return (
+        '<div class="osh"><div class="t"><h2>Chart</h2><span class="chip">revision ' +
+        DD.rev +
+        '</span></div><p>' +
+        plural(seats, 'seat') +
+        ', ' +
+        plural(DD.cons.length, 'consult line') +
+        (free ? ', ' + plural(free, 'seat') + ' with no delegator' : '') +
+        '.</p></div>' +
+        '<div class="osb"><div class="empty"><p>Select a seat or a line to edit it here.</p><p>Drag a seat to move it. Drag from its <b style="color:var(--line-delegate);font-weight:500">bottom handle</b> onto another seat to delegate work to it, or from a <b style="color:var(--line-consult);font-weight:500">side handle</b> to consult it.</p></div>' +
+        '<div class="fld" style="border-bottom:0"><div class="note2"><span>A chart edit reaches only sessions started afterwards. Sessions already running keep the text they started with.</span></div></div></div>'
+      );
+    }
+    function inspector() {
+      var ids = Object.keys(S.seats);
+      if (S.line && lineInfo(S.line)) return lineInsp(S.line);
+      if (ids.length > 1) return multiInsp(ids);
+      if (ids.length === 1 && DD.seats[ids[0]]) return seatInsp(ids[0]);
+      return emptyInsp();
+    }
+
+    /* ================= RUNNING: a live graph per project ================= */
+    var RATE = { opus: 0.055, sonnet: 0.012, haiku: 0.003 };
+    var N = {},
+      PR = [],
+      pos = {},
+      RS = {
+        sel: null,
+        path: {},
+        playing: false,
+        timer: 0,
+        anim: null,
+        raf: 0,
+        last: 0,
+        tick: 0,
+        sc: null,
+        spawned: 0,
+        entered: false,
+      };
+    function agentName(a) {
+      return BASE[a] ? BASE[a].name : a;
+    }
+    function mkRun() {
+      var ord = 0,
+        out = {};
+      function n(id, proj, agent, par, via, st, age, tok, step, task, ex) {
+        var x = {
+          id: id,
+          proj: proj,
+          agent: agent,
+          par: par,
+          via: via,
+          st: st,
+          age: age,
+          tok: tok,
+          step: step,
+          task: task,
+          ev: null,
+          stale: null,
+          prog: 1,
+          a: 1,
+          delay: 0,
+          ord: ord++,
+        };
+        Object.keys(ex || {}).forEach(function (k) {
+          x[k] = ex[k];
+        });
+        out[id] = x;
+      }
+      n(
+        'a1',
+        'ai-hub',
+        'cond',
+        null,
+        null,
+        'run',
+        74,
+        38,
+        'Dispatched Software architect for the phase 3 design',
+        'Phase 3: create and delete from the library UI',
+      );
+      n(
+        'a2',
+        'ai-hub',
+        'sa',
+        'a1',
+        'del',
+        'wait',
+        61,
+        96,
+        'Waiting on Executor: the delete flow and its tests',
+        'Review the phase 3 design',
+        { stale: 'r14' },
+      );
+      n(
+        'a3',
+        'ai-hub',
+        'ex',
+        'a2',
+        'del',
+        'run',
+        22,
+        71,
+        'Writing client/state/delete.ts',
+        'Phase 3, step 2: delete flow and its tests',
+        { ev: 'comm' },
+      );
+      n(
+        'a4',
+        'ai-hub',
+        'ex',
+        'a2',
+        'del',
+        'done',
+        17,
+        52,
+        'Sent its debrief to Software architect',
+        'Phase 3, step 1: create flow',
+      );
+      n(
+        'a5',
+        'ai-hub',
+        'cr',
+        'a3',
+        'del',
+        'stall',
+        14,
+        12,
+        'No output for 14 minutes',
+        'Review the delete flow diff',
+        { stallMin: 14 },
+      );
+      n(
+        'a6',
+        'ai-hub',
+        'res',
+        'a2',
+        'con',
+        'run',
+        6,
+        9,
+        'Reading how the library lists rows after a delete',
+        'Consult from Software architect: how does the list refresh after a delete?',
+      );
+      n(
+        'b1',
+        'billing-api',
+        'cond',
+        null,
+        null,
+        'need',
+        128,
+        64,
+        'Asked you: round invoice totals per line or per invoice?',
+        'Invoice export: split the service',
+      );
+      n(
+        'b2',
+        'billing-api',
+        'ex',
+        'b1',
+        'del',
+        'fail',
+        31,
+        44,
+        'bun test: 3 failing in invoices.test.ts',
+        'Move invoice queries behind the new service',
+        { ev: 'fail' },
+      );
+      n(
+        'c1',
+        'docs-site',
+        'cond',
+        null,
+        null,
+        'run',
+        2,
+        6,
+        'Dispatching Software architect',
+        'Docs refresh: README and CLI help',
+      );
+      n(
+        'c2',
+        'docs-site',
+        'rec',
+        'c1',
+        'del',
+        'done',
+        2,
+        8,
+        'Sent its debrief: three sections have drifted',
+        'Scan the README for drift',
+        { ev: 'done' },
+      );
+      n(
+        'c3',
+        'docs-site',
+        'sa',
+        'c1',
+        'del',
+        'run',
+        0,
+        1,
+        'Starting up: reading the brief',
+        'Plan the README rewrite',
+        { ev: 'comm', prog: 0, a: 0, delay: 500 },
+      );
+      return out;
+    }
+    var PROJECTS = [
+      { id: 'ai-hub', branch: 'library', root: 'a1' },
+      { id: 'billing-api', branch: 'invoice-split', root: 'b1' },
+      { id: 'docs-site', branch: 'readme-refresh', root: 'c1' },
+    ];
+    function resetRun() {
+      N = mkRun();
+      PR = JSON.parse(JSON.stringify(PROJECTS));
+      pos = {};
+      RS.sel = null;
+      RS.path = {};
+      RS.tick = 0;
+      RS.spawned = 0;
+    }
+    resetRun();
+    function kidsOf(id, via) {
+      return Object.keys(N)
+        .filter(function (k) {
+          return N[k].par === id && (!via || N[k].via === via);
+        })
+        .sort(function (a, b) {
+          return N[a].ord - N[b].ord;
+        });
+    }
+    function fmtAge(m) {
+      m = Math.round(m);
+      if (m < 1) return 'now';
+      if (m < 60) return m + 'm';
+      var h = Math.floor(m / 60),
+        r = m % 60;
+      return h + 'h' + (r ? ' ' + r + 'm' : '');
+    }
+    function fmtTok(k) {
+      return (k < 10 ? Math.round(k * 10) / 10 : Math.round(k)) + 'k tok';
+    }
+    function costOf(n) {
+      return n.tok * RATE[BASE[n.agent] ? BASE[n.agent].model : 'sonnet'];
+    }
+    function fmtCost(c) {
+      return '$' + c.toFixed(2);
+    }
+    function isLive(n) {
+      return ['run', 'need', 'wait', 'idle', 'stall'].indexOf(n.st) >= 0;
+    }
+    function attnText(n) {
+      if (n.st === 'need') return 'Waiting for your reply';
+      if (n.st === 'fail') return 'Failed: ' + n.step;
+      if (n.st === 'stall') return 'No output for ' + (n.stallMin || 10) + ' minutes';
+      return 'Rules stale since chart ' + n.stale;
+    }
+
+    /* layout: each project is a tree, side by side; consultants sit to the right of whoever asked */
+    function layoutTree(id) {
+      var ch = kidsOf(id, 'del'),
+        cs = kidsOf(id, 'con'),
+        parts = [],
+        cur = 0;
+      ch.forEach(function (c) {
+        var r = layoutTree(c);
+        r.shift = cur;
+        cur += r.w + HG;
+        parts.push(r);
+      });
+      var span = parts.length ? cur - HG : 0,
+        cx = parts.length
+          ? (parts[0].cx +
+              parts[0].shift +
+              parts[parts.length - 1].cx +
+              parts[parts.length - 1].shift) /
+            2
+          : NW / 2,
+        left = cx - NW / 2,
+        right = cx + NW / 2 + cs.length * (CGAP + NW),
+        sh = -Math.min(0, left),
+        rel = {};
+      parts.forEach(function (r) {
+        Object.keys(r.rel).forEach(function (k) {
+          rel[k] = { x: r.rel[k].x + r.shift + sh, d: r.rel[k].d + 1 };
+        });
+      });
+      rel[id] = { x: left + sh, d: 0 };
+      cs.forEach(function (c, i) {
+        rel[c] = { x: left + sh + (i + 1) * (NW + CGAP), d: 0 };
+      });
+      return { rel: rel, cx: cx + sh, w: Math.max(span, right) + sh };
+    }
+    function layoutAll() {
+      var T = {},
+        x0 = 40;
+      PR.forEach(function (p) {
+        var r = layoutTree(p.root),
+          w = Math.max(r.w, PMIN),
+          off = (w - r.w) / 2;
+        Object.keys(r.rel).forEach(function (id) {
+          T[id] = { x: x0 + off + r.rel[id].x, y: PY + r.rel[id].d * VP };
+        });
+        x0 += w + PG;
+      });
+      return T;
+    }
+    function relayout(animate) {
+      var T = layoutAll(),
+        from = {};
+      Object.keys(T).forEach(function (id) {
+        if (!pos[id]) pos[id] = { x: T[id].x, y: T[id].y };
+        from[id] = { x: pos[id].x, y: pos[id].y };
+      });
+      Object.keys(pos).forEach(function (id) {
+        if (!T[id]) delete pos[id];
+      });
+      if (!animate || REDUCED) {
+        Object.keys(T).forEach(function (id) {
+          pos[id] = { x: T[id].x, y: T[id].y };
+        });
+        RS.anim = null;
+      } else RS.anim = { t0: performance.now(), dur: 320, from: from, to: T };
+    }
+    function routeRun() {
+      var B = {},
+        dels = [],
+        cons = [];
+      Object.keys(N).forEach(function (id) {
+        if (pos[id]) B[id] = { x: pos[id].x, y: pos[id].y, w: NW, h: NH };
+      });
+      Object.keys(N).forEach(function (id) {
+        var n = N[id];
+        if (n.par && B[id] && B[n.par])
+          (n.via === 'del' ? dels : cons).push({ id: id, from: n.par, to: id });
+      });
+      return routeScene(B, dels, cons, function (id) {
+        return agentName(N[id].agent);
+      });
+    }
+    function setPath(id) {
+      RS.sel = id;
+      RS.path = {};
+      var c = id;
+      while (c && N[c]) {
+        RS.path[c] = true;
+        c = N[c].par;
+      }
+    }
+    function lineCls(l) {
+      var n = N[l.to],
+        c = '';
+      if (!isLive(n) && n.st !== 'fail') c += 'fin ';
+      if (RS.sel && RS.path[l.to]) c += 'hl ';
+      else if (RS.sel) c += 'dm ';
+      return c;
+    }
+    var CHIPS = {
+      ask: [
+        'a',
+        '? question',
+        'The session asked its delegator a question and waits for the answer.',
+      ],
+      bb: ['w', 'back brief', 'The session sent a startup back brief and waits for approval.'],
+      fail: ['cr', '✕ failed', 'The session ended with an error and sent a failure debrief up.'],
+      done: ['ok', '✓ debrief', 'The session finished and sent its debrief up.'],
+    };
+    function rnHTML(n, posStyle, extra) {
+      var info = STL[n.st],
+        isRoot = !n.par;
+      return (
+        '<div class="rn ' +
+        n.st +
+        (isRoot ? ' root' : '') +
+        (extra || '') +
+        '" data-sess="' +
+        n.id +
+        '" style="' +
+        posStyle +
+        '">' +
+        '<div class="rh">' +
+        glyph(n.st) +
+        '<b>' +
+        esc(agentName(n.agent)) +
+        '</b><time>' +
+        fmtAge(n.age) +
+        '</time></div>' +
+        '<div class="rs">' +
+        esc(n.step) +
+        '</div>' +
+        '<div class="rm"><span>' +
+        fmtTok(n.tok) +
+        '</span><span>' +
+        (n.stale
+          ? '<span class="stl" data-tip="Rules stale: started on chart ' +
+            n.stale +
+            '">' +
+            REFRESH +
+            '</span> '
+          : '') +
+        info[0] +
+        '</span></div></div>'
+      );
+    }
+    function projStats(p) {
+      var ids = Object.keys(N).filter(function (id) {
+          return N[id].proj === p.id;
+        }),
+        cost = 0,
+        attn = 0,
+        fail = 0;
+      ids.forEach(function (id) {
+        cost += costOf(N[id]);
+        if (['need', 'fail', 'stall'].indexOf(N[id].st) >= 0) attn++;
+        if (N[id].st === 'fail') fail++;
+      });
+      return { n: ids.length, cost: cost, attn: attn, fail: fail, ids: ids };
+    }
+    function drawRun(settled) {
+      if (!CV) return;
+      var sc = (RS.sc = routeRun()),
+        svg = defs(),
+        html = '';
+      PR.forEach(function (p) {
+        var st = projStats(p),
+          x1 = Infinity,
+          x2 = -Infinity;
+        st.ids.forEach(function (id) {
+          if (pos[id]) {
+            x1 = Math.min(x1, pos[id].x);
+            x2 = Math.max(x2, pos[id].x + NW);
+          }
+        });
+        if (!isFinite(x1)) return;
+        var lw = Math.max(x2 - x1, PMIN),
+          ll = (x1 + x2) / 2 - lw / 2;
+        html +=
+          '<div class="plabel" style="left:' +
+          r1(ll) +
+          'px;top:' +
+          (PY - 54) +
+          'px;width:' +
+          r1(lw) +
+          'px"><b>' +
+          esc(p.id) +
+          '</b><span class="chip mono">' +
+          esc(p.branch) +
+          '</span>' +
+          '<span class="pm" data-tip="How long the first session has been working in this project">' +
+          fmtAge(N[p.root].age) +
+          '</span><span class="pm" data-tip="Total cost of every session in this project">' +
+          fmtCost(st.cost) +
+          '</span>' +
+          (st.attn
+            ? '<span class="pm ' + (st.fail ? 'cr' : 'w') + '">' + st.attn + ' need a look</span>'
+            : '') +
+          '</div>';
+      });
+      sc.lines.forEach(function (l) {
+        var n = N[l.to];
+        if (n.prog <= 0) return;
+        svg += lineSVG(l, lineCls(l) + (l.err ? '' : ''), n.prog);
+      });
+      var nodes = '';
+      Object.keys(N).forEach(function (id) {
+        var n = N[id];
+        if (!pos[id] || n.a <= 0) return;
+        nodes += rnHTML(
+          n,
+          'left:' +
+            r1(pos[id].x) +
+            'px;top:' +
+            r1(pos[id].y) +
+            'px;width:' +
+            NW +
+            'px;height:' +
+            NH +
+            'px' +
+            (n.a < 1 ? ';opacity:' + r1(n.a) : ''),
+          RS.sel === id ? ' on' : '',
+        );
+      });
+      var fx = '';
+      if (settled)
+        sc.lines.forEach(function (l) {
+          var n = N[l.to];
+          if (!n.ev || l.err) return;
+          var rev = n.ev !== 'comm',
+            cls = { comm: '', ask: '', bb: 'warn', fail: 'crit', done: 'ok' }[n.ev] || '',
+            dur = n.ev === 'comm' ? 2.6 : 3.2;
+          fx +=
+            pulse(l, rev, cls, dur, 0) + (n.ev === 'comm' ? pulse(l, rev, cls, dur, dur / 2) : '');
+          if (CHIPS[n.ev]) fx += chip(l, 0.7, CHIPS[n.ev][0], CHIPS[n.ev][1], CHIPS[n.ev][2]);
+        });
+      CV.world.innerHTML = '<svg class="lines">' + svg + '</svg>' + html + nodes + fx;
+      CV.refresh();
+    }
+    function paintRun() {
+      if (!CV) return;
+      CV.world.querySelectorAll('.rn').forEach(function (e) {
+        e.classList.toggle('on', e.dataset.sess === RS.sel);
+      });
+      CV.world.querySelectorAll('.ln').forEach(function (e) {
+        var id = e.dataset.line;
+        e.classList.toggle('hl', !!(RS.sel && RS.path[id]));
+        e.classList.toggle('dm', !!(RS.sel && !RS.path[id]));
+      });
+      CV.refresh();
+    }
+    function runBusy() {
+      return (
+        !!RS.anim ||
+        Object.keys(N).some(function (id) {
+          return N[id].prog < 1;
+        })
+      );
+    }
+    function frame(now) {
+      RS.raf = 0;
+      if (S.view !== 'run' || !CV) return;
+      var dt = Math.min(64, now - RS.last),
+        busy = false;
+      RS.last = now;
+      if (RS.anim) {
+        var t = clamp((now - RS.anim.t0) / RS.anim.dur, 0, 1),
+          e = ease(t);
+        Object.keys(RS.anim.to).forEach(function (id) {
+          var f = RS.anim.from[id],
+            to = RS.anim.to[id];
+          pos[id] = { x: f.x + (to.x - f.x) * e, y: f.y + (to.y - f.y) * e };
+        });
+        if (t >= 1) RS.anim = null;
+        else busy = true;
+      }
+      Object.keys(N).forEach(function (id) {
+        var n = N[id];
+        if (n.delay > 0) {
+          n.delay -= dt;
+          busy = true;
+          return;
+        }
+        if (n.prog < 1) {
+          n.prog = REDUCED ? 1 : Math.min(1, n.prog + dt / 1000);
+          n.a = clamp((n.prog - 0.55) / 0.45, 0, 1);
+          busy = true;
+        }
+      });
+      drawRun(!busy);
+      if (busy) {
+        RS.raf = requestAnimationFrame(frame);
+        return;
+      }
+      renderSide(true);
+    }
+    function kick() {
+      if (RS.raf || S.view !== 'run') return;
+      RS.last = performance.now();
+      RS.raf = requestAnimationFrame(frame);
+    }
+
+    /* the simulation: every couple of seconds a session starts, changes state or finishes */
+    var SPAWN = [
+      ['ex', 'Reading the task and the files it names', 'Next step of the phase'],
+      ['cr', 'Reading the diff', 'Review the last change'],
+      ['tw', 'Listing the cases the phase names', 'Tests for the last change'],
+      ['sec', 'Scanning the diff for secrets', 'Security pass on the diff'],
+      ['rec', 'Mapping the files the task touches', 'Read the landscape for the brief'],
+      ['plan', 'Drafting the plan from the brief', 'Plan the next phase'],
+    ];
+    function simStep() {
+      var ids = Object.keys(N),
+        step = RS.tick++,
+        act = ['spawn', 'state', 'spawn', 'finish', 'state', 'spawn', 'finish'][step % 7];
+      ids.forEach(function (id) {
+        var n = N[id];
+        if (isLive(n)) {
+          n.age += 2;
+          if (n.st === 'run') n.tok += 2 + ((id.charCodeAt(1) + step) % 5);
+        }
+      });
+      function depthOf(id) {
+        var d = 0,
+          c = N[id].par;
+        while (c) {
+          d++;
+          c = N[c].par;
+        }
+        return d;
+      }
+      if (act === 'spawn' && ids.length < 24) {
+        var elig = ids.filter(function (id) {
+          var n = N[id];
+          return (
+            n.via !== 'con' &&
+            (n.st === 'run' || n.st === 'wait') &&
+            depthOf(id) < 3 &&
+            kidsOf(id, 'del').length < 3 &&
+            n.prog >= 1
+          );
+        });
+        if (elig.length) {
+          var par = elig[(step * 5 + RS.spawned) % elig.length],
+            pn = N[par],
+            sp = SPAWN[RS.spawned % SPAWN.length],
+            viaCon = RS.spawned % 4 === 3 && !kidsOf(par, 'con').length,
+            nid = 's' + ++RS.spawned + '_' + step;
+          var o =
+            Math.max.apply(
+              null,
+              ids.map(function (i) {
+                return N[i].ord;
+              }),
+            ) + 1;
+          N[nid] = {
+            id: nid,
+            proj: pn.proj,
+            agent: viaCon ? 'res' : sp[0],
+            par: par,
+            via: viaCon ? 'con' : 'del',
+            st: 'run',
+            age: 0,
+            tok: 1,
+            step: viaCon ? 'Reading the sources for the question' : sp[1],
+            task: viaCon
+              ? 'Consult from ' + agentName(pn.agent) + ': a question about the code'
+              : sp[2],
+            ev: 'comm',
+            stale: null,
+            prog: 0,
+            a: 0,
+            delay: 0,
+            ord: o,
+          };
+          relayout(true);
+        }
+      } else if (act === 'state') {
+        var cand = ids.filter(function (id) {
+          return ['run', 'wait', 'stall', 'need'].indexOf(N[id].st) >= 0 && N[id].prog >= 1;
+        });
+        if (cand.length) {
+          var c = N[cand[(step * 3 + 1) % cand.length]];
+          if (c.st === 'run' && c.par) {
+            c.st = 'wait';
+            c.ev = 'ask';
+            c.step =
+              'Asked ' + agentName(N[c.par].agent) + ': which of the two shapes should it follow?';
+          } else if (c.st === 'run') {
+            c.st = 'need';
+            c.ev = null;
+            c.step = 'Asked you: keep the current names or follow the new shape?';
+          } else {
+            c.step = c.st === 'stall' ? 'Resumed after a restart' : 'Back to work with the answer';
+            c.st = 'run';
+            c.ev = 'comm';
+            c.stallMin = null;
+          }
+        }
+      } else if (act === 'finish') {
+        var leaves = ids.filter(function (id) {
+          var n = N[id];
+          return n.par && n.st === 'run' && !kidsOf(id).length && n.prog >= 1;
+        });
+        if (leaves.length) {
+          var f = N[leaves[step % leaves.length]];
+          ids.forEach(function (id) {
+            if (N[id].st === 'done') N[id].ev = null;
+          });
+          f.st = 'done';
+          f.ev = 'done';
+          f.step = 'Finished and sent its debrief';
+        }
+      }
+      if (Object.keys(N).length > 22) {
+        var old = Object.keys(N).filter(function (id) {
+          return N[id].par && N[id].st === 'done' && !kidsOf(id).length && RS.sel !== id;
+        })[0];
+        if (old) {
+          delete N[old];
+          relayout(true);
+        }
+      }
+    }
+    function simTick() {
+      simStep();
+      kick();
+      renderSide(true);
+      renderHead();
+    }
+    function setPlaying(on) {
+      RS.playing = on;
+      clearInterval(RS.timer);
+      RS.timer = 0;
+      if (on && S.view === 'run') RS.timer = setInterval(simTick, 2000);
+    }
+
+    function selectSess(id, fly) {
+      if (!N[id]) return;
+      setPath(id);
+      paintRun();
+      renderSide(true);
+      if (fly && CV && pos[id]) {
+        var k = CV.view().k;
+        CV.centerOn(pos[id].x + NW / 2, pos[id].y + NH / 2, k < 0.8 || k > 1.4 ? 1 : k, 250);
+      }
+    }
+    function rHit(e) {
+      var rn = e.target.closest('.rn');
+      if (rn)
+        return {
+          click: function () {
+            selectSess(rn.dataset.sess, false);
+          },
+        };
+      return null;
+    }
+
+    /* ---------- running: the side column ("Running now") ---------- */
+    function sessPanel() {
+      var s = RS.sel && N[RS.sel];
+      var ns = Object.keys(N).map(function (k) {
+        return N[k];
+      });
+      if (!s) {
+        var items = ns
+          .filter(function (n) {
+            return ['need', 'fail', 'stall'].indexOf(n.st) >= 0 || n.stale;
+          })
+          .sort(function (a, b) {
+            var p = { fail: 3, need: 2, stall: 1 };
+            return (p[b.st] || 0) - (p[a.st] || 0);
+          });
+        var counts = {};
+        ns.forEach(function (x) {
+          counts[x.st] = (counts[x.st] || 0) + 1;
+        });
+        var defsN = {};
+        ns.forEach(function (x) {
+          defsN[x.agent] = 1;
+        });
+        return (
+          '<div class="osh"><div class="t"><h2>Running now</h2></div><p>' +
+          ns.length +
+          ' sessions across ' +
+          PR.length +
+          ' projects, from ' +
+          Object.keys(defsN).length +
+          ' seat definitions. Select a session in the chart for its detail.</p></div>' +
+          '<div class="osb"><div class="grp"><span>Needs a look</span><b>' +
+          items.length +
+          '</b></div><div class="sum">' +
+          items
+            .map(function (x) {
+              var k = x.st === 'need' || x.st === 'fail' || x.st === 'stall' ? x.st : 'stale',
+                why = k === 'stale' ? 'Rules stale since chart ' + x.stale : attnText(x);
+              return (
+                '<div class="attn" data-sel="' +
+                x.id +
+                '"><span>' +
+                (k === 'stale'
+                  ? '<span class="stl" style="display:grid;color:var(--dim);width:14px">' +
+                    REFRESH.replace(
+                      '<svg',
+                      '<svg style="width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"',
+                    ) +
+                    '</span>'
+                  : glyph(k)) +
+                '</span><span>' +
+                esc(agentName(x.agent)) +
+                '<small>' +
+                x.proj +
+                ' · ' +
+                esc(why) +
+                '</small></span><span class="mono dim" style="font-size:12px">' +
+                fmtAge(x.age) +
+                '</span></div>'
+              );
+            })
+            .join('') +
+          '</div>' +
+          '<div class="grp"><span>By state</span></div><div class="lbox"><dl class="kv" style="padding:2px 0 12px">' +
+          Object.keys(STL)
+            .map(function (k) {
+              return (
+                '<dt>' +
+                glyph(k).replace(
+                  'class="g',
+                  'style="display:inline-grid;margin-right:7px;vertical-align:-1px" class="g',
+                ) +
+                STL[k][0] +
+                '</dt><dd>' +
+                (counts[k] || 0) +
+                '</dd>'
+              );
+            })
+            .join('') +
+          '</dl></div></div>'
+        );
+      }
+      var st = s.st,
+        info = STL[st],
+        parN = s.par ? N[s.par] : null,
+        pName = parN ? agentName(parN.agent) : 'Patrick',
+        bl = ctxBlocks(BASE[s.agent] && DD.seats[s.agent] ? s.agent : 'cond'),
+        story = {
+          run: s.step + '.',
+          need: s.step + ' Only you can answer, so it waits.',
+          wait: s.step + ' Waiting for the answer; nothing is needed from you.',
+          idle: s.step + '.',
+          done: s.step + '. A debrief went up to ' + pName + '.',
+          fail: s.step + '. A failure debrief went up to ' + pName + '.',
+          stall: s.step + '. The stall timeout is 10 minutes.',
+          stop: s.step + '.',
+        }[st],
+        diff = s.stale
+          ? '<div class="note2" style="margin-top:2px"><span><b>Stale rules.</b> Started on chart ' +
+            s.stale +
+            '; the chart is now r16. Changed since: the back brief on Conductor → Software architect turned on, and the rule “testing” was edited. This session keeps the text it started with; new sessions get the new text.</span></div>'
+          : '',
+        chain = [],
+        c = s.id;
+      while (c) {
+        chain.unshift(agentName(N[c].agent));
+        c = N[c].par;
+      }
+      return (
+        '<div class="osh"><div class="t"><h2>' +
+        esc(agentName(s.agent)) +
+        '</h2><span class="chip ' +
+        info[1] +
+        '">' +
+        info[0] +
+        '</span><span class="chip mono">' +
+        s.proj +
+        '</span>' +
+        (s.stale
+          ? '<span class="chip" data-tip="Rules stale: started on chart ' +
+            s.stale +
+            '"><span class="stl" style="display:grid;width:11px">' +
+            REFRESH.replace(
+              '<svg',
+              '<svg style="width:11px;height:11px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"',
+            ) +
+            '</span>rules stale</span>'
+          : '') +
+        '</div>' +
+        '<div class="m">' +
+        (BASE[s.agent] ? BASE[s.agent].slug : s.agent) +
+        ' · session ' +
+        s.id +
+        '</div><p>' +
+        esc(story) +
+        '</p>' +
+        (st === 'need'
+          ? '<div class="btns"><button class="btn" type="button">Reply</button><button class="btn ghost" type="button">Open in Sessions</button></div>'
+          : '') +
+        '</div>' +
+        '<div class="osb"><div class="fld"><dl class="kv"><dt>Task</dt><dd style="font-family:var(--f-body);max-width:190px">' +
+        esc(s.task) +
+        '</dd><dt>Started</dt><dd>' +
+        fmtAge(s.age) +
+        ' ago</dd><dt>Reached by</dt><dd style="font-family:var(--f-body)">' +
+        (s.via === 'con'
+          ? 'Consult from ' + esc(pName)
+          : s.via === 'del'
+            ? 'Delegate from ' + esc(pName)
+            : 'Patrick') +
+        '</dd><dt>Path</dt><dd style="font-family:var(--f-body);max-width:200px">' +
+        esc(chain.join(' → ')) +
+        '</dd><dt>Chart revision</dt><dd>' +
+        (s.stale || 'r16') +
+        '</dd><dt>Line context</dt><dd>' +
+        ctxTotal(bl) +
+        ' tok</dd><dt>Tokens</dt><dd>' +
+        fmtTok(s.tok).replace(' tok', '') +
+        '</dd><dt>Cost</dt><dd>' +
+        fmtCost(costOf(s)) +
+        '</dd></dl></div>' +
+        (diff ? '<div class="fld">' + diff + '</div>' : '') +
+        '<div class="fld"><div class="lb"><span>Last messages on its lines</span></div><div class="msgs"><div><b>↓ Down</b>' +
+        (s.par
+          ? (s.via === 'con' ? 'Question from ' + esc(pName) : 'Task from ' + esc(pName)) +
+            ', ' +
+            fmtAge(s.age) +
+            ' ago'
+          : 'Task from you, ' + fmtAge(s.age) + ' ago') +
+        '</div><div><b>↑ Up</b>' +
+        (s.ev === 'ask'
+          ? 'Question, just now'
+          : s.ev === 'done' || st === 'done'
+            ? 'Debrief, just now'
+            : st === 'fail'
+              ? 'Failure debrief, 2m ago'
+              : '<span class="no">none yet</span>') +
+        '</div></div></div>' +
+        '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn ghost" type="button" data-tip="Opens this session on the Sessions page">Open in Sessions →</button>' +
+        (isLive(s) ? '<button class="btn stop" type="button">Stop</button>' : '') +
+        '</div></div></div>'
+      );
+    }
+
+    /* ---------- states reference ---------- */
+    function statesPage() {
+      function card(title, glyphKey, text, node) {
+        return (
+          '<div class="stc"><h3>' +
+          (glyphKey ? glyph(glyphKey) : '') +
+          title +
+          '</h3><p>' +
+          text +
+          '</p>' +
+          (node || '') +
+          '</div>'
+        );
+      }
+      function sample(st, step, extra) {
+        var n = {
+          id: 'x',
+          agent: 'ex',
+          par: 'p',
+          st: st,
+          age: 22,
+          tok: 71,
+          step: step,
+          stale: extra && extra.stale,
+        };
+        return rnHTML(n, '', ' static');
+      }
+      return (
+        '<div class="sttab"><p>Every session in the Running view is one of these. The dot, the tint and the ring on a node say what is happening; the chevrons on its line say what is being sent. Lines keep their colour by type, blue for delegate and purple for consult, whatever state the session is in.</p>' +
+        '<div class="sthead">Session states</div><div class="stgrid">' +
+        card(
+          'Running',
+          'run',
+          'Cyan, pulsing dot. The session is working now. A chevron travels down its line while it is being given a task, and a consult question travels toward the consultant.',
+          sample('run', 'Writing client/state/delete.ts'),
+        ) +
+        card(
+          'Waiting on agent',
+          'wait',
+          'Hollow dim-cyan dot. It is waiting for another agent, not for you: a dispatch still working, or a question it asked.',
+          sample('wait', 'Waiting on Executor: the delete flow and its tests'),
+        ) +
+        card(
+          'Question',
+          'wait',
+          'A session asks its delegator a question. A chevron travels up with a question chip, and the session shows Waiting on agent until it is answered.',
+          sample('wait', 'Asked Executor: keep the existing names, or follow the new row shape?') +
+            '<div class="chiprow"><span class="lchip a" style="position:static;transform:none">? question</span></div>',
+        ) +
+        card(
+          'Needs you',
+          'need',
+          'Amber dot and tint. Only you can unblock it: a question to you, or a startup back brief waiting for your approval. With an agent as the delegator it reads Waiting on agent instead.',
+          sample('need', 'Asked you: round invoice totals per line or per invoice?'),
+        ) +
+        card(
+          'Back brief',
+          'need',
+          'A session started with a back brief restates its task and waits. The line from its delegator carries a back brief chip until it is approved or answered with an addendum.',
+          sample('need', 'Back brief sent: waiting for approval to start') +
+            '<div class="chiprow"><span class="lchip w" style="position:static;transform:none">back brief</span></div>',
+        ) +
+        card(
+          'Stalled',
+          'stall',
+          'Amber dashed ring. No activity past the stall timeout of 10 minutes. Nothing moves on its line, because nothing is moving.',
+          sample('stall', 'No output for 14 minutes'),
+        ) +
+        card(
+          'Failed',
+          'fail',
+          'Red ring, and one red debrief chevron travels up to tell the delegator.',
+          sample('fail', 'bun test: 3 failing in invoices.test.ts'),
+        ) +
+        card(
+          'Finished',
+          'done',
+          'Green check, dimmed. A green debrief chevron travels up to the delegator, then the session rests and its line fades.',
+          sample('done', 'Sent its debrief to Software architect'),
+        ) +
+        card(
+          'Stopped or interrupted',
+          'stop',
+          'Grey square, dimmed. You stopped it, or it was interrupted. Idle sessions, open with nothing to do, show a grey dot.',
+          sample('stop', 'Stopped by you'),
+        ) +
+        card(
+          'Stale rules',
+          null,
+          'A refresh mark sits on the node when the chart or its rules changed after the session started. The session keeps the text it started with; new sessions get the new text.',
+          sample('run', 'Reviewing the phase 3 design', { stale: 'r14' }),
+        ) +
+        '</div><div class="sthead">Lines</div><div class="stgrid">' +
+        '<div class="stc"><h3>' +
+        SWT.del +
+        'Delegate</h3><p>Blue, solid, leaving the bottom of the delegator and entering the top of its delegate. Work flows down; the delegate may ask, send a back brief and send a debrief up.</p></div>' +
+        '<div class="stc"><h3>' +
+        SWT.con +
+        'Consult</h3><p>Purple, dashed, leaving the side of the seat that asks, with the arrowhead on the consultant. Communication only, in any direction; the consultant is read-only and keeps memory across the exchange.</p></div>' +
+        '<div class="stc"><h3>' +
+        SWT.msg +
+        'Message</h3><p>A cyan chevron moving along a line is a message, travelling in the direction it points: tasks down, questions and debriefs up. Red and amber chevrons are failures and back briefs.</p></div>' +
+        '<div class="stc"><h3>' +
+        SWT.trans +
+        'Transitive delegate · later</h3><p>' +
+        esc(TRANS_TIP) +
+        '</p></div></div></div>'
+      );
+    }
+
+    /* ================= page shell ================= */
+    var NAV = [
+      ['hub', 'Hub'],
+      ['inbox', 'Inbox'],
+      ['session', 'Sessions'],
+      ['editor', 'Editor'],
+      ['library', 'Library'],
+      ['org', 'Org'],
+      ['projects', 'Projects'],
+      ['usage', 'Usage'],
+      ['accounts', 'Accounts'],
+    ];
+    var IC = {
+      hub: '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><ellipse cx="12" cy="12" rx="9.5" ry="4" transform="rotate(-20 12 12)"/></svg>',
+      session:
+        '<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg>',
+      library:
+        '<svg class="ic" viewBox="0 0 24 24"><path d="M4 4h4v16H4zM10 4h4v16h-4z"/><path d="M16.5 5l3.5 1-3.6 14-3.4-1"/></svg>',
+      projects: '<svg class="ic" viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v10H3z"/></svg>',
+      usage:
+        '<svg class="ic" viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg>',
+      accounts:
+        '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg>',
+      inbox:
+        '<svg class="ic" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 2h6l1-2h5"/></svg>',
+      editor:
+        '<svg class="ic" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></svg>',
+      org: '<svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="5" rx="1"/><rect x="3" y="16" width="6" height="5" rx="1"/><rect x="15" y="16" width="6" height="5" rx="1"/><path d="M12 8v4M6 16v-4h12v4"/></svg>',
+      chat: '<svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M4 5h16v11H9l-5 4z"/></svg>',
+    };
+    function meter(label, pct, detail) {
+      return (
+        '<div class="meter' +
+        (pct >= 80 ? ' hot' : '') +
+        '" title="' +
+        label +
+        ': ' +
+        detail +
+        '"><div class="mt"><span>' +
+        label +
+        '</span><b>' +
+        pct +
+        '%</b></div><div class="bar"><i style="width:' +
+        pct +
+        '%"></i></div><small>' +
+        detail +
+        '</small></div>'
+      );
+    }
+    function topbar() {
+      return pw(
+        'r-top',
+        '<div class="topbar"><div class="logo" title="Hub"><i></i></div><div class="pillnav">' +
+          NAV.map(function (n) {
+            return (
+              '<a class="' +
+              (n[0] === 'org' ? 'on' : '') +
+              '">' +
+              IC[n[0]] +
+              n[1] +
+              (n[0] === 'inbox' ? '<b title="3 waiting for approval"></b>' : '') +
+              '</a>'
+            );
+          }).join('') +
+          '</div><div class="meters">' +
+          meter('Context', 62, 'executor · 124k of 200k') +
+          meter('5-hour', 47, 'window resets in 2h 14m') +
+          meter('Weekly', 33, 'resets in 4d') +
+          '</div><button class="iconbtn" type="button" title="Chat (⌘J)" aria-label="Chat">' +
+          IC.chat +
+          '</button><span class="av">PR</span></div>',
+      );
+    }
+    function attnCount() {
+      return Object.keys(N).filter(function (k) {
+        return ['need', 'fail', 'stall'].indexOf(N[k].st) >= 0;
+      }).length;
+    }
+    function head() {
+      var v = S.view,
+        tabs = [
+          ['design', 'Design'],
+          ['run', 'Running'],
+          ['states', 'States'],
+        ],
+        chips = '',
+        right = '';
+      if (v === 'design') {
+        var seats = Object.keys(DD.seats).length - 1;
+        chips =
+          '<span class="chip">' +
+          plural(seats, 'seat') +
+          ' · ' +
+          depthMax() +
+          ' levels deep</span><span class="sub">Chart revision ' +
+          DD.rev +
+          ' · ' +
+          (DD.dirty ? 'edited, not saved' : 'saved ' + DD.saved) +
+          '</span>';
+        right =
+          '<button class="btn ghost" type="button" data-act="undo"' +
+          (UNDO.length ? '' : ' disabled') +
+          ' data-tip="Undo the last edit (Ctrl and Z)">Undo</button>' +
+          '<button class="btn ghost" type="button" data-act="addseat" data-tip="Drops the next agent from the Library onto the middle of the canvas">Add seat</button>' +
+          '<button class="btn' +
+          (DD.dirty ? '' : ' ghost') +
+          '" type="button" data-act="save"' +
+          (DD.dirty ? '' : ' disabled') +
+          '>' +
+          (DD.dirty ? 'Save chart' : 'Saved') +
+          '</button>';
+      } else if (v === 'run') {
+        var attn = attnCount();
+        chips =
+          '<span class="chip a">' +
+          plural(Object.keys(N).length, 'session') +
+          ' · ' +
+          plural(PR.length, 'project') +
+          '</span>' +
+          (attn ? '<span class="chip w">' + attn + ' need a look</span>' : '') +
+          '<span class="sub">Live, one tree per project, rooted at the session that started the work</span>';
+      } else
+        chips =
+          '<span class="sub">What a node, a line and a chevron mean in the Running view</span>';
+      return (
+        '<div class="orghead"><h1 class="h1">Org chart</h1>' +
+        chips +
+        '<span class="sp"></span>' +
+        right +
+        '<span class="seg2" role="tablist" aria-label="Org chart views">' +
+        tabs
+          .map(function (t) {
+            return (
+              '<span role="tab" tabindex="0" aria-selected="' +
+              (v === t[0]) +
+              '" class="' +
+              (v === t[0] ? 'on' : '') +
+              '" data-act="view:' +
+              t[0] +
+              '">' +
+              t[1] +
+              '</span>'
+            );
+          })
+          .join('') +
+        '</span></div>'
+      );
+    }
+    function legendChips() {
+      return (
+        '<span class="lgi" data-tip="' +
+        esc(TIP_DEL) +
+        '">' +
+        SWT.del +
+        'Delegate · blue, solid</span>' +
+        '<span class="lgi" data-tip="' +
+        esc(TIP_CON) +
+        '">' +
+        SWT.con +
+        'Consult · purple, dashed</span>'
+      );
+    }
+    function designBar() {
+      return (
+        '<div class="ocbar">' +
+        legendChips() +
+        '<span class="lgi off" data-tip="' +
+        esc(TRANS_TIP) +
+        '">' +
+        SWT.trans +
+        'Transitive delegate · later</span><span class="sp"></span>' +
+        '<span class="simnote">Drag a seat to move it · drag from a handle to draw a line · click a line to edit it</span></div>'
+      );
+    }
+    function designFoot() {
+      return '<div class="oclg"><div class="lgr"><em>Rules</em><span class="dim">The editor refuses a delegate line that makes a loop, points up or goes past a seat’s cap, and says why. A chart edit reaches only sessions started afterwards.</span></div></div>';
+    }
+    function simBtn() {
+      return (
+        '<span class="simnote">Simulate activity</span><button class="btn ghost simbtn" id="simbtn" type="button" data-act="sim" aria-pressed="' +
+        RS.playing +
+        '">' +
+        (RS.playing
+          ? '<svg viewBox="0 0 10 10"><path d="M2 1h2.2v8H2zM5.8 1H8v8H5.8z"/></svg>Pause'
+          : '<svg viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg>Play') +
+        '</button>'
+      );
+    }
+    function runBar() {
+      return (
+        '<div class="ocbar">' +
+        legendChips() +
+        '<span class="vsep"></span>' +
+        simBtn() +
+        '<span class="sp"></span><span class="simnote">Click a session to trace its path back to the start</span></div>'
+      );
+    }
+    function runFoot() {
+      var st = ['run', 'need', 'wait', 'idle']
+        .map(function (k) {
+          return (
+            '<span class="lgi" data-tip="' +
+            esc(STL[k][2]) +
+            '">' +
+            glyph(k) +
+            STL[k][0] +
+            '</span>'
+          );
+        })
+        .join('');
+      var oc =
+        ['done', 'fail', 'stall']
+          .map(function (k) {
+            return (
+              '<span class="lgi" data-tip="' +
+              esc(STL[k][2]) +
+              '">' +
+              glyph(k) +
+              STL[k][0] +
+              '</span>'
+            );
+          })
+          .join('') +
+        '<span class="lgi" data-tip="Grey: ended without finishing, because you stopped it or it was interrupted.">' +
+        glyph('stop') +
+        'Stopped / Interrupted</span>';
+      return (
+        '<div class="oclg"><div class="lgr"><em>State</em>' +
+        st +
+        '<em style="min-width:0;margin-left:10px">Outcome</em>' +
+        oc +
+        '</div>' +
+        '<div class="lgr"><em>Lines</em><span class="lgi" data-tip="A chevron moving along a line is a message, travelling in the direction it points.">' +
+        SWT.msg +
+        'Message</span>' +
+        '<span class="lgi" data-tip="The chart or its rules changed after this session started; it keeps the text it started with."><span class="stl" style="display:grid;width:12px;color:var(--dim)"><svg viewBox="0 0 12 12" style="width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round">' +
+        REFRESH.replace(/<svg[^>]*>|<\/svg>/g, '') +
+        '</svg></span>Rules stale</span></div></div>'
+      );
+    }
+    function appHTML() {
+      var v = S.view,
+        body;
+      if (v === 'design')
+        body =
+          '<div class="orgbody design"><div class="oc">' +
+          designBar() +
+          '<div class="ocs" id="cvhost"></div>' +
+          designFoot() +
+          '</div><aside class="os" id="side"></aside></div>';
+      else if (v === 'run')
+        body =
+          '<div class="orgbody run"><div class="oc">' +
+          runBar() +
+          '<div class="ocs" id="cvhost"></div>' +
+          runFoot() +
+          '</div><aside class="os" id="side"></aside></div>';
+      else body = '<div class="orgbody states"><div class="oc">' + statesPage() + '</div></div>';
+      return (
+        '<div class="app S-org" data-nav="unified" data-surface="flat" data-view="' +
+        v +
+        '">' +
+        topbar() +
+        pw('', '<div class="org">' + head() + body + '</div>') +
+        '</div>'
+      );
+    }
+    function renderHead() {
+      var h = $app.querySelector('.orghead');
+      if (h) h.outerHTML = head();
+    }
+    function renderSide(keep) {
+      var side = $app.querySelector('#side');
+      if (!side) return;
+      var osb = side.querySelector('.osb'),
+        top = osb && keep ? osb.scrollTop : 0,
+        act = document.activeElement;
+      if (act && side.contains(act) && act.tagName === 'INPUT') return;
+      side.innerHTML = S.view === 'design' ? inspector() : sessPanel();
+      var o2 = side.querySelector('.osb');
+      if (o2 && top) o2.scrollTop = top;
+    }
+    function drawAll() {
+      if (S.view === 'design') {
+        if (CV) drawDesign();
+        renderSide(true);
+        renderHead();
+      } else if (S.view === 'run') {
+        drawRun(!runBusy());
+        renderSide(true);
+        renderHead();
+      }
+    }
+
+    /* ---------- mounting the canvases ---------- */
+    function dBounds() {
+      var x1 = Infinity,
+        y1 = Infinity,
+        x2 = -Infinity,
+        y2 = -Infinity;
+      Object.keys(DD.seats).forEach(function (id) {
+        var s = DD.seats[id];
+        x1 = Math.min(x1, s.x);
+        y1 = Math.min(y1, s.y);
+        x2 = Math.max(x2, s.x + SW);
+        y2 = Math.max(y2, s.y + SH);
+      });
+      return { x1: x1, y1: y1, x2: x2, y2: y2 };
+    }
+    function dItems() {
+      return Object.keys(DD.seats).map(function (id) {
+        var s = DD.seats[id];
+        return { x: s.x, y: s.y, w: SW, h: SH, cls: S.seats[id] ? 'on' : '' };
+      });
+    }
+    function rBounds() {
+      var x1 = Infinity,
+        y1 = Infinity,
+        x2 = -Infinity,
+        y2 = -Infinity;
+      Object.keys(pos).forEach(function (id) {
+        x1 = Math.min(x1, pos[id].x);
+        y1 = Math.min(y1, PY - 60);
+        x2 = Math.max(x2, pos[id].x + NW);
+        y2 = Math.max(y2, pos[id].y + NH);
+      });
+      return { x1: x1, y1: y1, x2: x2, y2: y2 };
+    }
+    function rItems() {
+      return Object.keys(pos).map(function (id) {
+        return {
+          x: pos[id].x,
+          y: pos[id].y,
+          w: NW,
+          h: NH,
+          cls: 's-' + N[id].st + (RS.sel === id ? ' sel' : ''),
+        };
+      });
+    }
+    function unmount() {
+      clearInterval(RS.timer);
+      RS.timer = 0;
+      if (RS.raf) cancelAnimationFrame(RS.raf);
+      RS.raf = 0;
+      if (drawQ) cancelAnimationFrame(drawQ);
+      drawQ = 0;
+      if (CV) {
+        var v = CV.destroy();
+        if (S.mounted) S.vw[S.mounted] = v;
+      }
+      CV = null;
+      S.mounted = null;
+      S.conn = null;
+      S.drag = null;
+      S.ref = null;
+    }
+    function go(v) {
+      unmount();
+      S.view = v;
+      $app.innerHTML = appHTML();
+      var host = $app.querySelector('#cvhost');
+      if (v === 'design' && host) {
+        CV = makeCanvas(host, {
+          label: 'Org chart canvas. Drag empty space to pan, Control and scroll to zoom.',
+          view: S.vw.design,
+          bounds: dBounds,
+          items: dItems,
+          hit: dHit,
+          onBgClick: function (e) {
+            if (e.shiftKey) return;
+            S.seats = {};
+            S.line = null;
+            S.pop = null;
+            S.ref = null;
+            drawAll();
+          },
+          onKey: dKey,
+          onView: function () {
+            if (CV && S.view === 'design') drawOverlay();
+          },
+          help: [
+            [
+              'Edit the chart',
+              [
+                ['Move a seat (snaps to 8px)', 'Drag it'],
+                ['Delegate line', 'Drag from the bottom handle'],
+                ['Consult line', 'Drag from a side handle'],
+                ['Select a line or a seat', 'Click it'],
+                ['Select several seats', '<kbd>Shift</kbd> click, or <kbd>Shift</kbd> drag a box'],
+                ['Remove the selection', '<kbd>Delete</kbd>'],
+                ['Undo', '<kbd>Ctrl</kbd><kbd>Z</kbd>'],
+                ['Cancel a drag, clear the selection', '<kbd>Esc</kbd>'],
+              ],
+            ],
+          ],
+        });
+        S.mounted = 'design';
+        drawDesign();
+        if (!S.vw.design) CV.fit(0);
+        renderSide(false);
+      } else if (v === 'run' && host) {
+        CV = makeCanvas(host, {
+          label: 'Running sessions canvas. Drag empty space to pan, Control and scroll to zoom.',
+          view: S.vw.run,
+          bounds: rBounds,
+          items: rItems,
+          hit: rHit,
+          onBgClick: function () {
+            RS.sel = null;
+            RS.path = {};
+            paintRun();
+            renderSide(true);
+          },
+          onKey: function (e) {
+            if (e.key === 'Escape' && RS.sel) {
+              RS.sel = null;
+              RS.path = {};
+              paintRun();
+              renderSide(true);
+            }
+          },
+          help: [
+            [
+              'Read the graph',
+              [
+                ['Trace a session to the start', 'Click it'],
+                ['Jump to a session', 'Click a row in Running now'],
+                ['Clear the selection', '<kbd>Esc</kbd> or click empty canvas'],
+                ['Play or pause the simulation', 'Play in the header'],
+              ],
+            ],
+          ],
+        });
+        S.mounted = 'run';
+        /* replay the newest dispatch each time the view opens, so the line draws in */
+        if (N.c3) {
+          N.c3.prog = 0;
+          N.c3.a = 0;
+          N.c3.delay = REDUCED ? 0 : 450;
+        }
+        relayout(false);
+        drawRun(false);
+        if (!S.vw.run) CV.fit(0);
+        renderSide(false);
+        kick();
+        if (RS.playing) setPlaying(true);
+      }
+    }
+
+    /* ---------- app events ---------- */
+    $app.addEventListener('click', function (e) {
+      var a = e.target.closest('[data-act]');
+      if (a) {
+        var p = a.dataset.act.split(':'),
+          k = p[0],
+          v = p.slice(1).join(':');
+        if (k === 'view') {
+          if (S.view !== v) go(v);
+        } else if (k === 'tab') {
+          S.tab = v;
+          renderSide(true);
+        } else if (k === 'cop') {
+          S.cOpen[v] = a.dataset.open !== '1';
+          renderSide(true);
+        } else if (k === 'bb') {
+          mutate(function () {
+            if (DD.bb[v]) delete DD.bb[v];
+            else DD.bb[v] = true;
+            return null;
+          });
+          drawAll();
+        } else if (k === 'undo') undo();
+        else if (k === 'addseat') addSeat();
+        else if (k === 'save') saveChart();
+        else if (k === 'rmseat') delSel();
+        else if (k === 'delline') {
+          if (S.line) delLine(S.line);
+        } else if (k === 'tocon') {
+          if (S.line) lineToConsult(S.line);
+        } else if (k === 'swap') {
+          if (S.line) swapLine(S.line);
+        } else if (k === 'dismiss') {
+          S.ref = null;
+          drawOverlay();
+        } else if (k === 'mkcon') {
+          var r = S.ref;
+          S.ref = null;
+          if (r) connect(r.src, r.tgt, 'con');
+          drawAll();
+        } else if (k === 'sim') {
+          setPlaying(!RS.playing);
+          var b = document.getElementById('simbtn');
+          if (b) b.outerHTML = simBtn().replace(/^<span class="simnote">[^<]*<\/span>/, '');
+        }
+        return;
+      }
+      var ss = e.target.closest('.os [data-sel]');
+      if (ss) {
+        selectSess(ss.dataset.sel, true);
+        return;
+      }
+      var ln = e.target.closest('.os [data-line]');
+      if (ln && S.view === 'design') {
+        var info = lineInfo(ln.dataset.line);
+        if (!info) return;
+        var l = (S.R ? S.R.lines : []).filter(function (x) {
+          return x.id === ln.dataset.line;
+        })[0];
+        S.line = ln.dataset.line;
+        S.seats = {};
+        S.tab = 'seat';
+        S.pop = l ? midPoint(l.pts) : null;
+        drawAll();
+      }
+    });
+    $app.addEventListener('keydown', function (e) {
+      var t = e.target.closest && e.target.closest('.tog, .seg2 [data-act]');
+      if (t && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        t.click();
+      }
+    });
+    $app.addEventListener('input', function (e) {
+      var c = e.target.closest && e.target.closest('[data-cap]');
+      if (!c || !DD.seats[c.dataset.cap]) return;
+      var n = parseInt(c.value, 10);
+      DD.seats[c.dataset.cap].cap = n > 0 ? n : null;
+      DD.dirty = true;
+      drawDesign();
+      renderHead();
+    });
+
+    /* tooltips, as in the approved draft */
+    var tipEl = document.createElement('div');
+    tipEl.className = 'tipfloat';
+    tipEl.hidden = true;
+    tipEl.setAttribute('role', 'tooltip');
+    document.body.appendChild(tipEl);
+    $app.addEventListener('mouseover', function (e) {
+      var t = e.target.closest('[data-tip]');
+      if (!t || (e.buttons && S.conn)) {
+        tipEl.hidden = true;
+        return;
+      }
+      tipEl.textContent = t.dataset.tip;
+      tipEl.hidden = false;
+      var r = t.getBoundingClientRect(),
+        w = tipEl.offsetWidth,
+        h = tipEl.offsetHeight;
+      var x = Math.min(Math.max(8, r.left), innerWidth - w - 8),
+        y = r.bottom + 8 + h > innerHeight ? r.top - h - 8 : r.bottom + 8;
+      tipEl.style.left = x + 'px';
+      tipEl.style.top = y + 'px';
+    });
+    $app.addEventListener('mouseleave', function () {
+      tipEl.hidden = true;
+    });
+    $app.addEventListener('pointerdown', function () {
+      tipEl.hidden = true;
+    });
+    document.getElementById('full').addEventListener('click', function () {
+      var st = document.querySelector('.stage');
+      try {
+        var p = st.requestFullscreen && st.requestFullscreen();
+        if (p && p.catch) p.catch(function () {});
+      } catch (er) {}
+    });
+
+    /* ---------- self-check: geometry on the design chart and on the running graph through a simulated hour ---------- */
+    window.__orgCheck = function () {
+      var out = [],
+        cr = {},
+        keepDD = DD,
+        keepN = N,
+        keepPR = PR,
+        keepPos = pos,
+        keepRS = { tick: RS.tick, spawned: RS.spawned, anim: RS.anim, sel: RS.sel };
+      DD = mkDesign();
+      var R = routeD();
+      out = out.concat(checkScene(R, 'design'));
+      R.errors.forEach(function (m) {
+        out.push('design: ' + m);
+      });
+      cr.design = crossings(R);
+      var size = [Object.keys(DD.seats).length, R.lines.length];
+      DD = keepDD;
+      N = mkRun();
+      PR = JSON.parse(JSON.stringify(PROJECTS));
+      pos = {};
+      RS.tick = 0;
+      RS.spawned = 0;
+      var maxN = 0;
+      for (var i = 0; i <= 60; i++) {
+        relayout(false);
+        var sc = routeRun();
+        out = out.concat(checkScene(sc, 'running step ' + i));
+        cr['running ' + i] = crossings(sc);
+        maxN = Math.max(maxN, Object.keys(N).length);
+        simStep();
+      }
+      N = keepN;
+      PR = keepPR;
+      pos = keepPos;
+      RS.tick = keepRS.tick;
+      RS.spawned = keepRS.spawned;
+      RS.anim = keepRS.anim;
+      RS.sel = keepRS.sel;
+      var totalCross = 0;
+      Object.keys(cr).forEach(function (k) {
+        totalCross += cr[k];
+      });
+      return {
+        violations: out,
+        designCrossings: cr.design,
+        runningCrossingsMax: Math.max.apply(
+          null,
+          Object.keys(cr)
+            .filter(function (k) {
+              return k !== 'design';
+            })
+            .map(function (k) {
+              return cr[k];
+            }),
+        ),
+        seatsAndLines: size,
+        maxRunningNodes: maxN,
+      };
+    };
+    window.__orgLive = function () {
+      var R = routeD();
+      return checkScene(R, 'live').concat(R.errors);
+    };
+    window.__orgState = S;
+    window.__orgModel = function () {
+      return { DD: DD, N: N, pos: pos, RS: RS };
+    };
+
+    go('design');
+  })();
+</script>

@@ -11,7 +11,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 ## Look
 
-- Palette: Arc Graphite. Neutral near-black base; cyan is the one accent, used only where something is live or clickable.
+- Palette: Arc Graphite. Neutral near-black base; cyan is the one accent, used only where something is live or clickable. The one exception is org chart lines, coloured by type: delegate blue (`#5b8def`, solid), consult purple (`#a77cf0`, dashed).
 - Type: Geist for everything, Geist Mono for numbers and code; labels in sentence case.
 - Surface: one continuous surface split by 1px hairlines, not floating cards. The frame (top bar, top strip and side panels) sits a shade lighter than the work area in the middle, as the approved mockup draws it (frame `#0e1013`, work area `#0c0d0f`).
 - Corners: 3px on panels and controls, 2px on chips; no pill shapes.
@@ -66,6 +66,13 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Rules and runbooks open in their own editors from the library sidebar. A rule's or runbook's side panel shows its token cost and which agents use it, with a search box, filter chips and a checkbox per agent to attach it to more.
 - Usage page: a cumulative chart of the week's use against the weekly limit, with last week's line, the pace projection to reset, a "Now" marker, and labels at the right edge.
 - Usage page: the week's use is stacked by model, with a "where this week went" bar giving each model's share, cost and session count.
+
+## Org chart
+
+- Approved design: `docs/mockups/org-chart.html`. Its own top-bar section, with Design, Running and States views.
+- Both views are one infinite canvas: no scrollbars and no grid. Drag on empty space pans, and so do the plain wheel, Space with a drag, and the arrow keys. Ctrl or Cmd with the wheel zooms toward the pointer; Ctrl = and Ctrl − zoom; Ctrl 0 resets to 100%; Shift 1 fits everything. Zoom runs from 25% to 200%. The canvas carries zoom controls, a minimap and a shortcuts popover.
+- Design: seats drag freely and snap to 8px. A delegate line is drawn from a seat's bottom handle, a consult line from a side handle. Illegal drops are refused with the reason. Each line has its own lane and port, and no line crosses a box or shares a segment.
+- Running: one tree per project, side by side. Each tree is rooted at the session that started work in that project, and lines draw in as it dispatches. The "Running now" sidebar sits beside the canvas.
 
 ## Inbox and reviews
 
