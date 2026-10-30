@@ -1,0 +1,130 @@
+import type { ReactElement, ReactNode } from 'react';
+
+import { cx } from '@/lib/cx';
+
+import { EventRow } from './EventRow';
+import type { IconName } from './Icon';
+import { Icon } from './Icon';
+import { Spinner } from './Spinner';
+
+export type ToolStatus = 'running' | 'done' | 'failed';
+
+/** The icon of each tool the agents call; any other tool gets a plain dash. */
+const toolIcons: Record<string, IconName> = {
+  Agent: 'agent',
+  Read: 'file',
+  Grep: 'search',
+  Bash: 'terminal',
+  Edit: 'edit',
+};
+
+export type OutputTone = 'strong' | 'ok' | 'crit' | 'faint';
+
+const outputTones: Record<OutputTone, string> = {
+  strong: 'text-fg',
+  ok: 'text-ok',
+  crit: 'text-crit',
+  faint: 'text-faint',
+};
+
+/** A run of a tool's output in one colour: a path, a passing line, a removed line, a line number. */
+export const OutputText = ({
+  tone,
+  children,
+}: {
+  readonly tone: OutputTone;
+  readonly children: ReactNode;
+}): ReactElement => <span className={outputTones[tone]}>{children}</span>;
+
+/**
+ * A tool's output as a dark mono well that scrolls inside itself. `live` ends it with a blinking
+ * cursor: the tool is still writing.
+ */
+export const ToolOutput = ({
+  live = false,
+  children,
+}: {
+  readonly live?: boolean;
+  readonly children: ReactNode;
+}): ReactElement => (
+  // focusable so a keyboard user can scroll long output
+  <div
+    tabIndex={0}
+    className={cx(
+      'mt-0.5 mb-2 ml-[34px] max-h-[210px] overflow-auto rounded-control bg-bg px-3 py-2.5 font-mono text-label leading-[1.6] whitespace-pre text-dim ring-1 ring-line ring-inset',
+      live &&
+        "after:inline-block after:h-[1.1em] after:w-[7px] after:animate-caret after:bg-acc after:align-[-3px] after:content-['']",
+    )}
+  >
+    {children}
+  </div>
+);
+
+interface ToolEventProps {
+  /** The tool's name, which picks its icon: "Read", "Bash". */
+  readonly tool: string;
+  /** The word shown in bold; the tool's name unless a verb reads better ("Ran"). */
+  readonly label?: string;
+  /** What it was called on: a path, a command, a search. */
+  readonly target: string;
+  /** A result in few words, such as "212 lines" or "14 pass". */
+  readonly result?: string;
+  /** How long it ran, or has run so far: "3.2s". */
+  readonly duration: string;
+  readonly status: ToolStatus;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  /** The output, as a `ToolOutput`. */
+  readonly children?: ReactNode;
+}
+
+/** One tool call in the transcript: a line that opens to the tool's output. */
+export const ToolEvent = ({
+  tool,
+  label,
+  target,
+  result,
+  duration,
+  status,
+  open,
+  onOpenChange,
+  children,
+}: ToolEventProps): ReactElement => {
+  const iconName = toolIcons[tool];
+  const figures = result === undefined ? duration : `${result} · ${duration}`;
+  return (
+    <EventRow
+      icon={
+        iconName === undefined ? (
+          <span className="h-px w-3 bg-faint" />
+        ) : (
+          <Icon name={iconName} size={14} />
+        )
+      }
+      name={label ?? tool}
+      detail={target}
+      trailing={
+        status === 'running' ? (
+          <>
+            <span className="flex-none font-mono text-small leading-none text-acc">{duration}</span>
+            <Spinner size={12} label="Running" />
+          </>
+        ) : (
+          <>
+            <span className="flex-none font-mono text-small leading-none text-dim">{figures}</span>
+            {status === 'done' ? (
+              <Icon name="check" size={13} className="text-ok" />
+            ) : (
+              <Icon name="close" size={13} className="text-crit" />
+            )}
+            <span className="sr-only">{status === 'done' ? 'done' : 'failed'}</span>
+          </>
+        )
+      }
+      open={open}
+      onOpenChange={onOpenChange}
+    >
+      {open ? children : null}
+    </EventRow>
+  );
+};
