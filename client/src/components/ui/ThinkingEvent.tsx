@@ -8,7 +8,8 @@ import { Icon } from './Icon';
 interface ThinkingEventProps {
   /** How long the agent thought, as shown: "6s". */
   readonly duration: string;
-  readonly tokens: number;
+  /** Left out while the count is not known, as for thinking still streaming. */
+  readonly tokens?: number;
   /** The thinking as plain paragraphs. Folded, only the first shows, cut to one line. */
   readonly paragraphs: ReadonlyArray<string>;
   readonly open: boolean;
@@ -28,7 +29,7 @@ export const ThinkingEvent = ({
     name={<span className="font-medium text-acc-2">Thinking</span>}
     detail={
       <span className="font-sans text-dim">
-        {duration} · {formatTokens(tokens)} tokens
+        {tokens === undefined ? duration : `${duration} · ${formatTokens(tokens)} tokens`}
       </span>
     }
     open={open}

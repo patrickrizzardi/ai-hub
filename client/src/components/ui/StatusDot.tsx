@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type DotStatus = 'ok' | 'warn' | 'idle';
+export type DotStatus = 'ok' | 'warn' | 'idle' | 'crit';
 
 interface StatusDotProps {
   readonly status: DotStatus;
@@ -17,9 +17,14 @@ interface StatusDotProps {
   readonly size?: 'sm' | 'md';
 }
 
-const tones: Record<DotStatus, string> = { ok: 'bg-ok', warn: 'bg-warn', idle: 'bg-faint' };
+const tones: Record<DotStatus, string> = {
+  ok: 'bg-ok',
+  warn: 'bg-warn',
+  idle: 'bg-faint',
+  crit: 'bg-crit',
+};
 
-/** A small round status mark: green ok, amber needs you, faint idle. */
+/** A small round status mark: green ok, amber needs you, red failed, faint idle. */
 export const StatusDot = ({
   status,
   label,

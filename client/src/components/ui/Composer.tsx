@@ -16,6 +16,15 @@ interface ComposerProps {
   readonly chips?: ReactNode;
   /** Shows "Stop turn" while the agent is mid-turn; called when it is pressed. */
   readonly onStop?: () => void;
+  /** The label of the stop button; "Stop turn" unless the box belongs to a pane's agent ("Stop"). */
+  readonly stopLabel?: string;
+  /** Buttons before Stop, such as the agent pane's Pause. */
+  readonly actions?: ReactNode;
+  /**
+   * `page` is the centred box under a transcript; `pane` fills the foot of the agent pane's narrow
+   * column, under a hairline, with small buttons.
+   */
+  readonly variant?: 'page' | 'pane';
 }
 
 const onMac = (): boolean => /Mac|iPhone|iPad/.test(navigator.userAgent);
@@ -33,7 +42,12 @@ export const Composer = ({
   placeholder,
   chips,
   onStop,
+  stopLabel = 'Stop turn',
+  actions,
+  variant = 'page',
 }: ComposerProps): ReactElement => {
+  const pane = variant === 'pane';
+  const size = pane ? 'sm' : 'md';
   const empty = value.trim() === '';
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Enter that confirms an input-method candidate is not a send
@@ -49,7 +63,13 @@ export const Composer = ({
     }
   };
   return (
-    <div className="mx-auto grid w-full max-w-[760px] flex-none gap-2 px-4 pt-1.5 pb-4">
+    <div
+      className={
+        pane
+          ? 'grid w-full flex-none gap-2 border-t border-line px-3 pt-2.5 pb-3'
+          : 'mx-auto grid w-full max-w-[760px] flex-none gap-2 px-4 pt-1.5 pb-4'
+      }
+    >
       <TextArea
         gripEdge="top"
         prose
@@ -66,12 +86,13 @@ export const Composer = ({
         <span className="flex items-center gap-1 text-small leading-none text-faint max-sm:hidden">
           <Kbd>Enter</Kbd> new line · <Kbd>{onMac() ? 'Cmd' : 'Ctrl'}</Kbd>+<Kbd>Enter</Kbd> send
         </span>
+        {actions}
         {onStop === undefined ? null : (
-          <Button variant="danger" onClick={onStop}>
-            Stop turn
+          <Button variant="danger" size={size} onClick={onStop}>
+            {stopLabel}
           </Button>
         )}
-        <Button disabled={empty} onClick={onSend}>
+        <Button size={size} disabled={empty} onClick={onSend}>
           Send
         </Button>
       </div>
