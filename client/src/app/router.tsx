@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { HubPage } from '@/features/hub/HubPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
+import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { ShowcasePage } from '@/features/dev/ShowcasePage';
 
 import { AppShell } from './AppShell';
@@ -13,6 +14,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/hub" replace /> },
       { path: 'hub', element: <HubPage /> },
+      { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },
       // the atom showcase exists only under `vite dev`; a production build leaves it out
       ...(import.meta.env.DEV ? [{ path: 'dev/ui', element: <ShowcasePage /> }] : []),

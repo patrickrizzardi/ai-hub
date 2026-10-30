@@ -1,0 +1,220 @@
+import type { ReactElement } from 'react';
+import { useState } from 'react';
+
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { FilterChip } from '@/components/ui/FilterChip';
+import { ListBox, ListItem } from '@/components/ui/ListItem';
+import { NoteTag } from '@/components/ui/NoteTag';
+import { PanelHeader } from '@/components/ui/Panel';
+import { SearchBox } from '@/components/ui/SearchBox';
+import { Spinner } from '@/components/ui/Spinner';
+import { StatusDot } from '@/components/ui/StatusDot';
+import type { DotStatus } from '@/components/ui/StatusDot';
+import { inBackground } from '@/lib/background';
+import { useNow } from '@/lib/clock';
+import { formatAgo } from '@/lib/duration';
+import type { SortState } from '@/lib/sort';
+import { formatTokens } from '@/lib/tokens';
+
+import { SortBar } from '../../library/components/ListParts';
+import { sortedBy } from '../../library/logic/libraryLists';
+import type { SessionView } from '../api/types';
+import type { LiveContext } from '../logic/live';
+import { agentStatus } from '../logic/present';
+import type { SessionChip, SessionRow } from '../logic/sessionList';
+import { chipCount, filterRows, sessionColumns } from '../logic/sessionList';
+
+const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> = [
+  { value: 'all', label: 'All' },
+  {
+    value: 'live',
+    label: 'Live',
+    tip: 'A run is open: the agent is working or waiting on agents it dispatched',
+  },
+  {
+    value: 'failed',
+    label: 'Failed',
+    tip: 'Idle, and the last run failed or was stopped by the hub’s stall watchdog',
+  },
+  {
+    value: 'stale',
+    label: 'Stale',
+    tip: 'Running on a rule, runbook or definition edited since it started',
+  },
+  { value: 'idle', label: 'Idle', tip: 'No run is open' },
+];
+
+const dotFor = (session: SessionView): { status: DotStatus; label: string; pulse: boolean } => {
+  const status = agentStatus(session);
+  if (status === 'running') {
+    return { status: 'ok', label: 'running', pulse: true };
+  }
+  if (status === 'waiting') {
+    return { status: 'warn', label: 'waiting for an answer', pulse: true };
+  }
+  return status === 'failed'
+    ? { status: 'crit', label: 'last run failed', pulse: false }
+    : { status: 'idle', label: 'idle', pulse: false };
+};
+
+interface SessionListProps {
+  readonly rows: ReadonlyArray<SessionRow>;
+  readonly status: 'pending' | 'error' | 'success';
+  readonly errorMessage: string;
+  readonly onRetry: () => Promise<unknown>;
+  readonly selectedId: string | null;
+  readonly onSelect: (id: string) => void;
+  /** The open session's context as it streams, newer than its row until the next push. */
+  readonly liveContext: { id: string; context: LiveContext } | null;
+}
+
+const byRecent: SortState = { key: 'recent', direction: 'desc' };
+
+const Rows = ({
+  shown,
+  selectedId,
+  onSelect,
+  liveContext,
+}: {
+  readonly shown: ReadonlyArray<SessionRow>;
+  readonly selectedId: string | null;
+  readonly onSelect: (id: string) => void;
+  readonly liveContext: SessionListProps['liveContext'];
+}): ReactElement => {
+  const now = useNow();
+  return (
+    <ListBox aria-label="Sessions">
+      {shown.map(({ session, agent, project, context }) => {
+        const fill = liveContext?.id === session.id ? liveContext.context : context;
+        const dot = dotFor(session);
+        return (
+          <ListItem
+            key={session.id}
+            leading={<StatusDot status={dot.status} label={dot.label} pulse={dot.pulse} />}
+            title={
+              <>
+                {session.title ?? 'Untitled session'}
+                {session.stale ? (
+                  <span className="ml-2 align-[1px]">
+                    <NoteTag
+                      tone="warn"
+                      tip="Running on the rules, runbooks and definition it started with, and some were edited since. A new session gets the edit."
+                    >
+                      stale
+                    </NoteTag>
+                  </span>
+                ) : null}
+              </>
+            }
+            trailing={
+              session.lastRunAt === null
+                ? undefined
+                : formatAgo(now - Date.parse(session.lastRunAt))
+            }
+            meta={`${agent} · ${project}`}
+            footer={
+              fill === null ? undefined : (
+                <span className="flex justify-between">
+                  <span className="text-dim">{Math.round(fill.percent)}%</span>
+                  <span>
+                    {formatTokens(fill.used)} / {formatTokens(fill.max)}
+                  </span>
+                </span>
+              )
+            }
+            {...(fill === null ? {} : { progress: fill.percent })}
+            selected={session.id === selectedId}
+            onSelect={() => onSelect(session.id)}
+          />
+        );
+      })}
+    </ListBox>
+  );
+};
+
+/** The list's loading, error and empty states, or null when it has rows to show. */
+const listStatus = (props: SessionListProps, shown: number): ReactElement | null => {
+  if (props.status === 'pending') {
+    return (
+      <div className="grid place-items-center py-10">
+        <Spinner label="Loading sessions" />
+      </div>
+    );
+  }
+  if (props.status === 'error') {
+    return (
+      <EmptyState
+        title="The sessions could not be loaded"
+        description={props.errorMessage}
+        action={
+          <Button variant="secondary" onClick={() => inBackground(props.onRetry())}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+  if (props.rows.length === 0) {
+    return (
+      <EmptyState
+        title="No sessions yet"
+        description="A session starts with your first message to an agent. It shows up here."
+      />
+    );
+  }
+  return shown === 0 ? (
+    <EmptyState title="Nothing matches" description="Clear the search or pick another filter." />
+  ) : null;
+};
+
+/**
+ * The left list: sessions you started, with search, filter chips and a sort row. Each row reads
+ * title, agent and project, how long ago, and the context line "62% · 124k / 200k" above a bottom
+ * edge that fills to the same share (amber from 80%).
+ */
+export const SessionList = (props: SessionListProps): ReactElement => {
+  const { rows, selectedId, onSelect, liveContext } = props;
+  const [search, setSearch] = useState('');
+  const [chip, setChip] = useState<SessionChip>('all');
+  const [sort, setSort] = useState<SortState>(byRecent);
+  const shown = sortedBy(filterRows(rows, search, chip), sessionColumns, sort);
+  const liveCount = chipCount(rows, 'live');
+  const status = listStatus(props, shown.length);
+
+  return (
+    <>
+      <PanelHeader
+        title="Sessions"
+        action={liveCount > 0 ? <Badge tone="accent">{liveCount} live</Badge> : undefined}
+      />
+      <div className="grid flex-none grid-cols-[minmax(0,1fr)] gap-2 px-3 pb-3">
+        <SearchBox
+          value={search}
+          onValueChange={setSearch}
+          placeholder="Search"
+          aria-label="Search sessions"
+        />
+        <div role="group" aria-label="Filter sessions" className="flex flex-wrap gap-0.5">
+          {chips.map((option) => (
+            <FilterChip
+              key={option.value}
+              pressed={chip === option.value}
+              onPressedChange={() => setChip(option.value)}
+              count={chipCount(rows, option.value)}
+              className="px-[7px]"
+              {...(option.tip === undefined ? {} : { tip: option.tip })}
+            >
+              {option.label}
+            </FilterChip>
+          ))}
+        </div>
+        <SortBar noun="sessions" columns={sessionColumns} sort={sort} onSortChange={setSort} />
+      </div>
+      {status ?? (
+        <Rows shown={shown} selectedId={selectedId} onSelect={onSelect} liveContext={liveContext} />
+      )}
+    </>
+  );
+};

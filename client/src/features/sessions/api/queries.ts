@@ -1,0 +1,76 @@
+import type { UseQueryResult } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
+import type { ApiError } from '../../library/api/http';
+import { useRequest } from '../../library/api/http';
+import { sessionKeys } from './cache';
+import type { SessionTreeEntry, SessionView, Transcript } from './types';
+
+/* Every Sessions read. Paths follow server/transport/http/sessions.ts. */
+
+/** The sessions the user started, no agent's dispatch among them: the left list. */
+export const useSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: sessionKeys.list,
+    queryFn: async () => request('GET', '/sessions?topLevel=true'),
+  });
+};
+
+/** One session by id, for a page opened on a session the top-level list does not hold. */
+export const useSession = (id: string | null): UseQueryResult<SessionView, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: sessionKeys.session(id ?? ''),
+    queryFn: async () => request('GET', `/sessions/${id}`),
+    enabled: id !== null,
+  });
+};
+
+/** The session and everything below it, the session first, with what each part cost. */
+export const useSessionTree = (
+  id: string | null,
+): UseQueryResult<Array<SessionTreeEntry>, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: sessionKeys.tree(id ?? ''),
+    queryFn: async () => request('GET', `/sessions/${id}/tree`),
+    enabled: id !== null,
+  });
+};
+
+/** The most the transcript route returns in one page. */
+const pageSize = 1_000;
+
+/**
+ * What a session's conversation said, the words only. A transcript only grows and a message's
+ * index never changes, so a re-read asks for what follows the last message held (`after`) and
+ * appends it, instead of reading the whole conversation again.
+ */
+export const useTranscript = (id: string | null): UseQueryResult<Transcript, ApiError> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: sessionKeys.transcript(id ?? ''),
+    queryFn: async () => {
+      const held = client.getQueryData<Transcript>(sessionKeys.transcript(id ?? ''));
+      let messages = held?.messages ?? [];
+      let total = held?.total ?? 0;
+      for (;;) {
+        const after = messages.at(-1)?.index;
+        const page = await request<Transcript>(
+          'GET',
+          `/sessions/${id}/messages?limit=${pageSize}${after === undefined ? '' : `&after=${after}`}`,
+        );
+        messages = [...messages, ...page.messages];
+        ({ total } = page);
+        if (page.messages.length === 0 || (messages.at(-1)?.index ?? 0) >= page.total - 1) {
+          return { messages, total };
+        }
+      }
+    },
+    enabled: id !== null,
+    // a refetch mid-turn could hold a message the live copy still shows, and show it twice
+    refetchOnWindowFocus: false,
+  });
+};
