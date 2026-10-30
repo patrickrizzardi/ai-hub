@@ -1,0 +1,44 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+import { removeRow, upsertRow } from '@/features/library/api/cache';
+
+import type { OrgChart, OrgLine, OrgSeat } from './types';
+
+/** The one key the chart is cached under; a seat or line write swaps its row into this. */
+export const orgKeys = { chart: ['org', 'chart'] as const };
+
+/*
+ * Own writes: a write answers with the full row and it goes straight into the cached chart, with
+ * no refetch (.claude/rules/transport-and-state.md). GET /org is the source of truth on load and
+ * after a reconnect.
+ */
+
+export const swapSeat = (client: QueryClient, seat: OrgSeat): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined ? undefined : { ...chart, seats: upsertRow(chart.seats, seat) ?? [] },
+  );
+};
+
+export const swapLine = (client: QueryClient, line: OrgLine): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined ? undefined : { ...chart, lines: upsertRow(chart.lines, line) ?? [] },
+  );
+};
+
+/** A seat the server deleted takes its lines with it (the database cascades), so they leave too. */
+export const dropSeat = (client: QueryClient, id: number): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined
+      ? undefined
+      : {
+          seats: removeRow(chart.seats, id) ?? [],
+          lines: chart.lines.filter((line) => line.fromSeatId !== id && line.toSeatId !== id),
+        },
+  );
+};
+
+export const dropLine = (client: QueryClient, id: number): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined ? undefined : { ...chart, lines: removeRow(chart.lines, id) ?? [] },
+  );
+};
