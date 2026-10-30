@@ -140,9 +140,8 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       swapProject(client, message.row);
       break;
     case 'session':
-      // no Library view shows a session; the Sessions page's own socket handler swaps these in
-      break;
     default:
+      // the sessions page owns session rows; the library holds none
       break;
   }
 };
