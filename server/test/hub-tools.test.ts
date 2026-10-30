@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { hubTools } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import { HUB_TOOLS_REQUEST_TOKENS } from '../modules/claude/context/contextConstants';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
@@ -20,7 +21,8 @@ import type { Harness } from './harness';
  * flow per way the hub hands a result back differently: taken by a wait, sent mid-run when the wait
  * ran out, sent as a new run when the dispatcher is idle, taken by a stop. Four tests for the
  * dispatch flow, one over the three a Medium-tier unit gets: the hand-back paths each lose or double
- * a result in their own way. The context breakdown is a separate contract (what the owner is shown).
+ * a result in their own way. Which hub tools a seat's lines grant is one Medium-tier test. The
+ * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
  * one Medium-tier flow; the question rules are their own table (sessions/questions.test.ts).
@@ -272,8 +274,9 @@ describe('what the org chart lets a dispatcher reach', () => {
   // grandchild reached past its own dispatcher; a session the user started (a sibling) reached
   // because its definition is on the line; another user's, a missing or a malformed session told
   // apart from each other; a send or wait into itself or its dispatcher not refused with the
-  // deadlock reason; a removed line still reaching what was dispatched along it; an agent with no
-  // seat, or a seat with no lines, dispatching anything.
+  // deadlock reason; a removed line still reaching what was dispatched along it; a session whose
+  // seat lost its lines, or the seat itself, after it started still dispatching with the tools it
+  // was granted at the start.
   test(
     'reaches only what its own delegate lines point at, and what it dispatched along them',
     async () => {
@@ -281,7 +284,6 @@ describe('what the org chart lets a dispatcher reach', () => {
       const other = await setUp();
       const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
       const tester = await extraAgent(w, 'Tester', ['Read']);
-      const loner = await extraAgent(w, 'Loner', ['Read', ...HUB_TOOLS]);
       const leadSeat = await seat(w.user, lead);
       const leadLine = await line(w.user, w.managerSeat, leadSeat);
       await line(w.user, leadSeat, await seat(w.user, tester));
@@ -373,21 +375,24 @@ describe('what the org chart lets a dispatcher reach', () => {
       );
       expect(textOf(await call('agent_status', {}))).not.toContain(leadSession);
 
-      const lonerRun = await startOwn(w.user, loner, w.alpha, 'GATE reach-o outsider');
-      const lonerCall = toolsOf(lonerRun);
+      // the manager's run keeps the tools it started with, and they reach nothing once the chart
+      // takes its last line (the worker's seat, and the line with it), then its seat
       const unseated = { agentId: w.worker, projectId: w.alpha, text: 'hi' };
-      expect(textOf(await lonerCall('dispatch_agent', unseated))).toBe(
-        'Dispatch refused: your agent has no seat in the org chart, so there are no agents you may dispatch.',
-      );
-      await seat(w.user, loner);
-      expect(textOf(await lonerCall('dispatch_agent', unseated))).toBe(
+      expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.workerSeat}`)).status).toBe(204);
+      expect(textOf(await call('dispatch_agent', unseated))).toBe(
         'Dispatch refused: your seat in the org chart has no delegate lines, so there are no agents you may dispatch.',
+      );
+      expect((await h.api(w.user, 'DELETE', `/api/v1/org/seats/${w.managerSeat}`)).status).toBe(
+        204,
+      );
+      expect(textOf(await call('dispatch_agent', unseated))).toBe(
+        'Dispatch refused: your agent has no seat in the org chart, so there are no agents you may dispatch.',
       );
 
       // nothing refused reached a run
       expect([foreign.sent, sibling.sent, manager.sent]).toEqual([[], [], []]);
       expect(runs.filter((run) => run.prompt === 'hi')).toEqual([]);
-      for (const gate of ['reach-g', 'reach-l', 'reach-f', 'reach-s', 'reach-m', 'reach-o']) {
+      for (const gate of ['reach-g', 'reach-l', 'reach-f', 'reach-s', 'reach-m']) {
         release(gate);
       }
     },
@@ -421,6 +426,59 @@ describe('what the org chart lets a dispatcher reach', () => {
         manager.sessionId,
       );
       for (const gate of ['root-w', 'root-u', 'root-m', 'root-c']) release(gate);
+    },
+    LIVENESS,
+  );
+});
+
+describe('which hub tools an agent is served', () => {
+  // Medium tier (what a run is served). Bug caught: hub tools served from the agent's definition
+  // instead of its seat's lines, so a definition with no line behind it still dispatches or asks
+  // and a seat whose lines grant a tool the definition does not name goes without it; one line
+  // shape granting another's tools, or a seat with several shapes not getting their union; the
+  // CLI's tool list disagreeing with the tools served; the agent read showing another list.
+  test(
+    'a seat gets exactly the hub tools its own lines grant, and a definition grants none',
+    async () => {
+      const w = await setUp();
+      const listed = ['Read', ...hubTools];
+      const lead = await extraAgent(w, 'Lead', listed);
+      const consulter = await extraAgent(w, 'Consulter', listed);
+      const idle = await extraAgent(w, 'Idle', listed);
+      const loner = await extraAgent(w, 'Loner', listed);
+      const leadSeat = await seat(w.user, lead);
+      await line(w.user, w.managerSeat, leadSeat);
+      await line(w.user, leadSeat, await seat(w.user, await extraAgent(w, 'Grunt', ['Read'])));
+      await line(w.user, await seat(w.user, consulter), w.workerSeat, 'consult');
+      await seat(w.user, idle);
+
+      const dispatcher = [
+        'mcp__hub__agent_status',
+        'mcp__hub__answer_agent',
+        'mcp__hub__dispatch_agent',
+        'mcp__hub__stop_agent',
+        'mcp__hub__wait_for_agents',
+      ];
+      for (const [agentId, granted] of [
+        [w.manager, dispatcher],
+        [w.worker, ['mcp__hub__ask_agent', 'mcp__hub__consult_agent']],
+        [lead, [...dispatcher, 'mcp__hub__ask_agent'].toSorted()],
+        [consulter, ['mcp__hub__consult_agent']],
+        [idle, []],
+        [loner, []],
+      ] as const) {
+        const run = await startOwn(w.user, agentId, w.alpha, `grant ${agentId}`);
+        const served = (run.options.hubTools?.tools ?? []).map(
+          (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+        );
+        const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
+        expect([agentId, served, run.options.tools, read.json.grantedHubTools]).toEqual([
+          agentId,
+          granted,
+          ['Read', ...granted],
+          granted,
+        ]);
+      }
     },
     LIVENESS,
   );
@@ -775,10 +833,15 @@ describe('consulting along consult lines', () => {
       const w = await setUp();
       const asker = await extraAgent(w, 'Asker', CONSULTING);
       const expert = await extraAgent(w, 'Expert', ['Read', 'Write', 'Bash', ...HUB_TOOLS]);
-      await line(w.user, await seat(w.user, asker), await seat(w.user, expert), 'consult');
+      const askerSeat = await seat(w.user, asker);
+      await line(w.user, askerSeat, await seat(w.user, expert), 'consult');
+      // a delegate line too, so the asker is granted agent_status
+      await line(w.user, askerSeat, await seat(w.user, await extraAgent(w, 'Helper', ['Read'])));
       const askerRun = await startOwn(w.user, asker, w.alpha, 'GATE cflow-a ask');
       expect(
-        askerRun.options.context.find((part) => part.source === 'lineContext')?.text,
+        askerRun.options.context.find(
+          (part) => part.source === 'lineContext' && part.kind === 'consult',
+        )?.text,
       ).toContain(`- Expert (agentId ${expert})`);
       const call = toolsOf(askerRun);
 
@@ -841,7 +904,10 @@ describe('asking the agent that dispatched you', () => {
         'mcp__hub__ask_agent',
         ...HUB_TOOLS,
       ]);
-      await line(w.user, await seat(w.user, lead), await seat(w.user, asker));
+      const leadSeat = await seat(w.user, lead);
+      await line(w.user, leadSeat, await seat(w.user, asker));
+      // a delegator above the lead, so its seat is granted ask_agent too
+      await line(w.user, w.managerSeat, leadSeat);
       const leadRun = await startOwn(w.user, lead, w.alpha, 'GATE ask-l lead');
       const call = toolsOf(leadRun);
       expect(textOf(await call('ask_agent', { text: 'anyone?' }))).toStartWith(
@@ -906,8 +972,11 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(items.find((item) => item.kind === 'hubTools')?.tokens).toBe(
         777 + HUB_TOOLS_REQUEST_TOKENS,
       );
-      expect(measuredHubTools.at(-1)).toHaveLength(4);
-      expect(measuredHubTools.at(-1)).toContain(DISPATCH_AGENT_DESCRIPTION);
+      // each set is measured once per process, so the dispatcher's five may have been measured
+      // by an earlier test
+      expect(measuredHubTools.find((set) => set.length === 5)).toContain(
+        DISPATCH_AGENT_DESCRIPTION,
+      );
       expect(perUse.map((item) => item.kind)).toEqual([
         'interruptNote',
         'wakeUp',
@@ -924,8 +993,10 @@ describe("the hub tools in an agent's context breakdown", () => {
         CONTEXT_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
       ]);
 
-      const worker = await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`);
-      const plain = worker.json.contextBreakdown as typeof manager.json.contextBreakdown;
+      // hub tools named on a definition with no seat grant nothing, so the breakdown has none
+      const loner = await extraAgent(w, 'Loner', ['Read', ...HUB_TOOLS]);
+      const unseated = await h.api(w.user, 'GET', `/api/v1/agents/${loner}`);
+      const plain = unseated.json.contextBreakdown as typeof manager.json.contextBreakdown;
       expect(plain.items.some((item: { kind: string }) => item.kind === 'hubTools')).toBe(false);
       expect(plain.perUse.map((item: { kind: string }) => item.kind)).toEqual([
         'interruptNote',
@@ -934,7 +1005,7 @@ describe("the hub tools in an agent's context breakdown", () => {
       ]);
       // a nudge switched off is not listed
       await h.api(w.user, 'PATCH', '/api/v1/settings', { runNudgeSeconds: 0 });
-      const off = (await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`)).json.contextBreakdown;
+      const off = (await h.api(w.user, 'GET', `/api/v1/agents/${loner}`)).json.contextBreakdown;
       await h.api(w.user, 'PATCH', '/api/v1/settings', { runNudgeSeconds: null });
       expect(off.perUse.map((item: { kind: string }) => item.kind)).toEqual([
         'interruptNote',
@@ -946,8 +1017,8 @@ describe("the hub tools in an agent's context breakdown", () => {
 
   // Medium tier (session start and its breakdown). Bug caught: the hub's text about a seat's
   // delegate lines missing from a started session's prompt, or from its breakdown or its token
-  // count; or a later chart edit rewriting what a session already started was sent, whether read
-  // from its breakdown or sent again when it is resumed.
+  // count; or a later chart edit rewriting what a session already started was sent or granted,
+  // whether read from its breakdown or sent again when it is resumed (text and tools disagreeing).
   test(
     'a started session is sent the text about its own delegate lines and keeps it when the chart changes',
     async () => {
@@ -977,9 +1048,11 @@ describe("the hub tools in an agent's context breakdown", () => {
         before.items.reduce((sum, candidate) => sum + (candidate.tokens ?? 0), 0),
       );
 
-      // a second delegate line, then a new session and a resumed one
+      // a second delegate line and a consult line, then a new session and a resumed one
       const tester = await extraAgent(w, 'Tester', ['Read']);
-      await line(w.user, w.managerSeat, await seat(w.user, tester));
+      const testerSeat = await seat(w.user, tester);
+      await line(w.user, w.managerSeat, testerSeat);
+      await line(w.user, w.managerSeat, testerSeat, 'consult');
       release('line-first');
       await until(() => (first.finished ? true : undefined));
       const second = await startOwn(w.user, w.manager, w.alpha, 'GATE line-second');
@@ -991,6 +1064,8 @@ describe("the hub tools in an agent's context breakdown", () => {
       const resumed = await until(() => runs.find((run) => run.prompt === 'GATE line-again'));
       await socket.close();
       expect(lineText(resumed)).toBe(original);
+      expect(second.options.hubTools?.names).toContain('mcp__hub__consult_agent');
+      expect(resumed.options.hubTools?.names).toEqual(first.options.hubTools?.names);
       expect((await breakdownOf(first.sessionId)).lineContext[0]?.text).toBe(original);
       expect((await breakdownOf(second.sessionId)).lineContext[0]?.text).toContain('Tester');
       release('line-second');

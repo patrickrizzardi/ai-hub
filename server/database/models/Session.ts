@@ -1,5 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type {
   SessionAttributes,
@@ -21,6 +22,7 @@ export default class Session
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
   declare readonly lineContext: Array<LineContextBlock>;
+  declare readonly grantedHubTools: Array<HubToolName>;
   declare readonly mode: SessionMode;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -75,6 +77,13 @@ Session.init(
     // What the hub injected about the agent's org chart lines when the session started (migration
     // 36), written once with the row.
     lineContext: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: [],
+    },
+    // The hub tools the agent's org chart lines granted it when the session started (migration
+    // 38), written once with the row.
+    grantedHubTools: {
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: [],

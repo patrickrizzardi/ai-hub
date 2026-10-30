@@ -4,7 +4,6 @@ import type {
   McpSdkServerConfigWithInstance,
   SdkMcpToolDefinition,
 } from '@anthropic-ai/claude-agent-sdk';
-import { isHubTool } from '../../../../shared/validation/Claude';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
@@ -19,14 +18,14 @@ import { waitForAgentsTool } from './waitForAgents';
 /*
  * Every tool the hub itself serves to agents, in one place: each tool's file holds its description
  * and handler, and this registry names them and builds the set one run gets. A new hub tool is a
- * file here, a line in `registry`, and its name in hubTools (shared/validation/Claude.ts), which is
- * also what an agent lists to be given it.
+ * file here, a line in `registry`, and its name in hubTools (shared/validation/Claude.ts), and the
+ * org chart lines that grant it (modules/org/reach.ts grantedHubTools).
  *
  * The tools are served by an in-process SDK MCP server named `hub`, built fresh for every run
  * (claude/execute.ts) from tools already bound to the calling session: the handlers run in the hub
  * process with the hub's privileges and reach the agent's confined CLI over its own stdio, so the
- * sandbox needs no route to the hub. Only the tools the agent lists are built, and the CLI runs
- * only names in the run's allowedTools, which mirrors the same list.
+ * sandbox needs no route to the hub. Only the tools the agent's seat is granted are built, and the
+ * CLI runs only names in the run's allowedTools, which carries the same names (HubToolSet.names).
  *
  * One timeout covers every call of every hub tool, fixed for the run when its tools are built
  * (settings.ts), and it travels with the tools (HubToolSet) to the server that enforces it. alwaysLoad keeps the tools in the
@@ -60,22 +59,25 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.
 export interface HubToolSet {
+  // the names the CLI knows them by, which the run's tool list carries
+  names: Array<HubToolName>;
   tools: Array<HubToolDefinition>;
   timeoutMs: number;
 }
 
-// The name the agent's CLI knows a tool by, the one an agent's tool list holds.
+// The name the agent's CLI knows a tool by.
 const listedName = (definition: HubToolDefinition): string =>
   `mcp__${HUB_SERVER_NAME}__${definition.name}`;
 
-// The hub tools in an agent's tool list, in its order, bound to `ops` and the run's limits; no
-// tools when it lists none. `ops` must keep to the same limits (sessions/hubOps.ts).
+// The granted hub tools (org/reach.ts grantedHubTools), in that order, bound to `ops` and the
+// run's limits. `ops` must keep to the same limits (sessions/hubOps.ts).
 export const hubToolsFor = (
-  tools: Array<string>,
+  granted: Array<HubToolName>,
   ops: HubOps,
   limits: HubToolLimits,
 ): HubToolSet => ({
-  tools: tools.filter(isHubTool).map((name) => {
+  names: granted,
+  tools: granted.map((name) => {
     const definition = registry[name](ops, limits);
     if (listedName(definition) !== name) {
       throw new Error(`Hub tool ${name} is registered as ${listedName(definition)}`);
@@ -89,9 +91,9 @@ const notForUse = async (): Promise<never> =>
   Promise.reject(new HubToolError('This copy of the tool only describes it'));
 
 // The same tools with handlers that refuse: what the context breakdown measures, never what runs.
-export const hubToolsToMeasure = (tools: Array<string>, limits: HubToolLimits): HubToolSet =>
+export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLimits): HubToolSet =>
   hubToolsFor(
-    tools,
+    granted,
     {
       dispatch: notForUse,
       consult: notForUse,
@@ -109,7 +111,7 @@ export const hubToolsToMeasure = (tools: Array<string>, limits: HubToolLimits): 
 export const hubServer = ({
   tools,
   timeoutMs,
-}: HubToolSet): Record<typeof HUB_SERVER_NAME, McpSdkServerConfigWithInstance> => ({
+}: Omit<HubToolSet, 'names'>): Record<typeof HUB_SERVER_NAME, McpSdkServerConfigWithInstance> => ({
   [HUB_SERVER_NAME]: createSdkMcpServer({
     name: HUB_SERVER_NAME,
     tools,

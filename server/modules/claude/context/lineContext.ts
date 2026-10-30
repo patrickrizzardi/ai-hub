@@ -76,9 +76,8 @@ const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
       'Ask one with consult_agent, giving its agentId and your question. It answers as a read-only ' +
         'consultant in your project: it can read files, but changes nothing and starts no agents. ' +
         "consult_agent returns at once with the consultant's sessionId, and the answer reaches you " +
-        "like a dispatched agent's report: through wait_for_agents, or as a <hub-message> when it " +
-        'finishes. Ask a follow-up with consult_agent and its sessionId: it remembers your earlier ' +
-        'questions.',
+        "like a dispatched agent's report: as a <hub-message> when it finishes. Ask a follow-up " +
+        'with consult_agent and its sessionId: it remembers your earlier questions.',
     ].join('\n'),
   };
 };

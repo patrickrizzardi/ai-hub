@@ -1,3 +1,4 @@
+import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { ClaudeModel } from '../usage';
 import { measureHubToolTokens, measureTokens } from '../tokenMeter';
 import { hubToolsToMeasure } from '../tools';
@@ -107,16 +108,16 @@ const JOINED = `${ONE}\n\n${ONE}`;
 const hubToolCache = new Map<string, Promise<number>>();
 
 /*
- * What the hub tools in this tool list cost as the CLI is sent them (schemas and descriptions),
+ * What these granted hub tools cost as the CLI is sent them (schemas and descriptions),
  * under these limits (the wait tool's description names the wait's length),
  * measured once per process for each set and wording, like the texts above; null when the
- * measurement failed, which the next breakdown tries again. 0 for a list with no hub tool.
+ * measurement failed, which the next breakdown tries again. 0 for none.
  */
 export const measureHubTools = async (
-  tools: Array<string>,
+  granted: Array<HubToolName>,
   limits: HubToolLimits,
 ): Promise<number | null> => {
-  const definitions = hubToolsToMeasure(tools, limits).tools;
+  const definitions = hubToolsToMeasure(granted, limits).tools;
   if (definitions.length === 0) return 0;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
   let count = hubToolCache.get(key);

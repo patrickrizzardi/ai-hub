@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import Project from '../../../database/models/Project';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import { isHubTool } from '../../../../shared/validation/Claude';
+import type { HubToolName } from '../../../../shared/validation/Claude';
 import type {
   ContextBreakdown,
   ContextItem,
@@ -53,8 +54,8 @@ import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevan
  * Order, as the API request carries it: the tool schemas, then the system prompt (the CLI's own
  * line, then the parts), then the environment block, which the CLI attaches to the first message.
  *
- * The hub's own tools (claude/tools/), for an agent that lists any, are an item of their own after
- * the agent's tool schemas, measured as a run serves them. The texts the hub adds each time
+ * The hub's own tools (claude/tools/), for an agent whose seat is granted any, are an item of their
+ * own after the agent's tool schemas, measured as a run serves them. The texts the hub adds each time
  * something happens (an interrupt's note, the report of a dispatched session, the two nudges while
  * they are switched on) are listed per use.
  *
@@ -227,7 +228,7 @@ const nudgeItems = (settings: HubSettingValues, measured: MeasuredTexts): Array<
 // What one interrupt and one wake-up add. Each is a text block of its own in a user message, so
 // one join is counted with it, the same price as a join in the system prompt.
 const perUseItems = (
-  agent: AgentView,
+  granted: Array<HubToolName>,
   measured: MeasuredTexts,
   settings: HubSettingValues,
 ): Array<PerUseItem> => {
@@ -239,7 +240,7 @@ const perUseItems = (
       tokens: total([measured.of(INTERRUPT_NOTE_BLOCK), blockJoin]),
       note: 'Sent in front of a message that interrupted the agent, once per interrupt.',
     },
-    ...(agent.tools.includes('mcp__hub__dispatch_agent')
+    ...(granted.includes('mcp__hub__dispatch_agent')
       ? [
           {
             kind: 'wakeUp' as const,
@@ -253,10 +254,12 @@ const perUseItems = (
   ];
 };
 
-// `lineContext` is the blocks a session started with; without it, the blocks a session started
-// now would get from the agent's lines in the chart.
+// `granted` is the hub tools the agent's seat is granted (org/reach.ts grantedHubTools), or those
+// a session started with. `lineContext` is the blocks a session started with; without it, the
+// blocks a session started now would get from the agent's lines in the chart.
 export const buildContextBreakdown = async (
   agent: AgentView,
+  granted: Array<HubToolName>,
   lineContext?: Array<LineContextBlock>,
 ): Promise<ContextBreakdown> => {
   const { runbooks, rules } = await loadContextRows(agent);
@@ -284,11 +287,11 @@ export const buildContextBreakdown = async (
         return piece === undefined || piece.fixedText === '' ? [] : [piece.fixedText];
       }),
     ]),
-    measureHubTools(agent.tools, hubToolLimits(settings)),
+    measureHubTools(granted, hubToolLimits(settings)),
   ]);
 
   const tools: Array<Draft> = [
-    ...(agent.tools.length === 0
+    ...(builtIn.length + granted.length === 0
       ? []
       : [
           {
@@ -298,14 +301,14 @@ export const buildContextBreakdown = async (
             note: 'The tool schemas, with the placeholder tool the CLI adds whenever an agent has tools.',
           },
         ]),
-    ...(builtIn.length === agent.tools.length
+    ...(granted.length === 0
       ? []
       : [
           {
             kind: 'hubTools' as const,
             label: 'Hub tools',
             tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
-            note: "The hub's own tools the agent lists (dispatching other agents), their descriptions and input schemas.",
+            note: "The hub's own tools the agent's org chart lines grant it (dispatching, consulting or asking other agents), their descriptions and input schemas.",
           },
         ]),
   ];
@@ -345,7 +348,7 @@ export const buildContextBreakdown = async (
       complete: onDemand.every((rule) => rule.tokens !== null),
       rules: onDemand,
     },
-    perUse: perUseItems(agent, measured, settings),
+    perUse: perUseItems(granted, measured, settings),
     lineContext: blocks,
   };
 };

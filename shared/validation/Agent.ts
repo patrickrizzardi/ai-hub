@@ -25,7 +25,8 @@ export const AgentSchema = v.object({
 
 // A set of tools stored as one canonical list (no duplicates, alphabetical), so the same set is
 // always the same value: the database compares it to decide whether the tool count is stale. The
-// SDK's tools and the hub's own (hubTools) share the list.
+// SDK's tools and the hub's own (hubTools) share the list, though a hub tool listed here is never
+// served: the agent's org chart lines alone grant those (server/modules/org/reach.ts).
 const AgentToolsSchema = v.pipe(
   v.array(v.picklist([...claudeTools, ...hubTools])),
   // plain string order, not localeCompare: the canonical list must not depend on the locale
@@ -80,10 +81,13 @@ export const AgentViewSchema = v.object({
 export type AgentView = v.InferOutput<typeof AgentViewSchema>;
 
 // One agent as its own GET returns it: the view plus what the agent sends the model before the
-// conversation starts. Computed on each read and never stored, so the list endpoint leaves it out.
+// conversation starts, and the hub tools its org chart lines grant it (read-only: a hub tool named
+// in `tools` grants nothing). Computed on each read and never stored, so the list endpoint leaves
+// them out.
 export const AgentDetailSchema = v.object({
   ...AgentViewSchema.entries,
   contextBreakdown: ContextBreakdownSchema,
+  grantedHubTools: v.array(v.picklist(hubTools)),
 });
 
 export type AgentDetail = v.InferOutput<typeof AgentDetailSchema>;

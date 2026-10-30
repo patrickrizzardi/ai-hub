@@ -1,5 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
+import { hubTools } from '../../../shared/validation/Claude';
+import type { HubToolName } from '../../../shared/validation/Claude';
 import type { SessionMode } from '../../../shared/validation/Session';
 
 /*
@@ -94,6 +96,40 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
       target === null || name === null ? [] : [{ agentId: target, name, maxRunning }],
     ),
   };
+};
+
+/*
+ * The hub tools the agent's seat is granted by its own direct lines, in hubTools order: the tools
+ * of a dispatcher (dispatch_agent, wait_for_agents, agent_status, stop_agent, answer_agent) for a
+ * seat with delegate lines out, ask_agent for one with a delegate line in, consult_agent for one
+ * with a consult line at either end, and the union for a seat with several. None for no seat, or a
+ * seat with no lines. The lines are the only source: a hub tool named on the agent's definition
+ * grants nothing. Reach is still checked on every call (above), so a grant fixed at a session's
+ * start never reaches past what the chart allows now.
+ */
+const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
+  'mcp__hub__dispatch_agent',
+  'mcp__hub__wait_for_agents',
+  'mcp__hub__agent_status',
+  'mcp__hub__stop_agent',
+  'mcp__hub__answer_agent',
+];
+
+export const grantedHubTools = async (
+  userId: number,
+  agentId: number,
+): Promise<Array<HubToolName>> => {
+  const [down, up, consult] = await Promise.all([
+    delegateReach(userId, agentId),
+    delegatorReach(userId, agentId),
+    consultReach(userId, agentId),
+  ]);
+  const granted = new Set<HubToolName>([
+    ...(down.targets.length > 0 ? DISPATCHER_TOOLS : []),
+    ...(up.targets.length > 0 ? ['mcp__hub__ask_agent' as const] : []),
+    ...(consult.targets.length > 0 ? ['mcp__hub__consult_agent' as const] : []),
+  ]);
+  return hubTools.filter((name) => granted.has(name));
 };
 
 // A session the caller may address, with its seat and the session's mode.

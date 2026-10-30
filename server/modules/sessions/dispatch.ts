@@ -3,13 +3,14 @@ import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions } from '../claude/execute';
-import { isHubTool } from '../../../shared/validation/Claude';
+import type { HubToolName } from '../../../shared/validation/Claude';
 import { buildLineContext } from '../claude/context/lineContext';
 import { loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
+import { grantedHubTools } from '../org/reach';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { hubSettings } from '../settings/hubSettings';
@@ -74,7 +75,8 @@ import type { StartTurn, StoppedTurn } from './turns';
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
  *
- * An agent that lists hub tools (claude/tools/) gets them on every turn, bound to its own session
+ * An agent whose org chart lines grant it hub tools (claude/tools/, org/reach.ts grantedHubTools)
+ * gets the ones its session started with on every turn, bound to its own session
  * and user (hubOps.ts): what it dispatches through them comes back here with the same runner,
  * picker and attach, a new session recording the dispatching session as its parent
  * (parentSessionId). The session is busy for the turns (turns.ts) from the moment a message is
@@ -273,17 +275,18 @@ const handOver = async (
 };
 
 /*
- * The hub tools the agent lists, bound to this session, its user, its agent (whose seat in the org
- * chart decides what the tools reach) and the attach its messages came with, under the hub's tool limits as they stand now (claude/tools/settings.ts); null when it
- * lists none. What they dispatch runs through dispatch() with this dispatch's runner and picker.
+ * The granted hub tools, bound to this session, its user, its agent (whose seat in the org chart
+ * decides what the tools reach) and the attach its messages came with, under the hub's tool limits
+ * as they stand now (claude/tools/settings.ts); null when none are granted. What they dispatch runs
+ * through dispatch() with this dispatch's runner and picker.
  */
 const hubToolsOf = async (
-  agentTools: Array<string>,
+  granted: Array<HubToolName>,
   { userId, sessionId, agentId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
   runner: Runner,
   picker: RulePicker,
 ): Promise<HubToolSet | null> => {
-  if (!agentTools.some(isHubTool)) return null;
+  if (granted.length === 0) return null;
   const limits = hubToolLimits(await hubSettings());
   const ops = createHubOps({
     userId,
@@ -295,7 +298,7 @@ const hubToolsOf = async (
       // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
       dispatch({ ...input, text, attach: attachChild }, runner, picker),
   });
-  return hubToolsFor(agentTools, ops, limits);
+  return hubToolsFor(granted, ops, limits);
 };
 
 const startSession = async (
@@ -320,10 +323,12 @@ const startSession = async (
   const title = sessionTitle(givenTitle ?? text);
   const id = crypto.randomUUID();
   const consult = mode === 'consult';
+  // fixed for the session here and stored with it, like its line context
+  const granted = consult ? [] : await grantedHubTools(userId, agent.id);
   const hubTools = consult
     ? null
     : await hubToolsOf(
-        agent.tools,
+        granted,
         { userId, sessionId: id, agentId: agent.id, attach },
         runner,
         picker,
@@ -342,6 +347,7 @@ const startSession = async (
     title,
     parentSessionId: parentSessionId ?? null,
     lineContext,
+    grantedHubTools: granted,
     mode,
   });
   const emit = attach(id);
@@ -402,7 +408,7 @@ const continueSession = async (
               session.mode === 'consult'
                 ? null
                 : await hubToolsOf(
-                    agent.tools,
+                    session.grantedHubTools,
                     { userId, sessionId: session.id, agentId, attach },
                     runner,
                     picker,

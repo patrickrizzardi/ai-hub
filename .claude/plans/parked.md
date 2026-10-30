@@ -811,3 +811,20 @@
   teaches everyone to ignore red.
 - **Trigger** — The wait or the breakdown's per-use list being edited next, or the "dispatch
   answers at once" test failing a second time (then fix or delete it, never retry).
+
+## Loose ends from granting hub tools by org lines
+
+- **What** — Three gaps. A seat with only a consult line is granted `consult_agent` and nothing
+  else, so it cannot call `agent_status` or `stop_agent` on a consultant it started (the owner can
+  still stop it from the tree, and the stall watchdog still ends a frozen run). The context
+  breakdown's "report of a dispatched agent" item shows only when `dispatch_agent` is granted, so a
+  consult-only seat, which also receives answers as hub messages, has that cost understated.
+  Sessions started before migration 36 with hub tools ticked on their definition have no stored
+  line blocks, so migration 38 gave them no hub tools when resumed.
+- **Why deferred** — A read-only consultant that runs long does no harm and the owner can stop it;
+  the understated cost is a breakdown detail; the old sessions are a handful of dev test sessions.
+- **Cost later** — A chart where consultants are used heavily needs `agent_status` and
+  `stop_agent` in the consult grant (two names in `grantedHubTools`, `org/reach.ts`) plus a line in
+  the consult block's text.
+- **Trigger** — A consultant that runs away or a seat that needs to stop one, or the consult block
+  being edited next.

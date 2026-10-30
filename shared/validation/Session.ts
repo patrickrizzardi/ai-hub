@@ -1,5 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { hubTools } from './Claude';
 import { LineContextBlockSchema } from './ContextBreakdown';
 import { RunOutcomeSchema } from './Run';
 
@@ -34,6 +35,9 @@ export const SessionSchema = v.object({
   // What the hub injected about the agent's org chart lines when the session started (migration
   // 36); an empty list for a session with none, and for every session from before it.
   lineContext: v.array(LineContextBlockSchema),
+  // The hub tools the agent's org chart lines granted it when the session started (migration 38);
+  // every turn of the session is served these. An empty list for a session with none.
+  grantedHubTools: v.array(v.picklist(hubTools)),
   mode: SessionModeSchema,
   createdAt: v.date(),
   updatedAt: v.date(),
@@ -51,6 +55,7 @@ export type SessionCreationAttributes = Optional<
   | 'contextTokens'
   | 'contextWindow'
   | 'lineContext'
+  | 'grantedHubTools'
   | 'mode'
   | 'createdAt'
   | 'updatedAt'
@@ -80,8 +85,15 @@ const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 // Times as ISO text, as they arrive in JSON.
 export const SessionViewSchema = v.object({
-  ...v.omit(SessionSchema, ['accountId', 'userId', 'lineContext', 'mode', 'createdAt', 'updatedAt'])
-    .entries,
+  ...v.omit(SessionSchema, [
+    'accountId',
+    'userId',
+    'lineContext',
+    'grantedHubTools',
+    'mode',
+    'createdAt',
+    'updatedAt',
+  ]).entries,
   createdAt: v.string(),
   updatedAt: v.string(),
   state: SessionStateSchema,
