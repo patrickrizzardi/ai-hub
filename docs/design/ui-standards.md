@@ -77,6 +77,15 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - The project page's tree is this same Running view filtered to one project: one canvas and tree component, used by both pages.
 - A project lead is a position, not a seat or a role: the session that crossed into the project. Its own project is set, and its dispatcher's project is empty or different, or it has no dispatcher because you started it there. Any agent can be a lead; an agent with no project (the user's top-level agent, whatever it is named) never is. Lead copy never names a specific agent: the direct chat says "whatever dispatched it is not in this conversation". Two dispatches entering one project at once make two leads, each with its own tree, and "Talk to lead" asks which. Every "Lead" badge, chip and button carries a tooltip with this definition.
 
+## Projects page
+
+- Approved design: `docs/mockups/project-page.html`. It shows what is happening in one project; the Sessions page shows everything.
+- Left: the projects list, with search, filter chips (running, needs you, idle) and sorting. Status comes from the sessions in the project's tree.
+- Centre: the project header (branch, repo, status, today's spend and tokens, "Talk to lead"), then this project's live tree on the org chart canvas, with the lead's chat docked underneath. A drag grip between them sets the split. The docked chat only ever holds the lead.
+- Right: a column as wide as the Sessions page agent pane, with three tabs. Activity is that agent pane scoped to the project: the dispatch tree pinned on top (search and filter chips, where a filter dims rows and keeps their ancestors), and the selected agent's stream below it with its own message box, Pause and Stop. Recent lists finished sessions. Library lists the rules and runbooks the project's agents can get, each marked Project or Global.
+- Clicking a node on the canvas, a Recent row or a dispatch card selects that agent in Activity; it never replaces the lead chat. The lead selected in Activity points to the docked chat instead of offering a second message box.
+- A project with nothing running shows an empty state; its "Talk to lead" starts a session, which becomes the lead.
+
 ## Inbox and reviews
 
 - The Inbox holds everything waiting on you (reviews, approvals, plans), filterable by kind. The same review view will later open from a task card in the board's "in review" column.
