@@ -150,5 +150,5 @@ describe('migration 35', () => {
       ).toEqual([{ s: null, l: null }]);
       await rows(`DELETE FROM "agents"`);
     }
-  });
+  }, 5_000); // two passes of migration 35 up and down with about a dozen agent creates, half a second on a quiet machine: a liveness bound, not a speed claim
 });

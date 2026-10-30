@@ -8,9 +8,11 @@ import { runningTurn } from './turns';
  * What a session is doing and how its runs went, for the session views (sessions.ts): read from
  * the runs table (runLog.ts) plus what only this process knows, whether a run is blocked waiting.
  *
- * A session is running when a run of it is open on record and this process holds that run
- * (turns.ts), and waiting when that run is blocked in a call that waits on something outside it.
- * An open row this process does not hold would be one a failed close left behind: shown idle, not
+ * A session is running when this process holds a run of it (turns.ts), and waiting when that run is
+ * blocked in a call that waits on something outside it. Whether the run's row is on record does not
+ * decide it: the row is written in the background (runLog.ts), after the turn has been accepted, so
+ * a state read in that gap must already say running, and so must one whose row failed to write. An
+ * open row this process does not hold would be one a failed close left behind: shown idle, not
  * running, since nothing is running it. After a restart the start-up close has ended every open
  * row and no wait has survived, so the state read here is true from the first request.
  *
@@ -70,8 +72,8 @@ const NO_RUNS: ActivityRow = {
   lastEndedAt: null,
 };
 
-const stateOf = (sessionId: string, open: boolean): SessionState => {
-  if (!open || runningTurn(sessionId) === undefined) return 'idle';
+const stateOf = (sessionId: string): SessionState => {
+  if (runningTurn(sessionId) === undefined) return 'idle';
   return isWaiting(sessionId) ? 'waiting' : 'running';
 };
 
@@ -98,7 +100,7 @@ export const runActivity = async (sessionIds: Array<string>): Promise<Map<string
       return [
         sessionId,
         {
-          state: stateOf(sessionId, row.openSince !== null),
+          state: stateOf(sessionId),
           lastOutcome: row.lastOutcome,
           lastRunAt: row.openSince ?? row.lastEndedAt,
           runCount: row.runCount,

@@ -139,10 +139,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'project':
       swapProject(client, message.row);
       break;
-    // a session's row belongs to the Sessions page's caches (sessions/api/cache.ts)
     case 'session':
-      break;
     default:
+      // the sessions page owns session rows; the library holds none
       break;
   }
 };

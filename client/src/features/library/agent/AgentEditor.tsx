@@ -23,6 +23,7 @@ import {
 } from '../api/queries';
 import { DeleteDialog } from '../components/DeleteDialog';
 import type { AgentDraft, AgentEdit, GroupKind } from '../logic/agentDraft';
+import { attachedToolCount } from '../logic/hubTools';
 import {
   descriptionBody,
   draftFromAgent,
@@ -33,6 +34,7 @@ import {
   toggleItem,
 } from '../logic/agentDraft';
 import { useRoleOptions } from '../roles/useRoleOptions';
+import { isHubTool } from '@shared/validation/Claude';
 import { IdentityTab } from './IdentityTab';
 import { ProjectsTab } from './ProjectsTab';
 import { RoleItemsTab } from './RoleItemsTab';
@@ -130,6 +132,24 @@ export const AgentEditor = (props: AgentEditorProps): ReactElement => {
   return <LoadedAgentEditor {...props} agent={agent.data} />;
 };
 
+/** The Tools tab's trigger: its badge counts catalog tools the way the tab does, so the two match. */
+const ToolsTabTrigger = ({
+  catalog,
+  tools,
+  granted,
+}: {
+  readonly catalog: ReturnType<typeof useTools>;
+  readonly tools: ReadonlyArray<string>;
+  readonly granted: ReadonlyArray<string>;
+}): ReactElement =>
+  catalog.isSuccess ? (
+    <TabsTrigger value="tools" count={attachedToolCount(catalog.data.groups, tools, granted)}>
+      Tools
+    </TabsTrigger>
+  ) : (
+    <TabsTrigger value="tools">Tools</TabsTrigger>
+  );
+
 const LoadedAgentEditor = ({
   agent,
   draft: storedEdit,
@@ -190,6 +210,12 @@ const LoadedAgentEditor = ({
         id: agent.id,
         body: {
           ...draft,
+          // the lines grant hub tools, so the UI never adds one: only a hub tool already stored
+          // is sent back, because an update replaces the list
+          tools: [
+            ...draft.tools.filter((name) => !isHubTool(name)),
+            ...agent.tools.filter(isHubTool),
+          ],
           description: descriptionBody(draft.description),
           roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
         },
@@ -212,9 +238,7 @@ const LoadedAgentEditor = ({
         tabs={
           <TabsList aria-label="Agent settings">
             <TabsTrigger value="identity">Identity</TabsTrigger>
-            <TabsTrigger value="tools" count={draft.tools.length}>
-              Tools
-            </TabsTrigger>
+            <ToolsTabTrigger catalog={tools} tools={draft.tools} granted={agent.grantedHubTools} />
             <TabsTrigger value="rules" count={tickedCount(agent.rules.groups, draft, 'rule')}>
               Rules
             </TabsTrigger>
@@ -280,6 +304,7 @@ const LoadedAgentEditor = ({
             <ToolsTab
               groups={tools.data.groups}
               tools={draft.tools}
+              granted={agent.grantedHubTools}
               onToolsChange={(names, attach) =>
                 change({ ...draft, tools: setMembers(draft.tools, names, attach) })
               }

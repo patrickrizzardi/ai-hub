@@ -12,6 +12,17 @@ const isPreview = (path: string): boolean => path.endsWith('/agents/bulk/preview
 
 afterEach(cleanup);
 
+// Sets a text field to `text` in one paste event: a keystroke re-renders the whole editor, and these
+// tests are about what a save sends, not about typing.
+const fill = async (
+  user: ReturnType<typeof userEvent.setup>,
+  field: HTMLElement,
+  text: string,
+): Promise<void> => {
+  await user.clear(field);
+  await user.paste(text);
+};
+
 const lastRequest = (
   requests: ReturnType<typeof fakeServer>['requests'],
   method: string,
@@ -26,9 +37,8 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
 
   const name = await screen.findByRole('textbox', { name: 'Name' });
-  await user.clear(name);
-  await user.type(name, 'executor-two');
-  await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Runs one phase');
+  await fill(user, name, 'executor-two');
+  await fill(user, screen.getByRole('textbox', { name: 'Description' }), 'Runs one phase');
   await user.click(screen.getByRole('radio', { name: 'sonnet' }));
   expect(screen.getByText('Unsaved changes', { selector: 'footer *' })).toBeDefined();
   await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -49,6 +59,37 @@ test('editing and saving an agent sends the whole body and shows the saved row',
     excludedRunbookIds: [],
   });
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+});
+
+// Bug: a user ticks a hub tool the hub ignores, because the agent's Tools tab lets the box change; or a save deletes a hub tool already stored on the agent. Tier: Medium (user flow).
+test('hub tools show what the org lines grant, locked, and a save never adds one', async () => {
+  const user = userEvent.setup();
+  const library = makeLibrary();
+  const stored = library.agents.find((row) => row.id === 1);
+  if (stored === undefined) {
+    throw new Error('fixture agent 1 is missing');
+  }
+  stored.tools = ['Read', 'mcp__hub__stop_agent'];
+  const server = fakeServer(library);
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
+
+  await user.click(await screen.findByRole('tab', { name: /Tools/ }));
+  const granted = screen.getByRole('checkbox', { name: /dispatch_agent/ });
+  const other = screen.getByRole('checkbox', { name: /stop_agent/ });
+  expect(granted.getAttribute('aria-checked')).toBe('true');
+  expect(other.getAttribute('aria-checked')).toBe('false');
+  expect(granted.hasAttribute('disabled')).toBe(true);
+  expect(other.hasAttribute('disabled')).toBe(true);
+  expect(
+    screen.getByRole('checkbox', { name: 'Attach all in Agent tools' }).hasAttribute('disabled'),
+  ).toBe(true);
+
+  await user.click(screen.getByRole('checkbox', { name: 'Detach Read' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/1')).toBeDefined());
+  expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({
+    tools: ['mcp__hub__stop_agent'],
+  });
 });
 
 // Bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role's rules never show as "Via <role>". Tier: Medium (user flow).
@@ -174,7 +215,7 @@ test('Save in the bulk review stays off until the preview is for the staging bei
 
   release();
   await waitFor(() => expect((save as HTMLButtonElement).disabled).toBe(false));
-}, 10_000);
+});
 
 // Bug: a bulk save changes an agent while its single-agent draft is open, and the draft's full snapshot writes the old values back on Save. Tier: Medium (user flow; the data-loss is in the draft rebase, High tier, tested as a pure function).
 test('a single-agent draft keeps its edits and takes what a bulk save changed', async () => {
@@ -183,8 +224,7 @@ test('a single-agent draft keeps its edits and takes what a bulk save changed', 
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
 
   const name = await screen.findByRole('textbox', { name: 'Name' });
-  await user.clear(name);
-  await user.type(name, 'executor-two');
+  await fill(user, name, 'executor-two');
 
   await user.click(screen.getByRole('button', { name: 'Select' }));
   for (const agent of ['executor', 'recon']) {
@@ -205,7 +245,7 @@ test('a single-agent draft keeps its edits and takes what a bulk save changed', 
       defaultModel: 'sonnet',
     }),
   );
-}, 10_000);
+});
 
 // Bug: on an empty database the Agents section offers no way to make an agent, and a delete is not behind a confirm or leaves the row on screen. Tier: Medium (user flow, destructive).
 test('from an empty library, create an agent, then delete it through the confirm', async () => {
@@ -217,7 +257,7 @@ test('from an empty library, create an agent, then delete it through the confirm
   const editor = await screen.findByRole('region', { name: 'Editor' });
   await within(editor).findByText('No agents yet');
   await user.click(within(editor).getByRole('button', { name: 'New agent' }));
-  await user.type(await screen.findByRole('textbox', { name: 'Name' }), 'scout');
+  await fill(user, await screen.findByRole('textbox', { name: 'Name' }), 'scout');
   await user.click(screen.getByRole('button', { name: 'Create agent' }));
 
   await screen.findByRole('heading', { name: 'scout' });
@@ -284,8 +324,7 @@ test('renaming a role sends the new name and shows it in the picker', async () =
   await user.click(screen.getByRole('button', { name: 'Rename role platform' }));
   const dialog = await screen.findByRole('dialog', { name: 'Rename the platform role' });
   const name = within(dialog).getByRole('textbox', { name: 'Name' });
-  await user.clear(name);
-  await user.type(name, 'infrastructure');
+  await fill(user, name, 'infrastructure');
   await user.click(within(dialog).getByRole('button', { name: 'Rename' }));
 
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());

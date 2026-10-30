@@ -32,6 +32,8 @@ export interface BulkEntry {
   readonly preview: string;
   /** How many of the selection have it today. */
   readonly have: number;
+  /** Why the item cannot be staged, when something else decides it. */
+  readonly locked?: string;
   readonly change: ItemChange;
   readonly onChange: (change: ItemChange) => void;
 }
@@ -68,9 +70,9 @@ const keptByChip = (entry: BulkEntry, chip: string, total: number): boolean => {
     case 'staged':
       return entry.change !== 'keep';
     case 'mixed':
-      return entry.have > 0 && entry.have < total;
+      return entry.locked === undefined && entry.have > 0 && entry.have < total;
     case 'none':
-      return entry.have === 0;
+      return entry.locked === undefined && entry.have === 0;
     default:
       return true;
   }
@@ -111,7 +113,9 @@ const Group = ({
   const [open, setOpen] = useState(true);
   const checks = group.entries.map((entry) => boxOf(entry, total));
   const full = checks.filter((check) => check === true).length;
-  const groupState = groupCheck(checks);
+  const groupState = groupCheck(
+    group.entries.filter((entry) => entry.locked === undefined).map((entry) => boxOf(entry, total)),
+  );
   const box =
     group.groupBox === true
       ? {
@@ -119,7 +123,7 @@ const Group = ({
           checkedTip:
             'Stages every tool in this group for all of the selected agents: tick to add them to all, untick to remove them from all. Nothing saves until Review and save.',
           onCheckedChange: (tick: boolean): void => {
-            for (const entry of group.entries) {
+            for (const entry of group.entries.filter((item) => item.locked === undefined)) {
               entry.onChange(wanted(entry, tick, total));
             }
           },
@@ -152,6 +156,7 @@ const Group = ({
                   total={total}
                   change={entry.change}
                   onChange={entry.onChange}
+                  locked={entry.locked}
                   expanded={isOpen}
                   onSelect={() => onOpenedChange(isOpen ? null : key)}
                 />
@@ -250,13 +255,13 @@ export const BulkList = ({
           {
             value: 'mixed',
             label: 'Some have it',
-            count: everyEntry.filter((entry) => entry.have > 0 && entry.have < total).length,
+            count: everyEntry.filter((entry) => keptByChip(entry, 'mixed', total)).length,
             tip: 'On some of the selected agents but not all, so the box is half-ticked',
           },
           {
             value: 'none',
             label: 'None have it',
-            count: everyEntry.filter((entry) => entry.have === 0).length,
+            count: everyEntry.filter((entry) => keptByChip(entry, 'none', total)).length,
             tip: 'On none of the selected agents today',
           },
           ...extraChips.map(({ value, label, tip, keeps }) => ({

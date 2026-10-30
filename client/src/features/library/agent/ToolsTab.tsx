@@ -8,6 +8,7 @@ import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { TokenSummary } from '@/components/ui/TokenSummary';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
+import { isHubTool } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
 import {
@@ -18,6 +19,7 @@ import {
   ScopeCell,
   TagCell,
 } from '../components/ListParts';
+import { hubToolLockTip, isToolOn } from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
 
 /** Tools have no token column this round (see the parked "Tools tab shows no token cost" entry). */
@@ -34,15 +36,21 @@ const groupCheck = (on: number, total: number): CheckState => {
 
 const sourceLabel = { builtin: 'built-in', custom: 'custom' } as const;
 
+const toggleTip = (on: boolean): string =>
+  on ? 'Attached. Untick to detach it.' : 'Not attached. Tick to attach it.';
+
 const ToolRow = ({
   tool,
   group,
   on,
+  locked,
   onToggle,
 }: {
   readonly tool: Tool;
   readonly group: ToolGroup;
   readonly on: boolean;
+  /** A hub tool: granted by the org lines, so the box cannot change. */
+  readonly locked: boolean;
   readonly onToggle: () => void;
 }): ReactElement => {
   const [open, setOpen] = useState(false);
@@ -53,8 +61,9 @@ const ToolRow = ({
         indent
         checked={on}
         onCheckedChange={onToggle}
+        checkboxDisabled={locked}
         checkboxLabel={`${on ? 'Detach' : 'Attach'} ${tool.name}`}
-        checkboxTip={on ? 'Attached. Untick to detach it.' : 'Not attached. Tick to attach it.'}
+        checkboxTip={locked ? hubToolLockTip : toggleTip(on)}
         expanded={open}
         onSelect={() => setOpen(!open)}
       >
@@ -85,18 +94,23 @@ const ToolRow = ({
 export const ToolsTab = ({
   groups,
   tools,
+  granted,
   onToolsChange,
 }: {
   readonly groups: ReadonlyArray<ToolGroup>;
   readonly tools: ReadonlyArray<string>;
+  /** The hub tools the agent's org lines grant, as the server reports them. */
+  readonly granted: ReadonlyArray<string>;
   readonly onToolsChange: (names: ReadonlyArray<string>, attach: boolean) => void;
 }): ReactElement => {
   const [search, setSearch] = useState('');
   const [chip, setChip] = useState<Chip>('all');
   const [sort, setSort] = useState<SortState | null>(null);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  // a hub tool is on when the lines grant it; naming it in the agent's own list grants nothing
+  const isOn = (name: string): boolean => isToolOn(name, tools, granted);
   const all = groups.flatMap((group) => group.tools.map((tool) => ({ tool, group })));
-  const attached = all.filter(({ tool }) => tools.includes(tool.name)).length;
+  const attached = all.filter(({ tool }) => isOn(tool.name)).length;
   const header = (label: string, sortKey: string): ReactElement => (
     <SortableTableHeader
       label={label}
@@ -108,7 +122,7 @@ export const ToolsTab = ({
   );
   const cell = (tool: Tool, key: string): string => {
     if (key === 'state') {
-      return tools.includes(tool.name) ? 'on' : 'off';
+      return isOn(tool.name) ? 'on' : 'off';
     }
     return key === 'scope' ? tool.description : tool.name;
   };
@@ -158,7 +172,7 @@ export const ToolsTab = ({
           }
           const shown = group.tools.filter(
             (tool) =>
-              (chip !== 'on' || tools.includes(tool.name)) &&
+              (chip !== 'on' || isOn(tool.name)) &&
               matchesSearch(search, tool.name, tool.description),
           );
           if (shown.length === 0) {
@@ -168,7 +182,10 @@ export const ToolsTab = ({
             sort === null
               ? shown
               : sortRows(shown, (tool) => cell(tool, sort.key), 'text', sort.direction);
-          const on = group.tools.filter((tool) => tools.includes(tool.name)).length;
+          const on = group.tools.filter((tool) => isOn(tool.name)).length;
+          const free = group.tools.filter((tool) => !isHubTool(tool.name));
+          const freeOn = free.filter((tool) => isOn(tool.name)).length;
+          const lockedGroup = free.length === 0;
           const open = !closed.has(key);
           return (
             <div key={key} role="rowgroup" aria-label={group.label} className="contents">
@@ -186,11 +203,16 @@ export const ToolsTab = ({
                     return copy;
                   })
                 }
-                checkedTip="Attaches every tool in this group, or detaches them all."
-                checked={groupCheck(on, group.tools.length)}
+                checkedTip={
+                  lockedGroup
+                    ? hubToolLockTip
+                    : 'Attaches every tool in this group, or detaches them all.'
+                }
+                checkedDisabled={lockedGroup}
+                checked={groupCheck(freeOn, free.length)}
                 onCheckedChange={(tick) =>
                   onToolsChange(
-                    group.tools.map((tool) => tool.name),
+                    free.map((tool) => tool.name),
                     tick,
                   )
                 }
@@ -207,7 +229,8 @@ export const ToolsTab = ({
                       key={tool.name}
                       tool={tool}
                       group={group}
-                      on={tools.includes(tool.name)}
+                      on={isOn(tool.name)}
+                      locked={isHubTool(tool.name)}
                       onToggle={() => onToolsChange([tool.name], !tools.includes(tool.name))}
                     />
                   ))

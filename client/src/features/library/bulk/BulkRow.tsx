@@ -49,6 +49,7 @@ export const BulkRow = ({
   onChange,
   expanded,
   onSelect,
+  locked,
 }: {
   readonly name: string;
   readonly tag: string;
@@ -63,6 +64,8 @@ export const BulkRow = ({
   readonly expanded: boolean;
   /** A click on the row, not its box, opens or closes the details. */
   readonly onSelect: () => void;
+  /** Why the item cannot be staged, when something else decides it; its box is then disabled. */
+  readonly locked?: string | undefined;
 }): ReactElement => {
   const check = shownCheck(change, have, total);
   const note = stagedNote(change, have, total);
@@ -72,8 +75,11 @@ export const BulkRow = ({
       indent
       staged={change !== 'keep'}
       checked={check}
-      checkboxLabel={`${name}: ${have} of ${total} have it`}
-      checkboxTip={boxTip(change, have, total)}
+      checkboxDisabled={locked !== undefined}
+      checkboxLabel={
+        locked === undefined ? `${name}: ${have} of ${total} have it` : `${name}: locked`
+      }
+      checkboxTip={locked ?? boxTip(change, have, total)}
       onCheckedChange={() => onChange(nextItemChange(change, have, total))}
       expanded={expanded}
       onSelect={onSelect}
@@ -85,7 +91,11 @@ export const BulkRow = ({
       />
       <TagCell tag={tag} tip={tagTip} />
       <ScopeCell prose={prose}>{scope}</ScopeCell>
-      <BulkCount have={have} total={total} />
+      {locked === undefined ? (
+        <BulkCount have={have} total={total} />
+      ) : (
+        <span className="text-right font-mono text-small leading-none text-faint">—</span>
+      )}
       <ChevronCell open={expanded} />
     </DenseRow>
   );
