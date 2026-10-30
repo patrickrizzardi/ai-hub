@@ -39,6 +39,10 @@ const paths = {
       <path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" />
     </>
   ),
+  agent: <path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM12 12l8-4.5M12 12v9M12 12L4 7.5" />,
+  file: <path d="M6 3h9l4 4v14H6zM14 3v5h5" />,
+  terminal: <path d="M4 6l5 5-5 5M11 17h9" />,
+  bulb: <path d="M12 3a6 6 0 0 0-3 11v3h6v-3a6 6 0 0 0-3-11zM10 21h4" />,
   warn: (
     <>
       <path d="M12 3l10 18H2z" />

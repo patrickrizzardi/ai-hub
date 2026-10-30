@@ -120,7 +120,21 @@ interface ListItemProps {
   readonly progress?: number;
   /** Click, or Enter or Space while highlighted. In a multi-select list it flips the box. */
   readonly onSelect?: () => void;
+  /**
+   * How deep the row nests in a tree, as with an agent and the agents it dispatched: 1 and 2
+   * indent the row and draw a corner line back to its parent. Rows are listed parent first.
+   */
+  readonly depth?: 0 | 1 | 2;
 }
+
+/** The indent of each depth, and the corner line that joins a nested row to the one above it. */
+const depthClasses = {
+  0: 'ml-2',
+  1: 'ml-[26px]',
+  2: 'ml-11',
+} as const;
+const treeCorner =
+  "relative before:absolute before:-top-1 before:-left-2.5 before:h-[22px] before:w-2 before:rounded-bl-[3px] before:border-b before:border-l before:border-line-solid before:content-['']";
 
 /** The row's bottom edge as a bar: a faint track with `share` percent lit, amber from 80%. */
 const progressEdge = (share: number): CSSProperties => {
@@ -159,6 +173,7 @@ export const ListItem = ({
   dimmed = false,
   progress,
   onSelect,
+  depth = 0,
 }: ListItemProps): ReactElement => {
   const id = useId();
   const listBox = useContext(ListBoxContext);
@@ -177,12 +192,14 @@ export const ListItem = ({
       }}
       style={share === null ? undefined : progressEdge(share)}
       className={cx(
-        'mx-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
+        'mr-2 grid cursor-pointer items-center gap-x-2.5 gap-y-[5px] rounded-control px-2.5 pt-[9px]',
         hasLead ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
         share === null ? 'pb-[9px]' : 'rounded-b-none pb-2.5',
         selected
           ? 'rounded-l-none bg-hover shadow-[inset_2px_0_0_var(--color-acc)]'
           : 'hover:bg-surface-2',
+        depthClasses[depth],
+        depth > 0 && treeCorner,
         dimmed && 'opacity-55',
         active &&
           'group-focus-visible/listbox:outline-1 group-focus-visible/listbox:-outline-offset-1 group-focus-visible/listbox:outline-acc-edge',
