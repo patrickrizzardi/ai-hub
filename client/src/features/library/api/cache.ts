@@ -139,7 +139,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'project':
       swapProject(client, message.row);
       break;
+    case 'session':
     default:
+      // the sessions page owns session rows; the library holds none
       break;
   }
 };
