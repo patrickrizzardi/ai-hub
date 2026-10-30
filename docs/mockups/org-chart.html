@@ -889,6 +889,13 @@
   .pulse.crit {
     background: var(--crit);
   }
+  /* a message in flight takes its line's colour, so the moving arrow says which kind of talk is live */
+  .pulse.del {
+    background: var(--line-delegate);
+  }
+  .pulse.con {
+    background: var(--line-consult);
+  }
   .lchip {
     position: absolute;
     transform: translate(-50%, -50%);
@@ -3340,7 +3347,7 @@
     var SWT = {
       del: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H24" stroke="var(--line-delegate)" stroke-width="1.75" fill="none"/><path d="M23.5 1.5L32 5L23.5 8.5z" fill="var(--line-delegate)"/><circle cx="1.8" cy="5" r="2.2" fill="var(--line-delegate)"/></svg>',
       con: '<svg class="sw" viewBox="0 0 34 10"><path d="M4.5 5H25" stroke="var(--line-consult)" stroke-width="1.75" stroke-dasharray="5 3.5" fill="none"/><path d="M24 1.8L31 5L24 8.2" stroke="var(--line-consult)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="2" cy="5" r="2.2" fill="var(--region)" stroke="var(--line-consult)" stroke-width="1.5"/></svg>',
-      msg: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--dim)" stroke-width="1.25"/><path d="M14 0.5L23 5L14 9.5z" fill="var(--acc)"/></svg>',
+      msg: '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H33" stroke="var(--dim)" stroke-width="1.25"/><path d="M14 0.5L23 5L14 9.5z" fill="var(--line-delegate)"/></svg>',
       trans:
         '<svg class="sw" viewBox="0 0 34 10"><path d="M1 5H24" stroke="var(--faint)" stroke-width="1.25" stroke-dasharray="2 2" fill="none"/><path d="M23.5 1.5L32 5L23.5 8.5z" fill="var(--faint)"/></svg>',
     };
@@ -5421,7 +5428,7 @@
           var n = N[l.to];
           if (!n.ev || l.err) return;
           var rev = n.ev !== 'comm',
-            cls = { comm: '', ask: '', bb: 'warn', fail: 'crit', done: 'ok' }[n.ev] || '',
+            cls = { comm: l.kind, ask: l.kind, bb: 'warn', fail: 'crit', done: 'ok' }[n.ev] || '',
             dur = n.ev === 'comm' ? 2.6 : 3.2;
           fx +=
             pulse(l, rev, cls, dur, 0) + (n.ev === 'comm' ? pulse(l, rev, cls, dur, dur / 2) : '');
@@ -5934,7 +5941,7 @@
         'Consult</h3><p>Purple, dashed, leaving the side of the seat that asks, with the arrowhead on the consultant. Communication only, in any direction; the consultant is read-only and keeps memory across the exchange.</p></div>' +
         '<div class="stc"><h3>' +
         SWT.msg +
-        'Message</h3><p>A cyan chevron moving along a line is a message, travelling in the direction it points: tasks down, questions and debriefs up. Red and amber chevrons are failures and back briefs.</p></div>' +
+        'Message</h3><p>A chevron moving along a line is a message, travelling in the direction it points: tasks down, questions and debriefs up. It takes its line\'s colour, blue on a delegate line and purple on a consult, so you can see which kind of talk is live. Red, amber and green chevrons are failures, back briefs and debriefs.</p></div>' +
         '<div class="stc"><h3>' +
         SWT.trans +
         'Transitive delegate · later</h3><p>' +
