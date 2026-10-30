@@ -832,6 +832,7 @@
 - **Cost later** — A fix to one copy is easy to miss in the other; the wording can drift between the
   agent and item reviews.
 - **Trigger** — The next edit to either `KindOps` object or to `movedText` or `deltaText`.
+
 ## Loose ends in the consult session's context and wording
 
 - **What** — Four small gaps left by the consult tool. A consult session's context breakdown still
