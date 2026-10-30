@@ -95,6 +95,13 @@ export const runningCount = (userId: number): number => {
   return count;
 };
 
+// The ids of the user's sessions that have a turn running in this process (a seat's cap, hubOps.ts).
+export const runningSessionIds = (userId: number): Array<string> => {
+  const ids: Array<string> = [];
+  for (const [sessionId, entry] of running) if (entry.userId === userId) ids.push(sessionId);
+  return ids;
+};
+
 export const isBusy = (sessionId: string): boolean =>
   running.has(sessionId) || holds.has(sessionId);
 

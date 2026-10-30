@@ -254,13 +254,13 @@ const handOver = async (
 };
 
 /*
- * The hub tools the agent lists, bound to this session, its user and the attach its messages came
- * with, under the hub's tool limits as they stand now (claude/tools/settings.ts); null when it
+ * The hub tools the agent lists, bound to this session, its user, its agent (whose seat in the org
+ * chart decides what the tools reach) and the attach its messages came with, under the hub's tool limits as they stand now (claude/tools/settings.ts); null when it
  * lists none. What they dispatch runs through dispatch() with this dispatch's runner and picker.
  */
 const hubToolsOf = async (
   agentTools: Array<string>,
-  { userId, sessionId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
+  { userId, sessionId, agentId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
   runner: Runner,
   picker: RulePicker,
 ): Promise<HubToolSet | null> => {
@@ -269,6 +269,7 @@ const hubToolsOf = async (
   const ops = createHubOps({
     userId,
     sessionId,
+    agentId,
     attach,
     limits,
     dispatch: async (input, text, attachChild) =>
@@ -297,7 +298,12 @@ const startSession = async (
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(text);
   const id = crypto.randomUUID();
-  const hubTools = await hubToolsOf(agent.tools, { userId, sessionId: id, attach }, runner, picker);
+  const hubTools = await hubToolsOf(
+    agent.tools,
+    { userId, sessionId: id, agentId: agent.id, attach },
+    runner,
+    picker,
+  );
   const [options, rules] = await Promise.all([
     buildRunOptions(agent, cwd, title, hubTools),
     loadRelevanceRules(agent),
@@ -370,7 +376,7 @@ const continueSession = async (
             session.title ?? sessionTitle(text),
             await hubToolsOf(
               agent.tools,
-              { userId, sessionId: session.id, attach },
+              { userId, sessionId: session.id, agentId, attach },
               runner,
               picker,
             ),
