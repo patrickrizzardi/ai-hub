@@ -1,0 +1,131 @@
+import type { ComponentProps, ReactElement } from 'react';
+import { useRef, useState } from 'react';
+
+import type { CanvasApi, View } from '@/components/canvas/Canvas';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
+import { Panel, Regions } from '@/components/ui/Panel';
+import { Spinner } from '@/components/ui/Spinner';
+
+import { LineLegend } from '../LineKey';
+import type { OrgView } from '../OrgHeader';
+import { OrgHeader } from '../OrgHeader';
+import { NODE_H, NODE_W } from './layout';
+import { RunningCanvas } from './RunningCanvas';
+import { RunningSide } from './RunningSide';
+import { StateKey } from './StateKey';
+import type { Running } from './useRunning';
+import { useRunning } from './useRunning';
+
+interface RunningViewProps {
+  readonly onViewChange: (view: OrgView) => void;
+  /** The camera as the person left it, so coming back to Running finds the chart where it was. */
+  readonly savedView: View | null;
+  readonly onSaveView: (view: View) => void;
+  /** Shows only this project's trees: the Projects page's variant of the same view. */
+  readonly projectId?: number;
+}
+
+const ATTENTION = new Set(['need', 'fail', 'stall']);
+
+/* The canvas, or the spinner and the error that stand in for it while the sessions load or fail to. */
+const Body = ({
+  running,
+  ...canvas
+}: Omit<ComponentProps<typeof RunningCanvas>, 'running'> & {
+  readonly running: Running;
+}): ReactElement => {
+  if (running.status === 'pending') {
+    return (
+      <div className="grid h-full place-items-center">
+        <Spinner label="Loading the sessions" />
+      </div>
+    );
+  }
+  if (running.status === 'error') {
+    return (
+      <EmptyState
+        className="h-full"
+        title="The sessions could not be loaded"
+        description={running.failure ?? 'The hub did not answer.'}
+        action={
+          <Button variant="secondary" onClick={running.retry}>
+            Try again
+          </Button>
+        }
+      />
+    );
+  }
+  return <RunningCanvas running={running} {...canvas} />;
+};
+
+/**
+ * The Running view of the Org chart: one tree per project lead on the shared canvas, drawn live
+ * from the sessions the hub pushes, with the "Running now" column beside it. Clicking a session
+ * traces its path back to its lead and opens its detail; the detail links to the Sessions page.
+ */
+export const RunningView = ({
+  onViewChange,
+  savedView,
+  onSaveView,
+  projectId,
+}: RunningViewProps): ReactElement => {
+  const running = useRunning(projectId);
+  const canvas = useRef<CanvasApi>(null);
+  const [picked, setPicked] = useState<string | null>(null);
+  const selectedId = picked !== null && running.sessions.has(picked) ? picked : null;
+  const nodes = [...running.sessions.values()];
+  const attention = nodes.filter((node) => ATTENTION.has(node.state)).length;
+  const projects = new Set(nodes.map((node) => node.projectId)).size;
+
+  // a row in the column flies the camera to its session; a click on the canvas already has it in view
+  const jumpTo = (id: string): void => {
+    setPicked(id);
+    const box = running.layout.boxes[id];
+    if (box !== undefined) {
+      canvas.current?.centreOn(box.x + NODE_W / 2, box.y + NODE_H / 2);
+    }
+  };
+
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <OrgHeader
+        view="running"
+        onViewChange={onViewChange}
+        chips={
+          <>
+            <Badge tone="accent">
+              {nodes.length} {nodes.length === 1 ? 'session' : 'sessions'} · {projects}{' '}
+              {projects === 1 ? 'project' : 'projects'}
+            </Badge>
+            {attention === 0 ? null : <Badge tone="warn">{attention} need a look</Badge>}
+          </>
+        }
+        note="Live, one tree per project, rooted at the session that started the work"
+      />
+      <Regions
+        columns="minmax(0,1fr) 322px"
+        className="max-lg:grid-cols-1 max-lg:grid-rows-[minmax(420px,70vh)_auto]"
+      >
+        <Panel tone="work" aria-label="Running sessions">
+          <LineLegend hint="Click a session to trace its path back to the start" />
+          <div className="relative min-h-0 flex-1">
+            <Body
+              running={running}
+              selectedId={selectedId}
+              onSelect={setPicked}
+              canvasRef={canvas}
+              savedView={savedView}
+              onSaveView={onSaveView}
+            />
+          </div>
+          <StateKey />
+        </Panel>
+        <Panel tone="rail" aria-label="Running now">
+          <RunningSide running={running} selectedId={selectedId} onSelect={jumpTo} />
+        </Panel>
+      </Regions>
+    </div>
+  );
+};

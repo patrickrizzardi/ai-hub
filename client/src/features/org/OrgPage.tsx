@@ -5,12 +5,13 @@ import { useSearchParams } from 'react-router';
 import type { View } from '@/components/canvas/Canvas';
 
 import { DesignView } from './design/DesignView';
-import { LiveViews } from './LiveViews';
 import type { OrgView } from './OrgHeader';
 import { orgViews } from './OrgHeader';
+import { RunningView } from './running/RunningView';
+import { StatesView } from './running/StatesView';
 
 /**
- * The Org chart page: Design, Running and States views over one canvas. The view is kept in the
+ * The Org chart page: Design and Running views over one canvas, and the States key. The view is kept in the
  * address (?view=running), so Back, Forward and a link change it, and each view's camera is kept
  * while the page is open, so switching away and back finds the chart where it was.
  */
@@ -26,9 +27,12 @@ export const OrgPage = (): ReactElement => {
       cameras.current[view] = camera;
     },
   };
-  return view === 'design' ? (
-    <DesignView view={view} {...props} />
+  if (view === 'running') {
+    return <RunningView {...props} />;
+  }
+  return view === 'states' ? (
+    <StatesView onViewChange={props.onViewChange} />
   ) : (
-    <LiveViews view={view} {...props} />
+    <DesignView view={view} {...props} />
   );
 };

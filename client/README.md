@@ -29,7 +29,7 @@ src/
   components/ui/      atoms: one small typed component per file, no feature knowledge
   components/canvas/  the infinite canvas (pan, zoom, minimap, shortcuts) and what every view of it
                       shares: the line router, the line layer and the notice card. The org chart's
-                      Design view uses it; Running and the Projects page will
+                      Design and Running views use it; the Projects page will
   features/<feature>/ one folder per page or domain (hub, library, sessions, org, dev); its pages,
                       its components and its data hooks
   lib/                plain TypeScript with no React: class-name join, clamp, sort helpers
@@ -69,7 +69,11 @@ dialogs sit on a 1px hairline ring rather than a drop shadow.
 
 ## Pages
 
-`/library` edits agents, rules and runbooks. `/sessions` is the Sessions page: your sessions on the
+`/org` is the Org chart: Design edits seats and lines on the canvas, Running draws the live session
+trees (one per project lead, from `features/org/running`), and States is the key to what a node, a
+line and a chevron mean. Running reads every session over GET, keeps it live from the socket's pushed
+session rows (the Sessions page's cache) and `flow` messages, and takes a `projectId` to show one
+project's trees, which is how the Projects page will reuse it. `/library` edits agents, rules and runbooks. `/sessions` is the Sessions page: your sessions on the
 left (top-level only, with search, filter chips and sort), the open one's conversation in the middle,
 and the dispatch tree with the selected agent's stream on the right. It composes the session atoms
 and the Library's list parts, and reads through the Library's request and socket plumbing

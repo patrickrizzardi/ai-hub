@@ -139,7 +139,8 @@ export const fakeSessionsServer = (): SessionsServer => {
       }
       requests.push({ method: init?.method ?? 'GET', path });
       if (path === '/sessions') {
-        return json([tree[0]]);
+        // topLevel=true lists only what you started; without it every session, dispatched ones too
+        return json(url.searchParams.get('topLevel') === 'true' ? [tree[0]] : tree);
       }
       if (path === `/sessions/${rootId}/tree`) {
         return json(tree);
@@ -162,13 +163,15 @@ export const fakeSessionsServer = (): SessionsServer => {
   return { transport, socket, requests };
 };
 
-/** The Sessions page at `entry`, wired to `transport`, with retries off so a failure shows at once. */
-export const SessionsHarness = ({
+/** A page at `entry`, wired to `transport`, with retries off so a failure shows at once. */
+export const HubHarness = ({
   transport,
   entry,
+  children,
 }: {
   readonly transport: Transport;
   readonly entry: string;
+  readonly children: ReactElement;
 }): ReactElement => {
   const [client] = useState(
     () =>
@@ -180,11 +183,22 @@ export const SessionsHarness = ({
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <TransportProvider transport={transport}>
-          <MemoryRouter initialEntries={[entry]}>
-            <SessionsPage />
-          </MemoryRouter>
+          <MemoryRouter initialEntries={[entry]}>{children}</MemoryRouter>
         </TransportProvider>
       </TooltipProvider>
     </QueryClientProvider>
   );
 };
+
+/** The Sessions page at `entry`. */
+export const SessionsHarness = ({
+  transport,
+  entry,
+}: {
+  readonly transport: Transport;
+  readonly entry: string;
+}): ReactElement => (
+  <HubHarness transport={transport} entry={entry}>
+    <SessionsPage />
+  </HubHarness>
+);

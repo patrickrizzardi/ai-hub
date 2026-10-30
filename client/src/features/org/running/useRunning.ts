@@ -1,0 +1,224 @@
+import { useCallback, useMemo, useState } from 'react';
+
+import type { Scene } from '@/components/canvas/routing';
+import { routeScene } from '@/components/canvas/routing';
+import { useAgents, useProjects } from '@/features/library/api/queries';
+import { useAllSessions, useSessionTrees } from '@/features/sessions/api/queries';
+import type { FlowMessage, SessionTreeEntry, SessionView } from '@/features/sessions/api/types';
+import { useSessionSocket } from '@/features/sessions/api/useSessionSocket';
+import { inBackground } from '@/lib/background';
+import { useNow } from '@/lib/clock';
+
+import type { RunLayout } from './layout';
+import { layoutTrees } from './layout';
+import type { ProjectTree, RunState, Via } from './sessionTrees';
+import { buildTrees, dispatcherOf, runState } from './sessionTrees';
+
+/** A tree stays up this long after its last session ran, so a finished run can be read before it leaves. */
+const RECENT_MS = 30 * 60_000;
+/** The most flow animations held at once, and how long one that never played is kept. */
+const MAX_FLOWS = 40;
+const FLOW_KEEP_MS = 10_000;
+
+const noSessions: ReadonlyArray<string> = [];
+
+export interface RunningSession {
+  readonly id: string;
+  /** The freshest row: the tree entry (which carries the cost) when loaded, else the list row. */
+  readonly session: SessionView;
+  readonly ownCostMicros: number | null;
+  readonly agentName: string;
+  readonly state: RunState;
+  readonly dispatched: boolean;
+  readonly lead: boolean;
+  readonly projectId: number;
+  readonly parentId: string | null;
+  readonly via: Via | null;
+}
+
+/** One hub message to animate on the line between a session and the one that dispatched it. */
+export interface FlowItem {
+  readonly key: number;
+  readonly at: number;
+  readonly from: string;
+  readonly to: string;
+  readonly line: FlowMessage['line'];
+  readonly what: FlowMessage['what'];
+}
+
+export interface Running {
+  readonly status: 'pending' | 'error' | 'ready';
+  readonly failure: string | null;
+  readonly retry: () => void;
+  readonly trees: ReadonlyArray<ProjectTree>;
+  readonly layout: RunLayout;
+  readonly scene: Scene;
+  readonly sessions: ReadonlyMap<string, RunningSession>;
+  readonly projectName: (projectId: number) => string;
+  readonly flows: ReadonlyArray<FlowItem>;
+  readonly endFlow: (key: number) => void;
+}
+
+/** The sessions on the path from `id` back to its lead, itself included. */
+export const pathTo = (
+  id: string | null,
+  sessions: ReadonlyMap<string, RunningSession>,
+): ReadonlySet<string> => {
+  const path = new Set<string>();
+  let current = id === null ? undefined : sessions.get(id);
+  while (current !== undefined && !path.has(current.id)) {
+    path.add(current.id);
+    current = current.parentId === null ? undefined : sessions.get(current.parentId);
+  }
+  return path;
+};
+
+const isActive = (session: SessionView, cutoff: number): boolean =>
+  session.state !== 'idle' ||
+  session.asking ||
+  (session.lastRunAt !== null && Date.parse(session.lastRunAt) >= cutoff);
+
+/** The session at the top of `id`'s dispatch chain, among the loaded ones. */
+const topOf = (id: string, byId: ReadonlyMap<string, SessionView>): string => {
+  let current = id;
+  for (let steps = 0; steps < byId.size; steps += 1) {
+    const parent = byId.get(current)?.parentSessionId;
+    if (parent === null || parent === undefined || !byId.has(parent)) {
+      break;
+    }
+    current = parent;
+  }
+  return current;
+};
+
+const reducedMotion = (): boolean =>
+  typeof globalThis.matchMedia === 'function' &&
+  globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * The Running view's data: every session over GET, kept live by the socket's pushed rows (one
+ * cache, shared with the Sessions page) and its `flow` messages, grouped into one tree per project
+ * lead and laid out. A tree is shown while any of its sessions is working or ran in the last half
+ * hour. `projectId` keeps only that project's trees: the Projects page's variant of the same view.
+ */
+export const useRunning = (projectId?: number): Running => {
+  const all = useAllSessions();
+  const agents = useAgents();
+  const projects = useProjects();
+  const now = useNow();
+  const minute = Math.floor(now / 60_000);
+  const [flows, setFlows] = useState<ReadonlyArray<FlowItem>>([]);
+
+  const addFlow = useCallback((message: FlowMessage): void => {
+    if (reducedMotion()) {
+      return;
+    }
+    const at = Date.now();
+    setFlows((held) => [
+      ...held.filter((flow) => at - flow.at < FLOW_KEEP_MS).slice(1 - MAX_FLOWS),
+      {
+        key: (held.at(-1)?.key ?? 0) + 1,
+        at,
+        from: message.fromSessionId,
+        to: message.toSessionId,
+        line: message.line,
+        what: message.what,
+      },
+    ]);
+  }, []);
+  const endFlow = useCallback((key: number): void => {
+    setFlows((held) => held.filter((flow) => flow.key !== key));
+  }, []);
+  useSessionSocket({ follow: noSessions, onFlow: addFlow });
+
+  const rows = all.data;
+  const byId = useMemo(
+    () => new Map<string, SessionView>((rows ?? []).map((row) => [row.id, row])),
+    [rows],
+  );
+  const trees = useMemo(
+    () =>
+      buildTrees(rows ?? []).filter((tree) => {
+        const cutoff = minute * 60_000 - RECENT_MS;
+        return (
+          (projectId === undefined || tree.projectId === projectId) &&
+          tree.nodes.some((node) => isActive(node.session, cutoff))
+        );
+      }),
+    [rows, projectId, minute],
+  );
+  const roots = useMemo(
+    () => [...new Set(trees.map((tree) => topOf(tree.leadId, byId)))],
+    [trees, byId],
+  );
+  const costed = useSessionTrees(roots);
+
+  const agentNames = useMemo(
+    () => new Map((agents.data ?? []).map((agent) => [agent.id, agent.name])),
+    [agents.data],
+  );
+  const sessions = useMemo(() => {
+    const entries = new Map<string, SessionTreeEntry>(costed.map((entry) => [entry.id, entry]));
+    const out = new Map<string, RunningSession>();
+    for (const tree of trees) {
+      for (const node of tree.nodes) {
+        const entry = entries.get(node.session.id);
+        const session = entry ?? node.session;
+        const dispatched = dispatcherOf(session, byId) !== undefined;
+        out.set(session.id, {
+          id: session.id,
+          session,
+          ownCostMicros: entry?.ownCostMicros ?? null,
+          agentName:
+            session.agentId === null
+              ? 'deleted agent'
+              : (agentNames.get(session.agentId) ?? 'agent'),
+          state: runState(session, dispatched),
+          dispatched,
+          lead: node.parentId === null,
+          projectId: tree.projectId,
+          parentId: node.parentId,
+          via: node.via,
+        });
+      }
+    }
+    return out;
+  }, [trees, costed, byId, agentNames]);
+
+  const layout = useMemo(() => layoutTrees(trees), [trees]);
+  const scene = useMemo(
+    () =>
+      routeScene(layout.boxes, layout.delegates, layout.consults, (id) => {
+        const found = sessions.get(id);
+        return found === undefined ? 'a session' : found.agentName;
+      }),
+    [layout, sessions],
+  );
+  const projectNames = useMemo(
+    () => new Map((projects.data ?? []).map((project) => [project.id, project.name])),
+    [projects.data],
+  );
+  const projectName = useCallback(
+    (id: number): string => projectNames.get(id) ?? 'project',
+    [projectNames],
+  );
+
+  let status: Running['status'] = 'ready';
+  if (all.isPending) {
+    status = 'pending';
+  } else if (all.isError) {
+    status = 'error';
+  }
+  return {
+    status,
+    failure: all.error?.message ?? null,
+    retry: () => inBackground(all.refetch()),
+    trees,
+    layout,
+    scene,
+    sessions,
+    projectName,
+    flows,
+    endFlow,
+  };
+};
