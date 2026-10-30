@@ -8,7 +8,9 @@ import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
  * The wake-up (sessions/reports.ts), when a session the agent dispatched has finished and it was
  * not waiting for it: the session's report, the same text wait_for_agents gives, and a line on
  * what to do next. It is delivered like any message to the agent, starting a run when the agent is
- * idle and going into its running run otherwise. The nudges are described below.
+ * idle and going into its running run otherwise. A back brief's wake-up says that is what it is and
+ * leaves the next step to the report's own approve-or-addendum line (claude/tools/contract.ts). The
+ * back brief messages and the nudges are described below.
  *
  * A transcript shows each flagged as the hub's (transcript.ts, withoutHubMessage). A message is
  * taken for the hub's when its whole text is one such block; a user who types one in that exact
@@ -25,8 +27,50 @@ export const WAKE_UP_INTRO =
 export const WAKE_UP_GUIDANCE =
   'To follow up on the same job, send to this sessionId with dispatch_agent: the agent keeps its memory of what it did. For a new job, or once its context has grown large, dispatch a fresh agent instead: it starts lean.';
 
+export const BACK_BRIEF_WAKE_UP_INTRO =
+  'An agent you dispatched has sent its back brief. This message is from the hub, not from the user.';
+
 export const wakeUpMessage = (report: AgentReport): string =>
-  [OPEN, WAKE_UP_INTRO, reportText(report), WAKE_UP_GUIDANCE, CLOSE].join('\n');
+  report.backBrief
+    ? [OPEN, BACK_BRIEF_WAKE_UP_INTRO, reportText(report), CLOSE].join('\n')
+    : [OPEN, WAKE_UP_INTRO, reportText(report), WAKE_UP_GUIDANCE, CLOSE].join('\n');
+
+/*
+ * The back brief (hubOps.ts): a delegate dispatched along a delegate line whose back brief switch
+ * is on starts in brief mode, and its first message is the hub's block saying what to do, then its
+ * dispatcher's task as it was written. A message to it while it is still in brief mode is an
+ * addendum: the hub's block, then the dispatcher's text. The approval turns it to work and opens
+ * with the hub's block, then the dispatcher's text when it gave one.
+ */
+export const backBriefMessage = (task: string): string =>
+  [
+    [
+      OPEN,
+      'This is a back brief. The agent that dispatched you sent the task below. This message is from the hub, not from the user.',
+      'Do NOT start the work. Restate the task in your own words, say how you will carry it out and what you will check, and list your assumptions and any questions. Until your dispatcher approves, only Read, Grep and Glob run. Then stop: your dispatcher will approve your plan or send an addendum.',
+      CLOSE,
+    ].join('\n'),
+    task,
+  ].join('\n\n');
+
+export const addendumMessage = (text: string): string =>
+  [
+    [
+      OPEN,
+      'The agent that dispatched you sent an addendum to your task, below, instead of approving your back brief. This message is from the hub, not from the user.',
+      'Do NOT start the work yet. Brief again: restate the task with the addendum folded in, say how you will carry it out and what you will check, and list your assumptions and any questions. Then stop and wait for approval.',
+      CLOSE,
+    ].join('\n'),
+    text,
+  ].join('\n\n');
+
+export const APPROVAL_TEXT =
+  'Approved. Start the work. Your dispatcher approved your back brief, so every tool you have now runs. This message is from the hub, not from the user.';
+
+export const approvalMessage = (text: string): string => {
+  const block = [OPEN, APPROVAL_TEXT, CLOSE].join('\n');
+  return text.trim() === '' ? block : [block, text].join('\n\n');
+};
 
 /*
  * The first message of a consultant (consult_agent, hubOps.ts): the hub's block saying what the

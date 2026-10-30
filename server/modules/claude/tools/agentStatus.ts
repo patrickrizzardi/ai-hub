@@ -22,7 +22,9 @@ const inputSchema = {
 
 const entryText = (entry: StatusEntry, now: number): string => {
   const ran = entry.runMs === null ? '' : ` for ${durationText(entry.runMs)}`;
-  const state = entry.running ? `running${ran}` : 'idle';
+  const plain = entry.running ? `running${ran}` : 'idle';
+  const brief = entry.running ? 'writing its back brief' : 'its back brief awaits your approval';
+  const state = entry.backBrief ? `${plain}, ${brief}` : plain;
   const context =
     entry.contextTokens === null || entry.contextWindow === null
       ? 'context size not known yet'

@@ -25,7 +25,8 @@ import type { Harness } from './harness';
  * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
- * one Medium-tier flow; the question rules are their own table (sessions/questions.test.ts).
+ * one Medium-tier flow; the question rules are their own table (sessions/questions.test.ts). The
+ * back brief is one Medium-tier flow; its brief mode's tool rule is two rows of the hook's table.
  */
 
 interface Run {
@@ -954,6 +955,85 @@ describe('asking the agent that dispatched you', () => {
   );
 });
 
+describe('the back brief', () => {
+  // Medium tier (the back brief flow; the brief mode's tool rule is its own row pair,
+  // claude/modeHook.test.ts). Bug caught: a delegate on a back brief line started without the read
+  // hook or the hub's block, or one on a line with the switch off started briefing; the dispatcher
+  // not told the report is a back brief and how to answer it; an addendum starting the work; an
+  // approval not stored (the next message still briefing) or approve accepted for a session not
+  // in brief mode; agent_status not showing the wait.
+  test(
+    'a delegate briefs first, an addendum re-briefs, and an approval starts the work',
+    async () => {
+      const w = await setUp();
+      const briefer = await extraAgent(w, 'Briefer', ['Read', 'Write']);
+      const briefLine = await line(w.user, w.managerSeat, await seat(w.user, briefer));
+      expect(
+        (await h.api(w.user, 'PATCH', `/api/v1/org/lines/${briefLine}`, { backBrief: true }))
+          .status,
+      ).toBe(200);
+      const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE brief-m manage');
+      const call = toolsOf(manager);
+      const runsOf = (sessionId: string): Array<Run> =>
+        runs.filter((run) => run.sessionId === sessionId);
+      const reported = async (count: number): Promise<string> =>
+        until(() => manager.sent[count - 1]);
+
+      const child = dispatched(
+        await call('dispatch_agent', { agentId: briefer, projectId: w.alpha, text: 'Paint it.' }),
+      );
+      const [first] = await until(() => (runsOf(child).length === 1 ? runsOf(child) : undefined));
+      expect(first?.prompt).toStartWith('<hub-message>\nThis is a back brief.');
+      expect(first?.prompt).toEndWith('\n\nPaint it.');
+      expect(first?.options.hooks?.PreToolUse).toHaveLength(1);
+      expect(first?.options.readOnlyProject).toBeUndefined();
+      const brief = await reported(1);
+      expect(brief).toContain('An agent you dispatched has sent its back brief.');
+      expect(brief).toContain(`approve it, call dispatch_agent with sessionId ${child}`);
+      expect(textOf(await call('agent_status', { sessionIds: [child] }))).toContain(
+        'idle, its back brief awaits your approval',
+      );
+
+      await call('dispatch_agent', { sessionId: child, text: 'Use blue.' });
+      const addendum = await until(() => runsOf(child)[1]);
+      expect(addendum.prompt).toStartWith('<hub-message>\nThe agent that dispatched you sent an');
+      expect(addendum.prompt).toEndWith('\n\nUse blue.');
+      expect(addendum.options.hooks?.PreToolUse).toHaveLength(1);
+      expect(await reported(2)).toContain('This is a back brief, awaiting your approval');
+
+      await call('dispatch_agent', { sessionId: child, text: '', approve: true });
+      const approved = await until(() => runsOf(child)[2]);
+      expect(approved.prompt).toStartWith('<hub-message>\nApproved. Start the work.');
+      expect(approved.options.hooks?.PreToolUse).toBeUndefined();
+      expect(await reported(3)).toStartWith(
+        '<hub-message>\nAn agent you dispatched has finished its work.',
+      );
+      // stored: a later message is read from the row, runs unrestricted and is no addendum
+      await call('dispatch_agent', { sessionId: child, text: 'And the fence.' });
+      const later = await until(() => runsOf(child)[3]);
+      expect([later.prompt, later.options.hooks?.PreToolUse]).toEqual([
+        'And the fence.',
+        undefined,
+      ]);
+      expect(
+        textOf(await call('dispatch_agent', { sessionId: child, text: '', approve: true })),
+      ).toBe(
+        `Dispatch refused: session ${child} is not waiting for a back brief approval, so there is nothing to approve. Send your message without approve.`,
+      );
+
+      // the worker's line has the switch off, so it starts on the task as written
+      const plain = dispatched(
+        await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'Mow it.' }),
+      );
+      const plainRun = await until(() => runsOf(plain)[0]);
+      expect([plainRun.prompt, plainRun.options.hooks?.PreToolUse]).toEqual(['Mow it.', undefined]);
+      await reported(5);
+      release('brief-m');
+    },
+    LIVENESS,
+  );
+});
+
 describe("the hub tools in an agent's context breakdown", () => {
   // Low tier, named by the brief: the owner reads the breakdown to see what fills an agent's
   // context outside his control. Bug caught: the hub tools' descriptions and schemas missing from
@@ -1041,6 +1121,12 @@ describe("the hub tools in an agent's context breakdown", () => {
       });
       // a seat with delegate lines is also told its agents may ask it questions
       expect(before.lineContext.map((block) => block.kind)).toEqual(['delegate', 'answer']);
+      // a seat dispatched from above is told its closing reply is a done / not done checklist
+      const worker = (await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`)).json
+        .contextBreakdown as ContextBreakdown;
+      expect(worker.lineContext.find((block) => block.kind === 'debrief')?.text).toContain(
+        'the items you have done and the items you have not done',
+      );
       // the stub meter counts characters, and the item adds the one join to the part before it
       const item = before.items.find((candidate) => candidate.kind === 'lineContext');
       expect(item?.tokens).toBeGreaterThan(original.length);

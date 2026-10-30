@@ -5,12 +5,15 @@ import { LineContextBlockSchema } from './ContextBreakdown';
 import { RunOutcomeSchema } from './Run';
 
 /*
- * What a session may do (migration 37). work: whatever its agent's tools allow. consult: a
+ * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
  * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
  * Glob in a project mounted read-only, and has no hub tools (server/modules/claude/modeHook.ts).
- * Fixed when the session starts and kept on every later run.
+ * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
+ * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
+ * tools are served but refused) until its dispatcher approves, which turns it to work.
+ * Set when the session starts and kept on every later run; the approval is the one change.
  */
-export const sessionModes = ['work', 'consult'] as const;
+export const sessionModes = ['work', 'consult', 'brief'] as const;
 
 export const SessionModeSchema = v.picklist(sessionModes);
 

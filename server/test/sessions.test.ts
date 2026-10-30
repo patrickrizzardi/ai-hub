@@ -1620,6 +1620,7 @@ describe("a session's transcript", () => {
     error: null,
     runMs: 1200,
     tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
+    backBrief: false,
   });
 
   // The entries of a real two-message turn as the SDK mirrors them, in the shapes a live run

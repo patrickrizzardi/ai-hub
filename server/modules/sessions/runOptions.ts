@@ -25,7 +25,9 @@ import { recordRuleInjections } from './ruleInjections';
  * A consult session's turn (shared/validation/Session.ts SessionMode) also gets the mode hook,
  * which denies every tool but Read, Grep and Glob (claude/modeHook.ts), and its project folder
  * mounted read-only. It is never served hub tools, so their names leave its tool list; its other
- * tools stay listed and the hook refuses them.
+ * tools stay listed and the hook refuses them. A brief session's turn gets the same hook, which
+ * refuses everything but those three, its hub tools included, while its project stays writable
+ * and its hub tools stay served: the hook alone holds it until its back brief is approved.
  */
 export const buildRunOptions = async (
   agent: AgentView,
@@ -40,7 +42,7 @@ export const buildRunOptions = async (
   const { runbooks, rules } = await loadContextRows(agent);
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
-  const hooks = consult ? { ...globHooks, ...modeHooks(() => mode) } : globHooks;
+  const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,

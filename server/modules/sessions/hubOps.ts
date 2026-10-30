@@ -21,6 +21,7 @@ import { LibraryError } from '../library/errors';
 import { addressableTarget, consultReach, delegateReach } from '../org/reach';
 import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
+import { briefedSend, briefedStart } from './backBrief';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import {
   answerQuestion,
@@ -50,6 +51,9 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from '.
  * caller's; a session the user started, a sibling's and another user's are never reachable. An
  * agent whose definition has no seat reaches nothing. Removing a line cuts the dispatcher off from
  * the sessions it dispatched along it; their results still reach it when they finish.
+ *
+ * A delegate line whose back brief switch is on starts the agent in brief mode, and a send to it
+ * is an approval or an addendum (backBrief.ts).
  *
  * consult works the same way along consult lines, drawn in either direction: a new consultant may be
  * asked only of a definition the caller's seat has a consult line with, and runs as a read-only
@@ -103,7 +107,14 @@ export interface HubContext extends HubCaller {
           // the session's title, when it is not to be made from the first message
           title?: string;
         }
-      | { userId: number; sessionId: string; interrupt: boolean; skipRelevance: boolean },
+      | {
+          userId: number;
+          sessionId: string;
+          interrupt: boolean;
+          skipRelevance: boolean;
+          // the mode the session switches to before this message; absent is no change
+          mode?: SessionMode;
+        },
     text: string,
     attach: (sessionId: string) => Emit,
   ) => Promise<string>;
@@ -302,27 +313,32 @@ interface Resolved {
 const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Promise<Resolved> => {
   if ('sessionId' in request) {
     const { sessionId, seat } = await addressable(caller, request.sessionId, await lineage(caller));
+    const { text, mode } = briefedSend(sessionId, seat.mode, request);
     return {
       input: {
         userId: caller.userId,
         sessionId,
         interrupt: request.interrupt,
         skipRelevance: false,
+        ...(mode === undefined ? {} : { mode }),
       },
-      text: request.text,
+      text,
       seat,
     };
   }
+  const seat = dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId);
+  const { text, mode, title } = briefedStart(seat.backBrief, request.text);
   return {
     input: {
       userId: caller.userId,
       agentId: request.agentId,
       projectId: request.projectId,
       parentSessionId: caller.sessionId,
-      mode: 'work',
+      mode,
+      ...(title === undefined ? {} : { title }),
     },
-    text: request.text,
-    seat: dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId),
+    text,
+    seat,
   };
 };
 
@@ -518,6 +534,7 @@ const statusOf = (session: Session): StatusEntry => ({
   contextTokens: session.contextTokens,
   contextWindow: session.contextWindow,
   lastActivity: lastActivity(session.id) ?? session.updatedAt,
+  backBrief: session.mode === 'brief',
 });
 
 const createStatus =
@@ -536,7 +553,7 @@ const createStatus =
           userId: caller.userId,
           parentSessionId: caller.sessionId,
           [Op.or]: [
-            { mode: 'work', agentId: agentIds(delegates) },
+            { mode: ['work', 'brief'], agentId: agentIds(delegates) },
             { mode: 'consult', agentId: agentIds(consultants) },
           ],
         },

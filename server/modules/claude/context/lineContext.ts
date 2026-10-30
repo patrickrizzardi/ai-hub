@@ -122,11 +122,83 @@ const answerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null>
   };
 };
 
+// The agents the seat dispatches along a line whose back brief switch is on, and how to answer one.
+const approveBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const targets = (await delegateReach(userId, agentId)).targets.filter((line) => line.backBrief);
+  if (targets.length === 0) return null;
+  const title = 'Back briefs from agents you dispatch';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'These agents send you a back brief before they start, because their delegate line from ' +
+        'your seat asks for one:',
+      '',
+      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      '',
+      'When you dispatch one of them as a new agent, its first run restates the task and how it ' +
+        'will carry it out, and does not start the work: until you approve, it can only read ' +
+        'files. Its back brief reaches you like any report, from wait_for_agents or as a ' +
+        '<hub-message>, marked as a back brief. Approve it with dispatch_agent, giving its ' +
+        'sessionId and approve: true; any text you add goes with the approval, and the agent then ' +
+        'starts the work. To change the task instead, send an addendum with dispatch_agent, its ' +
+        'sessionId and your text, without approve: it briefs you again. Approve only once the back ' +
+        'brief has reached you.',
+    ].join('\n'),
+  };
+};
+
+// The agents above the seat whose line to it asks for a back brief.
+const backBriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const targets = (await delegatorReach(userId, agentId)).targets.filter((line) => line.backBrief);
+  if (targets.length === 0) return null;
+  const title = 'Your back brief';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'When one of these agents dispatches you, your first run is a back brief:',
+      '',
+      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      '',
+      'Restate the task in your own words, say how you will carry it out and what you will ' +
+        'check, and list your assumptions and any questions. Do not start the work: until the ' +
+        'agent that dispatched you approves, only Read, Grep and Glob run and every other tool is ' +
+        'refused, ask_agent included, so put your questions in the back brief. Then stop. Your ' +
+        'dispatcher either approves, and you start the work, or sends an addendum, and you brief ' +
+        'again.',
+    ].join('\n'),
+  };
+};
+
+// What the seat's closing reply is when an agent above it dispatched it.
+const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const { targets } = await delegatorReach(userId, agentId);
+  if (targets.length === 0) return null;
+  const title = 'Your closing reply';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'When an agent dispatched you, your closing reply goes to that agent. When you finish the ' +
+        'work, end your closing reply with a short checklist: the items you have done and the ' +
+        'items you have not done. Put anything you found that is outside your task under a ' +
+        'separate heading after the checklist, not in it.',
+    ].join('\n'),
+  };
+};
+
 const BLOCKS: Record<string, (seat: Seat) => Promise<BlockText | null>> = {
   delegate: delegateBlock,
+  approve: approveBlock,
   consult: consultBlock,
   ask: askBlock,
+  backBrief: backBriefBlock,
   answer: answerBlock,
+  debrief: debriefBlock,
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.

@@ -21,6 +21,8 @@ export interface DelegateTarget {
   name: string;
   // the seat's cap on running sessions of this definition; null is no cap
   maxRunning: number | null;
+  // the line's startup back brief switch; only a delegate line can have it on
+  backBrief: boolean;
 }
 
 export interface DelegateReach {
@@ -34,11 +36,20 @@ interface ReachRow {
   agentId: number | null;
   name: string | null;
   maxRunning: number | null;
+  backBrief: boolean | null;
 }
+
+// The rows as targets: a seat-only row (no line) is the caller's seat with nothing reached.
+const targetsOf = (rows: Array<ReachRow>): Array<DelegateTarget> =>
+  rows.flatMap(({ agentId, name, maxRunning, backBrief }) =>
+    agentId === null || name === null
+      ? []
+      : [{ agentId, name, maxRunning, backBrief: backBrief === true }],
+  );
 
 export const delegateReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
-    `SELECT "to"."agentId", "a"."name", "to"."maxRunning"
+    `SELECT "to"."agentId", "a"."name", "to"."maxRunning", "l"."backBrief"
      FROM "orgSeats" AS "from"
      LEFT JOIN "orgLines" AS "l" ON "l"."fromSeatId" = "from"."id" AND "l"."kind" = 'delegate'
      LEFT JOIN "orgSeats" AS "to" ON "to"."id" = "l"."toSeatId"
@@ -47,19 +58,14 @@ export const delegateReach = async (userId: number, agentId: number): Promise<De
      ORDER BY "a"."name", "to"."agentId"`,
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
-  return {
-    seated: rows.length > 0,
-    targets: rows.flatMap(({ agentId: target, name, maxRunning }) =>
-      target === null || name === null ? [] : [{ agentId: target, name, maxRunning }],
-    ),
-  };
+  return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
 // The seats with a delegate line to the caller's seat: the agents that may dispatch it, and so the
 // ones it may ask (ask_agent), when one of them dispatched it.
 export const delegatorReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
-    `SELECT "above"."agentId", "a"."name", "above"."maxRunning"
+    `SELECT "above"."agentId", "a"."name", "above"."maxRunning", "l"."backBrief"
      FROM "orgSeats" AS "me"
      LEFT JOIN "orgLines" AS "l" ON "l"."toSeatId" = "me"."id" AND "l"."kind" = 'delegate'
      LEFT JOIN "orgSeats" AS "above" ON "above"."id" = "l"."fromSeatId"
@@ -68,18 +74,13 @@ export const delegatorReach = async (userId: number, agentId: number): Promise<D
      ORDER BY "a"."name", "above"."agentId"`,
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
-  return {
-    seated: rows.length > 0,
-    targets: rows.flatMap(({ agentId: target, name, maxRunning }) =>
-      target === null || name === null ? [] : [{ agentId: target, name, maxRunning }],
-    ),
-  };
+  return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
 // The seats the caller's seat has a consult line with, either direction, each once.
 export const consultReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
-    `SELECT DISTINCT "other"."agentId", "a"."name", "other"."maxRunning"
+    `SELECT DISTINCT "other"."agentId", "a"."name", "other"."maxRunning", "l"."backBrief"
      FROM "orgSeats" AS "me"
      LEFT JOIN "orgLines" AS "l" ON "l"."kind" = 'consult'
        AND ("l"."fromSeatId" = "me"."id" OR "l"."toSeatId" = "me"."id")
@@ -90,12 +91,7 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
      ORDER BY "a"."name", "other"."agentId"`,
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
-  return {
-    seated: rows.length > 0,
-    targets: rows.flatMap(({ agentId: target, name, maxRunning }) =>
-      target === null || name === null ? [] : [{ agentId: target, name, maxRunning }],
-    ),
-  };
+  return { seated: rows.length > 0, targets: targetsOf(rows) };
 };
 
 /*
@@ -137,8 +133,8 @@ export type AddressedTarget = DelegateTarget & { mode: SessionMode };
 
 /*
  * A session the caller may address, with its seat: one the caller's own session started, along a
- * line the caller's seat still has to its definition. A work session needs a delegate line from
- * the caller's seat to its seat; a consultant (mode consult) a consult line between the two, in
+ * line the caller's seat still has to its definition. A work or brief session needs a delegate line
+ * from the caller's seat to its seat; a consultant (mode consult) a consult line between the two, in
  * either direction. null for any other session: a grandchild, a sibling, a session the user
  * started, another user's, or one whose line was removed.
  */
@@ -147,12 +143,12 @@ export const addressableTarget = async (
   targetId: string,
 ): Promise<AddressedTarget | null> => {
   const [row] = await sequelize.query<AddressedTarget>(
-    `SELECT "t"."agentId", "a"."name", "to"."maxRunning", "t"."mode"
+    `SELECT "t"."agentId", "a"."name", "to"."maxRunning", "l"."backBrief", "t"."mode"
      FROM "sessions" AS "t"
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
      JOIN "orgSeats" AS "from" ON "from"."agentId" = :callerAgentId AND "from"."userId" = "t"."userId"
      JOIN "orgLines" AS "l" ON
-       ("t"."mode" = 'work' AND "l"."kind" = 'delegate'
+       ("t"."mode" IN ('work', 'brief') AND "l"."kind" = 'delegate'
          AND "l"."fromSeatId" = "from"."id" AND "l"."toSeatId" = "to"."id")
        OR ("t"."mode" = 'consult' AND "l"."kind" = 'consult'
          AND (("l"."fromSeatId" = "from"."id" AND "l"."toSeatId" = "to"."id")

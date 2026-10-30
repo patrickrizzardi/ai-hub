@@ -43,6 +43,9 @@ const cases: Array<[string, () => SessionMode, string, string]> = [
   ]),
   ['consult calls an unknown tool', () => 'consult', 'SomethingNew', 'deny'],
   ['consult names Read in another case', () => 'consult', 'read', 'deny'],
+  // brief shares consult's tool list, so one row each way catches it mapped to the wrong list
+  ['brief reads', () => 'brief', 'Read', 'none'],
+  ['brief runs a command', () => 'brief', 'Bash', 'deny'],
   ['work runs a command', () => 'work', 'Bash', 'none'],
   ['a mode that cannot be read', throwing, 'Read', 'deny'],
 ];
@@ -50,7 +53,8 @@ const cases: Array<[string, () => SessionMode, string, string]> = [
 describe('the mode hook', () => {
   // High tier (the consultant's read-only guarantee). Bug caught: any tool but Read, Grep and Glob
   // running in a consult session (a write, a command, a subagent, a hub tool that dispatches or
-  // consults onward, a tool the list did not foresee), a work session restricted, or a hook that
+  // consults onward, a tool the list did not foresee), a brief session let run a command before
+  // its back brief is approved or kept from reading, a work session restricted, or a hook that
   // fails open when it cannot read the mode.
   test.each(cases)('%s', async (_name, getMode, toolName, expected) => {
     const output = await modeHook(getMode)(call(toolName), 'toolu_test', {

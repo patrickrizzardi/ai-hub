@@ -88,7 +88,8 @@ Session.init(
       allowNull: false,
       defaultValue: [],
     },
-    // work or consult (migration 37, shared/validation/Session.ts), written once with the row.
+    // work, consult or brief (migrations 37 and 39, shared/validation/Session.ts), written with the
+    // row; an approved back brief turns brief to work (sessions/dispatch.ts).
     mode: {
       type: DataTypes.TEXT,
       allowNull: false,

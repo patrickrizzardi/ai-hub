@@ -23,7 +23,7 @@ import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
 import { noteMessageDelivered } from './questions';
-import { noteActivity } from './reports';
+import { noteActivity, noteRunMode } from './reports';
 import { ownedSession } from './sessions';
 import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
 import type { StartTurn, StoppedTurn } from './turns';
@@ -89,7 +89,11 @@ import type { StartTurn, StoppedTurn } from './turns';
  * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
  * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
  * read-only (runOptions.ts), gets no hub tools and no text about its own lines, since it can use
- * neither.
+ * neither. A brief session, a delegate writing its back brief (hubOps.ts), gets both like a work
+ * session, and the mode hook refuses its hub tools until it is approved. The approval is the one
+ * change of mode: a message to a continued session can carry the mode it switches to, which is
+ * stored, in the session's order, before the turn that message starts is built; a turn already
+ * running keeps the mode it started with. Each turn's mode is noted for its report (reports.ts).
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -104,7 +108,8 @@ export type DispatchInput = DispatchTarget & {
   text: string;
   // a new session only: the session whose agent dispatched it through the hub tools
   parentSessionId?: string;
-  // a new session only: what it may do; absent is work
+  // a new session: what it may do, absent is work; a continued session: the mode it switches to
+  // before this message, absent is no change
   mode?: SessionMode;
   // a new session only: its title, when it is not to be made from the first message (a consultant's)
   title?: string;
@@ -120,6 +125,8 @@ interface TurnSetup {
   sessionId: string;
   accountId: number;
   options: RunOptions;
+  // the mode the options were built for
+  mode: SessionMode;
   emit: Emit;
 }
 
@@ -141,13 +148,15 @@ export const sessionTitle = (text: string): string =>
   Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
 
 const turnStarter =
-  ({ sessionId, accountId, options, emit }: TurnSetup, runner: Runner): StartTurn =>
-  (prompt, resume, carried, runId) =>
-    runner(prompt, { accountId, id: sessionId, resume }, options, {
+  ({ sessionId, accountId, options, mode, emit }: TurnSetup, runner: Runner): StartTurn =>
+  (prompt, resume, carried, runId) => {
+    noteRunMode(sessionId, mode);
+    return runner(prompt, { accountId, id: sessionId, resume }, options, {
       emit: noting(emit),
       runId,
       ...(carried.length === 0 ? {} : { carried }),
     });
+  };
 
 // Each session's messages, one after another in the order they arrived, keyed by user and session.
 const queues = new Map<string, Promise<void>>();
@@ -351,7 +360,7 @@ const startSession = async (
     mode,
   });
   const emit = attach(id);
-  const start = turnStarter({ sessionId: id, accountId, options, emit }, runner);
+  const start = turnStarter({ sessionId: id, accountId, options, mode, emit }, runner);
   return inSessionOrder(userId, id, async () => {
     await handOver(
       {
@@ -378,6 +387,7 @@ const continueSession = async (
     userId,
     sessionId,
     text,
+    mode,
     skipRelevance = false,
     interrupt = false,
     attach,
@@ -393,6 +403,7 @@ const continueSession = async (
     }
     const agent = await findAgent(userId, agentId);
     const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
+    if (mode !== undefined && mode !== session.mode) await session.update({ mode });
     const rules = await loadRelevanceRules(agent);
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
@@ -416,6 +427,7 @@ const continueSession = async (
             lineContext: session.lineContext,
             mode: session.mode,
           }),
+          mode: session.mode,
           emit,
         },
         runner,
