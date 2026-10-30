@@ -350,7 +350,8 @@ describe('getting the results back', () => {
   // Medium tier (the dispatch flow). Bug caught: dispatch blocking until the child finishes, two
   // children in two projects not running side by side or not both reported, a report missing the
   // closing reply or the hub's figures, or a result a wait took also sent as a hub message, or
-  // given to a second wait.
+  // given to a second wait; or the dispatcher's session view not saying it is waiting while its
+  // wait blocks, or still saying so after the wait has answered.
   test(
     'dispatch answers at once, and one wait takes both projects’ results, once',
     async () => {
@@ -379,9 +380,20 @@ describe('getting the results back', () => {
       const waiting = call('wait_for_agents', { sessionIds: [one, two] });
       await until(() => (registered.mock.calls.length === 2 ? true : undefined));
       registered.mockRestore();
+      const stateOf = async (sessionId: string): Promise<string> =>
+        (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`)).json.state as string;
+      expect(await stateOf(manager.sessionId)).toBe('waiting');
+      const children = await h.api(w.user, 'GET', `/api/v1/sessions/${manager.sessionId}/children`);
+      // created a few ms apart, so compared as a set rather than in creation order
+      expect(
+        children.json
+          .map((view: { id: string; state: string }) => `${view.id} ${view.state}`)
+          .toSorted(),
+      ).toEqual([`${one} running`, `${two} running`].toSorted());
       release('flow-2');
       release('flow-1');
       const answer = textOf(await waiting);
+      expect(await stateOf(manager.sessionId)).toBe('running');
       expect(answer).toContain(`Session ${one}: finished.`);
       expect(answer).toContain(`Session ${two}: finished.`);
       expect(answer).toContain('Its closing reply:\ndone: GATE flow-1');

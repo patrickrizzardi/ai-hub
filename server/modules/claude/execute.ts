@@ -146,6 +146,9 @@ export interface ExecuteExtras {
   // ids of send() messages an earlier turn left undelivered and this turn's first message carries;
   // each is reported delivered (messageDelivered) once, when the model starts that first message
   carried?: Array<string>;
+  // the id the run is recorded under (sessions/runLog.ts), which its request rows carry too;
+  // absent, the run mints its own
+  runId?: string;
 }
 
 // What a turn starts with: one text, or several sent as the text blocks of one user message.
@@ -181,8 +184,9 @@ export class TurnError extends Error {
   }
 }
 
-const publicMessage = (e: unknown): string =>
-  e instanceof TurnError ? e.message : 'The turn failed';
+// The text a failure's error event carries: a TurnError's own message, else a fixed one.
+export const publicMessage = (e: unknown): string =>
+  e instanceof TurnError ? e.message : 'The run failed';
 
 const STALLED_MESSAGE =
   'The run stalled: nothing arrived from the agent while no tool call was running, so the hub stopped it.';
@@ -583,7 +587,7 @@ export const startTurn = (
   prompt: TurnPrompt,
   session: SessionRef,
   options: RunOptions,
-  { emit: rawEmit, settings = {}, carried = [] }: ExecuteExtras,
+  { emit: rawEmit, settings = {}, carried = [], runId = crypto.randomUUID() }: ExecuteExtras,
 ): Turn => {
   const input = createTurnInput();
   const abort = new AbortController();
@@ -633,7 +637,7 @@ export const startTurn = (
       );
       requests = createRequestLog({
         sessionId: session.id,
-        runId: crypto.randomUUID(),
+        runId,
         thresholdTokens: limits.cacheMissTokens,
       });
       const warmup = await spawn(session, sdkOptions, settings, abort);

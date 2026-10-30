@@ -17,6 +17,7 @@ import { LibraryError } from '../library/errors';
 import { hubSettings } from '../settings/hubSettings';
 import { wakeUpMessage } from './hubMessage';
 import { awaitReport, lastActivity, reportTo } from './reports';
+import { markWaiting } from './runState';
 import { busyFor, isBusy, runningCount, runningTurn } from './turns';
 
 /*
@@ -237,7 +238,15 @@ const createWait =
       },
       () => undefined,
     );
-    if (pending.size > 0) await timeOrAbort(waitMs, enough.signal, signal);
+    if (pending.size > 0) {
+      // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
+      const resume = markWaiting(caller.sessionId, 'agents');
+      try {
+        await timeOrAbort(waitMs, enough.signal, signal);
+      } finally {
+        resume();
+      }
+    }
     // a report already handed over is this wait's; the rest go on to their dispatcher
     for (const [id, waiter] of pending) {
       const report = waiter.taken();

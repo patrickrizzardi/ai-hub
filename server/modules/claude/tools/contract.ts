@@ -1,3 +1,4 @@
+import type { RunOutcome } from '../../../../shared/validation/Run';
 import type { TurnTokens } from '../usage';
 
 /*
@@ -36,7 +37,8 @@ export type DispatchRequest =
  */
 export interface AgentReport {
   sessionId: string;
-  ended: 'finished' | 'failed' | 'stopped' | 'interrupted' | 'stalled';
+  // how the last run ended, the same as its row in the runs table says
+  ended: RunOutcome;
   interruptions: number;
   // the last answer block of the last run; empty when it wrote none
   reply: string;

@@ -48,7 +48,7 @@ const OURS = [
   '29-agent-rule-exclusions',
   '30-agent-runbook-exclusions',
   '31-project-status',
-  '34-agent-description',
+  '36-agent-description',
 ];
 const ours = (): Array<string> => names.filter((name) => OURS.includes(name));
 

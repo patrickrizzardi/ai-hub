@@ -1,5 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
+import { RunOutcomeSchema } from './Run';
 
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
@@ -36,5 +37,60 @@ export type SessionCreationAttributes = Optional<
   | 'updatedAt'
 >;
 
-// What the sessions endpoints answer with: the account and the owner stay on the server.
-export type SessionView = Omit<SessionAttributes, 'accountId' | 'userId'>;
+/*
+ * What the sessions endpoints answer with: the row without its account and owner, plus what the
+ * session is doing and how its last run ended, read from its runs (shared/validation/Run.ts):
+ *
+ *  - state        running  a run of the session is open and this hub process is running it
+ *                 waiting  that run is blocked on something outside it: today only a
+ *                          wait_for_agents call waiting on the agents it dispatched
+ *                 idle     no run is open
+ *                 After a hub restart nothing is waiting, and every run the restart cut off has
+ *                 been closed as failed before the hub answers, so idle is then true.
+ *  - lastOutcome  how the session's most recent closed run ended; null before any has
+ *  - lastRunAt    when the open run started, or else when the last run ended; null before any run
+ *  - runCount     how many runs the session has had, the open one included
+ */
+export const sessionStates = ['running', 'waiting', 'idle'] as const;
+
+export const SessionStateSchema = v.picklist(sessionStates);
+
+export type SessionState = v.InferOutput<typeof SessionStateSchema>;
+
+const count = v.pipe(v.number(), v.integer(), v.minValue(0));
+
+// Times as ISO text, as they arrive in JSON.
+export const SessionViewSchema = v.object({
+  ...v.omit(SessionSchema, ['accountId', 'userId', 'createdAt', 'updatedAt']).entries,
+  createdAt: v.string(),
+  updatedAt: v.string(),
+  state: SessionStateSchema,
+  lastOutcome: v.nullable(RunOutcomeSchema),
+  lastRunAt: v.nullable(v.string()),
+  runCount: count,
+});
+
+export type SessionView = v.InferOutput<typeof SessionViewSchema>;
+
+/*
+ * GET /api/v1/sessions?topLevel=true: only the sessions no agent dispatched (no parent). Absent or
+ * false lists every session.
+ */
+export const SessionsQuerySchema = v.object({
+  topLevel: v.optional(v.picklist(['true', 'false'], 'topLevel must be true or false')),
+});
+
+/*
+ * One session of GET /api/v1/sessions/:id/tree, the session and everything below it: its view plus
+ * what it cost, in millionths of a dollar summed from its usage rows. ownCostMicros is the
+ * session's own spend; subtreeCostMicros adds every session below it, so a dispatcher's card can
+ * show what its whole team spent. This route is the only place a child's spend is added to its
+ * dispatcher's.
+ */
+export const SessionTreeEntrySchema = v.object({
+  ...SessionViewSchema.entries,
+  ownCostMicros: count,
+  subtreeCostMicros: count,
+});
+
+export type SessionTreeEntry = v.InferOutput<typeof SessionTreeEntrySchema>;

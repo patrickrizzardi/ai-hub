@@ -1,5 +1,6 @@
 import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
+import { endingOf } from './runLog';
 import { onSettled, onTurnEnd } from './turns';
 import type { TurnEnded } from './turns';
 
@@ -19,6 +20,8 @@ import type { TurnEnded } from './turns';
  * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
  *
  * Process memory, like the turns: a restart forgets waiters, dispatchers and unfinished reports.
+ * How each run ended and its closing reply are also stored with the run (runLog.ts), which is
+ * where a later recovery of an undelivered report would read them from.
  */
 
 interface Work {
@@ -52,34 +55,17 @@ const noTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 
 
 const cutShort = (run: TurnEnded): boolean => run.interrupted && run.result?.cancelled === true;
 
-const endedOf = (run: TurnEnded): Pick<AgentReport, 'ended' | 'error'> => {
-  if (run.stalled) return { ended: 'stalled', error: null };
-  if (run.result === null) return { ended: 'failed', error: run.failure };
-  if (run.result.cancelled) {
-    return { ended: run.interrupted ? 'interrupted' : 'stopped', error: null };
-  }
-  if (run.result.isError) {
-    return {
-      ended: 'failed',
-      error: `the run ended with an error (${run.result.terminalReason ?? 'no reason given'})`,
-    };
-  }
-  return { ended: 'finished', error: null };
-};
-
-// The last answer block of the run that wrote one.
-const closingReply = (run: TurnEnded): string =>
-  run.result?.blocks.findLast((block) => block.kind === 'answer' && block.text.trim() !== '')
-    ?.text ?? '';
-
+// The report of the session's runs since it last settled: how the last one ended, its reply.
 const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): AgentReport | null => {
   const last = runs.at(-1);
   if (last === undefined) return null;
+  const { outcome, error, reply } = endingOf(last);
   return {
     sessionId,
-    ...endedOf(last),
+    ended: outcome,
+    error,
     interruptions: runs.slice(0, -1).filter(cutShort).length,
-    reply: closingReply(last),
+    reply,
     runMs,
     tokens,
   };

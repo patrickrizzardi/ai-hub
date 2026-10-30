@@ -1,6 +1,7 @@
-import { TurnError } from '../claude/execute';
+import { publicMessage, TurnError } from '../claude/execute';
 import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
 import { sessionIdle, sessionRunning } from './liveAgents';
+import { openRun } from './runLog';
 
 /*
  * The turns running in this process, by session id: at most one per session. A message for a
@@ -22,6 +23,10 @@ import { sessionIdle, sessionRunning } from './liveAgents';
  * stopped turn and the next, or a re-delivery of undelivered messages, never counts as settled.
  * Two signals go to whoever listens (sessions/reports.ts): every turn's end, with its outcome and
  * how long it ran, and every settle, always after the end of the turn that caused it.
+ *
+ * Every turn started here is also recorded in the runs table (runLog.ts): its row is opened when
+ * the turn starts and closed when the turn ends, under the run id the turn is started with, so
+ * what this map holds in memory is also on record after a restart.
  */
 
 interface Running {
@@ -76,8 +81,14 @@ export const onSettled = (listener: SettleListener): void => {
 
 // Starts a turn of the session with this first message: resume false only for a session's very
 // first turn, which creates its transcript. carried: the ids of earlier messages the first message
-// holds, reported delivered when it starts (claude/execute.ts).
-export type StartTurn = (prompt: TurnPrompt, resume: boolean, carried?: Array<string>) => Turn;
+// holds, reported delivered when it starts (claude/execute.ts). runId: the id the turn's run is
+// recorded under, which its API requests carry too.
+export type StartTurn = (
+  prompt: TurnPrompt,
+  resume: boolean,
+  carried: Array<string>,
+  runId: string,
+) => Turn;
 
 export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId)?.turn;
 
@@ -128,10 +139,6 @@ export const holdSession = (sessionId: string): (() => void) => {
   };
 };
 
-// The same text the run's error event carried: a TurnError's own message, else a fixed one.
-const failureMessage = (error: unknown): string =>
-  error instanceof TurnError ? error.message : 'The run failed';
-
 // The first message of a turn, how the turn is resumed, and the ids it carries (StartTurn).
 interface Opening {
   prompt: TurnPrompt;
@@ -144,10 +151,12 @@ const register = (
   start: StartTurn,
   { prompt, resume, carried }: Opening,
 ): void => {
-  const turn = start(prompt, resume, carried);
+  const runId = crypto.randomUUID();
+  const turn = start(prompt, resume, carried, runId);
   running.set(sessionId, { turn, userId });
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
+  const record = openRun({ runId, sessionId, userId });
   const settle = (): void => {
     if (running.get(sessionId)?.turn === turn) {
       running.delete(sessionId);
@@ -159,6 +168,7 @@ const register = (
     stalled: boolean,
   ): void => {
     const event = { sessionId, userId, interrupted: stopped.has(turn), stalled, ...end };
+    record.close(event);
     for (const listener of endListeners) listener(event);
     settleIfIdle(sessionId);
   };
@@ -176,7 +186,8 @@ const register = (
     (error: unknown) => {
       settle();
       ended(
-        { result: null, failure: failureMessage(error) },
+        // the same text the run's error event carried
+        { result: null, failure: publicMessage(error) },
         error instanceof TurnError && error.stalled,
       );
     },
