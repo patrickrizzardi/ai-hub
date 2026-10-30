@@ -154,11 +154,17 @@ export const useCanvasKeys = (
         input.space.current = false;
       }
     };
+    // a Space released while the window had no focus never sends keyup
+    const onBlur = (): void => {
+      input.space.current = false;
+    };
     document.addEventListener('keydown', onKey);
     document.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
     return (): void => {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, [host, input, viewRef, sizeRef, setView, stopFly, fit, zoomAbout]);
 };

@@ -31,17 +31,15 @@ export const useSeatDrag = (
   const [dragging, setDragging] = useState<number | null>(null);
   const { drawing, canvas, select, clearTransient, holdSeat, releaseSeat, notify } = core;
 
+  // mutateAsync, not mutate's per-call callbacks: those fire only for the hook's latest call, so a
+  // second drop before the first PATCH returned left the first seat held, or not put back on failure.
   const save = (id: number, at: Spot): void => {
-    patchSeat.mutate(
-      { id, body: { x: at.x, y: at.y } },
-      {
-        onSuccess: () => releaseSeat(id),
-        onError: (error) => {
-          releaseSeat(id);
-          notify(`Put back: ${messageOf(error)}`, true);
-        },
-      },
-    );
+    void patchSeat
+      .mutateAsync({ id, body: { x: at.x, y: at.y } })
+      .catch((error: unknown) => {
+        notify(`Put back: ${messageOf(error)}`, true);
+      })
+      .finally(() => releaseSeat(id));
   };
 
   const pressSeat = (id: number, event: PointerEvent<HTMLElement>): void => {
