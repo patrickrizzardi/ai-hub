@@ -185,6 +185,30 @@ const modelChips: ReadonlyArray<{ value: AgentChip; label: string; tip?: string 
   })),
 ];
 
+/** A row's props in bulk mode (a box ticking it into the selection) or out of it (opening it). */
+const rowSelection = (
+  props: LibrarySidebarProps,
+  id: number,
+):
+  | { checked: boolean; selected: boolean; onSelect: () => void }
+  | {
+      selected: boolean;
+      onSelect: () => void;
+    } => {
+  if (!props.bulk) {
+    return { selected: props.selectedId === id, onSelect: () => props.onSelect(id) };
+  }
+  const picked = props.picked.includes(id);
+  return {
+    checked: picked,
+    selected: picked,
+    onSelect: () =>
+      props.onPickedChange(
+        picked ? props.picked.filter((other) => other !== id) : [...props.picked, id],
+      ),
+  };
+};
+
 const AgentRows = ({
   agents,
   props,
@@ -193,42 +217,25 @@ const AgentRows = ({
   readonly props: LibrarySidebarProps;
 }): ReactElement => (
   <>
-    {agents.map((agent) => {
-      const picked = props.picked.includes(agent.id);
-      return (
-        <ListItem
-          key={agent.id}
-          leading={
-            <StatusDot
-              status={agent.live ? 'ok' : 'idle'}
-              label={agent.live ? 'in a live session' : 'idle'}
-            />
-          }
-          title={agent.name}
-          trailing={agentTotal(agent)}
-          meta={agentMeta(agent)}
-          {...(props.bulk
-            ? {
-                checked: picked,
-                selected: picked,
-                onSelect: () =>
-                  props.onPickedChange(
-                    picked
-                      ? props.picked.filter((id) => id !== agent.id)
-                      : [...props.picked, agent.id],
-                  ),
-              }
-            : {
-                selected: props.selectedId === agent.id,
-                onSelect: () => props.onSelect(agent.id),
-              })}
-        />
-      );
-    })}
+    {agents.map((agent) => (
+      <ListItem
+        key={agent.id}
+        leading={
+          <StatusDot
+            status={agent.live ? 'ok' : 'idle'}
+            label={agent.live ? 'in a live session' : 'idle'}
+          />
+        }
+        title={agent.name}
+        trailing={agentTotal(agent)}
+        meta={agentMeta(agent)}
+        {...rowSelection(props, agent.id)}
+      />
+    ))}
   </>
 );
 
-/** The buttons beside the search box: Select (agents only, for bulk edit) and New. */
+/** The buttons beside the search box: Select (for bulk edit) and New. */
 const SectionActions = ({
   section,
   bulk,
@@ -243,19 +250,23 @@ const SectionActions = ({
   readonly onNew: () => void;
 }): ReactElement => (
   <>
-    {section === 'agents' ? (
-      <Tooltip content="Tick several agents and edit them together. Nothing saves until you review it.">
-        <Button
-          variant="secondary"
-          className="px-2.5 py-2"
-          aria-pressed={bulk}
-          disabled={!bulk && !canSelect}
-          onClick={() => onBulkChange(!bulk)}
-        >
-          {bulk ? 'Done' : 'Select'}
-        </Button>
-      </Tooltip>
-    ) : null}
+    <Tooltip
+      content={
+        section === 'agents'
+          ? 'Tick several agents and edit them together. Nothing saves until you review it.'
+          : `Tick several ${section} and edit their roles together. Nothing saves until you review it.`
+      }
+    >
+      <Button
+        variant="secondary"
+        className="px-2.5 py-2"
+        aria-pressed={bulk}
+        disabled={!bulk && !canSelect}
+        onClick={() => onBulkChange(!bulk)}
+      >
+        {bulk ? 'Done' : 'Select'}
+      </Button>
+    </Tooltip>
     <Button
       variant="secondary"
       className="px-2.5 py-2"
@@ -269,7 +280,8 @@ const SectionActions = ({
 
 /**
  * The Library's left column: agents, rules and runbooks, each with a search box and filter
- * chips. Agents can switch to multi-select for bulk edit.
+ * chips. Each section can switch to multi-select for bulk edit: whole agents, roles only for
+ * rules and runbooks.
  */
 export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
   const { section, onSectionChange, bulk } = props;
@@ -305,7 +317,12 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
     runbookColumns,
     sorts.runbooks,
   );
-  const isBulk = bulk && section === 'agents';
+  const isBulk = bulk;
+  const visibleIds = {
+    agents: agentRows.map((row) => row.id),
+    rules: ruleRows.map((row) => row.id),
+    runbooks: runbookRows.map((row) => row.id),
+  }[section];
 
   const chips = {
     agents: modelChips.map((chip) => (
@@ -369,8 +386,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           title={rule.name}
           trailing={itemTokens(rule.contentTokens, 'The rule’s content')}
           meta={`${ruleScope(rule)} · ${agentsLabel(rule.agentCount)}`}
-          selected={props.selectedId === rule.id}
-          onSelect={() => props.onSelect(rule.id)}
+          {...rowSelection(props, rule.id)}
         />
       )),
     runbooks:
@@ -381,8 +397,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           title={runbook.name}
           trailing={itemTokens(runbook.contentTokens, 'The runbook’s steps')}
           meta={runbook.description}
-          selected={props.selectedId === runbook.id}
-          onSelect={() => props.onSelect(runbook.id)}
+          {...rowSelection(props, runbook.id)}
         />
       )),
   };
@@ -411,7 +426,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
           <SectionActions
             section={section}
             bulk={bulk}
-            canSelect={(agents.data?.length ?? 0) > 0}
+            canSelect={visibleIds.length > 0}
             onBulkChange={props.onBulkChange}
             onNew={props.onNew}
           />
@@ -447,9 +462,9 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
       {isBulk ? (
         <BulkBar
           selected={props.picked.length}
-          total={agentRows.length}
+          total={visibleIds.length}
           staged={props.stagedCount}
-          onSelectAll={() => props.onPickedChange(agentRows.map((agent) => agent.id))}
+          onSelectAll={() => props.onPickedChange(visibleIds)}
           onClear={() => props.onPickedChange([])}
         />
       ) : null}

@@ -8,12 +8,24 @@ import {
   saveRunbook,
   updateRunbook,
 } from '../../modules/library/runbooks';
+import { bulkRunbookRolesPreview, bulkRunbookRolesSave } from '../../modules/library/bulkItemRoles';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
 // /runbooks: the same shape as /rules (see rules.ts for how a handler is built).
 export const registerRunbookRoutes = (api: RouteGroup): void => {
   api.get('/runbooks', async (ctx: AuthedContext) => findAllRunbooks(ctx.state.userId));
+
+  // Bulk edit of roles only (BulkItemRoles.ts): the review writes nothing, the save is all or
+  // nothing. Registered before /runbooks/:id so "bulk" is never read as an id.
+  api.post('/runbooks/bulk/preview', async (ctx: AuthedContext) =>
+    bulkRunbookRolesPreview(ctx.state.userId, ctx.request.body),
+  );
+
+  api.put('/runbooks/bulk', async (ctx: AuthedContext) => {
+    const { rows } = await bulkRunbookRolesSave(ctx.state.userId, ctx.request.body);
+    return { runbooks: rows };
+  });
 
   api.get('/runbooks/:id', async (ctx: AuthedContext) =>
     findRunbook(ctx.state.userId, idParam(ctx)),

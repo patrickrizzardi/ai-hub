@@ -176,6 +176,14 @@ const sortedIds = (ids: ReadonlyArray<number>): Array<number> => [...ids].sort((
 const sortedNames = (names: ReadonlyArray<string>): Array<string> =>
   [...names].sort((a, b) => (a < b ? -1 : 1));
 
+/** The staged roles as the body of a roles-only bulk edit's `roles`; null when none is staged. */
+export const toRoleChanges = (
+  staged: Staged,
+): { add: Array<number>; remove: Array<number> } | null =>
+  listCount(staged.roles) === 0
+    ? null
+    : { add: sortedIds(staged.roles.add), remove: sortedIds(staged.roles.remove) };
+
 /**
  * The staged set as the bulk body's `changes`: a field nobody touched is left out (each agent
  * keeps its own), and lists are in canonical order, so the same staging is the same request.

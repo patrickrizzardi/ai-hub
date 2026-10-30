@@ -266,7 +266,76 @@ const gettersOf = (library: Library, item: Rule | Runbook): Array<ItemAgent> => 
   });
 };
 
+interface RoleBulkRequest {
+  ids: Array<number>;
+  roles: { add: Array<number>; remove: Array<number> };
+}
+
+/** The rows with the request's roles added and removed on the ids it names. */
+const withRoles = <Row extends Rule | Runbook>(
+  rows: Array<Row>,
+  request: RoleBulkRequest,
+): Array<Row> =>
+  rows.map((row) =>
+    request.ids.includes(row.id)
+      ? {
+          ...row,
+          roleIds: [
+            ...new Set([
+              ...row.roleIds.filter((roleId) => !request.roles.remove.includes(roleId)),
+              ...request.roles.add,
+            ]),
+          ].sort((a, b) => a - b),
+        }
+      : row,
+  );
+
+/** The roles-only bulk edit of rules or runbooks, as PUT /<kind>/bulk and its preview answer it. */
+const roleBulkRoutes = (kind: 'rules' | 'runbooks'): Array<[string, RegExp, Handler]> => [
+  [
+    'POST',
+    new RegExp(`^/${kind}/bulk/preview$`),
+    (library, _match, body) => {
+      const request = body as RoleBulkRequest;
+      return json({
+        items: library[kind]
+          .filter((row) => request.ids.includes(row.id))
+          .map((row) => ({
+            item: { id: row.id, name: row.name },
+            changes: request.roles.add
+              .filter((roleId) => !row.roleIds.includes(roleId))
+              .map((roleId) => ({
+                change: 'gain',
+                role: library.roles.find((role) => role.id === roleId),
+                agents: library.agents
+                  .filter((candidate) => candidate.roleIds.includes(roleId))
+                  .map((candidate) => ({
+                    agent: { id: candidate.id, name: candidate.name },
+                    delta: { upFront: 600, onDemand: 0, complete: true },
+                  })),
+              })),
+          })),
+      });
+    },
+  ],
+  [
+    'PUT',
+    new RegExp(`^/${kind}/bulk$`),
+    (library, _match, body) => {
+      const request = body as RoleBulkRequest;
+      if (kind === 'rules') {
+        library.rules = withRoles(library.rules, request);
+      } else {
+        library.runbooks = withRoles(library.runbooks, request);
+      }
+      return json({ [kind]: library[kind].filter((row) => request.ids.includes(row.id)) });
+    },
+  ],
+];
+
 const routes: Array<[string, RegExp, Handler]> = [
+  ...roleBulkRoutes('rules'),
+  ...roleBulkRoutes('runbooks'),
   ['GET', /^\/agents$/, (library) => json(library.agents)],
   [
     'GET',

@@ -11,6 +11,7 @@ import type { Rule, Runbook } from './api/types';
 import {
   useAgent,
   useAgents,
+  useBulkItemRolesPreview,
   useBulkPreview,
   useProjects,
   useRoles,
@@ -22,6 +23,8 @@ import { AgentEditor } from './agent/AgentEditor';
 import { BudgetPanel } from './agent/BudgetPanel';
 import { NewAgentEditor } from './agent/NewAgentEditor';
 import { BulkEditor } from './bulk/BulkEditor';
+import { BulkItemEditor } from './bulk/BulkItemEditor';
+import { BulkItemSide } from './bulk/BulkItemSide';
 import { BulkSide } from './bulk/BulkSide';
 import { ItemEditor } from './item/ItemEditor';
 import { RuleSide, RunbookSide } from './item/ItemSide';
@@ -30,7 +33,14 @@ import type { Section } from './LibrarySidebar';
 import { LibrarySidebar } from './LibrarySidebar';
 import type { AgentEdit } from './logic/agentDraft';
 import { isRule } from './logic/libraryLists';
-import { emptyStaged, pruneDeleted, stagedCounts, stagedReducer, toChanges } from './logic/staged';
+import {
+  emptyStaged,
+  pruneDeleted,
+  stagedCounts,
+  stagedReducer,
+  toChanges,
+  toRoleChanges,
+} from './logic/staged';
 
 const sections: ReadonlyArray<Section> = ['agents', 'rules', 'runbooks'];
 
@@ -114,9 +124,22 @@ export const LibraryPage = (): ReactElement => {
     projects: idsOf(projects.data),
   });
   const changes = toChanges(staged);
-  const inBulk = bulk && section === 'agents' && picked.length > 0;
+  // rules and runbooks are bulk-edited for their roles only; the ids are the ones still listed
+  const itemKind = section === 'rules' ? 'rule' : 'runbook';
+  const itemRows = (section === 'rules' ? rules.data : runbooks.data) ?? [];
+  const pickedItems = itemRows.filter((row) => picked.includes(row.id));
+  const inBulk = bulk && (section === 'agents' ? picked.length > 0 : pickedItems.length > 0);
+  const roleChanges = toRoleChanges(staged);
   const preview = useBulkPreview(
-    inBulk && changes !== null ? { agentIds: [...picked].sort((a, b) => a - b), changes } : null,
+    inBulk && section === 'agents' && changes !== null
+      ? { agentIds: [...picked].sort((a, b) => a - b), changes }
+      : null,
+  );
+  const itemPreview = useBulkItemRolesPreview(
+    itemKind,
+    inBulk && section !== 'agents' && roleChanges !== null
+      ? { ids: pickedItems.map((row) => row.id).sort((a, b) => a - b), roles: roleChanges }
+      : null,
   );
 
   const draftFor = <Draft,>(key: string): Draft | null =>
@@ -141,6 +164,30 @@ export const LibraryPage = (): ReactElement => {
     list: ReadonlyArray<Rule | Runbook> | undefined,
     loading: boolean,
   ): { main: ReactElement; side: ReactElement | null } => {
+    if (bulk) {
+      return inBulk
+        ? {
+            main: (
+              <BulkItemEditor
+                kind={kind}
+                items={pickedItems}
+                staged={staged}
+                dispatch={dispatch}
+                preview={itemPreview}
+              />
+            ),
+            side: <BulkItemSide kind={kind} preview={itemPreview.data} />,
+          }
+        : {
+            main: (
+              <Nothing
+                title={`Select ${kind}s to edit together`}
+                description={`Tick ${kind}s on the left to add or remove roles on all of them. Changes are staged and reviewed before anything saves.`}
+              />
+            ),
+            side: null,
+          };
+    }
     if (id === 'new') {
       const key = `${kind}:new`;
       return {
@@ -289,7 +336,12 @@ export const LibraryPage = (): ReactElement => {
       <Panel tone="rail" aria-label="Library" className="max-lg:max-h-[50vh]">
         <LibrarySidebar
           section={section}
-          onSectionChange={(next) => go(next, null)}
+          onSectionChange={(next) => {
+            // what is ticked and staged belongs to the section it was made in
+            setPicked([]);
+            dispatch({ type: 'reset' });
+            go(next, null);
+          }}
           selectedId={selectedId}
           onSelect={(next) => go(section, next)}
           onNew={() => {

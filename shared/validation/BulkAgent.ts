@@ -17,7 +17,7 @@ import { RoleSummarySchema } from './Role';
  */
 
 // Items added to and removed from each selected agent's set; an id cannot be on both sides.
-const stagedIds = v.pipe(
+export const StagedIdsSchema = v.pipe(
   v.object({ add: v.optional(IdListSchema, []), remove: v.optional(IdListSchema, []) }),
   v.forward(
     v.partialCheck(
@@ -61,11 +61,11 @@ export const BulkAgentChangesSchema = v.pipe(
   v.object({
     defaultModel: v.optional(v.enum(claudeModel)),
     defaultEffort: v.optional(v.enum(claudeEffort)),
-    roles: v.optional(stagedIds),
-    rules: v.optional(stagedIds),
-    runbooks: v.optional(stagedIds),
+    roles: v.optional(StagedIdsSchema),
+    rules: v.optional(StagedIdsSchema),
+    runbooks: v.optional(StagedIdsSchema),
     tools: v.optional(stagedTools),
-    projects: v.optional(stagedIds),
+    projects: v.optional(StagedIdsSchema),
   }),
   v.check(
     (changes) =>

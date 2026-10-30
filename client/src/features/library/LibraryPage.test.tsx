@@ -353,3 +353,64 @@ test('bulk lists search, and a tick staged under a filter is still staged after 
   expect(within(tools).getByRole('checkbox', { name: /Read/ })).toBeDefined();
   expect(screen.getByRole('tab', { name: /Tools/ }).textContent).toContain('1');
 });
+
+// Bug: bulk edit of rules or runbooks writes on tick, sends anything beyond the staged roles (content, trigger), saves before the review says which agents a role joins to each item, or leaves the list showing the old roles. Tier: Medium (user flow writing to many rules or runbooks at once; the all-or-nothing write is High tier, tested at the endpoint).
+test.each([
+  {
+    section: 'rules',
+    kind: 'rule',
+    names: ['testing', 'reporting'],
+    joined: 'reporting',
+    unchanged: 'testing',
+    ids: [100, 101],
+  },
+  {
+    section: 'runbooks',
+    kind: 'runbook',
+    names: ['release-checklist'],
+    joined: 'release-checklist',
+    unchanged: null,
+    ids: [200],
+  },
+] as const)(
+  'bulk editing $section stages roles, reviews who each joins, then saves them all at once',
+  async ({ section, kind, names, joined, unchanged, ids }) => {
+    const user = userEvent.setup();
+    const server = fakeServer();
+    render(<LibraryHarness transport={server.transport} entry={`/library?section=${section}`} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Select' }));
+    for (const name of names) {
+      await user.click(await screen.findByRole('option', { name: new RegExp(name) }));
+    }
+    await screen.findByRole('heading', {
+      name: `Editing ${names.length} ${kind}${names.length === 1 ? '' : 's'}`,
+    });
+    await user.type(
+      screen.getByRole('combobox', { name: `Add a role to all ${names.length}` }),
+      'engin',
+    );
+    await user.keyboard('{Enter}');
+    expect(server.requests.some((request) => request.method === 'PUT')).toBe(false);
+
+    await user.click(screen.getByRole('button', { name: 'Review and save' }));
+    const dialog = await screen.findByRole('dialog', { name: /^Save roles to / });
+    const item = await within(dialog).findByRole('region', { name: joined });
+    // planner has the role, so adding it joins the item to planner
+    await waitFor(() => expect(item.textContent).toContain('joins 1 agent'));
+    expect(item.textContent).toContain('engineering');
+    if (unchanged !== null) {
+      expect(within(dialog).getByRole('region', { name: unchanged }).textContent).toContain(
+        'No change',
+      );
+    }
+    await user.click(within(dialog).getByRole('button', { name: /^Save to / }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(lastRequest(server.requests, 'PUT', `/${section}/bulk`)).toEqual({
+      ids,
+      roles: { add: [10], remove: [] },
+    });
+    expect(server.library[section].every((row) => row.roleIds.includes(10))).toBe(true);
+  },
+);

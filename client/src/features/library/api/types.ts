@@ -1,5 +1,6 @@
 import type { AgentDetail, AgentListView } from '@shared/validation/Agent';
 import type { BulkAgentPreview, BulkAgentRequest } from '@shared/validation/BulkAgent';
+import type { BulkItemRolesPreview, BulkItemRolesRequest } from '@shared/validation/BulkItemRoles';
 import type { ProjectAttributes } from '@shared/validation/Project';
 import type { RoleAttributes } from '@shared/validation/Role';
 import type { ItemAgent as ItemAgentView } from '@shared/validation/ItemAgents';
@@ -33,6 +34,8 @@ export type JoinPreview = RoleJoinPreview;
 export type DeleteImpact = RoleDeleteImpact;
 export type BulkPreview = BulkAgentPreview;
 export type BulkRequest = BulkAgentRequest;
+export type BulkItemRolesReview = BulkItemRolesPreview;
+export type BulkItemRolesBody = BulkItemRolesRequest;
 export type RowUpdated = Wire<RowUpdatedMessage>;
 
 /** A rule or a runbook: the two library items an agent loads, edited in one shared editor. */

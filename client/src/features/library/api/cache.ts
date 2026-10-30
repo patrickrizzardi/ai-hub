@@ -20,6 +20,8 @@ export const libraryKeys = {
     ['library', 'joinPreview', roleId, kind, itemId] as const,
   deleteImpact: (roleId: number) => ['library', 'deleteImpact', roleId] as const,
   bulkPreview: (body: unknown) => ['library', 'bulkPreview', body] as const,
+  bulkItemRolesPreview: (kind: 'rule' | 'runbook', body: unknown) =>
+    ['library', 'bulkItemRolesPreview', kind, body] as const,
 };
 
 /** Puts `row` into a cached list in place of the row with its id, or at the end when it is new. */

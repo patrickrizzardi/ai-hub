@@ -17,6 +17,8 @@ import { useRequest } from './http';
 import type {
   Agent,
   AgentDetailView,
+  BulkItemRolesBody,
+  BulkItemRolesReview,
   BulkPreview,
   BulkRequest,
   DeleteImpact,
@@ -140,6 +142,23 @@ export const useBulkPreview = (body: BulkRequest | null): UseQueryResult<BulkPre
   });
 };
 
+/**
+ * The review of a roles-only bulk edit of rules or runbooks, re-asked as the staged roles change.
+ * Writes nothing; null while nothing is staged. As `useBulkPreview`, `data` is only ever the answer
+ * for the body passed now.
+ */
+export const useBulkItemRolesPreview = (
+  kind: ItemKind,
+  body: BulkItemRolesBody | null,
+): UseQueryResult<BulkItemRolesReview, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: libraryKeys.bulkItemRolesPreview(kind, body),
+    queryFn: async () => request('POST', `/${itemPath[kind]}/bulk/preview`, body),
+    enabled: body !== null,
+  });
+};
+
 export interface AgentSave {
   readonly id: number;
   readonly body: unknown;
@@ -222,6 +241,42 @@ export const useBulkSave = (): UseMutationResult<
     onSuccess: async ({ agents }) => {
       await Promise.all(agents.map(async (agent) => swapAgent(client, agent)));
       await refreshItemUsage(client);
+    },
+  });
+};
+
+/**
+ * Saves staged roles on several rules or runbooks, all or none. The answer carries every changed
+ * row whole, swapped into the list; the agents that gain or lose an item (their prompts, groups
+ * and who-gets-it lists) are re-read.
+ */
+export const useBulkItemRolesSave = (
+  kind: ItemKind,
+): UseMutationResult<Array<Rule | Runbook>, ApiError, BulkItemRolesBody> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => {
+      const answer = await request<Record<string, Array<Rule | Runbook>>>(
+        'PUT',
+        `/${itemPath[kind]}/bulk`,
+        body,
+      );
+      return answer[itemPath[kind]] ?? [];
+    },
+    onSuccess: async (rows) => {
+      for (const row of rows) {
+        if (kind === 'rule') {
+          swapRule(client, row as Rule);
+        } else {
+          swapRunbook(client, row);
+        }
+      }
+      await Promise.all(
+        [libraryKeys.agents, libraryKeys.agentDetails, libraryKeys.itemAgentsAll].map(
+          async (queryKey) => client.invalidateQueries({ queryKey }),
+        ),
+      );
     },
   });
 };

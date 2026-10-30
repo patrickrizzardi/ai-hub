@@ -644,24 +644,6 @@
 - **Trigger** — The next change to `projects.ts` or `tokenCounts.ts`, or the first client that
   creates projects, whichever comes first.
 
-## Rules and runbooks cannot be bulk-edited
-
-- **What** — Bulk edit exists for agents only. Ticking several rules (or runbooks) and giving them a
-  role, or taking one away, has no screen and no endpoint: `PUT /agents/bulk` and its preview are
-  agent-shaped, and a rule's roles are written one rule at a time. The standard says bulk editing is
-  first-class wherever a list can be edited, and the rules and runbooks lists can be.
-- **Why deferred** — It needs its own contract, not a client loop: an all-or-nothing
-  `PUT /rules/bulk` and `/runbooks/bulk` with a preview that says how many agents each role change
-  joins to each rule and the tokens it adds (the one-rule join preview already does this per
-  rule), then a multi-select sidebar and a review dialog. A client that sends N single saves would
-  half-apply when one fails, which is the wrong first version of a write that changes several
-  agents' prompts. The audit's checklist named bulk edit for agents only.
-- **Cost later** — Re-tagging a library of rules means one editor visit each; the join preview
-  guards each one, so nothing is unsafe, only slow. The server work is the bulk module's pattern
-  (`bulkAgents.ts`) repeated for two tables.
-- **Trigger** — Patrick asks for it, or the library passes about 20 rules and a role rename or
-  split needs more than a handful of rules re-tagged.
-
 ## A zombie bwrap process is left behind by each agent turn
 
 - **What** — In the first end-to-end run (a throwaway stack) every agent turn left one defunct

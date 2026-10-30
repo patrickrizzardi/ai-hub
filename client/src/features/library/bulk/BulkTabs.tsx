@@ -29,84 +29,99 @@ const setItem =
   (change: ItemChange): void =>
     dispatch({ type: 'setItem', field, id, change });
 
-/** Model, effort and roles across the selection; the definition stays per agent. */
-export const BulkIdentity = ({ agents, staged, dispatch }: BulkContext): ReactElement => {
+/**
+ * The roles of every selected item (agents, rules or runbooks): one chip for each role any of them
+ * has, "2/3" on it, a half-ticked look for some, and a picker that stages a role onto all.
+ */
+export const BulkRoles = ({
+  items,
+  staged,
+  dispatch,
+}: {
+  readonly items: ReadonlyArray<{ readonly roleIds: ReadonlyArray<number> }>;
+  readonly staged: Staged;
+  readonly dispatch: BulkContext['dispatch'];
+}): ReactElement => {
   const { roles, usage } = useRoleOptions();
-  const total = agents.length;
+  const total = items.length;
   const shown = sortRoles(
     roles.filter(
       (role) =>
-        agents.some((agent) => agent.roleIds.includes(role.id)) ||
-        staged.roles.add.includes(role.id),
+        items.some((item) => item.roleIds.includes(role.id)) || staged.roles.add.includes(role.id),
     ),
   );
   const have = (role: Role): number =>
-    agents.filter((agent) => agent.roleIds.includes(role.id)).length;
+    items.filter((item) => item.roleIds.includes(role.id)).length;
   return (
-    <>
-      <MixedValue
-        label="Default model"
-        values={agents.map((agent) => agent.defaultModel)}
-        options={Object.values(claudeModel)}
-        value={staged.defaultModel}
-        onValueChange={(value) => dispatch({ type: 'setModel', value })}
+    <div className="grid gap-[7px]">
+      <span className="text-label leading-none font-medium text-dim">Roles</span>
+      <RolePicker
+        aria-label={`Add a role to all ${total}`}
+        placeholder={`Add a role to all ${total}`}
+        roles={roles}
+        usage={usage}
+        selectedIds={[]}
+        onPick={(roleId) => setItem(dispatch, 'roles', roleId)('add')}
+        onRemove={() => undefined}
+        chips={shown.map((role) => {
+          const count = have(role);
+          const change = itemChange(staged.roles, role.id);
+          const check = shownCheck(change, count, total);
+          return (
+            <span key={role.id} className="inline-flex items-center gap-1">
+              <RoleChip
+                name={role.name}
+                count={`${count}/${total}`}
+                partial={check !== true}
+                tip={
+                  check === true
+                    ? `On all ${total} after saving. Click to stage removing it from all.`
+                    : `On ${count} of ${total} today. Click to stage giving it to all ${total}; click again to remove it from all; a third click keeps each as it is.`
+                }
+                onClick={() =>
+                  setItem(dispatch, 'roles', role.id)(nextItemChange(change, count, total))
+                }
+              />
+              {change === 'keep' ? null : (
+                <NoteTag tone="accent">{change === 'add' ? '+ all' : '− all'}</NoteTag>
+              )}
+            </span>
+          );
+        })}
       />
-      <MixedValue
-        label="Effort"
-        values={agents.map((agent) => agent.defaultEffort)}
-        options={Object.values(claudeEffort)}
-        value={staged.defaultEffort}
-        onValueChange={(value) => dispatch({ type: 'setEffort', value })}
-      />
-      <div className="grid gap-[7px]">
-        <span className="text-label leading-none font-medium text-dim">Roles</span>
-        <RolePicker
-          aria-label={`Add a role to all ${total}`}
-          placeholder={`Add a role to all ${total}`}
-          roles={roles}
-          usage={usage}
-          selectedIds={[]}
-          onPick={(roleId) => setItem(dispatch, 'roles', roleId)('add')}
-          onRemove={() => undefined}
-          chips={shown.map((role) => {
-            const count = have(role);
-            const change = itemChange(staged.roles, role.id);
-            const check = shownCheck(change, count, total);
-            return (
-              <span key={role.id} className="inline-flex items-center gap-1">
-                <RoleChip
-                  name={role.name}
-                  count={`${count}/${total}`}
-                  partial={check !== true}
-                  tip={
-                    check === true
-                      ? `On all ${total} after saving. Click to stage removing it from all.`
-                      : `On ${count} of ${total} today. Click to stage giving it to all ${total}; click again to remove it from all; a third click keeps each as it is.`
-                  }
-                  onClick={() =>
-                    setItem(dispatch, 'roles', role.id)(nextItemChange(change, count, total))
-                  }
-                />
-                {change === 'keep' ? null : (
-                  <NoteTag tone="accent">{change === 'add' ? '+ all' : '− all'}</NoteTag>
-                )}
-              </span>
-            );
-          })}
-        />
-      </div>
-      <div className="grid gap-[7px]">
-        <span className="text-label leading-none font-medium text-dim">Definition</span>
-        <InlineNotice
-          boxed
-          tip="Each agent has its own definition, so it is edited one agent at a time."
-        >
-          Each agent keeps its own definition. Open one agent to edit it.
-        </InlineNotice>
-      </div>
-    </>
+    </div>
   );
 };
+
+/** Model, effort and roles across the selection; the definition stays per agent. */
+export const BulkIdentity = ({ agents, staged, dispatch }: BulkContext): ReactElement => (
+  <>
+    <MixedValue
+      label="Default model"
+      values={agents.map((agent) => agent.defaultModel)}
+      options={Object.values(claudeModel)}
+      value={staged.defaultModel}
+      onValueChange={(value) => dispatch({ type: 'setModel', value })}
+    />
+    <MixedValue
+      label="Effort"
+      values={agents.map((agent) => agent.defaultEffort)}
+      options={Object.values(claudeEffort)}
+      value={staged.defaultEffort}
+      onValueChange={(value) => dispatch({ type: 'setEffort', value })}
+    />
+    <BulkRoles items={agents} staged={staged} dispatch={dispatch} />
+    <div className="grid gap-[7px]">
+      <span className="text-label leading-none font-medium text-dim">Definition</span>
+      <InlineNotice
+        boxed
+        tip="Each agent has its own definition, so it is edited one agent at a time."
+      >
+        Each agent keeps its own definition. Open one agent to edit it.
+      </InlineNotice>
+    </div>
+  </>
+);
 
 const changeCount = (staged: Staged, field: ListField): number =>
   staged[field].add.length + staged[field].remove.length;

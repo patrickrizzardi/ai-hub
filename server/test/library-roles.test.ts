@@ -728,6 +728,165 @@ describe('bulk edit of agents', () => {
   );
 });
 
+// Rules and runbooks bulk-edit their roles only. One body and one implementation serve both kinds,
+// so every test runs against both paths.
+const itemKinds = [
+  ['rules', 'rules', rule],
+  ['runbooks', 'runbooks', runbook],
+] as const;
+
+describe.each(itemKinds)('bulk edit of the roles of %s', (_name, path, make) => {
+  const bulk = async (user: number, ids: Array<number>, roles: object, suffix = '') =>
+    h.api(user, suffix === '' ? 'PUT' : 'POST', `/api/v1/${path}/bulk${suffix}`, { ids, roles });
+  const table = path;
+
+  // High tier (data integrity). Bug caught: a review that disagrees with the save (wrong agents or
+  // tokens joined), a save that returns anything but the full updated rows, a preview that writes,
+  // a second identical request that changes something, or a changed row never pushed to the
+  // owner's open clients.
+  test(
+    'review and save agree, the save returns the full rows and pushes them, and a repeat does nothing',
+    async () => {
+      const user = await h.newUser();
+      const [dev, qa] = [await role(user, 'Dev'), await role(user, 'QA')];
+      const first = await make(user, 'First', { roleIds: [qa] });
+      const second = await make(user, 'Second');
+      await setTokens(table, first, 10);
+      await setTokens(table, second, 20);
+      const withDev = await agent(user, 'With dev', { roleIds: [dev] });
+      await agent(user, 'With both', { roleIds: [dev, qa] });
+      await agent(user, 'With none');
+      const socket = h.connect(user);
+      await socket.opened;
+      const roles = { add: [dev], remove: [qa] };
+
+      const preview = (await bulk(user, [first, second], roles, '/preview')).json;
+      expect(preview.items.map((entry: Json) => entry.item.name)).toEqual(['First', 'Second']);
+      const joined = (entry: Json, change: string): Array<Json> =>
+        entry.changes
+          .filter((c: Json) => c.change === change)
+          .flatMap((c: Json) => c.agents.map((a: Json) => [a.agent.name, a.delta.upFront]));
+      // First: Dev joins "With dev" (the only agent that gets it newly), QA leaving costs nobody
+      // who keeps it through Dev ("With both"); Second: Dev joins both Dev agents
+      expect(joined(preview.items[0], 'gain')).toEqual([['With dev', 10]]);
+      expect(joined(preview.items[0], 'lose')).toEqual([]);
+      expect(joined(preview.items[1], 'gain')).toEqual([
+        ['With dev', 20],
+        ['With both', 20],
+      ]);
+      expect((await h.api(user, 'GET', `/api/v1/${path}/${first}`)).json.roleIds).toEqual([qa]);
+
+      const saved = await bulk(user, [first, second], roles);
+      expect(saved.status).toBe(200);
+      const rows = saved.json[path] as Array<Json>;
+      expect(rows.map((row) => [row.id, row.roleIds])).toEqual([
+        [first, [dev]],
+        [second, [dev]],
+      ]);
+      expect(rows[0]).toMatchObject({ name: 'First', agentCount: 2 });
+      expect(rows[1]?.agentCount).toBe(2);
+      const kind = path === 'rules' ? 'rule' : 'runbook';
+      const pushed = await socket.next(
+        (m: Json) => m.type === 'rowUpdated' && m.kind === kind && m.row.id === second,
+      );
+      expect(pushed.row.roleIds).toEqual([dev]);
+      // an agent whose prompt grew is pushed with it
+      await socket.next(
+        (m: Json) => m.type === 'rowUpdated' && m.kind === 'agent' && m.row.id === withDev,
+      );
+      await socket.close();
+
+      const again = await bulk(user, [first, second], roles);
+      expect(again.json).toEqual(saved.json);
+      const after = (await bulk(user, [first, second], roles, '/preview')).json;
+      expect(after.items.map((entry: Json) => entry.changes)).toEqual([[], []]);
+    },
+    LIVENESS,
+  );
+
+  // High tier (the all-or-nothing transaction, Patrick's decision; authorization). Bug caught: a
+  // save that applies the items before the bad one and leaves them changed, or that accepts
+  // another user's item or role, or a deleted one, inside a request.
+  test(
+    'one bad id, in the items or the roles, is a 404 and nothing is written',
+    async () => {
+      const a = await h.newUser();
+      const b = await h.newUser();
+      const theirItem = await make(a, 'Theirs');
+      const theirRole = await role(a, 'Theirs');
+      const myRole = await role(b, 'Mine');
+      const mine = await make(b, 'Mine');
+
+      const attempts: Array<[Array<number>, object]> = [
+        [[mine, theirItem], { add: [myRole] }],
+        [[mine, 999_999], { add: [myRole] }],
+        [[mine], { add: [myRole, theirRole] }],
+        [[mine], { remove: [999_999], add: [myRole] }],
+      ];
+      for (const [ids, roles] of attempts) {
+        expect((await bulk(b, ids, roles)).status).toBe(404);
+        expect((await bulk(b, ids, roles, '/preview')).status).toBe(404);
+      }
+      expect((await h.api(b, 'GET', `/api/v1/${path}/${mine}`)).json.roleIds).toEqual([]);
+      expect((await h.api(a, 'GET', `/api/v1/${path}/${theirItem}`)).json.roleIds).toEqual([]);
+    },
+    LIVENESS,
+  );
+
+  // High tier (the all-or-nothing transaction). Bug caught: a failure part-way through the writes
+  // leaves the items before it changed, so a failed request is a partly applied one. The failure
+  // is the database's own: a trigger refuses the second item's role link.
+  test(
+    'a failure part-way through leaves every item as it was, and the same request then succeeds',
+    async () => {
+      const user = await h.newUser();
+      const dev = await role(user, 'Dev');
+      const first = await make(user, 'First');
+      const second = await make(user, 'Second');
+      const { sequelize } = await import('../database/models');
+      const link = path === 'rules' ? 'ruleRoles' : 'runbookRoles';
+      const column = path === 'rules' ? 'ruleId' : 'runbookId';
+      await sequelize.query(
+        `CREATE FUNCTION refuse_${link}() RETURNS trigger AS $$
+       BEGIN RAISE EXCEPTION 'refused'; END; $$ LANGUAGE plpgsql`,
+      );
+      await sequelize.query(
+        `CREATE TRIGGER refuse_${link} BEFORE INSERT ON "${link}"
+       FOR EACH ROW WHEN (NEW."${column}" = ${second}) EXECUTE FUNCTION refuse_${link}()`,
+      );
+      try {
+        expect((await bulk(user, [first, second], { add: [dev] })).status).toBe(500);
+        for (const id of [first, second]) {
+          expect((await h.api(user, 'GET', `/api/v1/${path}/${id}`)).json.roleIds).toEqual([]);
+        }
+      } finally {
+        await sequelize.query(`DROP TRIGGER refuse_${link} ON "${link}"`);
+        await sequelize.query(`DROP FUNCTION refuse_${link}()`);
+      }
+      const retried = await bulk(user, [first, second], { add: [dev] });
+      expect(retried.status).toBe(200);
+      expect((retried.json[path] as Array<Json>).map((row) => row.roleIds)).toEqual([[dev], [dev]]);
+    },
+    LIVENESS,
+  );
+
+  // High tier (untrusted input). Bug caught: a body with no items, more than 100, no change, or
+  // the same role on both sides, reaching the transaction.
+  test(
+    'refuses no items, more than 100, no change, and a role added and removed at once',
+    async () => {
+      const user = await h.newUser();
+      const mine = await make(user, 'Mine');
+      expect((await bulk(user, [], { add: [1] })).status).toBe(400);
+      const many = Array.from({ length: 101 }, (_, i) => i + 1);
+      expect((await bulk(user, many, { add: [1] })).status).toBe(400);
+      expect((await bulk(user, [mine], {})).status).toBe(400);
+      expect((await bulk(user, [mine], { add: [1], remove: [1] })).status).toBe(400);
+    },
+    LIVENESS,
+  );
+});
+
 describe("an agent's description", () => {
   const put = async (
     user: number,

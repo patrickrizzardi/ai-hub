@@ -8,6 +8,7 @@ import {
   saveRule,
   updateRule,
 } from '../../modules/library/rules';
+import { bulkRuleRolesPreview, bulkRuleRolesSave } from '../../modules/library/bulkItemRoles';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -20,6 +21,17 @@ import { idParam } from './params';
  */
 export const registerRuleRoutes = (api: RouteGroup): void => {
   api.get('/rules', async (ctx: AuthedContext) => findAllRules(ctx.state.userId));
+
+  // Bulk edit of roles only (BulkItemRoles.ts): the review writes nothing, the save is all or
+  // nothing. Registered before /rules/:id so "bulk" is never read as an id.
+  api.post('/rules/bulk/preview', async (ctx: AuthedContext) =>
+    bulkRuleRolesPreview(ctx.state.userId, ctx.request.body),
+  );
+
+  api.put('/rules/bulk', async (ctx: AuthedContext) => {
+    const { rows } = await bulkRuleRolesSave(ctx.state.userId, ctx.request.body);
+    return { rules: rows };
+  });
 
   api.get('/rules/:id', async (ctx: AuthedContext) => findRule(ctx.state.userId, idParam(ctx)));
 
