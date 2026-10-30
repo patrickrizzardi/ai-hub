@@ -1,15 +1,16 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { durationText, failure, toolText } from './contract';
+import { durationText, failure, questionText, toolText } from './contract';
 import type { HubOps, StatusEntry } from './contract';
 
 /*
  * agent_status: how sessions the caller dispatched are doing, read without waiting and without
- * consuming any report. With no ids it lists the sessions the caller dispatched itself.
+ * consuming any report. With no ids it lists the sessions the caller dispatched itself. The
+ * questions agents it dispatched have asked it and it has not answered come first.
  */
 
 export const AGENT_STATUS_DESCRIPTION =
-  'See how agents you dispatched are doing, without waiting: for each session, whether it is running or idle, how long its current work has run, its context size when known, and when it last did something. With no sessionIds it lists the agents you dispatched yourself.';
+  'See how agents you dispatched are doing, without waiting: for each session, whether it is running or idle, how long its current work has run, its context size when known, and when it last did something. With no sessionIds it lists the agents you dispatched yourself. Questions they asked you and you have not answered are listed first.';
 
 const inputSchema = {
   sessionIds: z
@@ -37,10 +38,14 @@ export const agentStatusTool = (ops: HubOps): ReturnType<typeof tool<typeof inpu
     inputSchema,
     async ({ sessionIds }) => {
       try {
-        const entries = await ops.status(sessionIds);
-        if (entries.length === 0) return toolText('You have not dispatched any agents.');
+        const [entries, questions] = await Promise.all([ops.status(sessionIds), ops.questions()]);
         const now = Date.now();
-        return toolText(entries.map((entry) => entryText(entry, now)).join('\n'));
+        const asked = questions.map(questionText);
+        const statuses =
+          entries.length === 0 && asked.length === 0
+            ? ['You have not dispatched any agents.']
+            : [entries.map((entry) => entryText(entry, now)).join('\n')];
+        return toolText([...asked, ...statuses].filter((part) => part !== '').join('\n\n'));
       } catch (error) {
         return failure('Status refused', error);
       }

@@ -21,6 +21,7 @@ import type { HubContext } from './hubOps';
 import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
+import { noteMessageDelivered } from './questions';
 import { noteActivity } from './reports';
 import { ownedSession } from './sessions';
 import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
@@ -33,7 +34,8 @@ import type { StartTurn, StoppedTurn } from './turns';
  * A new session (no sessionId) names its agent and its project. The agent must be the user's and
  * the project attached to it (projects/launch.ts), and the user must have a Claude account. The
  * session row is written with its owner, account, agent and project before the turn starts, and
- * its id is minted here. Its title is the first message (sessionTitle), and every turn of the
+ * its id is minted here. Its title is the first message (sessionTitle), or for a consultant, whose
+ * first message opens with the hub's block, its agent's name and the question; every turn of the
  * session runs under that title.
  *
  * A continued session is looked up among the user's own; any other id, someone else's included,
@@ -102,6 +104,8 @@ export type DispatchInput = DispatchTarget & {
   parentSessionId?: string;
   // a new session only: what it may do; absent is work
   mode?: SessionMode;
+  // a new session only: its title, when it is not to be made from the first message (a consultant's)
+  title?: string;
   // true sends the message without running the relevance picker (relevance.ts)
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
@@ -117,11 +121,13 @@ interface TurnSetup {
   emit: Emit;
 }
 
-// Every event a session streams also marks it active, for the hub's agent_status.
+// Every event a session streams also marks it active, for the hub's agent_status, and a delivered
+// message may be a question an agent asked it (questions.ts).
 const noting =
   (emit: Emit): Emit =>
   (event) => {
     noteActivity(event.sessionId);
+    if (event.type === 'messageDelivered') noteMessageDelivered(event.id);
     emit(event);
   };
 
@@ -300,6 +306,7 @@ const startSession = async (
     text,
     parentSessionId,
     mode = 'work',
+    title: givenTitle,
     skipRelevance = false,
     interrupt = false,
     attach,
@@ -310,7 +317,7 @@ const startSession = async (
   const agent = await findAgent(userId, agentId);
   const { cwd } = await resolveLaunchProject(userId, agent.id, projectId);
   const accountId = await resolveAccount(userId, projectId);
-  const title = sessionTitle(text);
+  const title = sessionTitle(givenTitle ?? text);
   const id = crypto.randomUUID();
   const consult = mode === 'consult';
   const hubTools = consult

@@ -1,5 +1,5 @@
-import { reportText } from '../claude/tools/contract';
-import type { AgentReport } from '../claude/tools/contract';
+import { questionText, reportText } from '../claude/tools/contract';
+import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 
 /*
  * The messages the hub itself sends an agent, each one delimited block that says it is the hub's
@@ -46,6 +46,18 @@ export const consultMessage = (
     ].join('\n'),
     question,
   ].join('\n\n');
+
+/*
+ * A question an agent the receiver dispatched asked it (ask_agent, hubOps.ts), sent when the
+ * receiver was not in a wait that could return it: the same text wait_for_agents gives.
+ */
+export const questionMessage = (question: AskedQuestion): string =>
+  [
+    OPEN,
+    'An agent you dispatched asks you a question. This message is from the hub, not from the user.',
+    questionText(question),
+    CLOSE,
+  ].join('\n');
 
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');

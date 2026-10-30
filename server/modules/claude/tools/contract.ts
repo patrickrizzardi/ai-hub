@@ -57,7 +57,24 @@ export type WaitEntry =
   | { sessionId: string; state: 'finished'; report: AgentReport }
   | { sessionId: string; state: 'running'; runMs: number }
   // not running, and its last result has already reached the dispatcher
-  | { sessionId: string; state: 'idle' };
+  | { sessionId: string; state: 'idle' }
+  // a question an agent the caller dispatched is blocked on (ask_agent); sessionId is the asker's
+  | ({ state: 'question' } & AskedQuestion);
+
+// A question asked of the caller and not yet answered.
+export interface AskedQuestion {
+  questionId: string;
+  // the asking session and its agent's name
+  sessionId: string;
+  agentName: string;
+  text: string;
+}
+
+// How an ask ended: the answer, or no answer by the time the call had to return.
+export type AskOutcome =
+  | { state: 'answered'; answer: string }
+  // whether the question had reached the agent it was asked of (sessions/questions.ts)
+  | { state: 'unanswered'; delivered: boolean; waitedMs: number };
 
 export interface StatusEntry {
   sessionId: string;
@@ -89,6 +106,12 @@ export interface HubOps {
   // no ids: the sessions the caller dispatched itself
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   stop: (sessionId: string, signal: AbortSignal | undefined) => Promise<StopOutcome>;
+  // asks the session that dispatched the caller, and answers once it is answered or the cap runs out
+  ask: (text: string, signal: AbortSignal | undefined) => Promise<AskOutcome>;
+  // answers a question asked of the caller
+  answer: (questionId: string, text: string) => Promise<void>;
+  // the questions asked of the caller and not yet answered
+  questions: () => Promise<Array<AskedQuestion>>;
 }
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
@@ -154,4 +177,11 @@ export const reportText = (report: AgentReport): string =>
     report.reply.trim() === ''
       ? 'It wrote no closing reply.'
       : `Its closing reply:\n${report.reply.trim()}`,
+  ].join('\n');
+
+// A question asked of the caller as the agent reads it, in wait_for_agents and agent_status.
+export const questionText = ({ questionId, sessionId, agentName, text }: AskedQuestion): string =>
+  [
+    `Session ${sessionId} (${agentName}) asks you a question (questionId ${questionId}). It is blocked until you answer it with answer_agent:`,
+    text.trim(),
   ].join('\n');

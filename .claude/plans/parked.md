@@ -758,3 +758,56 @@
   answers might let a WebFetch through, though no write.
 - **Trigger** — The breakdown or the wake-up text being edited next, or a consultant that is given
   WebFetch or WebSearch on its definition.
+
+## The agent settings screen shows line-granted hub tools as checked but locked
+
+- **What** — Hub tools (`dispatch_agent`, `wait_for_agents`, `agent_status`, `stop_agent`,
+  `consult_agent`, `ask_agent`, `answer_agent`) are granted by the org lines drawn to and from an
+  agent's seat, not by its tool list. In the library's agent settings the tools an agent gets from
+  its lines still show as CHECKED but disabled, with a tooltip saying why: "These tools are injected
+  automatically based on the org lines drawn from one agent to another. Change the lines in the org
+  chart to change them." The owner has to see at a glance that the agent DOES have them, and that
+  they cannot be edited on the agent, only by fixing the chart. An agent with no seat or no lines
+  shows them unchecked and locked the same way. The agent's read has to return which hub tools its
+  lines grant, so the screen shows what the hub serves rather than working it out from the chart.
+- **Why deferred** — The UI is another session's, and the library screens are built after the org
+  canvas. The tool grant itself is a backend change that waits for the ask and answer tools to land.
+- **Cost later** — A settings screen that lets the owner tick a hub tool the hub ignores would say
+  one thing while the agent does another. Adding the derived list to the agent read after the
+  screen is built means reworking it.
+- **Trigger** — The library UI's agent settings screen being designed or built.
+
+## Anything the hub injects shows on the agent's settings as locked, with the reason
+
+- **What** — The line-granted hub tools entry above is one case of a rule for the whole screen:
+  anything the hub puts into an agent by itself, and the owner cannot edit on the agent, is shown
+  there, never hidden. That covers every future tool that works the way hub tools now do (granted
+  by something other than the agent's own tool list), and the hub's hard-coded text: the platform
+  prompt and the line-context blocks (who it may dispatch, consult or ask). Each shows as present
+  (checked, or listed) but disabled, with a tooltip saying where it comes from and where to change
+  it (for example "Injected automatically from the org lines drawn to and from this agent"). The
+  owner never has to guess whether an agent has a tool or an instruction, or why he cannot untick
+  it. The context breakdown already counts these with their tokens; the settings screen is where
+  they have to be visible too.
+- **Why deferred** — The UI is another session's, and each new injected thing is only known when it
+  is built; the rule is recorded now so every one of them lands on the screen the same way.
+- **Cost later** — An injected tool or text the settings screen does not show is an agent
+  behaviour the owner cannot see or explain, and each one added without the pattern is a rework of
+  the screen.
+- **Trigger** — The library UI's agent settings screen being designed or built, and again whenever
+  a new hub tool, hub-written text block or other injected item is added.
+
+## Loose ends from the ask and answer tools
+
+- **What** — Four small gaps. A manager's wait that is cut off after a question woke it counts the
+  question as heard, so no hub message follows and it is seen again only on the manager's next wait
+  or `agent_status`. The question message is missing from the context breakdown's per-use list. A
+  comment in `shared/validation/ContextBreakdown.ts` still says the only line-context block is
+  `delegate`. The "dispatch answers at once" test in `server/test/hub-tools.test.ts` failed once in
+  one of four full runs and passed in the other three, so it may be timing-dependent.
+- **Why deferred** — None changes what an agent can do on a normal run, and the owner asked for no
+  scope beyond the ask and answer tools and the report-routing fix.
+- **Cost later** — A swallowed question looks like a manager that ignored a worker. A flaky test
+  teaches everyone to ignore red.
+- **Trigger** — The wait or the breakdown's per-use list being edited next, or the "dispatch
+  answers at once" test failing a second time (then fix or delete it, never retry).

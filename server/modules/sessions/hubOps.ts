@@ -6,6 +6,7 @@ import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
+  AskedQuestion,
   ConsultRequest,
   DispatchRequest,
   HubCaller,
@@ -20,7 +21,17 @@ import { LibraryError } from '../library/errors';
 import { addressableTarget, consultReach, delegateReach } from '../org/reach';
 import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
-import { consultMessage, wakeUpMessage } from './hubMessage';
+import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
+import {
+  answerQuestion,
+  markDelivered,
+  markSent,
+  openQuestion,
+  questionsFor,
+  untilAsked,
+  withdrawQuestion,
+} from './questions';
+import type { Question } from './questions';
 import { awaitReport, lastActivity, reportTo } from './reports';
 import { markWaiting } from './runState';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from './turns';
@@ -50,6 +61,14 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from '.
  * Apart from that rule, a send or a wait aimed at the caller's own session or at any session above
  * it is refused with its own reason: those sessions are waiting on the caller, so each would wait
  * for the other until the tool timeout.
+ *
+ * Questions go the other way along a delegate line, and only one step: ask is allowed only when the
+ * caller was dispatched by an agent whose seat still has a delegate line to the caller's definition
+ * (the same check as that agent's own mayAddress of the caller), and asks that session. It blocks
+ * until the answer or the run's wait cap. The question reaches the dispatcher in its wait (a wait
+ * returns early with every question open for its caller, and at once when one is open as it
+ * starts), or else as a hub message: into its running run, or starting a run when it is idle, the
+ * way a wake-up does. Only the session asked may answer (sessions/questions.ts).
  *
  * The width limit (the maxRunningSessions setting, modules/settings/) counts the user's running
  * sessions plus the dispatches in flight that will start one, so two dispatches at once cannot
@@ -81,6 +100,8 @@ export interface HubContext extends HubCaller {
           projectId: number;
           parentSessionId: string;
           mode: SessionMode;
+          // the session's title, when it is not to be made from the first message
+          title?: string;
         }
       | { userId: number; sessionId: string; interrupt: boolean; skipRelevance: boolean },
     text: string,
@@ -335,6 +356,8 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
       projectId: own.projectId,
       parentSessionId: caller.sessionId,
       mode: 'consult',
+      // its first message opens with the hub's block, so the title is made from the question
+      title: `${seat.name}: ${request.text}`,
     },
     text: consultMessage({ name: asker.name, sessionId: caller.sessionId }, request.text),
     seat,
@@ -385,8 +408,13 @@ const sendResolved = async (
         });
     },
   };
+  // This attach travels down into the dispatched session's own hub tools, where the session it
+  // dispatches in turn is attached through it as well. Only the session it was made for reports to
+  // this caller; a grandchild's report goes to its own dispatcher, not up to this one.
+  let bound: string | null = null;
   const attach = (sessionId: string): Emit => {
-    reportTo(sessionId, wakeCaller);
+    bound ??= sessionId;
+    if (bound === sessionId) reportTo(sessionId, wakeCaller);
     return ctx.attach(sessionId);
   };
   const { maxRunningSessions } = await hubSettings();
@@ -440,6 +468,14 @@ const createWait =
       },
       () => undefined,
     );
+    // a question to the caller ends the wait at once, whether open already or asked meanwhile
+    const listening = untilAsked(caller.sessionId);
+    listening.asked.then(
+      () => {
+        enough.abort();
+      },
+      () => undefined,
+    );
     if (pending.size > 0) {
       // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
       const resume = markWaiting(caller.sessionId, 'agents');
@@ -449,6 +485,11 @@ const createWait =
         resume();
       }
     }
+    // from here to the return nothing awaits, so a question asked after stop() is not heard by this
+    // wait and goes out as a hub message instead (createAsk)
+    listening.stop();
+    const asked = questionsFor(caller.sessionId);
+    for (const question of asked) markDelivered(question.id);
     // a report already handed over is this wait's; the rest go on to their dispatcher
     for (const [id, waiter] of pending) {
       const report = waiter.taken();
@@ -460,10 +501,13 @@ const createWait =
           : { sessionId: id, state: 'finished', report },
       );
     }
-    return ids.flatMap((id) => {
-      const entry = entries.get(id);
-      return entry === undefined ? [] : [entry];
-    });
+    return [
+      ...asked.map((question): WaitEntry => ({ state: 'question', ...askedOf(question) })),
+      ...ids.flatMap((id) => {
+        const entry = entries.get(id);
+        return entry === undefined ? [] : [entry];
+      }),
+    ];
   };
 
 const statusOf = (session: Session): StatusEntry => ({
@@ -513,6 +557,118 @@ const createStatus =
     });
   };
 
+const askedOf = ({ id, askerId, askerName, text }: Question): AskedQuestion => ({
+  questionId: id,
+  sessionId: askerId,
+  agentName: askerName,
+  text,
+});
+
+/*
+ * How to hand a hub message to a session that is not running, by its id: the dispatch its own hub
+ * ops were built with, so a question starts its run the way a wake-up does (sendResolved). Set
+ * each time a session's tools are built; only a session with hub tools can have dispatched an
+ * agent that asks it something.
+ */
+const inboxes = new Map<string, (text: string) => Promise<void>>();
+
+/*
+ * Puts a question nobody's wait took in front of the session asked: into its running run, marked
+ * delivered when the SDK reports the message delivered; else as the first message of a new run,
+ * which has nothing queued ahead of it and is delivered as the run starts.
+ */
+const sendQuestion = async (question: Question): Promise<void> => {
+  const text = questionMessage(askedOf(question));
+  const sendId = runningTurn(question.answererId)?.send(text) ?? null;
+  if (sendId !== null) {
+    markSent(question.id, sendId);
+    return;
+  }
+  const inbox = inboxes.get(question.answererId);
+  if (inbox === undefined) return;
+  const opensRun = !isBusy(question.answererId);
+  await inbox(text);
+  if (opensRun) markDelivered(question.id);
+};
+
+// The session that dispatched the caller, when its seat still has a delegate line to the caller.
+const askable = async (caller: OrgCaller): Promise<string> => {
+  const own = await Session.findOne({ where: { id: caller.sessionId, userId: caller.userId } });
+  const parentId = own?.parentSessionId ?? null;
+  if (parentId === null) {
+    throw new HubToolError(
+      'no agent dispatched you, so there is nobody above you to ask. Decide for yourself, and say in your closing reply what you decided and why.',
+    );
+  }
+  const parent = await Session.findOne({ where: { id: parentId, userId: caller.userId } });
+  const lineStands =
+    parent?.agentId !== null &&
+    parent?.agentId !== undefined &&
+    (await mayAddress(
+      { userId: caller.userId, sessionId: parentId, agentId: parent.agentId },
+      caller.sessionId,
+    ));
+  if (!lineStands) {
+    throw new HubToolError(
+      'the agent that dispatched you no longer has a delegate line to you in the org chart, so you cannot ask it. Decide for yourself, and say in your closing reply what you decided and why.',
+    );
+  }
+  return parentId;
+};
+
+const createAsk =
+  (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['ask'] =>
+  async (text, signal) => {
+    const answererId = await askable(caller);
+    const asker = await findAgent(caller.userId, caller.agentId);
+    const opened = openQuestion({
+      askerId: caller.sessionId,
+      askerName: asker.name,
+      answererId,
+      text,
+    });
+    if (opened === null) {
+      throw new HubToolError('you already have a question open; wait for its answer first.');
+    }
+    const { question, heard } = opened;
+    const started = Date.now();
+    // the caller's run is blocked here, which its session view shows as waiting (runState.ts)
+    const resume = markWaiting(caller.sessionId, 'answer');
+    try {
+      if (!heard) {
+        sendQuestion(question).catch((error: unknown) => {
+          console.error(`Sending question ${question.id} to session ${answererId} failed`, error);
+        });
+      }
+      const ended = new AbortController();
+      question.answer.then(
+        () => {
+          ended.abort();
+        },
+        () => undefined,
+      );
+      await timeOrAbort(waitMs, ended.signal, signal);
+    } finally {
+      resume();
+    }
+    const delivered = question.state === 'delivered';
+    if (withdrawQuestion(question.id)) {
+      return { state: 'unanswered', delivered, waitedMs: Date.now() - started };
+    }
+    return { state: 'answered', answer: await question.answer };
+  };
+
+const createAnswer =
+  (caller: OrgCaller): HubOps['answer'] =>
+  async (questionId, text) => {
+    if (!answerQuestion(questionId.toLowerCase(), caller.sessionId, text)) {
+      throw new HubToolError(
+        'no open question with that questionId was asked of you. It may have been withdrawn: an agent stops waiting for an answer when the hub tool timeout runs out or its run ends.',
+      );
+    }
+    return Promise.resolve();
+  };
+
 // The user's own cancel (dispatch.ts cancelTurn) with the report taken here, not sent as a hub
 // message. A message still being handed over when the stop comes (its relevance pick running) is
 // not stopped, exactly as for the user's cancel; its run starts after.
@@ -543,11 +699,21 @@ const createStop =
 
 export const createHubOps = (ctx: HubContext): HubOps => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
+  inboxes.set(ctx.sessionId, async (text) => {
+    await ctx.dispatch(
+      { userId: ctx.userId, sessionId: ctx.sessionId, interrupt: false, skipRelevance: true },
+      text,
+      ctx.attach,
+    );
+  });
   return {
     dispatch: createDispatch(ctx, caller),
     consult: createConsult(ctx, caller),
     wait: createWait(caller, ctx.limits),
     status: createStatus(caller),
     stop: createStop(caller, ctx.limits),
+    ask: createAsk(caller, ctx.limits),
+    answer: createAnswer(caller),
+    questions: async () => Promise.resolve(questionsFor(caller.sessionId).map(askedOf)),
   };
 };

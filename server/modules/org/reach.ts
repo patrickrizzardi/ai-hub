@@ -53,6 +53,27 @@ export const delegateReach = async (userId: number, agentId: number): Promise<De
   };
 };
 
+// The seats with a delegate line to the caller's seat: the agents that may dispatch it, and so the
+// ones it may ask (ask_agent), when one of them dispatched it.
+export const delegatorReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
+  const rows = await sequelize.query<ReachRow>(
+    `SELECT "above"."agentId", "a"."name", "above"."maxRunning"
+     FROM "orgSeats" AS "me"
+     LEFT JOIN "orgLines" AS "l" ON "l"."toSeatId" = "me"."id" AND "l"."kind" = 'delegate'
+     LEFT JOIN "orgSeats" AS "above" ON "above"."id" = "l"."fromSeatId"
+     LEFT JOIN "agents" AS "a" ON "a"."id" = "above"."agentId"
+     WHERE "me"."agentId" = :agentId AND "me"."userId" = :userId
+     ORDER BY "a"."name", "above"."agentId"`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return {
+    seated: rows.length > 0,
+    targets: rows.flatMap(({ agentId: target, name, maxRunning }) =>
+      target === null || name === null ? [] : [{ agentId: target, name, maxRunning }],
+    ),
+  };
+};
+
 // The seats the caller's seat has a consult line with, either direction, each once.
 export const consultReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(

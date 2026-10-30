@@ -1,0 +1,134 @@
+/*
+ * The questions a dispatched agent asks the agent that dispatched it (ask_agent), until they are
+ * answered (answer_agent) or withdrawn (hubOps.ts). The asker's call stays open the whole time, so
+ * a question lives exactly as long as that call.
+ *
+ * A question is `open` until it reaches the answerer's model, then `delivered`. It reaches it in a
+ * wait_for_agents result, which the answerer reads as soon as the call returns, or in a hub message:
+ * a message sent into a running run is delivered when the SDK reports messageDelivered for it, never
+ * on the send, since a run blocked in a long tool call takes it only at its next tool boundary; a
+ * message that starts a new run of an idle answerer is its first message, which the SDK reports no
+ * messageDelivered for, and is marked delivered once that run has started (hubOps.ts). Either way
+ * it stays answerable until it is answered or withdrawn.
+ *
+ * Each asker has at most one question open. A question addressed to a session wakes every
+ * untilAsked of that session, so a wait_for_agents of the answerer returns early with it, and an
+ * untilAsked started while one is open resolves at once, so no wait sleeps through a question.
+ *
+ * Process memory only: a hub restart ends every run, and with it every ask.
+ */
+
+export interface Question {
+  id: string;
+  askerId: string;
+  // the asker's agent name, for the answerer to read
+  askerName: string;
+  answererId: string;
+  text: string;
+  state: 'open' | 'delivered';
+  // resolves with the answer; never rejects, and stays pending when the question is withdrawn
+  answer: Promise<string>;
+}
+
+interface Entry {
+  question: Question;
+  resolve: (answer: string) => void;
+}
+
+const questions = new Map<string, Entry>();
+// the id a hub message carrying a question was sent under, to its question's id
+const sends = new Map<string, string>();
+const listeners = new Map<string, Set<() => void>>();
+
+// The questions open for this answerer, oldest first.
+export const questionsFor = (answererId: string): Array<Question> =>
+  [...questions.values()]
+    .map((entry) => entry.question)
+    .filter((question) => question.answererId === answererId);
+
+const close = (id: string): void => {
+  questions.delete(id);
+  for (const [sendId, questionId] of sends) if (questionId === id) sends.delete(sendId);
+};
+
+/*
+ * Opens the asker's question; null when the asker already has one open. heard: a wait of the
+ * answerer was listening (untilAsked) and returns with it, so it needs no hub message.
+ */
+export const openQuestion = (input: {
+  askerId: string;
+  askerName: string;
+  answererId: string;
+  text: string;
+}): { question: Question; heard: boolean } | null => {
+  for (const entry of questions.values()) {
+    if (entry.question.askerId === input.askerId) return null;
+  }
+  const { promise, resolve } = Promise.withResolvers<string>();
+  const question: Question = { id: crypto.randomUUID(), ...input, state: 'open', answer: promise };
+  questions.set(question.id, { question, resolve });
+  const waiting = [...(listeners.get(input.answererId) ?? [])];
+  for (const wake of waiting) wake();
+  return { question, heard: waiting.length > 0 };
+};
+
+/*
+ * Resolves when a question to this answerer is open: at once when one already is, else when the
+ * next one is asked. stop() ends the listening; call it once the caller is done.
+ */
+export const untilAsked = (answererId: string): { asked: Promise<void>; stop: () => void } => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  if (questionsFor(answererId).length > 0) {
+    resolve(undefined);
+    return { asked: promise, stop: (): void => undefined };
+  }
+  const wake = (): void => {
+    resolve(undefined);
+  };
+  const set = listeners.get(answererId) ?? new Set<() => void>();
+  listeners.set(answererId, set);
+  set.add(wake);
+  return {
+    asked: promise,
+    stop: () => {
+      set.delete(wake);
+      if (set.size === 0 && listeners.get(answererId) === set) listeners.delete(answererId);
+    },
+  };
+};
+
+// The answerer has read it (a wait returned it).
+export const markDelivered = (id: string): void => {
+  const entry = questions.get(id);
+  if (entry !== undefined) entry.question.state = 'delivered';
+};
+
+// A hub message carrying the question was sent into the answerer's run under this id.
+export const markSent = (id: string, sendId: string): void => {
+  if (questions.has(id)) sends.set(sendId, id);
+};
+
+// The SDK's messageDelivered for a message sent into a run (claude/execute.ts).
+export const noteMessageDelivered = (sendId: string): void => {
+  const id = sends.get(sendId);
+  if (id === undefined) return;
+  sends.delete(sendId);
+  markDelivered(id);
+};
+
+// Answers the question; false when no question with this id is open for this answerer.
+export const answerQuestion = (id: string, answererId: string, text: string): boolean => {
+  const entry = questions.get(id);
+  if (entry?.question.answererId !== answererId) return false;
+  close(id);
+  entry.resolve(text);
+  return true;
+};
+
+// The asker stopped waiting (its cap ran out, or its run ended): the question is gone. false when
+// it was not open, because it had been answered.
+export const withdrawQuestion = (id: string): boolean => {
+  if (!questions.has(id)) return false;
+  close(id);
+  return true;
+};

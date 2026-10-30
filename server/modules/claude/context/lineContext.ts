@@ -1,6 +1,6 @@
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
-import { consultReach, delegateReach } from '../../org/reach';
+import { consultReach, delegateReach, delegatorReach } from '../../org/reach';
 import { measureFixed } from './contextConstants';
 import type { ContextPiece } from './piece';
 
@@ -53,7 +53,8 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
       '',
       'Start one with dispatch_agent, giving its agentId. Send it a follow-up with dispatch_agent ' +
         'and its sessionId. Use wait_for_agents, agent_status and stop_agent on the agents you ' +
-        'started yourself. You reach no other agent, and no agent you did not start yourself.',
+        'started yourself. You can dispatch no other agent, and these tools reach no agent you did ' +
+        'not start yourself.',
     ].join('\n'),
   };
 };
@@ -82,9 +83,51 @@ const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   };
 };
 
+// The agents that may dispatch the seat, whom it may ask when one of them dispatched it.
+const askBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const { targets } = await delegatorReach(userId, agentId);
+  if (targets.length === 0) return null;
+  const title = 'Agents you can ask';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'These agents may dispatch you:',
+      '',
+      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      '',
+      'When one of them dispatched you, you can ask it a question with ask_agent: only the agent ' +
+        'that dispatched you, never one above it. ask_agent blocks until that agent answers, and ' +
+        'returns its answer. Ask only what you cannot decide or find out yourself.',
+    ].join('\n'),
+  };
+};
+
+// What the seat does when an agent it dispatched asks it a question.
+const answerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const { targets } = await delegateReach(userId, agentId);
+  if (targets.length === 0) return null;
+  const title = 'Questions from agents you dispatch';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'An agent you dispatched can ask you a question with ask_agent, and it is blocked until you ' +
+        'answer. wait_for_agents returns early with the question and its questionId, and returns ' +
+        'at once while a question is open. When you are not waiting, the question reaches you in ' +
+        'a <hub-message>. Reply with answer_agent, giving the questionId and your answer, then ' +
+        'carry on or wait again.',
+    ].join('\n'),
+  };
+};
+
 const BLOCKS: Record<string, (seat: Seat) => Promise<BlockText | null>> = {
   delegate: delegateBlock,
   consult: consultBlock,
+  ask: askBlock,
+  answer: answerBlock,
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.

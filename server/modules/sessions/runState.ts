@@ -19,7 +19,8 @@ import { runningTurn } from './turns';
  * memory, like the waits themselves.
  */
 
-export type WaitReason = 'agents';
+// agents: wait_for_agents; answer: ask_agent, waiting for the dispatcher's answer
+export type WaitReason = 'agents' | 'answer';
 
 // Per session, how many calls of each reason are waiting right now.
 const waits = new Map<string, Map<WaitReason, number>>();
