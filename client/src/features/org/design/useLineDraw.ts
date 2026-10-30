@@ -1,0 +1,194 @@
+import type { PointerEvent } from 'react';
+import { useMemo, useState } from 'react';
+
+import { useCreateLine, useDeleteLine } from '../api/queries';
+import type { Candidate, LineVerdict } from '../logic/chart';
+import { checkLine, OWNER, removalRefusal } from '../logic/chart';
+import type { EditorCore, End, Kind, Linking, Refusal } from './editorCore';
+import { messageOf } from './editorCore';
+import { trackPointer } from './pointerTrack';
+import { DEADZONE } from './useSeatDrag';
+import type { HandleSide } from './SeatNode';
+
+const endOf = (end: End): number | null => (end === OWNER ? null : end);
+
+export interface LineDraw {
+  readonly linking: Linking | null;
+  /** Every other seat's verdict for the line being drawn, without routing (the cheap pass). */
+  readonly quick: ReadonlyMap<End, LineVerdict>;
+  /** The full verdict (routing included) for the seat the pointer is over. */
+  readonly liveVerdict: LineVerdict | null;
+  readonly pressHandle: (src: End, side: HandleSide, event: PointerEvent<HTMLElement>) => void;
+  /** Offers the refused delegate drop as a consult line instead. */
+  readonly makeConsult: () => void;
+}
+
+/**
+ * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult) onto
+ * another seat. While it is dragged every seat shows whether it would take the line and the seat
+ * under the pointer says why; on release a line the chart's rules allow is created (POST), and one
+ * they refuse leaves its reason on screen. A line from the owner's handle puts a seat directly
+ * under the owner by removing its delegate line.
+ */
+export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw => {
+  const createLine = useCreateLine();
+  const deleteLine = useDeleteLine();
+  const [linking, setLinking] = useState<Linking | null>(null);
+  const { chart, drawing, built, seats, canvas, select, notify, setRefusal, clearTransient } = core;
+
+  const verdictFor = (candidate: Candidate): LineVerdict => checkLine(drawing, candidate);
+
+  const detach = (src: End, target: End, kind: Kind, seatId: number): void => {
+    const parent = chart.lines.find((line) => line.kind === 'delegate' && line.toSeatId === seatId);
+    if (parent === undefined) {
+      return;
+    }
+    const refused = removalRefusal(drawing, { line: parent.id });
+    if (refused !== null) {
+      setRefusal({
+        src,
+        target,
+        kind,
+        title: 'No clear path',
+        message: refused,
+        offerConsult: false,
+      });
+      return;
+    }
+    deleteLine.mutate(parent.id, {
+      onSuccess: () =>
+        notify(`${seats.get(seatId)?.name ?? 'The seat'} now sits directly under you.`),
+      onError: (error) => notify(messageOf(error), true),
+    });
+  };
+
+  const draw = (src: End, target: End, kind: Kind, verdict: LineVerdict): void => {
+    if (!verdict.ok) {
+      return;
+    }
+    const from = endOf(src);
+    const to = endOf(target);
+    if (verdict.detach && to !== null) {
+      detach(src, target, kind, to);
+      return;
+    }
+    if (from === null || to === null) {
+      return;
+    }
+    createLine.mutate(
+      { fromSeatId: from, toSeatId: to, kind, backBrief: false },
+      {
+        onSuccess: (line) => select({ kind: 'line', id: line.id }),
+        onError: (error) =>
+          setRefusal({
+            src,
+            target,
+            kind,
+            title: 'Refused',
+            message: messageOf(error),
+            offerConsult: false,
+          }),
+      },
+    );
+  };
+
+  const boxAt = (world: { x: number; y: number }, except: End): End | null => {
+    for (const [key, box] of Object.entries(built.scene.boxes)) {
+      const inside =
+        world.x >= box.x &&
+        world.x <= box.x + box.w &&
+        world.y >= box.y &&
+        world.y <= box.y + box.h;
+      const end: End = key === OWNER ? OWNER : Number(key);
+      if (inside && end !== except) {
+        return end;
+      }
+    }
+    return null;
+  };
+
+  const release = (src: End, kind: Kind, target: End | null): void => {
+    setLinking(null);
+    if (target === null) {
+      return;
+    }
+    const verdict = verdictFor({ from: src, to: target, kind });
+    if (verdict.ok) {
+      draw(src, target, kind, verdict);
+    } else {
+      setRefusal({ src, target, kind, ...verdict });
+    }
+  };
+
+  const pressHandle = (src: End, side: HandleSide, event: PointerEvent<HTMLElement>): void => {
+    if (event.button !== 0 || canvas.current?.panHeld() === true) {
+      return;
+    }
+    event.stopPropagation();
+    event.preventDefault();
+    canvas.current?.focus();
+    clearTransient();
+    select(src === OWNER ? { kind: 'owner' } : { kind: 'seat', id: src });
+    const kind: Kind = side === 'bottom' ? 'delegate' : 'consult';
+    const press = { x: event.clientX, y: event.clientY };
+    let live = false;
+    let target: End | null = null;
+    core.keepTracking(
+      trackPointer({
+        move: (move) => {
+          if (!live && Math.hypot(move.clientX - press.x, move.clientY - press.y) < DEADZONE) {
+            return;
+          }
+          live = true;
+          const world = canvas.current?.toWorld(move.clientX, move.clientY) ?? { x: 0, y: 0 };
+          target = boxAt(world, src);
+          setLinking({ src, kind, side, world, target });
+        },
+        up: () => (live ? release(src, kind, target) : setLinking(null)),
+        cancel: () => setLinking(null),
+      }),
+    );
+  };
+
+  const makeConsult = (): void => {
+    if (refusal === null) {
+      return;
+    }
+    const verdict = verdictFor({ from: refusal.src, to: refusal.target, kind: 'consult' });
+    if (verdict.ok) {
+      setRefusal(null);
+      draw(refusal.src, refusal.target, 'consult', verdict);
+    } else {
+      setRefusal({ ...refusal, kind: 'consult', ...verdict });
+    }
+  };
+
+  const linkSrc = linking?.src ?? null;
+  const linkKind = linking?.kind ?? null;
+  const linkTarget = linking?.target ?? null;
+  const quick = useMemo(() => {
+    const out = new Map<End, LineVerdict>();
+    if (linkSrc === null || linkKind === null) {
+      return out;
+    }
+    const ends: Array<End> = [OWNER, ...drawing.seats.map((seat) => seat.id)];
+    for (const key of ends) {
+      if (key !== linkSrc) {
+        out.set(
+          key,
+          checkLine(drawing, { from: linkSrc, to: key, kind: linkKind }, { route: false }),
+        );
+      }
+    }
+    return out;
+  }, [linkSrc, linkKind, drawing]);
+  const liveVerdict = useMemo(
+    () =>
+      linkSrc === null || linkKind === null || linkTarget === null
+        ? null
+        : checkLine(drawing, { from: linkSrc, to: linkTarget, kind: linkKind }),
+    [linkSrc, linkKind, linkTarget, drawing],
+  );
+
+  return { linking, quick, liveVerdict, pressHandle, makeConsult };
+};

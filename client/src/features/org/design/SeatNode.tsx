@@ -1,0 +1,198 @@
+import type { KeyboardEvent, PointerEvent, ReactElement } from 'react';
+
+import { Avatar } from '@/components/ui/Avatar';
+import { Badge } from '@/components/ui/Badge';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { cx } from '@/lib/cx';
+
+import { SEAT_H, SEAT_W } from '../logic/chart';
+
+/** What a seat looks like while a line is dragged out: the start, a drop that works, or one that does not. */
+export type LinkRole =
+  | { readonly role: 'source'; readonly kind: 'delegate' | 'consult' }
+  | {
+      readonly role: 'target';
+      readonly kind: 'delegate' | 'consult';
+      readonly ok: boolean;
+      /** The pointer is over this seat now. */
+      readonly current: boolean;
+    };
+
+export type HandleSide = 'bottom' | 'left' | 'right';
+
+interface BaseProps {
+  readonly x: number;
+  readonly y: number;
+  readonly selected: boolean;
+  readonly dragging: boolean;
+  /** This seat is in a fault, shown red while a seat is dragged. */
+  readonly bad: boolean;
+  readonly link: LinkRole | null;
+  readonly onPress: (event: PointerEvent<HTMLDivElement>) => void;
+  readonly onHandle: (side: HandleSide, event: PointerEvent<HTMLElement>) => void;
+  readonly onKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
+}
+
+interface SeatNodeProps extends BaseProps {
+  readonly id: number;
+  readonly name: string;
+  readonly model: string;
+  readonly maxRunning: number | null;
+}
+
+const handleBase =
+  'absolute z-[5] hidden size-[11px] cursor-crosshair rounded-round bg-region before:absolute before:-inset-[7px] before:content-[""] group-hover/seat:block';
+
+/* The three handles: the bottom one delegates, the side ones consult, each in its line's colour. */
+const Handles = ({
+  shown,
+  onHandle,
+  owner = false,
+}: {
+  readonly shown: 'hover' | 'always' | 'never';
+  readonly onHandle: BaseProps['onHandle'];
+  readonly owner?: boolean;
+}): ReactElement => {
+  const show = { always: 'block!', never: 'hidden!', hover: '' }[shown];
+  return (
+    <>
+      <i
+        data-handle="bottom"
+        title="Drag from here onto a seat to delegate work to it"
+        onPointerDown={(event) => onHandle('bottom', event)}
+        className={cx(
+          handleBase,
+          'bottom-[-6px] left-1/2 -ml-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-delegate)] hover:bg-line-delegate',
+          show,
+        )}
+      />
+      {owner ? null : (
+        <>
+          {(['left', 'right'] as const).map((side) => (
+            <i
+              key={side}
+              data-handle={side}
+              title="Drag from here onto a seat to consult it"
+              onPointerDown={(event) => onHandle(side, event)}
+              className={cx(
+                handleBase,
+                'top-1/2 -mt-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-consult)] hover:bg-line-consult/40',
+                side === 'left' ? 'left-[-6px]' : 'right-[-6px]',
+                'after:absolute after:inset-[3px] after:rounded-round after:border after:border-dashed after:border-line-consult after:content-[""]',
+                show,
+              )}
+            />
+          ))}
+        </>
+      )}
+    </>
+  );
+};
+
+const surface = (props: BaseProps): string => {
+  const { link, selected, dragging, bad } = props;
+  if (link?.role === 'target') {
+    if (!link.ok && link.current) {
+      return 'bg-crit/10 shadow-[inset_0_0_0_1px_var(--color-crit)]';
+    }
+    if (!link.ok) {
+      return 'bg-surface opacity-35 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]';
+    }
+    if (link.kind === 'delegate') {
+      return link.current
+        ? 'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-delegate),inset_2px_0_0_var(--color-line-delegate)]'
+        : 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-delegate)]';
+    }
+    return link.current
+      ? 'bg-surface shadow-[inset_0_0_0_1px_var(--color-line-consult),inset_2px_0_0_var(--color-line-consult)]'
+      : 'bg-surface shadow-[inset_0_0_0_1.5px_var(--color-line-consult)]';
+  }
+  if (link?.role === 'source') {
+    return link.kind === 'delegate'
+      ? 'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-delegate),inset_2px_0_0_var(--color-line-delegate)]'
+      : 'bg-hover shadow-[inset_0_0_0_1px_var(--color-line-consult),inset_2px_0_0_var(--color-line-consult)]';
+  }
+  if (bad && dragging) {
+    return 'bg-crit/10 shadow-[inset_0_0_0_1px_var(--color-crit)]';
+  }
+  if (selected) {
+    return 'bg-hover shadow-[inset_2px_0_0_var(--color-acc),inset_0_0_0_1px_rgb(255_255_255/0.14)]';
+  }
+  return cx(
+    dragging ? 'bg-hover' : 'bg-surface hover:bg-surface-2',
+    'shadow-[inset_0_0_0_1px_rgb(255_255_255/0.1)]',
+  );
+};
+
+const handlesFor = (link: LinkRole | null, selected: boolean): 'hover' | 'always' | 'never' => {
+  if (link !== null) {
+    return link.role === 'source' ? 'always' : 'never';
+  }
+  return selected ? 'always' : 'hover';
+};
+
+/** An agent definition placed in the chart: its name, model and running cap, with a handle on three sides. */
+export const SeatNode = (props: SeatNodeProps): ReactElement => {
+  const { id, name, model, maxRunning, x, y, selected, onPress, onHandle, onKeyDown, link } = props;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={`${name} seat`}
+      aria-pressed={selected}
+      data-seat={id}
+      onPointerDown={onPress}
+      onKeyDown={onKeyDown}
+      style={{ left: x, top: y, width: SEAT_W, height: SEAT_H }}
+      className={cx(
+        'group/seat absolute z-[2] cursor-pointer overflow-visible rounded-control outline-none focus-visible:ring-1 focus-visible:ring-acc',
+        surface(props),
+      )}
+    >
+      <div className="flex h-[30px] items-center px-[9px]">
+        <b className="min-w-0 flex-1 truncate text-label leading-none font-medium">{name}</b>
+      </div>
+      <div className="flex h-[22px] items-center gap-1.5 px-2.5 font-mono text-micro text-faint">
+        <span>{model}</span>
+        {maxRunning === null ? null : (
+          <Tooltip content={`Cap: at most ${maxRunning} sessions of this seat run at once.`}>
+            <Badge tabIndex={0} tone="neutral" size="sm" mono className="ml-auto">
+              cap {maxRunning}
+            </Badge>
+          </Tooltip>
+        )}
+      </div>
+      <Handles shown={handlesFor(link, selected)} onHandle={onHandle} />
+    </div>
+  );
+};
+
+/** The owner: the chart's first node. It has a bottom handle only; its seats are the top-level ones. */
+export const OwnerNode = (props: BaseProps): ReactElement => {
+  const { x, y, selected, onPress, onHandle, onKeyDown, link } = props;
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label="You, the owner"
+      aria-pressed={selected}
+      data-seat="owner"
+      onPointerDown={onPress}
+      onKeyDown={onKeyDown}
+      style={{ left: x, top: y, width: SEAT_W, height: SEAT_H }}
+      className={cx(
+        'group/seat absolute z-[2] flex cursor-default items-center gap-[9px] overflow-visible rounded-control px-2.5 whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-acc',
+        surface(props),
+      )}
+    >
+      <span className="rounded-round ring-1 ring-acc ring-inset">
+        <Avatar />
+      </span>
+      <div className="grid gap-1">
+        <b className="text-ui leading-[1.2] font-medium">You</b>
+        <small className="font-mono text-micro leading-[1.2] text-faint">owner</small>
+      </div>
+      <Handles shown={handlesFor(link, selected)} onHandle={onHandle} owner />
+    </div>
+  );
+};

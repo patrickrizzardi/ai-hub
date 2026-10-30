@@ -16,6 +16,14 @@ const paths = {
       <path d="M16.5 5l3.5 1-3.6 14-3.4-1" />
     </>
   ),
+  org: (
+    <>
+      <rect x="9" y="3" width="6" height="5" rx="1" />
+      <rect x="3" y="16" width="6" height="5" rx="1" />
+      <rect x="15" y="16" width="6" height="5" rx="1" />
+      <path d="M12 8v4M6 16v-4h12v4" />
+    </>
+  ),
   chat: <path d="M4 5h16v11H9l-5 4z" />,
   search: (
     <>
