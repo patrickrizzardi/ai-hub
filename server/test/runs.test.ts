@@ -1,0 +1,291 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { Turn, TurnResult } from '../modules/claude/execute';
+import { startScratchDatabase } from './harness';
+import type { ScratchDatabase } from './harness';
+
+/*
+ * The runs table's bookkeeping (modules/sessions/runLog.ts) as the hub's turns write it: the real
+ * turns module, the real rows in a scratch database, and a stand-in for the agent runner whose turn
+ * each test ends the way it names, through the same `done` and `cancel` a real turn has. How a real
+ * turn's own paths (a result, the cancel held before the first message, the kill timer) settle
+ * `done` is startTurn's and is tested with it (run-watch.test.ts, turn-notices.test.ts); every one
+ * of them settles it in one of the shapes below.
+ *
+ * High tier (data integrity): a run left open, closed twice or closed with the wrong outcome reads
+ * as a session running forever, or a failure as a success, on every view built on the table. One
+ * table of the ways a run ends (eight cases), one test of the interrupt, which ends one run and
+ * opens the next, and one of the start-up close: ten in all, past the usual eight, because the brief
+ * named each ending path and each one is a separate place the outcome is decided. Run with the
+ * compose stack up: see harness.ts.
+ */
+
+let db: ScratchDatabase;
+let turns: typeof import('../modules/sessions/turns');
+let runLog: typeof import('../modules/sessions/runLog');
+let Run: typeof import('../database/models/Run').default;
+let Session: typeof import('../database/models/Session').default;
+let execute: typeof import('../modules/claude/execute');
+let userId: number;
+let accountId: number;
+
+beforeAll(async () => {
+  db = await startScratchDatabase();
+  const { migrate } = await import('../database/migrate');
+  await migrate();
+  const { default: User } = await import('../database/models/User');
+  const { default: Account } = await import('../database/models/Account');
+  const user = await User.create({ email: 'r@test.local', password: 'unused', name: 'R' });
+  userId = user.id;
+  accountId = (await Account.create({ userId, token: '', weeklyReset: new Date() })).id;
+  ({ default: Run } = await import('../database/models/Run'));
+  ({ default: Session } = await import('../database/models/Session'));
+  turns = await import('../modules/sessions/turns');
+  runLog = await import('../modules/sessions/runLog');
+  execute = await import('../modules/claude/execute');
+}, 120_000);
+
+afterAll(async () => {
+  await db.stop();
+}, 60_000);
+
+const newSession = async (): Promise<string> => {
+  const id = crypto.randomUUID();
+  await Session.create({ id, accountId, userId });
+  return id;
+};
+
+const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
+  blocks: [],
+  resultUuid: crypto.randomUUID(),
+  isError: false,
+  cancelled: false,
+  terminalReason: null,
+  turnUsd: 0,
+  totalUsd: 0,
+  tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextUsed: null,
+  contextMax: 200_000,
+  undelivered: [],
+  systemPrompt: [],
+  stalled: false,
+  ...overrides,
+});
+
+// A turn the test ends: by resolving or rejecting `done`, or through cancel(), which ends it with
+// what `onCancel` gives (a cancelled result, as a stop at the next tool boundary does).
+interface Controlled {
+  turn: Turn;
+  end: (outcome: TurnResult | Error) => void;
+}
+
+const controlled = (onCancel: () => TurnResult = () => result({ cancelled: true })): Controlled => {
+  const { promise, resolve, reject } = Promise.withResolvers<TurnResult>();
+  const end = (outcome: TurnResult | Error): void => {
+    if (outcome instanceof Error) reject(outcome);
+    else resolve(outcome);
+  };
+  return {
+    turn: {
+      send: () => null,
+      cancel: () => {
+        end(onCancel());
+      },
+      done: promise,
+    },
+    end,
+  };
+};
+
+// Starts a run of the session through turns.ts with this turn; the run id it was started with.
+const startWith = (sessionId: string, turn: Turn): string => {
+  let started = '';
+  turns.deliver(
+    { sessionId, userId },
+    'hello',
+    (_prompt, _resume, _carried, runId) => {
+      started = runId;
+      return turn;
+    },
+    true,
+  );
+  return started;
+};
+
+type RunRow = InstanceType<typeof Run>;
+
+// The session's runs once `ready` holds for them, polling the database itself, never a timer.
+const runsWhen = async (
+  sessionId: string,
+  ready: (rows: Array<RunRow>) => boolean,
+): Promise<Array<RunRow>> => {
+  for (let i = 0; i < 500; i += 1) {
+    const rows = await Run.findAll({ where: { sessionId }, order: [['id', 'ASC']] });
+    if (ready(rows)) return rows;
+  }
+  throw new Error('the runs never reached the expected state');
+};
+
+const allClosed =
+  (count: number) =>
+  (rows: Array<RunRow>): boolean =>
+    rows.length === count && rows.every((row) => row.endedAt !== null);
+
+const LONG = 'x'.repeat(40_000);
+
+describe('how a run ends', () => {
+  // High tier. Bug caught: a way of ending that leaves the run open, writes a second row, or records
+  // the wrong outcome, error or reply: an error result taken for a finish, a stall for a plain stop
+  // or failure, a non-hub error's internals stored as the error, or a long reply stored whole.
+  test.each([
+    [
+      'finished',
+      (c: Controlled) => {
+        c.end(result({ blocks: [{ kind: 'answer', text: 'all done' }] }));
+      },
+      { outcome: 'finished', error: null, reply: 'all done', replyTruncated: false },
+    ],
+    [
+      'failed with an error result',
+      (c: Controlled) => {
+        c.end(result({ isError: true, terminalReason: 'max_turns' }));
+      },
+      {
+        outcome: 'failed',
+        error: 'the run ended with an error (max_turns)',
+        reply: '',
+        replyTruncated: false,
+      },
+    ],
+    [
+      'failed with a hub error',
+      (c: Controlled) => {
+        c.end(new execute.TurnError('No such session for this account'));
+      },
+      {
+        outcome: 'failed',
+        error: 'No such session for this account',
+        reply: '',
+        replyTruncated: false,
+      },
+    ],
+    [
+      'failed with any other error',
+      (c: Controlled) => {
+        c.end(new Error('relation "secret" does not exist at /app/server/x.ts'));
+      },
+      { outcome: 'failed', error: 'The run failed', reply: '', replyTruncated: false },
+    ],
+    [
+      'stopped by a cancel',
+      (c: Controlled) => {
+        c.turn.cancel();
+      },
+      { outcome: 'stopped', error: null, reply: '', replyTruncated: false },
+    ],
+    [
+      'stalled and wound down',
+      (c: Controlled) => {
+        c.end(result({ cancelled: true, stalled: true }));
+      },
+      { outcome: 'stalled', error: null, reply: '', replyTruncated: false },
+    ],
+    [
+      'stalled and killed',
+      (c: Controlled) => {
+        c.end(new execute.TurnError('The run stalled', { stalled: true }));
+      },
+      { outcome: 'stalled', error: null, reply: '', replyTruncated: false },
+    ],
+    [
+      'finished with a reply over the limit',
+      (c: Controlled) => {
+        c.end(result({ blocks: [{ kind: 'answer', text: `${LONG}é` }] }));
+      },
+      { outcome: 'finished', error: null, reply: LONG.slice(0, 32_000), replyTruncated: true },
+    ],
+  ] as const)('%s', async (_case, endIt, expected) => {
+    const sessionId = await newSession();
+    const c = controlled();
+    const runId = startWith(sessionId, c.turn);
+    const [open] = await runsWhen(sessionId, (rows) => rows.length === 1);
+    expect(open).toMatchObject({ runId, endedAt: null, outcome: null, reply: null });
+    endIt(c);
+    const [closed] = await runsWhen(sessionId, allClosed(1));
+    expect(closed).toMatchObject({ runId, ...expected });
+    expect((closed?.endedAt?.getTime() ?? 0) >= (closed?.startedAt.getTime() ?? 1)).toBe(true);
+  });
+
+  // High tier. Bug caught: an interrupt recorded as a plain stop, the stopped run and the next one
+  // written as one row, or the next run never opened, so the session reads idle while it runs.
+  test('an interrupt ends the running run and the next one is a new row', async () => {
+    const sessionId = await newSession();
+    const first = controlled();
+    startWith(sessionId, first.turn);
+    await runsWhen(sessionId, (rows) => rows.length === 1);
+    const stopping = turns.stopTurn(sessionId);
+    if (stopping === null) throw new Error('no run to stop');
+    await stopping;
+    const second = controlled();
+    let secondRunId = '';
+    turns.startAfterStop(
+      { sessionId, userId },
+      'again',
+      (_prompt, _resume, _carried, runId) => {
+        secondRunId = runId;
+        return second.turn;
+      },
+      [],
+    );
+    const both = await runsWhen(
+      sessionId,
+      (rows) => rows.length === 2 && rows[0]?.endedAt !== null,
+    );
+    expect(both.map((row) => [row.outcome, row.endedAt === null])).toEqual([
+      ['interrupted', false],
+      [null, true],
+    ]);
+    expect(both[1]?.runId).toBe(secondRunId);
+    second.end(result());
+    expect((await runsWhen(sessionId, allClosed(2))).map((row) => row.outcome)).toEqual([
+      'interrupted',
+      'finished',
+    ]);
+  });
+});
+
+describe('the start-up close', () => {
+  // High tier. Bug caught: a run a restart cut off left open (the session reads running forever),
+  // closed with no reason, or a closed run rewritten with the restart's outcome.
+  test('closes every open run as failed and leaves closed ones alone', async () => {
+    const sessionId = await newSession();
+    const endedAt = new Date('2026-10-01T10:00:00Z');
+    const done = await Run.create({
+      runId: crypto.randomUUID(),
+      sessionId,
+      userId,
+      startedAt: new Date('2026-10-01T09:00:00Z'),
+      endedAt,
+      outcome: 'stopped',
+      reply: 'partial',
+    });
+    const cutOff = await Run.create({
+      runId: crypto.randomUUID(),
+      sessionId,
+      userId,
+      startedAt: new Date('2026-10-01T11:00:00Z'),
+    });
+    const before = Date.now();
+    expect(await runLog.reconcileRuns()).toBe(1);
+    await done.reload();
+    await cutOff.reload();
+    expect(done).toMatchObject({ endedAt, outcome: 'stopped', error: null, reply: 'partial' });
+    expect(cutOff).toMatchObject({
+      outcome: 'failed',
+      error: 'The hub restarted while this run was going.',
+      reply: '',
+      replyTruncated: false,
+    });
+    expect(cutOff.endedAt?.getTime() ?? 0).toBeGreaterThanOrEqual(before);
+    expect(await runLog.reconcileRuns()).toBe(0);
+  });
+});

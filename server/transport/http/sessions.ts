@@ -1,24 +1,52 @@
 import type { RouteGroup } from 'yinzerflow';
-import { findAllSessions, findSession } from '../../modules/sessions/sessions';
+import {
+  findAllSessions,
+  findChildren,
+  findSession,
+  findTree,
+} from '../../modules/sessions/sessions';
 import { findSessionRequests } from '../../modules/sessions/requests';
+import { findSessionRuns } from '../../modules/sessions/runs';
 import { findTranscript } from '../../modules/sessions/transcript';
+import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import type { SessionRequests } from '../../../shared/validation/SessionRequest';
+import type { SessionRuns } from '../../../shared/validation/Run';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import type { AuthedContext } from '../hooks/auth';
 
 // /sessions: read only. A session is created by its first message on the websocket
 // (modules/sessions/dispatch.ts), and this is where a client reloads what it missed while away:
-// the conversation so far, in pages, at /sessions/:id/messages. /sessions/:id/requests lists the
-// session's API requests with their prompt-cache numbers (modules/sessions/requests.ts).
+// the conversation so far, in pages, at /sessions/:id/messages. Every session view carries its
+// state and its last run's outcome (shared/validation/Session.ts). /sessions?topLevel=true lists
+// only the sessions the user started, /sessions/:id/children the ones a session dispatched, and
+// /sessions/:id/tree the session with everything below it and what each part cost.
+// /sessions/:id/runs lists the session's runs and how each ended (modules/sessions/runs.ts), and
+// /sessions/:id/requests its API requests with their prompt-cache numbers
+// (modules/sessions/requests.ts).
 export const registerSessionRoutes = (api: RouteGroup): void => {
-  api.get('/sessions', async (ctx: AuthedContext) => findAllSessions(ctx.state.userId));
+  api.get('/sessions', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
+    findAllSessions(ctx.state.userId, ctx.request.query),
+  );
 
-  api.get('/sessions/:id', async (ctx: AuthedContext) =>
+  api.get('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
     findSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
+
+  api.get('/sessions/:id/children', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
+    findChildren(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
+
+  api.get('/sessions/:id/tree', async (ctx: AuthedContext): Promise<Array<SessionTreeEntry>> =>
+    findTree(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
   );
 
   api.get('/sessions/:id/messages', async (ctx: AuthedContext): Promise<Transcript> =>
     findTranscript(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+  );
+
+  // the session's runs, newest first, in pages
+  api.get('/sessions/:id/runs', async (ctx: AuthedContext): Promise<SessionRuns> =>
+    findSessionRuns(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
   );
 
   // each API request of the session with its prompt-cache numbers, in pages

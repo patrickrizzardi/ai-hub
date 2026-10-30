@@ -10,6 +10,7 @@ import {
   test,
 } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
+import { Op } from 'sequelize';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
 import type { AgentReport } from '../modules/claude/tools/contract';
@@ -36,6 +37,7 @@ import type { ScratchDatabase } from './harness';
 let db: ScratchDatabase;
 let run: typeof startTurn;
 let accountId: number;
+let userId: number;
 let settings: typeof import('../modules/settings/hubSettings');
 let hubMessages: typeof import('../modules/sessions/hubMessage');
 
@@ -178,7 +180,8 @@ beforeAll(async () => {
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'w@test.local', password: 'unused', name: 'W' });
-  accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
+  userId = user.id;
+  accountId = (await Account.create({ userId, token: '', weeklyReset: new Date() })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
   ({ startTurn: run } = await import('../modules/claude/execute'));
   settings = await import('../modules/settings/hubSettings');
@@ -288,6 +291,13 @@ const step = (input: number, cacheRead: number, cacheCreation: number): Array<Me
   },
 ];
 
+// A session row with its owner, as a dispatch writes one, for a run started through turns.ts, whose
+// run is recorded against the session's user (sessions/runLog.ts).
+const ownedSession = async (): Promise<string> => {
+  const { default: Session } = await import('../database/models/Session');
+  return (await Session.create({ id: crypto.randomUUID(), accountId, userId })).id;
+};
+
 const finish = async ({ turn, fake }: Started): Promise<void> => {
   fake.feed(result('completed'));
   await turn.done;
@@ -384,15 +394,15 @@ describe('the stall watchdog', () => {
     try {
       const { deliver } = await import('../modules/sessions/turns');
       const { reportTo } = await import('../modules/sessions/reports');
+      const sessionId = await ownedSession();
       jest.useFakeTimers();
-      const sessionId = crypto.randomUUID();
       const reports: Array<AgentReport> = [];
       reportTo(sessionId, { wake: (report) => reports.push(report) });
       const events: Array<SessionEvent> = [];
       let turn: Turn | null = null;
       current = null;
       deliver(
-        { sessionId, userId: 1 },
+        { sessionId, userId },
         'hello',
         (prompt) => {
           turn = run(prompt, { accountId, id: sessionId }, options, {
@@ -448,8 +458,8 @@ describe('the stall watchdog', () => {
   });
 
   // Medium tier. Bug caught: a stalled agent that ignores the interrupt (a frozen process) left
-  // running, ended twice (an error and a turnEnd, or two errors), or reported to its dispatcher as
-  // a plain failure because the kill leaves no result.
+  // running, ended twice (an error and a turnEnd, or two errors), or reported to its dispatcher or
+  // recorded in the runs table as a plain failure because the kill leaves no result.
   test('kills a stalled run that does not wind down, ends it once and calls it stalled', async () => {
     await only({ stallSeconds: 60 });
     const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -457,7 +467,7 @@ describe('the stall watchdog', () => {
       const { onTurnEnd } = await import('../modules/sessions/turns');
       const { deliver } = await import('../modules/sessions/turns');
       const endings: Array<{ stalled: boolean; failure: string | null }> = [];
-      const sessionId = crypto.randomUUID();
+      const sessionId = await ownedSession();
       onTurnEnd((ended) => {
         if (ended.sessionId === sessionId) endings.push(ended);
       });
@@ -467,7 +477,7 @@ describe('the stall watchdog', () => {
       let turn: Turn | null = null;
       current = null;
       deliver(
-        { sessionId, userId: 1 },
+        { sessionId, userId },
         'hello',
         (prompt) => {
           turn = run(prompt, { accountId, id: sessionId }, options, {
@@ -487,6 +497,13 @@ describe('the stall watchdog', () => {
       expect(events.filter((event) => ['turnEnd', 'error'].includes(event.type))).toHaveLength(1);
       for (let i = 0; i < 50 && endings.length === 0; i += 1) await db.sequelize.query('SELECT 1');
       expect(endings).toMatchObject([{ stalled: true }]);
+      const { default: Run } = await import('../database/models/Run');
+      const closed = async (): Promise<Array<InstanceType<typeof Run>>> =>
+        Run.findAll({ where: { sessionId, endedAt: { [Op.ne]: null } } });
+      for (let i = 0; i < 50 && (await closed()).length === 0; i += 1) {
+        await db.sequelize.query('SELECT 1');
+      }
+      expect((await closed()).map((row) => [row.outcome, row.error])).toEqual([['stalled', null]]);
       // nothing left to fire once the run is over
       jest.advanceTimersByTime(3600 * SECOND);
       expect(fake.interrupts).toBe(1);

@@ -15,6 +15,9 @@ import { renderHeader, renderRule } from '../../shared/utils/libraryText';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { SessionRequestsSchema } from '../../shared/validation/SessionRequest';
+import { SessionRunsSchema } from '../../shared/validation/Run';
+import { SessionTreeEntrySchema, SessionViewSchema } from '../../shared/validation/Session';
+import type { SessionView } from '../../shared/validation/Session';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import { freePort, openSocket, startHarness, TEST_ORIGIN, upgradeStatus } from './harness';
 import type { Harness, SocketClient } from './harness';
@@ -32,7 +35,9 @@ import type { Harness, SocketClient } from './harness';
  * dispatch is one Medium-tier flow tested as one scenario per way the hub treats a message
  * differently (picked, skipped, failed, mid-turn, after the turn ended), with the relevance picker
  * replaced by a fake: the model call is the one part the hub does not own. A session's request list
- * is one more Medium-tier endpoint, tested once with its authorization negative.
+ * is one more Medium-tier endpoint, tested once with its authorization negative. A session's state,
+ * outcome and runs are one Medium-tier flow, and the list, children and tree reads one more; their
+ * authorization negative joins the REST one above.
  */
 
 interface RunnerCall {
@@ -545,8 +550,8 @@ describe("one user's session, reached by another", () => {
     LIVENESS,
   );
 
-  // High tier (authorization). Bug caught: REST reading or listing another user's session, or
-  // answering in a way that tells a probe the id exists.
+  // High tier (authorization). Bug caught: REST reading or listing another user's session, its
+  // children, tree or runs, or answering in a way that tells a probe the id exists.
   test(
     "B cannot read or list A's session over REST",
     async () => {
@@ -557,6 +562,12 @@ describe("one user's session, reached by another", () => {
       const list = await h.api(b.user, 'GET', '/api/v1/sessions');
       expect(list.status).toBe(200);
       expect(list.json).toEqual([]);
+      expect((await h.api(b.user, 'GET', '/api/v1/sessions?topLevel=true')).json).toEqual([]);
+      for (const part of ['children', 'tree', 'runs']) {
+        const path = `/api/v1/sessions/${sessionId}/${part}`;
+        expect((await h.api(b.user, 'GET', path)).status).toBe(404);
+        expect((await h.api(a.user, 'GET', path)).status).toBe(200);
+      }
       expect((await h.api(a.user, 'GET', `/api/v1/sessions/${sessionId}`)).status).toBe(200);
     },
     LIVENESS,
@@ -1857,6 +1868,194 @@ describe("a session's API requests", () => {
 
       const other = await h.newUser();
       expect((await h.api(other, 'GET', path)).status).toBe(404);
+    },
+    LIVENESS,
+  );
+});
+
+describe("a session's state, runs and tree", () => {
+  // The session's view once `ready` holds for it, reading the route itself, never a timer.
+  const viewWhen = async (
+    user: number,
+    sessionId: string,
+    ready: (view: SessionView) => boolean,
+  ): Promise<SessionView> => {
+    for (let i = 0; i < 1000; i += 1) {
+      const view = v.parse(
+        SessionViewSchema,
+        (await h.api(user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
+      );
+      if (ready(view)) return view;
+    }
+    throw new Error(`session ${sessionId} never reached the expected state`);
+  };
+
+  // Sends a HOLD message (into the session, or as a new session of the agent) and returns the
+  // session the held turn runs in, checking between round trips to the app.
+  const holdRun = async (
+    user: number,
+    client: SocketClient,
+    target: { sessionId: string } | { agentId: number; projectId: number },
+    text: string,
+  ): Promise<string> => {
+    const before = calls.length;
+    client.send({ type: 'send', ...target, text });
+    for (let i = 0; i < 1000; i += 1) {
+      const call = calls.slice(before).find((c) => c.prompt === text);
+      if (call !== undefined && held.has(call.session.id)) return call.session.id;
+      await h.api(user, 'GET', '/api/v1/health');
+    }
+    throw new Error('the held turn never started');
+  };
+
+  // Medium tier (the session view and the runs endpoint). Bug caught: a running session shown
+  // idle or an ended one still running, the last outcome or run count wrong or stale, a cancel
+  // recorded as a finish, runs listed oldest first or paged wrongly, or the run time missing.
+  test(
+    'shows a run as running, then how it ended, and lists the runs newest first',
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const sessionId = await holdRun(u.user, socket, u, `${HOLD} first`);
+        const running = await viewWhen(u.user, sessionId, (view) => view.runCount === 1);
+        expect(running).toMatchObject({ state: 'running', lastOutcome: null });
+        expect(running.lastRunAt).not.toBeNull();
+        held.get(sessionId)?.release();
+        const finished = await viewWhen(u.user, sessionId, (view) => view.lastOutcome !== null);
+        expect(finished).toMatchObject({ state: 'idle', lastOutcome: 'finished', runCount: 1 });
+
+        await holdRun(u.user, socket, { sessionId }, `${HOLD} second`);
+        await viewWhen(u.user, sessionId, (view) => view.state === 'running');
+        socket.send({ type: 'cancel', sessionId });
+        const stopped = await viewWhen(u.user, sessionId, (view) => view.lastOutcome === 'stopped');
+        expect(stopped).toMatchObject({ state: 'idle', runCount: 2 });
+
+        const path = `/api/v1/sessions/${sessionId}/runs`;
+        const { runs } = v.parse(SessionRunsSchema, (await h.api(u.user, 'GET', path)).json);
+        expect(runs.map((run) => [run.outcome, run.error, run.reply])).toEqual([
+          ['stopped', null, ''],
+          ['finished', null, ''],
+        ]);
+        expect(runs.every((run) => run.runMs !== null && run.endedAt !== null)).toBe(true);
+        const [newest, oldest] = runs;
+        expect(stopped.lastRunAt).toBe(newest?.endedAt ?? '');
+        const page = await h.api(u.user, 'GET', `${path}?limit=1`);
+        expect(page.json.runs.map((run: { id: number }) => run.id)).toEqual([newest?.id]);
+        const older = await h.api(u.user, 'GET', `${path}?after=${newest?.id}`);
+        expect(older.json.runs.map((run: { id: number }) => run.id)).toEqual([oldest?.id]);
+        expect((await h.api(u.user, 'GET', `${path}?after=0`)).status).toBe(400);
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (the list, children and tree reads). Bug caught: a dispatched session listed among
+  // the top-level ones, children out of order or missing, the tree missing a grandchild, a cost
+  // left out of a subtree or counted twice, or a parent link written into a loop hanging the
+  // request or counting a session more than once.
+  test(
+    'lists top-level sessions, children and the whole tree with its costs, through a loop',
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      let root: string;
+      try {
+        root = await startSession(socket, u.agentId, u.projectId);
+      } finally {
+        await socket.close();
+      }
+      const { default: Session } = await import('../database/models/Session');
+      const { default: Usage } = await import('../database/models/Usage');
+      const { sequelize } = await import('../database/models');
+      const { accountId } = (await Session.findByPk(root)) ?? { accountId: 0 };
+      const base = Date.now();
+      const session = async (parentSessionId: string | null, order: number): Promise<string> => {
+        const id = crypto.randomUUID();
+        await Session.create({ id, accountId, userId: u.user, parentSessionId });
+        await sequelize.query(`UPDATE "sessions" SET "createdAt" = :at WHERE "id" = :id`, {
+          replacements: { at: new Date(base + order * 1000), id },
+        });
+        return id;
+      };
+      const childOne = await session(root, 1);
+      const childTwo = await session(root, 2);
+      const grandchild = await session(childOne, 3);
+      const otherTop = await session(null, 4);
+      const spend = async (sessionId: string, costMicros: number): Promise<void> => {
+        await Usage.create({
+          accountId,
+          sessionId,
+          model: 'haiku',
+          resultUuid: crypto.randomUUID(),
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadTokens: 0,
+          cacheCreationTokens: 0,
+          costMicros,
+          thinkingTokens: 0,
+          webSearchRequests: 0,
+          durationMs: 1,
+          durationApiMs: 1,
+          numTurns: 1,
+          isError: false,
+        });
+      };
+      await spend(root, 100);
+      await spend(root, 5);
+      await spend(childOne, 20);
+      await spend(grandchild, 3);
+
+      const ids = (response: { json: Array<{ id: string }> }): Array<string> =>
+        response.json.map((view) => view.id);
+      const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
+      expect(ids(top).toSorted()).toEqual([root, otherTop].toSorted());
+      expect(ids(await h.api(u.user, 'GET', '/api/v1/sessions'))).toHaveLength(5);
+      expect((await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=yes')).status).toBe(400);
+
+      const children = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/children`);
+      expect(
+        children.json.map((view: SessionView) => [view.id, view.state, view.runCount]),
+      ).toEqual([
+        [childOne, 'idle', 0],
+        [childTwo, 'idle', 0],
+      ]);
+
+      const tree = async (): Promise<Array<[string, string | null, number, number]>> => {
+        const response = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/tree`);
+        expect(response.status).toBe(200);
+        return response.json.map((entry: unknown) => {
+          const parsed = v.parse(SessionTreeEntrySchema, entry);
+          return [
+            parsed.id,
+            parsed.parentSessionId,
+            parsed.ownCostMicros,
+            parsed.subtreeCostMicros,
+          ];
+        });
+      };
+      expect(await tree()).toEqual([
+        [root, null, 105, 128],
+        [childOne, root, 20, 23],
+        [childTwo, root, 0, 0],
+        [grandchild, childOne, 3, 3],
+      ]);
+
+      // a loop written by hand: the root under its own grandchild
+      await sequelize.query(
+        `UPDATE "sessions" SET "parentSessionId" = :grandchild WHERE "id" = :root`,
+        {
+          replacements: { grandchild, root },
+        },
+      );
+      expect(await tree()).toEqual([
+        [root, grandchild, 105, 128],
+        [childOne, root, 20, 128],
+        [childTwo, root, 0, 0],
+        [grandchild, childOne, 3, 128],
+      ]);
     },
     LIVENESS,
   );

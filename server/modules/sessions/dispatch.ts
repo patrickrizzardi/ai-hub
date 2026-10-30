@@ -121,9 +121,10 @@ export const sessionTitle = (text: string): string =>
 
 const turnStarter =
   ({ sessionId, accountId, options, emit }: TurnSetup, runner: Runner): StartTurn =>
-  (prompt, resume, carried = []) =>
+  (prompt, resume, carried, runId) =>
     runner(prompt, { accountId, id: sessionId, resume }, options, {
       emit: noting(emit),
+      runId,
       ...(carried.length === 0 ? {} : { carried }),
     });
 

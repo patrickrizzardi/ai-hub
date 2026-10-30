@@ -505,33 +505,35 @@
 - **Trigger** — A session view of the context breakdown being built, or a manager session whose
   context the owner cannot account for.
 
-## A dispatched agent's result lives in process memory until it is handed back
+## A dispatched agent's pending report is held in process memory until it is handed back
 
-- **What** — Who is waiting on a session, which dispatcher a session reports to, and the runs a
-  report is made of are kept in the hub process (`sessions/reports.ts`), like the running turns
-  themselves. A hub restart drops them: a child that was working dies with the process, and its
-  dispatcher is never told. A wake-up whose dispatcher session can no longer run (its agent or
-  project deleted or detached since) is logged and dropped.
-- **Why deferred** — A restart already kills every running turn, so a persisted report would
-  describe work that was cut off anyway; persisting it needs a table and a recovery pass at start,
-  for one owner who restarts the hub by hand.
-- **Cost later** — After a restart mid-job a manager waits on nothing (its wait answers idle) and
-  never hears that a child died; the owner sees it only in the sessions list. Fix: a `runs` table
-  written at each turn's end and settle, read at start to tell each dispatcher which children were
-  cut off.
+- **What** — Each run's outcome and closing reply are stored (`runs`, migration 34,
+  `sessions/runLog.ts`), and the hub closes every run a restart cut off as failed before it answers.
+  Still kept only in the hub process (`sessions/reports.ts`): who is waiting on a session, which
+  dispatcher a session reports to, and the report not yet handed over. A hub restart drops them: a
+  child that was working dies with the process, its run now reads failed with "The hub restarted
+  while this run was going.", and its dispatcher is never told. A wake-up whose dispatcher session
+  can no longer run (its agent or project deleted or detached since) is logged and dropped.
+- **Why deferred** — The dispatcher is cut off by the same restart, so telling it needs a
+  recovery pass that wakes each dispatcher with its children's stored outcomes and replies, and a
+  record of who reports to whom; for one owner who restarts the hub by hand, the sessions list and
+  the tree route already show the failed runs.
+- **Cost later** — After a restart mid-job a manager is never told that a child died. Fix: persist
+  the dispatcher link with each dispatched run, and at start wake each dispatcher with the stored
+  outcome and reply of the runs the restart closed.
 - **Trigger** — Any deploy that restarts the hub while agents work (an automatic restart, a crash
   loop), or the job and close tools (the entry above) being built, which need the record anyway.
 
-## A dispatched agent's spend is not added to its dispatcher's
+## A dispatched agent's spend counts toward no budget of its dispatcher's
 
-- **What** — Each session's usage rows and `cost` events are its own. A dispatcher learns what a
-  child spent only from the report's token figures (wait_for_agents, stop_agent, a wake-up); the
-  dispatcher's own cost and usage leave its children out, and nothing totals a tree.
-- **Why deferred** — The parent link (`sessions.parentSessionId`, migration 23) makes a tree total
-  one recursive query, and no view or budget reads a total yet.
-- **Cost later** — A manager that looks cheap can have spent many times that through its agents,
-  and a budget enforced per session would not see it.
-- **Trigger** — A budget or quota feature, a dashboard of spend per job, or the job tools above.
+- **What** — `GET /api/v1/sessions/:id/tree` returns each session's own cost and its subtree's
+  total, so a view can show what a manager spent through its agents. Everywhere else a session's
+  usage rows and `cost` events are its own: no budget or quota reads a subtree total, and a
+  dispatcher learns what a child spent only from the report's token figures.
+- **Why deferred** — No budget or quota exists to enforce one.
+- **Cost later** — A budget enforced per session would not see what a manager spends through its
+  agents. Fix: enforce it on the subtree total the tree route already sums.
+- **Trigger** — A budget or quota feature, or the job tools above.
 
 ## Stopping an agent while its message is still being handed over does not stop that run
 
@@ -587,18 +589,6 @@
 - **Cost later** — A user watching live sees an agent stop early with a checklist and no reason. The
   fix is one event emitted in `trackDelivery` when a hub id starts (`claude/execute.ts`).
 - **Trigger** — The session UI being built.
-
-## A stalled run is recorded as stalled only in its events and report
-
-- **What** — A run the stall watchdog stopped is told to the client (a `turnNotice` of kind
-  `stalled`) and to its dispatcher (`ended: 'stalled'`), both live. Nothing in the database says so:
-  a run that wound down writes a usage row whose `terminalReason` is the SDK's own (an aborted
-  reason, like any cancel), and one the hub had to kill writes no usage row at all.
-- **Why deferred** — No history view reads why a run ended, and a column for it belongs with the
-  `runs` table the entry "A dispatched agent's result lives in process memory" proposes.
-- **Cost later** — After the fact a stall cannot be told from a cancel, so how often agents hang is
-  not countable. Fix: record the hub's stop reason with the run when that table lands.
-- **Trigger** — The `runs` table being built, or a question about how often runs stall.
 
 ## A zombie bwrap process is left behind by each agent turn
 
@@ -735,3 +725,20 @@
   the target, and the context text for it; nothing built now has to change.
 - **Trigger** — The owner wanting a seat to dispatch past an intermediate level, or a chart where a
   consult line is being used to skip a level.
+
+## A session's state and outcome are not pushed over the websocket
+
+- **What** — A session's state (`running`, `waiting`, `idle`), last outcome and run count are on
+  every session view (`GET /api/v1/sessions`, `/:id`, `/:id/children`, `/:id/tree`), read when the
+  client asks. Nothing tells a client when they change: no "row updated" message for a session, and
+  none of the activity events the running canvas animates along its lines (a session spawned,
+  waiting on its agents, messaging one, finished). A client sees a change only on its next GET.
+- **Why deferred** — The library branch has a "row updated" push for library rows that sessions
+  should reuse once it is merged; building a second mechanism here would duplicate it. The edge
+  events' shapes are the running canvas's call.
+- **Cost later** — Until then a sessions page or canvas has to poll. Fix: send the session's fresh
+  view as a row-updated message when a run opens, closes or starts or stops waiting
+  (`sessions/runLog.ts`, `sessions/runState.ts`), sent after the run's row is written so a client
+  that reads it never sees idle beside the previous outcome; and emit the edge events from
+  dispatch, wait, the wake-up and the run's close.
+- **Trigger** — The library branch being merged, or the running canvas being built.
