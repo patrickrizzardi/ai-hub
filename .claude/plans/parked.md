@@ -864,18 +864,15 @@
 
 ## Loose ends from the ask and answer tools
 
-- **What** — Four small gaps. A manager's wait that is cut off after a question woke it counts the
+- **What** — Three small gaps. A manager's wait that is cut off after a question woke it counts the
   question as heard, so no hub message follows and it is seen again only on the manager's next wait
   or `agent_status`. The question message is missing from the context breakdown's per-use list. A
   comment in `shared/validation/ContextBreakdown.ts` still says the only line-context block is
-  `delegate`. The "dispatch answers at once" test in `server/test/hub-tools.test.ts` failed once in
-  one of four full runs and passed in the other three, so it may be timing-dependent.
+  `delegate`.
 - **Why deferred** — None changes what an agent can do on a normal run, and the owner asked for no
   scope beyond the ask and answer tools and the report-routing fix.
-- **Cost later** — A swallowed question looks like a manager that ignored a worker. A flaky test
-  teaches everyone to ignore red.
-- **Trigger** — The wait or the breakdown's per-use list being edited next, or the "dispatch
-  answers at once" test failing a second time (then fix or delete it, never retry).
+- **Cost later** — A swallowed question looks like a manager that ignored a worker.
+- **Trigger** — The wait or the breakdown's per-use list being edited next.
 
 ## Loose ends from granting hub tools by org lines
 
@@ -896,16 +893,26 @@
 
 ## Loose ends from pushing a session's state over the websocket
 
-- **What** — Two gaps. `createAsk` (`sessions/hubOps.ts`) opens a question and withdraws it with no
+- **What** — `createAsk` (`sessions/hubOps.ts`) opens a question and withdraws it with no
   `finally`, so an exception between the two leaves the question open: the session's `asking`
-  field then stays true and `wait_for_agents` keeps returning at once for its dispatcher. And the
-  stall watchdog test ("kills a stalled run that does not wind down…" in `run-watch.test.ts`)
-  failed once in three full runs; the failure was not reproduced alone, and nobody ran a baseline
-  without the push work, so it may predate it.
+  field then stays true and `wait_for_agents` keeps returning at once for its dispatcher.
 - **Why deferred** — The leak needs an exception in a short window and a hub restart clears it
-  (questions live in process memory). The flake could not be reproduced, so there is nothing yet to
-  fix or to delete.
+  (questions live in process memory).
 - **Cost later** — A stuck `asking` shows a canvas node as asking forever, and a dispatcher that
   keeps waking with nothing to do. The fix is a `try`/`finally` around the withdraw.
-- **Trigger** — A node stuck on asking, or the watchdog test failing a second time (then fix or
-  delete it, never retry).
+- **Trigger** — A node stuck on asking.
+
+## A session reads idle while its message waits for the relevance pick
+
+- **What** — A session's `state` reads `running` from the moment its turn is registered
+  (`sessions/runState.ts`). A message held for the relevance pick (`sessions/relevance.ts`, a model
+  call before the turn starts) has no turn yet, so the session reads `idle` until the pick returns.
+  Found while fixing the "dispatch answers at once" race; whether a dispatched child's first
+  message goes through the pick was not checked.
+- **Why deferred** — The pick lasts seconds, the row corrects itself when the turn registers, and
+  the product fix for the dispatch race was scoped to a dispatch call returning.
+- **Cost later** — The Sessions tree or canvas can show a session idle for a few seconds right after
+  a message was sent to it. The fix is a "pending" marker held from acceptance to the turn
+  registering, read by `stateOf` and pushed as a session row.
+- **Trigger** — The front end seeing a just-messaged session flash idle, or a second flaky
+  failure in the dispatch tests.
