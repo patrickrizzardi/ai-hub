@@ -6,10 +6,11 @@ import { NoteTag } from '@/components/ui/NoteTag';
 import { RoleChip } from '@/components/ui/RoleChip';
 import { formatTokenDelta } from '@/lib/tokens';
 import type { ToolGroup } from '@shared/validation/ToolCatalog';
-import { claudeEffort, claudeModel } from '@shared/validation/Claude';
+import { claudeEffort, claudeModel, isHubTool } from '@shared/validation/Claude';
 
 import type { Agent, BulkPreview, Project, Role, Rule, Runbook } from '../api/types';
 import { projectPlace } from '../agent/ProjectsTab';
+import { hubToolLockTip } from '../agent/ToolsTab';
 import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
 import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';
@@ -186,10 +187,11 @@ export const BulkTools = ({
     key: `${group.source}:${group.category}`,
     label: group.label,
     source: group.source === 'custom' ? <span className="text-acc-2">custom</span> : 'built-in',
-    groupBox: true,
+    groupBox: group.tools.some((tool) => !isHubTool(tool.name)),
     entries: group.tools.map((tool) =>
       entry(
         {
+          ...(isHubTool(tool.name) ? { locked: hubToolLockTip } : {}),
           id: tool.name,
           name: tool.name,
           tag: '',

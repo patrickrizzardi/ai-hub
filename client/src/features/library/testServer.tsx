@@ -8,6 +8,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { Transport } from './api/http';
 import { TransportProvider } from './api/http';
 import type { Agent, AgentDetailView, ItemAgent, Project, Role, Rule, Runbook } from './api/types';
+import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
 
 /*
@@ -76,7 +77,10 @@ export const makeLibrary = (): {
   runbooks: Array<Runbook>;
   roles: Array<Role>;
   projects: Array<Project>;
+  /** The hub tools each agent's org lines grant, by agent id. */
+  grantedHubTools: Record<number, Array<HubToolName>>;
 } => ({
+  grantedHubTools: { 1: ['mcp__hub__dispatch_agent'] },
   agents: [
     agent(1, 'executor', { ruleIds: [101] }),
     agent(2, 'recon', { defaultModel: 'sonnet', defaultEffort: 'medium' }),
@@ -179,7 +183,7 @@ const detailOf = (library: Library, row: Agent): AgentDetailView => ({
   },
   rules: { groups: ruleGroups(library, row), attachedCount: 0, totals },
   runbooks: { groups: [], attachedCount: 0, totals },
-  grantedHubTools: [],
+  grantedHubTools: library.grantedHubTools[row.id] ?? [],
 });
 
 interface Changes {
@@ -499,6 +503,15 @@ const routes: Array<[string, RegExp, Handler]> = [
             tools: [
               { name: 'Read', description: 'Read files' },
               { name: 'Edit', description: 'Edit files' },
+            ],
+          },
+          {
+            source: 'custom',
+            category: 'agents',
+            label: 'Agent tools',
+            tools: [
+              { name: 'mcp__hub__dispatch_agent', description: 'Start another agent' },
+              { name: 'mcp__hub__stop_agent', description: 'Stop a running agent' },
             ],
           },
         ],

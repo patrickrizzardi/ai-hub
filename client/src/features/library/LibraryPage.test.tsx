@@ -51,6 +51,29 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
 
+// Bug: a user ticks a hub tool the hub ignores, because the agent's Tools tab lets the box change. Tier: Medium (user flow).
+test('hub tools show what the org lines grant, locked, and a save never adds one', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
+
+  await user.click(await screen.findByRole('tab', { name: /Tools/ }));
+  const granted = screen.getByRole('checkbox', { name: /dispatch_agent/ });
+  const other = screen.getByRole('checkbox', { name: /stop_agent/ });
+  expect(granted.getAttribute('aria-checked')).toBe('true');
+  expect(other.getAttribute('aria-checked')).toBe('false');
+  expect(granted.hasAttribute('disabled')).toBe(true);
+  expect(other.hasAttribute('disabled')).toBe(true);
+  expect(
+    screen.getByRole('checkbox', { name: 'Attach all in Agent tools' }).hasAttribute('disabled'),
+  ).toBe(true);
+
+  await user.click(screen.getByRole('checkbox', { name: 'Detach Read' }));
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/1')).toBeDefined());
+  expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({ tools: [] });
+});
+
 // Bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role's rules never show as "Via <role>". Tier: Medium (user flow).
 test('attaching a role to an agent brings in that role’s rules', async () => {
   const user = userEvent.setup();

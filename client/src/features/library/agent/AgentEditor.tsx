@@ -33,6 +33,7 @@ import {
   toggleItem,
 } from '../logic/agentDraft';
 import { useRoleOptions } from '../roles/useRoleOptions';
+import { isHubTool } from '@shared/validation/Claude';
 import { IdentityTab } from './IdentityTab';
 import { ProjectsTab } from './ProjectsTab';
 import { RoleItemsTab } from './RoleItemsTab';
@@ -190,6 +191,12 @@ const LoadedAgentEditor = ({
         id: agent.id,
         body: {
           ...draft,
+          // the lines grant hub tools, so the UI never adds one: only a hub tool already stored
+          // is sent back, because an update replaces the list
+          tools: [
+            ...draft.tools.filter((name) => !isHubTool(name)),
+            ...agent.tools.filter(isHubTool),
+          ],
           description: descriptionBody(draft.description),
           roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),
         },
@@ -212,7 +219,12 @@ const LoadedAgentEditor = ({
         tabs={
           <TabsList aria-label="Agent settings">
             <TabsTrigger value="identity">Identity</TabsTrigger>
-            <TabsTrigger value="tools" count={draft.tools.length}>
+            <TabsTrigger
+              value="tools"
+              count={
+                draft.tools.filter((name) => !isHubTool(name)).length + agent.grantedHubTools.length
+              }
+            >
               Tools
             </TabsTrigger>
             <TabsTrigger value="rules" count={tickedCount(agent.rules.groups, draft, 'rule')}>
@@ -280,6 +292,7 @@ const LoadedAgentEditor = ({
             <ToolsTab
               groups={tools.data.groups}
               tools={draft.tools}
+              granted={agent.grantedHubTools}
               onToolsChange={(names, attach) =>
                 change({ ...draft, tools: setMembers(draft.tools, names, attach) })
               }

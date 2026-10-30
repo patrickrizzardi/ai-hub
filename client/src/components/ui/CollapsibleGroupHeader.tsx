@@ -19,6 +19,8 @@ interface CollapsibleGroupHeaderProps {
   readonly onCheckedChange?: (checked: boolean) => void;
   /** What the group's box does, for a box that could be read two ways. */
   readonly checkedTip?: string;
+  /** The group's box cannot change, such as a group whose members something else grants. */
+  readonly checkedDisabled?: boolean;
   /** A mark in the checkbox's place, such as the link sign of a group a role brings in. */
   readonly leading?: ReactNode;
   /** Explains the group, for a label that could be read two ways. */
@@ -47,6 +49,7 @@ export const CollapsibleGroupHeader = ({
   checked,
   onCheckedChange,
   checkedTip,
+  checkedDisabled = false,
   leading,
   labelTip,
   muted = false,
@@ -67,6 +70,7 @@ export const CollapsibleGroupHeader = ({
           : groupBox(
               <Checkbox
                 checked={checked}
+                disabled={checkedDisabled}
                 {...(onCheckedChange === undefined ? {} : { onCheckedChange })}
                 aria-label={`Attach all in ${label}`}
               />,
