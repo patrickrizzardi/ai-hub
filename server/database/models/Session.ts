@@ -1,5 +1,6 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type {
   SessionAttributes,
   SessionCreationAttributes,
@@ -18,6 +19,7 @@ export default class Session
   declare readonly parentSessionId: string | null;
   declare readonly contextTokens: number | null;
   declare readonly contextWindow: number | null;
+  declare readonly lineContext: Array<LineContextBlock>;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -67,6 +69,13 @@ Session.init(
     contextWindow: {
       type: DataTypes.INTEGER,
       allowNull: true,
+    },
+    // What the hub injected about the agent's org chart lines when the session started (migration
+    // 36), written once with the row.
+    lineContext: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      defaultValue: [],
     },
     createdAt: {
       allowNull: false,

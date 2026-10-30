@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import { HUB_TOOLS_REQUEST_TOKENS } from '../modules/claude/context/contextConstants';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
@@ -694,6 +695,61 @@ describe("the hub tools in an agent's context breakdown", () => {
         'interruptNote',
         'contextNudge',
       ]);
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (session start and its breakdown). Bug caught: the hub's text about a seat's
+  // delegate lines missing from a started session's prompt, or from its breakdown or its token
+  // count; or a later chart edit rewriting what a session already started was sent, whether read
+  // from its breakdown or sent again when it is resumed.
+  test(
+    'a started session is sent the text about its own delegate lines and keeps it when the chart changes',
+    async () => {
+      const w = await setUp();
+      const breakdownOf = async (sessionId: string): Promise<ContextBreakdown> =>
+        (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}/context-breakdown`))
+          .json as ContextBreakdown;
+      const lineText = (run: Run): string | undefined =>
+        run.options.context.find((part) => part.source === 'lineContext')?.text;
+
+      const first = await startOwn(w.user, w.manager, w.alpha, 'GATE line-first');
+      const original = lineText(first) ?? '';
+      expect(original).toContain(`- Worker (agentId ${w.worker})`);
+      const before = await breakdownOf(first.sessionId);
+      expect(before.lineContext).toEqual([
+        {
+          kind: 'delegate',
+          title: 'Agents you can dispatch',
+          text: original,
+          tokens: original.length,
+        },
+      ]);
+      // the stub meter counts characters, and the item adds the one join to the part before it
+      const item = before.items.find((candidate) => candidate.kind === 'lineContext');
+      expect(item?.tokens).toBeGreaterThan(original.length);
+      expect(before.upFrontTokens).toBe(
+        before.items.reduce((sum, candidate) => sum + (candidate.tokens ?? 0), 0),
+      );
+
+      // a second delegate line, then a new session and a resumed one
+      const tester = await extraAgent(w, 'Tester', ['Read']);
+      await line(w.user, w.managerSeat, await seat(w.user, tester));
+      release('line-first');
+      await until(() => (first.finished ? true : undefined));
+      const second = await startOwn(w.user, w.manager, w.alpha, 'GATE line-second');
+      expect(lineText(second)).toContain(`- Tester (agentId ${tester})`);
+
+      const socket = h.connect(w.user);
+      await socket.opened;
+      socket.send({ type: 'send', sessionId: first.sessionId, text: 'GATE line-again' });
+      const resumed = await until(() => runs.find((run) => run.prompt === 'GATE line-again'));
+      await socket.close();
+      expect(lineText(resumed)).toBe(original);
+      expect((await breakdownOf(first.sessionId)).lineContext[0]?.text).toBe(original);
+      expect((await breakdownOf(second.sessionId)).lineContext[0]?.text).toContain('Tester');
+      release('line-second');
+      release('line-again');
     },
     LIVENESS,
   );

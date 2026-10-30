@@ -5,6 +5,7 @@ import { isHubTool } from '../../../../shared/validation/Claude';
 import type {
   ContextBreakdown,
   ContextItem,
+  LineContextBlock,
   OnDemandRule,
   PerUseItem,
 } from '../../../../shared/validation/ContextBreakdown';
@@ -35,6 +36,7 @@ import {
 } from './contextConstants';
 import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
+import { buildLineContext } from './lineContext';
 import { loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
 import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevanceRules';
@@ -82,6 +84,12 @@ interface SystemContext {
   lead: number | null;
 }
 
+const systemItemKind = {
+  runbookIndex: 'runbooks',
+  alwaysRules: 'rules',
+  lineContext: 'lineContext',
+} as const;
+
 // The item for a part of the system prompt.
 const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemContext): Draft => {
   if (part.source === 'hub') {
@@ -100,11 +108,12 @@ const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemCo
   }
   if (piece === undefined) throw new Error(`No piece composed the ${part.source} part`);
   return {
-    kind: part.source === 'runbookIndex' ? 'runbooks' : 'rules',
+    kind: systemItemKind[part.source],
     label: piece.label,
     tokens: total([
       piece.tokens,
-      measured.of(piece.fixedText),
+      // a line context block's count is its whole text: it has no introduction to measure
+      piece.fixedText === '' ? 0 : measured.of(piece.fixedText),
       measured.breakTokens === null ? null : piece.joins * measured.breakTokens,
       lead,
     ]),
@@ -244,9 +253,15 @@ const perUseItems = (
   ];
 };
 
-export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBreakdown> => {
+// `lineContext` is the blocks a session started with; without it, the blocks a session started
+// now would get from the agent's lines in the chart.
+export const buildContextBreakdown = async (
+  agent: AgentView,
+  lineContext?: Array<LineContextBlock>,
+): Promise<ContextBreakdown> => {
   const { runbooks, rules } = await loadContextRows(agent);
-  const pieces = composeContext({ runbooks, rules });
+  const blocks = lineContext ?? (await buildLineContext(agent));
+  const pieces = composeContext({ runbooks, rules, lineContext: blocks });
   const { parts } = composeSystemPrompt(
     agent.definition,
     pieces.map((piece) => piece.part),
@@ -266,7 +281,7 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
       ...parts.flatMap((part) => {
         if (part.source === 'hub') return [part.text];
         const piece = pieces.find((candidate) => candidate.part === part);
-        return piece === undefined ? [] : [piece.fixedText];
+        return piece === undefined || piece.fixedText === '' ? [] : [piece.fixedText];
       }),
     ]),
     measureHubTools(agent.tools, hubToolLimits(settings)),
@@ -331,5 +346,6 @@ export const buildContextBreakdown = async (agent: AgentView): Promise<ContextBr
       rules: onDemand,
     },
     perUse: perUseItems(agent, measured, settings),
+    lineContext: blocks,
   };
 };

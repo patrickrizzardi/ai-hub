@@ -6,8 +6,10 @@ import {
   findTree,
 } from '../../modules/sessions/sessions';
 import { findSessionRequests } from '../../modules/sessions/requests';
+import { findSessionContext } from '../../modules/sessions/sessionContext';
 import { findSessionRuns } from '../../modules/sessions/runs';
 import { findTranscript } from '../../modules/sessions/transcript';
+import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdown';
 import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import type { SessionRequests } from '../../../shared/validation/SessionRequest';
 import type { SessionRuns } from '../../../shared/validation/Run';
@@ -22,7 +24,9 @@ import type { AuthedContext } from '../hooks/auth';
 // /sessions/:id/tree the session with everything below it and what each part cost.
 // /sessions/:id/runs lists the session's runs and how each ended (modules/sessions/runs.ts), and
 // /sessions/:id/requests its API requests with their prompt-cache numbers
-// (modules/sessions/requests.ts).
+// (modules/sessions/requests.ts), and /sessions/:id/context-breakdown what the session was sent
+// before its conversation, the org chart text it started with included
+// (modules/sessions/sessionContext.ts).
 export const registerSessionRoutes = (api: RouteGroup): void => {
   api.get('/sessions', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
     findAllSessions(ctx.state.userId, ctx.request.query),
@@ -47,6 +51,12 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
   // the session's runs, newest first, in pages
   api.get('/sessions/:id/runs', async (ctx: AuthedContext): Promise<SessionRuns> =>
     findSessionRuns(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.query),
+  );
+
+  api.get(
+    '/sessions/:id/context-breakdown',
+    async (ctx: AuthedContext): Promise<ContextBreakdown> =>
+      findSessionContext(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
   );
 
   // each API request of the session with its prompt-cache numbers, in pages

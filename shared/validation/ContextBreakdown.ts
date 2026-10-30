@@ -11,8 +11,8 @@ import * as v from 'valibot';
  */
 
 // What an item is: the agent's tool schemas, the hub's own tools' schemas, the CLI's own system
-// line, a block of hub text, the agent's definition, the runbook index, the always-on rules, and the
-// CLI's environment block.
+// line, a block of hub text, the agent's definition, the runbook index, the always-on rules, a block
+// of org chart line context, and the CLI's environment block.
 export const contextItemKind = [
   'tools',
   'hubTools',
@@ -21,6 +21,7 @@ export const contextItemKind = [
   'agent',
   'runbooks',
   'rules',
+  'lineContext',
   'environment',
 ] as const;
 
@@ -72,6 +73,22 @@ export const PerUseItemSchema = v.object({
   note: v.string(),
 });
 
+/*
+ * One block of the hub's text about the agent's place in the org chart (claude/context/lineContext.ts),
+ * sent in the system prompt. `kind` names the block (today only 'delegate'), `title` is what a UI
+ * labels it with, `text` is exactly what the model reads, and `tokens` is that text measured on its
+ * own (null when the measuring failed), without the separator joining it to the part before it,
+ * which the matching item's `tokens` adds. A session stores its blocks when it starts
+ * (sessions.lineContext), so a session's breakdown shows what it was sent, not what the chart says
+ * now.
+ */
+export const LineContextBlockSchema = v.object({
+  kind: v.string(),
+  title: v.string(),
+  text: v.string(),
+  tokens: v.nullable(v.number()),
+});
+
 export const ContextBreakdownSchema = v.object({
   // the total of the items: what the prompt cache holds before the first message
   upFrontTokens: v.number(),
@@ -85,10 +102,14 @@ export const ContextBreakdownSchema = v.object({
     rules: v.array(OnDemandRuleSchema),
   }),
   perUse: v.array(PerUseItemSchema),
+  // the org chart blocks in the system prompt, with their text; each is also an item of kind
+  // 'lineContext', which counts them in the totals
+  lineContext: v.array(LineContextBlockSchema),
 });
 
 export type ContextItem = v.InferOutput<typeof ContextItemSchema>;
 export type ContextEntry = v.InferOutput<typeof ContextEntrySchema>;
 export type OnDemandRule = v.InferOutput<typeof OnDemandRuleSchema>;
+export type LineContextBlock = v.InferOutput<typeof LineContextBlockSchema>;
 export type PerUseItem = v.InferOutput<typeof PerUseItemSchema>;
 export type ContextBreakdown = v.InferOutput<typeof ContextBreakdownSchema>;

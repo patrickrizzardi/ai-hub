@@ -4,7 +4,8 @@
  * Three things go into it, in this order. The hub's blocks below: text kept in code, versioned by
  * git, and not editable by users. The agent's own prompt, written by the agent's owner and stored
  * with the agent definition. Then what the hub injects for this agent (composeContext,
- * context/composeContext.ts): the index of the agent's runbooks and its always-on rules. The
+ * context/composeContext.ts): the index of the agent's runbooks, its always-on rules, and the hub's
+ * blocks about the agent's lines in the org chart. The
  * hub's blocks always come first, so nothing a user writes can sit in front of, or be mistaken
  * for, them. Glob-triggered and relevance-triggered rules are not here: they reach the
  * conversation as they are triggered, a glob rule through a hook after the tool call that touched
@@ -24,7 +25,9 @@ export type PromptPart =
   // the runbooks section (context/runbookIndex.ts): the runbooks it lists, by id in the order listed
   | { source: 'runbookIndex'; version: number; runbookIds: Array<number>; text: string }
   // the always-on rules section (context/alwaysRules.ts): the rules it holds, by id in the order sent
-  | { source: 'alwaysRules'; version: number; ruleIds: Array<number>; text: string };
+  | { source: 'alwaysRules'; version: number; ruleIds: Array<number>; text: string }
+  // one block of the hub's text about the agent's place in the org chart (context/lineContext.ts)
+  | { source: 'lineContext'; kind: string; text: string };
 
 // Bump a block's version whenever its text changes, so a stored `parts` list names the exact text.
 export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [

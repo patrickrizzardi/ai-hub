@@ -3,6 +3,7 @@ import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions } from '../claude/execute';
 import { isHubTool } from '../../../shared/validation/Claude';
+import { buildLineContext } from '../claude/context/lineContext';
 import { loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
@@ -75,6 +76,10 @@ import type { StartTurn, StoppedTurn } from './turns';
  * picker and attach, a new session recording the dispatching session as its parent
  * (parentSessionId). The session is busy for the turns (turns.ts) from the moment a message is
  * queued until it is handed over, so the hub can tell when a dispatched session has settled.
+ *
+ * A new session also builds the hub's text about its agent's own lines in the org chart
+ * (context/lineContext.ts) and stores it on the session row. Every later turn of the session is
+ * sent that stored text, so a chart edit reaches only the sessions started after it.
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -304,8 +309,9 @@ const startSession = async (
     runner,
     picker,
   );
+  const lineContext = await buildLineContext(agent);
   const [options, rules] = await Promise.all([
-    buildRunOptions(agent, cwd, title, hubTools),
+    buildRunOptions(agent, cwd, title, { hubTools, lineContext }),
     loadRelevanceRules(agent),
   ]);
   await Session.create({
@@ -316,6 +322,7 @@ const startSession = async (
     projectId,
     title,
     parentSessionId: parentSessionId ?? null,
+    lineContext,
   });
   const emit = attach(id);
   const start = turnStarter({ sessionId: id, accountId, options, emit }, runner);
@@ -370,17 +377,15 @@ const continueSession = async (
           sessionId: session.id,
           accountId: session.accountId,
           // a session from before titles has none stored; it gets one made the same way, not saved
-          options: await buildRunOptions(
-            agent,
-            cwd,
-            session.title ?? sessionTitle(text),
-            await hubToolsOf(
+          options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
+            hubTools: await hubToolsOf(
               agent.tools,
               { userId, sessionId: session.id, agentId, attach },
               runner,
               picker,
             ),
-          ),
+            lineContext: session.lineContext,
+          }),
           emit,
         },
         runner,

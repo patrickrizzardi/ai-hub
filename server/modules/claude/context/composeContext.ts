@@ -1,4 +1,6 @@
+import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import { alwaysRules } from './alwaysRules';
+import { lineContextPieces } from './lineContext';
 import type { ContextPiece } from './piece';
 import { runbookIndex } from './runbookIndex';
 
@@ -6,21 +8,23 @@ import { runbookIndex } from './runbookIndex';
  * Everything the hub injects into an agent's system prompt, after the agent's own definition
  * (which is sent as written and is not a piece here; platformPrompt.ts puts it in front of these).
  *
- * Order, most stable first: runbooks, ALWAYS rules, then GLOB and RELEVANCE rules in the
- * conversation as they are triggered.
+ * Order, most stable first: runbooks, ALWAYS rules, the org chart line context, then GLOB and
+ * RELEVANCE rules in the conversation as they are triggered.
  * The prompt cache only reuses an unchanged prefix, so a piece that changes often belongs after
  * every piece that does not, or each change re-sends everything behind it uncached.
  *
  *   1. runbookIndex (runbookIndex.ts): the agent's runbooks by name and description, no bodies
  *   2. alwaysRules (alwaysRules.ts): the agent's ALWAYS rules, each by name with its full content
+ *   3. lineContext (lineContext.ts): the hub's text about the agent's own lines in the org chart,
+ *      one piece per block, built once when the session starts and stored with it
  *
- * Both are fixed for the whole session, and they are the whole system prompt. The two kinds after
- * them are never part of it: they enter the conversation after the stable prefix, once per
- * session each, so sending one never changes the cached prefix these two make.
+ * All three are fixed for the whole session, and they are the whole system prompt. The two kinds
+ * after them are never part of it: they enter the conversation after the stable prefix, once per
+ * session each, so sending one never changes the cached prefix these make.
  *
- *   3. GLOB rules (globRules.ts): a PostToolUse hook adds a rule to the conversation the first time
+ *   4. GLOB rules (globRules.ts): a PostToolUse hook adds a rule to the conversation the first time
  *      the agent touches a file it matches
- *   4. RELEVANCE rules (relevanceRules.ts): the hub appends a rule to the user's message the first
+ *   5. RELEVANCE rules (relevanceRules.ts): the hub appends a rule to the user's message the first
  *      time a message calls for it, as a model reading the rule's name and description (never its
  *      content) next to the message decides, before the message is sent (sessions/relevance.ts).
  *      Last, because it is the least predictable. A rule that must never be missed is an ALWAYS
@@ -28,7 +32,7 @@ import { runbookIndex } from './runbookIndex';
  *
  * Each kind is one function in its own file, given rows its caller has already loaded in batched
  * queries; a kind with nothing to inject returns null and is left out. composeContext itself
- * returns only the two system-prompt kinds; the glob hook is built beside it, in
+ * returns only the system-prompt kinds; the glob hook is built beside it, in
  * sessions/runOptions.ts, and relevance rules go with the message, in sessions/dispatch.ts.
  *
  * The context breakdown (contextBreakdown.ts) is these same pieces without their text, so a kind
@@ -39,7 +43,15 @@ import { runbookIndex } from './runbookIndex';
 export interface ContextInput {
   runbooks: Parameters<typeof runbookIndex>[0];
   rules: Parameters<typeof alwaysRules>[0];
+  // the blocks the session started with (lineContext.ts), not read from the chart again
+  lineContext: Array<LineContextBlock>;
 }
 
-export const composeContext = ({ runbooks, rules }: ContextInput): Array<ContextPiece> =>
-  [runbookIndex(runbooks), alwaysRules(rules)].filter((piece) => piece !== null);
+export const composeContext = ({
+  runbooks,
+  rules,
+  lineContext,
+}: ContextInput): Array<ContextPiece> =>
+  [runbookIndex(runbooks), alwaysRules(rules)]
+    .filter((piece) => piece !== null)
+    .concat(lineContextPieces(lineContext));
