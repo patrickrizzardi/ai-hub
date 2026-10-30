@@ -23,6 +23,7 @@ import {
 } from '../api/queries';
 import { DeleteDialog } from '../components/DeleteDialog';
 import type { AgentDraft, AgentEdit, GroupKind } from '../logic/agentDraft';
+import { attachedToolCount } from '../logic/hubTools';
 import {
   descriptionBody,
   draftFromAgent,
@@ -131,6 +132,24 @@ export const AgentEditor = (props: AgentEditorProps): ReactElement => {
   return <LoadedAgentEditor {...props} agent={agent.data} />;
 };
 
+/** The Tools tab's trigger: its badge counts catalog tools the way the tab does, so the two match. */
+const ToolsTabTrigger = ({
+  catalog,
+  tools,
+  granted,
+}: {
+  readonly catalog: ReturnType<typeof useTools>;
+  readonly tools: ReadonlyArray<string>;
+  readonly granted: ReadonlyArray<string>;
+}): ReactElement =>
+  catalog.isSuccess ? (
+    <TabsTrigger value="tools" count={attachedToolCount(catalog.data.groups, tools, granted)}>
+      Tools
+    </TabsTrigger>
+  ) : (
+    <TabsTrigger value="tools">Tools</TabsTrigger>
+  );
+
 const LoadedAgentEditor = ({
   agent,
   draft: storedEdit,
@@ -219,14 +238,7 @@ const LoadedAgentEditor = ({
         tabs={
           <TabsList aria-label="Agent settings">
             <TabsTrigger value="identity">Identity</TabsTrigger>
-            <TabsTrigger
-              value="tools"
-              count={
-                draft.tools.filter((name) => !isHubTool(name)).length + agent.grantedHubTools.length
-              }
-            >
-              Tools
-            </TabsTrigger>
+            <ToolsTabTrigger catalog={tools} tools={draft.tools} granted={agent.grantedHubTools} />
             <TabsTrigger value="rules" count={tickedCount(agent.rules.groups, draft, 'rule')}>
               Rules
             </TabsTrigger>

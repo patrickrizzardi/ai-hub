@@ -61,10 +61,16 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
 
-// Bug: a user ticks a hub tool the hub ignores, because the agent's Tools tab lets the box change. Tier: Medium (user flow).
+// Bug: a user ticks a hub tool the hub ignores, because the agent's Tools tab lets the box change; or a save deletes a hub tool already stored on the agent. Tier: Medium (user flow).
 test('hub tools show what the org lines grant, locked, and a save never adds one', async () => {
   const user = userEvent.setup();
-  const server = fakeServer();
+  const library = makeLibrary();
+  const stored = library.agents.find((row) => row.id === 1);
+  if (stored === undefined) {
+    throw new Error('fixture agent 1 is missing');
+  }
+  stored.tools = ['Read', 'mcp__hub__stop_agent'];
+  const server = fakeServer(library);
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
 
   await user.click(await screen.findByRole('tab', { name: /Tools/ }));
@@ -81,7 +87,9 @@ test('hub tools show what the org lines grant, locked, and a save never adds one
   await user.click(screen.getByRole('checkbox', { name: 'Detach Read' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/1')).toBeDefined());
-  expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({ tools: [] });
+  expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({
+    tools: ['mcp__hub__stop_agent'],
+  });
 });
 
 // Bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role's rules never show as "Via <role>". Tier: Medium (user flow).

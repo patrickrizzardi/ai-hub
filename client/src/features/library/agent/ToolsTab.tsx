@@ -19,6 +19,7 @@ import {
   ScopeCell,
   TagCell,
 } from '../components/ListParts';
+import { hubToolLockTip, isToolOn } from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
 
 /** Tools have no token column this round (see the parked "Tools tab shows no token cost" entry). */
@@ -32,10 +33,6 @@ const groupCheck = (on: number, total: number): CheckState => {
   }
   return on === total ? true : 'indeterminate';
 };
-
-/** Why a hub tool's box cannot be ticked here: the org chart's lines grant it, nothing else does. */
-export const hubToolLockTip =
-  'These tools are injected automatically based on the org lines drawn from one agent to another. Change the lines in the org chart to change them.';
 
 const sourceLabel = { builtin: 'built-in', custom: 'custom' } as const;
 
@@ -111,7 +108,7 @@ export const ToolsTab = ({
   const [sort, setSort] = useState<SortState | null>(null);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   // a hub tool is on when the lines grant it; naming it in the agent's own list grants nothing
-  const isOn = (name: string): boolean => (isHubTool(name) ? granted : tools).includes(name);
+  const isOn = (name: string): boolean => isToolOn(name, tools, granted);
   const all = groups.flatMap((group) => group.tools.map((tool) => ({ tool, group })));
   const attached = all.filter(({ tool }) => isOn(tool.name)).length;
   const header = (label: string, sortKey: string): ReactElement => (
@@ -186,7 +183,9 @@ export const ToolsTab = ({
               ? shown
               : sortRows(shown, (tool) => cell(tool, sort.key), 'text', sort.direction);
           const on = group.tools.filter((tool) => isOn(tool.name)).length;
-          const lockedGroup = group.tools.every((tool) => isHubTool(tool.name));
+          const free = group.tools.filter((tool) => !isHubTool(tool.name));
+          const freeOn = free.filter((tool) => isOn(tool.name)).length;
+          const lockedGroup = free.length === 0;
           const open = !closed.has(key);
           return (
             <div key={key} role="rowgroup" aria-label={group.label} className="contents">
@@ -210,10 +209,10 @@ export const ToolsTab = ({
                     : 'Attaches every tool in this group, or detaches them all.'
                 }
                 checkedDisabled={lockedGroup}
-                checked={groupCheck(on, group.tools.length)}
+                checked={groupCheck(freeOn, free.length)}
                 onCheckedChange={(tick) =>
                   onToolsChange(
-                    group.tools.filter((tool) => !isHubTool(tool.name)).map((tool) => tool.name),
+                    free.map((tool) => tool.name),
                     tick,
                   )
                 }

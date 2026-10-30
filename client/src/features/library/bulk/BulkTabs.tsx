@@ -10,7 +10,7 @@ import { claudeEffort, claudeModel, isHubTool } from '@shared/validation/Claude'
 
 import type { Agent, BulkPreview, Project, Role, Rule, Runbook } from '../api/types';
 import { projectPlace } from '../agent/ProjectsTab';
-import { hubToolLockTip } from '../agent/ToolsTab';
+import { hubToolLockTip } from '../logic/hubTools';
 import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
 import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';

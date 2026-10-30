@@ -113,7 +113,9 @@ const Group = ({
   const [open, setOpen] = useState(true);
   const checks = group.entries.map((entry) => boxOf(entry, total));
   const full = checks.filter((check) => check === true).length;
-  const groupState = groupCheck(checks);
+  const groupState = groupCheck(
+    group.entries.filter((entry) => entry.locked === undefined).map((entry) => boxOf(entry, total)),
+  );
   const box =
     group.groupBox === true
       ? {
