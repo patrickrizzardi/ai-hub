@@ -1053,6 +1053,89 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     },
     LIVENESS,
   );
+
+  // Medium tier (the session view's stale flag). Bug caught: a session not marked stale after its
+  // agent's definition, an ALWAYS rule's text or a runbook's line is edited, the wrong items or
+  // order listed; or one marked stale by a save that changes no prompt text, an attach, an ALWAYS
+  // rule's description, a runbook's body, a GLOB or RELEVANCE rule edit, or a token count landing.
+  test(
+    'a session is stale once the text its prompt was built from is edited, and only then',
+    async () => {
+      const u = await setUpRunbooks();
+      const [zeta, alpha, glob, relevance] = u.ruleIds;
+      const [zulu] = u.runbookIds;
+      const late = await h.api(u.user, 'POST', '/api/v1/rules', {
+        name: 'Late',
+        description: 'Attached after the start',
+        content: 'Later.',
+        trigger: { by: 'ALWAYS' },
+      });
+      const socket = await opened(h.connect(u.user));
+      let sessionId = '';
+      try {
+        sessionId = await startSession(socket, u.agentId, u.projectId);
+      } finally {
+        await socket.close();
+      }
+      const staleOf = async (): Promise<[boolean, Array<string>]> => {
+        const view = v.parse(
+          SessionViewSchema,
+          (await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
+        );
+        return [view.stale, view.staleItems.map((item) => `${item.kind} ${item.name}`)];
+      };
+      const saved = async (path: string, body: Record<string, unknown>): Promise<void> => {
+        expect((await h.api(u.user, 'PUT', path, body)).status).toBe(200);
+      };
+      const rule = async (index: number, id: number | undefined, change: object): Promise<void> => {
+        const body = ruleBodies[index];
+        await saved(`/api/v1/rules/${id}`, {
+          ...body,
+          description: `About ${body?.name}`,
+          roleIds: [],
+          ...change,
+        });
+      };
+      const agent = { ...agentBody('Helper', [u.projectId]), runbookIds: u.runbookIds };
+
+      await saved(`/api/v1/agents/${u.agentId}`, { ...agent, ruleIds: u.ruleIds });
+      await saved(`/api/v1/agents/${u.agentId}`, {
+        ...agent,
+        defaultModel: 'sonnet',
+        ruleIds: [...u.ruleIds, late.json.id],
+      });
+      await rule(0, zeta, { description: 'Not sent' });
+      await saved(`/api/v1/runbooks/${zulu}`, {
+        name: 'Zulu deploys',
+        description: 'How Zulu deploys are done',
+        content: 'A new body nobody is sent',
+        roleIds: [],
+      });
+      await rule(2, glob, { content: 'New globword text.' });
+      await rule(3, relevance, { content: 'New relevantword text.' });
+      const { measureMissing } = await import('../modules/library/tokenCounts');
+      await measureMissing();
+      expect(await staleOf()).toEqual([false, []]);
+
+      await saved(`/api/v1/agents/${u.agentId}`, {
+        ...agent,
+        definition: 'You are Helper, edited.',
+        ruleIds: [...u.ruleIds, late.json.id],
+      });
+      await rule(1, alpha, { content: 'A calmer tone.' });
+      await saved(`/api/v1/runbooks/${zulu}`, {
+        name: 'Zulu deploys',
+        description: 'A new line',
+        content: 'A new body nobody is sent',
+        roleIds: [],
+      });
+      expect(await staleOf()).toEqual([
+        true,
+        ['agent Helper', 'rule Alpha tone', 'runbook Zulu deploys'],
+      ]);
+    },
+    LIVENESS,
+  );
 });
 
 describe('glob-triggered rules', () => {
@@ -1984,23 +2067,32 @@ describe("a session's state, runs and tree", () => {
       const socket = await opened(h.connect(u.user));
       try {
         const sessionId = await holdRun(u.user, socket, u, `${HOLD} first`);
+        const isRow = (m: { type: string; kind?: string; row?: { id: string } }): boolean =>
+          m.type === 'rowUpdated' && m.kind === 'session' && m.row?.id === sessionId;
+        // a run's open is pushed before it is ended: a push still reading when the close lands
+        // reads again and sends only the newer row, which is the contract, not a lost state
+        const pushedRunning = async (runCount: number): Promise<void> => {
+          await socket.next(
+            (m) => isRow(m) && m.row.state === 'running' && m.row.runCount === runCount,
+          );
+        };
         const running = await viewWhen(u.user, sessionId, (view) => view.runCount === 1);
         expect(running).toMatchObject({ state: 'running', lastOutcome: null });
         expect(running.lastRunAt).not.toBeNull();
+        await pushedRunning(1);
         held.get(sessionId)?.release();
         const finished = await viewWhen(u.user, sessionId, (view) => view.lastOutcome !== null);
         expect(finished).toMatchObject({ state: 'idle', lastOutcome: 'finished', runCount: 1 });
 
         await holdRun(u.user, socket, { sessionId }, `${HOLD} second`);
         await viewWhen(u.user, sessionId, (view) => view.state === 'running');
+        await pushedRunning(2);
         socket.send({ type: 'cancel', sessionId });
         const stopped = await viewWhen(u.user, sessionId, (view) => view.lastOutcome === 'stopped');
         expect(stopped).toMatchObject({ state: 'idle', runCount: 2 });
 
         // the same states arrived on the socket, as session rows in order, none a closed run's
         // row with the previous run's outcome (a push read before the close landed)
-        const isRow = (m: { type: string; kind?: string; row?: { id: string } }): boolean =>
-          m.type === 'rowUpdated' && m.kind === 'session' && m.row?.id === sessionId;
         await socket.next((m) => isRow(m) && m.row.lastOutcome === 'stopped');
         const pushed: Array<SessionView> = socket.received.filter(isRow).map((m) => m.row);
         const at = (state: string, lastOutcome: string | null, runCount: number): number =>
@@ -2039,10 +2131,12 @@ describe("a session's state, runs and tree", () => {
     LIVENESS,
   );
 
-  // Medium tier (the list, children and tree reads). Bug caught: a dispatched session listed among
-  // the top-level ones, children out of order or missing, the tree missing a grandchild, a cost
-  // left out of a subtree or counted twice, or a parent link written into a loop hanging the
-  // request or counting a session more than once.
+  // Medium tier (the list, children and tree reads, and the cost push). Bug caught: a dispatched
+  // session listed among the top-level ones, children out of order or missing, the tree missing a
+  // grandchild, a cost left out of a subtree or counted twice, or a parent link written into a loop
+  // hanging the request or counting a session more than once; a usage row that pushes no row for its
+  // session or leaves an ancestor's subtree cost stale on the client, pushes a session it does not
+  // move, or a pushed row that differs from the tree route's entry for that session.
   test(
     'lists top-level sessions, children and the whole tree with its costs, through a loop',
     async () => {
@@ -2130,6 +2224,54 @@ describe("a session's state, runs and tree", () => {
         [grandchild, childOne, 3, 3],
       ]);
 
+      // a turn's usage written for the grandchild (its result reports 10 in all, 3 already
+      // recorded) is pushed as the grandchild's row and each ancestor's, and no other session's
+      const { recordUsage } = await import('../modules/claude/usage');
+      const watching = await opened(h.connect(u.user));
+      try {
+        const used = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0 };
+        await recordUsage(
+          {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            uuid: crypto.randomUUID(),
+            duration_ms: 1,
+            duration_api_ms: 1,
+            num_turns: 1,
+            modelUsage: {
+              haiku: { ...used, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 1e-5 },
+            },
+          } as unknown as Parameters<typeof recordUsage>[0],
+          { id: grandchild, accountId },
+        );
+        const pushedRow = async (id: string, subtree: number): Promise<unknown> =>
+          (
+            await watching.next(
+              (m) =>
+                m.type === 'rowUpdated' && m.row?.id === id && m.row.subtreeCostMicros === subtree,
+            )
+          ).row;
+        const pushed = [
+          await pushedRow(grandchild, 10),
+          await pushedRow(childOne, 30),
+          await pushedRow(root, 135),
+        ];
+        const entries = (await h.api(u.user, 'GET', `/api/v1/sessions/${root}/tree`)).json;
+        for (const row of pushed) {
+          expect(row).toEqual(
+            entries.find(
+              (entry: { id: string }) => entry.id === v.parse(SessionTreeEntrySchema, row).id,
+            ),
+          );
+        }
+        expect(watching.received.filter((m) => [childTwo, otherTop].includes(m.row?.id))).toEqual(
+          [],
+        );
+      } finally {
+        await watching.close();
+      }
+
       // a loop written by hand: the root under its own grandchild
       await sequelize.query(
         `UPDATE "sessions" SET "parentSessionId" = :grandchild WHERE "id" = :root`,
@@ -2138,10 +2280,10 @@ describe("a session's state, runs and tree", () => {
         },
       );
       expect(await tree()).toEqual([
-        [root, grandchild, 105, 128],
-        [childOne, root, 20, 128],
+        [root, grandchild, 105, 135],
+        [childOne, root, 20, 135],
         [childTwo, root, 0, 0],
-        [grandchild, childOne, 3, 128],
+        [grandchild, childOne, 10, 135],
       ]);
     },
     LIVENESS,

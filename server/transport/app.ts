@@ -72,8 +72,8 @@ export const createApp = async (): Promise<YinzerFlow> => {
   registerHooks(app);
   registerRoutes(app);
   registerSessionSocket(app, allowedOrigins);
-  // what modules push after a response (a token count, a finished clone) goes to the owner's
-  // connections, all of them
+  // what modules push after a response (a token count, a finished clone, a flow between two
+  // sessions) goes to the owner's connections, all of them
   setRowUpdatePublisher((userId, message) => {
     app.publish(userChannel(userId), JSON.stringify(message));
   });

@@ -4,7 +4,7 @@ import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
-import { SessionViewSchema } from './Session';
+import { SessionTreeEntrySchema } from './Session';
 
 /*
  * `rowUpdated`: a library row or a session changed on the server after the response that saved it, sent on the
@@ -21,13 +21,19 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('role'), row: RoleSchema }),
   // a project whose clone finished, or failed (status and failure say which)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('project'), row: ProjectSchema }),
-  // a session whose state changed, `row` its view (Session.ts) as GET /api/v1/sessions/:id answers
-  // it. Sent when the session is created, a run of it opens or closes, it starts or stops waiting,
-  // its mode changes, or a question it asked is opened, answered or withdrawn: never per turn or
-  // per tool call. The row is read after the write it reports, so a closed run's row never shows
-  // idle beside the previous run's outcome, and the last row a client receives for a session is
-  // never older than the last change.
-  v.object({ type: v.literal('rowUpdated'), kind: v.literal('session'), row: SessionViewSchema }),
+  // a session whose state or cost changed, `row` its tree entry (Session.ts SessionTreeEntry: its
+  // view plus ownCostMicros and subtreeCostMicros), the same entry GET /api/v1/sessions/:id/tree
+  // answers for that session. Sent when the session is created, a run of it opens or closes, it
+  // starts or stops waiting, its mode changes, a question it asked is opened, answered or withdrawn,
+  // or a usage row is written for it or for any session below it (one row per session whose costs
+  // moved, never the whole tree): never per tool call. The row is read after the write it reports,
+  // so a closed run's row never shows idle beside the previous run's outcome, and the last row a
+  // client receives for a session is never older than the last change.
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('session'),
+    row: SessionTreeEntrySchema,
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

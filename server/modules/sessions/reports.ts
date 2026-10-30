@@ -1,6 +1,9 @@
+import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
+import type { FlowMessage } from '../../../shared/validation/Socket';
 import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
+import { publishFlow } from '../library/rowUpdated';
 import { endingOf } from './runLog';
 import { onSettled, onTurnEnd } from './turns';
 import type { TurnEnded } from './turns';
@@ -19,6 +22,14 @@ import type { TurnEnded } from './turns';
  *     dispatcher's ops deliver;
  *  3. otherwise, for a session no agent dispatched, it is dropped: the user watches it live.
  * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
+ *
+ * A report handed to a wait, a stop or the dispatcher is one flow (shared/validation/Socket.ts)
+ * from the session up to the session that dispatched it, the only session that can address it
+ * (hubOps.ts), sent to the owner's clients once per report whichever of those took it. Every other
+ * message between two sessions is one flow of what `message`, which hubOps.ts sends through
+ * messageFlow once the hub has taken it: a dispatch or a consult once dispatch.ts accepted it, a
+ * question once it is opened, an answer once it is recorded. How it is then delivered (in a wait,
+ * into a running run, as a new run) sends no further flow.
  *
  * A report says whether its session's last run was a back brief, a run in brief mode
  * (shared/validation/Session.ts), noted when each run starts (noteRunMode), so the dispatcher is
@@ -80,6 +91,48 @@ const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): Age
   };
 };
 
+// One message between two of the user's sessions that is not a report (see the header).
+export const messageFlow = (
+  userId: number,
+  fromSessionId: string,
+  toSessionId: string,
+  line: FlowMessage['line'],
+): void => {
+  publishFlow(userId, { type: 'flow', fromSessionId, toSessionId, line, what: 'message' });
+};
+
+// What a report is as a flow: a consultant's answer is a message like its question; any other
+// report is a failure when its run did not finish, else a back brief or a debrief.
+const reportFlow = (report: AgentReport, mode: SessionMode): FlowMessage['what'] => {
+  if (mode === 'consult') return 'message';
+  if (report.ended !== 'finished') return 'failure';
+  return report.backBrief ? 'backBrief' : 'debrief';
+};
+
+// Tells the owner's clients the report went up to the session's dispatcher. Read after the hand
+// over, never awaited by it: a flow that fails is logged and the report is delivered all the same.
+const publishReportFlow = async (report: AgentReport): Promise<void> => {
+  const session = await Session.findByPk(report.sessionId, {
+    attributes: ['userId', 'parentSessionId', 'mode'],
+  });
+  if (session === null) return;
+  const { userId, parentSessionId, mode } = session;
+  if (userId === null || parentSessionId === null) return;
+  publishFlow(userId, {
+    type: 'flow',
+    fromSessionId: report.sessionId,
+    toSessionId: parentSessionId,
+    line: mode === 'consult' ? 'consult' : 'delegate',
+    what: reportFlow(report, mode),
+  });
+};
+
+const flowOf = (report: AgentReport): void => {
+  publishReportFlow(report).catch((error: unknown) => {
+    console.error(`Publishing the report flow of session ${report.sessionId} failed`, error);
+  });
+};
+
 const hand = (report: AgentReport): void => {
   const { sessionId } = report;
   const waiting = waiters.get(sessionId);
@@ -87,11 +140,14 @@ const hand = (report: AgentReport): void => {
     waiters.delete(sessionId);
     dispatchers.delete(sessionId);
     for (const waiter of waiting) waiter(report);
+    flowOf(report);
     return;
   }
   const dispatcher = dispatchers.get(sessionId);
   dispatchers.delete(sessionId);
-  dispatcher?.wake(report);
+  if (dispatcher === undefined) return;
+  dispatcher.wake(report);
+  flowOf(report);
 };
 
 onTurnEnd((ended) => {

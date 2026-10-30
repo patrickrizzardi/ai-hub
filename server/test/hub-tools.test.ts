@@ -1,13 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { hubTools } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
+import type { FlowMessage } from '../../shared/validation/Socket';
 import { HUB_TOOLS_REQUEST_TOKENS } from '../modules/claude/context/contextConstants';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { DISPATCH_AGENT_DESCRIPTION } from '../modules/claude/tools/dispatchAgent';
 import { startHarness } from './harness';
-import type { Harness } from './harness';
+import type { Harness, SocketClient } from './harness';
 
 /*
  * The hub tools (modules/claude/tools/) as an agent uses them: the real app, database, dispatch,
@@ -265,6 +266,25 @@ const toolsOf =
   };
 
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
+
+/*
+ * The flows (shared/validation/Socket.ts) the owner's socket received, as [from, to, line, what],
+ * once at least `count` have come and one more round trip has passed, so a duplicate sent close
+ * behind them is counted too.
+ */
+const flowsOn = async (
+  user: number,
+  socket: SocketClient,
+  count: number,
+): Promise<Array<Array<string>>> => {
+  const received = (): Array<Array<string>> =>
+    socket.received
+      .filter((m: { type: string }) => m.type === 'flow')
+      .map((m: FlowMessage) => [m.fromSessionId, m.toSessionId, m.line, m.what]);
+  await until(() => (received().length >= count ? true : undefined));
+  await h.api(user, 'GET', '/api/v1/health');
+  return received();
+};
 
 const dispatched = (result: ToolText): string => {
   const match = /^sessionId: (\S+)$/.exec(textOf(result));
@@ -670,11 +690,14 @@ describe('getting the results back', () => {
 
   // Medium tier. Bug caught: an idle dispatcher never told (no run started for the result), told
   // twice, or a stopped child's result sent as a hub message on top of the stop's own answer, or a
-  // stop that leaves the child running.
+  // stop that leaves the child running; over the socket, a dispatch or a report not sent as exactly
+  // one flow from sender to receiver, a finished report not a debrief or a stopped one not a failure.
   test(
     'an idle dispatcher is woken by a run of its own, and a stop takes its own result',
     async () => {
       const w = await setUp();
+      const socket = h.connect(w.user);
+      await socket.opened;
       const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE idle-m manage');
       const child = dispatched(
         await toolsOf(manager)('dispatch_agent', {
@@ -706,6 +729,16 @@ describe('getting the results back', () => {
       );
       // one wake-up run in all: the stopped child's result went to stop_agent only
       expect(runs.filter((run) => run.sessionId === manager.sessionId)).toHaveLength(2);
+      const lead = manager.sessionId;
+      expect((await flowsOn(w.user, socket, 4)).toSorted()).toEqual(
+        [
+          [lead, child, 'delegate', 'message'],
+          [child, lead, 'delegate', 'debrief'],
+          [lead, child, 'delegate', 'message'],
+          [child, lead, 'delegate', 'failure'],
+        ].toSorted(),
+      );
+      await socket.close();
     },
     LIVENESS,
   );
@@ -830,11 +863,14 @@ describe('consulting along consult lines', () => {
   // asked, or not listed by agent_status; its answer not reaching the asker the way a dispatched
   // agent's does; a follow-up starting a fresh conversation instead of resuming, or losing the
   // read-only mode; the asker not told in its prompt whom it may consult; or the consultant titled
-  // with the hub's note instead of its agent and the question.
+  // with the hub's note instead of its agent and the question; over the socket, a question or an
+  // answer not sent as a flow along a consult line, or the answer sent as a debrief.
   test(
     'a consultant runs read-only as the asker’s child, its answer comes back, and a follow-up resumes it',
     async () => {
       const w = await setUp();
+      const socket = h.connect(w.user);
+      await socket.opened;
       const asker = await extraAgent(w, 'Asker', CONSULTING);
       const expert = await extraAgent(w, 'Expert', ['Read', 'Write', 'Bash', ...HUB_TOOLS]);
       const askerSeat = await seat(w.user, asker);
@@ -884,6 +920,14 @@ describe('consulting along consult lines', () => {
         true,
       ]);
       await until(() => (askerRun.sent.length > 1 ? true : undefined));
+      const [ask, reply] = [
+        [askerRun.sessionId, consultant, 'consult', 'message'],
+        [consultant, askerRun.sessionId, 'consult', 'message'],
+      ];
+      expect((await flowsOn(w.user, socket, 4)).toSorted()).toEqual(
+        [ask, reply, ask, reply].toSorted(),
+      );
+      await socket.close();
       release('cflow-a');
     },
     LIVENESS,
@@ -968,11 +1012,14 @@ describe('the back brief', () => {
   // hook or the hub's block, or one on a line with the switch off started briefing; the dispatcher
   // not told the report is a back brief and how to answer it; an addendum starting the work; an
   // approval not stored (the next message still briefing) or approve accepted for a session not
-  // in brief mode; agent_status not showing the wait.
+  // in brief mode; agent_status not showing the wait; a back brief's report not sent as a backBrief
+  // flow.
   test(
     'a delegate briefs first, an addendum re-briefs, and an approval starts the work',
     async () => {
       const w = await setUp();
+      const socket = h.connect(w.user);
+      await socket.opened;
       const briefer = await extraAgent(w, 'Briefer', ['Read', 'Write']);
       const briefLine = await line(w.user, w.managerSeat, await seat(w.user, briefer));
       expect(
@@ -997,6 +1044,11 @@ describe('the back brief', () => {
       const brief = await reported(1);
       expect(brief).toContain('An agent you dispatched has sent its back brief.');
       expect(brief).toContain(`approve it, call dispatch_agent with sessionId ${child}`);
+      expect(await flowsOn(w.user, socket, 2)).toEqual([
+        [manager.sessionId, child, 'delegate', 'message'],
+        [child, manager.sessionId, 'delegate', 'backBrief'],
+      ]);
+      await socket.close();
       expect(textOf(await call('agent_status', { sessionIds: [child] }))).toContain(
         'idle, its back brief awaits your approval',
       );

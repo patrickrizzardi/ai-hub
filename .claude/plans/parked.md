@@ -679,13 +679,17 @@
   full miss on every live session). The condition is that the UI says so clearly: every session
   shows that it is running on the rules, runbooks and definition it started with, marks itself
   stale once any of them has been edited since, and the breakdown shows what the session was
-  actually sent, not the current text. Not built: no UI exists, and the hub does not yet record
-  when a session's prompt was fixed against when the library was last edited.
+  actually sent, not the current text. The server side is built (commit pending): agents, rules
+  and runbooks carry `editedAt`, stamped only when their prompt text changes (migration 41), and
+  every session view carries `stale` and `staleItems` (shared/validation/Session.ts). Not built: the
+  UI's stale marker, the breakdown showing what the session was sent, and the wait cap.
 - **Cost later** — Until the UI shows it, an edit the owner makes to fix an agent's behaviour
   silently does nothing for the sessions already running, and the breakdown misleads whoever reads
-  it. The stale marker needs the session's start time compared with each rule, runbook and agent's
-  last update, which the hub already stores; the wait cap in the hub tool's description should say
-  the hub's limit without a number, so the text cannot go out of date.
+  it. The wait cap in the hub tool's description should say the hub's limit without a number, so the
+  text cannot go out of date. The flag judges a session against what its agent has now: an item
+  detached after the session started and then edited is missed, and one attached after it and then
+  edited is flagged though the session never had it, because what the prompt held at start is not
+  stored (the parts startTurn returns would have to be kept).
 - **Trigger** — The session UI or the breakdown screen being built, or the first report of an agent
   ignoring a rule that was edited after its session started.
 
