@@ -139,6 +139,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'project':
       swapProject(client, message.row);
       break;
+    case 'session':
+      // no Library view shows a session; the Sessions page's own socket handler swaps these in
+      break;
     default:
       break;
   }
