@@ -113,6 +113,15 @@ export const LibraryPage = (): ReactElement => {
   const [picked, setPicked] = useState<ReadonlyArray<number>>([]);
   const roles = useRoles();
   const [rawStaged, dispatch] = useReducer(stagedReducer, emptyStaged);
+  // What is ticked and staged belongs to the section it was made in, and the section lives in the
+  // address, so Back, Forward and a link change it as the tabs do: any change of section ends bulk.
+  const [bulkSection, setBulkSection] = useState(section);
+  if (bulkSection !== section) {
+    setBulkSection(section);
+    setBulk(false);
+    setPicked([]);
+    dispatch({ type: 'reset' });
+  }
   // an item deleted while staged leaves the staging here, the one place everything reads it from
   const idsOf = (
     rows: ReadonlyArray<{ id: number }> | undefined,
@@ -336,12 +345,7 @@ export const LibraryPage = (): ReactElement => {
       <Panel tone="rail" aria-label="Library" className="max-lg:max-h-[50vh]">
         <LibrarySidebar
           section={section}
-          onSectionChange={(next) => {
-            // what is ticked and staged belongs to the section it was made in
-            setPicked([]);
-            dispatch({ type: 'reset' });
-            go(next, null);
-          }}
+          onSectionChange={(next) => go(next, null)}
           selectedId={selectedId}
           onSelect={(next) => go(section, next)}
           onNew={() => {

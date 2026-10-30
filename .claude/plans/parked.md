@@ -796,3 +796,39 @@
   that reads it never sees idle beside the previous outcome; and emit the edge events from
   dispatch, wait, the wake-up and the run's close.
 - **Trigger** — The library branch being merged, or the running canvas being built.
+
+## Bulk role preview loads every agent on each tick
+
+- **What** — `planBulk` in `server/modules/library/bulkItemRoles.ts` loads and resolves all of the
+  user's agents on every preview request, which the client re-asks on each staged tick. The agent
+  precedent (`bulkAgents.ts`) loads only the selected agents.
+- **Why deferred** — A rule's reach is every agent that has the role, so the agents that matter are
+  not known until the item and roles are; narrowing the query to agents holding one of the changed
+  roles is a separate query shape to build and test, with no measured slowness yet.
+- **Cost later** — Preview latency grows with the agent count, and each tick pays it. Fix is to load
+  only agents holding a role in `roles.add` or `roles.remove`.
+- **Trigger** — The agent count passes about 200, or the review dialog or side panel is seen waiting
+  on the preview.
+
+## Bulk role save reads agents in its transaction without locking them
+
+- **What** — `bulkItemRoles.ts` reads the agents inside the save's transaction to decide which
+  agents to push, but does not lock them, so a concurrent agent role edit between the read and the
+  commit can leave an affected agent out of the `rowUpdated` pushes. The item writes are unaffected
+  (the items are locked in id order).
+- **Why deferred** — The push is a freshness aid, not the source of truth: the client reloads over
+  GET on page load and after every reconnect (`.claude/rules/transport-and-state.md`). Locking every
+  agent of a user for a bulk save would serialise unrelated agent edits behind it.
+- **Cost later** — An open client can show a stale agent prompt total until its next reload.
+- **Trigger** — A stale agent prompt reported after a bulk role save.
+
+## The rules and runbooks bulk code is copied twice
+
+- **What** — The rule and runbook `KindOps` objects in `bulkItemRoles.ts` are line-for-line copies
+  differing in model and link table, and `movedText` in `bulk/ReviewDialog.tsx` repeats the token
+  wording of `deltaText` in the same file.
+- **Why deferred** — The two kinds' models and typings differ enough that a generic factory needs
+  a typed table adapter; doing it blind alongside the feature risked an unproven abstraction.
+- **Cost later** — A fix to one copy is easy to miss in the other; the wording can drift between the
+  agent and item reviews.
+- **Trigger** — The next edit to either `KindOps` object or to `movedText` or `deltaText`.

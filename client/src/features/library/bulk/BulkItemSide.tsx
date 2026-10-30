@@ -7,6 +7,7 @@ import type { BulkItemRolesReview, ItemKind } from '../api/types';
 import { PanelSection } from '../components/PanelFigure';
 
 interface AgentImpact {
+  readonly id: number;
   readonly name: string;
   readonly upFront: number;
   readonly onDemand: number;
@@ -29,6 +30,7 @@ const impactOf = (preview: BulkItemRolesReview): Array<AgentImpact> => {
         seen.add(agent.id);
         const sofar = byAgent.get(agent.id);
         byAgent.set(agent.id, {
+          id: agent.id,
           name: agent.name,
           upFront: (sofar?.upFront ?? 0) + delta.upFront,
           onDemand: (sofar?.onDemand ?? 0) + delta.onDemand,
@@ -62,7 +64,7 @@ const ImpactTable = ({
     <div role="table" aria-label="Agents affected" className="grid">
       {impact.map((agent) => (
         <div
-          key={agent.name}
+          key={agent.id}
           role="row"
           className="grid h-[34px] grid-cols-[1fr_auto] items-center gap-3 border-b border-line px-2.5 text-row"
         >

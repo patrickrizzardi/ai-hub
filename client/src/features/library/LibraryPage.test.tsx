@@ -1,5 +1,9 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactElement } from 'react';
+import { useNavigate } from 'react-router';
+
+import { inBackground } from '@/lib/background';
 import { afterEach, expect, test } from 'bun:test';
 
 import { fakeServer, LibraryHarness, makeLibrary } from './testServer';
@@ -414,3 +418,41 @@ test.each([
     expect(server.library[section].every((row) => row.roleIds.includes(10))).toBe(true);
   },
 );
+
+// Bug: agents ticked and staged in bulk edit follow a Back, Forward or deep-link move to Rules, where the same ids select rules and the staged changes apply to them (the section lives in the address, not only the tabs). Tier: Medium (user flow writing to many items at once).
+test('moving to another section by address ends bulk edit and drops what was ticked and staged', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  const ToRules = (): ReactElement => {
+    const navigate = useNavigate();
+    return (
+      <button
+        type="button"
+        onClick={() => inBackground(Promise.resolve(navigate('/library?section=rules')))}
+      >
+        Go to rules
+      </button>
+    );
+  };
+  render(
+    <LibraryHarness transport={server.transport} entry="/library?section=agents">
+      <ToRules />
+    </LibraryHarness>,
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Select' }));
+  await user.click(screen.getByRole('option', { name: /executor/ }));
+  await user.click(screen.getByRole('option', { name: /recon/ }));
+  await screen.findByRole('heading', { name: 'Editing 2 agents' });
+  await user.click(screen.getByRole('radio', { name: 'sonnet' }));
+
+  await user.click(screen.getByRole('button', { name: 'Go to rules' }));
+  await screen.findByRole('option', { name: /testing/ });
+  expect(screen.queryByRole('heading', { name: /^Editing / })).toBeNull();
+  expect(screen.getByRole('button', { name: 'Select' }).getAttribute('aria-pressed')).toBe('false');
+  expect(screen.queryByRole('option', { selected: true })).toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Select' }));
+  await screen.findByText('Select rules to edit together');
+  expect(screen.queryByRole('button', { name: 'Review and save' })).toBeNull();
+});

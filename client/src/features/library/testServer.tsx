@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 import { MemoryRouter } from 'react-router';
 
@@ -539,9 +539,12 @@ export const fakeServer = (
 export const LibraryHarness = ({
   transport,
   entry,
+  children,
 }: {
   readonly transport: Transport;
   readonly entry: string;
+  /** Rendered beside the page inside the router, for a test that navigates by address. */
+  readonly children?: ReactNode;
 }): ReactElement => {
   const [client] = useState(
     () =>
@@ -555,6 +558,7 @@ export const LibraryHarness = ({
         <TransportProvider transport={transport}>
           <MemoryRouter initialEntries={[entry]}>
             <LibraryPage />
+            {children}
           </MemoryRouter>
         </TransportProvider>
       </TooltipProvider>

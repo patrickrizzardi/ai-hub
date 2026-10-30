@@ -250,25 +250,37 @@ export const useBulkSave = (): UseMutationResult<
  * row whole, swapped into the list; the agents that gain or lose an item (their prompts, groups
  * and who-gets-it lists) are re-read.
  */
+/** What a roles-only bulk save answers with: the saved rows, whole, under their kind's name. */
+export type BulkItemRolesSaved = { rules: Array<Rule> } | { runbooks: Array<Runbook> };
+
 export const useBulkItemRolesSave = (
   kind: ItemKind,
-): UseMutationResult<Array<Rule | Runbook>, ApiError, BulkItemRolesBody> => {
+): UseMutationResult<BulkItemRolesSaved, ApiError, BulkItemRolesBody> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (body) => {
-      const answer = await request<Record<string, Array<Rule | Runbook>>>(
-        'PUT',
-        `/${itemPath[kind]}/bulk`,
-        body,
-      );
-      return answer[itemPath[kind]] ?? [];
+    mutationFn: async (body): Promise<BulkItemRolesSaved> => {
+      const path = `/${itemPath[kind]}/bulk`;
+      if (kind === 'rule') {
+        const { rules } = await request<{ rules?: Array<Rule> }>('PUT', path, body);
+        if (rules === undefined) {
+          throw new Error('The save answered without the saved rules');
+        }
+        return { rules };
+      }
+      const { runbooks } = await request<{ runbooks?: Array<Runbook> }>('PUT', path, body);
+      if (runbooks === undefined) {
+        throw new Error('The save answered without the saved runbooks');
+      }
+      return { runbooks };
     },
-    onSuccess: async (rows) => {
-      for (const row of rows) {
-        if (kind === 'rule') {
-          swapRule(client, row as Rule);
-        } else {
+    onSuccess: async (saved) => {
+      if ('rules' in saved) {
+        for (const row of saved.rules) {
+          swapRule(client, row);
+        }
+      } else {
+        for (const row of saved.runbooks) {
           swapRunbook(client, row);
         }
       }

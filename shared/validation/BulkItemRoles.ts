@@ -16,7 +16,11 @@ import { RoleSummarySchema } from './Role';
  * foreign item or role id fails the whole request with 404 before anything is written.
  */
 export const BulkItemRolesRequestSchema = v.object({
-  ids: v.pipe(IdListSchema, v.minLength(1, 'Select at least one item'), v.maxLength(100)),
+  ids: v.pipe(
+    IdListSchema,
+    v.minLength(1, 'Select at least one item'),
+    v.maxLength(100, 'Select at most 100 items at a time'),
+  ),
   roles: v.pipe(
     StagedIdsSchema,
     v.check((staged) => staged.add.length + staged.remove.length > 0, 'Stage at least one change'),

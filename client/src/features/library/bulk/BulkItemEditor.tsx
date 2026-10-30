@@ -16,6 +16,9 @@ import { stagedCounts, toRoleChanges } from '../logic/staged';
 import { BulkRoles } from './BulkTabs';
 import { ItemRolesReviewDialog } from './ReviewDialog';
 
+/** The most items one save takes (BulkItemRolesRequestSchema). */
+const maxItems = 100;
+
 /**
  * Bulk edit of rules or runbooks: roles only. Rules and runbooks differ in what they say (content,
  * trigger, name, description), so only the one thing they share, their roles, is edited together.
@@ -85,12 +88,21 @@ export const BulkItemEditor = ({
             >
               Discard
             </Button>
-            <Button disabled={count === 0} onClick={() => setReviewing(true)}>
+            <Button
+              disabled={count === 0 || items.length > maxItems}
+              onClick={() => setReviewing(true)}
+            >
               Review and save
             </Button>
           </>
         }
       >
+        {items.length > maxItems ? (
+          <InlineNotice boxed tone="warn">
+            {items.length} {kind}s are selected and one save takes at most {maxItems}. Untick{' '}
+            {items.length - maxItems} to save.
+          </InlineNotice>
+        ) : null}
         <BulkRoles items={items} staged={staged} dispatch={dispatch} />
         <InlineNotice
           boxed
