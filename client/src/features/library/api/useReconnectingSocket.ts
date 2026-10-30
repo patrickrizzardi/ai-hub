@@ -68,12 +68,14 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
       };
       attempt.onmessage = (event): void => latest.current.onFrame(event.data);
       attempt.onclose = (): void => {
-        open.current = closed;
-        if (!stopped) {
-          missedPushes = true;
-          timer = setTimeout(connect, delay);
-          delay = Math.min(delay * 2, retryCap);
+        // a socket the effect already closed says so late, after its replacement may have opened
+        if (stopped) {
+          return;
         }
+        open.current = closed;
+        missedPushes = true;
+        timer = setTimeout(connect, delay);
+        delay = Math.min(delay * 2, retryCap);
       };
     };
     connect();

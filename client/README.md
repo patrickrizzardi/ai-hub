@@ -27,8 +27,8 @@ src/
     AppShell.tsx        top bar over the work area; pages render in its <Outlet />
     TopBar.tsx          logo mark, section nav, meter slot, chat icon, avatar
   components/ui/      atoms: one small typed component per file, no feature knowledge
-  features/<feature>/ one folder per page or domain (hub, library, dev); its pages, its
-                      components, and later its data hooks
+  features/<feature>/ one folder per page or domain (hub, library, sessions, dev); its pages,
+                      its components and its data hooks
   lib/                plain TypeScript with no React: class-name join, clamp, sort helpers
   styles/index.css    Tailwind import, font faces and every design token
 ```
@@ -59,10 +59,19 @@ The session page's atoms: `UserMessage`, `QueuedMessage` (carries the confirmed 
 `AgentMessage` with `InterimLine` and `FinalAnswer`, `Markdown` (renders untrusted text: raw HTML is
 shown as code, images are not loaded), `CodeBlock` with `CopyButton`, `EventRow` under `ToolEvent`
 (with `ToolOutput`) and `ThinkingEvent`, `DispatchCard`, `AgentTree` (a `ListBox` of `ListItem`s with
-a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge) and `Legend`.
+a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge; `variant="pane"` is the narrow box at the foot of the agent pane, with a slot for Pause) and `Legend`.
 
 Radix primitives supply the behaviour for dialog, tooltip, checkbox, tabs and select. Menus and
 dialogs sit on a 1px hairline ring rather than a drop shadow.
+
+## Pages
+
+`/library` edits agents, rules and runbooks. `/sessions` is the Sessions page: your sessions on the
+left (top-level only, with search, filter chips and sort), the open one's conversation in the middle,
+and the dispatch tree with the selected agent's stream on the right. It composes the session atoms
+and the Library's list parts, and reads through the Library's request and socket plumbing
+(`features/library/api`). Its live state (what a turn is streaming, a message waiting for the agent)
+is folded by `features/sessions/logic/live.ts` and dropped once the transcript holds the turn.
 
 ## Server state
 

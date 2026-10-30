@@ -128,7 +128,7 @@ export const AgentPane = ({
   }
 
   const nodes: ReadonlyArray<AgentNode> = treeNodes(tree, now, agentName, (id) => store.get()[id]);
-  const running = tree.filter((entry) => entry.state !== 'idle').length;
+  const running = tree.filter((entry) => entry.state !== 'idle' && !entry.asking).length;
   const asking = tree.filter((entry) => entry.asking).length;
   const isRoot = selected.id === root.id;
   const path = pathTo(tree, selected.id);

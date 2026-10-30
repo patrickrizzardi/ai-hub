@@ -232,19 +232,6 @@
 - **Trigger** — A missed rule traced to a message that referred back, or the owner asking for the
   picker to read recent turns.
 
-## A mid-turn message waits for the next tool boundary
-
-- **What** — The CLI takes a message sent into a running turn only at its next tool boundary, so an
-  urgent message waits the whole length of a long tool call (a 20 s `sleep` delayed one by 16 s in
-  the live check, of which the pick was 1.4 s). The UI should show such a message as queued until
-  `messageDelivered` arrives. The way past the wait exists now: a send with `interrupt`
-  (`sessions/dispatch.ts`) stops the step and delivers at once; the "Stop and send" entry below is
-  the UI for it.
-- **Why deferred** — It is the CLI's behaviour, not the hub's; the hub already reports delivery and
-  the UI does not exist yet.
-- **Cost later** — A user who sees no reaction for many seconds sends again or cancels.
-- **Trigger** — The session UI being built.
-
 ## A reloaded session shows the words only: no rule names, tool calls, thinking or notices
 
 - **What** — `GET /api/v1/sessions/:id/messages` (`modules/sessions/transcript.ts`) returns the user's
@@ -264,7 +251,10 @@
   by the transcript entry), and return them in the transcript; tool calls and thinking can be read
   from the same `sessionMessages` rows the route already reads.
 - **Trigger** — The first history view that shows which rules came with a message, tool calls or
-  thinking after a reload.
+  thinking after a reload. The Sessions page is a history view and shows thinking, the rules a
+  message got, and notices live from the socket, then drops them once the turn is stored (a stop or
+  safety notice outlives it), so after a reload they are gone: this trigger has fired and the fix
+  is the server-side persistence above.
 
 ## A cancelled turn can take a picked rule with it
 
@@ -348,24 +338,23 @@
 - **Trigger** — The first real classifier stop (compare its stream with the fixture in
   `server/test/turn-notices.test.ts`), or the SDK version in bun.lock moving past 0.3.312.
 
-## The UI needs a "Stop and send" control for a queued message
+## Stop and send delivers the queued message twice
 
-- **What** — A dispatch can carry `interrupt` (`sessions/dispatch.ts`, the socket's `send`): the
-  running step is stopped and the new message is delivered at once, instead of waiting for the next
-  tool boundary. The `turnInterrupted` event marks where the stopped turn's streamed text becomes
-  discarded, and the transcript flags the message `interrupted`. The UI
-  shows nothing about it on the first send. Once a message is queued (the agent is still working),
-  that queued message gets its own "Stop and send" control, not a changed send button. Clicking it
-  asks to confirm: "Stop the agent's current step and send this now? A running command is killed
-  and may leave a half-done state, and text the agent was still writing is discarded." Text the
-  agent had streamed to the screen before the stop is marked discarded in the transcript view,
-  because the model never sees it.
-- **Why deferred** — No UI exists; the hub option comes first so the control is a thin caller.
-- **Cost later** — With only the queued path, a user who changes direction while the agent writes a
-  large file waits for the whole generation and ends with the unwanted file on disk (the spike
-  measured 7,850 output tokens and about 30 s against about 1,540 tokens and 0.8 s with a stop,
-  and the queued path leaves the file in history for every later call).
-- **Trigger** — The first UI that sends a message to an agent.
+- **What** — The Sessions page sends a message typed mid-turn at once, so the CLI takes it at the
+  next tool boundary, and shows it as a queued bubble. Its "Stop and send" button then sends the
+  same text again with `interrupt` (the socket's `send` requires non-empty text). The interrupt
+  carries every message the stopped turn had not delivered, the queued one included, ahead of the
+  new message, so the agent receives the text twice and the reloaded transcript shows it twice. The
+  UI keeps one bubble and cannot prevent the second copy.
+- **Why deferred** — Fixing it is server work: `interrupt` with no `text` (or its own message type)
+  that stops the step and carries what is already queued. The UI branch cannot do that, and the
+  front-end alternatives are worse: holding the message back until the turn ends gives up the
+  mid-turn delivery, and a plain `cancel` first drops the queued message and sends no interrupt
+  note, so the agent is never told its command was killed.
+- **Cost later** — An agent that reads the same instruction twice may act on it twice, and every
+  Stop and send leaves a duplicate in the history.
+- **Trigger** — The next change to `sessions/dispatch.ts` or the socket's `send`, or the first
+  Stop and send that visibly doubles a message.
 
 ## A stopped generation's tokens and cost are reported as zero
 
@@ -587,22 +576,20 @@
 - **Trigger** — The next piece of work after the first Library deliverable lands; Patrick asked for
   it to be picked up immediately.
 
-## The session, hub and inbox pages have no shared atoms yet
+## The hub and inbox pages still need atoms
 
-- **What** — The client's atom set covers the Library. Draft-4's other pages use more pieces that
-  repeat across screens: message bubbles (`.mine`, `.theirs`, queued `.pend`), transcript event rows
-  (`.evh`, `.out`, `.think`, `.interim`, `.final` and its footer), dispatch cards (`.dcard`), the
-  agent tree (`.atree`), the approval box (`.approve`), the composer with its grip (`.composer`),
-  code blocks with a language label and Copy (`.codeblk`), stat tiles (`.stats`), limit bars with a
-  projection (`.pbar .proj`, `.lim`), the inbox kind tag (`.kind`), diff rows and line notes
-  (`.drow`, `.dnote`), and chart legends (`.legend`).
-- **Why deferred** — None of them appears on the Library page, and an atom built before the page
-  that first uses it gets shaped by guesses instead of that page's needs.
+- **What** — The Sessions page's atoms are built (message bubbles, queued message, event rows,
+  dispatch cards, the agent tree, the approval box, the composer, code blocks, chart legends; see
+  the client README). Draft-4's other pages still need stat tiles (`.stats`), limit bars with a
+  projection (`.pbar .proj`, `.lim`), the inbox kind tag (`.kind`), and diff rows and line notes
+  (`.drow`, `.dnote`).
+- **Why deferred** — None of them appears on the Library or Sessions page, and an atom built before
+  the page that first uses it gets shaped by guesses instead of that page's needs.
 - **Cost later** — A page built without them hand-rolls each one, and the next page rolls its own
   differently. That is the drift the atom set exists to stop. The fix is to build them as shared
   atoms on /dev/ui, ported from the draft-4 classes named above, before any screen of that page.
-- **Trigger** — Work starting on the Sessions, Hub or Inbox page: the atoms come first, as that
-  work's opening step.
+- **Trigger** — Work starting on the Hub or Inbox page: the atoms come first, as that work's
+  opening step.
 
 ## Library review notes left for later
 
@@ -657,12 +644,15 @@
   live, new CLI version, compaction) and an alarm flag (`server/modules/claude/cacheMiss.ts`), and a
   run with an unexplained miss above the `cacheMissTokens` setting sends one `turnNotice` of kind
   `cacheMiss`. `GET /api/v1/sessions/:id/requests` returns the rows. What remains is a UI that shows
-  the notice next to the run and the per-request numbers.
-- **Why deferred** — No UI exists.
-- **Cost later** — None to build later; until then a miss is seen only in the server log and the
-  rows, and a miss on a very large conversation (500,000 tokens) costs about 1.9 times that many
-  base-input tokens with nobody looking.
-- **Trigger** — The session UI being built, or the first UI screen that shows a session's usage.
+  the notice next to the run and the per-request numbers. The Sessions page shows the notice in the
+  stream while the session is open, and it is gone after a reload (the words-only entry above); the
+  per-request numbers are not shown anywhere.
+- **Why deferred** — The page shows the notice only because the socket sends it; the numbers need
+  a view over `GET /sessions/:id/requests` that nobody has designed.
+- **Cost later** — A miss seen after a reload is seen only in the server log and the rows, and a
+  miss on a very large conversation (500,000 tokens) costs about 1.9 times that many base-input
+  tokens with nobody looking.
+- **Trigger** — The first UI screen that shows a session's usage.
 
 ## A rule, runbook, agent or wait-cap edit never reaches a resumed session
 
@@ -679,10 +669,11 @@
   full miss on every live session). The condition is that the UI says so clearly: every session
   shows that it is running on the rules, runbooks and definition it started with, marks itself
   stale once any of them has been edited since, and the breakdown shows what the session was
-  actually sent, not the current text. The server side is built (commit pending): agents, rules
-  and runbooks carry `editedAt`, stamped only when their prompt text changes (migration 41), and
-  every session view carries `stale` and `staleItems` (shared/validation/Session.ts). Not built: the
-  UI's stale marker, the breakdown showing what the session was sent, and the wait cap.
+  actually sent, not the current text. The server side is built: agents, rules and runbooks carry
+  `editedAt`, stamped only when their prompt text changes (migration 41), and every session view
+  carries `stale` and `staleItems` (shared/validation/Session.ts). The Sessions page shows the
+  marker: a "Prompt fixed at start" chip that turns amber and names what was edited, and a "stale"
+  tag on the list row. Not built: the breakdown showing what the session was sent, and the wait cap.
 - **Cost later** — Until the UI shows it, an edit the owner makes to fix an agent's behaviour
   silently does nothing for the sessions already running, and the breakdown misleads whoever reads
   it. The wait cap in the hub tool's description should say the hub's limit without a number, so the
@@ -690,8 +681,8 @@
   detached after the session started and then edited is missed, and one attached after it and then
   edited is flagged though the session never had it, because what the prompt held at start is not
   stored (the parts startTurn returns would have to be kept).
-- **Trigger** — The session UI or the breakdown screen being built, or the first report of an agent
-  ignoring a rule that was edited after its session started.
+- **Trigger** — The breakdown screen being built, or the first report of an agent ignoring a rule
+  that was edited after its session started.
 
 ## A cleared tool result saved to a file may point at a deleted path
 
@@ -893,6 +884,28 @@
   the consult block's text.
 - **Trigger** — A consultant that runs away or a seat that needs to stop one, or the consult block
   being edited next.
+
+## The Sessions page shows less than the design: what the socket and transcript do not carry
+
+- **What** — Built against the contracts as they are, the page lacks what they do not send. (1) No
+  tool-call, command-output or dispatch events: the agent pane shows thinking, answers, notices and
+  cards, not tool rows, and a "current step" reads "Thinking" or "Working", never "Running bun test"
+  (so "Stop and send" appears for any running agent, not only while a stoppable step runs). (2)
+  Pause has no server support (the hub holds no agent before its next tool call), so the button is
+  disabled with a tooltip. (3) The transcript carries no per-turn time, tokens or cost, so a final
+  answer's footer is "Final answer" and Copy only. (4) The transcript does not say who sent a user
+  message: a dispatched agent's first message is labelled with its dispatcher, a hub report "Hub",
+  anything else "You". (5) `send` has no answer carrying the message id, so a queued bubble is
+  matched to `messageDelivered` by order, and a message the agent was sent but never took (a plain
+  cancel drops it) is told apart only by the user's own Stop turn or a failed turn. (6) A new
+  session has no ack linking a `send` without a `sessionId` to the session it created, and no page
+  starts one; the list shows sessions that already exist.
+- **Why deferred** — Each is server or design work outside a front-end-only port of the approved
+  mockup, and the page degrades to the true, smaller picture instead of inventing the missing data.
+- **Cost later** — Retrofitting is cheap per item (a new event, a column, an ack) but the page
+  carries workarounds until then: the order-matched queue and the dispatcher label can mislabel.
+- **Trigger** — Tool-call and dispatch events on the session socket (the first three), the next
+  change to the socket's `send` (the last two), or a mislabelled message report (the fourth).
 
 ## Loose ends from pushing a session's state over the websocket
 

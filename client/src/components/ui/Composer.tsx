@@ -1,5 +1,7 @@
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
 
+import { cx } from '@/lib/cx';
+
 import { Button } from './Button';
 import { Kbd } from './Kbd';
 import { TextArea } from './TextArea';
@@ -48,6 +50,16 @@ export const Composer = ({
 }: ComposerProps): ReactElement => {
   const pane = variant === 'pane';
   const size = pane ? 'sm' : 'md';
+  const buttons = (
+    <>
+      {actions}
+      {onStop === undefined ? null : (
+        <Button variant="danger" size={size} onClick={onStop}>
+          {stopLabel}
+        </Button>
+      )}
+    </>
+  );
   const empty = value.trim() === '';
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
     // Enter that confirms an input-method candidate is not a send
@@ -67,7 +79,7 @@ export const Composer = ({
       className={
         pane
           ? 'grid w-full flex-none gap-2 border-t border-line px-3 pt-2.5 pb-3'
-          : 'mx-auto grid w-full max-w-[760px] flex-none gap-2 px-4 pt-1.5 pb-4'
+          : '@container mx-auto grid w-full max-w-[760px] flex-none gap-2 px-4 pt-1.5 pb-4'
       }
     >
       <TextArea
@@ -82,16 +94,18 @@ export const Composer = ({
       />
       <div className="flex flex-wrap items-center gap-1.5">
         {chips}
+        {pane ? buttons : null}
         <span className="flex-1" />
-        <span className="flex items-center gap-1 text-small leading-none text-faint max-sm:hidden">
+        <span
+          className={cx(
+            'flex items-center gap-1 text-small leading-none text-faint max-sm:hidden',
+            // beside four chips, Stop and Send the hint needs a box wider than the centre column
+            !pane && '@max-[700px]:hidden',
+          )}
+        >
           <Kbd>Enter</Kbd> new line · <Kbd>{onMac() ? 'Cmd' : 'Ctrl'}</Kbd>+<Kbd>Enter</Kbd> send
         </span>
-        {actions}
-        {onStop === undefined ? null : (
-          <Button variant="danger" size={size} onClick={onStop}>
-            {stopLabel}
-          </Button>
-        )}
+        {pane ? null : buttons}
         <Button size={size} disabled={empty} onClick={onSend}>
           Send
         </Button>
