@@ -55,6 +55,9 @@
   --color-crit-edge: rgb(242 85 90 / 0.35);
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);
+  /* the org chart's two line kinds: delegate is blue and solid, consult purple and dashed */
+  --color-line-delegate: #5b8def;
+  --color-line-consult: #a77cf0;
 
   /* 3px on panels and controls, 2px on chips, no pills. `round` is for dots and the avatar. */
   --radius-*: initial;
