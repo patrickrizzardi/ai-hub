@@ -35,6 +35,7 @@ const mountSocket = (): { sockets: Array<SocketLike>; invalidated: Array<unknown
         onopen: null,
         onmessage: null,
         onclose: null,
+        send: () => undefined,
         close: () => undefined,
       };
       sockets.push(socket);
