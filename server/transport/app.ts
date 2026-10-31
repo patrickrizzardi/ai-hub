@@ -2,6 +2,7 @@ import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { setHubAttach } from '../modules/sessions/dispatch';
 import { watchSessions } from '../modules/sessions/sessions';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
@@ -9,7 +10,7 @@ import { registerRoutes } from './http/routes';
 import { log, logLevel } from './log';
 import { createRateLimitClient } from './redis';
 import { readAllowedOrigins, websocketOptions } from './ws/options';
-import { registerSessionSocket, userChannel } from './ws/sessions';
+import { registerSessionSocket, sessionEmit, userChannel } from './ws/sessions';
 
 /*
  * The configured server, not yet listening. What the library already does is configuration here
@@ -77,6 +78,9 @@ export const createApp = async (): Promise<YinzerFlow> => {
   setRowUpdatePublisher((userId, message) => {
     app.publish(userChannel(userId), JSON.stringify(message));
   });
+  // a run the hub starts itself, for a session no connection has run since the hub started (a
+  // hand-over's note, a wake-up, a question), publishes to the session's channel all the same
+  setHubAttach((sessionId) => sessionEmit(app, sessionId));
   // an agent going live or idle is pushed the same way
   watchLiveAgents();
   // and a session whose run opens or closes

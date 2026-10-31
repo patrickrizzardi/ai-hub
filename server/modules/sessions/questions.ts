@@ -1,7 +1,8 @@
 /*
  * The questions a dispatched agent asks the agent that dispatched it (ask_agent), until they are
- * answered (answer_agent) or withdrawn (hubOps.ts). The asker's call stays open the whole time, so
- * a question lives exactly as long as that call.
+ * answered (answer_agent) or withdrawn (hubOps.ts, or a take-back in handover.ts, which ends the
+ * asker's call). The asker's call stays open the whole time, so a question lives exactly as long
+ * as that call.
  *
  * A question is `open` until it reaches the answerer's model, then `delivered`. It reaches it in a
  * wait_for_agents result, which the answerer reads as soon as the call returns, or in a hub message:
@@ -28,11 +29,14 @@ export interface Question {
   state: 'open' | 'delivered';
   // resolves with the answer; never rejects, and stays pending when the question is withdrawn
   answer: Promise<string>;
+  // aborted when the question is withdrawn, so an asker withdrawn by someone else stops waiting
+  withdrawn: AbortSignal;
 }
 
 interface Entry {
   question: Question;
   resolve: (answer: string) => void;
+  withdraw: AbortController;
 }
 
 const questions = new Map<string, Entry>();
@@ -72,8 +76,15 @@ export const openQuestion = (input: {
     if (entry.question.askerId === input.askerId) return null;
   }
   const { promise, resolve } = Promise.withResolvers<string>();
-  const question: Question = { id: crypto.randomUUID(), ...input, state: 'open', answer: promise };
-  questions.set(question.id, { question, resolve });
+  const withdraw = new AbortController();
+  const question: Question = {
+    id: crypto.randomUUID(),
+    ...input,
+    state: 'open',
+    answer: promise,
+    withdrawn: withdraw.signal,
+  };
+  questions.set(question.id, { question, resolve, withdraw });
   const waiting = [...(listeners.get(input.answererId) ?? [])];
   for (const wake of waiting) wake();
   return { question, heard: waiting.length > 0 };
@@ -132,10 +143,13 @@ export const answerQuestion = (id: string, answererId: string, text: string): bo
   return true;
 };
 
-// The asker stopped waiting (its cap ran out, or its run ended): the question is gone. false when
-// it was not open, because it had been answered.
+// The asker stopped waiting (its cap ran out, or its run ended), or the owner took the asker back
+// from the session asked (handover.ts): the question is gone. false when it was not open, because it
+// had been answered.
 export const withdrawQuestion = (id: string): boolean => {
-  if (!questions.has(id)) return false;
+  const entry = questions.get(id);
+  if (entry === undefined) return false;
   close(id);
+  entry.withdraw.abort();
   return true;
 };

@@ -19,6 +19,7 @@ import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
+import { inboxOf } from './inbox';
 import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
@@ -132,6 +133,14 @@ import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
  * change of mode: a message to a continued session can carry the mode it switches to, which is
  * stored, in the session's order, before the turn that message starts is built; a turn already
  * running keeps the mode it started with. Each turn's mode is noted for its report (reports.ts).
+ *
+ * A hub message (sendHubMessage: a wake-up, a question, a hand-over's note or take-back) goes
+ * through the session's inbox when its hub tools were built in this process (inbox.ts), and
+ * otherwise, for a session that has not run since the hub started, through dispatch with the hub's
+ * own attach: its events are published to the session's channel with no connection subscribed by
+ * it. The transport sets that attach when the app is built (transport/app.ts); until then, which is
+ * every unit that runs without the app, the events are dropped and the turn still stores its
+ * transcript. A client that subscribes later gets the events from then on and reloads the rest.
  */
 
 type Emit = (event: SessionEvent) => void;
@@ -388,11 +397,12 @@ const handOver = async (
  * The granted hub tools, bound to this session, its user, its agent (whose seat in the org chart
  * decides what the tools reach) and the attach its messages came with, under the hub's tool limits
  * as they stand now (claude/tools/settings.ts); null when none are granted. What they dispatch runs
- * through dispatch() with this dispatch's runner and picker.
+ * through dispatch() with this dispatch's runner and picker; a question they ask goes out through
+ * sendHubMessage.
  */
 const hubToolsOf = async (
   granted: Array<HubToolName>,
-  { userId, sessionId, agentId, attach }: Omit<HubContext, 'dispatch' | 'limits'>,
+  { userId, sessionId, agentId, attach }: Omit<HubContext, 'dispatch' | 'hubMessage' | 'limits'>,
   runner: Runner,
   picker: RulePicker,
 ): Promise<HubToolSet | null> => {
@@ -416,6 +426,8 @@ const hubToolsOf = async (
         runner,
         picker,
       ),
+    // oxlint-disable-next-line typescript/no-use-before-define -- defined below with dispatch, and only called later, at run time
+    hubMessage: async (to, text, fromSessionId) => sendHubMessage(userId, to, text, fromSessionId),
   });
   return hubToolsFor(granted, { ...ops, ...pauseOps({ userId, sessionId, agentId }) }, limits);
 };
@@ -583,6 +595,42 @@ export const dispatch = async (
   'sessionId' in input
     ? continueSession(input, runner, picker)
     : startSession(input, runner, picker);
+
+// Where the events go of a run the hub starts or feeds for a session no connection ran in this
+// process (see the header); set by the transport.
+let hubAttach: (sessionId: string) => Emit = () => () => undefined;
+
+export const setHubAttach = (attach: (sessionId: string) => Emit): void => {
+  hubAttach = attach;
+};
+
+/*
+ * A hub message into the user's session, sent by another session or with null by the hub itself
+ * (see the header). Either way it goes as a wake-up does: into the running run, else starting one,
+ * held while the session is paused, and taking no place under the width limit or the seat's cap.
+ * Resolves once the message is handed over; rejects as dispatch does, for a session that is gone.
+ */
+export const sendHubMessage = async (
+  userId: number,
+  sessionId: string,
+  text: string,
+  fromSessionId: string | null,
+): Promise<void> => {
+  const inbox = inboxOf(sessionId);
+  if (inbox !== undefined) {
+    await inbox(text, fromSessionId);
+    return;
+  }
+  await dispatch({
+    userId,
+    sessionId,
+    text,
+    skipRelevance: true,
+    interrupt: false,
+    attach: hubAttach,
+    ...(fromSessionId === null ? {} : { fromSessionId }),
+  });
+};
 
 // Stops the session's running turn, if it has one; the session must be the user's.
 export const cancelTurn = async (userId: number, sessionId: string): Promise<void> => {

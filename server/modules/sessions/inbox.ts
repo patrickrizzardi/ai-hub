@@ -8,7 +8,8 @@ import type { AgentReport } from '../claude/tools/contract';
  * message through it goes the way a wake-up does: into the session's running run, else starting
  * one, held while the session is paused, and taking no place under the width limit or the seat's
  * cap. It is set each time the session's tools are built, so a session with no hub tools, or one
- * that has had no run in this hub process, has none, and nothing here can start a run of it.
+ * that has had no run in this hub process, has none; a hub message to such a session goes through
+ * dispatch with the hub's own attach instead (dispatch.ts sendHubMessage).
  *
  * A take-back ends every wait_for_agents on the session as if the session had reported
  * (reportToWaits); a wait listens for it beside its report (awaitTakeBack).
@@ -23,19 +24,6 @@ export const setInbox = (sessionId: string, inbox: Inbox): void => {
 };
 
 export const inboxOf = (sessionId: string): Inbox | undefined => inboxes.get(sessionId);
-
-// A hub message into the session, sent by another session or with null by the hub itself; false
-// when the session has no inbox (see the header).
-export const sendHubMessage = async (
-  sessionId: string,
-  text: string,
-  fromSessionId: string | null,
-): Promise<boolean> => {
-  const inbox = inboxes.get(sessionId);
-  if (inbox === undefined) return false;
-  await inbox(text, fromSessionId);
-  return true;
-};
 
 // Each listener takes the report unless its wait has already taken the session's own, and says
 // whether it took it.
