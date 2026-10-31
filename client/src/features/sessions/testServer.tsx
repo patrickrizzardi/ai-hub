@@ -62,6 +62,7 @@ export const sessionEntry = (
   staleItems: [],
   pause: 'none',
   handedTo: null,
+  noProject: false,
   ownCostMicros: 420_000,
   subtreeCostMicros: 1_420_000,
   ...over,
