@@ -85,7 +85,8 @@ const readFrame = (data: unknown): Frame => {
 /** What a send that starts a session needs: who runs it, where, and its first message. */
 export interface StartInput {
   readonly agentId: number;
-  readonly projectId: number;
+  /** The project it runs in; left out for a session with no project. */
+  readonly projectId?: number;
   readonly text: string;
 }
 

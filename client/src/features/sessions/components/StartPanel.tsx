@@ -17,17 +17,19 @@ import type { StartInput } from '../api/useSessionSocket';
 import {
   defaultProject,
   missingForStart,
+  NO_PROJECT,
   projectIdOf,
   projectOptions,
   projectsFor,
 } from '../logic/startSession';
+import type { ProjectChoice } from '../logic/startSession';
 import type { StartState } from '../useSessionActions';
 
 interface StartPanelProps {
   /** Where the last send stands: in flight, or refused with a reason. */
   readonly starting: StartState;
-  /** The project of the session open before this panel, which an agent with several starts on. */
-  readonly lastOpenedProjectId: number | null;
+  /** What the session open before this panel worked in, which an agent with several projects starts on. */
+  readonly lastOpened: ProjectChoice;
   readonly onStart: (input: StartInput) => void;
 }
 
@@ -71,11 +73,7 @@ const AgentTips = ({ agent }: { readonly agent: Agent }): ReactElement => (
  * Start, and Start says what is still missing until all three are set. The panel keeps its own
  * choices, so a refused start leaves them as they were, and leaving the draft drops them.
  */
-export const StartPanel = ({
-  starting,
-  lastOpenedProjectId,
-  onStart,
-}: StartPanelProps): ReactElement => {
+export const StartPanel = ({ starting, lastOpened, onStart }: StartPanelProps): ReactElement => {
   const agents = useAgents();
   const projects = useProjects();
   const [agentId, setAgentId] = useState('');
@@ -98,9 +96,10 @@ export const StartPanel = ({
   const agent = agents.data.find((candidate) => String(candidate.id) === agentId);
   const available = projectsFor(agent, projects.data);
   // a project that is no longer among the agent's (the library refetched) counts as not chosen
-  const chosen = available.some(({ id }) => String(id) === project) ? project : '';
+  const chosen =
+    project === NO_PROJECT || available.some(({ id }) => String(id) === project) ? project : '';
   const projectId = projectIdOf(chosen);
-  const missing = missingForStart({ agent, projectId, projectCount: available.length, text });
+  const missing = missingForStart({ agent, projectId, text });
   let blocked = missing;
   if (starting.pending) {
     blocked = 'Starting the session…';
@@ -108,11 +107,15 @@ export const StartPanel = ({
   const pick = (id: string): void => {
     const picked = agents.data.find((candidate) => String(candidate.id) === id);
     setAgentId(id);
-    setProject(defaultProject(projectsFor(picked, projects.data), lastOpenedProjectId));
+    setProject(defaultProject(projectsFor(picked, projects.data), lastOpened));
   };
   const start = (): void => {
-    if (agent !== undefined && projectId !== null) {
-      onStart({ agentId: agent.id, projectId, text });
+    if (agent !== undefined && projectId !== undefined) {
+      onStart({
+        agentId: agent.id,
+        text,
+        ...(projectId === NO_PROJECT ? {} : { projectId }),
+      });
     }
   };
 
@@ -135,7 +138,7 @@ export const StartPanel = ({
         </div>
         <Field
           label="Project"
-          labelTip="The project the agent works in. An agent can start only in a project attached to it."
+          labelTip="The project the agent works in. No project: the agent works on no repo itself and picks a project each time it dispatches an agent."
         >
           {(controlId) => (
             <Select

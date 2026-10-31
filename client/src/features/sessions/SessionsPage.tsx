@@ -16,6 +16,8 @@ import { SessionList } from './components/SessionList';
 import { StartPanel } from './components/StartPanel';
 import { createLiveStore, useLiveSession } from './logic/liveStore';
 import { rowOf, sessionColumns } from './logic/sessionList';
+import type { ProjectChoice } from './logic/startSession';
+import { NO_PROJECT } from './logic/startSession';
 import { useOpenSession } from './useOpenSession';
 import { useSessionActions } from './useSessionActions';
 
@@ -49,12 +51,23 @@ const useNames = (): {
     },
     agentName: agentNameOf,
     projectName: (session) => {
+      if (session.noProject) {
+        return 'no project';
+      }
       if (session.projectId === null) {
         return 'deleted project';
       }
       return projects.data?.find((project) => project.id === session.projectId)?.name ?? 'project';
     },
   };
+};
+
+/** What an open session works in, as the start panel's project choice: No project, its project, or neither. */
+const workedIn = (session: SessionView | undefined): ProjectChoice => {
+  if (session?.noProject === true) {
+    return NO_PROJECT;
+  }
+  return session?.projectId ?? undefined;
 };
 
 /** What the middle shows while no session is open: nothing picked, the open one failed, or loading. */
@@ -98,9 +111,7 @@ export const SessionsPage = (): ReactElement => {
   const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
   // a draft is the start panel and its list row; it holds the project of the session left behind
   // each draft has its own id, which a start carries so its answer finds the draft that asked
-  const [draft, setDraft] = useState<{ id: number; lastOpenedProjectId: number | null } | null>(
-    null,
-  );
+  const [draft, setDraft] = useState<{ id: number; lastOpened: ProjectChoice } | null>(null);
   const draftCount = useRef(0);
 
   const rows = (sessions.data ?? []).map((session) =>
@@ -134,7 +145,7 @@ export const SessionsPage = (): ReactElement => {
   const startDraft = (): void => {
     if (draft === null) {
       draftCount.current += 1;
-      setDraft({ id: draftCount.current, lastOpenedProjectId: session?.projectId ?? null });
+      setDraft({ id: draftCount.current, lastOpened: workedIn(session) });
     }
   };
 
@@ -144,7 +155,7 @@ export const SessionsPage = (): ReactElement => {
       return (
         <StartPanel
           starting={actions.starting}
-          lastOpenedProjectId={draft.lastOpenedProjectId}
+          lastOpened={draft.lastOpened}
           onStart={(input) =>
             actions.startSession(input, (id) => {
               setDraft(null);

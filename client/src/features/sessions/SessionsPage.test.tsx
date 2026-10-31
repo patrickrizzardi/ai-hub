@@ -236,7 +236,30 @@ const lastSend = (
 ): Record<string, unknown> | undefined =>
   [...server.socket.sent].reverse().find((frame) => frame['type'] === 'send');
 
-// Bug: Start fires before an agent, a project and a message are set, starts in the wrong project, a refused start loses the panel or what was typed, or the hub's ack never turns the draft into the session it created. Tier: Medium (the start flow: draft row, panel, send, ack).
+/**
+ * No project is the project select's first option: the start carries no projectId, and the session
+ * the hub creates shows "no project" in its header.
+ */
+const startOnNoProject = async (
+  user: ReturnType<typeof userEvent.setup>,
+  server: ReturnType<typeof fakeSessionsServer>,
+): Promise<void> => {
+  await user.click(screen.getByRole('button', { name: 'New session' }));
+  await user.click(screen.getByRole('radio', { name: /^planner/ }));
+  await user.click(screen.getByRole('combobox'));
+  await user.click(await screen.findByRole('option', { name: /^No project/ }));
+  act(() => {
+    screen.getByRole('textbox', { name: 'First message' }).focus();
+  });
+  await user.paste('Run the release');
+  await user.keyboard('{Control>}{Enter}{/Control}');
+  expect(lastSend(server)).toEqual({ type: 'send', agentId: 3, text: 'Run the release' });
+  await server.socket.acked();
+  expect(await screen.findByRole('textbox', { name: 'Message planner' })).toBeDefined();
+  expect(screen.getAllByText('no project').length).toBeGreaterThan(0);
+};
+
+// Bug: Start fires before an agent, a project and a message are set, starts in the wrong project, a No project start sends a project id anyway (or none of the session shows it has no project), a refused start loses the panel or what was typed, or the hub's ack never turns the draft into the session it created. Tier: Medium (the start flow: draft row, panel, send, ack).
 test('a session starts from the panel, a refusal keeps what was typed, and the ack opens its conversation', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
@@ -305,6 +328,8 @@ test('a session starts from the panel, a refusal keeps what was typed, and the a
       .getAllByRole('option')
       .some((row) => row.getAttribute('aria-selected') === 'true'),
   ).toBe(true);
+
+  await startOnNoProject(user, server);
 });
 
 /** Opens the start panel, picks the planner and writes `text`, ready for Ctrl+Enter. */

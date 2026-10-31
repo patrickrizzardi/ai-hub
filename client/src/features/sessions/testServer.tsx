@@ -194,10 +194,13 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
           return;
         }
         // a send with no sessionId creates the session: its row is pushed, then the `sent` names
-        // it, as one burst (two separate pushes would overlap their act scopes)
+        // it, as one burst (two separate pushes would overlap their act scopes). With no projectId
+        // it is a session with no project, as the hub starts it.
+        const noProject = frame['projectId'] === undefined;
         const created = sessionEntry(startedId(started.size + 1), {
           agentId: Number(frame['agentId']),
-          projectId: Number(frame['projectId']),
+          projectId: noProject ? null : Number(frame['projectId']),
+          noProject,
           title: null,
           runCount: 1,
           ownCostMicros: 0,
