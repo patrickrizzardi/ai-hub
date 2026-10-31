@@ -1581,9 +1581,12 @@ describe('relevance-triggered rules', () => {
   );
 
   // Medium tier. Bug caught: a slow pick for one mid-turn message letting the next one overtake it
-  // into the running turn, or a mid-turn message's rules not appended or reported as a new turn.
+  // into the running turn, or a mid-turn message's rules not appended or reported as a new turn;
+  // and the `sent` replies to two sends on one connection, for different sessions, coming back out
+  // of send order (the client pairs each reply with its oldest unanswered send) because the first
+  // send's slow pick let the second finish first, or a cancel held behind a send still in its pick.
   test(
-    'keeps two mid-turn messages in order when the first pick is slower',
+    'keeps messages in order when the first pick is slower, and a cancel never waits behind a send',
     async () => {
       const u = await setUpAgent();
       const socket = await opened(h.connect(u.user));
@@ -1602,6 +1605,38 @@ describe('relevance-triggered rules', () => {
           delivery: 'midTurn',
         });
         expect(runsOf(sessionId)).toHaveLength(1);
+
+        // one connection, two sessions: the first send's pick runs to the picker's cap, long after
+        // the second send (a new session) could have finished; the cancel of the held turn goes
+        // out behind both and must be handled at once
+        const earlier = await startSession(socket, u.agentId, u.projectId);
+        pickWith = async (message, _rules, signal) =>
+          message === 'ordered one'
+            ? new Promise((_resolve, reject) => {
+                signal.addEventListener('abort', () => {
+                  reject(new Error('aborted'));
+                });
+              })
+            : { ruleIds: [], model: null, usage: null };
+        const before = socket.received.length;
+        socket.send({ type: 'send', sessionId: earlier, text: 'ordered one' });
+        socket.send({
+          type: 'send',
+          agentId: u.agentId,
+          projectId: u.projectId,
+          text: 'ordered two',
+        });
+        socket.send({ type: 'cancel', sessionId });
+        await eventually(async () => turn.cancelled());
+        expect(runsOf(earlier)).toHaveLength(1);
+        const acked = (): Array<string> =>
+          socket.received
+            .slice(before)
+            .filter((m) => m.type === 'sent')
+            .map((m) => m.sessionId as string);
+        await eventually(async () => acked().length === 2);
+        expect(acked()[0]).toBe(earlier);
+
         turn.release();
         // the held turn's own first message was picked for too
         await rowCount(sessionId, 3);

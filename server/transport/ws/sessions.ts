@@ -22,6 +22,18 @@ import type { WsSocket } from './register';
  * send, `sent`, is a reply to the sending connection and is not published to the channel. Apart from
  * sessions, every connection follows its user's own channel from the moment it opens, for the
  * "row updated" messages (library/rowUpdated.ts).
+ *
+ * Sends are handled one at a time per connection, in the order they arrived (inSendOrder): a send
+ * starts only once the connection's previous send has been accepted, that is once its `sent` or
+ * `error` reply is out and, when it started or fed a turn, the message has been handed to the turn
+ * (dispatch() resolves at exactly that point, never when the turn ends). So the replies to a
+ * connection's sends come back in the order it sent them, which is how a client pairs each reply
+ * with its oldest unanswered send, whatever each send's relevance pick took. A send that is refused
+ * or throws is answered and the next one goes on. An interrupt waits for the turn it stops to end,
+ * so the sends behind it on the connection wait for that too; a stop is quick. cancel, subscribe and
+ * ping are outside the queue and run at once, so a Stop is never stuck behind a send. Connections
+ * never wait on each other. A send that fails to parse as a message still counts as a send, so its
+ * `error` keeps its place in line.
  */
 
 export const SESSION_SOCKET_PATH = '/api/v1/ws';
@@ -47,8 +59,34 @@ const publicMessage = (error: unknown): string => {
   return 'Something went wrong';
 };
 
-const parse = (data: Buffer | string): ClientMessage =>
-  v.parse(ClientMessageSchema, JSON.parse(String(data)));
+const fail = (ws: WsSocket, error: unknown): void => {
+  reply(ws, { type: 'error', message: publicMessage(error) });
+};
+
+// The frame's JSON, or undefined for text that is not JSON, which the schema then refuses as an
+// invalid message.
+const frameOf = (data: Buffer | string): unknown => {
+  try {
+    return JSON.parse(String(data));
+  } catch {
+    return undefined;
+  }
+};
+
+const isSend = (frame: unknown): boolean =>
+  typeof frame === 'object' && frame !== null && 'type' in frame && frame.type === 'send';
+
+// Each connection's last send; the stored promise never rejects, so one failure cannot stop the line.
+const sendQueues = new WeakMap<WsSocket, Promise<void>>();
+
+const inSendOrder = async (ws: WsSocket, work: () => Promise<void>): Promise<void> => {
+  const run = (sendQueues.get(ws) ?? Promise.resolve()).then(work);
+  sendQueues.set(
+    ws,
+    run.catch(() => undefined),
+  );
+  return run;
+};
 
 const follow = (
   app: YinzerFlow,
@@ -132,11 +170,15 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
         if (isOpen(ws)) ws.subscribe(userChannel(ws.data.userId));
       },
       message: async (ws, data) => {
-        try {
-          await handle(app, ws, parse(data));
-        } catch (error) {
-          reply(ws, { type: 'error', message: publicMessage(error) });
-        }
+        const frame = frameOf(data);
+        const answer = async (): Promise<void> => {
+          try {
+            await handle(app, ws, v.parse(ClientMessageSchema, frame));
+          } catch (error) {
+            fail(ws, error);
+          }
+        };
+        await (isSend(frame) ? inSendOrder(ws, answer) : answer());
       },
     },
   });
