@@ -92,7 +92,8 @@ export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
  * message has been handed to the agent, either into the session's running turn or as the first
  * message of a turn it starts. Sent once per send, to the sending connection only, and no `sent`
  * is sent for a send that was refused (that is an `error`) or for an interrupt with no text, which
- * has no message of its own.
+ * has no message of its own. The replies (`sent` or `error`) to the sends of one connection arrive in
+ * the order the sends were made, so a client pairs each reply with its oldest unanswered send.
  *
  * `id` identifies the message in its turn. For a message that went into a running turn it is the
  * `id` of the `messageDelivered` event that follows when the model takes the message, so a client
