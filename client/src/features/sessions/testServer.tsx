@@ -26,6 +26,8 @@ import { SessionsPage } from './SessionsPage';
 
 export const rootId = '11111111-1111-4111-8111-111111111111';
 export const childId = '22222222-2222-4222-8222-222222222222';
+/** An open session of the executor, an agent above the planner: the one the root can be handed to. */
+export const receiverId = '44444444-4444-4444-8444-444444444444';
 
 const stamp = '2026-10-30T12:00:00.000Z';
 
@@ -227,6 +229,9 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
   return socket;
 };
 
+/** What the fake hub says to a hand-over it refuses, as it does for a receiver that closed meanwhile. */
+export const refusedHandoverMessage = 'That session is no longer open.';
+
 export interface SessionsServer {
   readonly transport: Transport;
   readonly socket: FakeSocket;
@@ -247,12 +252,21 @@ const defaultEntries: Record<string, ReadonlyArray<TranscriptEntry>> = {
 export const fakeSessionsServer = (
   /** Entries a session's transcript holds instead of its default words. */
   transcripts: Readonly<Record<string, ReadonlyArray<TranscriptEntry>>> = {},
+  /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
+  { refuseHandover = false }: { readonly refuseHandover?: boolean } = {},
 ): SessionsServer => {
   const library = fakeServer();
   const started = new Map<string, SessionTreeEntry>();
   const socket = fakeSocket(started);
   const requests: SessionsServer['requests'] = [];
   const tree = [sessionEntry(rootId), childEntry()];
+  // another top-level session, the executor's, which GET /sessions lists beside the root's tree
+  const receiver = sessionEntry(receiverId, {
+    agentId: 1,
+    title: 'Release conductor',
+    ownCostMicros: 0,
+    subtreeCostMicros: 0,
+  });
   // the planner works in two projects, listed with the one the root session runs in second, so a
   // start that defaults to the first project of the agent shows up as the wrong one
   const [firstProject] = library.library.projects;
@@ -263,8 +277,70 @@ export const fakeSessionsServer = (
   if (planner !== undefined) {
     planner.projectIds = [2, 1];
   }
-  const json = (body: unknown): Response =>
-    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
+  const json = (body: unknown, status = 200): Response =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  /** The root's own routes: its tree, its hand-over receivers, and the row a hand-over or take-back answers. */
+  const rootRoute = (path: string, method: string, requestBody: unknown): Response | undefined => {
+    if (path === `/sessions/${rootId}/tree`) {
+      return json(tree);
+    }
+    const match = /^\/sessions\/([^/]+)\/handover(-receivers)?$/.exec(path);
+    if (match?.[1] !== rootId) {
+      return undefined;
+    }
+    if (match[2] !== undefined) {
+      return json({
+        receivers: [
+          {
+            sessionId: receiverId,
+            title: receiver.title,
+            agentId: 1,
+            agentName: 'executor',
+            state: 'running',
+          },
+        ],
+      });
+    }
+    if (method === 'POST' && refuseHandover) {
+      return json({ error: refusedHandoverMessage }, 409);
+    }
+    const [root] = tree;
+    if (root === undefined || (method !== 'POST' && method !== 'DELETE')) {
+      return undefined;
+    }
+    const body = JSON.parse(typeof requestBody === 'string' ? requestBody : '{}') as {
+      toSessionId?: string;
+    };
+    // as the hub does: a handed session has the receiver as its parent, and its answer is the
+    // session's view, which carries no costs
+    const to = method === 'POST' ? (body.toSessionId ?? null) : null;
+    const { ownCostMicros, subtreeCostMicros, ...view } = {
+      ...root,
+      handedTo: to,
+      parentSessionId: to,
+    };
+    tree[0] = { ...view, ownCostMicros, subtreeCostMicros };
+    return json(view);
+  };
+
+  /** A page of a session's transcript, after the index asked for, so a long one is read in pages. */
+  const transcriptPage = (url: URL): Response | undefined => {
+    const sessionId = /^\/api\/v1\/sessions\/([^/]+)\/messages$/.exec(url.pathname)?.[1];
+    if (sessionId === undefined) {
+      return undefined;
+    }
+    const entries = transcripts[sessionId] ?? defaultEntries[sessionId] ?? [];
+    const after = Number(url.searchParams.get('after') ?? -1);
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? pageCap), pageCap);
+    return json({
+      messages: entries.filter((entry) => entry.index > after).slice(0, limit),
+      total: entries.length,
+    });
+  };
 
   const transport: Transport = {
     openSocket: () => socket,
@@ -278,26 +354,20 @@ export const fakeSessionsServer = (
       requests.push({ method: init?.method ?? 'GET', path });
       if (path === '/sessions') {
         // topLevel=true lists only what you started; without it every session, dispatched ones too
-        return json(url.searchParams.get('topLevel') === 'true' ? [tree[0]] : tree);
+        return json(url.searchParams.get('topLevel') === 'true' ? [tree[0]] : [...tree, receiver]);
       }
-      if (path === `/sessions/${rootId}/tree`) {
-        return json(tree);
+      const own = rootRoute(path, init?.method ?? 'GET', init?.body);
+      if (own !== undefined) {
+        return own;
       }
       const startedOne = /^\/sessions\/([^/]+)(\/tree)?$/.exec(path);
       const created = started.get(startedOne?.[1] ?? '');
       if (created !== undefined) {
         return json(startedOne?.[2] === undefined ? created : [created]);
       }
-      const sessionId = /^\/sessions\/([^/]+)\/messages$/.exec(path)?.[1];
-      if (sessionId !== undefined) {
-        // a page of the transcript, after the index asked for, so a long one is read in pages
-        const entries = transcripts[sessionId] ?? defaultEntries[sessionId] ?? [];
-        const after = Number(url.searchParams.get('after') ?? -1);
-        const limit = Math.min(Number(url.searchParams.get('limit') ?? pageCap), pageCap);
-        return json({
-          messages: entries.filter((entry) => entry.index > after).slice(0, limit),
-          total: entries.length,
-        });
+      const page = transcriptPage(url);
+      if (page !== undefined) {
+        return page;
       }
       return json({ error: `No fake route for ${path}` });
     },

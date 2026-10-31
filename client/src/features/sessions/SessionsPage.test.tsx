@@ -7,6 +7,7 @@ import {
   childId,
   fakeSessionsServer,
   refusedAgentId,
+  refusedHandoverMessage,
   refusedStartMessage,
   rootId,
   sessionEntry,
@@ -472,4 +473,72 @@ test('Pause holds the session, a message sent while held waits with no Force sen
   ]);
   expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
+});
+
+const getReads = (server: ReturnType<typeof fakeSessionsServer>): number =>
+  server.requests.filter((request) => request.method === 'GET').length;
+
+// Bug: a hand-over that lets an empty note through, or whose answered row is not swapped in (or is followed by a refetch), leaves the header showing Hand to… on a session the agent already holds. Tier: Medium (the hand-over user flow).
+test('hand a session over with a note, then take it back: the header swaps with no refetch', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Hand to…' }));
+  const dialog = await screen.findByRole('dialog', { name: /^Hand .* to…$/ });
+  const receiver = await within(dialog).findByRole('radio', { name: /executor/ });
+  expect(receiver.getAttribute('aria-checked')).toBe('true');
+
+  // no note, no hand-over: the button says so and sends nothing
+  const handOver = within(dialog).getByRole('button', { name: 'Hand over' });
+  expect(handOver.getAttribute('aria-disabled')).toBe('true');
+  act(() => {
+    handOver.focus();
+  });
+  expect((await screen.findByRole('tooltip')).textContent).toContain('Write the note first');
+  await user.click(handOver);
+  expect(server.requests.some((request) => request.method === 'POST')).toBe(false);
+
+  await user.type(
+    within(dialog).getByRole('textbox', { name: 'Note to executor' }),
+    'Keep it moving',
+  );
+  expect(handOver.getAttribute('aria-disabled')).toBeNull();
+  const readsBefore = getReads(server);
+  await user.click(handOver);
+
+  // the answered row is the header's: the tag and Take back replace Hand to…
+  expect((await screen.findByText('Handed to executor')).tagName).toBe('SPAN');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Hand to…' })).toBeNull();
+  expect(screen.getByText(/handed to executor/)).toBeDefined();
+  expect(server.requests.at(-1)).toEqual({ method: 'POST', path: `/sessions/${rootId}/handover` });
+  expect(getReads(server)).toBe(readsBefore);
+
+  await user.click(screen.getByRole('button', { name: 'Take back' }));
+  await screen.findByRole('button', { name: 'Hand to…' });
+  expect(screen.queryByText('Handed to executor')).toBeNull();
+  expect(server.requests.at(-1)).toEqual({
+    method: 'DELETE',
+    path: `/sessions/${rootId}/handover`,
+  });
+  expect(getReads(server)).toBe(readsBefore);
+});
+
+// Bug: a refused hand-over closes the dialog or clears the note, so the owner retypes it and never learns why. Tier: Medium (the one error state a caller handles differently).
+test('a refused hand-over shows the server reason under the buttons and keeps the note', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer({}, { refuseHandover: true });
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  await user.click(await screen.findByRole('button', { name: 'Hand to…' }));
+  const dialog = await screen.findByRole('dialog');
+  await within(dialog).findByRole('radio', { name: /executor/ });
+  const note = within(dialog).getByRole('textbox', { name: 'Note to executor' });
+  await user.type(note, 'Keep it moving');
+  await user.click(within(dialog).getByRole('button', { name: 'Hand over' }));
+
+  expect((await within(dialog).findByRole('status')).textContent).toBe(refusedHandoverMessage);
+  expect((note as HTMLTextAreaElement).value).toBe('Keep it moving');
+  expect(screen.queryByText(/^Handed to/)).toBeNull();
 });

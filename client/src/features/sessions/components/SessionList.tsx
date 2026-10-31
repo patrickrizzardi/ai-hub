@@ -108,7 +108,7 @@ const Rows = ({
   return (
     <ListBox aria-label="Sessions">
       {drafting ? <DraftRow /> : null}
-      {shown.map(({ session, agent, project, context }) => {
+      {shown.map(({ session, agent, project, context, handedTo }) => {
         const fill = liveContext?.id === session.id ? liveContext.context : context;
         const dot = dotFor(session);
         return (
@@ -135,7 +135,22 @@ const Rows = ({
                 ? undefined
                 : formatAgo(now - Date.parse(session.lastRunAt))
             }
-            meta={`${agent} · ${project}`}
+            meta={
+              handedTo === null ? (
+                `${agent} · ${project}`
+              ) : (
+                <>
+                  {`${agent} · ${project} · `}
+                  <Tooltip
+                    content={`Handed to ${handedTo}: it can see, message, pause and stop this session. Take it back from the session’s header.`}
+                  >
+                    <span tabIndex={0} className="text-acc">
+                      handed to {handedTo}
+                    </span>
+                  </Tooltip>
+                </>
+              )
+            }
             footer={
               fill === null ? undefined : (
                 <span className="flex justify-between">

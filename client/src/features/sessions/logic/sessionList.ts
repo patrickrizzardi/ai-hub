@@ -12,6 +12,8 @@ export interface SessionRow {
   readonly agent: string;
   readonly project: string;
   readonly context: ContextFill | null;
+  /** The agent the session is handed to, or null when it is not handed over. */
+  readonly handedTo: string | null;
 }
 
 const isLive = (session: SessionView): boolean => session.state !== 'idle';
@@ -54,9 +56,15 @@ export const sessionColumns: ReadonlyArray<SortColumn<SessionRow>> = [
   },
 ];
 
-export const rowOf = (session: SessionView, agent: string, project: string): SessionRow => ({
+export const rowOf = (
+  session: SessionView,
+  agent: string,
+  project: string,
+  handedTo: string | null,
+): SessionRow => ({
   session,
   agent,
   project,
   context: contextOf(session),
+  handedTo,
 });

@@ -1,12 +1,12 @@
-import type { UseQueryResult } from '@tanstack/react-query';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
-import { sessionKeys } from './cache';
-import type { SessionTreeEntry, SessionView, Transcript } from './types';
+import { sessionKeys, swapSessionView } from './cache';
+import type { HandoverReceivers, SessionTreeEntry, SessionView, Transcript } from './types';
 
-/* Every Sessions read. Paths follow server/transport/http/sessions.ts. */
+/* Every Sessions read and write. Paths follow server/transport/http/sessions.ts. */
 
 /** The sessions the user started, no agent's dispatch among them: the left list. */
 export const useSessions = (): UseQueryResult<Array<SessionView>, ApiError> => {
@@ -105,5 +105,47 @@ export const useTranscript = (
     refetchOnWindowFocus: false,
     refetchOnMount: !holdsLive,
     refetchOnReconnect: !holdsLive,
+  });
+};
+
+/**
+ * The open sessions the user could hand this one to, newest activity first. Read by the hand-over
+ * dialog, which mounts only while it is open, so each opening asks again: who is open changes
+ * between them. A 409 (this session cannot be handed over at all) lands in `error` with the reason.
+ */
+export const useHandoverReceivers = (id: string): UseQueryResult<HandoverReceivers, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: sessionKeys.handoverReceivers(id),
+    queryFn: async () => request('GET', `/sessions/${id}/handover-receivers`),
+    gcTime: 0,
+  });
+};
+
+export interface HandOver {
+  readonly sessionId: string;
+  readonly toSessionId: string;
+  readonly note: string;
+}
+
+/** Hands a session over; the answer is the session's row, which is swapped into the caches. */
+export const useHandOver = (): UseMutationResult<SessionView, ApiError, HandOver> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ sessionId, toSessionId, note }) =>
+      request<SessionView>('POST', `/sessions/${sessionId}/handover`, { toSessionId, note }),
+    onSuccess: (session) => swapSessionView(client, session),
+  });
+};
+
+/** Takes a handed-over session back; the answer is the session's row, swapped in as for a hand-over. */
+export const useTakeBack = (): UseMutationResult<SessionView, ApiError, string> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (sessionId) =>
+      request<SessionView>('DELETE', `/sessions/${sessionId}/handover`),
+    onSuccess: (session) => swapSessionView(client, session),
   });
 };

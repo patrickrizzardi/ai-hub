@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 
+import { inBackground } from '@/lib/background';
+
 import type { SessionTreeEntry, SessionView } from './types';
 
 /** Every key the Sessions page caches under; one place, so a swap and a fetch never disagree. */
@@ -12,6 +14,7 @@ export const sessionKeys = {
   tree: (id: string) => ['sessions', 'tree', id] as const,
   trees: ['sessions', 'tree'] as const,
   transcript: (id: string) => ['sessions', 'transcript', id] as const,
+  handoverReceivers: (id: string) => ['sessions', 'handover-receivers', id] as const,
 };
 
 /**
@@ -22,7 +25,8 @@ export const sessionKeys = {
  * the order a dispatch creates them in (GET /sessions/:id/tree lists the rest by creation).
  */
 export const swapSession = (client: QueryClient, entry: SessionTreeEntry): void => {
-  if (entry.parentSessionId === null) {
+  // a session the owner handed over has a parent now, and stays in the owner's own list
+  if (entry.parentSessionId === null || entry.handedTo !== null) {
     client.setQueryData<Array<SessionView>>(sessionKeys.list, (list) => {
       if (list === undefined) {
         return undefined;
@@ -58,4 +62,22 @@ export const swapSession = (client: QueryClient, entry: SessionTreeEntry): void 
       client.setQueryData(key, [...tree, entry]);
     }
   }
+};
+
+/**
+ * Puts the row a write answered with (a hand-over or a take-back answer the session's view, which
+ * carries no costs) into every cache, as `swapSession` does for a pushed row. The costs come from
+ * the tree entry already held. A session no tree holds has none to keep, so its caches are read
+ * again instead.
+ */
+export const swapSessionView = (client: QueryClient, view: SessionView): void => {
+  const held = client
+    .getQueriesData<Array<SessionTreeEntry>>({ queryKey: sessionKeys.trees })
+    .flatMap(([, tree]) => tree ?? [])
+    .find((row) => row.id === view.id);
+  if (held === undefined) {
+    inBackground(client.invalidateQueries({ queryKey: sessionKeys.all }));
+    return;
+  }
+  swapSession(client, { ...held, ...view });
 };

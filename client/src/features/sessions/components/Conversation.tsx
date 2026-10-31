@@ -22,6 +22,10 @@ interface ConversationProps {
   readonly agent: Agent | undefined;
   readonly agentName: (session: SessionView) => string;
   readonly projectName: string;
+  /** The agent this session is handed to, for the header's tag. */
+  readonly handedToName: string;
+  /** Every session the page knows, for the hand-over dialog. */
+  readonly known: ReadonlyArray<SessionView>;
   readonly selectedAgentId: string;
   readonly onSelectAgent: (id: string) => void;
 }
@@ -35,6 +39,8 @@ export const Conversation = ({
   agent,
   agentName,
   projectName,
+  handedToName,
+  known,
   selectedAgentId,
   onSelectAgent,
 }: ConversationProps): ReactElement => {
@@ -46,12 +52,15 @@ export const Conversation = ({
   return (
     <>
       <SessionHeader
+        key={`header-${session.id}`}
         session={session}
         agent={agent}
         agentName={name}
         projectName={projectName}
         agentsRunning={below}
         live={session.state !== 'idle' || live.open}
+        handedToName={handedToName}
+        known={known}
       />
       <SessionStream
         key={session.id}

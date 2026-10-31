@@ -8,7 +8,7 @@ import { Spinner } from '@/components/ui/Spinner';
 
 import { useAgents, useProjects } from '../library/api/queries';
 import { sortedBy } from '../library/logic/libraryLists';
-import { useSessions } from './api/queries';
+import { useAllSessions, useSessions } from './api/queries';
 import type { SessionView } from './api/types';
 import { AgentPane } from './components/AgentPane';
 import { Conversation } from './components/Conversation';
@@ -23,16 +23,31 @@ import { useSessionActions } from './useSessionActions';
 const useNames = (): {
   agentName: (session: SessionView) => string;
   projectName: (session: SessionView) => string;
+  /** The agent a handed-over session is with: the receiver's agent, else "an agent"; null if not handed over. */
+  handedToName: (session: SessionView) => string | null;
+  /** Every session the user has, which the receiver of a hand-over is found in. */
+  known: ReadonlyArray<SessionView>;
 } => {
   const agents = useAgents();
   const projects = useProjects();
+  const every = useAllSessions();
+  const known = every.data ?? [];
+  const agentNameOf = (session: SessionView): string => {
+    if (session.agentId === null) {
+      return 'deleted agent';
+    }
+    return agents.data?.find((agent) => agent.id === session.agentId)?.name ?? 'agent';
+  };
   return {
-    agentName: (session) => {
-      if (session.agentId === null) {
-        return 'deleted agent';
+    known,
+    handedToName: (session) => {
+      if (session.handedTo === null) {
+        return null;
       }
-      return agents.data?.find((agent) => agent.id === session.agentId)?.name ?? 'agent';
+      const receiver = known.find((candidate) => candidate.id === session.handedTo);
+      return receiver === undefined ? 'an agent' : agentNameOf(receiver);
     },
+    agentName: agentNameOf,
     projectName: (session) => {
       if (session.projectId === null) {
         return 'deleted project';
@@ -89,7 +104,12 @@ export const SessionsPage = (): ReactElement => {
   const draftCount = useRef(0);
 
   const rows = (sessions.data ?? []).map((session) =>
-    rowOf(session, names.agentName(session), names.projectName(session)),
+    rowOf(
+      session,
+      names.agentName(session),
+      names.projectName(session),
+      names.handedToName(session),
+    ),
   );
   const [newest] = sortedBy(rows, sessionColumns, { key: 'recent', direction: 'desc' });
   const shownId = params.get('id') ?? newest?.session.id ?? null;
@@ -146,6 +166,8 @@ export const SessionsPage = (): ReactElement => {
         agent={agents.data?.find((candidate) => candidate.id === session.agentId)}
         agentName={names.agentName}
         projectName={names.projectName(session)}
+        handedToName={names.handedToName(session) ?? 'an agent'}
+        known={names.known}
         selectedAgentId={selectedAgentId}
         onSelectAgent={pick}
       />
