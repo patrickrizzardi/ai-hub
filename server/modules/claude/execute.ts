@@ -165,6 +165,8 @@ export interface ExecuteExtras {
   // the id the turn's first message is stamped with; absent, the turn mints one. The hub mints it
   // so it can tell the sender (the `sent` reply) before the turn starts
   openingId?: UUID;
+  // asked before a nudge is pushed; true when the hub held it instead (sessions/turns.ts holdNudge)
+  holdNudge?: (message: string) => boolean;
 }
 
 // What a turn starts with: one text, or several sent as the text blocks of one user message.
@@ -172,13 +174,13 @@ export type TurnPrompt = string | Array<string>;
 
 /*
  * A turn in flight. send folds a message into the running turn and returns the id that the
- * messageDelivered event echoes, or null once the turn has ended (nothing was sent). cancel stops
- * the turn; it is idempotent, and the turn still ends with a result, recorded as usage and
- * reported as turnEnd with cancelled true. done resolves with the turn's result and rejects when
- * the turn fails, after an error event has gone out.
+ * messageDelivered event echoes (the caller's when it gives one), or null once the turn has ended
+ * (nothing was sent). cancel stops the turn; it is idempotent, and the turn still ends with a
+ * result, recorded as usage and reported as turnEnd with cancelled true. done resolves with the
+ * turn's result and rejects when the turn fails, after an error event has gone out.
  */
 export interface Turn {
-  send: (text: string) => string | null;
+  send: (text: string, id?: UUID) => string | null;
   cancel: () => void;
   done: Promise<TurnResult>;
 }
@@ -628,6 +630,7 @@ export const startTurn = (
     carried = [],
     runId = crypto.randomUUID(),
     openingId: givenOpeningId,
+    holdNudge,
   }: ExecuteExtras,
 ): Turn => {
   const input = createTurnInput();
@@ -646,8 +649,8 @@ export const startTurn = (
   let stalled = false;
   const watchActions: RunWatchActions = {
     nudge: (kind) => {
-      if (control.isFinished()) return;
       const message = kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE;
+      if (control.isFinished() || holdNudge?.(message) === true) return;
       const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
       hubSent.set(input.push(message, 'next'), { kind, text });
       console.log(`Session ${session.id}: ${kind} nudge sent`);
@@ -734,9 +737,9 @@ export const startTurn = (
     }
   };
 
-  const send = (text: string): string | null => {
+  const send = (text: string, given?: UUID): string | null => {
     if (control.isFinished()) return null;
-    const id = input.push(text, 'next');
+    const id = input.push(text, 'next', given);
     pending.set(id, text);
     return id;
   };

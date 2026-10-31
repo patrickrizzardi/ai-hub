@@ -40,13 +40,30 @@ import { openRun } from './runLog';
  * Every turn started here is also recorded in the runs table (runLog.ts): its row is opened when
  * the turn starts and closed when the turn ends, under the run id the turn is started with, so
  * what this map holds in memory is also on record after a restart.
+ *
+ * A paused session (pause.ts, holdDeliveries) takes nothing new: the two places every message for a
+ * session passes, sendInto (into its running turn) and register (starting a turn), hold the message
+ * instead, and so does holdNudge, the one way a running turn pushes a hub message into itself.
+ * That covers the owner's sends and interrupts, a dispatcher's messages, the reports and questions
+ * the hub sends up (hubOps.ts), and a turn's undelivered leftovers. The turn already running is
+ * left alone, its tool calls and waits included, and when it ends the session holds. A held message
+ * gets its id here, when it is accepted, and the sender is told that id (OnSent) as for any message;
+ * a leftover keeps the id it was sent with. releaseDeliveries hands everything held over, in order,
+ * each message under its id: into the running turn through send(), when the session is resumed
+ * before its turn ended, or else as the blocks of one new turn's first message, every held id
+ * carried (reported delivered when it starts) under a new opening id. That message has one sender
+ * row, the last held message's, as an interrupt's has. Held messages are process memory like the
+ * turns: a restart drops them, while the pause itself is stored (migration 43).
  */
 
 interface Running {
   turn: Turn;
   userId: number;
+  agentId: number;
   // the ids of the turn's messages a sender was noted for
   noted: Set<string>;
+  // what started it, which starts the next turn of the session when its messages were held
+  start: StartTurn;
 }
 
 const running = new Map<string, Running>();
@@ -112,11 +129,46 @@ export type StartTurn = (
 export type OnSent = (id: string) => void;
 
 // Who a message is for, who is told its id, and the session that sent it (absent or null for the
-// owner's or the hub's own).
+// owner's or the hub's own). id: the id a turn's leftover was sent with, which it keeps when it is
+// held; any other message gets its id where it goes.
 export interface Delivery extends Owned {
   onSent?: OnSent | undefined;
   from?: string | null | undefined;
+  id?: string | undefined;
 }
+
+/*
+ * One message held for a paused session, under the id its sender was told and with who sent it:
+ * one text taken while the session's turn ran (sendInto, holdNudge), which can still go into that
+ * turn, or a message that would have started a turn (register), with its blocks (an interrupt's has
+ * several) and the earlier ids it carries.
+ */
+type Held =
+  | { id: UUID; text: string; from: string | null }
+  | { id: string; prompt: TurnPrompt; carried: Array<string>; from: string | null };
+
+// How the turn that delivers held messages is started: the latest starter seen for the session,
+// its owner, and resume false only when a held message would have started its very first turn.
+interface NextStart {
+  start: StartTurn;
+  owner: Owned;
+  resume: boolean;
+}
+
+// A paused session's hold: what it holds, in order, and how to start the turn that delivers it
+// (null until it holds something).
+interface Hold {
+  held: Array<Held>;
+  next: NextStart | null;
+}
+
+const holding = new Map<string, Hold>();
+
+const keep = (hold: Hold, message: Held, next: NextStart): string => {
+  hold.held.push(message);
+  hold.next = { ...next, resume: (hold.next?.resume ?? true) && next.resume };
+  return message.id;
+};
 
 export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId)?.turn;
 
@@ -132,6 +184,18 @@ export const runningSessionIds = (userId: number): Array<string> => {
   const ids: Array<string> = [];
   for (const [sessionId, entry] of running) if (entry.userId === userId) ids.push(sessionId);
   return ids;
+};
+
+// How many messages the paused session holds; 0 for a session that is not paused.
+export const heldCount = (sessionId: string): number => holding.get(sessionId)?.held.length ?? 0;
+
+export const isPaused = (sessionId: string): boolean => holding.has(sessionId);
+
+// From now on the session's messages are held (see the header); nothing when they already are.
+export const holdDeliveries = (sessionId: string): void => {
+  if (!holding.has(sessionId)) {
+    holding.set(sessionId, { held: [], next: null });
+  }
 };
 
 export const isBusy = (sessionId: string): boolean =>
@@ -190,26 +254,65 @@ const noteFor = (noted: Set<string>, id: string, from: string | null): void => {
 /*
  * Folds a message into the session's running turn and returns the id send() gave it, its sender
  * noted under that id; null when no turn is running or the running one has ended (nothing sent).
+ * A paused session's running turn takes nothing: the message is held and its id returned.
  */
 export const sendInto = (sessionId: string, text: string, from: string | null): string | null => {
   const entry = running.get(sessionId);
-  const id = entry?.turn.send(text) ?? null;
-  if (entry !== undefined && id !== null) noteFor(entry.noted, id, from);
+  if (entry === undefined) return null;
+  const hold = holding.get(sessionId);
+  if (hold !== undefined) {
+    const { userId, agentId, start } = entry;
+    return keep(
+      hold,
+      { id: crypto.randomUUID(), text, from },
+      { start, owner: { sessionId, userId, agentId }, resume: true },
+    );
+  }
+  const id = entry.turn.send(text);
+  if (id !== null) noteFor(entry.noted, id, from);
   return id;
 };
 
+/*
+ * Asked by a running turn before it pushes a nudge into itself (claude/execute.ts): true when the
+ * session is paused and the nudge is held like any message, so the turn pushes nothing.
+ */
+export const holdNudge = (sessionId: string, text: string): boolean => {
+  const entry = running.get(sessionId);
+  const hold = holding.get(sessionId);
+  if (entry === undefined || hold === undefined) return false;
+  const { userId, agentId, start } = entry;
+  keep(
+    hold,
+    { id: crypto.randomUUID(), text, from: null },
+    { start, owner: { sessionId, userId, agentId }, resume: true },
+  );
+  return true;
+};
+
 const register = (
-  { sessionId, userId, agentId, onSent, from = null }: Delivery,
+  { sessionId, userId, agentId, onSent, from = null, id: kept }: Delivery,
   start: StartTurn,
   { prompt, resume, carried }: Opening,
 ): void => {
+  const hold = holding.get(sessionId);
+  if (hold !== undefined) {
+    // kept before onSent is called: a hub message has no onSent, and is held all the same
+    const heldId = keep(
+      hold,
+      { id: kept ?? crypto.randomUUID(), prompt, carried, from },
+      { start, owner: { sessionId, userId, agentId }, resume },
+    );
+    onSent?.(heldId);
+    return;
+  }
   const runId = crypto.randomUUID();
   const openingId = crypto.randomUUID();
   const noted = new Set<string>();
   noteFor(noted, openingId, from);
   onSent?.(openingId);
   const turn = start(prompt, resume, carried, { runId, openingId });
-  running.set(sessionId, { turn, userId, noted });
+  running.set(sessionId, { turn, userId, agentId, noted, start });
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
   const record = openRun({ runId, sessionId, userId });
@@ -236,7 +339,12 @@ const register = (
         for (const message of result.undelivered) {
           const sender = takeSender(message.id);
           if (!result.cancelled) {
-            deliver({ sessionId, userId, agentId, from: sender }, message.text, start, true);
+            deliver(
+              { sessionId, userId, agentId, from: sender, id: message.id },
+              message.text,
+              start,
+              true,
+            );
           }
         }
       }
@@ -314,4 +422,57 @@ export const startAfterStop = (
     );
   }
   register(delivery, start, { prompt, resume: true, carried });
+};
+
+// What releaseDeliveries handed over: how many held messages, and whether they started a turn.
+export interface Released {
+  count: number;
+  started: boolean;
+}
+
+/*
+ * Ends the session's hold (pause.ts) and hands over what it held, in order, each message under the
+ * id its sender was told (see the header): into the running turn while one is open, else as one
+ * new turn. A session resumed before its turn ended held only what sendInto and holdNudge took
+ * while that turn ran, each one text, since nothing can start a turn while it holds; whatever the
+ * turn refuses because it ended meanwhile starts the new turn instead, behind what it took.
+ * Synchronous from the lookup to the registration, like deliver.
+ */
+export const releaseDeliveries = (sessionId: string): Released => {
+  const hold = holding.get(sessionId);
+  holding.delete(sessionId);
+  const count = hold?.held.length ?? 0;
+  if (hold?.next === null || hold?.next === undefined || count === 0) {
+    return { count, started: false };
+  }
+  const entry = running.get(sessionId);
+  const left: Array<Held> = [];
+  for (const message of hold.held) {
+    const id =
+      entry === undefined || left.length > 0 || !('text' in message)
+        ? null
+        : entry.turn.send(message.text, message.id);
+    if (id !== null && entry !== undefined) noteFor(entry.noted, id, message.from);
+    else left.push(message);
+  }
+  const last = left.at(-1);
+  if (last === undefined) return { count, started: false };
+  // only a turn that refused a text has ended; one that never saw the first leftover may still run
+  if (entry !== undefined && left[0] !== undefined && !('text' in left[0])) {
+    throw new Error(`Session ${sessionId} holds a message for a new turn while its turn runs`);
+  }
+  const blocks = left.flatMap((message) => {
+    if ('text' in message) return [message.text];
+    return typeof message.prompt === 'string' ? [message.prompt] : message.prompt;
+  });
+  const [only] = blocks;
+  const { start, owner, resume } = hold.next;
+  register({ ...owner, from: last.from }, start, {
+    prompt: blocks.length === 1 && only !== undefined ? only : blocks,
+    resume,
+    carried: left.flatMap((message) =>
+      'text' in message ? [message.id] : [...message.carried, message.id],
+    ),
+  });
+  return { count, started: true };
 };

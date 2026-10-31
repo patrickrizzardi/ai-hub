@@ -10,7 +10,7 @@ import type { HubOps, StatusEntry } from './contract';
  */
 
 export const AGENT_STATUS_DESCRIPTION =
-  'See how agents you dispatched are doing, without waiting: for each session, whether it is running or idle, how long its current work has run, its context size when known, and when it last did something. With no sessionIds it lists the agents you dispatched yourself. Questions they asked you and you have not answered are listed first.';
+  'See how agents you dispatched are doing, without waiting: for each session, whether it is running or idle and whether you paused it, how long its current work has run, its context size when known, and when it last did something. With no sessionIds it lists the agents you dispatched yourself. Questions they asked you and you have not answered are listed first.';
 
 const inputSchema = {
   sessionIds: z
@@ -20,11 +20,17 @@ const inputSchema = {
     .describe('The sessions to look at; leave out for all the agents you dispatched'),
 };
 
+const pauseText: Record<StatusEntry['pause'], string> = {
+  none: '',
+  pausing: ', pausing: it holds after this run until you resume it with resume_agent',
+  paused: ', paused: it takes no new message until you resume it with resume_agent',
+};
+
 const entryText = (entry: StatusEntry, now: number): string => {
   const ran = entry.runMs === null ? '' : ` for ${durationText(entry.runMs)}`;
   const plain = entry.running ? `running${ran}` : 'idle';
   const brief = entry.running ? 'writing its back brief' : 'its back brief awaits your approval';
-  const state = entry.backBrief ? `${plain}, ${brief}` : plain;
+  const state = `${entry.backBrief ? `${plain}, ${brief}` : plain}${pauseText[entry.pause]}`;
   const context =
     entry.contextTokens === null || entry.contextWindow === null
       ? 'context size not known yet'

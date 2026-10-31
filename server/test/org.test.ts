@@ -20,13 +20,6 @@ afterAll(async () => {
   await h.stop();
 }, 60_000);
 
-const agentBody = (name: string) => ({
-  name,
-  definition: `You are ${name}.`,
-  defaultModel: 'haiku',
-  defaultEffort: 'low',
-});
-
 // Agents made in one insert, for a test that is not about the agent routes.
 const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
   const { default: Agent } = await import('../database/models/Agent');
@@ -41,12 +34,6 @@ const newAgents = async (user: number, names: Array<string>): Promise<Array<numb
     })),
   );
   return made.map((agent) => Number(agent.id));
-};
-
-const newAgent = async (user: number, name: string): Promise<number> => {
-  const created = await h.api(user, 'POST', '/api/v1/agents', agentBody(name));
-  expect(created.status).toBe(201);
-  return created.json.id as number;
 };
 
 describe('the org chart over REST', () => {
@@ -146,12 +133,13 @@ describe('the org chart over REST', () => {
   // did not have the other yet; the database alone cannot see a loop across two rows.
   test('lets only one of two opposite delegate lines drawn at once in', async () => {
     const user = await h.newUser();
-    const [a, b] = [
-      (await h.api(user, 'POST', '/api/v1/org/seats', { agentId: await newAgent(user, 'A') })).json
-        .id as number,
-      (await h.api(user, 'POST', '/api/v1/org/seats', { agentId: await newAgent(user, 'B') })).json
-        .id as number,
-    ];
+    const agents = await newAgents(user, ['A', 'B']);
+    const [a, b] = await Promise.all(
+      agents.map(
+        async (agentId) =>
+          (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number,
+      ),
+    );
     for (let round = 0; round < 5; round += 1) {
       const answers = await Promise.all(
         [
@@ -173,7 +161,7 @@ describe('the org chart over REST', () => {
   test("keeps one user's chart out of another's reach", async () => {
     const owner = await h.newUser();
     const stranger = await h.newUser();
-    const [mine, alsoMine] = [await newAgent(owner, 'Mine'), await newAgent(owner, 'Also')];
+    const [mine, alsoMine] = await newAgents(owner, ['Mine', 'Also']);
     const seatA = (await h.api(owner, 'POST', '/api/v1/org/seats', { agentId: mine })).json
       .id as number;
     const seatB = (await h.api(owner, 'POST', '/api/v1/org/seats', { agentId: alsoMine })).json

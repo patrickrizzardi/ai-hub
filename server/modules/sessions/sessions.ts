@@ -10,7 +10,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
 import { isAsking } from './questions';
 import { onRunChange } from './runLog';
-import { markWaiting, runActivity } from './runState';
+import { markWaiting, pauseOf, runActivity } from './runState';
 import type { RunActivity, WaitReason } from './runState';
 
 /*
@@ -26,10 +26,11 @@ import type { RunActivity, WaitReason } from './runState';
  * each session cost on its own and with everything below it.
  *
  * A view also changes with no request: a run opens or closes, the session waits, its mode turns to
- * work, a question it asked is opened or answered, a usage row is written for it or for a session
- * below it. publishSessionUpdated sends the owner's open clients the session's fresh tree entry
- * (its view with its costs, the same entry findTree gives it) as a rowUpdated message
- * (library/rowUpdated.ts) at each of those, called after the write it reports has landed.
+ * work, a question it asked is opened or answered, it is paused or resumed (pause.ts), a usage row
+ * is written for it or for a session below it. publishSessionUpdated sends the owner's open
+ * clients the session's fresh tree entry (its view with its costs, the same entry findTree gives
+ * it) as a rowUpdated message (library/rowUpdated.ts) at each of those, called after the write it
+ * reports has landed.
  */
 
 const notFound = (): LibraryError => new LibraryError('No such session', 'notFound');
@@ -120,6 +121,8 @@ const toView = (
   createdAt: session.createdAt.toISOString(),
   updatedAt: session.updatedAt.toISOString(),
   state: activity?.state ?? 'idle',
+  // read from the same state as `state`, so the two never disagree within one row
+  pause: pauseOf(session.paused, (activity?.state ?? 'idle') !== 'idle'),
   lastOutcome: activity?.lastOutcome ?? null,
   lastRunAt: activity?.lastRunAt?.toISOString() ?? null,
   runCount: activity?.runCount ?? 0,
