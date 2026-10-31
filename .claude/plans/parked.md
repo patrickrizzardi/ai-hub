@@ -881,3 +881,21 @@
   active, and wrap the two animations in a motion-safe media query.
 - **Trigger** — A session seen stale on the Running view after a reconnect (1), a back brief Patrick
   misses because its tree left the chart (2), or any accessibility pass over the org page (3).
+
+## Sessions send acks: three edges the reply order cannot settle
+
+- **What** — Three edges in matching socket replies to sends (`client/src/features/sessions/logic/live.ts`).
+  (1) A send made while the client still thinks a turn is open, just as the server's turn ends,
+  becomes a turn opener on the server: its ack carries the opening id and no `messageDelivered`
+  follows, so the bubble stays "You · queued" until the next reload. (2) A textless Force send gets
+  no reply when accepted, so it has no `awaiting` entry; if it is refused (an unknown session) its
+  `error` consumes the oldest real send's entry and later acks land one bubble early. (3) A `sent`
+  frame that fails `SentMessageSchema` is ignored silently, with the same one-off shift.
+- **Why deferred** — Each needs a send inside a narrow window or a contract violation, and none
+  can be fixed reliably from replies that carry no request id; (1) and (2) are closed properly by
+  the server echoing a client-chosen id on `send`, `sent` and `error`, which is a contract change
+  for Patrick, not a client patch.
+- **Cost later** — An echoed id in the socket contract and a key swap in the reducer's `awaiting`
+  list; the order-based pairing is then deleted.
+- **Trigger** — A queued bubble seen stuck after its turn ended, a mislabelled bubble after a
+  Force send, or the next change to the socket's `send` contract.
