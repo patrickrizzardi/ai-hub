@@ -15,7 +15,7 @@ import { OrgPage } from '../OrgPage';
 afterEach(cleanup);
 
 const newId = '33333333-3333-4333-8333-333333333333';
-const chiefId = '44444444-4444-4444-8444-444444444444';
+const chiefId = '55555555-5555-4555-8555-555555555555';
 
 // Bug: a session the hub pushes after load never gets a node and a line on the chart, or a flow
 // message animates the wrong line or the wrong way, so the chart stops showing who is talking to

@@ -39,6 +39,14 @@ export const refusedStartMessage = 'That agent no longer exists.';
 export const startedId = (nth: number): string =>
   `33333333-3333-4333-8333-${String(nth).padStart(12, '0')}`;
 
+export const receiverEntry = (): SessionTreeEntry =>
+  sessionEntry(receiverId, {
+    agentId: 1,
+    title: 'Release conductor',
+    ownCostMicros: 0,
+    subtreeCostMicros: 0,
+  });
+
 export const sessionEntry = (
   id: string,
   over: Partial<SessionTreeEntry> = {},
@@ -265,12 +273,7 @@ export const fakeSessionsServer = (
   const requests: SessionsServer['requests'] = [];
   const tree = [sessionEntry(rootId), childEntry()];
   // another top-level session, the executor's, which GET /sessions lists beside the root's tree
-  const receiver = sessionEntry(receiverId, {
-    agentId: 1,
-    title: 'Release conductor',
-    ownCostMicros: 0,
-    subtreeCostMicros: 0,
-  });
+  const receiver = receiverEntry();
   // the planner works in two projects, listed with the one the root session runs in second, so a
   // start that defaults to the first project of the agent shows up as the wrong one
   const [firstProject] = library.library.projects;
@@ -388,13 +391,17 @@ export const HubHarness = ({
   transport,
   entry,
   children,
+  client: given,
 }: {
   readonly transport: Transport;
   readonly entry: string;
   readonly children: ReactElement;
+  /** A client the test holds, to seed or read the cache; a fresh one when left out. */
+  readonly client?: QueryClient;
 }): ReactElement => {
   const [client] = useState(
     () =>
+      given ??
       new QueryClient({
         defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
       }),
@@ -414,11 +421,13 @@ export const HubHarness = ({
 export const SessionsHarness = ({
   transport,
   entry,
+  client,
 }: {
   readonly transport: Transport;
   readonly entry: string;
+  readonly client?: QueryClient;
 }): ReactElement => (
-  <HubHarness transport={transport} entry={entry}>
+  <HubHarness transport={transport} entry={entry} {...(client === undefined ? {} : { client })}>
     <SessionsPage />
   </HubHarness>
 );

@@ -154,10 +154,8 @@ export const HandoverDialog = ({ session, known, onClose }: HandoverDialogProps)
 
   const submit = (): void => {
     if (blocked === null && receiver !== undefined) {
-      handOver.mutate(
-        { sessionId: session.id, toSessionId: receiver.sessionId, note },
-        { onSuccess: onClose },
-      );
+      // no callback here: the row the answer swaps in closes the dialog (HandoverControls)
+      handOver.mutate({ sessionId: session.id, toSessionId: receiver.sessionId, note });
     }
   };
 

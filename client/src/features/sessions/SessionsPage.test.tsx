@@ -1,11 +1,16 @@
+import { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import { sessionKeys } from './api/cache';
+import type { SessionTreeEntry } from './api/types';
 import {
   childEntry,
   childId,
   fakeSessionsServer,
+  receiverEntry,
+  receiverId,
   refusedAgentId,
   refusedHandoverMessage,
   refusedStartMessage,
@@ -503,11 +508,29 @@ test('Pause holds the session, a message sent while held waits with no Force sen
 const getReads = (server: ReturnType<typeof fakeSessionsServer>): number =>
   server.requests.filter((request) => request.method === 'GET').length;
 
-// Bug: a hand-over that lets an empty note through, or whose answered row is not swapped in (or is followed by a refetch), leaves the header showing Hand to… on a session the agent already holds. Tier: Medium (the hand-over user flow).
+const treeIds = (client: QueryClient, rootOf: string): Array<string> =>
+  (client.getQueryData<Array<SessionTreeEntry>>(sessionKeys.tree(rootOf)) ?? []).map(
+    (row) => row.id,
+  );
+
+// Bug: a hand-over that lets an empty note through, or whose answered row is not swapped in (or is followed by a refetch), leaves the header showing Hand to… on a session the agent already holds; a take-back that leaves the session in the receiver's tree, or a hand-over that adds it without its agents or loses its cost, misreports who is running what. Tier: Medium (the hand-over user flow).
 test('hand a session over with a note, then take it back: the header swaps with no refetch', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
-  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  // the receiver's tree is held, as when its session was open earlier
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  client.setQueryData(sessionKeys.tree(receiverId), [receiverEntry()]);
+  render(
+    <SessionsHarness
+      transport={server.transport}
+      entry={`/sessions?id=${rootId}`}
+      client={client}
+    />,
+  );
+  await screen.findByRole('button', { name: 'Hand to…' });
+  expect(screen.getAllByText('$0.42').length).toBeGreaterThan(0);
 
   await user.click(await screen.findByRole('button', { name: 'Hand to…' }));
   const dialog = await screen.findByRole('dialog', { name: /^Hand .* to…$/ });
@@ -539,10 +562,16 @@ test('hand a session over with a note, then take it back: the header swaps with 
   expect(screen.getByText(/handed to executor/)).toBeDefined();
   expect(server.requests.at(-1)).toEqual({ method: 'POST', path: `/sessions/${rootId}/handover` });
   expect(getReads(server)).toBe(readsBefore);
+  // the session joins the receiver's tree with the agent it dispatched, and keeps its cost
+  expect(treeIds(client, receiverId)).toEqual([receiverId, rootId, childId]);
+  expect(screen.getAllByText('$0.42').length).toBeGreaterThan(0);
 
   await user.click(screen.getByRole('button', { name: 'Take back' }));
   await screen.findByRole('button', { name: 'Hand to…' });
   expect(screen.queryByText('Handed to executor')).toBeNull();
+  expect(screen.queryByText(/handed to executor/)).toBeNull();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(treeIds(client, receiverId)).toEqual([receiverId]);
   expect(server.requests.at(-1)).toEqual({
     method: 'DELETE',
     path: `/sessions/${rootId}/handover`,

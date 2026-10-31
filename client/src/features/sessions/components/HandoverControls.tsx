@@ -36,6 +36,11 @@ export const HandoverControls = ({
   takingBack,
 }: HandoverControlsProps): ReactElement | null => {
   const [open, setOpen] = useState(false);
+  // a hand-over that lands closes the dialog: its row says so, whether or not a callback of the
+  // request outlives the dialog, so Take back cannot find it still open
+  if (open && session.handedTo !== null) {
+    setOpen(false);
+  }
   if (session.handedTo !== null) {
     return (
       <>

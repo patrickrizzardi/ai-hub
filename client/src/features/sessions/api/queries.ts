@@ -136,6 +136,12 @@ export const useHandOver = (): UseMutationResult<SessionView, ApiError, HandOver
     mutationFn: async ({ sessionId, toSessionId, note }) =>
       request<SessionView>('POST', `/sessions/${sessionId}/handover`, { toSessionId, note }),
     onSuccess: (session) => swapSessionView(client, session),
+    // a receiver that closed meanwhile: read the list again so it drops out before a retry
+    onError: async (error, { sessionId }) => {
+      if (error.status === 409) {
+        await client.invalidateQueries({ queryKey: sessionKeys.handoverReceivers(sessionId) });
+      }
+    },
   });
 };
 
