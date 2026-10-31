@@ -10,6 +10,7 @@ import { DISPATCH_AGENT_DESCRIPTION } from '../modules/claude/tools/dispatchAgen
 import { RUN_NUDGE_MESSAGE } from '../modules/sessions/hubMessage';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import type { Sender } from '../../shared/validation/Transcript';
+import type { SessionMode, SessionView } from '../../shared/validation/Session';
 import * as v from 'valibot';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
@@ -332,7 +333,8 @@ describe('what the org chart lets a dispatcher reach', () => {
   // deadlock reason; a removed line still reaching what was dispatched along it; a session whose
   // seat lost its lines, or the seat itself, after it started still dispatching with the tools it
   // was granted at the start; pause_agent or resume_agent reaching a session stop_agent cannot, or
-  // refused for the child it can.
+  // refused for the child it can; a session the owner handed to the caller reached any differently
+  // from one it dispatched.
   test(
     'reaches only what its own delegate lines point at, and what it dispatched along them',
     async () => {
@@ -403,6 +405,22 @@ describe('what the org chart lets a dispatcher reach', () => {
         }
       }
 
+      // handed over by its owner (sessions/handover.ts), the sibling is reached like the lead
+      const handed = await h.api(w.user, 'POST', `/api/v1/sessions/${sibling.sessionId}/handover`, {
+        toSessionId: manager.sessionId,
+        note: 'Yours now.',
+      });
+      expect(handed.status).toBe(200);
+      expect(textOf(await call('agent_status', { sessionIds: [sibling.sessionId] }))).toContain(
+        'running',
+      );
+      expect(textOf(await call('pause_agent', { sessionId: sibling.sessionId }))).toStartWith(
+        `Session ${sibling.sessionId}: pausing.`,
+      );
+      expect(textOf(await call('resume_agent', { sessionId: sibling.sessionId }))).toBe(
+        `Session ${sibling.sessionId}: resumed; no message was waiting for it.`,
+      );
+
       const notOnLine = await call('dispatch_agent', {
         agentId: tester,
         projectId: w.alpha,
@@ -460,8 +478,9 @@ describe('what the org chart lets a dispatcher reach', () => {
         'Dispatch refused: your agent has no seat in the org chart, so there are no agents you may dispatch.',
       );
 
-      // nothing refused reached a run
-      expect([foreign.sent, sibling.sent, manager.sent]).toEqual([[], [], []]);
+      // nothing refused reached a run; the manager was sent the hand-over alone
+      await until(() => manager.sent[0]);
+      expect([foreign.sent, sibling.sent, manager.sent.length]).toEqual([[], [], 1]);
       expect(runs.filter((run) => run.prompt === 'hi')).toEqual([]);
       for (const gate of ['reach-g', 'reach-l', 'reach-f', 'reach-s', 'reach-m']) {
         release(gate);
@@ -1418,4 +1437,227 @@ describe("the hub tools in an agent's context breakdown", () => {
     },
     LIVENESS,
   );
+});
+
+describe('handing a session over', () => {
+  // The owner's hand-over (sessions/handover.ts), through the real HTTP layer.
+  const handOver = async (user: number, sessionId: string, toSessionId: string, note = 'Over.') =>
+    h.api(user, 'POST', `/api/v1/sessions/${sessionId}/handover`, { toSessionId, note });
+
+  // A stored mode no owner-started session can reach through the hub, written to test its refusal.
+  const storeMode = async (sessionId: string, mode: SessionMode): Promise<void> => {
+    const { default: Session } = await import('../database/models/Session');
+    await Session.update({ mode }, { where: { id: sessionId } });
+  };
+
+  // High tier (who may reach whom, and a write to a session's parent). Bug caught, one row each: a
+  // session handed over that an agent dispatched, that is handed over already or is not a work
+  // session; a receiver that is not a work session, sits below the session (a loop, itself
+  // included), has no delegate line to it or holds no dispatcher tools; another user's session or
+  // receiver told apart from a missing one; an empty note accepted; a take-back of a session not
+  // handed over; and the receivers list disagreeing with the gate.
+  test('refuses each rule with its reason and lists exactly the sessions that pass', async () => {
+    const w = await setUp();
+    const other = await setUp();
+    const boss = await extraAgent(w, 'Boss', ['Read', ...HUB_TOOLS]);
+    const helper = await extraAgent(w, 'Helper', ['Read']);
+    const bossSeat = await seat(w.user, boss);
+    const helperSeat = await seat(w.user, helper);
+    // started before its seat had a line, so it holds no dispatcher tools
+    const toolless = await startOwn(w.user, boss, w.alpha, 'ho-boss');
+    await line(w.user, bossSeat, helperSeat);
+    const helped = await startOwn(w.user, helper, w.alpha, 'ho-helped');
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-table');
+    const own = await startOwn(w.user, w.worker, w.alpha, 'ho-own');
+    const consult = await startOwn(w.user, w.worker, w.alpha, 'ho-consult');
+    const brief = await startOwn(w.user, w.manager, w.alpha, 'ho-brief');
+    const foreign = await startOwn(other.user, other.manager, other.alpha, 'ho-foreign');
+    await Promise.all([
+      storeMode(consult.sessionId, 'consult'),
+      storeMode(brief.sessionId, 'brief'),
+    ]);
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'ho-child',
+      }),
+    );
+
+    const receivers = await h.api(
+      w.user,
+      'GET',
+      `/api/v1/sessions/${own.sessionId}/handover-receivers`,
+    );
+    expect(receivers.json).toEqual({
+      receivers: [
+        {
+          sessionId: manager.sessionId,
+          title: 'GATE ho-table',
+          agentId: w.manager,
+          agentName: 'Manager',
+          state: 'running',
+        },
+      ],
+    });
+
+    const id = (run: Run): string => run.sessionId;
+    for (const [why, user, sessionId, to, status, error] of [
+      [
+        'dispatched',
+        w.user,
+        child,
+        id(manager),
+        409,
+        "This session already has a dispatcher: an agent started it, so it is that agent's.",
+      ],
+      ['not work', w.user, id(consult), id(manager), 409, 'This session is not a work session.'],
+      [
+        'receiver not work',
+        w.user,
+        id(own),
+        id(brief),
+        409,
+        'The receiving session is not a work session.',
+      ],
+      [
+        'itself',
+        w.user,
+        id(manager),
+        id(manager),
+        409,
+        'That would make a loop: the receiving session is this session or one below it.',
+      ],
+      [
+        'below it',
+        w.user,
+        id(manager),
+        child,
+        409,
+        'That would make a loop: the receiving session is this session or one below it.',
+      ],
+      [
+        'no line',
+        w.user,
+        id(manager),
+        id(own),
+        409,
+        "The receiving session's agent has no delegate line to this session's agent in the org chart.",
+      ],
+      [
+        'no tools',
+        w.user,
+        id(helped),
+        id(toolless),
+        409,
+        "The receiving session has no dispatcher tools: it started before its agent's delegate lines were drawn. Start a new session of that agent and hand it this one.",
+      ],
+      ['foreign session', other.user, id(own), id(manager), 404, 'No such session'],
+      ['foreign receiver', w.user, id(own), id(foreign), 404, 'No such session'],
+      ['eligible', w.user, id(own), id(manager), 200, undefined],
+      ['handed already', w.user, id(own), id(manager), 409, 'This session is already handed over.'],
+    ] as const) {
+      const answer = await handOver(user, sessionId, to);
+      expect([why, answer.status, answer.json.error]).toEqual([why, status, error]);
+    }
+    expect((await handOver(w.user, id(consult), id(manager), '  ')).status).toBe(400);
+    const notHanded = await h.api(w.user, 'DELETE', `/api/v1/sessions/${child}/handover`);
+    expect([notHanded.status, notHanded.json.error]).toEqual([
+      409,
+      'This session is not handed over.',
+    ]);
+    const listed = async (user: number, sessionId: string) =>
+      h.api(user, 'GET', `/api/v1/sessions/${sessionId}/handover-receivers`);
+    expect((await listed(w.user, helped.sessionId)).json).toEqual({ receivers: [] });
+    expect((await listed(other.user, own.sessionId)).status).toBe(404);
+    release('ho-table');
+  });
+
+  // High tier (a write to who reaches a session). Bug caught: the receiver not told, or told
+  // without the session, its agent, its project or the note; the receiver's own tools not reaching
+  // what it was handed; a handed session dropped from the owner's top-level list or missing under
+  // the receiver; the handed session's row not pushed; only the first of its reports reaching the
+  // receiver (the owner's own messages set no dispatcher).
+  test('the receiver is told once, reaches the session and gets its reports', async () => {
+    const w = await setUp();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-flow');
+    const own = await startOwn(w.user, w.worker, w.alpha, 'Fix the fence.');
+    // its first run settles before the hand-over, so its report is nobody's
+    await until(() => (own.finished ? true : undefined));
+    await h.api(w.user, 'GET', '/api/v1/health');
+    const handed = await handOver(w.user, own.sessionId, manager.sessionId, 'Finish the gate.');
+    expect([handed.status, handed.json.handedTo, handed.json.parentSessionId]).toEqual([
+      200,
+      manager.sessionId,
+      manager.sessionId,
+    ]);
+    const note = await until(() => manager.sent[0]);
+    expect(note).toStartWith(
+      `<hub-message>\nThe user handed you a session they started: session ${own.sessionId} "Fix the fence.", agent Worker, in project alpha.`,
+    );
+    expect(note).toEndWith("The user's note:\nFinish the gate.\n</hub-message>");
+    await socket.next(
+      (m) => m.type === 'rowUpdated' && m.row.id === own.sessionId && m.row.handedTo !== null,
+    );
+
+    const call = toolsOf(manager);
+    expect(textOf(await call('agent_status', { sessionIds: [own.sessionId] }))).toStartWith(
+      `Session ${own.sessionId} "Fix the fence.": `,
+    );
+    const topLevel = await h.api(w.user, 'GET', '/api/v1/sessions?topLevel=true');
+    expect(topLevel.json.map((view: SessionView) => [view.id, view.handedTo]).toSorted()).toEqual(
+      [
+        [manager.sessionId, null],
+        [own.sessionId, manager.sessionId],
+      ].toSorted(),
+    );
+    const children = await h.api(w.user, 'GET', `/api/v1/sessions/${manager.sessionId}/children`);
+    expect(children.json.map((view: SessionView) => view.id)).toEqual([own.sessionId]);
+
+    // its closing replies report up, after the receiver's message and after the owner's alike
+    await call('dispatch_agent', { sessionId: own.sessionId, text: 'Next step.' });
+    expect(await until(() => manager.sent[1])).toContain('done: Next step.');
+    socket.send({ type: 'send', sessionId: own.sessionId, text: 'Owner step.' });
+    expect(await until(() => manager.sent[2])).toContain('done: Owner step.');
+    await socket.close();
+    release('ho-flow');
+  });
+
+  // High tier (a write to who reaches a session). Bug caught: a take-back that leaves the session
+  // reachable by the receiver or listed under it; one that stops the session's own run; the
+  // receiver's wait on it left hanging or ended without the take-back's report; no failure flow
+  // to the receiver, or a flow sent for the hand-over's note.
+  test("taking it back ends the receiver's wait and its reach", async () => {
+    const w = await setUp();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE back-m');
+    const own = await startOwn(w.user, w.worker, w.alpha, 'GATE back-w');
+    expect((await handOver(w.user, own.sessionId, manager.sessionId)).status).toBe(200);
+    const call = toolsOf(manager);
+    const waited = call('wait_for_agents', { sessionIds: [own.sessionId] });
+    const managerView = async (): Promise<SessionView> =>
+      (await h.api(w.user, 'GET', `/api/v1/sessions/${manager.sessionId}`)).json as SessionView;
+    let view = await managerView();
+    while (view.state !== 'waiting') view = await managerView();
+
+    const back = await h.api(w.user, 'DELETE', `/api/v1/sessions/${own.sessionId}/handover`);
+    expect([back.status, back.json.handedTo, back.json.parentSessionId]).toEqual([200, null, null]);
+    expect(textOf(await waited)).toBe(
+      `Session ${own.sessionId}: stopped before it finished. Ran 0 s, used 0 tokens (input 0, output 0, cache read 0, cache write 0).\nIts closing reply:\ntaken back by its owner; it is no longer yours`,
+    );
+    expect(await flowsOn(w.user, socket, 1)).toEqual([
+      [own.sessionId, manager.sessionId, 'delegate', 'failure'],
+    ]);
+    expect(textOf(await call('agent_status', { sessionIds: [own.sessionId] }))).toBe(
+      'Status refused: No such session',
+    );
+    const children = await h.api(w.user, 'GET', `/api/v1/sessions/${manager.sessionId}/children`);
+    expect([own.cancelled, children.json]).toEqual([false, []]);
+    await socket.close();
+    release('back-w');
+    release('back-m');
+  });
 });

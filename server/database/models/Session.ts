@@ -25,6 +25,7 @@ export default class Session
   declare readonly grantedHubTools: Array<HubToolName>;
   declare readonly mode: SessionMode;
   declare readonly paused: boolean;
+  declare readonly handedOver: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -99,6 +100,13 @@ Session.init(
     // Set while the session is paused (migration 43, sessions/pause.ts); a view reads its `pause`
     // from it and never shows it as it is.
     paused: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    // Set while the owner has handed the session to the session its parent names (migration 44,
+    // sessions/handover.ts); a view reads its `handedTo` from it and never shows it as it is.
+    handedOver: {
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,

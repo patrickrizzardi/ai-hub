@@ -103,6 +103,23 @@ export const questionMessage = (question: AskedQuestion): string =>
     CLOSE,
   ].join('\n');
 
+/*
+ * The hand-over (handover.ts): the owner handed the receiver a session they started, with a note.
+ * One block, the note inside it, so the receiver's transcript shows it as the hub's; the note is
+ * all the receiver is told of what the session did before.
+ */
+export const handoverMessage = (
+  session: { id: string; title: string | null; agentName: string; projectName: string },
+  note: string,
+): string =>
+  [
+    OPEN,
+    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${session.title}"`}, agent ${session.agentName}, in project ${session.projectName}. This message is from the hub; the note below is the user's.`,
+    'It is yours now, as if you had dispatched it: dispatch_agent with this sessionId sends to it, wait_for_agents, agent_status, stop_agent, pause_agent and resume_agent reach it, and its results reach you. You have not seen anything it did before now; the note is what you are told of it. The user may take it back, and you are told when they do.',
+    `The user's note:\n${note}`,
+    CLOSE,
+  ].join('\n');
+
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');
 

@@ -5,28 +5,40 @@ import {
   findSession,
   findTree,
 } from '../../modules/sessions/sessions';
+import {
+  findHandoverReceivers,
+  handOverSession,
+  takeBackSession,
+} from '../../modules/sessions/handover';
 import { findSessionRequests } from '../../modules/sessions/requests';
 import { findSessionContext } from '../../modules/sessions/sessionContext';
 import { findSessionRuns } from '../../modules/sessions/runs';
 import { findTranscript } from '../../modules/sessions/transcript';
 import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdown';
-import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
+import type {
+  HandoverReceivers,
+  SessionTreeEntry,
+  SessionView,
+} from '../../../shared/validation/Session';
 import type { SessionRequests } from '../../../shared/validation/SessionRequest';
 import type { SessionRuns } from '../../../shared/validation/Run';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import type { AuthedContext } from '../hooks/auth';
 
-// /sessions: read only. A session is created by its first message on the websocket
-// (modules/sessions/dispatch.ts), and this is where a client reloads what it missed while away:
-// the conversation so far, in pages, at /sessions/:id/messages. Every session view carries its
-// state and its last run's outcome (shared/validation/Session.ts). /sessions?topLevel=true lists
-// only the sessions the user started, /sessions/:id/children the ones a session dispatched, and
-// /sessions/:id/tree the session with everything below it and what each part cost.
+// /sessions: read only, but for the hand-over. A session is created by its first message on the
+// websocket (modules/sessions/dispatch.ts), and this is where a client reloads what it missed while
+// away: the conversation so far, in pages, at /sessions/:id/messages. Every session view carries
+// its state and its last run's outcome (shared/validation/Session.ts). /sessions?topLevel=true
+// lists only the sessions the user started, /sessions/:id/children the ones a session dispatched,
+// and /sessions/:id/tree the session with everything below it and what each part cost.
 // /sessions/:id/runs lists the session's runs and how each ended (modules/sessions/runs.ts), and
 // /sessions/:id/requests its API requests with their prompt-cache numbers
 // (modules/sessions/requests.ts), and /sessions/:id/context-breakdown what the session was sent
 // before its conversation, the org chart text it started with included
-// (modules/sessions/sessionContext.ts).
+// (modules/sessions/sessionContext.ts). /sessions/:id/handover hands a session the user started to
+// one of their agents' sessions (POST) and takes it back (DELETE), each answering the session's
+// view, and /sessions/:id/handover-receivers lists the sessions it may go to
+// (modules/sessions/handover.ts).
 export const registerSessionRoutes = (api: RouteGroup): void => {
   api.get('/sessions', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
     findAllSessions(ctx.state.userId, ctx.request.query),
@@ -57,6 +69,20 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
     '/sessions/:id/context-breakdown',
     async (ctx: AuthedContext): Promise<ContextBreakdown> =>
       findSessionContext(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
+
+  api.post('/sessions/:id/handover', async (ctx: AuthedContext): Promise<SessionView> =>
+    handOverSession(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+  );
+
+  api.delete('/sessions/:id/handover', async (ctx: AuthedContext): Promise<SessionView> =>
+    takeBackSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
+
+  api.get(
+    '/sessions/:id/handover-receivers',
+    async (ctx: AuthedContext): Promise<HandoverReceivers> =>
+      findHandoverReceivers(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
   );
 
   // each API request of the session with its prompt-cache numbers, in pages

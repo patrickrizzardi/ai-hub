@@ -45,6 +45,10 @@ export const SessionSchema = v.object({
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
   // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
   paused: v.boolean(),
+  // Set while the owner has handed the session to the session parentSessionId names (migration 44,
+  // server/modules/sessions/handover.ts). Never sent to a client as it is: a view carries
+  // `handedTo`, read from it (SessionViewSchema below).
+  handedOver: v.boolean(),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -64,6 +68,7 @@ export type SessionCreationAttributes = Optional<
   | 'grantedHubTools'
   | 'mode'
   | 'paused'
+  | 'handedOver'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -104,6 +109,10 @@ export type SessionCreationAttributes = Optional<
  *                 Read from the stored pause (migration 43) and whether a run is open, so a session
  *                 whose run closes while it is paused goes from pausing straight to paused. The
  *                 pause survives a hub restart; what was held does not
+ *  - handedTo     the session the owner handed this one to (POST /sessions/:id/handover), while it
+ *                 is handed over; null otherwise, a session an agent dispatched included. While it is
+ *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
+ *                 with its hub tools and gets its reports
  *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
  *                 dispatcher to approve its back brief
  *  - stale        true when something the session's system prompt was built from has been edited
@@ -149,6 +158,7 @@ export const SessionViewSchema = v.object({
     'lineContext',
     'grantedHubTools',
     'paused',
+    'handedOver',
     'createdAt',
     'updatedAt',
   ]).entries,
@@ -156,6 +166,7 @@ export const SessionViewSchema = v.object({
   updatedAt: v.string(),
   state: SessionStateSchema,
   pause: SessionPauseSchema,
+  handedTo: v.nullable(v.pipe(v.string(), v.uuid())),
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
   runCount: count,
@@ -167,7 +178,8 @@ export const SessionViewSchema = v.object({
 export type SessionView = v.InferOutput<typeof SessionViewSchema>;
 
 /*
- * GET /api/v1/sessions?topLevel=true: only the sessions no agent dispatched (no parent). Absent or
+ * GET /api/v1/sessions?topLevel=true: only the sessions no agent dispatched: those with no parent,
+ * and those the owner handed over (handedTo set), which stay in the owner's own list. Absent or
  * false lists every session.
  */
 export const SessionsQuerySchema = v.object({
@@ -189,3 +201,43 @@ export const SessionTreeEntrySchema = v.object({
 });
 
 export type SessionTreeEntry = v.InferOutput<typeof SessionTreeEntrySchema>;
+
+/*
+ * Handing a session the owner started to one of their agents' sessions above it in the org chart
+ * (server/modules/sessions/handover.ts):
+ *
+ *  POST   /api/v1/sessions/:id/handover            HandoverBody, answers the session's SessionView
+ *  DELETE /api/v1/sessions/:id/handover            takes it back, answers the SessionView
+ *  GET    /api/v1/sessions/:id/handover-receivers  HandoverReceivers, the sessions it may go to now
+ *
+ * The note is what the receiving agent is told, and all it is told, of the session's history: it is
+ * required, trimmed, and as long as a message to an agent may be.
+ */
+export const HandoverBodySchema = v.object({
+  toSessionId: v.pipe(v.string(), v.uuid('toSessionId must be a session id')),
+  note: v.pipe(
+    v.string(),
+    v.trim(),
+    v.nonEmpty('A hand-over needs a note'),
+    v.maxLength(100_000, 'The note is too long'),
+  ),
+});
+
+export type HandoverBody = v.InferOutput<typeof HandoverBodySchema>;
+
+export const HandoverReceiverSchema = v.object({
+  sessionId: v.pipe(v.string(), v.uuid()),
+  title: v.nullable(v.string()),
+  agentId: v.number(),
+  agentName: v.string(),
+  state: SessionStateSchema,
+});
+
+export type HandoverReceiver = v.InferOutput<typeof HandoverReceiverSchema>;
+
+// Newest activity first.
+export const HandoverReceiversSchema = v.object({
+  receivers: v.array(HandoverReceiverSchema),
+});
+
+export type HandoverReceivers = v.InferOutput<typeof HandoverReceiversSchema>;

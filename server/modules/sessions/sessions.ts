@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { QueryTypes } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
@@ -123,6 +123,8 @@ const toView = (
   state: activity?.state ?? 'idle',
   // read from the same state as `state`, so the two never disagree within one row
   pause: pauseOf(session.paused, (activity?.state ?? 'idle') !== 'idle'),
+  // a parent the owner set by handing the session over, never a dispatcher (handover.ts)
+  handedTo: session.handedOver ? session.parentSessionId : null,
   lastOutcome: activity?.lastOutcome ?? null,
   lastRunAt: activity?.lastRunAt?.toISOString() ?? null,
   runCount: activity?.runCount ?? 0,
@@ -152,7 +154,8 @@ export const ownedSession = async (userId: number, id: string): Promise<Session>
 };
 
 // Newest activity first; updatedAt is bumped by every finished turn. topLevel=true keeps only the
-// sessions no agent dispatched; an invalid query throws ValiError (400).
+// sessions no agent dispatched: no parent, or one the owner handed it to (handover.ts); an invalid
+// query throws ValiError (400).
 export const findAllSessions = async (
   userId: number,
   input: unknown = {},
@@ -160,7 +163,10 @@ export const findAllSessions = async (
   const { topLevel } = v.parse(SessionsQuerySchema, input);
   return viewsOf(
     await Session.findAll({
-      where: topLevel === 'true' ? { userId, parentSessionId: null } : { userId },
+      where:
+        topLevel === 'true'
+          ? { userId, [Op.or]: [{ parentSessionId: null }, { handedOver: true }] }
+          : { userId },
       order: [['updatedAt', 'DESC']],
     }),
   );
@@ -328,8 +334,9 @@ WITH RECURSIVE "up" AS (
 )
 SELECT "id", "userId" FROM "up" WHERE "userId" IS NOT NULL`;
 
-// A usage row of the session landed: its own cost moved, and the subtree cost of every session
-// above it, so each of those is pushed once (coalesced per session by pushView), and nothing else.
+// The session's cost reached the sessions above it anew: its own cost and the subtree cost of every
+// session above it moved, so each of those is pushed once (coalesced per session by pushView), and
+// nothing else.
 const pushCostChange = async (sessionId: string): Promise<void> => {
   const rows = await sequelize.query<{ id: string; userId: number }>(ANCESTRY_SQL, {
     replacements: { sessionId },
@@ -338,13 +345,17 @@ const pushCostChange = async (sessionId: string): Promise<void> => {
   for (const { id, userId } of rows) publishSessionUpdated(userId, id);
 };
 
+// Pushes the session and every session above it (pushCostChange): after a usage row of it, and
+// after it is handed over or taken back (handover.ts), which moves its costs to another line.
+export const publishSessionAndAbove = (sessionId: string): void => {
+  pushCostChange(sessionId).catch((error: unknown) => {
+    console.error(`Pushing the costs of session ${sessionId} failed`, error);
+  });
+};
+
 // Pushes a session's tree entry when a run of it opens or closes, and the entries of it and every
 // session above it when a usage row of it is written; the app wires it once at start.
 export const watchSessions = (): void => {
   onRunChange(publishSessionUpdated);
-  onUsageRecorded((sessionId) => {
-    pushCostChange(sessionId).catch((error: unknown) => {
-      console.error(`Pushing the costs of session ${sessionId} failed`, error);
-    });
-  });
+  onUsageRecorded(publishSessionAndAbove);
 };

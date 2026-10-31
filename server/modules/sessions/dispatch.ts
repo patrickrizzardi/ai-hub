@@ -406,7 +406,16 @@ const hubToolsOf = async (
     limits,
     dispatch: async (input, text, attachChild, fromSessionId) =>
       // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
-      dispatch({ ...input, text, attach: attachChild, fromSessionId }, runner, picker),
+      dispatch(
+        {
+          ...input,
+          text,
+          attach: attachChild,
+          ...(fromSessionId === null ? {} : { fromSessionId }),
+        },
+        runner,
+        picker,
+      ),
   });
   return hubToolsFor(granted, { ...ops, ...pauseOps({ userId, sessionId, agentId }) }, limits);
 };

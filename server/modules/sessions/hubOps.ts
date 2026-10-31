@@ -24,6 +24,8 @@ import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reac
 import { hubSettings } from '../settings/hubSettings';
 import { briefedSend, briefedStart } from './backBrief';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
+import { awaitTakeBack, inboxOf, setInbox } from './inbox';
+import type { TakeBackWaiter } from './inbox';
 import {
   answerQuestion,
   markDelivered,
@@ -35,6 +37,7 @@ import {
 } from './questions';
 import type { Question } from './questions';
 import { awaitReport, lastActivity, messageFlow, reportTo } from './reports';
+import type { ReportWaiter } from './reports';
 import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto } from './turns';
@@ -98,7 +101,7 @@ export interface HubContext extends HubCaller {
   attach: (sessionId: string) => Emit;
   // the run's hub tool limits, the same the tools were built with (claude/tools/settings.ts)
   limits: HubToolLimits;
-  // dispatch.ts's dispatch, bound to the caller's runner and picker; the message is fromSessionId's
+  // dispatch.ts's dispatch with the caller's runner and picker; sent by fromSessionId, null the hub
   dispatch: (
     input:
       | {
@@ -120,7 +123,7 @@ export interface HubContext extends HubCaller {
         },
     text: string,
     attach: (sessionId: string) => Emit,
-    fromSessionId: string,
+    fromSessionId: string | null,
   ) => Promise<string>;
 }
 
@@ -408,13 +411,13 @@ export const reservePlaces = async (
 };
 
 // A hub message into the caller's own session, sent by another session: the report of one it
-// dispatched (a wake-up), or a question one asks it.
-const toCaller = async (ctx: HubContext, text: string, fromSessionId: string): Promise<string> =>
+// dispatched (a wake-up), or a question one asks it; with no sender, the hub's own (a hand-over).
+const toCaller = async (ctx: HubContext, text: string, from: string | null): Promise<string> =>
   ctx.dispatch(
     { userId: ctx.userId, sessionId: ctx.sessionId, interrupt: false, skipRelevance: true },
     text,
     ctx.attach,
-    fromSessionId,
+    from,
   );
 
 // Hands a resolved request to dispatch.ts under both limits, with the session's report bound to come
@@ -479,13 +482,18 @@ const createWait =
     }
     // from the busy check to the waiter's registration nothing awaits, so no settle slips between
     const entries = new Map<string, WaitEntry>();
-    const pending = new Map<string, ReturnType<typeof awaitReport>>();
+    // each with the owner taking it back (handover.ts), which ends the wait on it as a report would
+    const pending = new Map<string, { waiter: ReportWaiter; back: TakeBackWaiter }>();
     for (const id of ids) {
-      if (isBusy(id)) pending.set(id, awaitReport(id));
-      else entries.set(id, { sessionId: id, state: 'idle' });
+      if (isBusy(id)) {
+        const waiter = awaitReport(id);
+        pending.set(id, { waiter, back: awaitTakeBack(id, () => waiter.taken() !== null) });
+      } else entries.set(id, { sessionId: id, state: 'idle' });
     }
     const enough = new AbortController();
-    const reports = [...pending.values()].map(async (waiter) => waiter.report);
+    const reports = [...pending.values()].map(async ({ waiter, back }) =>
+      Promise.race([waiter.report, back.report]),
+    );
     (until === 'any' ? Promise.race(reports) : Promise.all(reports)).then(
       () => {
         enough.abort();
@@ -514,10 +522,11 @@ const createWait =
     listening.stop();
     const asked = questionsFor(caller.sessionId);
     for (const question of asked) markDelivered(question.id);
-    // a report already handed over is this wait's; the rest go on to their dispatcher
-    for (const [id, waiter] of pending) {
-      const report = waiter.taken();
-      if (report === null) waiter.cancel();
+    // a report or take-back already handed over is this wait's; the rest go on to their dispatcher
+    for (const [id, { waiter, back }] of pending) {
+      back.stop();
+      const report = waiter.taken() ?? back.taken();
+      if (waiter.taken() === null) waiter.cancel();
       entries.set(
         id,
         report === null
@@ -591,14 +600,6 @@ const askedOf = ({ id, askerId, askerName, text }: Question): AskedQuestion => (
 });
 
 /*
- * How to hand a hub message to a session that is not running, by its id: the dispatch its own hub
- * ops were built with, so a question starts its run the way a wake-up does (sendResolved). Set
- * each time a session's tools are built; only a session with hub tools can have dispatched an
- * agent that asks it something.
- */
-const inboxes = new Map<string, (text: string, fromSessionId: string) => Promise<void>>();
-
-/*
  * Puts a question nobody's wait took in front of the session asked: into its running run, marked
  * delivered when the SDK reports the message delivered; else as the first message of a new run,
  * which has nothing queued ahead of it and is delivered as the run starts. A paused session holds
@@ -611,7 +612,7 @@ const sendQuestion = async (question: Question): Promise<void> => {
     markSent(question.id, sendId);
     return;
   }
-  const inbox = inboxes.get(question.answererId);
+  const inbox = inboxOf(question.answererId);
   if (inbox === undefined) return;
   const opensRun = !isBusy(question.answererId);
   await inbox(text, question.askerId);
@@ -733,7 +734,7 @@ const createStop =
 
 export const createHubOps = (ctx: HubContext): Omit<HubOps, 'pause' | 'resume'> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
-  inboxes.set(ctx.sessionId, async (text, fromSessionId) => {
+  setInbox(ctx.sessionId, async (text, fromSessionId) => {
     await toCaller(ctx, text, fromSessionId);
   });
   return {
