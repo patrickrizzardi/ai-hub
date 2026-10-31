@@ -1002,3 +1002,22 @@
   status step at a task's end, the `watch` tool and its default on the agent, and reports.ts
   routing wake-ups through watches instead of every settle.
 - **Trigger** — Work starting on the kanban/sprint board or task management.
+
+## New-session and Pause: four edges the hub's replies cannot settle yet
+
+- **What** — (1) Messages held by a paused session exist on the client only as live bubbles, so a
+  reconnect or reload while paused drops them from view although the hub still holds them; they
+  reappear once delivered, and the user may resend them meanwhile. (2) A pause or resume refused for a
+  session the user does not own answers with an id-less `error`, which the client pairs as the
+  refusal of the start or send waiting for a reply. (3) A half-open socket (or a `sent` frame that
+  fails its schema) leaves the start panel reading "Starting the session…" with no way out until the
+  socket closes. (4) The start panel's "Agent" and "First message" labels copy `Field`'s
+  label-with-tip styling rather than using it, because a radiogroup has no control id for `htmlFor`.
+- **Why deferred** — (1) needs the hub to expose held messages (a field or a route), (2) and (3) are
+  closed by the server echoing a client request id on every reply (the same fix the send-ack edges
+  entry names), and (4) is a cosmetic reuse miss with no behaviour behind it.
+- **Cost later** — (1) a held-messages field on SessionView plus rendering it; (2)(3) the echoed id
+  and a key swap in the reply pairing; (4) a `Field` variant labelling a group.
+- **Trigger** — A paused session seen without its held messages after a reload (1), a refused start
+  or send that the user did not cause (2), a start panel stuck on "Starting" (3), or the next change
+  to `Field` (4).
