@@ -26,6 +26,8 @@ export type LiveItem =
       turn: number;
       text: string;
       at: number;
+      /** The id the server gave the message in its `sent` ack; absent until the ack arrives. */
+      id?: string;
       /** The turn ended in an error, which stores nothing: the message never reached the agent. */
       undelivered?: boolean;
       anchor?: number;
@@ -68,6 +70,11 @@ export interface QueuedItem {
   readonly key: string;
   readonly text: string;
   readonly at: number;
+  /**
+   * The id the server gave the message in its `sent` ack, which the `messageDelivered` that hands
+   * it over carries. Absent until the ack arrives.
+   */
+  readonly id?: string;
   /** Force send was pressed for it: the interrupt that delivers it is on its way. */
   readonly interrupting: boolean;
 }
@@ -82,6 +89,12 @@ export interface LiveSession {
   readonly activity: 'thinking' | 'writing' | null;
   readonly items: ReadonlyArray<LiveItem>;
   readonly queued: ReadonlyArray<QueuedItem>;
+  /**
+   * Sends with text still waiting for the server's `sent` ack (or `error`), oldest first. Replies
+   * come back in send order, so the head is the send the next ack belongs to. `key` is the
+   * message's bubble, `at` when it was sent.
+   */
+  readonly awaiting: ReadonlyArray<{ readonly key: string; readonly at: number }>;
   readonly context: LiveContext | null;
   readonly totalUsd: number | null;
   readonly seq: number;
@@ -101,6 +114,7 @@ export const emptyLive: LiveSession = {
   activity: null,
   items: [],
   queued: [],
+  awaiting: [],
   context: null,
   totalUsd: null,
   seq: 0,
@@ -112,6 +126,13 @@ export type LiveAction =
   | { type: 'flow'; message: FlowMessage; at: number }
   /** The user sent `text`; `busy` is whether the agent was already working on something. */
   | { type: 'sent'; sessionId: string; text: string; busy: boolean; at: number }
+  /** The server accepted the oldest send still awaiting its ack and named the message `id`. */
+  | { type: 'acked'; sessionId: string; id: string }
+  /**
+   * The server refused a message and the frame does not say which: the refused one is taken to be
+   * the oldest send awaiting a reply, in any session, so it does not take the next send's ack.
+   */
+  | { type: 'refused' }
   | { type: 'forceSend'; sessionId: string; key: string }
   /** The user stopped the turn: messages still waiting for it are dropped with it. */
   | { type: 'cancelled'; sessionId: string; at: number }
@@ -230,6 +251,23 @@ const dropQueue = (s: LiveSession, why: string, at: number): LiveSession => {
   return { ...dropped, queued: [] };
 };
 
+/** Stamps the bubble of the oldest send awaiting an ack with the id the server gave it. */
+const acked = (s: LiveSession, id: string): LiveSession => {
+  const [head, ...rest] = s.awaiting;
+  if (head === undefined) {
+    return s;
+  }
+  // the bubble may be gone (the queue was dropped); the ack is still that send's, so it is consumed
+  return {
+    ...s,
+    awaiting: rest,
+    queued: s.queued.map((item) => (item.key === head.key ? { ...item, id } : item)),
+    items: s.items.map((item) =>
+      item.kind === 'user' && item.key === head.key ? { ...item, id } : item,
+    ),
+  };
+};
+
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;
 
 const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession => {
@@ -249,20 +287,17 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
     case 'cost':
       return { ...s, totalUsd: event.totalUsd };
     case 'messageDelivered': {
-      // The socket's `send` has no answer carrying the message's id, so the oldest waiting message
-      // is the one delivered: the hub hands them over in the order they were sent. A delivery with
-      // nothing waiting is a hub message (a report, an answer), which the transcript shows.
-      const [first, ...rest] = s.queued;
-      if (first === undefined) {
+      // A waiting message is matched by the id its `sent` ack gave it, whatever order the hub
+      // hands them over in. A delivery matching none is a hub message (a report, an answer),
+      // which the transcript shows.
+      const held = s.queued.find((item) => item.id === event.id);
+      if (held === undefined) {
         return running(s, at);
       }
-      return withItem({ ...running(s, at), queued: rest }, (key, turn) => ({
-        kind: 'user',
-        key,
-        turn,
-        text: first.text,
-        at,
-      }));
+      return withItem(
+        { ...running(s, at), queued: s.queued.filter((item) => item !== held) },
+        (key, turn) => ({ kind: 'user', key, turn, text: held.text, at, id: event.id }),
+      );
     }
     case 'rulesInjected':
       return event.rules.length === 0
@@ -358,23 +393,35 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
       return onFlow(s, action.message, action.at);
     case 'reset':
       return s;
-    case 'sent':
+    case 'sent': {
+      // a message that finds no turn running starts one, so it is shown as sent at once: no
+      // `messageDelivered` ever comes for it, and its ack only stamps the id
+      const awaiting = [...s.awaiting, { key: `live-${s.seq}`, at: action.at }];
       return action.busy || s.open
         ? {
             ...s,
             seq: s.seq + 1,
+            awaiting,
             queued: [
               ...s.queued,
               { key: `live-${s.seq}`, text: action.text, at: action.at, interrupting: false },
             ],
           }
-        : withItem(running(s, action.at), (key, turn) => ({
-            kind: 'user',
-            key,
-            turn,
-            text: action.text,
-            at: action.at,
-          }));
+        : {
+            ...withItem(running(s, action.at), (key, turn) => ({
+              kind: 'user',
+              key,
+              turn,
+              text: action.text,
+              at: action.at,
+            })),
+            awaiting,
+          };
+    }
+    case 'acked':
+      return acked(s, action.id);
+    case 'refused':
+      return s;
     case 'forceSend':
       return {
         ...s,
@@ -412,8 +459,10 @@ const sessionOf = (action: LiveAction): string | null => {
     case 'flow':
       return action.message.fromSessionId;
     case 'reset':
+    case 'refused':
       return null;
     case 'sent':
+    case 'acked':
     case 'forceSend':
     case 'cancelled':
     case 'settle':
@@ -421,6 +470,22 @@ const sessionOf = (action: LiveAction): string | null => {
     default:
       return assertNever(action);
   }
+};
+
+/** Drops the oldest send awaiting a reply, in any session: the one the server just refused. */
+const refusedSend = (state: LiveState): LiveState => {
+  let oldest: { id: string; at: number } | null = null;
+  for (const [id, s] of Object.entries(state)) {
+    const [head] = s.awaiting;
+    if (head !== undefined && (oldest === null || head.at < oldest.at)) {
+      oldest = { id, at: head.at };
+    }
+  }
+  if (oldest === null) {
+    return state;
+  }
+  const holder = state[oldest.id] ?? emptyLive;
+  return { ...state, [oldest.id]: { ...holder, awaiting: holder.awaiting.slice(1) } };
 };
 
 export const liveReducer = (state: LiveState, action: LiveAction): LiveState => {
@@ -433,8 +498,15 @@ export const liveReducer = (state: LiveState, action: LiveAction): LiveState => 
       ]),
     );
   }
+  if (action.type === 'refused') {
+    return refusedSend(state);
+  }
   const id = sessionOf(action);
   if (id === null) {
+    return state;
+  }
+  if (action.type === 'acked' && state[id] === undefined) {
+    // an ack for a session the page does not track (one it did not send to) has nothing to stamp
     return state;
   }
   return { ...state, [id]: reduceOne(state[id] ?? emptyLive, action) };

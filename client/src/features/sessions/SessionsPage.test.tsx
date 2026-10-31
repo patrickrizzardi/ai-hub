@@ -49,8 +49,8 @@ test('a pushed session row updates the tree and the stale marker with no refetch
   expect(treeReads(server)).toBe(readsBefore);
 });
 
-// Bug: Force send sends a plain message (so the agent's step is never stopped), or the nudge the hub injected never shows in the stream. Tier: Medium (the queued-message flow and the live notice).
-test('a message sent mid-turn queues, Force send sends it with interrupt, and a nudge shows', async () => {
+// Bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows. Tier: Medium (the queued-message flow and the live notice).
+test('a message sent mid-turn queues, Force send interrupts with no text, and a nudge shows', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -69,13 +69,18 @@ test('a message sent mid-turn queues, Force send sends it with interrupt, and a 
 
   // the agent is mid-turn, so the message waits and says what for
   await screen.findByText('You · queued');
+  await server.socket.acked();
   await user.click(screen.getByRole('button', { name: 'Force send' }));
   expect(server.socket.sent.at(-1)).toEqual({
     type: 'send',
     sessionId: rootId,
-    text: 'skip the e2e suite',
     interrupt: true,
   });
+
+  // the new turn hands over the queued message under the id the hub acked it with
+  await server.socket.push({ type: 'messageDelivered', sessionId: rootId, id: 'msg-1' });
+  expect(screen.queryByText('You · queued')).toBeNull();
+  expect(screen.getAllByText('skip the e2e suite')).toHaveLength(1);
 
   await server.socket.push({
     type: 'nudge',

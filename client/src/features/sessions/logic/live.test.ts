@@ -25,6 +25,9 @@ const sent = (text: string, busy = false): LiveAction => ({
   busy,
   at: 1_000,
 });
+const ack = (ackId: string): LiveAction => ({ type: 'acked', sessionId: id, id: ackId });
+const delivered = (deliveredId: string): LiveAction =>
+  event({ type: 'messageDelivered', id: deliveredId });
 const turnEnd = (cancelled = false): LiveAction =>
   event({
     type: 'turnEnd',
@@ -49,17 +52,63 @@ test('answer deltas join within a block and a new block number starts a new item
   expect(live.open).toBe(true);
 });
 
-// Bug: a message sent mid-turn shows as sent at once (no queued state), or its delivery pairs it with the wrong bubble. Tier: High (reducer; the queue is matched to deliveries by order only).
-test('a message sent while the agent works queues, and each delivery hands over the oldest', () => {
-  const queued = run(sent('first'), sent('second', true), sent('third', true));
+// Bug: a message sent mid-turn shows as sent at once (no queued state), or a delivery pairs it with the wrong bubble when the hub hands the queue over out of send order. Tier: High (reducer; queued bubbles match deliveries by the id of the `sent` ack).
+test('a message sent while the agent works queues, and its delivery is matched by the acked id', () => {
+  const queued = run(
+    sent('first'),
+    ack('m1'),
+    sent('second', true),
+    sent('third', true),
+    ack('m2'),
+    ack('m3'),
+  );
   expect(texts(queued.items)).toEqual(['first']);
-  expect(queued.queued.map((item) => item.text)).toEqual(['second', 'third']);
+  expect(queued.queued.map((item) => [item.text, item.id])).toEqual([
+    ['second', 'm2'],
+    ['third', 'm3'],
+  ]);
 
-  const delivered = liveReducer({ [id]: queued }, event({ type: 'messageDelivered', id: 'm1' }))[
-    id
-  ];
-  expect(delivered?.queued.map((item) => item.text)).toEqual(['third']);
-  expect(texts(delivered?.items ?? [])).toEqual(['first', 'second']);
+  const thirdFirst = run(
+    sent('first'),
+    ack('m1'),
+    sent('second', true),
+    sent('third', true),
+    ack('m2'),
+    ack('m3'),
+    delivered('m3'),
+  );
+  expect(thirdFirst.queued.map((item) => item.text)).toEqual(['second']);
+  expect(texts(thirdFirst.items)).toEqual(['first', 'third']);
+
+  // a hub message (a report) matches no queued id and leaves the queue alone
+  expect(
+    run(sent('first'), sent('second', true), ack('m1'), ack('m2'), delivered('hub')).queued,
+  ).toHaveLength(1);
+});
+
+// Bug: a refused send takes the next send's ack, so that message's delivery is matched to the wrong bubble. Tier: High (reducer; acks pair with sends in order, and a refusal consumes its own).
+test('a refused send does not take the ack of the send after it', () => {
+  const live = run(
+    sent('go'),
+    ack('m1'),
+    sent('refused', true),
+    { type: 'refused' },
+    sent('accepted', true),
+    ack('m3'),
+    delivered('m3'),
+  );
+  expect(texts(live.items)).toEqual(['go', 'accepted']);
+  expect(live.queued.map((item) => item.text)).toEqual(['refused']);
+});
+
+// Bug: a message that starts a turn sits as "queued" for good, since no messageDelivered ever comes for it; or an ack for a session the page does not track creates empty state. Tier: High (reducer; turn-starting sends and the ack contract in Socket.ts).
+test('a send that starts a turn is never queued, and an ack for an untracked session is ignored', () => {
+  const live = run(sent('hello'), ack('opening'));
+  expect(live.queued).toEqual([]);
+  expect(live.items).toMatchObject([{ kind: 'user', text: 'hello', id: 'opening' }]);
+
+  const stranger: LiveAction = { type: 'acked', sessionId: 'elsewhere', id: 'x' };
+  expect(liveReducer({}, stranger)).toEqual({});
 });
 
 // Bug: text the agent never saw (streamed before an interrupt) reads as part of the conversation, or vanishes from the screen when the transcript reloads. Tier: High (reducer, interrupt contract in Socket.ts).

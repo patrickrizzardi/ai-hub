@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { assertNever } from '@/lib/assertNever';
 import { inBackground } from '@/lib/background';
 import type { ClientMessage } from '@shared/validation/Socket';
-import { FlowMessageSchema } from '@shared/validation/Socket';
+import { FlowMessageSchema, SentMessageSchema } from '@shared/validation/Socket';
 import * as v from 'valibot';
 
 import { applyRowUpdated } from '../../library/api/cache';
@@ -32,6 +32,7 @@ const eventTypes: ReadonlySet<string> = new Set([
 type Frame =
   | { kind: 'event'; event: SessionEvent }
   | { kind: 'flow'; message: FlowMessage }
+  | { kind: 'sent'; sessionId: string; id: string }
   | { kind: 'refused'; message: string }
   | { kind: 'other'; data: unknown };
 
@@ -46,7 +47,7 @@ const parseJson = (text: string): unknown => {
 /**
  * One socket frame. A session event is told apart by its `type` and a string `sessionId`; the
  * contract (Socket.ts, SessionEvent.ts) has no runtime schema for them, and the reducer ignores
- * a field it does not read. A `flow` frame has a schema and is checked against it.
+ * a field it does not read. A `flow` and a `sent` frame have schemas and are checked against them.
  */
 const readFrame = (data: unknown): Frame => {
   if (typeof data !== 'string') {
@@ -64,6 +65,12 @@ const readFrame = (data: unknown): Frame => {
   if (type === 'flow') {
     const flow = v.safeParse(FlowMessageSchema, parsed);
     return flow.success ? { kind: 'flow', message: flow.output } : { kind: 'other', data };
+  }
+  if (type === 'sent') {
+    const ack = v.safeParse(SentMessageSchema, parsed);
+    return ack.success
+      ? { kind: 'sent', sessionId: ack.output.sessionId, id: ack.output.id }
+      : { kind: 'other', data };
   }
   // an `error` frame has no sessionId: the server refused a message the client sent
   if (type === 'error' && typeof (parsed as { message?: unknown }).message === 'string') {
@@ -126,7 +133,11 @@ export const useSessionSocket = ({
           store?.dispatch({ type: 'flow', message: frame.message, at: Date.now() });
           onFlow?.(frame.message);
           return;
+        case 'sent':
+          store?.dispatch({ type: 'acked', sessionId: frame.sessionId, id: frame.id });
+          return;
         case 'refused':
+          store?.dispatch({ type: 'refused' });
           onRefused?.(frame.message);
           return;
         case 'other': {

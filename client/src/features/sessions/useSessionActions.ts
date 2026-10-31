@@ -15,7 +15,11 @@ export interface SessionActions {
   readonly busy: (sessionId: string) => boolean;
   /** Sends `text`; false when the socket was down, so the caller keeps the draft. */
   readonly send: (sessionId: string, text: string) => boolean;
-  /** Force send for a queued message: the interrupt carries it to the agent at once. */
+  /**
+   * Force send for a queued message: an interrupt with no text, which stops the step and carries
+   * every queued message to the agent once. The message is already with the server, so its text is
+   * not sent again.
+   */
   readonly forceSend: (sessionId: string, item: QueuedItem) => void;
   /** Cancels the session's running turn. */
   readonly stop: (sessionId: string) => void;
@@ -58,7 +62,7 @@ export const useSessionActions = ({
       return true;
     },
     forceSend: (sessionId, item) => {
-      if (socket.send({ type: 'send', sessionId, text: item.text, interrupt: true })) {
+      if (socket.send({ type: 'send', sessionId, interrupt: true })) {
         store.dispatch({ type: 'forceSend', sessionId, key: item.key });
       } else {
         setProblem(notConnected);

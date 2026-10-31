@@ -78,6 +78,8 @@ export interface FakeSocket extends SocketLike {
   /** Every frame the page sent, parsed. */
   readonly sent: Array<Record<string, unknown>>;
   open: () => Promise<void>;
+  /** Resolves once the `sent` acks the hub owes for the sends so far have reached the page. */
+  acked: () => Promise<void>;
   /** Delivers one server frame to the page. */
   push: (frame: unknown) => Promise<void>;
 }
@@ -89,6 +91,8 @@ const settle = async (): Promise<void> =>
   });
 
 const fakeSocket = (): FakeSocket => {
+  const owed: Array<Promise<void>> = [];
+  let messages = 0;
   const socket: FakeSocket = {
     onopen: null,
     onmessage: null,
@@ -96,7 +100,18 @@ const fakeSocket = (): FakeSocket => {
     readyState: 1,
     sent: [],
     send: (data) => {
-      socket.sent.push(JSON.parse(data) as Record<string, unknown>);
+      const frame = JSON.parse(data) as Record<string, unknown>;
+      socket.sent.push(frame);
+      // like the hub: a send into a session with text is acknowledged, later and to this socket
+      // only; an interrupt with no text has no message of its own and gets no ack
+      if (frame['type'] === 'send' && typeof frame['text'] === 'string' && frame['text'] !== '') {
+        messages += 1;
+        const ack = { type: 'sent', sessionId: frame['sessionId'], id: `msg-${messages}` };
+        owed.push(settle().then(async () => socket.push(ack)));
+      }
+    },
+    acked: async () => {
+      await Promise.all(owed);
     },
     close: () => undefined,
     open: async () =>
