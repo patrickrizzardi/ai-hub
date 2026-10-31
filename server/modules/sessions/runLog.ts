@@ -22,6 +22,14 @@ import type { TurnEnded } from './turns';
  * close, is announced to onRunChange listeners, so a session's view is pushed only once the row it
  * reads is true.
  *
+ * A run is also kept here, in process memory, from the moment it is opened until its close has
+ * landed or failed (hasUnclosedRun), which outlasts the turn's life in turns.ts by the time the
+ * close takes. That is what lets a session's view be one reading (runState.ts): it says running
+ * until the run's row has been closed, never idle beside the previous run's outcome in between; and
+ * a view waits for the opens still being written (opensLanded) before it reads the rows, so a run
+ * it says is going is counted. A run whose open failed has no row for the view to read
+ * (hasUnrecordedRun).
+ *
  * At start (reconcileRuns, before the hub accepts requests) every row still open is closed as
  * failed: the restart killed the process running it. What is not recovered: the run's work after
  * its last stored transcript entry, and a report a dispatched session owed its dispatcher, which
@@ -98,6 +106,34 @@ export interface RunRecord {
   close: (ended: TurnEnded) => void;
 }
 
+// A run not yet closed on record: its open, settling once the write has landed or failed (true when
+// it landed), and whether that write failed, which leaves the run on no row at all.
+interface UnclosedRun {
+  opened: Promise<boolean>;
+  unrecorded: () => boolean;
+}
+
+// Per session, the runs from openRun until their close has landed or failed.
+const unclosed = new Map<string, Set<UnclosedRun>>();
+
+// Whether a run of the session is open here: begun, and its close not yet landed or failed.
+export const hasUnclosedRun = (sessionId: string): boolean => unclosed.has(sessionId);
+
+// Whether one of the session's unclosed runs has no row, its open having failed: nothing on record
+// can say such a run has ended.
+export const hasUnrecordedRun = (sessionId: string): boolean =>
+  [...(unclosed.get(sessionId) ?? [])].some((run) => run.unrecorded());
+
+// Settles once the row of every run of these sessions still being opened has been written (or has
+// failed), so a read of the rows after it counts each run it has just heard of.
+export const opensLanded = async (sessionIds: Array<string>): Promise<void> => {
+  const opens: Array<Promise<boolean>> = [];
+  for (const sessionId of sessionIds) {
+    for (const run of unclosed.get(sessionId) ?? []) opens.push(run.opened);
+  }
+  await Promise.all(opens);
+};
+
 const logged =
   ({ sessionId, runId }: RunStart, what: string) =>
   (error: unknown): void => {
@@ -105,30 +141,46 @@ const logged =
   };
 
 export const openRun = (start: RunStart): RunRecord => {
+  let failed = false;
   const opened = Run.create({ ...start, startedAt: new Date() }).then(
     () => {
       runChanged(start);
       return true;
     },
     (error: unknown) => {
+      failed = true;
       logged(start, 'recording')(error);
       return false;
     },
   );
+  const run: UnclosedRun = { opened, unrecorded: () => failed };
+  const runs = unclosed.get(start.sessionId) ?? new Set<UnclosedRun>();
+  runs.add(run);
+  unclosed.set(start.sessionId, runs);
+  const closed = (): void => {
+    runs.delete(run);
+    if (runs.size === 0 && unclosed.get(start.sessionId) === runs) unclosed.delete(start.sessionId);
+  };
+  const finish = async (change: Record<string, unknown>): Promise<void> => {
+    let landed = false;
+    try {
+      if (await opened) {
+        await Run.update(change, { where: { runId: start.runId, endedAt: { [Op.is]: null } } });
+        landed = true;
+      }
+    } catch (failure) {
+      logged(start, 'closing')(failure);
+    }
+    // forgotten after the write and before the announcement, so the view it pushes reads idle with
+    // the outcome
+    closed();
+    if (landed) runChanged(start);
+  };
   return {
     close: (ended) => {
       const endedAt = new Date();
       const { outcome, error, reply } = endingOf(ended);
-      opened
-        .then(async (written) => {
-          if (!written) return;
-          await Run.update(
-            { endedAt, outcome, error, ...bounded(reply) },
-            { where: { runId: start.runId, endedAt: { [Op.is]: null } } },
-          );
-          runChanged(start);
-        })
-        .catch(logged(start, 'closing'));
+      finish({ endedAt, outcome, error, ...bounded(reply) }).catch(logged(start, 'closing'));
     },
   };
 };

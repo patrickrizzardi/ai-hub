@@ -877,11 +877,12 @@
 
 ## A session reads idle while its message waits for the relevance pick
 
-- **What** — A session's `state` reads `running` from the moment its turn is registered
-  (`sessions/runState.ts`). A message held for the relevance pick (`sessions/relevance.ts`, a model
-  call before the turn starts) has no turn yet, so the session reads `idle` until the pick returns.
-  Found while fixing the "dispatch answers at once" race; whether a dispatched child's first
-  message goes through the pick was not checked.
+- **What** — A session's `state` reads `running` from the moment its turn is registered until its
+  run's close has landed (`sessions/runState.ts`, `sessions/runLog.ts` hasUnclosedRun), so it is
+  one consistent reading with the run's outcome and count. A message held for the relevance pick
+  (`sessions/relevance.ts`, a model call before the turn starts) has no turn yet, so the session
+  reads `idle` until the pick returns. Found while fixing the "dispatch answers at once" race;
+  whether a dispatched child's first message goes through the pick was not checked.
 - **Why deferred** — The pick lasts seconds, the row corrects itself when the turn registers, and
   the product fix for the dispatch race was scoped to a dispatch call returning.
 - **Cost later** — The Sessions tree or canvas can show a session idle for a few seconds right after
@@ -917,7 +918,10 @@
   the same as an interrupt's, so earlier held senders read as the last one. (4) A held message's
   `rulesInjected.delivery` describes where it was held, not where it finally lands. (5) The hold
   record of a session deleted while paused stays in memory until a restart, and the `holdNudge`
-  line inside `startTurn` is covered only through the stub's direct call, not a real turn.
+  line inside `startTurn` is covered only through the stub's direct call, not a real turn. (6) The
+  `pause_agent` result (`sessions/pause.ts`) and `agent_status` (`sessions/hubOps.ts`) still derive
+  pausing from the turn held in memory, so for the few milliseconds a run's close takes to commit
+  they say `paused` while the session's view says `pausing`.
 - **Why deferred** — None loses or reorders a message: (1) leaves a stale "undelivered" flag that a
   later wait reads once, (2) to (4) are labelling on a rare path (a nudge or a mixed-sender hold
   across a pause), and (5) is a few bytes with no session delete to trigger it.
