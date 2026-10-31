@@ -1,0 +1,495 @@
+<title>New Session Start</title>
+<meta name="claude:viewport-fit-sides" content="cover" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link
+  rel="stylesheet"
+  href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+/>
+<style>
+  /* Layout: the Sessions page as built (list | conversation), with the list's New session button and the start panel that replaces the conversation */
+  :root {
+    --bg: #0a0b0d;
+    --surface: #111316;
+    --surface2: #171a1e;
+    --hover: #1c2025;
+    --border: rgba(255, 255, 255, 0.07);
+    --text: #eceef0;
+    --dim: #8b9199;
+    --faint: #5d636b;
+    --acc: #4fd1ff;
+    --acc-soft: rgba(79, 209, 255, 0.12);
+    --on-acc: #04131a;
+    --ok: #3ecf8e;
+    --warn: #f5a524;
+    --r: 3px;
+    --f-body: 'Geist', system-ui, sans-serif;
+    --f-mono: 'Geist Mono', ui-monospace, monospace;
+    color-scheme: dark;
+  }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 400 14px/1.5 var(--f-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 24px 48px;
+  }
+  .wrap {
+    max-width: 1180px;
+    margin: 0 auto;
+    display: grid;
+    gap: 28px;
+  }
+  .note {
+    color: var(--dim);
+    font-size: 13px;
+    max-width: 70ch;
+    margin: 0;
+  }
+  .note b {
+    color: var(--text);
+    font-weight: 500;
+  }
+  h1 {
+    font: 600 18px/1.2 var(--f-body);
+    margin: 0;
+  }
+  h2 {
+    font: 500 12px/1 var(--f-mono);
+    color: var(--dim);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    margin: 0 0 10px;
+  }
+  .frame {
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--bg);
+    overflow: hidden;
+  }
+  .app {
+    display: grid;
+    grid-template-columns: 260px minmax(0, 1fr);
+    min-height: 560px;
+  }
+  @media (max-width: 760px) {
+    .app {
+      grid-template-columns: 1fr;
+    }
+    .list {
+      border-right: 0;
+      border-bottom: 1px solid var(--border);
+    }
+  }
+  .list {
+    border-right: 1px solid var(--border);
+    background: var(--surface);
+    display: grid;
+    align-content: start;
+  }
+  .list-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .list-head span {
+    font-weight: 500;
+    flex: 1;
+  }
+  .btn {
+    font: 500 13px/1 var(--f-body);
+    border-radius: var(--r);
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    padding: 7px 10px;
+    cursor: pointer;
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .btn:hover {
+    background: var(--hover);
+  }
+  .btn:focus-visible,
+  .opt:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  .btn.primary {
+    background: var(--acc);
+    color: var(--on-acc);
+    border-color: var(--acc);
+  }
+  .btn.primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .btn.on {
+    background: var(--acc-soft);
+    border-color: var(--acc);
+    color: var(--acc);
+  }
+  .row {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--border);
+    display: grid;
+    gap: 2px;
+  }
+  .row b {
+    font-weight: 500;
+    font-size: 13px;
+  }
+  .row small {
+    color: var(--dim);
+    font-size: 12px;
+  }
+  .row.draft {
+    background: var(--acc-soft);
+    box-shadow: inset 2px 0 0 var(--acc);
+  }
+  .dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--faint);
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+  .dot.ok {
+    background: var(--ok);
+  }
+  .dot.run {
+    background: var(--acc);
+  }
+  .main {
+    display: grid;
+    align-content: start;
+    justify-items: center;
+    padding: 40px 24px;
+  }
+  .start {
+    width: 100%;
+    max-width: 640px;
+    display: grid;
+    gap: 18px;
+  }
+  .field {
+    display: grid;
+    gap: 6px;
+  }
+  .field > label,
+  .field > .lab {
+    font: 500 12px/1 var(--f-body);
+    color: var(--dim);
+  }
+  .agents {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 8px;
+  }
+  .opt {
+    text-align: left;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: 10px;
+    display: grid;
+    gap: 4px;
+    cursor: pointer;
+    color: var(--text);
+    font: inherit;
+  }
+  .opt:hover {
+    background: var(--hover);
+  }
+  .opt[aria-checked='true'] {
+    border-color: var(--acc);
+    background: var(--acc-soft);
+  }
+  .opt b {
+    font-weight: 500;
+    font-size: 13px;
+  }
+  .opt small {
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .chips {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    font: 400 11px/1 var(--f-mono);
+    color: var(--dim);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 3px 5px;
+  }
+  select {
+    font: inherit;
+    color: var(--text);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 8px 10px;
+  }
+  .composer {
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    background: var(--surface);
+    display: grid;
+  }
+  textarea {
+    font: inherit;
+    color: var(--text);
+    background: transparent;
+    border: 0;
+    resize: vertical;
+    min-height: 96px;
+    padding: 12px;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding: 8px;
+    border-top: 1px solid var(--border);
+  }
+  .bar .sp {
+    flex: 1;
+  }
+  .hint {
+    color: var(--faint);
+    font-size: 12px;
+  }
+  kbd {
+    font: 400 11px/1 var(--f-mono);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    padding: 2px 4px;
+    color: var(--dim);
+  }
+  .tip {
+    position: relative;
+  }
+  .tip[data-tip]:hover::after,
+  .tip[data-tip]:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    left: 0;
+    top: calc(100% + 6px);
+    z-index: 5;
+    width: max-content;
+    max-width: 280px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font: 400 12px/1.4 var(--f-body);
+    padding: 6px 8px;
+    border-radius: var(--r);
+  }
+  .legend {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    color: var(--dim);
+    font-size: 13px;
+  }
+  .legend b {
+    color: var(--text);
+    font-weight: 500;
+  }
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>Starting a session</h1>
+    <p class="note">
+      For approval before it's built. It's the Sessions page as it stands, plus a
+      <b>New session</b> button on the list. Pressing it puts a draft row on top of the list and
+      swaps the conversation for this start panel. Hover any control to see its tooltip.
+    </p>
+  </div>
+
+  <section>
+    <h2>Filled in, ready to start</h2>
+    <div class="frame">
+      <div class="app">
+        <aside class="list" aria-label="Sessions">
+          <div class="list-head">
+            <span>Sessions</span>
+            <button
+              class="btn on tip"
+              type="button"
+              id="new-btn"
+              data-tip="Start a session with one of your agents. Its first message starts the work."
+            >
+              + New session
+            </button>
+          </div>
+          <div class="row draft"><b>New session</b><small>Not started yet</small></div>
+          <div class="row">
+            <b><span class="dot run"></span>conductor · ai-hub</b><small>Working · 4m</small>
+          </div>
+          <div class="row">
+            <b><span class="dot ok"></span>planner · ai-hub</b><small>Done · 22m ago</small>
+          </div>
+          <div class="row">
+            <b><span class="dot"></span>executor · ai-hub</b><small>Idle · 1h ago</small>
+          </div>
+        </aside>
+        <main class="main">
+          <div class="start">
+            <div class="field">
+              <span class="lab" id="agent-lab">Agent</span>
+              <div class="agents" role="radiogroup" aria-labelledby="agent-lab">
+                <button
+                  class="opt tip"
+                  type="button"
+                  role="radio"
+                  aria-checked="true"
+                  data-tip="The agent that runs this session, with its own definition, rules and tools."
+                >
+                  <b>chief of staff</b
+                  ><small
+                    >Works across projects: starts each project's lead and talks to all of
+                    them.</small
+                  >
+                  <span class="chips"
+                    ><span class="chip">opus</span><span class="chip">effort medium</span></span
+                  >
+                </button>
+                <button class="opt" type="button" role="radio" aria-checked="false">
+                  <b>conductor</b><small>Runs a plan phase by phase and dispatches the work.</small>
+                  <span class="chips"
+                    ><span class="chip">opus</span><span class="chip">effort medium</span></span
+                  >
+                </button>
+                <button class="opt" type="button" role="radio" aria-checked="false">
+                  <b>planner</b><small>Writes one plan from a brief.</small>
+                  <span class="chips"
+                    ><span class="chip">opus</span><span class="chip">effort medium</span></span
+                  >
+                </button>
+                <button class="opt" type="button" role="radio" aria-checked="false">
+                  <b>executor</b><small>Executes one phase of an approved plan.</small>
+                  <span class="chips"
+                    ><span class="chip">sonnet</span><span class="chip">effort high</span></span
+                  >
+                </button>
+              </div>
+            </div>
+            <div class="field">
+              <label for="project">Project</label>
+              <select
+                id="project"
+                class="tip"
+                data-tip="The project the agent works in. No project: the agent works on no repo itself and picks a project each time it dispatches an agent."
+              >
+                <option>No project · the agent picks per dispatch</option>
+                <option>ai-hub</option>
+                <option>claude-v3</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="first">First message</label>
+              <div class="composer">
+                <textarea id="first">
+Get the Sessions and Org pages finished on ai-hub, and start claude-v3's lead on the voice-mode fixes. Report back when both are green.</textarea>
+                <div class="bar">
+                  <span
+                    class="chip tip"
+                    tabindex="0"
+                    data-tip="The agent's own model. Change it on the agent in the Library."
+                    >opus</span
+                  >
+                  <span
+                    class="chip tip"
+                    tabindex="0"
+                    data-tip="The agent's own effort. Change it on the agent in the Library."
+                    >effort medium</span
+                  >
+                  <span class="sp"></span>
+                  <span class="hint"
+                    ><kbd>Enter</kbd> new line · <kbd>Ctrl</kbd>+<kbd>Enter</kbd> start</span
+                  >
+                  <button
+                    class="btn primary tip"
+                    type="button"
+                    id="start-btn"
+                    data-tip="Starts the session and sends this message. The session then opens here like any other."
+                  >
+                    Start session
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>How it behaves</h2>
+    <ul class="legend">
+      <li>
+        <b>Start session</b> stays disabled until an agent, a project and a message are all set. Its
+        tooltip names whichever one is still missing.
+      </li>
+      <li>
+        <b>Project</b> can be <b>No project</b>. The agent then works on no repo itself and picks a
+        project each time it dispatches someone, which is how a chief of staff runs several projects
+        at once. It starts on No project for an agent with no projects of its own, on the only one
+        for an agent with one, and otherwise on the project you last used.
+      </li>
+      <li>
+        <b>From a project's page</b> (once the Projects page exists), New session opens this same
+        panel with that project already picked.
+      </li>
+      <li>
+        <b>On the Running view</b>, a session with no project is drawn above the project leads it
+        started, so the chief of staff sits on top of the trees it runs.
+      </li>
+      <li>
+        <b>Model and effort</b> come from the agent and can't be changed here: the server starts a
+        session with the agent's defaults.
+      </li>
+      <li>
+        <b>After Start</b>, the draft row becomes the real session as soon as the server confirms
+        it. The page then shows the conversation with your message and the agent's work streaming
+        in.
+      </li>
+      <li>
+        <b>Leaving the draft</b> by clicking another session drops it. Nothing was sent, so there's
+        nothing to undo.
+      </li>
+      <li>
+        <b>A refused start</b> (for example, an agent deleted meanwhile) keeps the panel open with
+        the reason under the button and your message intact.
+      </li>
+    </ul>
+  </section>
+</div>
+
+<script>
+  document.querySelectorAll('.agents .opt').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.agents .opt').forEach(function (o) {
+        o.setAttribute('aria-checked', 'false');
+      });
+      b.setAttribute('aria-checked', 'true');
+    });
+  });
+</script>
