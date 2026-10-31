@@ -26,6 +26,7 @@ export default class Session
   declare readonly mode: SessionMode;
   declare readonly paused: boolean;
   declare readonly handedOver: boolean;
+  declare readonly noProject: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -107,6 +108,13 @@ Session.init(
     // Set while the owner has handed the session to the session its parent names (migration 44,
     // sessions/handover.ts); a view reads its `handedTo` from it and never shows it as it is.
     handedOver: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    // True for a session its owner started with no project (migration 45, sessions/dispatch.ts),
+    // written once with the row.
+    noProject: {
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,

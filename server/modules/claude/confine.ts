@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
-import { isWorkspacePath } from '../projects/workspace';
+import { isScratchPath, isWorkspacePath } from '../projects/workspace';
 
 // cspell:words bwrap userns
 
@@ -17,7 +17,9 @@ import { isWorkspacePath } from '../projects/workspace';
  * Inside, the agent sees:
  *  - its project directory, at the same path as outside, and nothing else under the workspaces
  *    root: read-write, or read-only for a launch that asks for it (a consultant's, modeHook.ts),
- *    so a write into the project then fails in the kernel whatever tool attempts it;
+ *    so a write into the project then fails in the kernel whatever tool attempts it. A session with
+ *    no project runs in its scratch folder (projects/workspace.ts) the same way: that folder alone,
+ *    no project and no other session's folder;
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the CLI binary itself, read-only, at its own path; the rest of the hub's tree is absent;
@@ -40,7 +42,7 @@ import { isWorkspacePath } from '../projects/workspace';
  * directory it wrote the stored transcript to (with copies of the hub's ~/.claude.json and
  * ~/.claude/settings.json); that one directory is bound in at its own path.
  *
- * Fails closed: a cwd that is not a workspace, or a CLAUDE_CONFIG_DIR that is not the SDK's resume
+ * Fails closed: a cwd that is neither a workspace nor a session's scratch folder, or a CLAUDE_CONFIG_DIR that is not the SDK's resume
  * directory, throws before anything starts, and if bwrap cannot build the sandbox it exits before
  * the CLI runs, which the SDK reports as a failed start. Nothing here ever starts the CLI without
  * bwrap.
@@ -147,13 +149,15 @@ const tailOf = (stream: NodeJS.ReadableStream): (() => string) => {
 
 /*
  * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
- * modules/projects/launch.ts); it must be a workspace, so the hub's own tree can never be the
- * writable directory. readOnly mounts it read-only.
+ * modules/projects/launch.ts), or a no-project session's scratch folder; it must be one of the two,
+ * so the hub's own tree can never be the writable directory. readOnly mounts it read-only.
  */
 export const confinedSpawn =
   (cwd: string, { readOnly }: { readOnly: boolean }): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
-    if (!isWorkspacePath(cwd)) throw new Error('An agent can only run in a project workspace');
+    if (!isWorkspacePath(cwd) && !isScratchPath(cwd)) {
+      throw new Error('An agent can only run in a project workspace or its scratch folder');
+    }
     const home = env['HOME'];
     if (home === undefined || !isAbsolute(home)) {
       throw new Error('An agent needs an absolute HOME');

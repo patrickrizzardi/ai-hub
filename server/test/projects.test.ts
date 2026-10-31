@@ -418,3 +418,39 @@ describe('launching in a project', () => {
     LIVENESS,
   );
 });
+
+describe('the scratch folders of sessions with no project', () => {
+  // High tier (destructive, and the sandbox's boundary). Bug caught: a start-up sweep that leaves
+  // a folder a killed hub left behind, or touches a project workspace beside the scratch root; the
+  // scratch root taken for a workspace, so a project row naming it launches in every session's
+  // folder at once or deletes them all; the sandbox started in a path under the scratch root that is
+  // not one session's own folder (the root itself, a name that is no session id, a folder inside
+  // one). Each refusal throws before anything is spawned.
+  test('the sweep removes only scratch folders, and only a session’s own folder is a place to run', async () => {
+    const { isWorkspacePath, scratchPath, sweepScratch } =
+      await import('../modules/projects/workspace');
+    const { confinedSpawn } = await import('../modules/claude/confine');
+    const project = await createProject(await h.newUser(), { name: 'Beside' });
+    const left = scratchPath(crypto.randomUUID());
+    await mkdir(left, { recursive: true });
+    await writeFile(join(left, 'half-done.txt'), 'a run the restart cut off');
+
+    await sweepScratch();
+    const root = dirname(left);
+    expect([await exists(root), await exists(project.workspacePath)]).toEqual([false, true]);
+
+    expect(isWorkspacePath(root)).toBe(false);
+    const spawnIn = (cwd: string) => () =>
+      confinedSpawn(cwd, { readOnly: false })({
+        command: '/usr/bin/true',
+        args: [],
+        env: { HOME: '/home/agent' },
+        signal: new AbortController().signal,
+      });
+    for (const cwd of [root, join(root, 'not-a-session'), join(left, 'inside')]) {
+      expect(spawnIn(cwd)).toThrow(
+        'An agent can only run in a project workspace or its scratch folder',
+      );
+    }
+  });
+});

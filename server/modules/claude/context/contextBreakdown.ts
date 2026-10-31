@@ -199,12 +199,15 @@ const cwdTokens = (workspaces: Array<string>, measured: MeasuredTexts): number |
   return counts.includes(null) ? null : Math.max(...counts.map((n) => n ?? 0));
 };
 
-const environmentNote = (agent: AgentView): string =>
-  `Counted for the agent's default model (${agent.defaultModel}) and ${
-    agent.projectIds.length === 0
-      ? 'a project folder like a hub workspace, as the agent has no project yet'
-      : "the costliest of the agent's project folders"
-  }; the CLI's real block differs by a few tokens with the date and the host.`;
+const folderNote = (agent: AgentView, scratch: boolean): string => {
+  if (scratch) return "the session's scratch folder, as it runs with no project";
+  return agent.projectIds.length === 0
+    ? 'a project folder like a hub workspace, as the agent has no project yet'
+    : "the costliest of the agent's project folders";
+};
+
+const environmentNote = (agent: AgentView, scratch: boolean): string =>
+  `Counted for the agent's default model (${agent.defaultModel}) and ${folderNote(agent, scratch)}; the CLI's real block differs by a few tokens with the date and the host.`;
 
 const minutes = (seconds: number): string =>
   seconds % 60 === 0 ? `${seconds / 60} minutes` : `${seconds} seconds`;
@@ -264,12 +267,14 @@ const perUseItems = (
 
 // What an agent's breakdown is made from, read: its effective runbooks and rules, its folders, and
 // the line context blocks (the ones a session started with, or those a session started now would
-// get from the agent's lines in the chart).
+// get from the agent's lines in the chart). scratch: the one folder is a no-project session's
+// scratch folder.
 interface Sources {
   runbooks: ContextInput['runbooks'];
   rules: ContextInput['rules'];
   lineContext: Array<LineContextBlock>;
   workspaces: Array<string>;
+  scratch: boolean;
 }
 
 // The pieces and parts an agent's prompt is composed of, and every text the breakdown must have
@@ -323,7 +328,7 @@ interface Assembly {
 const assemble = (
   agent: AgentView,
   {
-    sources: { rules, lineContext, workspaces },
+    sources: { rules, lineContext, workspaces, scratch },
     composed: { pieces, parts },
     measured,
     granted,
@@ -366,7 +371,7 @@ const assemble = (
     kind: 'environment',
     label: 'Environment',
     tokens: total([ENVIRONMENT_BLOCK_TOKENS[agent.defaultModel], cwdTokens(workspaces, measured)]),
-    note: environmentNote(agent),
+    note: environmentNote(agent, scratch),
   };
 
   const items = withRunningTotals([
@@ -397,18 +402,22 @@ const assemble = (
 
 // `granted` is the hub tools the agent's seat is granted (org/reach.ts grantedHubTools), or those
 // a session started with. `lineContext` is the blocks a session started with; without it, the
-// blocks a session started now would get from the agent's lines in the chart.
+// blocks a session started now would get from the agent's lines in the chart. `scratchFolder` is
+// the folder of a session started with no project, counted in place of the agent's project folders.
 export const buildContextBreakdown = async (
   agent: AgentView,
   granted: Array<HubToolName>,
   lineContext?: Array<LineContextBlock>,
+  scratchFolder?: string,
 ): Promise<ContextBreakdown> => {
   const { runbooks, rules } = await loadContextRows(agent);
   const sources = {
     runbooks,
     rules,
     lineContext: lineContext ?? (await buildLineContext(agent)),
-    workspaces: workspacesOf(await projectPaths(agent)),
+    workspaces:
+      scratchFolder === undefined ? workspacesOf(await projectPaths(agent)) : [scratchFolder],
+    scratch: scratchFolder !== undefined,
   };
   const composed = compose(agent, sources);
   const settings = await hubSettings();
@@ -475,6 +484,7 @@ export const promptTotals = async (
       workspaces: workspacesOf(
         agent.projectIds.flatMap((id) => (pathOf.has(id) ? [pathOf.get(id) ?? null] : [])),
       ),
+      scratch: false,
     };
     return { agent, granted: seat.granted, sources, composed: compose(agent, sources) };
   });

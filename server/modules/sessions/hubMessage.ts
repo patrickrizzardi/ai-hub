@@ -109,12 +109,13 @@ export const questionMessage = (question: AskedQuestion): string =>
  * all the receiver is told of what the session did before.
  */
 export const handoverMessage = (
-  session: { id: string; title: string | null; agentName: string; projectName: string },
+  // projectName null: the session has no project
+  session: { id: string; title: string | null; agentName: string; projectName: string | null },
   note: string,
 ): string =>
   [
     OPEN,
-    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${session.title}"`}, agent ${session.agentName}, in project ${session.projectName}. This message is from the hub; the note below is the user's.`,
+    `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${session.title}"`}, agent ${session.agentName}, ${session.projectName === null ? 'with no project' : `in project ${session.projectName}`}. This message is from the hub; the note below is the user's.`,
     'It is yours now, as if you had dispatched it: dispatch_agent with this sessionId sends to it, wait_for_agents, agent_status, stop_agent, pause_agent and resume_agent reach it, and its results reach you. You have not seen anything it did before now; the note is what you are told of it. The user may take it back, and you are told when they do.',
     `The user's note:\n${note}`,
     CLOSE,

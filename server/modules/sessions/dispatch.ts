@@ -2,7 +2,7 @@ import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
-import type { RunOptions } from '../claude/execute';
+import type { RunOptions, Turn } from '../claude/execute';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import { buildLineContext } from '../claude/context/lineContext';
 import { loadRelevanceRules } from '../claude/context/loadContext';
@@ -13,6 +13,7 @@ import { findAgent } from '../library/agents';
 import { grantedHubTools } from '../org/reach';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
+import { dropScratch, makeScratch, scratchPath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
@@ -56,6 +57,18 @@ import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
  * the message can point it elsewhere. The launch is checked again, so a project detached from the
  * agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
  * still running goes into that turn (turns.ts).
+ *
+ * A new session may also name no project (projectId null): it is stored with projectId null and
+ * noProject true (migration 45), and every run of it works in the session's scratch folder
+ * (projects/workspace.ts) under the same sandbox a project gets (claude/confine.ts), its account the
+ * user's oldest. Any of the user's agents may be started that way; no attachment is checked, since
+ * there is no project to attach. Its resume checks only that the agent still exists. A session
+ * whose projectId is null without the flag is an orphan, its project deleted, and is refused as
+ * before: nothing ever runs one in a scratch folder. The folder is made, empty, as each run starts
+ * and removed when that run closes, whatever its outcome, unless another run of the session is
+ * already in the registry by then (turns.ts runningTurn); the removal takes the folder off its path
+ * at once and deletes it in the background, so a next run that starts right away gets a fresh one.
+ * What the session said lives in the database (claude/sessionStore.ts), so nothing is lost.
  *
  * Before a message is handed over, the hub asks the relevance picker which of the agent's
  * RELEVANCE rules it calls for and appends the ones the session has not been sent (relevance.ts):
@@ -147,8 +160,9 @@ type Emit = (event: SessionEvent) => void;
 
 export type Runner = typeof startTurn;
 
-// Either a new session of this agent in this project, or a session the user already has.
-export type DispatchTarget = { sessionId: string } | { agentId: number; projectId: number };
+// Either a new session of this agent in this project (null: no project, see the header), or a
+// session the user already has.
+export type DispatchTarget = { sessionId: string } | { agentId: number; projectId: number | null };
 
 // What onSent is told (see the header).
 export type Sent = (sent: { sessionId: string; id: string }) => void;
@@ -183,6 +197,8 @@ interface TurnSetup {
   // the mode the options were built for
   mode: SessionMode;
   emit: Emit;
+  // true for a session with no project: each run makes its scratch folder and removes it at close
+  scratch: boolean;
 }
 
 // Every event a session streams also marks it active, for the hub's agent_status, and a delivered
@@ -202,18 +218,43 @@ const TITLE_LENGTH = 80;
 export const sessionTitle = (text: string): string =>
   Array.from(text.replaceAll(/\s+/g, ' ').trim()).slice(0, TITLE_LENGTH).join('').trimEnd();
 
+/*
+ * A no-project session's run closes: its scratch folder goes, unless the registry holds another run
+ * of the session by then. This runs before turns.ts takes the closed run out of the registry (its
+ * handler is attached first) and so before anything can start the next run, which therefore always
+ * makes its folder after this removal, never before it.
+ */
+const dropScratchAfter = (sessionId: string, turn: Turn): void => {
+  const close = (): void => {
+    const now = runningTurn(sessionId);
+    if (now === undefined || now === turn) dropScratch(sessionId);
+  };
+  turn.done.then(close, close);
+};
+
 const turnStarter =
-  ({ sessionId, accountId, options, mode, emit }: TurnSetup, runner: Runner): StartTurn =>
+  ({ sessionId, accountId, options, mode, emit, scratch }: TurnSetup, runner: Runner): StartTurn =>
   (prompt, resume, carried, { runId, openingId }) => {
     noteRunMode(sessionId, mode);
-    return runner(prompt, { accountId, id: sessionId, resume }, options, {
-      emit: noting(emit),
-      runId,
-      openingId,
-      // a paused session holds the nudges like its messages (turns.ts)
-      holdNudge: (message) => holdNudge(sessionId, message),
-      ...(carried.length === 0 ? {} : { carried }),
-    });
+    const run = (): Turn =>
+      runner(prompt, { accountId, id: sessionId, resume }, options, {
+        emit: noting(emit),
+        runId,
+        openingId,
+        // a paused session holds the nudges like its messages (turns.ts)
+        holdNudge: (message) => holdNudge(sessionId, message),
+        ...(carried.length === 0 ? {} : { carried }),
+      });
+    if (!scratch) return run();
+    makeScratch(sessionId);
+    try {
+      const turn = run();
+      dropScratchAfter(sessionId, turn);
+      return turn;
+    } catch (error) {
+      dropScratch(sessionId);
+      throw error;
+    }
   };
 
 // Each session's messages, one after another in the order they arrived, keyed by user and session.
@@ -446,15 +487,18 @@ const startSession = async (
     onSent,
     fromSessionId,
     attach,
-  }: DispatchInput & { agentId: number; projectId: number },
+  }: DispatchInput & { agentId: number; projectId: number | null },
   runner: Runner,
   picker: RulePicker,
 ): Promise<string> => {
   const agent = await findAgent(userId, agentId);
-  const { cwd } = await resolveLaunchProject(userId, agent.id, projectId);
+  const id = crypto.randomUUID();
+  const noProject = projectId === null;
+  const cwd = noProject
+    ? scratchPath(id)
+    : (await resolveLaunchProject(userId, agent.id, projectId)).cwd;
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(givenTitle ?? text);
-  const id = crypto.randomUUID();
   const consult = mode === 'consult';
   // fixed for the session here and stored with it, like its line context
   const granted = consult ? [] : await grantedHubTools(userId, agent.id);
@@ -477,6 +521,7 @@ const startSession = async (
     userId,
     agentId: agent.id,
     projectId,
+    noProject,
     title,
     parentSessionId: parentSessionId ?? null,
     lineContext,
@@ -485,7 +530,10 @@ const startSession = async (
   });
   publishSessionUpdated(userId, id);
   const emit = attach(id);
-  const start = turnStarter({ sessionId: id, accountId, options, mode, emit }, runner);
+  const start = turnStarter(
+    { sessionId: id, accountId, options, mode, emit, scratch: noProject },
+    runner,
+  );
   return inSessionOrder(userId, id, async () => {
     await handOver(
       {
@@ -508,6 +556,22 @@ const startSession = async (
   });
 };
 
+const gone = (): LibraryError =>
+  new LibraryError("This session's agent or project no longer exists", 'notFound');
+
+// Where a continued session's run works: its project's folder, the launch checked again, or the
+// scratch folder of a session started with no project; null for an orphan, whose project was
+// deleted and which is never run in a scratch folder (see the header).
+const sessionCwd = async (
+  userId: number,
+  agentId: number,
+  { id, projectId, noProject }: Session,
+): Promise<string | null> => {
+  if (noProject) return scratchPath(id);
+  if (projectId === null) return null;
+  return (await resolveLaunchProject(userId, agentId, projectId)).cwd;
+};
+
 // Everything from the ownership check on runs in the session's order (inSessionOrder).
 const continueSession = async (
   {
@@ -526,12 +590,11 @@ const continueSession = async (
 ): Promise<string> =>
   inSessionOrder(userId, sessionId, async () => {
     const session = await ownedSession(userId, sessionId);
-    const { agentId, projectId } = session;
-    if (agentId === null || projectId === null) {
-      throw new LibraryError("This session's agent or project no longer exists", 'notFound');
-    }
+    const { agentId, noProject } = session;
+    if (agentId === null) throw gone();
     const agent = await findAgent(userId, agentId);
-    const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
+    const cwd = await sessionCwd(userId, agentId, session);
+    if (cwd === null) throw gone();
     if (mode !== undefined && mode !== session.mode) {
       await session.update({ mode });
       publishSessionUpdated(userId, session.id);
@@ -561,6 +624,7 @@ const continueSession = async (
           }),
           mode: session.mode,
           emit,
+          scratch: noProject,
         },
         runner,
       );

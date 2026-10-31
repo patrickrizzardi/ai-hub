@@ -1,4 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { hubTools } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { FlowMessage } from '../../shared/validation/Socket';
@@ -36,6 +38,8 @@ import type { Harness, SocketClient } from './harness';
  * Who sent each message a reloaded transcript shows is one Medium-tier flow. What a paused session
  * holds and how a resume hands it over is one High-tier flow; the pause's states are a table in
  * sessions.test.ts, and the pause tools' reach is rows of the reach table.
+ * A session with no project is one Medium-tier flow (its scratch folder over two runs) and one
+ * High-tier table of what it is refused (confinement and the orphan it must not be mistaken for).
  */
 
 interface Run {
@@ -1705,5 +1709,103 @@ describe('handing a session over', () => {
     await socket.close();
     release('back-w');
     release('back-m');
+  });
+});
+
+describe('a session with no project', () => {
+  // Starts the agent with no project over a socket of the user's and answers the session's id.
+  const startNoProject = async (socket: SocketClient, agentId: number, text: string) => {
+    socket.send({ type: 'send', agentId, text });
+    const sent = await socket.next((m) => m.type === 'sent');
+    return sent.sessionId as string;
+  };
+
+  const gone = async (path: string): Promise<true> =>
+    until(() => (existsSync(path) ? undefined : true));
+
+  // Medium tier (the no-project flow). Bug caught: a send with an agent and no project refused, or
+  // stored with a project or without the flag; a run started in anything but the session's own
+  // scratch folder, or before that folder exists; a folder left behind when the run closes, or one
+  // the next run finds what the last run left in; a second message that starts a fresh conversation
+  // or works in another folder instead of resuming in the same one.
+  test('runs each turn in an empty scratch folder of its own, removed after it, and resumes there', async () => {
+    const w = await setUp();
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const sessionId = await startNoProject(socket, w.manager, 'GATE np-1 plan');
+    const folder = join(h.workspaceRoot, '.scratch', sessionId);
+    const first = await until(() => runs.find((run) => run.sessionId === sessionId));
+    expect([first.resume, first.options.cwd, readdirSync(folder)]).toEqual([false, folder, []]);
+    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}`);
+    expect([view.json.projectId, view.json.noProject]).toEqual([null, true]);
+    writeFileSync(join(folder, 'left-behind.txt'), 'from the first run');
+    release('np-1');
+    await gone(folder);
+
+    socket.send({ type: 'send', sessionId, text: 'GATE np-2 again' });
+    const second = await until(() => runs.find((run) => run.prompt === 'GATE np-2 again'));
+    expect([second.sessionId, second.resume, second.options.cwd, readdirSync(folder)]).toEqual([
+      sessionId,
+      true,
+      folder,
+      [],
+    ]);
+    release('np-2');
+    await gone(folder);
+    await socket.close();
+  });
+
+  // High tier (confinement, and the orphan a no-project session must never be taken for). Bug
+  // caught, one row each: a no-project session that consults (a consultant with no project to read
+  // is pointed at the scratch folder or crashes); dispatch_agent from it with no projectId failing
+  // obscurely instead of saying it needs one; a lead it dispatches run anywhere but the project it
+  // was dispatched into; a projectId with no agentId accepted; a session whose project was deleted
+  // resumed in a scratch folder instead of refused. No refusal starts a run.
+  test('refuses what needs a project, and still refuses a session whose project is gone', async () => {
+    const w = await setUp();
+    const adviser = await extraAgent(w, 'Adviser', ['Read']);
+    await line(w.user, w.managerSeat, await seat(w.user, adviser), 'consult');
+    const socket = h.connect(w.user);
+    await socket.opened;
+    await startNoProject(socket, w.manager, 'GATE np-c chief');
+    const call = toolsOf(await until(() => runs.find((run) => run.prompt === 'GATE np-c chief')));
+    const orphan = await startOwn(w.user, w.worker, w.alpha, 'np-o worker');
+    await until(() => (orphan.finished ? true : undefined));
+    const { default: Session } = await import('../database/models/Session');
+    // what deleting its project does to the row (migration 17's foreign key)
+    await Session.update({ projectId: null }, { where: { id: orphan.sessionId } });
+    const before = runs.length;
+
+    expect(textOf(await call('consult_agent', { agentId: adviser, text: 'which file?' }))).toBe(
+      'Consult refused: your session has no project for a consultant to read.',
+    );
+    expect(textOf(await call('dispatch_agent', { agentId: w.worker, text: 'GATE np-w' }))).toBe(
+      'Dispatch refused: a new agent needs both agentId and projectId; to continue one, give its sessionId.',
+    );
+    socket.send({ type: 'send', projectId: w.alpha, text: 'no agent' });
+    expect((await socket.next((m) => m.type === 'error')).message).toBe(
+      'A new session needs an agentId',
+    );
+    socket.send({ type: 'send', sessionId: orphan.sessionId, text: 'still there?' });
+    expect(
+      (
+        await socket.next(
+          (m) => m.type === 'error' && m.message !== 'A new session needs an agentId',
+        )
+      ).message,
+    ).toBe("This session's agent or project no longer exists");
+    expect(runs.length).toBe(before);
+    expect(existsSync(join(h.workspaceRoot, '.scratch', orphan.sessionId))).toBe(false);
+
+    const lead = dispatched(
+      await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE np-w' }),
+    );
+    const beta = await h.api(w.user, 'GET', `/api/v1/projects/${w.beta}`);
+    expect((await until(() => runs.find((run) => run.sessionId === lead))).options.cwd).toBe(
+      beta.json.workspacePath,
+    );
+    release('np-w');
+    release('np-c');
+    await socket.close();
   });
 });

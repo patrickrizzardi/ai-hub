@@ -148,19 +148,20 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
         });
       } else if (text === '') {
         reply(ws, { type: 'error', message: 'A new session needs a message' });
-      } else if (message.agentId !== undefined && message.projectId !== undefined) {
+      } else if (message.agentId === undefined) {
+        reply(ws, { type: 'error', message: 'A new session needs an agentId' });
+      } else {
+        // no projectId starts a session with no project (sessions/dispatch.ts)
         await dispatch({
           userId,
           agentId: message.agentId,
-          projectId: message.projectId,
+          projectId: message.projectId ?? null,
           text,
           skipRelevance,
           interrupt,
           onSent,
           attach,
         });
-      } else {
-        reply(ws, { type: 'error', message: 'A new session needs an agentId and a projectId' });
       }
       return;
     }
