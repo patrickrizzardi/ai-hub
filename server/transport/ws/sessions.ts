@@ -6,6 +6,7 @@ import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { TurnError } from '../../modules/claude/execute';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn, dispatch } from '../../modules/sessions/dispatch';
+import type { Sent } from '../../modules/sessions/dispatch';
 import { ownedSession } from '../../modules/sessions/sessions';
 import { log } from '../log';
 import { isOpen, registerWsRoute } from './register';
@@ -17,7 +18,8 @@ import type { WsSocket } from './register';
  * session is known to be the connection's user's: on a send (dispatch checks it before calling
  * attach) or on a subscribe. A turn's events are published to that channel, not to a connection,
  * so a turn keeps running and storing when its client goes away, and a client that comes back and
- * subscribes gets the events from then on; what it missed it reloads over REST. Apart from
+ * subscribes gets the events from then on; what it missed it reloads over REST. The one answer to a
+ * send, `sent`, is a reply to the sending connection and is not published to the channel. Apart from
  * sessions, every connection follows its user's own channel from the moment it opens, for the
  * "row updated" messages (library/rowUpdated.ts).
  */
@@ -75,7 +77,12 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     case 'send': {
       const attach = (sessionId: string): ((event: SessionEvent) => void) =>
         follow(app, ws, sessionId);
-      const { text, skipRelevance = false, interrupt = false } = message;
+      // the schema lets text be missing only on an interrupt, which has no message of its own
+      const { text = '', skipRelevance = false, interrupt = false } = message;
+      // the sender alone is told the message was accepted: the session's events go to the channel
+      const onSent: Sent = ({ sessionId, id }) => {
+        reply(ws, { type: 'sent', sessionId, id });
+      };
       if (message.sessionId !== undefined) {
         await dispatch({
           userId,
@@ -83,8 +90,11 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
           text,
           skipRelevance,
           interrupt,
+          onSent,
           attach,
         });
+      } else if (text === '') {
+        reply(ws, { type: 'error', message: 'A new session needs a message' });
       } else if (message.agentId !== undefined && message.projectId !== undefined) {
         await dispatch({
           userId,
@@ -93,6 +103,7 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
           text,
           skipRelevance,
           interrupt,
+          onSent,
           attach,
         });
       } else {

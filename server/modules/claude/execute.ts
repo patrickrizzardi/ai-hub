@@ -1,3 +1,4 @@
+import type { UUID } from 'node:crypto';
 import { startup } from '@anthropic-ai/claude-agent-sdk';
 import type {
   Options,
@@ -157,6 +158,9 @@ export interface ExecuteExtras {
   // the id the run is recorded under (sessions/runLog.ts), which its request rows carry too;
   // absent, the run mints its own
   runId?: string;
+  // the id the turn's first message is stamped with; absent, the turn mints one. The hub mints it
+  // so it can tell the sender (the `sent` reply) before the turn starts
+  openingId?: UUID;
 }
 
 // What a turn starts with: one text, or several sent as the text blocks of one user message.
@@ -609,7 +613,13 @@ export const startTurn = (
   prompt: TurnPrompt,
   session: SessionRef,
   options: RunOptions,
-  { emit: rawEmit, settings = {}, carried = [], runId = crypto.randomUUID() }: ExecuteExtras,
+  {
+    emit: rawEmit,
+    settings = {},
+    carried = [],
+    runId = crypto.randomUUID(),
+    openingId: givenOpeningId,
+  }: ExecuteExtras,
 ): Turn => {
   const input = createTurnInput();
   const abort = new AbortController();
@@ -620,7 +630,7 @@ export const startTurn = (
   const system = composeSystemPrompt(options.systemPrompt, context);
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
-  const openingId = input.push(prompt);
+  const openingId = input.push(prompt, undefined, givenOpeningId);
 
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
   const hubSent = new Map<string, HubNudge>();

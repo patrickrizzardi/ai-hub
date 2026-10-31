@@ -84,71 +84,105 @@ beforeAll(async () => {
   };
   owner = await user('owner@test.local');
   stranger = await user('stranger@test.local');
+  // applied once here: the migration itself takes about a tenth of a second, and the test below
+  // spends its time on the rules, the rollback and the second apply
+  await run(TARGET, 'up');
 }, 120_000);
 
 afterAll(async () => {
   await db.stop();
 }, 60_000);
 
+// Runs the attempts at once, none depending on another, and compares for each whether the
+// database refused it with what it should have done; a mismatch names the attempt.
+const settle = async (
+  attempts: Array<[label: string, refused: boolean, attempt: Promise<boolean>]>,
+): Promise<void> => {
+  const got = await Promise.all(
+    attempts.map(async ([label, , attempt]) => [label, await attempt] as const),
+  );
+  expect(got).toEqual(attempts.map(([label, refused]) => [label, refused] as const));
+};
+
+const tablesExist = async (): Promise<boolean> => {
+  const [row] = await rows(
+    `SELECT to_regclass('"orgSeats"') IS NOT NULL AS s, to_regclass('"orgLines"') IS NOT NULL AS l`,
+  );
+  return row.s === true && row.l === true;
+};
+
 describe('migration 35', () => {
   // High tier. Bug caught: a seat holding another user's agent, two seats for one agent, a cap of
   // zero, a line to itself, a line across users, the same line twice, a second delegate parent
   // (while a second consult line in stays legal), a back brief on a consult line, an unknown kind,
   // seats and lines outliving their agent, a rollback that leaves a table behind, or an up that
-  // cannot run after its down.
+  // cannot run after its down (the last up below).
   test('holds seats and lines to one user and the one-row rules, and rolls back cleanly', async () => {
-    for (let pass = 0; pass < 2; pass += 1) {
-      await run(TARGET, 'up');
-      const [chief, lead, worker, theirs] = [
-        await agent(owner, 'Chief'),
-        await agent(owner, 'Lead'),
-        await agent(owner, 'Worker'),
-        await agent(stranger, 'Theirs'),
-      ];
-      expect(
-        await fails(`INSERT INTO "orgSeats" ("userId", "agentId") VALUES ($1, $2)`, [
-          owner,
-          theirs,
-        ]),
-      ).toBe(true);
-      const [chiefSeat, leadSeat, workerSeat, theirSeat] = [
-        await seat(owner, chief),
-        await seat(owner, lead),
-        await seat(owner, worker),
-        await seat(stranger, theirs),
-      ];
-      expect(
-        await fails(`INSERT INTO "orgSeats" ("userId", "agentId") VALUES ($1, $2)`, [owner, chief]),
-      ).toBe(true);
-      expect(
-        await fails(
-          `INSERT INTO "orgSeats" ("userId", "agentId", "maxRunning") VALUES ($1, $2, 0)`,
-          [owner, await agent(owner, 'Capped')],
-        ),
-      ).toBe(true);
+    const [chief, lead, worker, theirs, capped] = await Promise.all([
+      agent(owner, 'Chief'),
+      agent(owner, 'Lead'),
+      agent(owner, 'Worker'),
+      agent(stranger, 'Theirs'),
+      agent(owner, 'Capped'),
+    ]);
+    const insertSeat = `INSERT INTO "orgSeats" ("userId", "agentId") VALUES ($1, $2)`;
+    const [chiefSeat, leadSeat, workerSeat, theirSeat] = await Promise.all([
+      seat(owner, chief),
+      seat(owner, lead),
+      seat(owner, worker),
+      seat(stranger, theirs),
+      settle([
+        ["another user's agent", true, fails(insertSeat, [owner, theirs])],
+        [
+          'a cap of zero',
+          true,
+          fails(`INSERT INTO "orgSeats" ("userId", "agentId", "maxRunning") VALUES ($1, $2, 0)`, [
+            owner,
+            capped,
+          ]),
+        ],
+      ]),
+    ]);
 
-      expect(await line(chiefSeat, leadSeat, 'delegate', { backBrief: true })).toBe(false);
-      expect(await line(leadSeat, leadSeat, 'consult')).toBe(true);
-      expect(await line(chiefSeat, theirSeat, 'delegate')).toBe(true);
-      expect(await line(chiefSeat, theirSeat, 'delegate', { userId: stranger })).toBe(true);
-      expect(await line(chiefSeat, leadSeat, 'delegate')).toBe(true);
-      expect(await line(workerSeat, leadSeat, 'delegate')).toBe(true);
-      expect(await line(workerSeat, leadSeat, 'consult')).toBe(false);
-      expect(await line(chiefSeat, leadSeat, 'consult')).toBe(false);
-      expect(await line(leadSeat, workerSeat, 'consult', { backBrief: true })).toBe(true);
-      expect(await line(leadSeat, workerSeat, 'report')).toBe(true);
+    await settle([
+      ['a second seat for one agent', true, fails(insertSeat, [owner, chief])],
+      [
+        'a delegate line with a back brief',
+        false,
+        line(chiefSeat, leadSeat, 'delegate', { backBrief: true }),
+      ],
+    ]);
+    await settle([
+      ['a line to itself', true, line(leadSeat, leadSeat, 'consult')],
+      ['a line across users', true, line(chiefSeat, theirSeat, 'delegate')],
+      [
+        "a line across users, as the other user's",
+        true,
+        line(chiefSeat, theirSeat, 'delegate', { userId: stranger }),
+      ],
+      ['the same line twice', true, line(chiefSeat, leadSeat, 'delegate')],
+      ['a second delegate parent', true, line(workerSeat, leadSeat, 'delegate')],
+      ['a consult line in beside delegate parents', false, line(workerSeat, leadSeat, 'consult')],
+      ['a consult line beside its delegate line', false, line(chiefSeat, leadSeat, 'consult')],
+      [
+        'a back brief on a consult line',
+        true,
+        line(leadSeat, workerSeat, 'consult', { backBrief: true }),
+      ],
+      ['an unknown kind', true, line(leadSeat, workerSeat, 'report')],
+    ]);
 
-      await rows(`DELETE FROM "agents" WHERE "id" = $1`, [lead]);
-      expect(await rows(`SELECT count(*)::int AS n FROM "orgLines"`)).toEqual([{ n: 0 }]);
-      expect(
-        await rows(`SELECT count(*)::int AS n FROM "orgSeats" WHERE "userId" = $1`, [owner]),
-      ).toEqual([{ n: 2 }]);
+    await rows(`DELETE FROM "agents" WHERE "id" = $1`, [lead]);
+    expect(
+      await Promise.all([
+        rows(`SELECT count(*)::int AS n FROM "orgLines"`),
+        rows(`SELECT count(*)::int AS n FROM "orgSeats" WHERE "userId" = $1`, [owner]),
+      ]),
+    ).toEqual([[{ n: 0 }], [{ n: 2 }]]);
 
-      await run(TARGET, 'down');
-      expect(
-        await rows(`SELECT to_regclass('"orgSeats"') AS s, to_regclass('"orgLines"') AS l`),
-      ).toEqual([{ s: null, l: null }]);
-      await rows(`DELETE FROM "agents"`);
-    }
-  }, 5_000); // two passes of migration 35 up and down with about a dozen agent creates, half a second on a quiet machine: a liveness bound, not a speed claim
+    await run(TARGET, 'down');
+    expect(await tablesExist()).toBe(false);
+    await run(TARGET, 'up');
+    expect(await tablesExist()).toBe(true);
+  });
 });
