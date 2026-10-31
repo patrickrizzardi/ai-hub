@@ -1454,28 +1454,27 @@ describe('handing a session over', () => {
     await Session.update({ mode }, { where: { id: sessionId } });
   };
 
-  // High tier (who may reach whom, and a write to a session's parent). Bug caught, one row each: a
-  // session handed over that an agent dispatched, that is handed over already or is not a work
-  // session; a receiver that is not a work session, sits below the session (a loop, itself
-  // included), has no delegate line to it or holds no dispatcher tools; another user's session or
-  // receiver told apart from a missing one; an empty note accepted; a take-back of a session not
-  // handed over; and the receivers list disagreeing with the gate.
-  test('refuses each rule with its reason and lists exactly the sessions that pass', async () => {
-    const w = await setUp();
-    const other = await setUp();
-    const boss = await extraAgent(w, 'Boss', ['Read', ...HUB_TOOLS]);
-    const helper = await extraAgent(w, 'Helper', ['Read']);
-    const bossSeat = await seat(w.user, boss);
-    const helperSeat = await seat(w.user, helper);
+  // The sessions the refusal rules, the receivers list and the 404s read, seeded once. Each case
+  // only reads them, except 'handee', which the one case that hands a session over owns.
+  const seeded = async () => {
+    const [w, other] = await Promise.all([setUp(), setUp()]);
+    const [boss, helper] = await Promise.all([
+      extraAgent(w, 'Boss', ['Read', ...HUB_TOOLS]),
+      extraAgent(w, 'Helper', ['Read']),
+    ]);
+    const [bossSeat, helperSeat] = await Promise.all([seat(w.user, boss), seat(w.user, helper)]);
     // started before its seat had a line, so it holds no dispatcher tools
     const toolless = await startOwn(w.user, boss, w.alpha, 'ho-boss');
     await line(w.user, bossSeat, helperSeat);
-    const helped = await startOwn(w.user, helper, w.alpha, 'ho-helped');
-    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE ho-table');
-    const own = await startOwn(w.user, w.worker, w.alpha, 'ho-own');
-    const consult = await startOwn(w.user, w.worker, w.alpha, 'ho-consult');
-    const brief = await startOwn(w.user, w.manager, w.alpha, 'ho-brief');
-    const foreign = await startOwn(other.user, other.manager, other.alpha, 'ho-foreign');
+    const [helped, manager, own, handee, consult, brief, foreign] = await Promise.all([
+      startOwn(w.user, helper, w.alpha, 'ho-helped'),
+      startOwn(w.user, w.manager, w.alpha, 'GATE ho-table'),
+      startOwn(w.user, w.worker, w.alpha, 'ho-own'),
+      startOwn(w.user, w.worker, w.alpha, 'ho-handee'),
+      startOwn(w.user, w.worker, w.alpha, 'ho-consult'),
+      startOwn(w.user, w.manager, w.alpha, 'ho-brief'),
+      startOwn(other.user, other.manager, other.alpha, 'ho-foreign'),
+    ]);
     await Promise.all([
       storeMode(consult.sessionId, 'consult'),
       storeMode(brief.sessionId, 'brief'),
@@ -1487,94 +1486,112 @@ describe('handing a session over', () => {
         text: 'ho-child',
       }),
     );
+    return { w, other, toolless, helped, manager, own, handee, consult, brief, foreign, child };
+  };
+  let s: Awaited<ReturnType<typeof seeded>>;
+  beforeAll(async () => {
+    s = await seeded();
+  });
+  afterAll(() => {
+    release('ho-table');
+  });
 
-    const receivers = await h.api(
-      w.user,
-      'GET',
-      `/api/v1/sessions/${own.sessionId}/handover-receivers`,
+  const LOOP = 'That would make a loop: the receiving session is this session or one below it.';
+  const NO_SESSION = 'No such session';
+
+  // High tier (who may reach whom, and a write to a session's parent). Bug caught, one row each: a
+  // session handed over that an agent dispatched, or that is not a work session; a receiver that is
+  // not a work session, sits below the session (a loop, itself included), has no delegate line to it
+  // or holds no dispatcher tools; another user's session or receiver told apart from a missing one.
+  const refusals: ReadonlyArray<
+    readonly [string, () => readonly [number, string, string], string]
+  > = [
+    [
+      'a session an agent dispatched',
+      () => [s.w.user, s.child, s.manager.sessionId],
+      "This session already has a dispatcher: an agent started it, so it is that agent's.",
+    ],
+    [
+      'a session that is not a work session',
+      () => [s.w.user, s.consult.sessionId, s.manager.sessionId],
+      'This session is not a work session.',
+    ],
+    [
+      'a receiver that is not a work session',
+      () => [s.w.user, s.own.sessionId, s.brief.sessionId],
+      'The receiving session is not a work session.',
+    ],
+    [
+      'a session handed to itself',
+      () => [s.w.user, s.manager.sessionId, s.manager.sessionId],
+      LOOP,
+    ],
+    ['a session handed to one below it', () => [s.w.user, s.manager.sessionId, s.child], LOOP],
+    [
+      'a receiver with no delegate line to the session',
+      () => [s.w.user, s.manager.sessionId, s.own.sessionId],
+      "The receiving session's agent has no delegate line to this session's agent in the org chart.",
+    ],
+    [
+      'a receiver holding no dispatcher tools',
+      () => [s.w.user, s.helped.sessionId, s.toolless.sessionId],
+      "The receiving session has no dispatcher tools: it started before its agent's delegate lines were drawn. Start a new session of that agent and hand it this one.",
+    ],
+  ];
+  test.each(refusals)('refuses %s with its reason', async (_why, pick, error) => {
+    const [user, sessionId, to] = pick();
+    const answer = await handOver(user, sessionId, to);
+    expect([answer.status, answer.json.error]).toEqual([409, error]);
+  });
+
+  // High tier. Bug caught: another user's session or receiver answered like a session that exists
+  // (409 or 200), so ids could be probed across users; an empty note accepted; a take-back of a
+  // session not handed over accepted.
+  test("answers 404 for another user's session or receiver, 400 for an empty note, 409 for a take-back not handed over", async () => {
+    const foreignSession = await handOver(s.other.user, s.own.sessionId, s.manager.sessionId);
+    expect([foreignSession.status, foreignSession.json.error]).toEqual([404, NO_SESSION]);
+    const foreignReceiver = await handOver(s.w.user, s.own.sessionId, s.foreign.sessionId);
+    expect([foreignReceiver.status, foreignReceiver.json.error]).toEqual([404, NO_SESSION]);
+    expect((await handOver(s.w.user, s.consult.sessionId, s.manager.sessionId, '  ')).status).toBe(
+      400,
     );
-    expect(receivers.json).toEqual({
+    const notHanded = await h.api(s.w.user, 'DELETE', `/api/v1/sessions/${s.child}/handover`);
+    expect([notHanded.status, notHanded.json.error]).toEqual([
+      409,
+      'This session is not handed over.',
+    ]);
+  });
+
+  // High tier. Bug caught: a session that passes every rule refused, or handed over twice (a second
+  // hand-over replacing the first receiver). Owns the 'handee' session, which no other case reads.
+  test('hands an eligible session over once and refuses a second hand-over', async () => {
+    const first = await handOver(s.w.user, s.handee.sessionId, s.manager.sessionId);
+    expect(first.status).toBe(200);
+    const second = await handOver(s.w.user, s.handee.sessionId, s.manager.sessionId);
+    expect([second.status, second.json.error]).toEqual([
+      409,
+      'This session is already handed over.',
+    ]);
+  });
+
+  // High tier. Bug caught: the receivers list disagreeing with the gate, by listing a session the
+  // gate refuses, hiding one it accepts, or showing another user's sessions.
+  test('lists exactly the sessions that pass', async () => {
+    const listed = async (user: number, sessionId: string) =>
+      h.api(user, 'GET', `/api/v1/sessions/${sessionId}/handover-receivers`);
+    expect((await listed(s.w.user, s.own.sessionId)).json).toEqual({
       receivers: [
         {
-          sessionId: manager.sessionId,
+          sessionId: s.manager.sessionId,
           title: 'GATE ho-table',
-          agentId: w.manager,
+          agentId: s.w.manager,
           agentName: 'Manager',
           state: 'running',
         },
       ],
     });
-
-    const id = (run: Run): string => run.sessionId;
-    for (const [why, user, sessionId, to, status, error] of [
-      [
-        'dispatched',
-        w.user,
-        child,
-        id(manager),
-        409,
-        "This session already has a dispatcher: an agent started it, so it is that agent's.",
-      ],
-      ['not work', w.user, id(consult), id(manager), 409, 'This session is not a work session.'],
-      [
-        'receiver not work',
-        w.user,
-        id(own),
-        id(brief),
-        409,
-        'The receiving session is not a work session.',
-      ],
-      [
-        'itself',
-        w.user,
-        id(manager),
-        id(manager),
-        409,
-        'That would make a loop: the receiving session is this session or one below it.',
-      ],
-      [
-        'below it',
-        w.user,
-        id(manager),
-        child,
-        409,
-        'That would make a loop: the receiving session is this session or one below it.',
-      ],
-      [
-        'no line',
-        w.user,
-        id(manager),
-        id(own),
-        409,
-        "The receiving session's agent has no delegate line to this session's agent in the org chart.",
-      ],
-      [
-        'no tools',
-        w.user,
-        id(helped),
-        id(toolless),
-        409,
-        "The receiving session has no dispatcher tools: it started before its agent's delegate lines were drawn. Start a new session of that agent and hand it this one.",
-      ],
-      ['foreign session', other.user, id(own), id(manager), 404, 'No such session'],
-      ['foreign receiver', w.user, id(own), id(foreign), 404, 'No such session'],
-      ['eligible', w.user, id(own), id(manager), 200, undefined],
-      ['handed already', w.user, id(own), id(manager), 409, 'This session is already handed over.'],
-    ] as const) {
-      const answer = await handOver(user, sessionId, to);
-      expect([why, answer.status, answer.json.error]).toEqual([why, status, error]);
-    }
-    expect((await handOver(w.user, id(consult), id(manager), '  ')).status).toBe(400);
-    const notHanded = await h.api(w.user, 'DELETE', `/api/v1/sessions/${child}/handover`);
-    expect([notHanded.status, notHanded.json.error]).toEqual([
-      409,
-      'This session is not handed over.',
-    ]);
-    const listed = async (user: number, sessionId: string) =>
-      h.api(user, 'GET', `/api/v1/sessions/${sessionId}/handover-receivers`);
-    expect((await listed(w.user, helped.sessionId)).json).toEqual({ receivers: [] });
-    expect((await listed(other.user, own.sessionId)).status).toBe(404);
-    release('ho-table');
+    expect((await listed(s.w.user, s.helped.sessionId)).json).toEqual({ receivers: [] });
+    expect((await listed(s.other.user, s.own.sessionId)).status).toBe(404);
   });
 
   // High tier (a write to who reaches a session). Bug caught: the receiver not told, or told
