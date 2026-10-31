@@ -940,9 +940,9 @@
   woken only by status changes on what it watches. Statuses are forced mechanically: before a worker
   ends its task it must set blocked, sent for review, done and so on, and leads move whole plans
   through the same states. Each agent has a default watch level (task or plan) set on the agent in
-  the Library, applied when it never calls `watch`. Hold-over from the review of this: questions and
-  failures still wake the dispatcher whatever it watches, since neither can wait for a status
-  change.
+  the Library, applied when it never calls `watch`. Questions and failures are the board's Blocked
+  column (Patrick): an agent that asks or fails moves its task to Blocked, so a watcher on that
+  task or its plan is woken by it like any other status change, with no special case.
 - **Why deferred** — Patrick's call: the board is his next big ask and its particulars are not
   worked out; changing the report path now would be replaced by the watch tool. The interim
   alternative (a per-dispatch "wake me on every report or only when done" switch keeping the latest
