@@ -2275,11 +2275,24 @@ describe("a session's state, runs and tree", () => {
   // idle or an ended one still running, the last outcome or run count wrong or stale, a cancel
   // recorded as a finish, runs listed oldest first or paged wrongly, or the run time missing; over
   // the socket, a run's open and close not pushed as session rows in order, or a closed run pushed
-  // as idle beside the previous run's outcome.
+  // as idle beside the previous run's outcome; a read between a turn's end and its close landing
+  // in the database (held here at the write) showing idle with the run's outcome still missing.
   test(
     'shows a run as running, then how it ended, and lists the runs newest first',
     async () => {
       const u = await setUpUser();
+      const { default: Run } = await import('../database/models/Run');
+      const write = Run.update.bind(Run) as (...args: Array<unknown>) => Promise<unknown>;
+      const reached = Promise.withResolvers<void>();
+      const letThrough = Promise.withResolvers<void>();
+      // holds every run's close at the database write until the test lets it through
+      const slowClose = spyOn(Run, 'update').mockImplementation((async (
+        ...args: Array<unknown>
+      ) => {
+        reached.resolve();
+        await letThrough.promise;
+        return write(...args);
+      }) as unknown as typeof Run.update);
       const socket = await opened(h.connect(u.user));
       try {
         const sessionId = await holdRun(u.user, socket, u, `${HOLD} first`);
@@ -2297,6 +2310,14 @@ describe("a session's state, runs and tree", () => {
         expect(running.lastRunAt).not.toBeNull();
         await pushedRunning(1);
         held.get(sessionId)?.release();
+        // the turn has ended and its close has reached the write but not landed: still one open run
+        await reached.promise;
+        const closing = v.parse(
+          SessionViewSchema,
+          (await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
+        );
+        expect(closing).toMatchObject({ state: 'running', lastOutcome: null, runCount: 1 });
+        letThrough.resolve();
         const finished = await viewWhen(u.user, sessionId, (view) => view.lastOutcome !== null);
         expect(finished).toMatchObject({ state: 'idle', lastOutcome: 'finished', runCount: 1 });
 
@@ -2341,6 +2362,8 @@ describe("a session's state, runs and tree", () => {
         expect(older.json.runs.map((run: { id: number }) => run.id)).toEqual([oldest?.id]);
         expect((await h.api(u.user, 'GET', `${path}?after=0`)).status).toBe(400);
       } finally {
+        letThrough.resolve();
+        slowClose.mockRestore();
         await socket.close();
       }
     },

@@ -78,6 +78,13 @@ export type SessionCreationAttributes = Optional<
  *                 idle     no run is open
  *                 After a hub restart nothing is waiting, and every run the restart cut off has
  *                 been closed as failed before the hub answers, so idle is then true.
+ *                 A view is one consistent reading of state, lastOutcome, lastRunAt and runCount,
+ *                 pushed or fetched: while a run is open the state is running or waiting and
+ *                 runCount counts that run, and the first view that reads idle after a run ends
+ *                 carries that run's outcome, lastRunAt and runCount, never idle beside the
+ *                 previous run's outcome. A run that has just ended still reads running for the
+ *                 moment its close takes to be recorded, and the row pushed when it is recorded
+ *                 reads idle.
  *  - lastOutcome  how the session's most recent closed run ended; null before any has
  *  - lastRunAt    when the open run started, or else when the last run ended; null before any run
  *  - runCount     how many runs the session has had, the open one included

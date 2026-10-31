@@ -2,19 +2,29 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type { RunOutcome } from '../../../shared/validation/Run';
 import type { SessionPause, SessionState } from '../../../shared/validation/Session';
-import { runningTurn } from './turns';
+import { hasUnclosedRun, hasUnrecordedRun, opensLanded } from './runLog';
 
 /*
  * What a session is doing and how its runs went, for the session views (sessions.ts): read from
  * the runs table (runLog.ts) plus what only this process knows, whether a run is blocked waiting.
  *
- * A session is running when this process holds a run of it (turns.ts), and waiting when that run is
- * blocked in a call that waits on something outside it. Whether the run's row is on record does not
- * decide it: the row is written in the background (runLog.ts), after the turn has been accepted, so
- * a state read in that gap must already say running, and so must one whose row failed to write. An
- * open row this process does not hold would be one a failed close left behind: shown idle, not
- * running, since nothing is running it. After a restart the start-up close has ended every open
- * row and no wait has survived, so the state read here is true from the first request.
+ * A view is one consistent reading, which the clients rely on (shared/validation/Session.ts):
+ * while a run is open its state is running or waiting and its runCount includes that run, and the
+ * first view to read idle after a run ends carries that run's outcome, lastRunAt and runCount.
+ * The state comes from this process's memory and the rest from the runs table, and the two are
+ * written at different moments, so three things make them agree:
+ *  - a session counts as running until its run's close has landed in the table (runLog.ts
+ *    hasUnclosedRun), which is later than the turn leaving memory (turns.ts);
+ *  - the state is read before the rows are, and the rows only once every open still being written
+ *    has landed (opensLanded), so a run the state says is going is counted and the rows are never
+ *    older than the state beside them;
+ *  - a session that memory still counts as running, but whose rows show no open run, has had its
+ *    close land in the instant before memory knew, so it reads idle with that outcome: the rows are
+ *    right then. A run whose open failed has no row to show it, so it reads as memory says
+ *    (hasUnrecordedRun).
+ * An open row this process does not hold would be one a failed close left behind: shown idle, not
+ * running, since nothing is running it. After a restart the start-up close has ended every open row
+ * and no wait has survived, so the state read here is true from the first request.
  *
  * Why a run waits is kept by reason, so a reason added later (a question to the user, a brief
  * awaiting approval) is one more name here and the state stays `waiting`. The record is process
@@ -83,12 +93,15 @@ export const pauseOf = (paused: boolean, runOpen: boolean): SessionPause => {
 };
 
 const stateOf = (sessionId: string): SessionState => {
-  if (runningTurn(sessionId) === undefined) return 'idle';
+  if (!hasUnclosedRun(sessionId)) return 'idle';
   return isWaiting(sessionId) ? 'waiting' : 'running';
 };
 
 // The activity of each of these sessions, in one query over their runs (the sessionId, id index).
 export const runActivity = async (sessionIds: Array<string>): Promise<Map<string, RunActivity>> => {
+  // the state first, then the rows (see the header)
+  const states = new Map(sessionIds.map((sessionId) => [sessionId, stateOf(sessionId)]));
+  await opensLanded(sessionIds);
   const rows =
     sessionIds.length === 0
       ? []
@@ -107,10 +120,11 @@ export const runActivity = async (sessionIds: Array<string>): Promise<Map<string
   return new Map(
     sessionIds.map((sessionId) => {
       const row = bySession.get(sessionId) ?? NO_RUNS;
+      const held = states.get(sessionId) ?? 'idle';
       return [
         sessionId,
         {
-          state: stateOf(sessionId),
+          state: row.openSince === null && !hasUnrecordedRun(sessionId) ? 'idle' : held,
           lastOutcome: row.lastOutcome,
           lastRunAt: row.openSince ?? row.lastEndedAt,
           runCount: row.runCount,
