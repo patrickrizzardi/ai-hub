@@ -27,7 +27,10 @@ src/
     AppShell.tsx        top bar over the work area; pages render in its <Outlet />
     TopBar.tsx          logo mark, section nav, meter slot, chat icon, avatar
   components/ui/      atoms: one small typed component per file, no feature knowledge
-  features/<feature>/ one folder per page or domain (hub, library, sessions, dev); its pages,
+  components/canvas/  the infinite canvas (pan, zoom, minimap, shortcuts) and what every view of it
+                      shares: the line router, the line layer and the notice card. The org chart's
+                      Design view uses it; Running and the Projects page will
+  features/<feature>/ one folder per page or domain (hub, library, sessions, org, dev); its pages,
                       its components and its data hooks
   lib/                plain TypeScript with no React: class-name join, clamp, sort helpers
   styles/index.css    Tailwind import, font faces and every design token

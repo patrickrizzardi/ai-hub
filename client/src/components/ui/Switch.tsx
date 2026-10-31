@@ -58,7 +58,7 @@ export const Switch = ({
     <b className="text-row leading-[1.3] font-medium">{label}</b>
     <span className="row-span-2 font-mono text-small text-faint">{figure}</span>
     {description === undefined ? null : (
-      <small className="col-start-2 text-small text-dim">{description}</small>
+      <small className="col-start-2 text-small leading-[1.4] text-dim">{description}</small>
     )}
   </button>
 );

@@ -1,0 +1,81 @@
+import { expect, test } from 'bun:test';
+
+import type { Drawing } from './chart';
+import { checkLine, dropRefusal, OWNER, placeSeats } from './chart';
+
+const seat = (id: number, x: number, y: number): Drawing['seats'][number] => ({
+  id,
+  name: `Seat ${id}`,
+  x,
+  y,
+});
+
+// 1 → 2 → 3 down the left, 4 alone on the right
+const chart: Drawing = {
+  seats: [seat(1, 0, 200), seat(2, 0, 400), seat(3, 0, 600), seat(4, 400, 200), seat(5, 400, 600)],
+  lines: [
+    { id: 10, fromSeatId: 1, toSeatId: 2, kind: 'delegate' },
+    { id: 11, fromSeatId: 2, toSeatId: 3, kind: 'delegate' },
+  ],
+};
+
+type Row = [string, Parameters<typeof checkLine>[1], string | 'ok' | 'detach'];
+
+const rows: Array<Row> = [
+  ['a delegate loop', { from: 3, to: 1, kind: 'delegate' }, 'Makes a loop'],
+  ['a second delegator', { from: 4, to: 2, kind: 'delegate' }, 'Already has a delegator'],
+  ['a delegate to a seat that is not below', { from: 3, to: 4, kind: 'delegate' }, 'Points up'],
+  ['a delegate to the owner', { from: 1, to: OWNER, kind: 'delegate' }, 'Points up'],
+  [
+    'the owner to a seat that already sits under it',
+    { from: OWNER, to: 1, kind: 'delegate' },
+    'Already there',
+  ],
+  [
+    'the owner to a delegated seat, which detaches it',
+    { from: OWNER, to: 3, kind: 'delegate' },
+    'detach',
+  ],
+  ['a delegate straight down', { from: 4, to: 5, kind: 'delegate' }, 'ok'],
+  [
+    'a consult line up the chain, which any direction allows',
+    { from: 3, to: 1, kind: 'consult' },
+    'ok',
+  ],
+];
+
+// Bug: a delegate loop, a second delegator, or a line pointing up is accepted by the editor and the
+// server then refuses it after the drop, or the owner's seat cannot be put back. Tier: High (state logic).
+test.each(rows)('checkLine: %s', (_name, candidate, expected) => {
+  const verdict = checkLine(chart, candidate);
+  if (expected === 'ok' || expected === 'detach') {
+    expect(verdict.ok).toBe(true);
+    expect(verdict.ok && verdict.detach).toBe(expected === 'detach');
+  } else {
+    expect(verdict.ok).toBe(false);
+    expect(verdict.ok ? '' : verdict.title).toBe(expected);
+  }
+});
+
+// Bug: a seat dropped onto another is saved and the two overlap for good. Tier: High (state logic).
+test('dropRefusal puts back a drop onto another seat and lets a clear one stay', () => {
+  expect(dropRefusal(chart, 4, 0, 200)).toContain('would overlap');
+  expect(dropRefusal(chart, 4, 600, 200)).toBeNull();
+});
+
+// Bug: seats made through the API have no position and stack at the origin, unreadable and
+// undraggable. Tier: High (layout logic the editor's first draw depends on).
+test('placeSeats lays unplaced seats out under their delegator without overlap', () => {
+  const placed = placeSeats(
+    [
+      { id: 1, x: null, y: null },
+      { id: 2, x: null, y: null },
+      { id: 3, x: null, y: null },
+    ],
+    [{ id: 1, fromSeatId: 1, toSeatId: 2, kind: 'delegate' }],
+  );
+  const [one, two, three] = [placed.get(1), placed.get(2), placed.get(3)];
+  expect(two?.y).toBeGreaterThan((one?.y ?? 0) + 56 + 48);
+  const spots = new Set([one, two, three].map((spot) => `${spot?.x},${spot?.y}`));
+  expect(spots.size).toBe(3);
+});

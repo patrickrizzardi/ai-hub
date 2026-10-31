@@ -18,6 +18,7 @@ export const navSections: ReadonlyArray<NavSection> = [
   { to: '/hub', label: 'Hub', icon: 'hub' },
   { to: '/sessions', label: 'Sessions', icon: 'session' },
   { to: '/library', label: 'Library', icon: 'library' },
+  { to: '/org', label: 'Org', icon: 'org' },
 ];
 
 interface TopBarProps {

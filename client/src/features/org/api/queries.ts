@@ -1,0 +1,105 @@
+import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { libraryKeys } from '@/features/library/api/cache';
+import type { ApiError } from '@/features/library/api/http';
+import { useRequest } from '@/features/library/api/http';
+
+import { dropLine, dropSeat, orgKeys, swapLine, swapSeat } from './cache';
+import type { LinePatch, NewLine, NewSeat, OrgChart, OrgLine, OrgSeat, SeatPatch } from './types';
+
+/*
+ * Every org chart read and write (server/transport/http/org.ts). A write answers with the full row
+ * and the row is swapped into the cached chart; GET /org reloads it on load and after a reconnect.
+ * A line the chart's rules refuse answers 409 with the reason, which reaches the caller as the
+ * ApiError's message.
+ */
+
+export const useOrg = (): UseQueryResult<OrgChart, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: orgKeys.chart,
+    queryFn: async () => request('GET', '/org'),
+    refetchOnReconnect: true,
+  });
+};
+
+export const useCreateSeat = (): UseMutationResult<OrgSeat, ApiError, NewSeat> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<OrgSeat>('POST', '/org/seats', body),
+    onSuccess: (seat) => swapSeat(client, seat),
+  });
+};
+
+export const usePatchSeat = (): UseMutationResult<
+  OrgSeat,
+  ApiError,
+  { id: number; body: SeatPatch }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, body }) => request<OrgSeat>('PATCH', `/org/seats/${id}`, body),
+    onSuccess: (seat) => swapSeat(client, seat),
+  });
+};
+
+/** A seat's delete takes its lines with it, and every agent's line context follows the lines. */
+export const useDeleteSeat = (): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/org/seats/${id}`),
+    onSuccess: async (_nothing, id) => {
+      dropSeat(client, id);
+      await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
+    },
+  });
+};
+
+// The hub's text about an agent's lines (an agent's contextBreakdown.lineContext) is worked out by
+// the server from the chart, so a line write marks every open agent detail stale to be re-read.
+const refreshLineContext = async (client: ReturnType<typeof useQueryClient>): Promise<void> =>
+  client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
+
+export const useCreateLine = (): UseMutationResult<OrgLine, ApiError, NewLine> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<OrgLine>('POST', '/org/lines', body),
+    onSuccess: async (line) => {
+      swapLine(client, line);
+      await refreshLineContext(client);
+    },
+  });
+};
+
+export const usePatchLine = (): UseMutationResult<
+  OrgLine,
+  ApiError,
+  { id: number; body: LinePatch }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, body }) => request<OrgLine>('PATCH', `/org/lines/${id}`, body),
+    onSuccess: async (line) => {
+      swapLine(client, line);
+      await refreshLineContext(client);
+    },
+  });
+};
+
+export const useDeleteLine = (): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/org/lines/${id}`),
+    onSuccess: async (_nothing, id) => {
+      dropLine(client, id);
+      await refreshLineContext(client);
+    },
+  });
+};

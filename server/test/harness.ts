@@ -293,11 +293,15 @@ export interface ScratchDatabase {
 }
 
 // Creates an empty scratch database and points the models at it; must run before anything
-// imports them, since they read POSTGRES_DB once, at import.
+// imports them, since they read POSTGRES_DB and the pool size once, at import. Every test file is
+// its own process with its own pool, about 25 at a time against one Postgres, so each pool stays
+// small and holds no idle connection.
 const createScratchDatabase = async (): Promise<() => Promise<void>> => {
   const databaseName = `hub_test_${crypto.randomUUID().replaceAll('-', '')}`;
   await adminQuery(`CREATE DATABASE "${databaseName}"`);
   Bun.env['POSTGRES_DB'] = databaseName;
+  Bun.env['DB_POOL_MAX'] = '3';
+  Bun.env['DB_POOL_MIN'] = '0';
   return async () => {
     await adminQuery(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
   };
