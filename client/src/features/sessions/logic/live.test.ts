@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 
+import type { TranscriptEntry } from '../api/types';
 import type { SessionEventBody } from '@shared/validation/SessionEvent';
 
 import type { SessionEvent } from '../api/types';
 import type { LiveAction, LiveItem, LiveSession } from './live';
 import { emptyLive, liveReducer } from './live';
+import { openTool, toolCalls } from './tools';
 
 const id = 's1';
 
@@ -312,4 +314,40 @@ test('a finished turn keeps its time and tokens through settle, and a stopped on
     { kind: 'stats', durationMs: 9_000, tokens: 3_200, anchor: 4 },
   ]);
   expect(run(answer('Hi'), turnEnd(true)).items.some((item) => item.kind === 'stats')).toBe(false);
+});
+
+// Bug: after a stop mid-call, the killed call (no result ever) keeps spinning and offers Force send once the next turn starts. Tier: High (reducer; "open" means unresolved and in the current turn).
+test('a call left unanswered by a stopped turn is never answered, and only a new call is open', () => {
+  const stopped = run(toolUse('t1'), turnEnd(true), answer('Continuing'));
+  const calls = toolCalls([], stopped);
+  expect(calls).toMatchObject([{ id: 't1', over: true, result: null }]);
+  expect(openTool(calls, true)).toBeNull();
+
+  const next = run(toolUse('t1'), turnEnd(true), toolUse('t2'));
+  expect(openTool(toolCalls([], next), true)?.id).toBe('t2');
+});
+
+// Bug: a result for a call the live copy never held (opened mid-turn, or dropped by a reconnect) is discarded, so the transcript's result-less call spins for good. Tier: High (merge by id of the transcript and the live results).
+test('a live result resolves a call that came only from the transcript', () => {
+  const entries: Array<TranscriptEntry> = [
+    {
+      type: 'toolUse',
+      index: 0,
+      id: 't1',
+      name: 'Bash',
+      label: 'bun test',
+      startedAt: '2026-10-30T12:00:00Z',
+    },
+  ];
+  const live = run(toolResult('t1', { ok: false }));
+  expect(toolCalls(entries, live)).toMatchObject([
+    { id: 't1', result: { ok: false }, over: false },
+  ]);
+  expect(openTool(toolCalls(entries, live), true)).toBeNull();
+  // the same result held after a reset-free settle of a later turn is pruned once the transcript has it
+  const settled = liveReducer(
+    { [id]: live },
+    { type: 'settle', sessionId: id, through: 1, total: 2, generation: 0 },
+  )[id];
+  expect(settled?.results).toEqual({});
 });

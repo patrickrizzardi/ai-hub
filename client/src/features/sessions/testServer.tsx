@@ -164,6 +164,9 @@ export interface SessionsServer {
   readonly requests: Array<{ method: string; path: string }>;
 }
 
+/** The most entries one page of the fake transcript holds, so a long one is read in several pages. */
+const pageCap = 3;
+
 const defaultEntries: Record<string, ReadonlyArray<TranscriptEntry>> = {
   [rootId]: [
     stored(0, 'user', 'Build phase 2 of the session socket plan.'),
@@ -205,8 +208,9 @@ export const fakeSessionsServer = (
         // a page of the transcript, after the index asked for, so a long one is read in pages
         const entries = transcripts[sessionId] ?? defaultEntries[sessionId] ?? [];
         const after = Number(url.searchParams.get('after') ?? -1);
+        const limit = Math.min(Number(url.searchParams.get('limit') ?? pageCap), pageCap);
         return json({
-          messages: entries.filter((entry) => entry.index > after),
+          messages: entries.filter((entry) => entry.index > after).slice(0, limit),
           total: entries.length,
         });
       }

@@ -3,7 +3,7 @@ import { assertNever } from '@/lib/assertNever';
 import type { SessionTreeEntry, TranscriptEntry, TranscriptMessage } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
-import { dispatchTool, storedToolCalls } from './tools';
+import { dispatchTool, isOpen, mergedToolCalls } from './tools';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
@@ -40,8 +40,8 @@ export type Entry =
       kind: 'agent';
       key: string;
       parts: ReadonlyArray<Part>;
-      /** What the turn that ended this entry took; only a turn seen live has it. */
-      stats?: { durationMs: number; tokens: number };
+      /** What a turn took, and the answer it belongs to; only a turn seen live has it. */
+      stats?: { durationMs: number; tokens: number; finalText: string };
     };
 
 interface Atom {
@@ -55,7 +55,7 @@ interface Atom {
     | { kind: 'user'; text: string; who: string; whoTip: string; undelivered: boolean }
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'tool'; call: ToolCall }
-    | { kind: 'stats'; durationMs: number; tokens: number }
+    | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
     | { kind: 'thinking'; text: string; seconds: number }
     | { kind: 'notice'; tone: 'warn' | 'info'; text: string };
 }
@@ -65,6 +65,8 @@ interface AssembleInput {
   readonly live: LiveSession;
   /** The sessions this session's agent dispatched, in the order they were created. */
   readonly children: ReadonlyArray<SessionTreeEntry>;
+  /** The session's agent is working: a call with no result in a turn still running is in progress. */
+  readonly active: boolean;
   /** The agent name of a session that sent a message here; a session not known reads as "Agent". */
   readonly senderName: (sessionId: string) => string;
 }
@@ -166,7 +168,12 @@ const liveAtoms = (live: LiveSession): Array<Atom> =>
           {
             ...base,
             anchor: item.anchor,
-            body: { kind: 'stats', durationMs: item.durationMs, tokens: item.tokens },
+            body: {
+              kind: 'stats',
+              durationMs: item.durationMs,
+              tokens: item.tokens,
+              finalText: item.finalText,
+            },
           },
         ];
       default:
@@ -200,6 +207,7 @@ const cardCall = (childId: string): ToolCall => ({
   label: '',
   startedAt: null,
   result: { ok: true, output: '', durationMs: 0, childSessionId: childId },
+  over: false,
 });
 
 /** Cards for sessions no dispatch call names did not place, after the stored message written before them. */
@@ -237,7 +245,7 @@ const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry
   }
 };
 
-const partOf = (atom: Atom): Part | null => {
+const partOf = (atom: Atom, linked: Set<string>): Part | null => {
   const { body, key } = atom;
   switch (body.kind) {
     case 'say':
@@ -253,9 +261,13 @@ const partOf = (atom: Atom): Part | null => {
       return { kind: 'notice', key, tone: body.tone, text: body.text };
     case 'tool': {
       const childId = body.call.result?.childSessionId;
-      return childId === undefined
-        ? { kind: 'tool', key, call: body.call }
-        : { kind: 'dispatch', key, childId, call: body.call };
+      // a session continued by a later dispatch is named again: it keeps its first call's card,
+      // and the later calls show as plain rows
+      if (childId === undefined || linked.has(childId)) {
+        return { kind: 'tool', key, call: body.call };
+      }
+      linked.add(childId);
+      return { kind: 'dispatch', key, childId, call: body.call };
     }
     case 'user':
     case 'stats':
@@ -270,27 +282,34 @@ export const assembleTranscript = ({
   messages,
   live,
   children,
+  active,
   senderName,
 }: AssembleInput): Array<Entry> => {
-  const calls = storedToolCalls(messages);
+  // each call is shown once, merged from what the transcript and the live stream both know
+  const calls = mergedToolCalls(messages, live);
+  const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
   const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
-  // a live call the transcript already holds is shown once, from the transcript
-  const fresh = liveAtoms(live).filter(
-    (atom) => atom.body.kind !== 'tool' || !calls.has(atom.body.call.id),
-  );
+  const fresh = liveAtoms(live).flatMap((atom): Array<Atom> => {
+    if (atom.body.kind !== 'tool') {
+      return [atom];
+    }
+    const call = calls.get(atom.body.call.id) ?? atom.body.call;
+    return held.has(call.id) ? [] : [{ ...atom, body: { kind: 'tool', call } }];
+  });
   const atoms = interleave(stored, fresh);
-  // a dispatch call still waiting for its result may be about to claim a session
+  // a dispatch call still in progress may be about to claim a session
   const claiming = atoms.some(
     (atom) =>
       atom.body.kind === 'tool' &&
       atom.body.call.name === dispatchTool &&
-      atom.body.call.result === null,
+      isOpen(atom.body.call, active),
   );
   if (!claiming) {
     placeCards(atoms, children);
   }
 
   const entries: Array<Entry> = [];
+  const linked = new Set<string>();
   for (const atom of atoms) {
     if (atom.body.kind === 'user') {
       entries.push({
@@ -310,7 +329,7 @@ export const assembleTranscript = ({
       }
       continue;
     }
-    const part = partOf(atom);
+    const part = partOf(atom, linked);
     if (part === null) {
       continue;
     }
@@ -333,6 +352,11 @@ export const assembleTranscript = ({
       return entry;
     }
     const streaming = live.open && position === entries.length - 1;
+    // a turn's figures go to the answer they were measured for: another turn's answer gets none
+    const stats =
+      entry.stats?.finalText.trim() === last.text.trim()
+        ? { durationMs: entry.stats.durationMs, tokens: entry.stats.tokens }
+        : undefined;
     return {
       ...entry,
       parts: entry.parts.map((part) =>
@@ -342,7 +366,7 @@ export const assembleTranscript = ({
               key: last.key,
               text: last.text,
               streaming,
-              ...(entry.stats === undefined ? {} : { stats: entry.stats }),
+              ...(stats === undefined ? {} : { stats }),
             }
           : part,
       ),

@@ -51,6 +51,7 @@ test('the last block of a turn is its answer, earlier blocks narration, a hub re
     messages: stored,
     live: emptyLive,
     children: [],
+    active: false,
     senderName,
   });
   expect(shape(entries)).toEqual(['user:You', ['interim', 'final'], 'user:Hub']);
@@ -62,6 +63,7 @@ test('a card with no live dispatch sits after the stored message written before 
     messages: stored,
     live: emptyLive,
     children: [child('c1', '2026-10-30T12:00:10Z'), child('c2', '2026-10-30T12:00:12Z')],
+    active: false,
     senderName,
   });
   expect(shape(entries)[1]).toEqual(['interim', 'dispatch', 'dispatch', 'final']);
@@ -90,7 +92,13 @@ test('a kept notice sits before the message at its anchor, and the streaming blo
       { kind: 'answer', key: 'a', turn: 1, block: 0, text: 'typing…', at: 0, cut: null },
     ],
   };
-  const entries = assembleTranscript({ messages: stored, live, children: [], senderName });
+  const entries = assembleTranscript({
+    messages: stored,
+    live,
+    children: [],
+    active: false,
+    senderName,
+  });
   expect(shape(entries)).toEqual([
     'user:You',
     ['interim', 'final', 'notice'],
@@ -131,6 +139,7 @@ test('a result pairs with its call across the entries held, and a dispatch resul
     ],
     live: emptyLive,
     children: [child('c1', '2026-10-30T12:00:11Z')],
+    active: false,
     senderName,
   });
   expect(shape(entries)).toEqual(['user:You', ['tool', 'dispatch']]);
@@ -160,7 +169,54 @@ test('a user message is labelled by its sender: you, the hub, or the sending ses
     ],
     live: emptyLive,
     children: [],
+    active: false,
     senderName,
   });
   expect(shape(entries)).toEqual(['user:You', 'user:Hub', 'user:conductor', 'user:Agent']);
+});
+
+// Bug: a session continued by a later dispatch gets a second card, or a turn's time and tokens land on another turn's answer. Tier: High (card linking by first call; stats bind to the answer they were measured for).
+test('a child session keeps one card, and turn figures go only to their own answer', () => {
+  const entries = assembleTranscript({
+    messages: [
+      message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+      call(1, 'd1', 'mcp__hub__dispatch_agent'),
+      outcome(2, 'd1', 'c1'),
+      call(3, 'd2', 'mcp__hub__dispatch_agent'),
+      outcome(4, 'd2', 'c1'),
+      message(5, 'assistant', 'First answer', '2026-10-30T12:00:20Z'),
+      message(6, 'user', 'Again', '2026-10-30T12:01:00Z'),
+      message(7, 'assistant', 'Second answer', '2026-10-30T12:01:05Z'),
+    ],
+    live: {
+      ...emptyLive,
+      // figures measured for "First answer", anchored after the second turn: they must not attach
+      items: [
+        {
+          kind: 'stats',
+          key: 'k',
+          turn: 0,
+          durationMs: 9_000,
+          tokens: 5,
+          finalText: 'First answer',
+          anchor: 8,
+        },
+      ],
+    },
+    children: [child('c1', '2026-10-30T12:00:11Z')],
+    active: false,
+    senderName,
+  });
+  const agent = entries.find((entry) => entry.kind === 'agent');
+  expect(agent?.kind === 'agent' && agent.parts.map((part) => part.kind)).toEqual([
+    'dispatch',
+    'tool',
+    'final',
+  ]);
+  const last = entries.at(-1);
+  expect(last?.kind === 'agent' && last.parts[0]).toMatchObject({
+    kind: 'final',
+    text: 'Second answer',
+  });
+  expect(last?.kind === 'agent' && last.parts[0]).not.toHaveProperty('stats');
 });

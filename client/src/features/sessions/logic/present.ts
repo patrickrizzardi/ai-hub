@@ -57,7 +57,7 @@ export const stepLine = (
       : '▸ Waiting on its agents';
   }
   if (session.state === 'running') {
-    const tool = live === undefined ? null : openTool(toolCalls([], live));
+    const tool = live === undefined ? null : openTool(toolCalls([], live), true);
     if (tool !== null) {
       return `▸ ${tool.label}`;
     }

@@ -24,7 +24,7 @@ import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { agentStatus, clockOf, descendants, stepLine } from '../logic/present';
 import type { ToolCall } from '../logic/tools';
-import { openTool, toolCalls, toolWords } from '../logic/tools';
+import { isOpen, openTool, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { assembleTranscript } from '../logic/transcript';
 
@@ -70,7 +70,7 @@ const CardFor = ({
   const runningChildren = tree.filter(
     (other) => other.parentSessionId === child.id && other.state !== 'idle',
   ).length;
-  const tool = child.state === 'running' ? openTool(calls) : null;
+  const tool = openTool(calls, child.state === 'running');
   return (
     <DispatchCard
       agent={name}
@@ -100,7 +100,7 @@ const ToolPart = ({
   const now = useNow();
   const { name, detail } = toolWords(call);
   const { result } = call;
-  const running = result === null && active;
+  const running = isOpen(call, active);
   let duration = '—';
   if (result !== null) {
     duration = formatCallTime(result.durationMs);
@@ -223,15 +223,16 @@ export const SessionStream = ({
         messages: transcript.data?.messages ?? [],
         live,
         children: tree.filter((entry) => entry.parentSessionId === session.id),
+        active,
         senderName: (sessionId) => {
           const sender = tree.find((entry) => entry.id === sessionId);
           return sender === undefined ? 'Agent' : agentName(sender);
         },
       }),
-    [transcript.data, live, tree, session.id, agentName],
+    [transcript.data, live, tree, session.id, active, agentName],
   );
   const stepTool = useMemo(
-    () => (active ? openTool(toolCalls(transcript.data?.messages ?? [], live)) : null),
+    () => openTool(toolCalls(transcript.data?.messages ?? [], live), active),
     [active, transcript.data, live],
   );
   const name = agentName(session);
@@ -263,7 +264,7 @@ export const SessionStream = ({
             {...(part.stats === undefined
               ? {}
               : {
-                  duration: `${Math.round(part.stats.durationMs / 1_000)}s`,
+                  duration: formatCallTime(part.stats.durationMs),
                   tokens: part.stats.tokens,
                 })}
           />

@@ -1,7 +1,7 @@
 import { assertNever } from '@/lib/assertNever';
 
 import type { SessionEvent } from '../api/types';
-import type { ToolCall } from './tools';
+import type { ToolCall, ToolOutcome } from './tools';
 import { parseStart } from './tools';
 
 /*
@@ -74,6 +74,8 @@ export type LiveItem =
       turn: number;
       durationMs: number;
       tokens: number;
+      /** The text of the turn's last answer block: the footer belongs to the answer with this text. */
+      finalText: string;
       anchor?: number;
     };
 
@@ -101,6 +103,14 @@ export interface LiveSession {
   readonly activity: 'thinking' | 'writing' | null;
   readonly items: ReadonlyArray<LiveItem>;
   readonly queued: ReadonlyArray<QueuedItem>;
+  /**
+   * Tool results seen, by call id, with the turn each arrived in. A result is kept even when its
+   * call is not held here (it came from the transcript, or a reconnect dropped the live copy), so
+   * the page's merge of the two sources can resolve that call.
+   */
+  readonly results: Readonly<
+    Record<string, { readonly turn: number; readonly outcome: ToolOutcome }>
+  >;
   /**
    * Sends with text still waiting for the server's `sent` ack (or `error`), oldest first. Replies
    * come back in send order, so the head is the send the next ack belongs to. `key` is the
@@ -131,6 +141,7 @@ export const emptyLive: LiveSession = {
   activity: null,
   items: [],
   queued: [],
+  results: {},
   awaiting: [],
   context: null,
   totalUsd: null,
@@ -302,33 +313,43 @@ const toolStarted = (
       label: event.label,
       startedAt: parseStart(event.startedAt),
       result: null,
+      over: false,
     },
   }));
 
-/** A tool answered: its result joins the call with the same id; a result for no known call is dropped. */
+/**
+ * A tool answered. The result is kept by id whether or not its call is held, and joins the call
+ * when it is.
+ */
 const toolAnswered = (
   s: LiveSession,
   event: Extract<SessionEvent, { type: 'toolResult' }>,
   at: number,
-): LiveSession => ({
-  ...running(s, at),
-  items: s.items.map((item) =>
-    item.kind === 'tool' && item.call.id === event.id
-      ? {
-          ...item,
-          call: {
-            ...item.call,
-            result: {
-              ok: event.ok,
-              output: event.output,
-              durationMs: event.durationMs,
-              childSessionId: event.childSessionId,
-            },
-          },
-        }
-      : item,
-  ),
-});
+): LiveSession => {
+  const outcome: ToolOutcome = {
+    ok: event.ok,
+    output: event.output,
+    durationMs: event.durationMs,
+    childSessionId: event.childSessionId,
+  };
+  return {
+    ...running(s, at),
+    results: { ...s.results, [event.id]: { turn: s.turn, outcome } },
+    items: s.items.map((item) =>
+      item.kind === 'tool' && item.call.id === event.id
+        ? { ...item, call: { ...item.call, result: outcome } }
+        : item,
+    ),
+  };
+};
+
+/** The text of the last non-empty answer block of the turn in progress. */
+const finalTextOf = (s: LiveSession): string => {
+  const last = [...s.items]
+    .reverse()
+    .find((item) => item.kind === 'answer' && item.turn === s.turn && item.text.trim() !== '');
+  return last?.kind === 'answer' ? last.text : '';
+};
 
 /** A finished turn's time and tokens for its answer's footer; a stopped or failed turn has no answer. */
 const withStats = (
@@ -343,6 +364,7 @@ const withStats = (
         turn,
         durationMs: event.durationMs,
         tokens: event.inputTokens + event.outputTokens,
+        finalText: finalTextOf(s),
       }));
 
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;
@@ -505,6 +527,10 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
       }
       return {
         ...s,
+        // the transcript holds the settled turns' results, so only the later ones are kept
+        results: Object.fromEntries(
+          Object.entries(s.results).filter(([, kept]) => kept.turn >= action.through),
+        ),
         items: s.items
           .filter((item) => item.turn >= action.through || survivesSettle(item))
           .map((item) =>
