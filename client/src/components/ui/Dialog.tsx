@@ -12,6 +12,8 @@ interface DialogProps {
   readonly children: ReactNode;
   /** The action row at the foot, right-aligned (Cancel, Save). */
   readonly footer?: ReactNode;
+  /** A line under the action row, such as the reason the server refused what the buttons did. */
+  readonly notice?: ReactNode;
 }
 
 /** A modal over a scrim. Focus is trapped and returns to what opened it; Escape closes it. */
@@ -22,6 +24,7 @@ export const Dialog = ({
   description,
   children,
   footer,
+  notice,
 }: DialogProps): ReactElement => (
   <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
     <RadixDialog.Portal>
@@ -54,6 +57,7 @@ export const Dialog = ({
             {footer}
           </div>
         )}
+        {notice === undefined ? null : <div className="px-[18px] pb-3.5">{notice}</div>}
       </RadixDialog.Content>
     </RadixDialog.Portal>
   </RadixDialog.Root>

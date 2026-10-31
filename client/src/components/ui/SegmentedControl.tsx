@@ -23,9 +23,11 @@ interface SegmentedControlProps<Value extends string> {
   /**
    * `segments` is the compact row; `cards` lays each choice out as a tile that fills a grid
    * column, for choices that carry a name, a description and chips (the agents on the start
-   * panel). Same radio group either way: the arrow keys move the choice and Tab leaves it.
+   * panel). `rows` stacks the choices full width, one line each, name on the left and a dim note
+   * on the right (the hand-over dialog's receivers). Same radio group in every look: the arrow
+   * keys move the choice and Tab leaves it.
    */
-  readonly look?: 'segments' | 'cards';
+  readonly look?: 'segments' | 'cards' | 'rows';
   readonly className?: string;
 }
 
@@ -43,6 +45,7 @@ export const SegmentedControl = <Value extends string>({
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
   const cards = look === 'cards';
+  const tiles = look !== 'segments';
   // nothing chosen yet (the start panel's agents): the first tile stays reachable by Tab
   const anyOn = segments.some((segment) => segment.value === value);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -70,9 +73,11 @@ export const SegmentedControl = <Value extends string>({
       aria-label={rest['aria-label']}
       onKeyDown={onKeyDown}
       className={cx(
-        cards
-          ? 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2'
-          : 'inline-flex w-fit flex-wrap gap-0.5',
+        {
+          segments: 'inline-flex w-fit flex-wrap gap-0.5',
+          cards: 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2',
+          rows: 'grid gap-1.5',
+        }[look],
         className,
       )}
     >
@@ -91,9 +96,12 @@ export const SegmentedControl = <Value extends string>({
             onClick={() => onValueChange(segment.value)}
             className={cx(
               'rounded-control border-0',
-              cards
+              tiles
                 ? cx(
-                    'grid content-start justify-items-start gap-1 p-2.5 text-left ring-1 ring-inset',
+                    'text-left ring-1 ring-inset',
+                    cards
+                      ? 'grid content-start justify-items-start gap-1 p-2.5'
+                      : 'flex items-baseline gap-2 px-2.5 py-[9px]',
                     on ? 'bg-acc-soft ring-acc' : 'bg-surface ring-line hover:bg-hover',
                   )
                 : cx(
