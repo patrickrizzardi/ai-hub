@@ -27,6 +27,28 @@ if (postgresPassword === undefined || postgresPassword === '') {
   throw new Error('POSTGRES_PASSWORD is not set');
 }
 
+// The pool's size comes from DB_POOL_MAX and DB_POOL_MIN: a missing or empty value takes the
+// default, and anything but a non-negative integer stops the process at startup. The hub is one
+// process whose concurrent queries rarely pass a handful, and 20 leaves about 80 of Postgres's
+// default 100 connections for psql, migrations and a second stack. Each test file is its own
+// process with its own pool, so the test harness sets small values.
+const readPoolSize = (name: string, fallback: number): number => {
+  const raw = Bun.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  if (!/^\d+$/.test(raw)) {
+    throw new Error(`${name} must be a non-negative integer, got "${raw}"`);
+  }
+  return Number(raw);
+};
+
+const poolMax = readPoolSize('DB_POOL_MAX', 20);
+const poolMin = readPoolSize('DB_POOL_MIN', 2);
+if (poolMax < 1 || poolMin > poolMax) {
+  throw new Error(
+    `DB_POOL_MIN (${poolMin}) must not exceed DB_POOL_MAX (${poolMax}), and the maximum must be at least 1`,
+  );
+}
+
 const initializeSequelize = (): Sequelize => {
   const sequelize = new Sequelize({
     dialect: 'postgres',
@@ -38,8 +60,8 @@ const initializeSequelize = (): Sequelize => {
     logging: false,
 
     pool: {
-      max: 100,
-      min: 5,
+      max: poolMax,
+      min: poolMin,
       acquire: 10000,
       idle: 60000,
     },
