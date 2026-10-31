@@ -8,6 +8,8 @@ export const SessionMessageSchema = v.object({
   uuid: v.nullable(v.string()),
   type: v.string(),
   payload: v.record(v.string(), v.unknown()),
+  // the session that sent this message, for a user message another session sent; null otherwise
+  fromSessionId: v.nullable(v.pipe(v.string(), v.uuid())),
   createdAt: v.date(),
 });
 
@@ -15,5 +17,5 @@ export type SessionMessageAttributes = v.InferOutput<typeof SessionMessageSchema
 
 export type SessionMessageCreationAttributes = Optional<
   SessionMessageAttributes,
-  'id' | 'subpath' | 'uuid' | 'createdAt'
+  'id' | 'subpath' | 'uuid' | 'createdAt' | 'fromSessionId'
 >;

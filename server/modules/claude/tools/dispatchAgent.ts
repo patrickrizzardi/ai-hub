@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { CHILD_SESSION_META } from '../toolEvents';
 import { failure, toolText } from './contract';
 import type { DispatchRequest, HubOps } from './contract';
 
@@ -7,7 +8,8 @@ import type { DispatchRequest, HubOps } from './contract';
  * dispatch_agent: start an agent on a task in one of its projects, or send a message to a session
  * the caller already dispatched (sessions/dispatch.ts, both paths, the interrupt included). It
  * answers as soon as the message is handed over, with the session id and nothing else, so the model
- * cannot take the answer for a result; results come from wait_for_agents or as a hub message when
+ * cannot take the answer for a result (the same id rides along in the result's `_meta` for the hub's
+ * transcript, toolEvents.ts); results come from wait_for_agents or as a hub message when
  * the run ends (sessions/reports.ts). `approve` answers a back brief (sessions/hubOps.ts); only an
  * approval may have empty text.
  *
@@ -91,7 +93,9 @@ export const dispatchAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof in
     if (typeof request === 'string') return toolText(`Dispatch refused: ${request}`, true);
     try {
       const { sessionId } = await ops.dispatch(request);
-      return toolText(`sessionId: ${sessionId}`);
+      // _meta is for the hub, never sent to the model: the session a reloaded transcript names as
+      // this call's child (claude/toolEvents.ts)
+      return { ...toolText(`sessionId: ${sessionId}`), _meta: { [CHILD_SESSION_META]: sessionId } };
     } catch (error) {
       return failure('Dispatch refused', error);
     }

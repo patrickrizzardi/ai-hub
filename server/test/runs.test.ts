@@ -63,6 +63,7 @@ const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   turnUsd: 0,
   totalUsd: 0,
   tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  durationMs: 0,
   contextUsed: null,
   contextMax: 200_000,
   undelivered: [],

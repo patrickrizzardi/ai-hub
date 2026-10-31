@@ -25,7 +25,8 @@ import { buildRunOptions } from './runOptions';
 import { noteMessageDelivered } from './questions';
 import { noteActivity, noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
-import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
+import { takeSender } from '../claude/sessionStore';
+import { deliver, holdSession, runningTurn, sendInto, startAfterStop, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
 
 /*
@@ -88,6 +89,13 @@ import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
  * It is how the socket answers its `sent` to the sending connection alone (ws/sessions.ts); hub
  * dispatches pass none.
  *
+ * fromSessionId names the session that sent the message, for one a session sends through its hub
+ * tools (hubOps.ts): a dispatch, a report, a question. It is kept with the message to the row the
+ * CLI stores for it (turns.ts), so a reloaded transcript says who sent it (transcript.ts); absent,
+ * the message is the owner's or the hub's own. A turn an interrupt starts is one message of several
+ * blocks, stored as one row, whose sender is the interrupt's, or with no text of its own, that of
+ * the last message it carries.
+ *
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
@@ -140,6 +148,8 @@ export type DispatchInput = DispatchTarget & {
   interrupt?: boolean;
   // told the message's id once it is handed over (see the header)
   onSent?: Sent;
+  // the session that sent the message (see the header); absent for the owner's or the hub's own
+  fromSessionId?: string;
   attach: (sessionId: string) => Emit;
 };
 
@@ -223,6 +233,8 @@ interface Handover {
   // makes the starter of a new turn; called only when the message has to start one
   prepare: () => Promise<StartTurn>;
   resume: boolean;
+  // the session that sent the message, null for the owner's or the hub's own
+  from: string | null;
 }
 
 interface NextTurn {
@@ -234,6 +246,7 @@ interface NextTurn {
   start: StartTurn;
   emit: Emit;
   onSent: OnSent | undefined;
+  from: string | null;
 }
 
 // onSent for dispatch.ts's callers, bound to the session the message is for.
@@ -247,9 +260,11 @@ const reportTo = (sessionId: string, onSent: Sent | undefined): OnSent | undefin
  */
 const startInterrupted = (
   { cancelled, undelivered }: StoppedTurn,
-  { sessionId, userId, agentId, text, start, emit, onSent }: NextTurn,
+  { sessionId, userId, agentId, text, start, emit, onSent, from }: NextTurn,
 ): 'started' | 'stopped' => {
   if (cancelled) emit({ type: 'turnInterrupted', sessionId });
+  // the carried messages are blocks of the new turn's first message, which has one sender
+  const carriedFrom = undelivered.map((message) => takeSender(message.id));
   if (text === null && undelivered.length === 0) return 'stopped';
   const texts = [
     ...(cancelled ? [INTERRUPT_NOTE_BLOCK] : []),
@@ -258,7 +273,13 @@ const startInterrupted = (
   ];
   const [only] = texts;
   startAfterStop(
-    { sessionId, userId, agentId, onSent },
+    {
+      sessionId,
+      userId,
+      agentId,
+      onSent,
+      from: text === null ? (carriedFrom.at(-1) ?? null) : from,
+    },
     texts.length === 1 && only !== undefined ? only : texts,
     start,
     undelivered.map((message) => message.id),
@@ -268,17 +289,17 @@ const startInterrupted = (
 
 // Into the running turn, or as a new turn when there is none (or it ended meanwhile).
 const sendOrStart = async (
-  { sessionId, userId, agentId, onSent }: Delivery,
+  delivery: Delivery,
   text: string,
   prepare: () => Promise<StartTurn>,
   resume: boolean,
 ): Promise<'sent' | 'started'> => {
-  const id = runningTurn(sessionId)?.send(text) ?? null;
+  const id = sendInto(delivery.sessionId, text, delivery.from ?? null);
   if (id !== null) {
-    onSent?.(id);
+    delivery.onSent?.(id);
     return 'sent';
   }
-  return deliver({ sessionId, userId, agentId, onSent }, text, await prepare(), resume);
+  return deliver(delivery, text, await prepare(), resume);
 };
 
 /*
@@ -300,6 +321,7 @@ const handOver = async (
     onSent,
     prepare,
     resume,
+    from,
   }: Handover,
   rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
   picker: RulePicker,
@@ -328,9 +350,10 @@ const handOver = async (
           start: next,
           emit,
           onSent: textless ? undefined : onSent,
+          from,
         })
       : await sendOrStart(
-          { sessionId, userId, agentId, onSent },
+          { sessionId, userId, agentId, onSent, from },
           picked.text,
           async () => next ?? prepare(),
           resume,
@@ -366,9 +389,9 @@ const hubToolsOf = async (
     agentId,
     attach,
     limits,
-    dispatch: async (input, text, attachChild) =>
+    dispatch: async (input, text, attachChild, fromSessionId) =>
       // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
-      dispatch({ ...input, text, attach: attachChild }, runner, picker),
+      dispatch({ ...input, text, attach: attachChild, fromSessionId }, runner, picker),
   });
   return hubToolsFor(granted, ops, limits);
 };
@@ -385,6 +408,7 @@ const startSession = async (
     skipRelevance = false,
     interrupt = false,
     onSent,
+    fromSessionId,
     attach,
   }: DispatchInput & { agentId: number; projectId: number },
   runner: Runner,
@@ -439,6 +463,7 @@ const startSession = async (
         onSent: reportTo(id, onSent),
         prepare: async (): Promise<StartTurn> => Promise.resolve(start),
         resume: false,
+        from: fromSessionId ?? null,
       },
       rules,
       picker,
@@ -457,6 +482,7 @@ const continueSession = async (
     skipRelevance = false,
     interrupt = false,
     onSent,
+    fromSessionId,
     attach,
   }: DispatchInput & { sessionId: string },
   runner: Runner,
@@ -515,6 +541,7 @@ const continueSession = async (
         onSent: reportTo(session.id, onSent),
         prepare: ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
         resume: true,
+        from: fromSessionId ?? null,
       },
       rules,
       picker,

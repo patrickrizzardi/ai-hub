@@ -7,6 +7,10 @@ import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execut
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { DISPATCH_AGENT_DESCRIPTION } from '../modules/claude/tools/dispatchAgent';
+import { RUN_NUDGE_MESSAGE } from '../modules/sessions/hubMessage';
+import { TranscriptSchema } from '../../shared/validation/Transcript';
+import type { Sender } from '../../shared/validation/Transcript';
+import * as v from 'valibot';
 import { startHarness } from './harness';
 import type { Harness, SocketClient } from './harness';
 
@@ -28,6 +32,7 @@ import type { Harness, SocketClient } from './harness';
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
  * one Medium-tier flow; the question rules are their own table (sessions/questions.test.ts). The
  * back brief is one Medium-tier flow; its brief mode's tool rule is two rows of the hook's table.
+ * Who sent each message a reloaded transcript shows is one Medium-tier flow.
  */
 
 interface Run {
@@ -36,8 +41,11 @@ interface Run {
   resume: boolean;
   prompt: string;
   options: RunOptions;
-  // what was sent into the running turn
+  // what was sent into the running turn, and the ids send() gave each
   sent: Array<string>;
+  sentIds: Array<string>;
+  // the id the hub stamped on the run's first message ('' when it gave none)
+  openingId: string;
   cancelled: boolean;
   finished: boolean;
 }
@@ -55,7 +63,7 @@ const newestText = (prompt: TurnPrompt): string =>
 
 const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 };
 
-const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
+const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
   const text = newestText(prompt);
   const run: Run = {
     sessionId: session.id,
@@ -63,6 +71,8 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
     prompt: text,
     options,
     sent: [],
+    sentIds: [],
+    openingId: openingId ?? '',
     cancelled: false,
     finished: false,
   };
@@ -84,6 +94,9 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       cancelled,
       terminalReason: cancelled ? 'aborted_tools' : null,
       undelivered: [],
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
       sessionId: session.id,
     });
     return {
@@ -95,6 +108,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       turnUsd: 0,
       totalUsd: 0,
       tokens: TOKENS,
+      durationMs: 0,
       stalled: false,
       contextUsed: 10,
       contextMax: 200_000,
@@ -105,8 +119,10 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   return {
     send: (message) => {
       if (run.finished) return null;
+      const id = crypto.randomUUID();
       run.sent.push(message);
-      return crypto.randomUUID();
+      run.sentIds.push(id);
+      return id;
     },
     cancel: () => {
       run.cancelled = true;
@@ -1091,6 +1107,83 @@ describe('the back brief', () => {
     },
     LIVENESS,
   );
+});
+
+describe('who sent a message, after a reload', () => {
+  const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
+
+  // The senders of a session's user messages, as its reloaded transcript gives them.
+  const sendersOf = async (user: number, sessionId: string): Promise<Array<Sender | undefined>> => {
+    const got = await h.api(user, 'GET', `/api/v1/sessions/${sessionId}/messages`);
+    return v
+      .parse(TranscriptSchema, got.json)
+      .messages.flatMap((entry) =>
+        entry.type === 'message' && entry.role === 'user' ? [entry.from] : [],
+      );
+  };
+
+  // Medium tier (the dispatch flow into the stored transcript). Bug caught: a dispatched session's
+  // first message, or a report its dispatcher was sent mid-run, read back as typed by the owner
+  // (the page then labels it "You" or guesses the sender), the sender's id lost or swapped for the
+  // receiver's, the owner's own message or a hub nudge taken for a session's.
+  test('the owner, the hub and each sending session are told apart', async () => {
+    const w = await setUp();
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE from-m manage');
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'build the page',
+      }),
+    );
+    const worker = await until(() => runs.find((run) => run.sessionId === child));
+    // the worker finishes at once, and its report goes into the manager's running turn
+    const [wakeUp] = await until(() => (manager.sent.length > 0 ? manager.sent : undefined));
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId: manager.sessionId }, [
+      {
+        type: 'user',
+        uuid: manager.openingId,
+        timestamp: at(1),
+        message: { role: 'user', content: 'GATE from-m manage' },
+      },
+      {
+        type: 'attachment',
+        uuid: crypto.randomUUID(),
+        timestamp: at(2),
+        attachment: {
+          type: 'queued_command',
+          commandMode: 'prompt',
+          prompt: wakeUp,
+          source_uuid: manager.sentIds[0],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: at(3),
+        message: { role: 'user', content: RUN_NUDGE_MESSAGE },
+      },
+    ]);
+    await sessionStore.append({ projectKey: 'unused', sessionId: child }, [
+      {
+        type: 'user',
+        uuid: worker.openingId,
+        timestamp: at(1),
+        message: { role: 'user', content: 'build the page' },
+      },
+    ]);
+    expect(await sendersOf(w.user, manager.sessionId)).toEqual([
+      { kind: 'user' },
+      { kind: 'session', sessionId: child },
+      { kind: 'hub' },
+    ]);
+    expect(await sendersOf(w.user, child)).toEqual([
+      { kind: 'session', sessionId: manager.sessionId },
+    ]);
+    release('from-m');
+    await until(() => (manager.finished ? true : undefined));
+  });
 });
 
 describe("the hub tools in an agent's context breakdown", () => {

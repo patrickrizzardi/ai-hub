@@ -235,23 +235,28 @@
 ## A reloaded session shows the words only: no rule names, tool calls, thinking or notices
 
 - **What** — `GET /api/v1/sessions/:id/messages` (`modules/sessions/transcript.ts`) returns the user's
-  and the agent's words in order, with the `<rules>` block the hub appends (`context/relevanceRules.ts`)
-  cut off the user's text and a `rulesAdded` flag where one was cut. It does not say which rules
-  came with a message: `sessionRuleInjections` holds rule ids per session with no link to a message,
-  and the names cannot be read back out of the block (a rule's own content may hold `### ` lines,
-  and a renamed or deleted rule no longer matches). Tool calls, thinking, `rulesInjected`,
-  `turnNotice`, cost and context events are not returned either, so a client that reconnects mid-turn
-  can rebuild the conversation but not the live view's extras. There is no `/sessions/:id/events`
-  route.
+  and the agent's words and the main conversation's tool calls in order, with the `<rules>` block
+  the hub appends (`context/relevanceRules.ts`) cut off the user's text and a `rulesAdded` flag where
+  one was cut. It does not say which rules came with a message: `sessionRuleInjections` holds rule
+  ids per session with no link to a message, and the names cannot be read back out of the block (a
+  rule's own content may hold `### ` lines, and a renamed or deleted rule no longer matches).
+  Thinking, `rulesInjected`, `turnNotice`, cost and context events, and a turn's time and tokens
+  (turnEnd's `durationMs`, `inputTokens`, `outputTokens`) are not returned either, so a client that
+  reconnects can rebuild the conversation and its steps but not the rest of the live view. A turn's
+  time and tokens are in its usage rows, keyed by `resultUuid`, but nothing stored ties a transcript
+  entry to a `resultUuid` (the CLI's own `last-prompt` entry names the turn's last entry and its
+  `cost-state` entry holds the session's running token totals, which a reload could read instead,
+  but not the result's `duration_ms`). There is no `/sessions/:id/events` route.
 - **Why deferred** — No UI exists yet, and the rule names need a record of which rules went with
   which message, which is a migration and a write in the dispatch path (`sessions/relevance.ts`)
   for a view nobody has asked for.
 - **Cost later** — A history view cannot show "these rules came with this message" after a reload,
   only that some did. Fix: store the injected rule ids with the message (a column or a table keyed
-  by the transcript entry), and return them in the transcript; tool calls and thinking can be read
-  from the same `sessionMessages` rows the route already reads.
-- **Trigger** — The first history view that shows which rules came with a message, tool calls or
-  thinking after a reload. The Sessions page is a history view and shows thinking, the rules a
+  by the transcript entry), and return them in the transcript; thinking can be read from the same
+  `sessionMessages` rows the route already reads, and a turn's figures need its `resultUuid` stored
+  where the transcript can join it (on the runs row, with the run's last transcript entry).
+- **Trigger** — The first history view that shows which rules came with a message, thinking, or a
+  turn's figures after a reload. The Sessions page is a history view and shows thinking, the rules a
   message got, and notices live from the socket, then drops them once the turn is stored (a stop or
   safety notice outlives it), so after a reload they are gone: this trigger has fired and the fix
   is the server-side persistence above.
@@ -823,21 +828,16 @@
 
 ## The Sessions page shows less than the design: what the socket and transcript do not carry
 
-- **What** — Built against the contracts as they are, the page lacks what they do not send. (1) No
-  tool-call, command-output or dispatch events: the agent pane shows thinking, answers, notices and
-  cards, not tool rows, and a "current step" reads "Thinking" or "Working", never "Running bun test"
-  (so "Stop and send" appears for any running agent, not only while a stoppable step runs). (2)
+- **What** — Built against the contracts as they are, the page lacks what they do not send. (1)
   Pause has no server support (the hub holds no agent before its next tool call), so the button is
-  disabled with a tooltip. (3) The transcript carries no per-turn time, tokens or cost, so a final
-  answer's footer is "Final answer" and Copy only. (4) The transcript does not say who sent a user
-  message: a dispatched agent's first message is labelled with its dispatcher, a hub report "Hub",
-  anything else "You". (5) No page starts a new session; the list shows sessions that already exist.
+  disabled with a tooltip. (2) No page starts a new session; the list shows sessions that already
+  exist.
 - **Why deferred** — Each is server or design work outside a front-end-only port of the approved
   mockup, and the page degrades to the true, smaller picture instead of inventing the missing data.
-- **Cost later** — Retrofitting is cheap per item (a new event, a column, an ack) but the page
-  carries workarounds until then: the dispatcher label can mislabel.
-- **Trigger** — Tool-call and dispatch events on the session socket (the first three), a page that
-  starts a session (the last), or a mislabelled message report (the fourth).
+- **Cost later** — Retrofitting is cheap per item but the page carries workarounds until then: a
+  Pause button that is always disabled.
+- **Trigger** — Server support for holding an agent at its next tool call (the first), or a page
+  that starts a session (the second).
 
 ## Loose ends from pushing a session's state over the websocket
 
@@ -899,3 +899,15 @@
   list; the order-based pairing is then deleted.
 - **Trigger** — A queued bubble seen stuck after its turn ended, a mislabelled bubble after a
   Force send, or the next change to the socket's `send` contract.
+
+## The transcript query was not measured on a large transcript
+
+- **What** — `GET /api/v1/sessions/:id/messages` (`sessions/transcript.ts`) now expands every user
+  and assistant row's content blocks into tool entries as well as messages. It parses each stored
+  row once (a MATERIALIZED CTE), but nobody timed it on a session with thousands of rows.
+- **Why deferred** — A personal hub's sessions are small, and the page size caps what a request
+  returns; a number from a real long session is worth more than a guess at an index.
+- **Cost later** — A slow reload of a long session. The fix is a cheaper projection of the
+  content blocks, or storing the tool entries as rows of their own at write time.
+- **Trigger** — A reload of a real long session taking over a second, or the next change to
+  `transcript.ts`.

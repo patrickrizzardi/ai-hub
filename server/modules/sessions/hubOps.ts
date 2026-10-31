@@ -36,7 +36,7 @@ import {
 import type { Question } from './questions';
 import { awaitReport, lastActivity, messageFlow, reportTo } from './reports';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
-import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn } from './turns';
+import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto } from './turns';
 
 /*
  * The hub operations behind the hub tools (claude/tools/), bound to the session whose agent calls
@@ -96,7 +96,7 @@ export interface HubContext extends HubCaller {
   attach: (sessionId: string) => Emit;
   // the run's hub tool limits, the same the tools were built with (claude/tools/settings.ts)
   limits: HubToolLimits;
-  // dispatch.ts's dispatch, bound to the caller's runner and picker
+  // dispatch.ts's dispatch, bound to the caller's runner and picker; the message is fromSessionId's
   dispatch: (
     input:
       | {
@@ -118,6 +118,7 @@ export interface HubContext extends HubCaller {
         },
     text: string,
     attach: (sessionId: string) => Emit,
+    fromSessionId: string,
   ) => Promise<string>;
 }
 
@@ -405,6 +406,16 @@ const reservePlaces = async (
   }
 };
 
+// A hub message into the caller's own session, sent by another session: the report of one it
+// dispatched (a wake-up), or a question one asks it.
+const toCaller = async (ctx: HubContext, text: string, fromSessionId: string): Promise<string> =>
+  ctx.dispatch(
+    { userId: ctx.userId, sessionId: ctx.sessionId, interrupt: false, skipRelevance: true },
+    text,
+    ctx.attach,
+    fromSessionId,
+  );
+
 // Hands a resolved request to dispatch.ts under both limits, with the session's report bound to come
 // back to the caller.
 const sendResolved = async (
@@ -414,20 +425,9 @@ const sendResolved = async (
   // the hub's report of the dispatched session's work comes back to this caller
   const wakeCaller = {
     wake: (report: AgentReport): void => {
-      ctx
-        .dispatch(
-          {
-            userId: ctx.userId,
-            sessionId: ctx.sessionId,
-            interrupt: false,
-            skipRelevance: true,
-          },
-          wakeUpMessage(report),
-          ctx.attach,
-        )
-        .catch((error: unknown) => {
-          console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
-        });
+      toCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
+        console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
+      });
     },
   };
   // This attach travels down into the dispatched session's own hub tools, where the session it
@@ -446,7 +446,7 @@ const sendResolved = async (
       ? (): void => undefined
       : await reservePlaces(ctx.userId, seat, maxRunningSessions);
   try {
-    const sessionId = await ctx.dispatch(input, text, attach);
+    const sessionId = await ctx.dispatch(input, text, attach, ctx.sessionId);
     messageFlow(ctx.userId, ctx.sessionId, sessionId, line);
     return { sessionId };
   } catch (error) {
@@ -594,7 +594,7 @@ const askedOf = ({ id, askerId, askerName, text }: Question): AskedQuestion => (
  * each time a session's tools are built; only a session with hub tools can have dispatched an
  * agent that asks it something.
  */
-const inboxes = new Map<string, (text: string) => Promise<void>>();
+const inboxes = new Map<string, (text: string, fromSessionId: string) => Promise<void>>();
 
 /*
  * Puts a question nobody's wait took in front of the session asked: into its running run, marked
@@ -603,7 +603,7 @@ const inboxes = new Map<string, (text: string) => Promise<void>>();
  */
 const sendQuestion = async (question: Question): Promise<void> => {
   const text = questionMessage(askedOf(question));
-  const sendId = runningTurn(question.answererId)?.send(text) ?? null;
+  const sendId = sendInto(question.answererId, text, question.askerId);
   if (sendId !== null) {
     markSent(question.id, sendId);
     return;
@@ -611,7 +611,7 @@ const sendQuestion = async (question: Question): Promise<void> => {
   const inbox = inboxes.get(question.answererId);
   if (inbox === undefined) return;
   const opensRun = !isBusy(question.answererId);
-  await inbox(text);
+  await inbox(text, question.askerId);
   if (opensRun) markDelivered(question.id);
 };
 
@@ -730,12 +730,8 @@ const createStop =
 
 export const createHubOps = (ctx: HubContext): HubOps => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
-  inboxes.set(ctx.sessionId, async (text) => {
-    await ctx.dispatch(
-      { userId: ctx.userId, sessionId: ctx.sessionId, interrupt: false, skipRelevance: true },
-      text,
-      ctx.attach,
-    );
+  inboxes.set(ctx.sessionId, async (text, fromSessionId) => {
+    await toCaller(ctx, text, fromSessionId);
   });
   return {
     dispatch: createDispatch(ctx, caller),

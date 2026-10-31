@@ -1,3 +1,5 @@
+import type { ToolResult, ToolUse } from './ToolEvent';
+
 /*
  * Everything a running session sends to its websocket, discriminated on `type`.
  *
@@ -52,7 +54,18 @@
  *                   `cancelled` is true when the turn was stopped by cancel() (isError is then
  *                   false) and `terminalReason` is the SDK's reason for the stop, null when it
  *                   reports none. `undelivered` lists the ids of send() messages the model never
- *                   received, for the caller to start a new turn with
+ *                   received, for the caller to start a new turn with. `durationMs` is the
+ *                   turn's wall-clock time as the SDK measured it; `inputTokens` and `outputTokens`
+ *                   are what the model read and wrote in the turn, all its API calls and models
+ *                   together: input counts uncached, cache-read and cache-written tokens alike. The
+ *                   turn's cost is on its own `cost` event
+ * toolUse, toolResult  a tool call of the main conversation and its answer (ToolEvent.ts, which
+ *                   documents the fields). toolUse goes out when the CLI hands over the call, before
+ *                   the call runs; toolResult when the answer comes back, before the model goes on.
+ *                   A reloaded transcript (Transcript.ts) returns the same two entries with the same
+ *                   values, so a client that reloads shows what the live view showed. A call stopped
+ *                   by a cancel or an interrupt ends with the toolResult the CLI writes for the stop
+ *                   (ok false), or with none when the run was killed
  * error             the turn failed before or without a result and nothing was persisted for it;
  *                   `message` is safe to show a user
  *
@@ -88,7 +101,12 @@ export type SessionEventBody =
       cancelled: boolean;
       terminalReason: string | null;
       undelivered: Array<string>;
+      durationMs: number;
+      inputTokens: number;
+      outputTokens: number;
     }
+  | ToolUse
+  | ToolResult
   | { type: 'nudge'; kind: 'run' | 'context'; text: string }
   | { type: 'turnInterrupted' }
   | { type: 'error'; message: string };

@@ -1,3 +1,4 @@
+// cspell:words ORDINALITY
 import * as v from 'valibot';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
@@ -5,14 +6,23 @@ import {
   TRANSCRIPT_DEFAULT_LIMIT,
   TranscriptQuerySchema,
 } from '../../../shared/validation/Transcript';
-import type { Transcript } from '../../../shared/validation/Transcript';
+import type { Sender, Transcript } from '../../../shared/validation/Transcript';
+import { TOOL_OUTPUT_MAX } from '../../../shared/validation/ToolEvent';
 import { withoutRules } from '../claude/context/relevanceRules';
+import {
+  CHILD_SESSION_META,
+  DISPATCH_TOOL,
+  durationBetween,
+  LABEL_FIELD_MAX,
+  LABEL_FIELDS,
+  toolLabel,
+} from '../claude/toolEvents';
 import { withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
 
 /*
- * What a session's conversation said, read from the transcript the SDK mirrors into sessionMessages
+ * What a session's conversation said and did, read from the transcript the SDK mirrors into sessionMessages
  * (claude/sessionStore.ts): the main transcript only, in the order the CLI wrote it. The entries
  * that carry words are
  *  - `user`, whose message content is the user's text (a string) or blocks (a tool result, which
@@ -26,28 +36,60 @@ import { ownedSession } from './sessions';
  * entry whose whole text is one of the CLI's interruption markers, `[Request interrupted by user]`
  * or `[Request interrupted by user for tool use]`, is left out too.
  *
+ * Tool calls and their results come from the same rows: each tool_use block of an `assistant` entry
+ * is a toolUse, each tool_result block of a `user` entry a toolResult, made into the fields the live
+ * events carry by the same code (claude/toolEvents.ts): the label from the call's input and the
+ * entry's working directory, the duration from the call's entry time to the result's, the child
+ * session from the dispatch result's `mcpMeta`. Within one entry its words come before its tool
+ * blocks, and the blocks keep their order.
+ *
  * The rows are narrowed in SQL, down to the strings that matter, because a transcript's payloads
- * hold the tool schemas, tool results and whole system prompt, none of which a client wants and
- * which can be megabytes. The payload is stored as `json`, the text as the CLI wrote it (migration
- * 32), which has no path or containment operators, so each row the query reads is parsed into
- * `jsonb` once, in the `stored` subquery; its `OFFSET 0` keeps Postgres from folding the subquery
- * into the outer query, which would parse the payload again at every place it is read (measured on
- * a 4,000-entry transcript: 175 ms with it, the same as the jsonb column took, and 400 ms without).
- * The `index` is the message's place among the entries that carry words, counted in SQL too, so a
- * page is the rows after an index with no scan in the application. Entries are only ever appended,
- * so an index never moves.
+ * hold the tool schemas, whole tool inputs and results and the system prompt, none of which a
+ * client wants and which can be megabytes: a result's text is cut to TOOL_OUTPUT_MAX there, and a
+ * call's input is read only for the fields its label uses, each cut to LABEL_FIELD_MAX. The payload
+ * is stored as `json`, the text as the CLI wrote it (migration 32), which has no path or containment
+ * operators, so each row the query reads is parsed into `jsonb` once, in the `stored` CTE; the
+ * `OFFSET 0` of its subquery keeps Postgres from folding the parse into the places it is read,
+ * which would parse the payload again at each (measured on a 4,000-entry transcript: 175 ms with it,
+ * the same as the jsonb column took, and 400 ms without), and MATERIALIZED keeps the CTE computed
+ * once for both its readers. The `index` is an entry's place among the messages and tool blocks,
+ * counted in SQL too, so a page is the rows after an index with no scan in the application. Entries
+ * are only ever appended, so an index never moves.
  *
  * A user's text is cut off at the rules block the hub appended for the agent (withoutRules), and the
  * hub's interrupt note in front of it is left out (withoutInterruptNote). The message an interrupt
  * starts a turn with is one entry of several text blocks (the note, the messages carried over, the
  * new one), each with its own rules block, so the clean-up is done per block. A message the hub
  * itself sent the agent (the report of a session it dispatched, hubMessage.ts) is flagged `fromHub`
- * and shown without its wrapping, so it is never taken for the user's words.
+ * and shown without its wrapping, so it is never taken for the user's words. A user message's
+ * `from` is the session the row records as its sender (fromSessionId, written by the session store
+ * from the hub's note), else the hub for a message it wrapped, else the owner: rows stored before
+ * senders were recorded read the same way, with no session.
  */
 
+// One input field a label is made from (toolEvents.ts LABEL_FIELDS), cut as the label cuts it;
+// null when it is neither a string nor a number. The field names are constants, never input.
+const labelField = (key: string): string =>
+  `'${key}', CASE jsonb_typeof("block"->'input'->'${key}')
+     WHEN 'string' THEN to_jsonb(left("block"->'input'->>'${key}', ${LABEL_FIELD_MAX}))
+     WHEN 'number' THEN "block"->'input'->'${key}'
+   END`;
+
 const SQL = `
-WITH "entries" AS (
-  SELECT "id", "createdAt", "payload"->>'timestamp' AS "timestamp",
+WITH "stored" AS MATERIALIZED (
+  SELECT "id", "type", "fromSessionId", "payload",
+    COALESCE("payload"->>'timestamp',
+      to_char("createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "timestamp"
+  FROM (
+    SELECT "id", "createdAt", "type", "fromSessionId", "payload"::jsonb AS "payload"
+    FROM "sessionMessages"
+    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')
+    OFFSET 0
+  ) AS "parsed"
+  WHERE "payload"->'isMeta' IS DISTINCT FROM 'true'::jsonb
+    AND "payload"->'isSidechain' IS DISTINCT FROM 'true'::jsonb
+), "entries" AS (
+  SELECT "id", "timestamp", "fromSessionId",
     CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
     ("type" = 'attachment') AS "midTurn",
     CASE
@@ -56,12 +98,7 @@ WITH "entries" AS (
         THEN jsonb_build_array("payload"->'message'->'content')
       ELSE jsonb_path_query_array("payload"->'message'->'content', '$[*] ? (@.type == "text").text')
     END AS "texts"
-  FROM (
-    SELECT "id", "createdAt", "type", "payload"::jsonb AS "payload"
-    FROM "sessionMessages"
-    WHERE "sessionId" = $1 AND "subpath" = '' AND "type" IN ('user', 'assistant', 'attachment')
-    OFFSET 0
-  ) AS "stored"
+  FROM "stored"
   WHERE ("type" IN ('user', 'assistant')
          OR ("type" = 'attachment'
              AND "payload"->'attachment'->>'type' = 'queued_command'
@@ -76,32 +113,86 @@ WITH "entries" AS (
         END
       END
     ) IN ('[Request interrupted by user]', '[Request interrupted by user for tool use]'), false)
-    AND "payload"->'isMeta' IS DISTINCT FROM 'true'::jsonb
-    AND "payload"->'isSidechain' IS DISTINCT FROM 'true'::jsonb
-), "words" AS (
-  SELECT *, row_number() OVER (ORDER BY "id") - 1 AS "index"
+), "blocks" AS (
+  SELECT "stored"."id", "stored"."type", "stored"."payload", "stored"."timestamp", "b"."block",
+    "b"."ord"
+  FROM "stored"
+  CROSS JOIN LATERAL jsonb_array_elements(
+    CASE WHEN jsonb_typeof("stored"."payload"->'message'->'content') = 'array'
+      THEN "stored"."payload"->'message'->'content' ELSE '[]'::jsonb END
+  ) WITH ORDINALITY AS "b"("block", "ord")
+  WHERE "stored"."type" IN ('user', 'assistant')
+), "uses" AS (
+  SELECT "id", "ord", "timestamp", "block"->>'id' AS "toolId", "block"->>'name' AS "name",
+    jsonb_build_object(${LABEL_FIELDS.map(labelField).join(', ')}) AS "input",
+    "payload"->>'cwd' AS "cwd"
+  FROM "blocks"
+  WHERE "type" = 'assistant' AND "block"->>'type' = 'tool_use'
+), "firstUses" AS (
+  SELECT DISTINCT ON ("toolId") "toolId", "timestamp", "name"
+  FROM "uses" ORDER BY "toolId", "id", "ord"
+), "results" AS (
+  SELECT "id", "ord", "timestamp", "block"->>'tool_use_id' AS "toolId",
+    ("block"->'is_error') = 'true'::jsonb AS "isError",
+    left(COALESCE(CASE jsonb_typeof("block"->'content')
+      WHEN 'string' THEN "block"->>'content'
+      WHEN 'array' THEN (
+        SELECT string_agg("c"."part"->>'text', E'\\n' ORDER BY "c"."o")
+        FROM jsonb_array_elements("block"->'content') WITH ORDINALITY AS "c"("part", "o")
+        WHERE "c"."part"->>'type' = 'text'
+      )
+    END, ''), ${TOOL_OUTPUT_MAX}) AS "output",
+    "payload"->'mcpMeta'->'_meta'->>'${CHILD_SESSION_META}' AS "childSessionId"
+  FROM "blocks"
+  WHERE "type" = 'user' AND "block"->>'type' = 'tool_result'
+), "items" AS (
+  SELECT "id", 0::bigint AS "ord", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
+    "fromSessionId", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
+    NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
+    NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName"
   FROM "entries"
   WHERE EXISTS (
     SELECT 1 FROM jsonb_array_elements("texts") AS "t"
     WHERE jsonb_typeof("t") = 'string' AND trim("t" #>> '{}') <> ''
   )
+  UNION ALL
+  SELECT "id", "ord", 'toolUse', NULL, NULL, NULL, "timestamp", NULL, "toolId", "name", "input",
+    "cwd", NULL, NULL, NULL, NULL, NULL
+  FROM "uses"
+  UNION ALL
+  SELECT "results"."id", "results"."ord", 'toolResult', NULL, NULL, NULL, "results"."timestamp",
+    NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError", "results"."output",
+    "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name"
+  FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
+), "indexed" AS (
+  SELECT *, row_number() OVER (ORDER BY "id", "ord") - 1 AS "index" FROM "items"
 ), "page" AS (
-  SELECT * FROM "words" WHERE "index" > $2 ORDER BY "index" LIMIT $3
+  SELECT * FROM "indexed" WHERE "index" > $2 ORDER BY "index" LIMIT $3
 )
-SELECT "counted"."total", "page"."index", "page"."role", "page"."midTurn", "page"."texts",
-  COALESCE("page"."timestamp",
-    to_char("page"."createdAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS "timestamp"
-FROM (SELECT count(*) AS "total" FROM "words") AS "counted"
+SELECT (SELECT count(*) FROM "items") AS "total", "page".*
+FROM (SELECT 1) AS "one"
 LEFT JOIN "page" ON true
 ORDER BY "page"."index"`;
 
 interface Row {
   total: number;
   index: number | null;
+  kind: 'message' | 'toolUse' | 'toolResult' | null;
   role: 'user' | 'assistant' | null;
   midTurn: boolean | null;
   texts: Array<unknown> | null;
   timestamp: string | null;
+  fromSessionId: string | null;
+  toolId: string | null;
+  name: string | null;
+  input: Record<string, unknown> | null;
+  cwd: string | null;
+  isError: boolean | null;
+  output: string | null;
+  childSessionId: string | null;
+  // the timestamp and name of the call a result answers; null when the call is not stored
+  useTimestamp: string | null;
+  useName: string | null;
 }
 
 // The string elements of a text list: a block that is not text has none.
@@ -136,6 +227,71 @@ const userWords = (texts: Array<unknown>): Words => {
   };
 };
 
+// Who sent a user message: the session the row records, else the hub when it wrapped the message
+// as its own, else the owner.
+const senderOf = (fromSessionId: string | null, fromHub: boolean): Sender => {
+  if (fromSessionId !== null) return { kind: 'session', sessionId: fromSessionId };
+  return fromHub ? { kind: 'hub' } : { kind: 'user' };
+};
+
+type Entry = Transcript['messages'][number];
+
+const messageOf = (row: Row, index: number): Entry | null => {
+  if (row.role === null || row.texts === null) return null;
+  const timestamp = row.timestamp ?? '';
+  const midTurn = row.midTurn === true;
+  if (row.role === 'assistant') {
+    return {
+      type: 'message',
+      index,
+      role: 'assistant',
+      text: strings(row.texts).join('\n\n'),
+      timestamp,
+      midTurn,
+      rulesAdded: false,
+      interrupted: false,
+      fromHub: false,
+    };
+  }
+  const words = userWords(row.texts);
+  return {
+    type: 'message',
+    index,
+    role: 'user',
+    ...words,
+    timestamp,
+    midTurn,
+    from: senderOf(row.fromSessionId, words.fromHub),
+  };
+};
+
+// A stored call or result as the live event made it (claude/toolEvents.ts).
+const toolOf = (row: Row, index: number): Entry | null => {
+  if (row.toolId === null) return null;
+  const timestamp = row.timestamp ?? '';
+  if (row.kind === 'toolUse') {
+    const name = row.name ?? '';
+    return {
+      type: 'toolUse',
+      index,
+      id: row.toolId,
+      name,
+      label: toolLabel(name, row.input ?? {}, row.cwd),
+      startedAt: timestamp,
+    };
+  }
+  const child = row.useName === DISPATCH_TOOL ? row.childSessionId : null;
+  return {
+    type: 'toolResult',
+    index,
+    id: row.toolId,
+    ok: row.isError !== true,
+    output: row.output ?? '',
+    durationMs: row.useTimestamp === null ? 0 : durationBetween(row.useTimestamp, timestamp),
+    ...(child === null ? {} : { childSessionId: child }),
+  };
+};
+
 // The user's own session, or notFound; invalid paging input then throws ValiError (400).
 export const findTranscript = async (
   userId: number,
@@ -150,26 +306,9 @@ export const findTranscript = async (
   });
   const messages: Transcript['messages'] = [];
   for (const row of rows) {
-    if (row.index === null || row.role === null || row.texts === null) continue;
-    const { text, rulesAdded, interrupted, fromHub }: Words =
-      row.role === 'user'
-        ? userWords(row.texts)
-        : {
-            text: strings(row.texts).join('\n\n'),
-            rulesAdded: false,
-            interrupted: false,
-            fromHub: false,
-          };
-    messages.push({
-      index: row.index,
-      role: row.role,
-      text,
-      timestamp: row.timestamp ?? '',
-      midTurn: row.midTurn === true,
-      rulesAdded,
-      interrupted,
-      fromHub,
-    });
+    if (row.index === null) continue;
+    const entry = row.kind === 'message' ? messageOf(row, row.index) : toolOf(row, row.index);
+    if (entry !== null) messages.push(entry);
   }
   return { messages, total: rows[0]?.total ?? 0 };
 };

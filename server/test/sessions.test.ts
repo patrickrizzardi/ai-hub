@@ -72,6 +72,9 @@ const stubEvents = (
     cancelled,
     terminalReason: cancelled ? 'aborted_tools' : null,
     undelivered,
+    durationMs: 0,
+    inputTokens: 0,
+    outputTokens: 0,
     sessionId,
   },
 ];
@@ -141,6 +144,7 @@ const stubRunner: typeof startTurn = (
       turnUsd: 0,
       totalUsd: 0,
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
       stalled: false,
       contextUsed: 10,
       contextMax: 200_000,
@@ -1933,8 +1937,9 @@ describe("a session's transcript", () => {
   // shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
   // the middle of an interrupt's message included), or a hub message (the report of a dispatched
   // session) as something the user typed, loses the interrupted or mid-turn marker or the order,
-  // lists tool results, the CLI's bookkeeping or its interruption marker as messages, pages
-  // wrongly (after, limit), or answers another user's session.
+  // lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a
+  // tool call out of the order it happened in, pages wrongly (after, limit), or answers another
+  // user's session.
   test(
     "returns the words in order with the hub's additions cut off, pages, and refuses another user",
     async () => {
@@ -1953,9 +1958,10 @@ describe("a session's transcript", () => {
       const all = await h.api(u.user, 'GET', path);
       expect(all.status).toBe(200);
       const transcript = v.parse(TranscriptSchema, all.json);
-      expect(transcript.total).toBe(5);
+      expect(transcript.total).toBe(7);
       expect(transcript.messages).toEqual([
         {
+          type: 'message',
           index: 0,
           role: 'user',
           text: 'build login',
@@ -1964,9 +1970,20 @@ describe("a session's transcript", () => {
           rulesAdded: true,
           interrupted: false,
           fromHub: false,
+          from: { kind: 'user' },
+        },
+        { type: 'toolUse', index: 1, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
+        {
+          type: 'toolResult',
+          index: 2,
+          id: 't1',
+          ok: true,
+          output: 'a secret file listing',
+          durationMs: 1000,
         },
         {
-          index: 1,
+          type: 'message',
+          index: 3,
           role: 'user',
           text: 'also add logout',
           timestamp: at(4),
@@ -1974,9 +1991,11 @@ describe("a session's transcript", () => {
           rulesAdded: false,
           interrupted: false,
           fromHub: false,
+          from: { kind: 'user' },
         },
         {
-          index: 2,
+          type: 'message',
+          index: 4,
           role: 'assistant',
           text: 'Done: login and logout.',
           timestamp: at(5),
@@ -1986,7 +2005,8 @@ describe("a session's transcript", () => {
           fromHub: false,
         },
         {
-          index: 3,
+          type: 'message',
+          index: 5,
           role: 'user',
           text: 'also hash them\n\nstop, use sessions',
           timestamp: at(7),
@@ -1994,9 +2014,11 @@ describe("a session's transcript", () => {
           rulesAdded: true,
           interrupted: true,
           fromHub: false,
+          from: { kind: 'user' },
         },
         {
-          index: 4,
+          type: 'message',
+          index: 6,
           role: 'user',
           text: wakeUp.slice('<hub-message>\n'.length, -'\n</hub-message>'.length),
           timestamp: at(8),
@@ -2004,6 +2026,8 @@ describe("a session's transcript", () => {
           rulesAdded: false,
           interrupted: false,
           fromHub: true,
+          // stored with no sender, as every row before senders were recorded
+          from: { kind: 'hub' },
         },
       ]);
       expect(all.text).not.toContain('argon2id');
@@ -2013,10 +2037,10 @@ describe("a session's transcript", () => {
 
       const second = await h.api(u.user, 'GET', `${path}?after=0&limit=1`);
       expect(second.json.messages.map((m: { index: number }) => m.index)).toEqual([1]);
-      expect(second.json.total).toBe(5);
-      expect((await h.api(u.user, 'GET', `${path}?after=4`)).json).toEqual({
+      expect(second.json.total).toBe(7);
+      expect((await h.api(u.user, 'GET', `${path}?after=6`)).json).toEqual({
         messages: [],
-        total: 5,
+        total: 7,
       });
       expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
 

@@ -18,6 +18,7 @@ export default class SessionMessage
   declare readonly uuid: string | null;
   declare readonly type: string;
   declare readonly payload: Record<string, unknown>;
+  declare readonly fromSessionId: string | null;
   declare readonly createdAt: Date;
 }
 
@@ -56,6 +57,14 @@ SessionMessage.init(
     payload: {
       type: DataTypes.JSON,
       allowNull: false,
+    },
+    // The session that sent this user message (a dispatch, a report, a question), written by the
+    // session store from the hub's note (claude/sessionStore.ts); null for the owner's messages, the
+    // hub's own and every other entry. No foreign key: it records who sent the message, and stays
+    // when that session is deleted (migration 42).
+    fromSessionId: {
+      type: DataTypes.UUID,
+      allowNull: true,
     },
     createdAt: {
       allowNull: false,

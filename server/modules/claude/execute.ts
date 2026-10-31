@@ -30,6 +30,8 @@ import { createModelWatch, stallNotice } from './turnNotice';
 import type { ModelWatch } from './turnNotice';
 import { createRequestLog } from './requestLog';
 import type { RequestLog } from './requestLog';
+import { createToolTracker } from './toolEvents';
+import type { ToolTracker } from './toolEvents';
 import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
@@ -134,6 +136,8 @@ export interface TurnResult {
   totalUsd: number;
   // what the turn spent, as its usage rows record it (zero when the SDK reported no usage)
   tokens: TurnTokens;
+  // the turn's wall-clock time as the SDK measured it (its result's duration_ms)
+  durationMs: number;
   // null when the turn ended before any API call, so there is no reading
   contextUsed: number | null;
   contextMax: number;
@@ -407,6 +411,8 @@ interface TurnRun {
   opening: { id: string; carried: Array<string> } | null;
   // the nudges and the stall watchdog (runWatch.ts)
   watch: RunWatch;
+  // the turn's toolUse and toolResult events (toolEvents.ts)
+  tools: ToolTracker;
   // the nudges the hub pushed into the turn, by id: never reported delivered, never carried on; a
   // nudge's own event goes out when the model begins it
   hubSent: Map<string, HubNudge>;
@@ -488,6 +494,7 @@ const finishTurn = async (
     turnUsd: usd(turnMicros),
     totalUsd: usd(totalMicros),
     tokens: turnTokens,
+    durationMs: m.duration_ms,
     contextUsed: used,
     contextMax: max,
     undelivered,
@@ -514,6 +521,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     }
     run.models.note(m);
     run.requests.note(m);
+    run.tools.note(m);
     // only raw API stream events from the main loop carry live deltas and usage
     if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
     run.context.handle(m.event);
@@ -591,6 +599,7 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
 /*
  * Starts one turn of a session and returns at once with its handle. emit is where a websocket
  * send goes: thinking and answer deltas as they stream, each tagged with the block it belongs to,
+ * a toolUse and a toolResult for each tool call of the main conversation (toolEvents.ts),
  * a context event after every API call, a messageDelivered for each send() the model picks up (and
  * for each carried message once the first message starts, see ExecuteExtras.carried),
  * then context, cost, a turnNotice when the CLI stopped a request with its safety classifier or
@@ -689,6 +698,7 @@ export const startTurn = (
         requests,
         opening: { id: openingId, carried },
         watch,
+        tools: createToolTracker(emit),
         hubSent,
         stalled: () => stalled,
       });
@@ -699,6 +709,10 @@ export const startTurn = (
         cancelled: result.cancelled,
         terminalReason: result.terminalReason,
         undelivered: result.undelivered.map(({ id }) => id),
+        durationMs: result.durationMs,
+        // everything the model read: uncached, cache-read and cache-written input alike
+        inputTokens: result.tokens.input + result.tokens.cacheRead + result.tokens.cacheWrite,
+        outputTokens: result.tokens.output,
       });
       turnEndSent = true;
       return result;

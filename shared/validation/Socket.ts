@@ -51,7 +51,7 @@ const SendSchema = v.variant('interrupt', [
  * subscribe  follows a session's live events from now on, e.g. after a reconnect. Events sent
  *            while the client was away are not replayed: the client reloads the conversation over
  *            REST (GET /api/v1/sessions/:id/messages, see Transcript.ts), which carries the words
- *            only, not the live events.
+ *            and the tool calls, not the other live events.
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.variant('type', [

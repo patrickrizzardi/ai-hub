@@ -22,11 +22,16 @@ import type { ScratchDatabase } from './harness';
  * And it streams the raw API events of several model steps, to check the row recorded for each
  * request and the run's one cache-miss notice (modules/claude/requestLog.ts; the detector's own
  * cases are in cache-miss.test.ts).
+ *
+ * And it streams tool calls and their results, in the shapes a live CLI run sent and stored them,
+ * to check the toolUse and toolResult events against what the transcript route returns for the
+ * same entries once they are stored (modules/claude/toolEvents.ts, sessions/transcript.ts).
  */
 
 let db: ScratchDatabase;
 let run: typeof startTurn;
 let accountId: number;
+let userId: number;
 
 // What the fake CLI streams for the next turn.
 let streamed: Array<Record<string, unknown>> = [];
@@ -65,6 +70,7 @@ beforeAll(async () => {
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'n@test.local', password: 'unused', name: 'N' });
+  userId = user.id;
   accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
   ({ startTurn: run } = await import('../modules/claude/execute'));
@@ -443,5 +449,187 @@ describe('the messages a turn reports delivered', () => {
     } finally {
       scripted = null;
     }
+  });
+});
+
+describe("a turn's tool calls", () => {
+  const cwd = '/workspaces/7/app';
+  const at = (ms: number): string => new Date(Date.UTC(2026, 9, 31, 6, 0, 0, ms)).toISOString();
+
+  // One tool call as the CLI streams it and as it stores it: the stored entry repeats the stream
+  // message's uuid, timestamp and content, and adds its own fields (cwd).
+  const call = (id: string, name: string, input: Record<string, unknown>, ms: number) => {
+    const shared = {
+      uuid: crypto.randomUUID(),
+      timestamp: at(ms),
+      message: { role: 'assistant', content: [{ type: 'tool_use', id, name, input }] },
+    };
+    return {
+      live: { type: 'assistant', ...shared, parent_tool_use_id: null, session_id: 'unused' },
+      stored: { type: 'assistant', ...shared, cwd, isSidechain: false },
+    };
+  };
+
+  // A tool's answer: the stream's tool_use_result is the stored entry's toolUseResult, and an MCP
+  // result's _meta is stored as mcpMeta (both as a live CLI run sent and stored them).
+  const answer = (
+    id: string,
+    content: unknown,
+    ms: number,
+    { isError = false, meta }: { isError?: boolean; meta?: Record<string, unknown> } = {},
+  ) => {
+    const shared = {
+      uuid: crypto.randomUUID(),
+      timestamp: at(ms),
+      message: {
+        role: 'user',
+        content: [{ type: 'tool_result', tool_use_id: id, content, is_error: isError }],
+      },
+    };
+    return {
+      live: {
+        type: 'user',
+        ...shared,
+        parent_tool_use_id: null,
+        session_id: 'unused',
+        tool_use_result: meta === undefined ? content : { content, _meta: meta },
+      },
+      stored: {
+        type: 'user',
+        ...shared,
+        cwd,
+        toolUseResult: content,
+        ...(meta === undefined ? {} : { mcpMeta: { _meta: meta } }),
+      },
+    };
+  };
+
+  // Medium tier (a turn's events and the transcript route's entries for them). Bug caught: a tool
+  // call or result missing from the live events or from a reloaded transcript; the two disagreeing
+  // on a label, start time, duration, ok or output, so a page that reloads shows other steps than
+  // it showed live; a subagent's calls shown as the session's own; the dispatch result not naming
+  // its child session live or after a reload; a call's whole input sent. And the turn's end not
+  // carrying its time and tokens, or counting only the uncached input (a few tokens on a cached
+  // turn) as the input.
+  test('sends each call and its result live, and a reload returns the same entries', async () => {
+    const sessionId = crypto.randomUUID();
+    const child = crypto.randomUUID();
+    const steps = [
+      call(
+        'toolu_bash',
+        'Bash',
+        { command: 'bun test server/test/x.test.ts\necho done', description: 'Run tests' },
+        0,
+      ),
+      answer('toolu_bash', 'x'.repeat(3000), 1500, { isError: true }),
+      call('toolu_read', 'Read', { file_path: `${cwd}/.claude/plans/x.md` }, 1600),
+      answer(
+        'toolu_read',
+        [
+          { type: 'text', text: 'line one' },
+          { type: 'text', text: 'line two' },
+        ],
+        1650,
+      ),
+      call(
+        'toolu_dispatch',
+        'mcp__hub__dispatch_agent',
+        { agentId: 3, projectId: 1, text: 'the whole private task' },
+        2000,
+      ),
+      answer('toolu_dispatch', [{ type: 'text', text: `sessionId: ${child}` }], 2200, {
+        meta: { 'hub/childSessionId': child },
+      }),
+    ];
+    // a subagent's own call, which its parent_tool_use_id marks and the main transcript never holds
+    const inSubagent = {
+      ...call('toolu_inner', 'Read', { file_path: '/elsewhere' }, 2100).live,
+      parent_tool_use_id: 'toolu_task',
+    };
+    streamed = [
+      { ...init(SONNET_5_5), cwd },
+      ...steps.slice(0, 5).map((step) => step.live),
+      inSubagent,
+      ...steps.slice(5).map((step) => step.live),
+      result({
+        duration_ms: 2500,
+        modelUsage: {
+          [SONNET_5_5]: { ...used(), cacheReadInputTokens: 100, cacheCreationInputTokens: 7 },
+        },
+      }),
+    ];
+    const events: Array<SessionEvent> = [];
+    await run('hello', { accountId, id: sessionId }, options, {
+      emit: (event) => events.push(event),
+    }).done;
+
+    const live = events
+      .filter((event) => event.type === 'toolUse' || event.type === 'toolResult')
+      .map(({ sessionId: _, ...event }) => event);
+    expect(live).toEqual([
+      {
+        type: 'toolUse',
+        id: 'toolu_bash',
+        name: 'Bash',
+        label: 'bun test server/test/x.test.ts',
+        startedAt: at(0),
+      },
+      {
+        type: 'toolResult',
+        id: 'toolu_bash',
+        ok: false,
+        output: 'x'.repeat(2048),
+        durationMs: 1500,
+      },
+      {
+        type: 'toolUse',
+        id: 'toolu_read',
+        name: 'Read',
+        label: 'Read .claude/plans/x.md',
+        startedAt: at(1600),
+      },
+      {
+        type: 'toolResult',
+        id: 'toolu_read',
+        ok: true,
+        output: 'line one\nline two',
+        durationMs: 50,
+      },
+      {
+        type: 'toolUse',
+        id: 'toolu_dispatch',
+        name: 'mcp__hub__dispatch_agent',
+        label: 'dispatch_agent agent 3',
+        startedAt: at(2000),
+      },
+      {
+        type: 'toolResult',
+        id: 'toolu_dispatch',
+        ok: true,
+        output: `sessionId: ${child}`,
+        durationMs: 200,
+        childSessionId: child,
+      },
+    ]);
+    expect(JSON.stringify(events)).not.toContain('the whole private task');
+    expect(events.at(-1)).toMatchObject({
+      type: 'turnEnd',
+      durationMs: 2500,
+      inputTokens: 117,
+      outputTokens: 5,
+    });
+
+    const { default: Session } = await import('../database/models/Session');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const { findTranscript } = await import('../modules/sessions/transcript');
+    await Session.update({ userId }, { where: { id: sessionId } });
+    await sessionStore.append(
+      { projectKey: 'unused', sessionId },
+      steps.map((step) => step.stored),
+    );
+    const reloaded = (await findTranscript(userId, sessionId, {})).messages.map(
+      ({ index: _, ...entry }) => entry,
+    );
+    expect(reloaded).toEqual(live);
   });
 });
