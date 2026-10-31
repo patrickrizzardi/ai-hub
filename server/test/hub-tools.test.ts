@@ -32,7 +32,9 @@ import type { Harness, SocketClient } from './harness';
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
  * one Medium-tier flow; the question rules are their own table (sessions/questions.test.ts). The
  * back brief is one Medium-tier flow; its brief mode's tool rule is two rows of the hook's table.
- * Who sent each message a reloaded transcript shows is one Medium-tier flow.
+ * Who sent each message a reloaded transcript shows is one Medium-tier flow. What a paused session
+ * holds and how a resume hands it over is one High-tier flow; the pause's states are a table in
+ * sessions.test.ts, and the pause tools' reach is rows of the reach table.
  */
 
 interface Run {
@@ -46,6 +48,11 @@ interface Run {
   sentIds: Array<string>;
   // the id the hub stamped on the run's first message ('' when it gave none)
   openingId: string;
+  // the first message's blocks, and the ids of earlier messages it carries
+  blocks: Array<string>;
+  carried: Array<string>;
+  // what the run asks the hub before it pushes a nudge (ExecuteExtras.holdNudge)
+  holdNudge: (message: string) => boolean;
   cancelled: boolean;
   finished: boolean;
 }
@@ -63,7 +70,12 @@ const newestText = (prompt: TurnPrompt): string =>
 
 const TOKENS = { input: 10, output: 5, cacheRead: 0, cacheWrite: 0 };
 
-const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
+const stubRunner: typeof startTurn = (
+  prompt,
+  session,
+  options,
+  { emit, openingId, carried = [], holdNudge = () => false },
+) => {
   const text = newestText(prompt);
   const run: Run = {
     sessionId: session.id,
@@ -73,6 +85,9 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingI
     sent: [],
     sentIds: [],
     openingId: openingId ?? '',
+    blocks: typeof prompt === 'string' ? [prompt] : prompt,
+    carried,
+    holdNudge,
     cancelled: false,
     finished: false,
   };
@@ -316,7 +331,8 @@ describe('what the org chart lets a dispatcher reach', () => {
   // apart from each other; a send or wait into itself or its dispatcher not refused with the
   // deadlock reason; a removed line still reaching what was dispatched along it; a session whose
   // seat lost its lines, or the seat itself, after it started still dispatching with the tools it
-  // was granted at the start.
+  // was granted at the start; pause_agent or resume_agent reaching a session stop_agent cannot, or
+  // refused for the child it can.
   test(
     'reaches only what its own delegate lines point at, and what it dispatched along them',
     async () => {
@@ -350,6 +366,16 @@ describe('what the org chart lets a dispatcher reach', () => {
         'running',
       );
       expect(textOf(await leadCall('agent_status', {}))).toContain(grandchild);
+      // and may pause and resume it
+      expect(textOf(await call('pause_agent', { sessionId: leadSession }))).toStartWith(
+        `Session ${leadSession}: pausing.`,
+      );
+      expect(textOf(await call('agent_status', { sessionIds: [leadSession] }))).toContain(
+        ', pausing: it holds after this run',
+      );
+      expect(textOf(await call('resume_agent', { sessionId: leadSession }))).toBe(
+        `Session ${leadSession}: resumed; no message was waiting for it.`,
+      );
 
       for (const target of [
         grandchild,
@@ -364,6 +390,8 @@ describe('what the org chart lets a dispatcher reach', () => {
           ['wait_for_agents', { sessionIds: [target] }],
           ['agent_status', { sessionIds: [target] }],
           ['stop_agent', { sessionId: target }],
+          ['pause_agent', { sessionId: target }],
+          ['resume_agent', { sessionId: target }],
         ] as const) {
           const answer = await call(tool, input);
           expect([
@@ -414,6 +442,9 @@ describe('what the org chart lets a dispatcher reach', () => {
         ': No such session',
       );
       expect(textOf(await call('agent_status', {}))).not.toContain(leadSession);
+      expect(textOf(await call('pause_agent', { sessionId: leadSession }))).toBe(
+        'Pause refused: No such session',
+      );
 
       // the manager's run keeps the tools it started with, and they reach nothing once the chart
       // takes its last line (the worker's seat, and the line with it), then its seat
@@ -496,6 +527,8 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__agent_status',
         'mcp__hub__answer_agent',
         'mcp__hub__dispatch_agent',
+        'mcp__hub__pause_agent',
+        'mcp__hub__resume_agent',
         'mcp__hub__stop_agent',
         'mcp__hub__wait_for_agents',
       ];
@@ -1109,6 +1142,80 @@ describe('the back brief', () => {
   );
 });
 
+describe('pausing a dispatcher', () => {
+  // High tier (the delivery path of a paused session). Bug caught: the pause stopping the run it
+  // lands in; a message for a paused session fed into its running run or starting a run, whether
+  // the owner's, a report of an agent it dispatched or a nudge; the owner's send left without its
+  // `sent`, or carried on resume under another id than that `sent` gave it; held messages dropped,
+  // reordered, or starting more than one run when it is resumed.
+  test(
+    'holds every message once its run ends, acks the owner at once, and resumes them as one run',
+    async () => {
+      const w = await setUp();
+      const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE pause-m');
+      const child = dispatched(
+        await toolsOf(manager)('dispatch_agent', {
+          agentId: w.worker,
+          projectId: w.beta,
+          text: 'GATE pause-c',
+        }),
+      );
+      const socket = h.connect(w.user);
+      await socket.opened;
+      try {
+        const managerRows = (pause: string, state?: string): unknown =>
+          socket.received.find(
+            (m: { type: string; row?: { id: string; pause: string; state: string } }) =>
+              m.type === 'rowUpdated' &&
+              m.row?.id === manager.sessionId &&
+              m.row.pause === pause &&
+              (state === undefined || m.row.state === state),
+          );
+        const acks = (): Array<{ id: string }> =>
+          socket.received.filter((m: { type: string }) => m.type === 'sent');
+        expect(manager.holdNudge(RUN_NUDGE_MESSAGE)).toBe(false);
+        socket.send({ type: 'pause', sessionId: manager.sessionId });
+        await until(() => managerRows('pausing'));
+        expect(manager.holdNudge(RUN_NUDGE_MESSAGE)).toBe(true);
+        socket.send({ type: 'send', sessionId: manager.sessionId, text: 'first, while pausing' });
+        const [first] = await until(() => (acks().length === 1 ? acks() : undefined));
+        expect([manager.cancelled, manager.sent]).toEqual([false, []]);
+
+        release('pause-m');
+        await until(() => managerRows('paused', 'idle'));
+        // the child's report comes up while the manager is paused: queued for it in the session's
+        // order before its flow goes out, so the owner's next send is handed over after it
+        release('pause-c');
+        await flowsOn(w.user, socket, 1);
+        socket.send({ type: 'send', sessionId: manager.sessionId, text: 'second, while paused' });
+        const [, second] = await until(() => (acks().length === 2 ? acks() : undefined));
+        const managerRuns = (): Array<Run> =>
+          runs.filter((run) => run.sessionId === manager.sessionId);
+        expect(managerRuns()).toHaveLength(1);
+
+        socket.send({ type: 'resume', sessionId: manager.sessionId });
+        const resumed = await until(() => managerRuns()[1]);
+        expect(resumed.blocks).toHaveLength(4);
+        expect([resumed.blocks[0], resumed.blocks[1], resumed.blocks[3]]).toEqual([
+          RUN_NUDGE_MESSAGE,
+          'first, while pausing',
+          'second, while paused',
+        ]);
+        expect(resumed.blocks[2]).toContain(`Session ${child}: finished.`);
+        expect(resumed.carried).toHaveLength(4);
+        expect([resumed.carried[1], resumed.carried[3]]).toEqual([first?.id, second?.id]);
+        expect(new Set([...resumed.carried, resumed.openingId]).size).toBe(5);
+        await until(() => (resumed.finished ? true : undefined));
+        await h.api(w.user, 'GET', '/api/v1/health');
+        expect(managerRuns()).toHaveLength(2);
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+});
+
 describe('who sent a message, after a reload', () => {
   const at = (second: number): string => `2026-10-31T06:00:0${second}.000Z`;
 
@@ -1204,9 +1311,9 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(items.find((item) => item.kind === 'hubTools')?.tokens).toBe(
         777 + HUB_TOOLS_REQUEST_TOKENS,
       );
-      // each set is measured once per process, so the dispatcher's five may have been measured
+      // each set is measured once per process, so the dispatcher's seven may have been measured
       // by an earlier test
-      expect(measuredHubTools.find((set) => set.length === 5)).toContain(
+      expect(measuredHubTools.find((set) => set.length === 7)).toContain(
         DISPATCH_AGENT_DESCRIPTION,
       );
       expect(perUse.map((item) => item.kind)).toEqual([

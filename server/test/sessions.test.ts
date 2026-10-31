@@ -152,9 +152,10 @@ const stubRunner: typeof startTurn = (
       systemPrompt: [],
     };
   })();
-  const send = (message: string): string | null => {
+  // the id the caller gives, as the real send() stamps it, else a new one
+  const send = (message: string, given?: string): string | null => {
     if (finished) return null;
-    const id = crypto.randomUUID();
+    const id = given ?? crypto.randomUUID();
     sent.push(message);
     ids.push(id);
     return id;
@@ -1627,6 +1628,10 @@ describe('relevance-triggered rules', () => {
           text: 'ordered two',
         });
         socket.send({ type: 'cancel', sessionId });
+        // a pause is not held behind the sends either: it lands while the first is in its pick, so
+        // that message is held rather than starting a run (a pause in the send queue would come
+        // after it, and the run would start)
+        socket.send({ type: 'pause', sessionId: earlier });
         await eventually(async () => turn.cancelled());
         expect(runsOf(earlier)).toHaveLength(1);
         const acked = (): Array<string> =>
@@ -1636,6 +1641,7 @@ describe('relevance-triggered rules', () => {
             .map((m) => m.sessionId as string);
         await eventually(async () => acked().length === 2);
         expect(acked()[0]).toBe(earlier);
+        expect(runsOf(earlier)).toHaveLength(1);
 
         turn.release();
         // the held turn's own first message was picked for too
@@ -1861,6 +1867,83 @@ describe('relevance-triggered rules', () => {
           ...events,
           'turnInterrupted',
         ]);
+      } finally {
+        await socket.close();
+      }
+    });
+  });
+
+  describe('pausing a session', () => {
+    // The `pause` of each row the socket was pushed for the session after `before`, in order.
+    const pushedPauses = (client: SocketClient, sessionId: string, before: number): Array<string> =>
+      client.received
+        .slice(before)
+        .filter((m) => m.type === 'rowUpdated' && m.kind === 'session' && m.row.id === sessionId)
+        .map((m) => m.row.pause as string);
+
+    // High tier (a state machine in the delivery path), one step per edge, read from the pushed row
+    // and from GET alike. Bug caught: a pause of a running session read as paused before its closing
+    // reply, or of an idle one as pausing; a run that closes while paused reading none on the way
+    // (the page would unlock and send into a session that holds); a resume that leaves it pausing or
+    // paused; a resume while still pausing that does not hand the held message to the running turn
+    // under the id its `sent` carried; a repeated pause, or a resume of a session that is not paused,
+    // changing the state or starting a run; the stored flag shown instead of the derived field.
+    test('goes from none to pausing to paused and back at the right moments', async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const { sessionId, turn } = await heldSession(socket, u);
+        const step = async (message: object, pause: string): Promise<void> => {
+          const before = socket.received.length;
+          socket.send(message);
+          await socket.next(
+            (m) =>
+              m.type === 'rowUpdated' &&
+              m.row.id === sessionId &&
+              m.row.pause === pause &&
+              socket.received.indexOf(m) >= before,
+          );
+          const view = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+          expect([message, view.json.pause, 'paused' in view.json]).toEqual([
+            message,
+            pause,
+            false,
+          ]);
+        };
+        const pause = { type: 'pause', sessionId };
+        const resume = { type: 'resume', sessionId };
+
+        await step(pause, 'pausing');
+        await step(pause, 'pausing');
+        // a message sent while pausing waits, and a resume before the run ends hands it to that run
+        socket.send({ type: 'send', sessionId, text: 'held mid-run' });
+        const asked = socket.received.length;
+        const sent = await socket.next(
+          (m) =>
+            m.type === 'sent' && m.sessionId === sessionId && socket.received.indexOf(m) >= asked,
+        );
+        expect(turn.sent).toEqual([]);
+        await step(resume, 'none');
+        expect([turn.sent, turn.ids]).toEqual([['held mid-run'], [sent.id]]);
+
+        await step(pause, 'pausing');
+        const closing = socket.received.length;
+        turn.release();
+        await socket.next(
+          (m) =>
+            m.type === 'rowUpdated' &&
+            m.row.id === sessionId &&
+            m.row.state === 'idle' &&
+            socket.received.indexOf(m) >= closing,
+        );
+        expect(pushedPauses(socket, sessionId, closing)).not.toContain('none');
+        await step(pause, 'paused');
+        await step(resume, 'none');
+        await step(resume, 'none');
+        await step(pause, 'paused');
+        await step(resume, 'none');
+        // only the one held turn ran: nothing was held when it closed, so no resume started one
+        expect(runsOf(sessionId)).toHaveLength(1);
       } finally {
         await socket.close();
       }

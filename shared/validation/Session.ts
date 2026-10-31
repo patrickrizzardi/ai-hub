@@ -42,6 +42,9 @@ export const SessionSchema = v.object({
   // every turn of the session is served these. An empty list for a session with none.
   grantedHubTools: v.array(v.picklist(hubTools)),
   mode: SessionModeSchema,
+  // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
+  // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
+  paused: v.boolean(),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -60,6 +63,7 @@ export type SessionCreationAttributes = Optional<
   | 'lineContext'
   | 'grantedHubTools'
   | 'mode'
+  | 'paused'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -80,6 +84,19 @@ export type SessionCreationAttributes = Optional<
  *  - asking       true while this session has a question open that it asked its dispatcher
  *                 (ask_agent) and nobody has answered; false once it is answered or withdrawn.
  *                 Kept in process memory with the question, so false after a hub restart
+ *  - pause        none     the session is not paused
+ *                 pausing  it was paused while a run of it is open (state running or waiting): that
+ *                          run carries on to its closing reply, its tool calls and any
+ *                          wait_for_agents included, and the session holds after it
+ *                 paused   it is paused and no run of it is open
+ *                 While a session is pausing or paused nothing new reaches its agent: a message sent
+ *                 to it (the owner's, a dispatcher's, the report of an agent it dispatched, a
+ *                 question one asks it) and the hub's nudges are accepted and held in this hub
+ *                 process, in the order they came. Resuming it starts one run with everything held,
+ *                 or, when it is resumed while still pausing, hands what was held to the open run.
+ *                 Read from the stored pause (migration 43) and whether a run is open, so a session
+ *                 whose run closes while it is paused goes from pausing straight to paused. The
+ *                 pause survives a hub restart; what was held does not
  *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
  *                 dispatcher to approve its back brief
  *  - stale        true when something the session's system prompt was built from has been edited
@@ -100,6 +117,12 @@ export const SessionStateSchema = v.picklist(sessionStates);
 
 export type SessionState = v.InferOutput<typeof SessionStateSchema>;
 
+export const sessionPauses = ['none', 'pausing', 'paused'] as const;
+
+export const SessionPauseSchema = v.picklist(sessionPauses);
+
+export type SessionPause = v.InferOutput<typeof SessionPauseSchema>;
+
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
 // One item a session's prompt was built from that has been edited since it started (stale above).
@@ -118,12 +141,14 @@ export const SessionViewSchema = v.object({
     'userId',
     'lineContext',
     'grantedHubTools',
+    'paused',
     'createdAt',
     'updatedAt',
   ]).entries,
   createdAt: v.string(),
   updatedAt: v.string(),
   state: SessionStateSchema,
+  pause: SessionPauseSchema,
   lastOutcome: v.nullable(RunOutcomeSchema),
   lastRunAt: v.nullable(v.string()),
   runCount: count,

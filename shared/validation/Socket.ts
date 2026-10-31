@@ -48,6 +48,21 @@ const SendSchema = v.variant('interrupt', [
  *            Each accepted send with text is answered with one `sent` message (below), to this
  *            connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
+ * pause      pauses the session: a turn that is running carries on to its closing reply, and after
+ *            it the session takes nothing new until it is resumed. Every message sent to it
+ *            meanwhile, from this client or from anywhere else, is accepted as usual (a send gets
+ *            its `sent`) and held, in order. Its `id` is the one the message keeps: when the session
+ *            is resumed every held message is reported delivered under it, by a `messageDelivered`
+ *            with that id. A send with interrupt while it is paused stops the running turn if there
+ *            is one, and its message is held like any other; it resumes nothing.
+ * resume     resumes the session: what it held starts one turn, its first message holding every
+ *            held message in the order they came and each one reported delivered (above) when the
+ *            turn starts; a session resumed while its turn is still running gets them in that turn
+ *            instead, each reported delivered when the model takes it.
+ *            pause and resume have no reply of their own: the session's row is pushed (rowUpdated,
+ *            its `pause` field, shared/validation/Session.ts), also when nothing changed because
+ *            the session was paused already, or not paused. A session that is not the user's is an
+ *            `error`, as for cancel.
  * subscribe  follows a session's live events from now on, e.g. after a reconnect. Events sent
  *            while the client was away are not replayed: the client reloads the conversation over
  *            REST (GET /api/v1/sessions/:id/messages, see Transcript.ts), which carries the words
@@ -57,6 +72,8 @@ const SendSchema = v.variant('interrupt', [
 export const ClientMessageSchema = v.variant('type', [
   SendSchema,
   v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
+  v.object({ type: v.literal('pause'), sessionId: SessionIdSchema }),
+  v.object({ type: v.literal('resume'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('subscribe'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('ping') }),
 ]);
@@ -90,16 +107,19 @@ export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
  * `sent`: the answer to a send that carried text, once the hub has accepted the message: the
  * session exists (a send without a sessionId has created it, and `sessionId` is its id) and the
  * message has been handed to the agent, either into the session's running turn or as the first
- * message of a turn it starts. Sent once per send, to the sending connection only, and no `sent`
- * is sent for a send that was refused (that is an `error`) or for an interrupt with no text, which
- * has no message of its own. The replies (`sent` or `error`) to the sends of one connection arrive in
+ * message of a turn it starts, or held while the session is paused (pause, above). Sent once per
+ * send, to the sending connection only, and no `sent` is sent for a send that was refused (that is
+ * an `error`) or for an interrupt with no text, which has no message of its own. The replies (`sent` or `error`) to the sends of one connection arrive in
  * the order the sends were made, so a client pairs each reply with its oldest unanswered send.
  *
  * `id` identifies the message in its turn. For a message that went into a running turn it is the
  * `id` of the `messageDelivered` event that follows when the model takes the message, so a client
  * matches its queued bubble by id. A message that started a turn (a new session's first message, a
  * send with no turn running, an interrupt's message) is delivered by starting the turn, and no
- * `messageDelivered` is sent for it; its `id` is the id the turn gave its first message.
+ * `messageDelivered` is sent for it; its `id` is the id the turn gave its first message. A message
+ * held for a paused session is delivered after the resume, and always reported by a
+ * `messageDelivered` of its `id`, whether it went into a running turn or into the turn the resume
+ * started.
  *
  * Order: `sent` comes before the `messageDelivered` of its id, before the `rulesInjected` of the
  * message, and before every event of the turn the message starts, so for a new session it comes

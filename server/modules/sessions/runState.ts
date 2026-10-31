@@ -1,7 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import type { RunOutcome } from '../../../shared/validation/Run';
-import type { SessionState } from '../../../shared/validation/Session';
+import type { SessionPause, SessionState } from '../../../shared/validation/Session';
 import { runningTurn } from './turns';
 
 /*
@@ -70,6 +70,16 @@ const NO_RUNS: ActivityRow = {
   openSince: null,
   lastOutcome: null,
   lastEndedAt: null,
+};
+
+/*
+ * A session's pause as its view reads it (shared/validation/Session.ts): its stored flag, and whether
+ * a run of it is open (state running or waiting), so a run that closes while it is paused turns it
+ * from pausing to paused with nothing in between.
+ */
+export const pauseOf = (paused: boolean, runOpen: boolean): SessionPause => {
+  if (!paused) return 'none';
+  return runOpen ? 'pausing' : 'paused';
 };
 
 const stateOf = (sessionId: string): SessionState => {

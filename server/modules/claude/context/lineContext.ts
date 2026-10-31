@@ -52,9 +52,9 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
       ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
       '',
       'Start one with dispatch_agent, giving its agentId. Send it a follow-up with dispatch_agent ' +
-        'and its sessionId. Use wait_for_agents, agent_status and stop_agent on the agents you ' +
-        'started yourself. You can dispatch no other agent, and these tools reach no agent you did ' +
-        'not start yourself.',
+        'and its sessionId. Use wait_for_agents, agent_status, stop_agent, pause_agent and ' +
+        'resume_agent on the agents you started yourself. You can dispatch no other agent, and ' +
+        'these tools reach no agent you did not start yourself.',
     ].join('\n'),
   };
 };

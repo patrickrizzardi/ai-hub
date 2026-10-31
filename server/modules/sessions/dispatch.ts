@@ -23,10 +23,19 @@ import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
 import { noteMessageDelivered } from './questions';
+import { pauseOps } from './pause';
 import { noteActivity, noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { takeSender } from '../claude/sessionStore';
-import { deliver, holdSession, runningTurn, sendInto, startAfterStop, stopTurn } from './turns';
+import {
+  deliver,
+  holdNudge,
+  holdSession,
+  runningTurn,
+  sendInto,
+  startAfterStop,
+  stopTurn,
+} from './turns';
 import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
 
 /*
@@ -88,6 +97,10 @@ import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
  * can report the message delivered; for an interrupt it follows the stopped turn's turnInterrupted.
  * It is how the socket answers its `sent` to the sending connection alone (ws/sessions.ts); hub
  * dispatches pass none.
+ *
+ * A message for a paused session (pause.ts) is handed over the same way, the pick and onSent
+ * included, and turns.ts holds it instead of delivering it, under the id onSent is told. An
+ * interrupt still stops the running turn; the turn it would start is held like any message.
  *
  * fromSessionId names the session that sent the message, for one a session sends through its hub
  * tools (hubOps.ts): a dispatch, a report, a question. It is kept with the message to the row the
@@ -188,6 +201,8 @@ const turnStarter =
       emit: noting(emit),
       runId,
       openingId,
+      // a paused session holds the nudges like its messages (turns.ts)
+      holdNudge: (message) => holdNudge(sessionId, message),
       ...(carried.length === 0 ? {} : { carried }),
     });
   };
@@ -393,7 +408,7 @@ const hubToolsOf = async (
       // oxlint-disable-next-line typescript/no-use-before-define -- dispatch is defined below and only called later, at run time
       dispatch({ ...input, text, attach: attachChild, fromSessionId }, runner, picker),
   });
-  return hubToolsFor(granted, ops, limits);
+  return hubToolsFor(granted, { ...ops, ...pauseOps({ userId, sessionId, agentId }) }, limits);
 };
 
 const startSession = async (

@@ -48,6 +48,11 @@ const CUSTOM: Record<(typeof hubTools)[number], { category: Category; descriptio
     description: 'Checks how a dispatched agent is doing',
   },
   mcp__hub__stop_agent: { category: 'hub', description: 'Stops a dispatched agent' },
+  mcp__hub__pause_agent: {
+    category: 'hub',
+    description: 'Holds a dispatched agent after its current run',
+  },
+  mcp__hub__resume_agent: { category: 'hub', description: 'Lets a paused agent run again' },
   mcp__hub__answer_agent: {
     category: 'hub',
     description: 'Answers a question a dispatched agent asked',

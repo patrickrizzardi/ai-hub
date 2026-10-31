@@ -828,16 +828,51 @@
 
 ## The Sessions page shows less than the design: what the socket and transcript do not carry
 
-- **What** — Built against the contracts as they are, the page lacks what they do not send. (1)
-  Pause has no server support (the hub holds no agent before its next tool call), so the button is
-  disabled with a tooltip. (2) No page starts a new session; the list shows sessions that already
-  exist.
-- **Why deferred** — Each is server or design work outside a front-end-only port of the approved
-  mockup, and the page degrades to the true, smaller picture instead of inventing the missing data.
-- **Cost later** — Retrofitting is cheap per item but the page carries workarounds until then: a
-  Pause button that is always disabled.
-- **Trigger** — Server support for holding an agent at its next tool call (the first), or a page
-  that starts a session (the second).
+- **What** — Built against the contracts as they are, the page lacks what they do not send: no
+  page starts a new session; the list shows sessions that already exist.
+- **Why deferred** — It is design work outside a front-end-only port of the approved mockup, and
+  the page degrades to the true, smaller picture instead of inventing the missing data.
+- **Cost later** — Cheap to retrofit; until then a session is started only from where one is
+  started today.
+- **Trigger** — A page that starts a session.
+
+## A paused session's held messages live in process memory
+
+- **What** — While a session is paused (`sessions/pause.ts`), what is sent to it (the owner's
+  messages, a dispatcher's, the reports of agents it dispatched, questions asked of it, the hub's
+  nudges) is held in the hub process (`sessions/turns.ts`, `holding`). The pause itself is stored
+  (`sessions.paused`, migration 43) and restored at start, so a restart keeps the session paused
+  but drops everything it held: the owner's messages, already acked with `sent`, never arrive, and
+  a report that waited for a paused dispatcher never reaches it.
+- **Why deferred** — Patrick scoped pause to a stored flag with the held messages in memory, like
+  every queued message today (a running turn's queued sends die with the process too). Keeping them
+  needs a table of held messages and a restart path that rebuilds each session's turn starter.
+- **Cost later** — A `heldMessages` table (session, position, id, blocks, carried ids, sender)
+  written on hold and deleted on release, and a restart path that builds the starter from the
+  session row the way `continueSession` does (`sessions/dispatch.ts`); the report recovery in "A
+  dispatched agent's pending report is held in process memory" needs the same kind of record.
+- **Trigger** — A restart while a session is paused losing a message someone noticed, or the report
+  recovery above being built.
+
+## A dispatcher is not told that an agent it waits on is paused
+
+- **What** — `wait_for_agents` lists a paused child whose run has ended as "idle; its last result
+  already reached you", whether or not messages are held for it; only `agent_status` says it is
+  paused. A dispatcher that pauses a child, sends it more work and then waits gets nothing back and
+  nothing saying why, and one that waits again in a loop spends a call per round. A wait does not
+  hang until the hub tool cap in general: a paused child is not busy (`sessions/turns.ts`
+  `isBusy`), so the wait answers at once. It does wait out the cap in one case: a wait that starts
+  while a message is still being handed to the paused child (its relevance pick running) waits for
+  a report, and the hand-over ends in a hold that produces none. The guard in place is one sentence
+  each in the descriptions of `pause_agent` and `wait_for_agents`.
+- **Why deferred** — Telling the dispatcher needs a new wait entry state (paused, with how many
+  messages are held) in the tool contract (`claude/tools/contract.ts` `WaitEntry`) and its text,
+  outside the scope Patrick set for pause.
+- **Cost later** — A `paused` entry in `createWait` (`sessions/hubOps.ts`), read from `isPaused` and
+  `heldCount`, with a settle that ends in a hold answering the waiter instead of leaving it, its
+  line in `waitForAgents.ts`, and a row in the existing results test.
+- **Trigger** — A dispatcher seen waiting on, or waiting again on, a child it paused; or the next
+  change to `wait_for_agents`.
 
 ## Loose ends from pushing a session's state over the websocket
 
@@ -881,6 +916,27 @@
   active, and wrap the two animations in a motion-safe media query.
 - **Trigger** — A session seen stale on the Running view after a reconnect (1), a back brief Patrick
   misses because its tree left the chart (2), or any accessibility pass over the org page (3).
+
+## Loose ends from Pause
+
+- **What** — Five gaps around held messages (`sessions/turns.ts`, `sessions/pause.ts`). (1) A
+  question that reaches a paused dispatcher through the inbox is never marked delivered once the
+  dispatcher resumes. (2) A held nudge becomes a block in the resume turn's first message: no `nudge`
+  event is sent for it, and its "this run has been going a long time" text opens a fresh run.
+  (3) The resume turn's first message is stored as one row with one sender (the last held message's),
+  the same as an interrupt's, so earlier held senders read as the last one. (4) A held message's
+  `rulesInjected.delivery` describes where it was held, not where it finally lands. (5) The hold
+  record of a session deleted while paused stays in memory until a restart, and the `holdNudge`
+  line inside `startTurn` is covered only through the stub's direct call, not a real turn.
+- **Why deferred** — None loses or reorders a message: (1) leaves a stale "undelivered" flag that a
+  later wait reads once, (2) to (4) are labelling on a rare path (a nudge or a mixed-sender hold
+  across a pause), and (5) is a few bytes with no session delete to trigger it.
+- **Cost later** — Small each: mark inbox questions delivered in `resume`, drop nudges older than the
+  pause from the hold, a `from` per held block, the delivery label read at resume, and a hold
+  cleanup in the same place a session delete would go.
+- **Trigger** — An answered question that a dispatcher keeps being woken for after a pause (1), a
+  nudge text seen opening a resumed run (2), a mislabelled sender on a resumed message (3), or a
+  session delete route being built (5).
 
 ## Sessions send acks: three edges the reply order cannot settle
 

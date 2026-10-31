@@ -25,7 +25,7 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // view plus ownCostMicros and subtreeCostMicros), the same entry GET /api/v1/sessions/:id/tree
   // answers for that session. Sent when the session is created, a run of it opens or closes, it
   // starts or stops waiting, its mode changes, a question it asked is opened, answered or withdrawn,
-  // or a usage row is written for it or for any session below it (one row per session whose costs
+  // it is paused or resumed (a repeat that changes nothing included), or a usage row is written for it or for any session below it (one row per session whose costs
   // moved, never the whole tree): never per tool call. The row is read after the write it reports,
   // so a closed run's row never shows idle beside the previous run's outcome, and the last row a
   // client receives for a session is never older than the last change.

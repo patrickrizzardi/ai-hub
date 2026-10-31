@@ -7,6 +7,7 @@ import { TurnError } from '../../modules/claude/execute';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn, dispatch } from '../../modules/sessions/dispatch';
 import type { Sent } from '../../modules/sessions/dispatch';
+import { pauseSession, resumeSession } from '../../modules/sessions/pause';
 import { ownedSession } from '../../modules/sessions/sessions';
 import { log } from '../log';
 import { isOpen, registerWsRoute } from './register';
@@ -30,8 +31,9 @@ import type { WsSocket } from './register';
  * connection's sends come back in the order it sent them, which is how a client pairs each reply
  * with its oldest unanswered send, whatever each send's relevance pick took. A send that is refused
  * or throws is answered and the next one goes on. An interrupt waits for the turn it stops to end,
- * so the sends behind it on the connection wait for that too; a stop is quick. cancel, subscribe and
- * ping are outside the queue and run at once, so a Stop is never stuck behind a send. Connections
+ * so the sends behind it on the connection wait for that too; a stop is quick. cancel, pause,
+ * resume, subscribe and ping are outside the queue and run at once, so a Stop or a Pause is never
+ * stuck behind a send. Connections
  * never wait on each other. A send that fails to parse as a message still counts as a send, so its
  * `error` keeps its place in line.
  */
@@ -111,6 +113,13 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
     }
     case 'cancel':
       await cancelTurn(userId, message.sessionId);
+      return;
+    // answered by the session's pushed row, not by a reply (shared/validation/Socket.ts)
+    case 'pause':
+      await pauseSession(userId, message.sessionId);
+      return;
+    case 'resume':
+      await resumeSession(userId, message.sessionId);
       return;
     case 'send': {
       const attach = (sessionId: string): ((event: SessionEvent) => void) =>

@@ -35,6 +35,7 @@ import {
 } from './questions';
 import type { Question } from './questions';
 import { awaitReport, lastActivity, messageFlow, reportTo } from './reports';
+import { pauseOf } from './runState';
 import { markSessionWaiting, publishSessionUpdated } from './sessions';
 import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto } from './turns';
 
@@ -46,9 +47,10 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto
  * Who may reach whom is the org chart's (shared/validation/Org.ts, modules/org/reach.ts), read on
  * every call. A new agent may be dispatched only when the caller's seat has a delegate line to that
  * agent's seat; a refusal names the agents the caller may dispatch, so the model can pick again. An
- * existing session may be addressed (sent to, waited on, looked at, stopped) only when the caller's
- * own session dispatched it and the caller's seat still has a delegate line to its definition:
- * mayAddress. Reach is direct, so a grandchild is its own dispatcher's to address, not the
+ * existing session may be addressed (sent to, waited on, looked at, stopped, paused and resumed,
+ * pause.ts) only when the caller's own session dispatched it and the caller's seat still has a
+ * delegate line to its definition: mayAddress. Reach is direct, so a grandchild is its own
+ * dispatcher's to address, not the
  * caller's; a session the user started, a sibling's and another user's are never reachable. An
  * agent whose definition has no seat reaches nothing. Removing a line cuts the dispatcher off from
  * the sessions it dispatched along it; their results still reach it when they finish.
@@ -144,10 +146,9 @@ const lineage = async ({ userId, sessionId }: HubCaller): Promise<Set<string>> =
   return new Set(rows.map((row) => row.id));
 };
 
-// The target's seat and mode when the caller may send to, wait on, look at or stop it (see the
-// header); null otherwise.
-const reachable = async (caller: OrgCaller, targetId: string): Promise<AddressedTarget | null> =>
-  UUID.test(targetId) ? addressableTarget(caller, targetId.toLowerCase()) : null;
+// The target's seat and mode when the caller may address it (see the header); null otherwise.
+export const reachable = async (caller: OrgCaller, id: string): Promise<AddressedTarget | null> =>
+  UUID.test(id) ? addressableTarget(caller, id.toLowerCase()) : null;
 
 export const mayAddress = async (caller: OrgCaller, targetId: string): Promise<boolean> =>
   (await reachable(caller, targetId)) !== null;
@@ -388,7 +389,7 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
 };
 
 // A place under the seat's cap and the user's width limit, both or neither; the release frees both.
-const reservePlaces = async (
+export const reservePlaces = async (
   userId: number,
   seat: DelegateTarget,
   maxRunningSessions: number,
@@ -542,6 +543,7 @@ const statusOf = (session: Session): StatusEntry => ({
   contextWindow: session.contextWindow,
   lastActivity: lastActivity(session.id) ?? session.updatedAt,
   backBrief: session.mode === 'brief',
+  pause: pauseOf(session.paused, runningTurn(session.id) !== undefined),
 });
 
 const createStatus =
@@ -599,7 +601,8 @@ const inboxes = new Map<string, (text: string, fromSessionId: string) => Promise
 /*
  * Puts a question nobody's wait took in front of the session asked: into its running run, marked
  * delivered when the SDK reports the message delivered; else as the first message of a new run,
- * which has nothing queued ahead of it and is delivered as the run starts.
+ * which has nothing queued ahead of it and is delivered as the run starts. A paused session holds
+ * it instead (turns.ts), and starts no run.
  */
 const sendQuestion = async (question: Question): Promise<void> => {
   const text = questionMessage(askedOf(question));
@@ -612,7 +615,7 @@ const sendQuestion = async (question: Question): Promise<void> => {
   if (inbox === undefined) return;
   const opensRun = !isBusy(question.answererId);
   await inbox(text, question.askerId);
-  if (opensRun) markDelivered(question.id);
+  if (opensRun && runningTurn(question.answererId) !== undefined) markDelivered(question.id);
 };
 
 // The session that dispatched the caller, when its seat still has a delegate line to the caller.
@@ -728,7 +731,7 @@ const createStop =
     return { sessionId: id, state: 'stopped', report: taken };
   };
 
-export const createHubOps = (ctx: HubContext): HubOps => {
+export const createHubOps = (ctx: HubContext): Omit<HubOps, 'pause' | 'resume'> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
   inboxes.set(ctx.sessionId, async (text, fromSessionId) => {
     await toCaller(ctx, text, fromSessionId);

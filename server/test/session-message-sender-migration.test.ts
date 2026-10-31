@@ -88,6 +88,9 @@ beforeAll(async () => {
   await insertMessage('build the login page');
   await insertMessage('<hub-message>\nAn agent you dispatched has finished.\n</hub-message>');
   await run(TARGET, 'up');
+  // and every later one, so the models the transcript code reads through match the schema
+  const names = await migrations.listMigrations();
+  for (const name of names.slice(names.indexOf(TARGET) + 1)) await run(name, 'up');
 }, 120_000);
 
 afterAll(async () => {

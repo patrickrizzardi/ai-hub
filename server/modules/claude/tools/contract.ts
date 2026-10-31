@@ -1,4 +1,5 @@
 import type { RunOutcome } from '../../../../shared/validation/Run';
+import type { SessionPause } from '../../../../shared/validation/Session';
 import type { TurnTokens } from '../usage';
 
 /*
@@ -91,6 +92,8 @@ export interface StatusEntry {
   lastActivity: Date;
   // in brief mode: writing its back brief, or waiting for the caller to approve it
   backBrief: boolean;
+  // paused by the caller: still in its last run (pausing), or holding (paused); none otherwise
+  pause: SessionPause;
 }
 
 export type StopOutcome =
@@ -98,6 +101,19 @@ export type StopOutcome =
   | { sessionId: string; state: 'stopped'; report: AgentReport }
   // the stop was sent but the run had not ended by the time the call had to answer
   | { sessionId: string; state: 'stopping' };
+
+// A pause: whether the session was paused already, and whether its run is still going (pausing).
+export interface PauseOutcome {
+  sessionId: string;
+  pause: Exclude<SessionPause, 'none'>;
+  already: boolean;
+}
+
+// A resume: of a session that was not paused (nothing done), or how many held messages it handed
+// over and whether they started a new run (else they went into the run still going).
+export type ResumeOutcome =
+  | { sessionId: string; state: 'notPaused' }
+  | { sessionId: string; state: 'resumed'; held: number; started: boolean };
 
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
@@ -112,6 +128,9 @@ export interface HubOps {
   // no ids: the sessions the caller dispatched itself
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
   stop: (sessionId: string, signal: AbortSignal | undefined) => Promise<StopOutcome>;
+  // holds the session after its current run, or releases what it held (sessions/pause.ts)
+  pause: (sessionId: string) => Promise<PauseOutcome>;
+  resume: (sessionId: string) => Promise<ResumeOutcome>;
   // asks the session that dispatched the caller, and answers once it is answered or the cap runs out
   ask: (text: string, signal: AbortSignal | undefined) => Promise<AskOutcome>;
   // answers a question asked of the caller

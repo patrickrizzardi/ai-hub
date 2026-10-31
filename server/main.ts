@@ -1,5 +1,6 @@
 import { startCountWorker } from './modules/library/countWorker';
 import { failInterruptedClones } from './modules/projects/projects';
+import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
 import { createApp } from './transport/app';
 
@@ -8,6 +9,8 @@ await failInterruptedClones();
 // (modules/sessions/runLog.ts), so no session reads as running when nothing runs it.
 const closed = await reconcileRuns();
 if (closed > 0) console.warn(`Closed ${closed} run(s) the last hub process left open`);
+// and a session paused before the restart stays paused (modules/sessions/pause.ts)
+await restorePauses();
 const app = await createApp();
 await app.listen();
 startCountWorker();
