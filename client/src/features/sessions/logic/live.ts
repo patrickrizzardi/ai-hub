@@ -1,6 +1,8 @@
 import { assertNever } from '@/lib/assertNever';
 
-import type { FlowMessage, SessionEvent } from '../api/types';
+import type { SessionEvent } from '../api/types';
+import type { ToolCall } from './tools';
+import { parseStart } from './tools';
 
 /*
  * What a session streams over the socket, folded into what the page shows between two reloads of
@@ -63,7 +65,17 @@ export type LiveItem =
       at: number;
       anchor?: number;
     }
-  | { kind: 'dispatch'; key: string; turn: number; childId: string; at: number };
+  /** A tool call; its result is folded in by id when it arrives. */
+  | { kind: 'tool'; key: string; turn: number; call: ToolCall }
+  /** What a finished turn took, for the foot of its final answer; the transcript does not hold it. */
+  | {
+      kind: 'stats';
+      key: string;
+      turn: number;
+      durationMs: number;
+      tokens: number;
+      anchor?: number;
+    };
 
 /** A message you sent into a running turn, not yet handed to the agent. */
 export interface QueuedItem {
@@ -128,7 +140,6 @@ export const emptyLive: LiveSession = {
 
 export type LiveAction =
   | { type: 'event'; event: SessionEvent; at: number }
-  | { type: 'flow'; message: FlowMessage; at: number }
   /** The user sent `text`; `busy` is whether the agent was already working on something. */
   | { type: 'sent'; sessionId: string; text: string; busy: boolean; at: number }
   /** The server accepted the oldest send still awaiting its ack and named the message `id`. */
@@ -275,6 +286,65 @@ const acked = (s: LiveSession, id: string): LiveSession => {
   };
 };
 
+/** A tool call started: a row for it, with no result yet. */
+const toolStarted = (
+  s: LiveSession,
+  event: Extract<SessionEvent, { type: 'toolUse' }>,
+  at: number,
+): LiveSession =>
+  withItem(running(s, at), (key, turn) => ({
+    kind: 'tool',
+    key,
+    turn,
+    call: {
+      id: event.id,
+      name: event.name,
+      label: event.label,
+      startedAt: parseStart(event.startedAt),
+      result: null,
+    },
+  }));
+
+/** A tool answered: its result joins the call with the same id; a result for no known call is dropped. */
+const toolAnswered = (
+  s: LiveSession,
+  event: Extract<SessionEvent, { type: 'toolResult' }>,
+  at: number,
+): LiveSession => ({
+  ...running(s, at),
+  items: s.items.map((item) =>
+    item.kind === 'tool' && item.call.id === event.id
+      ? {
+          ...item,
+          call: {
+            ...item.call,
+            result: {
+              ok: event.ok,
+              output: event.output,
+              durationMs: event.durationMs,
+              childSessionId: event.childSessionId,
+            },
+          },
+        }
+      : item,
+  ),
+});
+
+/** A finished turn's time and tokens for its answer's footer; a stopped or failed turn has no answer. */
+const withStats = (
+  s: LiveSession,
+  event: Extract<SessionEvent, { type: 'turnEnd' }>,
+): LiveSession =>
+  event.isError || event.cancelled
+    ? s
+    : withItem(s, (key, turn) => ({
+        kind: 'stats',
+        key,
+        turn,
+        durationMs: event.durationMs,
+        tokens: event.inputTokens + event.outputTokens,
+      }));
+
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;
 
 const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession => {
@@ -330,11 +400,16 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
         { tone: 'info', text: `${nudgeLabels[event.kind]}: ${event.text}`, keep: false },
         at,
       );
+    case 'toolUse':
+      return toolStarted(s, event, at);
+    case 'toolResult':
+      return toolAnswered(s, event, at);
     case 'turnEnd': {
       const marked = event.isError
         ? notice(s, { tone: 'warn', text: 'The turn ended with an error.', keep: true }, at)
         : s;
-      return ended(marked, event.cancelled ? 'stopped' : null);
+      const measured = withStats(marked, event);
+      return ended(measured, event.cancelled ? 'stopped' : null);
     }
     case 'turnInterrupted': {
       // the stopped turn ended just before this event: what it had streamed is discarded
@@ -368,24 +443,11 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
   }
 };
 
-/** A dispatch's text travelling down a delegate line is where its card belongs in the chat. */
-const onFlow = (s: LiveSession, message: FlowMessage, at: number): LiveSession =>
-  message.what === 'message' &&
-  message.line === 'delegate' &&
-  !s.items.some((item) => item.kind === 'dispatch' && item.childId === message.toSessionId)
-    ? withItem(s, (key, turn) => ({
-        kind: 'dispatch',
-        key,
-        turn,
-        childId: message.toSessionId,
-        at,
-      }))
-    : s;
-
 /** What `settle` keeps of an ended turn: text and notices the transcript will never hold. */
 const survivesSettle = (item: LiveItem): boolean =>
   (item.kind === 'answer' && item.cut !== null) ||
   (item.kind === 'notice' && item.keep) ||
+  item.kind === 'stats' ||
   (item.kind === 'user' && item.undelivered === true);
 
 /** Whether `settle` has something to drop: a turn is open, or items the transcript will hold. */
@@ -396,8 +458,6 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
   switch (action.type) {
     case 'event':
       return onEvent(s, action.event, action.at);
-    case 'flow':
-      return onFlow(s, action.message, action.at);
     case 'reset':
       return s;
     case 'sent': {
@@ -449,7 +509,10 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
           .filter((item) => item.turn >= action.through || survivesSettle(item))
           .map((item) =>
             item.turn < action.through &&
-            (item.kind === 'answer' || item.kind === 'notice' || item.kind === 'user') &&
+            (item.kind === 'answer' ||
+              item.kind === 'notice' ||
+              item.kind === 'user' ||
+              item.kind === 'stats') &&
             item.anchor === undefined
               ? { ...item, anchor: action.total }
               : item,
@@ -464,8 +527,6 @@ const sessionOf = (action: LiveAction): string | null => {
   switch (action.type) {
     case 'event':
       return action.event.sessionId;
-    case 'flow':
-      return action.message.fromSessionId;
     case 'reset':
     case 'refused':
       return null;

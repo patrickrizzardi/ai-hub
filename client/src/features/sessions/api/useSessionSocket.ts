@@ -25,6 +25,8 @@ const eventTypes: ReadonlySet<string> = new Set([
   'turnNotice',
   'turnEnd',
   'turnInterrupted',
+  'toolUse',
+  'toolResult',
   'nudge',
   'error',
 ]);
@@ -130,7 +132,6 @@ export const useSessionSocket = ({
           return;
         }
         case 'flow':
-          store?.dispatch({ type: 'flow', message: frame.message, at: Date.now() });
           onFlow?.(frame.message);
           return;
         case 'sent':

@@ -72,6 +72,8 @@ interface ToolEventProps {
   /** How long it ran, or has run so far: "3.2s". */
   readonly duration: string;
   readonly status: ToolStatus;
+  /** One sentence on what the status and the time mean, shown on hover and focus of the line. */
+  readonly tip: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   /** The output, as a `ToolOutput`. */
@@ -86,6 +88,7 @@ export const ToolEvent = ({
   result,
   duration,
   status,
+  tip,
   open,
   onOpenChange,
   children,
@@ -121,6 +124,7 @@ export const ToolEvent = ({
           </>
         )
       }
+      tip={tip}
       open={open}
       onOpenChange={onOpenChange}
     >

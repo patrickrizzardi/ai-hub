@@ -5,6 +5,7 @@ import { cx } from '@/lib/cx';
 import type { AgentStatus } from './AgentStatus';
 import { AgentStatusMark, stepTones } from './AgentStatus';
 import { Icon } from './Icon';
+import { Tooltip } from './Tooltip';
 
 interface DispatchCardProps {
   /** The agent that was dispatched: "executor". */
@@ -57,17 +58,31 @@ export const DispatchCard = ({
       <span className="min-w-0 flex-1 truncate text-dim">{task}</span>
       <span className="flex-none font-mono text-small text-dim">{elapsed}</span>
     </span>
-    <span className={cx('truncate pl-5 font-mono text-label leading-[1.3]', stepTones[status])}>
-      {step}
-    </span>
-    <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pl-5 font-mono text-small leading-none text-faint">
-      {steps === undefined ? null : <span>{steps} steps</span>}
-      {subAgents === undefined || subAgents === 0 ? null : <span>{subAgents} sub-agents</span>}
-      <span>{cost}</span>
-      <span className="ml-auto flex items-center gap-1 font-sans text-dim">
-        View
-        <Icon name="chevron" size={14} className="text-faint" />
+    <Tooltip content="What the agent is doing right now, or how it ended.">
+      <span className={cx('truncate pl-5 font-mono text-label leading-[1.3]', stepTones[status])}>
+        {step}
       </span>
+    </Tooltip>
+    <span className="flex flex-wrap items-center gap-x-3.5 gap-y-1 pl-5 font-mono text-small leading-none text-faint">
+      {steps === undefined ? null : (
+        <Tooltip content="Tool calls the agent has made so far.">
+          <span>{steps} steps</span>
+        </Tooltip>
+      )}
+      {subAgents === undefined || subAgents === 0 ? null : (
+        <Tooltip content="Agents below this one in the tree, at any depth.">
+          <span>{subAgents} sub-agents</span>
+        </Tooltip>
+      )}
+      <Tooltip content="What this agent and everything below it have cost so far.">
+        <span>{cost}</span>
+      </Tooltip>
+      <Tooltip content="Opens this agent's stream in the pane on the right.">
+        <span className="ml-auto flex items-center gap-1 font-sans text-dim">
+          View
+          <Icon name="chevron" size={14} className="text-faint" />
+        </span>
+      </Tooltip>
     </span>
   </button>
 );

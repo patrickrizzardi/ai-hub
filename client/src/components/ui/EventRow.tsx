@@ -3,6 +3,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { cx } from '@/lib/cx';
 
 import { Icon } from './Icon';
+import { Tooltip } from './Tooltip';
 
 interface EventRowProps {
   /** The 16px mark at the left: a tool's icon, the thinking bulb. */
@@ -15,6 +16,8 @@ interface EventRowProps {
   readonly trailing?: ReactNode;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** What the row's state means, shown on hover and focus of the line. */
+  readonly tip?: string;
   /** What unfolds under the row. */
   readonly children?: ReactNode;
 }
@@ -30,9 +33,10 @@ export const EventRow = ({
   trailing,
   open,
   onOpenChange,
+  tip,
   children,
-}: EventRowProps): ReactElement => (
-  <div className="min-w-0">
+}: EventRowProps): ReactElement => {
+  const line = (
     <button
       type="button"
       aria-expanded={open}
@@ -49,6 +53,11 @@ export const EventRow = ({
         className={cx('text-faint transition-transform', open && 'rotate-90')}
       />
     </button>
-    {children}
-  </div>
-);
+  );
+  return (
+    <div className="min-w-0">
+      {tip === undefined ? line : <Tooltip content={tip}>{line}</Tooltip>}
+      {children}
+    </div>
+  );
+};

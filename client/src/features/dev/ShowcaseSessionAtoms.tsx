@@ -228,6 +228,7 @@ const AgentPaneSection = (): ReactElement => {
             result="212 lines"
             duration="0.1s"
             status="done"
+            tip="The call finished without an error."
             open={open.includes('read')}
             onOpenChange={(next) => toggle('read', next)}
           >
@@ -246,6 +247,7 @@ const AgentPaneSection = (): ReactElement => {
             result="14 pass"
             duration="3.2s"
             status="done"
+            tip="The call finished without an error."
             open={open.includes('bash')}
             onOpenChange={(next) => toggle('bash', next)}
           >
@@ -266,6 +268,7 @@ const AgentPaneSection = (): ReactElement => {
             result="+24 −3"
             duration="0.1s"
             status="failed"
+            tip="The call ended with an error."
             open={open.includes('edit')}
             onOpenChange={(next) => toggle('edit', next)}
           >
@@ -282,6 +285,7 @@ const AgentPaneSection = (): ReactElement => {
             target="bun test client/state"
             duration="0:08"
             status="running"
+            tip="The call is still running."
             open={open.includes('live')}
             onOpenChange={(next) => toggle('live', next)}
           >
@@ -296,6 +300,7 @@ const AgentPaneSection = (): ReactElement => {
             result="9.1 kB"
             duration="0.6s"
             status="done"
+            tip="The call finished without an error."
             open={false}
             onOpenChange={() => undefined}
           />

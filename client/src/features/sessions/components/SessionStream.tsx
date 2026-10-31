@@ -9,10 +9,11 @@ import { NoteTag } from '@/components/ui/NoteTag';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
 import { Spinner } from '@/components/ui/Spinner';
 import { ThinkingEvent } from '@/components/ui/ThinkingEvent';
+import { ToolEvent, ToolOutput } from '@/components/ui/ToolEvent';
 import { UserMessage } from '@/components/ui/UserMessage';
 import { assertNever } from '@/lib/assertNever';
 import { useNow } from '@/lib/clock';
-import { formatElapsed, formatUsdMicros } from '@/lib/duration';
+import { formatCallTime, formatElapsed, formatUsdMicros } from '@/lib/duration';
 import { cx } from '@/lib/cx';
 
 import { useTranscript } from '../api/queries';
@@ -22,6 +23,8 @@ import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { agentStatus, clockOf, descendants, stepLine } from '../logic/present';
+import type { ToolCall } from '../logic/tools';
+import { openTool, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { assembleTranscript } from '../logic/transcript';
 
@@ -31,8 +34,6 @@ interface SessionStreamProps {
   readonly tree: ReadonlyArray<SessionTreeEntry>;
   readonly store: LiveStore;
   readonly agentName: (session: SessionView) => string;
-  /** The agent that dispatched this session, when one did. */
-  readonly dispatcher: string | null;
   /** The narrow agent pane: your bubbles take the column's width. */
   readonly compact?: boolean;
   readonly selectedAgentId: string;
@@ -59,22 +60,79 @@ const CardFor = ({
 }): ReactElement => {
   const now = useNow();
   const live = useLiveSession(store, child.id);
+  // the child's calls are read the way the page reads a selected agent's: transcript plus live
+  const transcript = useTranscript(child.id, awaitsSettle(live));
+  const calls = useMemo(
+    () => toolCalls(transcript.data?.messages ?? [], live),
+    [transcript.data, live],
+  );
   const below = descendants(tree, child.id);
   const runningChildren = tree.filter(
     (other) => other.parentSessionId === child.id && other.state !== 'idle',
   ).length;
+  const tool = child.state === 'running' ? openTool(calls) : null;
   return (
     <DispatchCard
       agent={name}
       task={child.title ?? 'Untitled session'}
       status={agentStatus(child)}
-      step={stepLine(child, now, live, runningChildren)}
+      step={tool === null ? stepLine(child, now, live, runningChildren) : `▸ ${tool.label}`}
+      steps={calls.length}
       elapsed={clockOf(child, now)}
       {...(below > 0 ? { subAgents: below } : {})}
       cost={formatUsdMicros(child.subtreeCostMicros)}
       selected={selected}
       onSelect={onSelect}
     />
+  );
+};
+
+/** One tool call as a row that opens to its output; a call still waiting shows a spinner. */
+const ToolPart = ({
+  call,
+  active,
+}: {
+  readonly call: ToolCall;
+  /** The agent is working, so a call with no result yet is still running. */
+  readonly active: boolean;
+}): ReactElement => {
+  const [open, setOpen] = useState(false);
+  const now = useNow();
+  const { name, detail } = toolWords(call);
+  const { result } = call;
+  const running = result === null && active;
+  let duration = '—';
+  if (result !== null) {
+    duration = formatCallTime(result.durationMs);
+  } else if (running && call.startedAt !== null) {
+    duration = formatCallTime(now - call.startedAt);
+  }
+  let tip = 'The call never answered: the run ended or was stopped first.';
+  if (running) {
+    tip = 'Still running. The time is how long the call has been going.';
+  } else if (result !== null) {
+    tip = result.ok
+      ? `Finished without an error in ${duration}.`
+      : `The call returned an error after ${duration}.`;
+  }
+  let status: 'running' | 'done' | 'failed' = 'failed';
+  if (running) {
+    status = 'running';
+  } else if (result?.ok === true) {
+    status = 'done';
+  }
+  return (
+    <ToolEvent
+      tool={name}
+      target={detail}
+      duration={duration}
+      status={status}
+      tip={tip}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {result === null || result.output === '' ? null : <ToolOutput>{result.output}</ToolOutput>}
+    </ToolEvent>
   );
 };
 
@@ -94,6 +152,17 @@ const ThinkingPart = ({
   );
 };
 
+/** What the agent is doing, for a queued message's "after its current step": the tool call first. */
+const doingOf = (tool: ToolCall | null, session: SessionView, live: LiveSession): string => {
+  if (tool !== null) {
+    return tool.label;
+  }
+  if (session.state === 'waiting') {
+    return 'waiting on its agents';
+  }
+  return { thinking: 'thinking', writing: 'writing', null: 'working' }[live.activity ?? 'null'];
+};
+
 /** A message waiting for the agent, with how long its current work has run. */
 const Queued = ({
   item,
@@ -101,8 +170,10 @@ const Queued = ({
   live,
   agent,
   compact,
+  tool,
   onForceSend,
 }: {
+  readonly tool: ToolCall | null;
   readonly item: QueuedItem;
   readonly session: SessionView;
   readonly live: LiveSession;
@@ -111,23 +182,17 @@ const Queued = ({
   readonly onForceSend: (item: QueuedItem) => void;
 }): ReactElement => {
   const now = useNow();
-  const busy = live.open || session.state !== 'idle';
   const startedAt =
     session.state !== 'idle' && session.lastRunAt !== null
       ? Date.parse(session.lastRunAt)
       : (live.openedAt ?? now);
-  const doing =
-    session.state === 'waiting'
-      ? 'waiting on its agents'
-      : ({ thinking: 'thinking', writing: 'writing', null: 'working' } as const)[
-          live.activity ?? 'null'
-        ];
+  const doing = doingOf(tool, session, live);
   return (
     <QueuedMessage
       source={item.text}
       agent={agent}
-      step={`${doing}, ${formatElapsed(now - startedAt)}`}
-      canForceSend={busy && !item.interrupting}
+      step={`${doing}, ${formatElapsed(now - (tool?.startedAt ?? startedAt))}`}
+      canForceSend={tool !== null && !item.interrupting}
       onForceSend={() => onForceSend(item)}
       fill={compact}
     />
@@ -144,7 +209,6 @@ export const SessionStream = ({
   tree,
   store,
   agentName,
-  dispatcher,
   compact = false,
   selectedAgentId,
   onSelectAgent,
@@ -152,15 +216,23 @@ export const SessionStream = ({
 }: SessionStreamProps): ReactElement => {
   const live = useLiveSession(store, session.id);
   const transcript = useTranscript(session.id, awaitsSettle(live));
+  const active = session.state !== 'idle' || live.open;
   const entries = useMemo(
     () =>
       assembleTranscript({
         messages: transcript.data?.messages ?? [],
         live,
         children: tree.filter((entry) => entry.parentSessionId === session.id),
-        dispatcher,
+        senderName: (sessionId) => {
+          const sender = tree.find((entry) => entry.id === sessionId);
+          return sender === undefined ? 'Agent' : agentName(sender);
+        },
       }),
-    [transcript.data, live, tree, session.id, dispatcher],
+    [transcript.data, live, tree, session.id, agentName],
+  );
+  const stepTool = useMemo(
+    () => (active ? openTool(toolCalls(transcript.data?.messages ?? [], live)) : null),
+    [active, transcript.data, live],
   );
   const name = agentName(session);
 
@@ -183,7 +255,21 @@ export const SessionStream = ({
           </InterimLine>
         );
       case 'final':
-        return <FinalAnswer key={part.key} source={part.text} streaming={part.streaming} />;
+        return (
+          <FinalAnswer
+            key={part.key}
+            source={part.text}
+            streaming={part.streaming}
+            {...(part.stats === undefined
+              ? {}
+              : {
+                  duration: `${Math.round(part.stats.durationMs / 1_000)}s`,
+                  tokens: part.stats.tokens,
+                })}
+          />
+        );
+      case 'tool':
+        return <ToolPart key={part.key} call={part.call} active={active} />;
       case 'cut':
         return (
           <InterimLine key={part.key}>
@@ -212,9 +298,15 @@ export const SessionStream = ({
         );
       case 'dispatch': {
         const child = tree.find((entry) => entry.id === part.childId);
-        return child === undefined ? (
-          <span key={part.key} />
-        ) : (
+        if (child === undefined) {
+          // the session is not in the tree (yet): the call stays a plain row
+          return part.call === undefined ? (
+            <span key={part.key} />
+          ) : (
+            <ToolPart key={part.key} call={part.call} active={active} />
+          );
+        }
+        return (
           <CardFor
             key={part.key}
             child={child}
@@ -260,6 +352,7 @@ export const SessionStream = ({
               key={entry.key}
               source={entry.text}
               who={entry.undelivered ? `${entry.who} · not delivered` : entry.who}
+              whoTip={entry.whoTip}
               undelivered={entry.undelivered}
               fill={compact}
             />
@@ -277,6 +370,7 @@ export const SessionStream = ({
             live={live}
             agent={name}
             compact={compact}
+            tool={stepTool}
             onForceSend={onForceSend}
           />
         ))}

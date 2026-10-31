@@ -1,31 +1,48 @@
 import { assertNever } from '@/lib/assertNever';
 
-import type { SessionTreeEntry, TranscriptMessage } from '../api/types';
+import type { SessionTreeEntry, TranscriptEntry, TranscriptMessage } from '../api/types';
 import type { CutState, LiveSession } from './live';
+import type { ToolCall } from './tools';
+import { dispatchTool, storedToolCalls } from './tools';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
  * server stores (the words, in order, no tool calls or thinking), the live stream folded by
  * live.ts (thinking, the answer being written, notices), and the sessions the agent dispatched
- * (cards). The transcript has no tool or dispatch events, so a card is placed by when its session
- * was created against when each stored message was written, or, live, by the moment the dispatch's
- * message crossed the socket.
+ * (cards). A dispatch call whose result names the session it created is shown as that session's
+ * card, in the place of the call; a session no call names (one the transcript has no dispatch
+ * call for) gets its card by when it was created against when each stored message was written.
  */
 
 export type Part =
   /** Mid-turn narration: an answer block that something else followed. */
   | { kind: 'interim'; key: string; text: string }
   /** The turn's last block: the answer. `streaming` while the turn is still writing it. */
-  | { kind: 'final'; key: string; text: string; streaming: boolean }
+  | {
+      kind: 'final';
+      key: string;
+      text: string;
+      streaming: boolean;
+      /** The turn's time and tokens; only a turn seen live carries them. */
+      stats?: { durationMs: number; tokens: number };
+    }
   /** Streamed text that never reached the model or the transcript. */
   | { kind: 'cut'; key: string; text: string; cut: CutState }
   | { kind: 'thinking'; key: string; text: string; seconds: number }
-  | { kind: 'dispatch'; key: string; childId: string }
+  | { kind: 'tool'; key: string; call: ToolCall }
+  /** A dispatch call's card; `call` is shown as a plain tool row while that session is unknown. */
+  | { kind: 'dispatch'; key: string; childId: string; call?: ToolCall }
   | { kind: 'notice'; key: string; tone: 'warn' | 'info'; text: string };
 
 export type Entry =
-  | { kind: 'user'; key: string; text: string; who: string; undelivered: boolean }
-  | { kind: 'agent'; key: string; parts: ReadonlyArray<Part> };
+  | { kind: 'user'; key: string; text: string; who: string; whoTip: string; undelivered: boolean }
+  | {
+      kind: 'agent';
+      key: string;
+      parts: ReadonlyArray<Part>;
+      /** What the turn that ended this entry took; only a turn seen live has it. */
+      stats?: { durationMs: number; tokens: number };
+    };
 
 interface Atom {
   readonly key: string;
@@ -35,37 +52,70 @@ interface Atom {
   readonly ms: number | null;
   readonly anchor?: number | undefined;
   readonly body:
-    | { kind: 'user'; text: string; who: string; undelivered: boolean }
+    | { kind: 'user'; text: string; who: string; whoTip: string; undelivered: boolean }
     | { kind: 'say'; text: string; cut: CutState | null }
+    | { kind: 'tool'; call: ToolCall }
+    | { kind: 'stats'; durationMs: number; tokens: number }
     | { kind: 'thinking'; text: string; seconds: number }
-    | { kind: 'notice'; tone: 'warn' | 'info'; text: string }
-    | { kind: 'dispatch'; childId: string };
+    | { kind: 'notice'; tone: 'warn' | 'info'; text: string };
 }
 
 interface AssembleInput {
-  readonly messages: ReadonlyArray<TranscriptMessage>;
+  readonly messages: ReadonlyArray<TranscriptEntry>;
   readonly live: LiveSession;
   /** The sessions this session's agent dispatched, in the order they were created. */
   readonly children: ReadonlyArray<SessionTreeEntry>;
-  /** The agent whose dispatch opened this session; null for a session you started. */
-  readonly dispatcher: string | null;
+  /** The agent name of a session that sent a message here; a session not known reads as "Agent". */
+  readonly senderName: (sessionId: string) => string;
 }
 
-const storedAtom = (message: TranscriptMessage, dispatcher: string | null): Atom => {
-  const ms = Date.parse(message.timestamp);
-  const base = { key: `m${message.index}`, index: message.index, ms: Number.isNaN(ms) ? null : ms };
-  if (message.role === 'assistant') {
-    return { ...base, body: { kind: 'say', text: message.text, cut: null } };
+const youTip = 'You sent this message.';
+
+/** Who a stored user message came from, and what that label means. */
+const senderOf = (
+  message: TranscriptMessage,
+  senderName: (sessionId: string) => string,
+): { who: string; whoTip: string } => {
+  const { from } = message;
+  if (from?.kind === 'hub') {
+    return {
+      who: 'Hub',
+      whoTip: 'The hub wrote this itself, such as a nudge or a report from an agent it ran.',
+    };
   }
-  let who = 'You';
-  if (message.fromHub) {
-    who = 'Hub';
-  } else if (message.index === 0 && dispatcher !== null) {
-    who = dispatcher;
-  } else if (message.interrupted) {
-    who = 'You · interrupted the step';
+  if (from?.kind === 'session') {
+    const name = senderName(from.sessionId);
+    return { who: name, whoTip: `${name}, another agent in this tree, sent this message.` };
   }
-  return { ...base, body: { kind: 'user', text: message.text, who, undelivered: false } };
+  return message.interrupted
+    ? {
+        who: 'You · interrupted the step',
+        whoTip: 'You sent this and stopped the step in progress.',
+      }
+    : { who: 'You', whoTip: youTip };
+};
+
+const storedAtom = (
+  entry: TranscriptEntry,
+  calls: ReadonlyMap<string, ToolCall>,
+  senderName: (sessionId: string) => string,
+): Atom | null => {
+  if (entry.type === 'toolResult') {
+    return null;
+  }
+  const ms = Date.parse(entry.type === 'toolUse' ? entry.startedAt : entry.timestamp);
+  const base = { key: `m${entry.index}`, index: entry.index, ms: Number.isNaN(ms) ? null : ms };
+  if (entry.type === 'toolUse') {
+    const call = calls.get(entry.id);
+    return call === undefined ? null : { ...base, body: { kind: 'tool', call } };
+  }
+  if (entry.role === 'assistant') {
+    return { ...base, body: { kind: 'say', text: entry.text, cut: null } };
+  }
+  return {
+    ...base,
+    body: { kind: 'user', text: entry.text, ...senderOf(entry, senderName), undelivered: false },
+  };
 };
 
 const liveAtoms = (live: LiveSession): Array<Atom> =>
@@ -81,6 +131,7 @@ const liveAtoms = (live: LiveSession): Array<Atom> =>
               kind: 'user',
               text: item.text,
               who: 'You',
+              whoTip: youTip,
               undelivered: item.undelivered === true,
             },
           },
@@ -108,8 +159,16 @@ const liveAtoms = (live: LiveSession): Array<Atom> =>
             body: { kind: 'notice', tone: item.tone, text: item.text },
           },
         ];
-      case 'dispatch':
-        return [{ ...base, body: { kind: 'dispatch', childId: item.childId } }];
+      case 'tool':
+        return [{ ...base, ms: item.call.startedAt, body: { kind: 'tool', call: item.call } }];
+      case 'stats':
+        return [
+          {
+            ...base,
+            anchor: item.anchor,
+            body: { kind: 'stats', durationMs: item.durationMs, tokens: item.tokens },
+          },
+        ];
       default:
         return [];
     }
@@ -134,10 +193,23 @@ const interleave = (stored: ReadonlyArray<Atom>, live: ReadonlyArray<Atom>): Arr
   return result;
 };
 
-/** Cards for sessions the live stream did not place, after the stored message written before them. */
+/** The dispatch call a card placed by creation time stands in for: one that already answered. */
+const cardCall = (childId: string): ToolCall => ({
+  id: `card-${childId}`,
+  name: dispatchTool,
+  label: '',
+  startedAt: null,
+  result: { ok: true, output: '', durationMs: 0, childSessionId: childId },
+});
+
+/** Cards for sessions no dispatch call names did not place, after the stored message written before them. */
 const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry>): void => {
   const carded = new Set(
-    atoms.flatMap((atom) => (atom.body.kind === 'dispatch' ? [atom.body.childId] : [])),
+    atoms.flatMap((atom) =>
+      atom.body.kind === 'tool' && atom.body.call.result?.childSessionId !== undefined
+        ? [atom.body.call.result.childSessionId]
+        : [],
+    ),
   );
   for (const child of children) {
     if (carded.has(child.id)) {
@@ -154,13 +226,13 @@ const placeCards = (atoms: Array<Atom>, children: ReadonlyArray<SessionTreeEntry
     const fallback = atoms.some((atom) => atom.index !== undefined) ? 1 : atoms.length;
     let at = after === -1 ? fallback : after + 1;
     // cards that share a spot keep the order their sessions were created in
-    while (atoms[at]?.body.kind === 'dispatch' && at > 0) {
+    while (atoms[at]?.key.startsWith('card-') === true && at > 0) {
       at += 1;
     }
     atoms.splice(at, 0, {
       key: `card-${child.id}`,
       ms: null,
-      body: { kind: 'dispatch', childId: child.id },
+      body: { kind: 'tool', call: cardCall(child.id) },
     });
   }
 };
@@ -179,9 +251,14 @@ const partOf = (atom: Atom): Part | null => {
       return { kind: 'thinking', key, text: body.text, seconds: body.seconds };
     case 'notice':
       return { kind: 'notice', key, tone: body.tone, text: body.text };
-    case 'dispatch':
-      return { kind: 'dispatch', key, childId: body.childId };
+    case 'tool': {
+      const childId = body.call.result?.childSessionId;
+      return childId === undefined
+        ? { kind: 'tool', key, call: body.call }
+        : { kind: 'dispatch', key, childId, call: body.call };
+    }
     case 'user':
+    case 'stats':
       return null;
     default:
       return assertNever(body);
@@ -193,11 +270,25 @@ export const assembleTranscript = ({
   messages,
   live,
   children,
-  dispatcher,
+  senderName,
 }: AssembleInput): Array<Entry> => {
-  const stored = messages.map((message) => storedAtom(message, dispatcher));
-  const atoms = interleave(stored, liveAtoms(live));
-  placeCards(atoms, children);
+  const calls = storedToolCalls(messages);
+  const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
+  // a live call the transcript already holds is shown once, from the transcript
+  const fresh = liveAtoms(live).filter(
+    (atom) => atom.body.kind !== 'tool' || !calls.has(atom.body.call.id),
+  );
+  const atoms = interleave(stored, fresh);
+  // a dispatch call still waiting for its result may be about to claim a session
+  const claiming = atoms.some(
+    (atom) =>
+      atom.body.kind === 'tool' &&
+      atom.body.call.name === dispatchTool &&
+      atom.body.call.result === null,
+  );
+  if (!claiming) {
+    placeCards(atoms, children);
+  }
 
   const entries: Array<Entry> = [];
   for (const atom of atoms) {
@@ -207,8 +298,16 @@ export const assembleTranscript = ({
         key: atom.key,
         text: atom.body.text,
         who: atom.body.who,
+        whoTip: atom.body.whoTip,
         undelivered: atom.body.undelivered,
       });
+      continue;
+    }
+    if (atom.body.kind === 'stats') {
+      const last = entries.at(-1);
+      if (last?.kind === 'agent') {
+        entries[entries.length - 1] = { ...last, stats: atom.body };
+      }
       continue;
     }
     const part = partOf(atom);
@@ -237,7 +336,15 @@ export const assembleTranscript = ({
     return {
       ...entry,
       parts: entry.parts.map((part) =>
-        part === last ? { kind: 'final', key: last.key, text: last.text, streaming } : part,
+        part === last
+          ? {
+              kind: 'final',
+              key: last.key,
+              text: last.text,
+              streaming,
+              ...(entry.stats === undefined ? {} : { stats: entry.stats }),
+            }
+          : part,
       ),
     };
   });

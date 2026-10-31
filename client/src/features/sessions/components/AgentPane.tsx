@@ -187,7 +187,6 @@ export const AgentPane = ({
           tree={tree}
           store={store}
           agentName={agentName}
-          dispatcher={agentName(path.at(-2) ?? selected)}
           compact
           selectedAgentId={selectedId}
           onSelectAgent={onSelect}

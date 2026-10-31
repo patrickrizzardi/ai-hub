@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 
+import type { TranscriptEntry } from '../api/types';
+
 import type { SessionTreeEntry, TranscriptMessage } from '../api/types';
 import type { LiveSession } from './live';
 import { emptyLive } from './live';
@@ -13,6 +15,7 @@ const message = (
   at: string,
   extra: Partial<TranscriptMessage> = {},
 ): TranscriptMessage => ({
+  type: 'message',
   index,
   role,
   text,
@@ -23,6 +26,8 @@ const message = (
   fromHub: false,
   ...extra,
 });
+
+const senderName = (sessionId: string): string => (sessionId === 'boss' ? 'conductor' : 'Agent');
 
 const child = (id: string, createdAt: string): SessionTreeEntry =>
   ({ id, createdAt, parentSessionId: 's1' }) as SessionTreeEntry;
@@ -37,7 +42,7 @@ const stored = [
   message(0, 'user', 'Build it', '2026-10-30T12:00:00Z'),
   message(1, 'assistant', 'Reading the plan', '2026-10-30T12:00:05Z'),
   message(2, 'assistant', 'Both are running', '2026-10-30T12:00:30Z'),
-  message(3, 'user', 'Report in', '2026-10-30T12:01:00Z', { fromHub: true }),
+  message(3, 'user', 'Report in', '2026-10-30T12:01:00Z', { fromHub: true, from: { kind: 'hub' } }),
 ];
 
 // Bug: every stored answer block renders as a full final answer, or the closing block is demoted to narration, or a hub report reads as something you typed. Tier: High (the transcript's interim-versus-final rule).
@@ -46,7 +51,7 @@ test('the last block of a turn is its answer, earlier blocks narration, a hub re
     messages: stored,
     live: emptyLive,
     children: [],
-    dispatcher: null,
+    senderName,
   });
   expect(shape(entries)).toEqual(['user:You', ['interim', 'final'], 'user:Hub']);
 });
@@ -57,7 +62,7 @@ test('a card with no live dispatch sits after the stored message written before 
     messages: stored,
     live: emptyLive,
     children: [child('c1', '2026-10-30T12:00:10Z'), child('c2', '2026-10-30T12:00:12Z')],
-    dispatcher: null,
+    senderName,
   });
   expect(shape(entries)[1]).toEqual(['interim', 'dispatch', 'dispatch', 'final']);
   const turn = entries[1];
@@ -85,7 +90,7 @@ test('a kept notice sits before the message at its anchor, and the streaming blo
       { kind: 'answer', key: 'a', turn: 1, block: 0, text: 'typing…', at: 0, cut: null },
     ],
   };
-  const entries = assembleTranscript({ messages: stored, live, children: [], dispatcher: null });
+  const entries = assembleTranscript({ messages: stored, live, children: [], senderName });
   expect(shape(entries)).toEqual([
     'user:You',
     ['interim', 'final', 'notice'],
@@ -94,4 +99,68 @@ test('a kept notice sits before the message at its anchor, and the streaming blo
   ]);
   const last = entries.at(-1);
   expect(last?.kind === 'agent' && last.parts[0]).toMatchObject({ kind: 'final', streaming: true });
+});
+
+const call = (index: number, id: string, name = 'Bash'): TranscriptEntry => ({
+  type: 'toolUse',
+  index,
+  id,
+  name,
+  label: `${name} step`,
+  startedAt: '2026-10-30T12:00:10Z',
+});
+const outcome = (index: number, id: string, childSessionId?: string): TranscriptEntry => ({
+  type: 'toolResult',
+  index,
+  id,
+  ok: true,
+  output: 'out',
+  durationMs: 1_000,
+  ...(childSessionId === undefined ? {} : { childSessionId }),
+});
+
+// Bug: a result stored on a later page than its call leaves the call "running" for good, or a dispatch call renders as a plain row beside a second, time-placed card for its session. Tier: High (pairing by id and card linking; the transcript is paged).
+test('a result pairs with its call across the entries held, and a dispatch result becomes its session card', () => {
+  const entries = assembleTranscript({
+    messages: [
+      message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+      call(1, 'a'),
+      call(2, 'd', 'mcp__hub__dispatch_agent'),
+      outcome(3, 'a'),
+      outcome(4, 'd', 'c1'),
+    ],
+    live: emptyLive,
+    children: [child('c1', '2026-10-30T12:00:11Z')],
+    senderName,
+  });
+  expect(shape(entries)).toEqual(['user:You', ['tool', 'dispatch']]);
+  const [, agent] = entries;
+  expect(agent?.kind === 'agent' && agent.parts[0]).toMatchObject({
+    kind: 'tool',
+    call: { id: 'a', result: { ok: true } },
+  });
+  expect(agent?.kind === 'agent' && agent.parts[1]).toMatchObject({
+    kind: 'dispatch',
+    childId: 'c1',
+  });
+});
+
+// Bug: a message from another agent is labelled with a guess (the dispatcher) instead of the sender the transcript names. Tier: High (the sender label is read from `from`).
+test('a user message is labelled by its sender: you, the hub, or the sending session', () => {
+  const entries = assembleTranscript({
+    messages: [
+      message(0, 'user', 'a', '2026-10-30T12:00:00Z', { from: { kind: 'user' } }),
+      message(1, 'user', 'b', '2026-10-30T12:00:01Z', { from: { kind: 'hub' } }),
+      message(2, 'user', 'c', '2026-10-30T12:00:02Z', {
+        from: { kind: 'session', sessionId: 'boss' },
+      }),
+      message(3, 'user', 'd', '2026-10-30T12:00:03Z', {
+        from: { kind: 'session', sessionId: 'gone' },
+      }),
+    ],
+    live: emptyLive,
+    children: [],
+    senderName,
+  });
+  expect(shape(entries)).toEqual(['user:You', 'user:Hub', 'user:conductor', 'user:Agent']);
 });

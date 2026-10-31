@@ -37,6 +37,9 @@ const turnEnd = (cancelled = false): LiveAction =>
     cancelled,
     terminalReason: null,
     undelivered: [],
+    durationMs: 9_000,
+    inputTokens: 3_000,
+    outputTokens: 200,
   });
 
 const kinds = (items: ReadonlyArray<LiveItem>): Array<string> =>
@@ -239,19 +242,9 @@ test('settle drops only the turns the transcript holds', () => {
     total: 2,
     generation: 0,
   });
-  expect(kinds(live.items)).toEqual(['answer']);
+  // turn 1's figures stay for the footer of its answer, which the transcript will hold
+  expect(kinds(live.items)).toEqual(['stats', 'answer']);
   expect(texts(live.items)).toEqual(['second answer']);
-});
-
-// Bug: every message down a delegate line adds another card, so a dispatch card is re-added further down the chat. Tier: Medium (ui-standards: a card stays where the dispatch happened).
-test('only the first delegate message to a child places its card', () => {
-  const flow = (what: 'message' | 'debrief'): LiveAction => ({
-    type: 'flow',
-    message: { type: 'flow', fromSessionId: id, toSessionId: 'c1', line: 'delegate', what },
-    at: 1_000,
-  });
-  const live = run(flow('message'), flow('message'), flow('debrief'));
-  expect(live.items.filter((item) => item.kind === 'dispatch')).toHaveLength(1);
 });
 
 // Bug: Force send leaves a second bubble for the same message, or Stop turn leaves waiting messages that will never arrive. Tier: Medium (page-level queue handling).
@@ -268,4 +261,55 @@ test('force send keeps one bubble, and a user cancel drops the waiting messages 
   expect(texts(cancelled?.items ?? [])).toContain(
     '1 message you sent was not delivered: the turn was stopped first',
   );
+});
+
+const toolUse = (toolId: string): LiveAction =>
+  event({
+    type: 'toolUse',
+    id: toolId,
+    name: 'Bash',
+    label: 'bun test',
+    startedAt: '2026-10-30T12:00:00Z',
+  });
+const toolResult = (
+  toolId: string,
+  over: { ok?: boolean; childSessionId?: string } = {},
+): LiveAction =>
+  event({
+    type: 'toolResult',
+    id: toolId,
+    ok: over.ok ?? true,
+    output: 'done',
+    durationMs: 900,
+    ...over,
+  });
+
+// Bug: a result lands on the wrong call (or on none) so a finished call shows as running, or a result for an unknown call invents a row. Tier: High (reducer; toolUse and toolResult are paired by id).
+test('a tool result is folded into its call by id, in any order of arrival', () => {
+  const live = run(toolUse('a'), toolUse('b'), toolResult('b', { ok: false }), toolResult('zzz'));
+  const calls = live.items.flatMap((item) => (item.kind === 'tool' ? [item.call] : []));
+  expect(calls.map((call) => [call.id, call.result?.ok ?? null])).toEqual([
+    ['a', null],
+    ['b', false],
+  ]);
+  expect(live.open).toBe(true);
+});
+
+// Bug: the final answer's time and tokens vanish when the turn settles, or a stopped turn claims figures. Tier: High (reducer; the stats survive settle, anchored after the turn).
+test('a finished turn keeps its time and tokens through settle, and a stopped one has none', () => {
+  const done = run(answer('Hi'), turnEnd());
+  const settled = liveReducer(
+    { [id]: done },
+    {
+      type: 'settle',
+      sessionId: id,
+      through: 1,
+      total: 4,
+      generation: 0,
+    },
+  )[id];
+  expect(settled?.items).toMatchObject([
+    { kind: 'stats', durationMs: 9_000, tokens: 3_200, anchor: 4 },
+  ]);
+  expect(run(answer('Hi'), turnEnd(true)).items.some((item) => item.kind === 'stats')).toBe(false);
 });

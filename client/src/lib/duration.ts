@@ -31,3 +31,7 @@ export const formatUsdMicros = (micros: number): string => {
   }
   return `$${dollars.toFixed(2)}`;
 };
+
+/** A tool call's time as the stream shows it: "0.1s", "3.2s", then minutes and seconds from a minute. */
+export const formatCallTime = (ms: number): string =>
+  ms < 60_000 ? `${(Math.max(0, ms) / 1_000).toFixed(1)}s` : formatElapsed(ms);

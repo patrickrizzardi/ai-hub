@@ -5,6 +5,7 @@ import { formatTokens } from '@/lib/tokens';
 import { CopyButton } from './CopyButton';
 import { Icon } from './Icon';
 import { Markdown } from './Markdown';
+import { Tooltip } from './Tooltip';
 
 interface FinalAnswerProps {
   /** The answer as the agent wrote it, in markdown. */
@@ -38,8 +39,16 @@ export const FinalAnswer = ({
           <Icon name="check" size={13} />
           Final answer
         </span>
-        {duration === undefined ? null : <span>{duration}</span>}
-        {tokens === undefined ? null : <span>{formatTokens(tokens)} tokens</span>}
+        {duration === undefined ? null : (
+          <Tooltip content="How long the turn took, from the message to this answer.">
+            <span tabIndex={0}>{duration}</span>
+          </Tooltip>
+        )}
+        {tokens === undefined ? null : (
+          <Tooltip content="Tokens the model read and wrote in this turn, cached input included.">
+            <span tabIndex={0}>{formatTokens(tokens)} tokens</span>
+          </Tooltip>
+        )}
         {cost === undefined ? null : <span>{cost}</span>}
         <span className="font-sans">
           <CopyButton text={source} look="text" />

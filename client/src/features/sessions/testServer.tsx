@@ -9,7 +9,12 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
-import type { SessionTreeEntry, TranscriptMessage } from './api/types';
+import type {
+  SessionTreeEntry,
+  TranscriptEntry,
+  TranscriptToolResult,
+  TranscriptToolUse,
+} from './api/types';
 import { SessionsPage } from './SessionsPage';
 
 /*
@@ -61,7 +66,8 @@ export const childEntry = (over: Partial<SessionTreeEntry> = {}): SessionTreeEnt
     ...over,
   });
 
-const stored = (index: number, role: 'user' | 'assistant', text: string): TranscriptMessage => ({
+const stored = (index: number, role: 'user' | 'assistant', text: string): TranscriptEntry => ({
+  type: 'message',
   index,
   role,
   text,
@@ -70,6 +76,30 @@ const stored = (index: number, role: 'user' | 'assistant', text: string): Transc
   rulesAdded: false,
   interrupted: false,
   fromHub: false,
+});
+
+/** A stored tool call, as the transcript route returns it. */
+export const toolUseEntry = (
+  index: number,
+  id: string,
+  label: string,
+  name = 'Bash',
+): TranscriptToolUse => ({ type: 'toolUse', index, id, name, label, startedAt: stamp });
+
+/** A stored tool result, as the transcript route returns it. */
+export const toolResultEntry = (
+  index: number,
+  id: string,
+  output: string,
+  over: Partial<TranscriptToolResult> = {},
+): TranscriptToolResult => ({
+  type: 'toolResult',
+  index,
+  id,
+  ok: true,
+  output,
+  durationMs: 3_200,
+  ...over,
 });
 
 export interface FakeSocket extends SocketLike {
@@ -134,8 +164,18 @@ export interface SessionsServer {
   readonly requests: Array<{ method: string; path: string }>;
 }
 
+const defaultEntries: Record<string, ReadonlyArray<TranscriptEntry>> = {
+  [rootId]: [
+    stored(0, 'user', 'Build phase 2 of the session socket plan.'),
+    stored(1, 'assistant', 'Reading the plan to split the work'),
+  ],
+};
+
 /** The hub with one top-level session that has dispatched one agent, both running. */
-export const fakeSessionsServer = (): SessionsServer => {
+export const fakeSessionsServer = (
+  /** Entries a session's transcript holds instead of its default words. */
+  transcripts: Readonly<Record<string, ReadonlyArray<TranscriptEntry>>> = {},
+): SessionsServer => {
   const library = fakeServer();
   const socket = fakeSocket();
   const requests: SessionsServer['requests'] = [];
@@ -160,17 +200,15 @@ export const fakeSessionsServer = (): SessionsServer => {
       if (path === `/sessions/${rootId}/tree`) {
         return json(tree);
       }
-      if (path === `/sessions/${rootId}/messages`) {
+      const sessionId = /^\/sessions\/([^/]+)\/messages$/.exec(path)?.[1];
+      if (sessionId !== undefined) {
+        // a page of the transcript, after the index asked for, so a long one is read in pages
+        const entries = transcripts[sessionId] ?? defaultEntries[sessionId] ?? [];
+        const after = Number(url.searchParams.get('after') ?? -1);
         return json({
-          messages: [
-            stored(0, 'user', 'Build phase 2 of the session socket plan.'),
-            stored(1, 'assistant', 'Reading the plan to split the work'),
-          ],
-          total: 2,
+          messages: entries.filter((entry) => entry.index > after),
+          total: entries.length,
         });
-      }
-      if (path === `/sessions/${childId}/messages`) {
-        return json({ messages: [], total: 0 });
       }
       return json({ error: `No fake route for ${path}` });
     },

@@ -4,12 +4,13 @@ import { formatAgo, formatElapsed } from '@/lib/duration';
 
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession } from './live';
+import { openTool, toolCalls } from './tools';
 
 /*
  * How a session row reads on screen: its status, its current-step line and its clock. All of it
  * comes from the session's view (shared/validation/Session.ts) and, for a session the socket
- * follows, what it last streamed. The socket carries no tool-call events, so a step line says
- * what the agent is doing in general ("Thinking", "Writing its answer"), never which tool.
+ * follows, what it last streamed. A step line names the tool call in progress when a live one is
+ * open, else says what the agent is doing in general ("Thinking", "Writing its answer").
  */
 
 /** Waiting for an answer takes the amber mark; running, and waiting on dispatched agents, the spinner. */
@@ -56,6 +57,10 @@ export const stepLine = (
       : '▸ Waiting on its agents';
   }
   if (session.state === 'running') {
+    const tool = live === undefined ? null : openTool(toolCalls([], live));
+    if (tool !== null) {
+      return `▸ ${tool.label}`;
+    }
     if (live?.activity === 'thinking') {
       return '▸ Thinking';
     }

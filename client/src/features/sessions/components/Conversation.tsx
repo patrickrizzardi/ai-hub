@@ -58,7 +58,6 @@ export const Conversation = ({
         tree={tree}
         store={store}
         agentName={agentName}
-        dispatcher={null}
         selectedAgentId={selectedAgentId}
         onSelectAgent={onSelectAgent}
         onForceSend={(item) => actions.forceSend(session.id, item)}
