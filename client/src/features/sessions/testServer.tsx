@@ -288,6 +288,10 @@ export const fakeSessionsServer = (
     if (path === `/sessions/${rootId}/tree`) {
       return json(tree);
     }
+    // the receiver is a top-level session of its own, so it has a tree like any other
+    if (path === `/sessions/${receiverId}/tree`) {
+      return json([receiver]);
+    }
     const match = /^\/sessions\/([^/]+)\/handover(-receivers)?$/.exec(path);
     if (match?.[1] !== rootId) {
       return undefined;
