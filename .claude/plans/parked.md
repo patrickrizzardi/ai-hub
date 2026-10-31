@@ -1055,3 +1055,25 @@
   paying the same setup. The fix is one scratch database per run built once and cloned
   (`CREATE DATABASE ... TEMPLATE`), which also lets `harness.ts` stop creating one per file.
 - **Trigger** — The next migration test, or a full-suite run that fails at 1000 ms on an idle host.
+
+## Hand-over and no-project UI: seven small edges from their review
+
+- **What** — (1) A hand-over or take-back answer merges over the held tree entry (`swapSessionView`),
+  so a push that landed in the same few milliseconds can be overwritten by the older answer's
+  state or title until the next push. (2) The hand-over dialog's Cancel and Escape stay live while
+  the POST is pending; the hand-over still lands. (3) `depthOf` in `org/running/layout.ts` recurses
+  over chief parents with no loop guard. (4) A no-project session dispatched by a project session
+  becomes a top chief with no line to its real dispatcher. (5) The Sessions page now always reads
+  `GET /sessions` (every session) to name a hand-over receiver. (6) The Running view's project
+  count is computed twice (`RunningView.tsx`, `RunningSide.tsx`). (7) After a hand-over the "Hand
+  to…" trigger unmounts and focus drops to the page body.
+- **Why deferred** — None shows wrong work in use: (1) self-corrects on the next push, (2) does what
+  was asked, (3) needs a dispatch loop the server prevents, (4) needs a dispatch shape nothing makes
+  today, (5) is one cached read, (6) is two identical lines, and (7) is a focus nicety.
+- **Cost later** — Small each: compare `updatedAt` before merging, disable Cancel while pending, a
+  visited set in `depthOf`, a line from the chief to its dispatcher, a receivers route carrying the
+  names and ages, one count helper, and moving focus to Take back.
+- **Trigger** — A header seen showing stale state right after a hand-over (1), a user surprised by a
+  hand-over after Cancel (2), any server change that could allow a dispatch loop (3), a project
+  session dispatching a no-project one (4), the sessions list growing large (5), the next edit to
+  the count (6), or an accessibility pass over the Sessions page (7).
