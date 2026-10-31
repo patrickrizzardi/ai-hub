@@ -220,7 +220,7 @@ export const SessionList = (props: SessionListProps): ReactElement => {
             {liveCount > 0 ? <Badge tone="accent">{liveCount} live</Badge> : undefined}
             <Tooltip content="Start a session with one of your agents. Its first message starts the work.">
               <Button
-                variant="secondary"
+                variant="toggle"
                 size="sm"
                 aria-pressed={props.drafting}
                 onClick={props.onNew}

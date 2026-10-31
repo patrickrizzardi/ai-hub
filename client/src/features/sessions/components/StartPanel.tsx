@@ -97,7 +97,9 @@ export const StartPanel = ({
 
   const agent = agents.data.find((candidate) => String(candidate.id) === agentId);
   const available = projectsFor(agent, projects.data);
-  const projectId = projectIdOf(project);
+  // a project that is no longer among the agent's (the library refetched) counts as not chosen
+  const chosen = available.some(({ id }) => String(id) === project) ? project : '';
+  const projectId = projectIdOf(chosen);
   const missing = missingForStart({ agent, projectId, projectCount: available.length, text });
   let blocked = missing;
   if (starting.pending) {
@@ -139,7 +141,7 @@ export const StartPanel = ({
             <Select
               id={controlId}
               options={projectOptions(available)}
-              value={project}
+              value={chosen}
               onValueChange={setProject}
               disabled={agent === undefined}
               placeholder={agent === undefined ? 'Pick an agent first' : 'Pick a project'}

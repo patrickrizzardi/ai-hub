@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -82,7 +82,11 @@ export const SessionsPage = (): ReactElement => {
   const [store] = useState(createLiveStore);
   const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
   // a draft is the start panel and its list row; it holds the project of the session left behind
-  const [draft, setDraft] = useState<{ lastOpenedProjectId: number | null } | null>(null);
+  // each draft has its own id, which a start carries so its answer finds the draft that asked
+  const [draft, setDraft] = useState<{ id: number; lastOpenedProjectId: number | null } | null>(
+    null,
+  );
+  const draftCount = useRef(0);
 
   const rows = (sessions.data ?? []).map((session) =>
     rowOf(session, names.agentName(session), names.projectName(session)),
@@ -93,7 +97,7 @@ export const SessionsPage = (): ReactElement => {
   const selectedId = draft === null ? shownId : null;
 
   const { session, entries, failure, follow } = useOpenSession(selectedId);
-  const actions = useSessionActions({ store, follow, entries });
+  const actions = useSessionActions({ store, follow, entries, draftId: draft?.id ?? null });
   const live = useLiveSession(store, selectedId);
 
   // the agent picked in the tree belongs to the session it was picked in
@@ -107,8 +111,12 @@ export const SessionsPage = (): ReactElement => {
   };
 
   // pressing New session with a draft already open keeps that draft
-  const startDraft = (): void =>
-    setDraft(draft ?? { lastOpenedProjectId: session?.projectId ?? null });
+  const startDraft = (): void => {
+    if (draft === null) {
+      draftCount.current += 1;
+      setDraft({ id: draftCount.current, lastOpenedProjectId: session?.projectId ?? null });
+    }
+  };
 
   /** The middle: the start panel while drafting, else the open session's conversation. */
   const middle = (): ReactElement => {

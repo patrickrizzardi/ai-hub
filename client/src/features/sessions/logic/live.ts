@@ -114,12 +114,14 @@ export interface LiveSession {
   /**
    * Sends with text still waiting for the server's `sent` ack (or `error`), oldest first. Replies
    * come back in send order, so the head is the send the next ack belongs to. `key` is the
-   * message's bubble, `at` when it was sent, `opened` whether the send started the turn locally
+   * message's bubble, `at` when it was sent, `order` its place among every send of the page (the
+   * store's counter, which replies are paired by, never a clock), `opened` whether the send started the turn locally
    * (the agent was idle), which a refusal has to undo.
    */
   readonly awaiting: ReadonlyArray<{
     readonly key: string;
     readonly at: number;
+    readonly order: number;
     readonly opened: boolean;
   }>;
   readonly context: LiveContext | null;
@@ -151,8 +153,11 @@ export const emptyLive: LiveSession = {
 
 export type LiveAction =
   | { type: 'event'; event: SessionEvent; at: number }
-  /** The user sent `text`; `busy` is whether the agent was already working on something. */
-  | { type: 'sent'; sessionId: string; text: string; busy: boolean; at: number }
+  /**
+   * The user sent `text`; `busy` is whether the agent was already working on something. `order` is
+   * the store's next counter value: replies come back in send order, and this is that order.
+   */
+  | { type: 'sent'; sessionId: string; text: string; busy: boolean; at: number; order: number }
   /** The server accepted the oldest send still awaiting its ack and named the message `id`. */
   | { type: 'acked'; sessionId: string; id: string }
   /**
@@ -486,7 +491,15 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
       // a message that finds no turn running starts one, so it is shown as sent at once: no
       // `messageDelivered` ever comes for it, and its ack only stamps the id
       const opens = !(action.busy || s.open);
-      const awaiting = [...s.awaiting, { key: `live-${s.seq}`, at: action.at, opened: opens }];
+      const awaiting = [
+        ...s.awaiting,
+        {
+          key: `live-${s.seq}`,
+          at: action.at,
+          order: action.order,
+          opened: opens,
+        },
+      ];
       return opens
         ? {
             ...withItem(running(s, action.at), (key, turn) => ({
@@ -568,12 +581,12 @@ const sessionOf = (action: LiveAction): string | null => {
 };
 
 /** The oldest send still awaiting its reply, in any session; replies come back in send order. */
-export const oldestAwaiting = (state: LiveState): { id: string; at: number } | null => {
-  let oldest: { id: string; at: number } | null = null;
+export const oldestAwaiting = (state: LiveState): { id: string; order: number } | null => {
+  let oldest: { id: string; order: number } | null = null;
   for (const [id, s] of Object.entries(state)) {
     const [head] = s.awaiting;
-    if (head !== undefined && (oldest === null || head.at < oldest.at)) {
-      oldest = { id, at: head.at };
+    if (head !== undefined && (oldest === null || head.order < oldest.order)) {
+      oldest = { id, order: head.order };
     }
   }
   return oldest;

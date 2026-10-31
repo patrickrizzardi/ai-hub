@@ -53,7 +53,11 @@ export const SegmentedControl = <Value extends string>({
     }
     event.preventDefault();
     const index = segments.findIndex((segment) => segment.value === value);
-    const next = (index + step + segments.length) % segments.length;
+    // from nothing chosen, forward lands on the first and backward on the last
+    let next = (index + step + segments.length) % segments.length;
+    if (index < 0) {
+      next = step > 0 ? 0 : segments.length - 1;
+    }
     const segment = segments[next];
     if (segment !== undefined) {
       onValueChange(segment.value);

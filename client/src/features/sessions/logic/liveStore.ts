@@ -12,12 +12,22 @@ export interface LiveStore {
   /** Applies the action and returns the new state. */
   readonly dispatch: (action: LiveAction) => LiveState;
   readonly subscribe: (listener: () => void) => () => void;
+  /**
+   * The next value of a counter that only grows, for the order of sends. The hub answers sends in
+   * the order they were made, so replies are paired by this and never by comparing clocks.
+   */
+  readonly nextOrder: () => number;
 }
 
 export const createLiveStore = (): LiveStore => {
   let state: LiveState = {};
   const listeners = new Set<() => void>();
+  let order = 0;
   return {
+    nextOrder: () => {
+      order += 1;
+      return order;
+    },
     get: () => state,
     dispatch: (action) => {
       state = liveReducer(state, action);

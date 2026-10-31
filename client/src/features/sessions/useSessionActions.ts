@@ -1,10 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import type { SessionTreeEntry } from './api/types';
 import type { StartInput } from './api/useSessionSocket';
 import { useSessionSocket } from './api/useSessionSocket';
 import type { QueuedItem } from './logic/live';
 import type { LiveStore } from './logic/liveStore';
+
+const idleStart: StartState = { pending: false, problem: null };
+
+const stillStarting =
+  'The session you started before has not been confirmed yet. Try again in a moment.';
 
 const notConnected =
   'The hub is not connected, so nothing was sent. What you wrote is still in the box.';
@@ -40,8 +45,9 @@ export interface SessionActions {
   /** Where the start panel's send stands. */
   readonly starting: StartState;
   /**
-   * Starts a session with `input`. When the hub names it, its first message is shown and
-   * `onStarted` gets its id; a refusal lands in `starting.problem`.
+   * Starts a session with `input` from the open draft. When the hub names it, its first message is
+   * shown, and `onStarted` gets its id if that draft is still the open one; a refusal lands in
+   * `starting.problem` of that draft only. The session exists either way.
    */
   readonly startSession: (input: StartInput, onStarted: (sessionId: string) => void) => void;
 }
@@ -51,6 +57,12 @@ interface SessionActionsInput {
   /** The sessions whose live events are followed. */
   readonly follow: ReadonlyArray<string>;
   readonly entries: ReadonlyArray<SessionTreeEntry> | undefined;
+  /**
+   * The draft whose start panel is open, or null. A start belongs to the draft that made it: its
+   * pending state and refusal show only on that draft, and its ack opens the session only while
+   * that draft is still the open one.
+   */
+  readonly draftId: number | null;
 }
 
 /**
@@ -62,9 +74,20 @@ export const useSessionActions = ({
   store,
   follow,
   entries,
+  draftId,
 }: SessionActionsInput): SessionActions => {
   const [problem, setProblem] = useState<string | null>(null);
-  const [starting, setStarting] = useState<StartState>({ pending: false, problem: null });
+  const [start, setStart] = useState<(StartState & { readonly owner: number }) | null>(null);
+  // the draft open when the hub answers, which may not be the one that asked
+  const openDraft = useRef(draftId);
+  useEffect(() => {
+    openDraft.current = draftId;
+  }, [draftId]);
+  // a draft's own start only: another draft, or none, starts from nothing pending
+  const starting: StartState =
+    start !== null && start.owner === draftId
+      ? { pending: start.pending, problem: start.problem }
+      : idleStart;
   const socket = useSessionSocket({ store, follow, onRefused: setProblem });
   const busy = (sessionId: string): boolean =>
     (store.get()[sessionId]?.open ?? false) ||
@@ -85,7 +108,14 @@ export const useSessionActions = ({
         return false;
       }
       setProblem(null);
-      store.dispatch({ type: 'sent', sessionId, text, busy: waiting, at: Date.now() });
+      store.dispatch({
+        type: 'sent',
+        sessionId,
+        text,
+        busy: waiting,
+        at: Date.now(),
+        order: store.nextOrder(),
+      });
       return true;
     },
     forceSend: (sessionId, item) => {
@@ -113,7 +143,16 @@ export const useSessionActions = ({
       }
     },
     startSession: (input, onStarted) => {
-      setStarting({ pending: true, problem: null });
+      if (draftId === null) {
+        return;
+      }
+      const owner = draftId;
+      if (socket.startInFlight()) {
+        // an earlier draft's start has not been answered, and its reply could not be told apart
+        setStart({ owner, pending: false, problem: stillStarting });
+        return;
+      }
+      setStart({ owner, pending: true, problem: null });
       const sent = socket.start(input, {
         onStarted: (sessionId, id) => {
           // the first message starts the session's turn, so it shows as sent, as any send to an
@@ -124,15 +163,18 @@ export const useSessionActions = ({
             text: input.text,
             busy: false,
             at: Date.now(),
+            order: store.nextOrder(),
           });
           store.dispatch({ type: 'acked', sessionId, id });
-          setStarting({ pending: false, problem: null });
-          onStarted(sessionId);
+          setStart({ owner, pending: false, problem: null });
+          if (openDraft.current === owner) {
+            onStarted(sessionId);
+          }
         },
-        onRefused: (message) => setStarting({ pending: false, problem: message }),
+        onRefused: (message) => setStart({ owner, pending: false, problem: message }),
       });
       if (!sent) {
-        setStarting({ pending: false, problem: notConnected });
+        setStart({ owner, pending: false, problem: notConnected });
       }
     },
   };

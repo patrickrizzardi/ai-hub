@@ -101,9 +101,12 @@ export interface SessionSocket {
   /**
    * Sends a send with no sessionId, which creates the session. The reply to it (`sent` naming the
    * new session, or `error`) goes to `handlers`; false when the socket is not open, so nothing was
-   * sent. One start is in flight at a time.
+   * sent. One start is in flight at a time: a second call while one is unanswered throws, since
+   * the reply of the first could not be told from the second's.
    */
   readonly start: (input: StartInput, handlers: StartHandlers) => boolean;
+  /** Whether a start is still waiting for its reply. */
+  readonly startInFlight: () => boolean;
 }
 
 interface SessionSocketOptions {
@@ -135,19 +138,19 @@ export const useSessionSocket = ({
   const latestFollow = useRef(follow);
   latestFollow.current = follow;
   // a start has no live state to wait in until the hub names its session, so it waits here
-  const pendingStart = useRef<({ at: number } & StartHandlers) | null>(null);
+  const pendingStart = useRef<({ order: number } & StartHandlers) | null>(null);
 
   /**
    * Replies come back in send order, so the next one belongs to the oldest unanswered send. The
    * start is that send when no send in a session the page tracks was made before it.
    */
-  const takeStart = (): ({ at: number } & StartHandlers) | null => {
+  const takeStart = (): ({ order: number } & StartHandlers) | null => {
     const start = pendingStart.current;
     if (start === null) {
       return null;
     }
     const oldest = store === undefined ? null : oldestAwaiting(store.get());
-    if (oldest !== null && oldest.at < start.at) {
+    if (oldest !== null && oldest.order < start.order) {
       return null;
     }
     pendingStart.current = null;
@@ -265,12 +268,16 @@ export const useSessionSocket = ({
 
   return {
     send: (message) => connection.send(JSON.stringify(message)),
+    startInFlight: () => pendingStart.current !== null,
     start: (input, handlers) => {
+      if (pendingStart.current !== null) {
+        throw new Error('A start is already waiting for its reply');
+      }
       const message: ClientMessage = { type: 'send', ...input };
       if (!connection.send(JSON.stringify(message))) {
         return false;
       }
-      pendingStart.current = { at: Date.now(), ...handlers };
+      pendingStart.current = { order: store?.nextOrder() ?? 0, ...handlers };
       return true;
     },
   };

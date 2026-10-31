@@ -306,6 +306,84 @@ test('a session starts from the panel, a refusal keeps what was typed, and the a
   ).toBe(true);
 });
 
+/** Opens the start panel, picks the planner and writes `text`, ready for Ctrl+Enter. */
+const draftPlannerStart = async (
+  user: ReturnType<typeof userEvent.setup>,
+  text: string,
+): Promise<void> => {
+  await user.click(screen.getByRole('button', { name: 'New session' }));
+  await user.click(screen.getByRole('radio', { name: /^planner/ }));
+  act(() => {
+    screen.getByRole('textbox', { name: 'First message' }).focus();
+  });
+  await user.paste(text);
+};
+
+// Bug: a connection lost while a start is in flight leaves the panel on "Starting…" for good, or lets the start's reply be taken for another send's. Tier: Medium (the start's answer across a reconnect).
+test('a reconnect while a start is in flight says it is not known whether it started, and Start works again', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await screen.findByRole('textbox', { name: 'Message planner' });
+  await server.socket.open();
+  await draftPlannerStart(user, 'Plan the next phase');
+  server.socket.mute = true;
+  await user.keyboard('{Control>}{Enter}{/Control}');
+  expect(screen.getByRole('button', { name: 'Start session' })).toBeDefined();
+
+  await server.socket.reconnect();
+  expect(screen.getByText(/not known whether the session started/)).toBeDefined();
+  expect(screen.getByDisplayValue('Plan the next phase')).toBeDefined();
+
+  // the old start is forgotten, so a second one is sent and answered
+  server.socket.mute = false;
+  await user.click(screen.getByRole('button', { name: 'Start session' }));
+  await server.socket.acked();
+  expect(await screen.findByRole('textbox', { name: 'Message planner' })).toBeDefined();
+  expect(screen.queryByRole('button', { name: 'Start session' })).toBeNull();
+});
+
+// Bug: a start's answer arriving after the user left its draft pulls them off the session they chose or closes a draft they reopened, a send made before the start loses its reply to it, or the new session never reaches the list. Tier: Medium (the start's lifetime against the draft that made it, and reply order).
+test('a start answered after its draft was left changes nothing on screen, and an earlier send keeps its reply', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  const box = await screen.findByRole('textbox', { name: 'Message planner' });
+  await server.socket.open();
+  server.socket.mute = true;
+
+  // a message to the open session, then a start, neither answered yet
+  act(() => {
+    box.focus();
+  });
+  await user.paste('to the root');
+  await user.keyboard('{Control>}{Enter}{/Control}');
+  await draftPlannerStart(user, 'Plan the next phase');
+  await user.keyboard('{Control>}{Enter}{/Control}');
+
+  // leave for the session you were on, then open a fresh draft
+  await user.click(screen.getByRole('option', { name: /Wire session/ }));
+  expect(screen.getByRole('textbox', { name: 'Message planner' })).toBeDefined();
+  await user.click(screen.getByRole('button', { name: 'New session' }));
+
+  // the hub answers in send order: the message first, then the start
+  server.socket.mute = false;
+  await server.socket.release();
+  expect(screen.getByRole('button', { name: 'Start session' })).toBeDefined();
+  expect(screen.queryByText('Starting the session…')).toBeNull();
+  const rows = within(screen.getByRole('listbox', { name: 'Sessions' })).getAllByRole('option');
+  expect(rows[0]?.textContent).toContain('Not started yet');
+  expect(rows.some((row) => row.textContent.includes('Untitled session'))).toBe(true);
+  expect(rows.some((row) => row.textContent.includes('Wire session'))).toBe(true);
+
+  // back on the first session, its message is delivered by the id its own ack gave it
+  await user.click(screen.getByRole('option', { name: /Wire session/ }));
+  expect(screen.queryByRole('button', { name: 'Start session' })).toBeNull();
+  await server.socket.push({ type: 'messageDelivered', sessionId: rootId, id: 'msg-1' });
+  expect(screen.queryByText('You · queued')).toBeNull();
+  expect(screen.getAllByText('to the root')).toHaveLength(1);
+});
+
 const turnEnd = {
   type: 'turnEnd',
   sessionId: rootId,
@@ -386,4 +464,12 @@ test('Pause holds the session, a message sent while held waits with no Force sen
   expect(screen.getAllByText('second held')).toHaveLength(1);
   expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Pause' })).toBeDefined();
+
+  // idle and not paused: there is no turn to hold after, so neither control is drawn
+  await server.socket.pushAll([
+    turnEnd,
+    { type: 'rowUpdated', kind: 'session', row: sessionEntry(rootId, { state: 'idle' }) },
+  ]);
+  expect(screen.queryByRole('button', { name: 'Pause' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
 });

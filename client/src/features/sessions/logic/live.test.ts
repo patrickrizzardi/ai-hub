@@ -20,13 +20,11 @@ const event = (body: SessionEventBody, at = 1_000): LiveAction => ({
   at,
 });
 const answer = (text: string, block = 0): LiveAction => event({ type: 'answer', block, text });
-const sent = (text: string, busy = false): LiveAction => ({
-  type: 'sent',
-  sessionId: id,
-  text,
-  busy,
-  at: 1_000,
-});
+let sends = 0;
+const sent = (text: string, busy = false): LiveAction => {
+  sends += 1;
+  return { type: 'sent', sessionId: id, text, busy, at: 1_000, order: sends };
+};
 const ack = (ackId: string): LiveAction => ({ type: 'acked', sessionId: id, id: ackId });
 const delivered = (deliveredId: string): LiveAction =>
   event({ type: 'messageDelivered', id: deliveredId });

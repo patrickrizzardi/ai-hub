@@ -2,13 +2,15 @@ import type { ComponentProps, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'warn' | 'warn-outline';
+export type ButtonVariant =
+  'primary' | 'secondary' | 'toggle' | 'ghost' | 'danger' | 'warn' | 'warn-outline';
 export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-acc text-on-acc hover:bg-acc-2',
-  // aria-pressed marks a button whose panel is open, as the Sessions list's New session is
-  secondary:
+  secondary: 'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover',
+  // a secondary button that lights up while its panel is open (aria-pressed), as New session does
+  toggle:
     'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover aria-pressed:bg-acc-soft aria-pressed:text-acc aria-pressed:ring-acc',
   ghost: 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
   danger: 'bg-transparent text-crit ring-1 ring-crit-edge ring-inset hover:bg-surface-2',

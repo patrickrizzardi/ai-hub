@@ -119,6 +119,12 @@ export interface FakeSocket extends SocketLike {
   open: () => Promise<void>;
   /** Resolves once the `sent` acks the hub owes for the sends so far have reached the page. */
   acked: () => Promise<void>;
+  /** While true the hub takes sends but holds its replies back, until `release`. */
+  mute: boolean;
+  /** Delivers the replies held back while muted, in the order the sends were made. */
+  release: () => Promise<void>;
+  /** The connection drops and opens again, as after a network gap. */
+  reconnect: () => Promise<void>;
   /** Delivers one server frame to the page. */
   push: (frame: unknown) => Promise<void>;
   /** Delivers several frames back to back, in one render pass, as a burst from the hub arrives. */
@@ -137,8 +143,29 @@ const settle = async (): Promise<void> =>
  */
 const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
   const owed: Array<Promise<void>> = [];
+  const withheld: Array<() => Promise<void>> = [];
   let messages = 0;
+  /** The hub's reply to a send: later, or held back while the socket is muted. */
+  const reply = (deliver: () => Promise<void>): void => {
+    if (socket.mute) {
+      withheld.push(deliver);
+    } else {
+      owed.push(settle().then(deliver));
+    }
+  };
   const socket: FakeSocket = {
+    mute: false,
+    release: async () => {
+      for (const deliver of withheld.splice(0)) {
+        await deliver();
+      }
+    },
+    reconnect: async () =>
+      act(async () => {
+        socket.onclose?.(new Event('close') as CloseEvent);
+        socket.onopen?.(new Event('open'));
+        await settle();
+      }),
     onopen: null,
     onmessage: null,
     onclose: null,
@@ -153,13 +180,13 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
         messages += 1;
         if (frame['sessionId'] === undefined && frame['agentId'] === refusedAgentId) {
           const refusal = { type: 'error', message: refusedStartMessage };
-          owed.push(settle().then(async () => socket.push(refusal)));
+          reply(async () => socket.push(refusal));
           return;
         }
         const existing = frame['sessionId'];
         if (existing !== undefined) {
           const ack = { type: 'sent', sessionId: existing, id: `msg-${messages}` };
-          owed.push(settle().then(async () => socket.push(ack)));
+          reply(async () => socket.push(ack));
           return;
         }
         // a send with no sessionId creates the session: its row is pushed, then the `sent` names
@@ -175,7 +202,7 @@ const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
         started.set(created.id, created);
         const ack = { type: 'sent', sessionId: created.id, id: `msg-${messages}` };
         const row = { type: 'rowUpdated', kind: 'session', row: created };
-        owed.push(settle().then(async () => socket.pushAll([row, ack])));
+        reply(async () => socket.pushAll([row, ack]));
       }
     },
     acked: async () => {
