@@ -177,13 +177,11 @@ test('only the first delegate message to a child places its card', () => {
   expect(live.items.filter((item) => item.kind === 'dispatch')).toHaveLength(1);
 });
 
-// Bug: Stop and send leaves a second bubble for the same message, or Stop turn leaves waiting messages that will never arrive. Tier: Medium (page-level queue handling).
-test('stop and send keeps one bubble, and a user cancel drops the waiting messages with a notice', () => {
+// Bug: Force send leaves a second bubble for the same message, or Stop turn leaves waiting messages that will never arrive. Tier: Medium (page-level queue handling).
+test('force send keeps one bubble, and a user cancel drops the waiting messages with a notice', () => {
   const queued = run(sent('go'), sent('now', true));
   const key = queued.queued[0]?.key ?? '';
-  const interrupting = liveReducer({ [id]: queued }, { type: 'stopAndSend', sessionId: id, key })[
-    id
-  ];
+  const interrupting = liveReducer({ [id]: queued }, { type: 'forceSend', sessionId: id, key })[id];
   expect(interrupting?.queued).toMatchObject([{ text: 'now', interrupting: true }]);
 
   const cancelled = liveReducer({ [id]: queued }, { type: 'cancelled', sessionId: id, at: 2_000 })[

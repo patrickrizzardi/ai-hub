@@ -33,7 +33,7 @@ interface AgentPaneProps {
   /** Sends `text` to the session; false when it could not be sent, so the draft stays. */
   readonly onSend: (sessionId: string, text: string) => boolean;
   readonly onStop: (sessionId: string) => void;
-  readonly onStopAndSend: (sessionId: string, item: QueuedItem) => void;
+  readonly onForceSend: (sessionId: string, item: QueuedItem) => void;
 }
 
 /** The sessions from the page's root down to `id`, as the tree nests them. */
@@ -115,7 +115,7 @@ export const AgentPane = ({
   onSelect,
   onSend,
   onStop,
-  onStopAndSend,
+  onForceSend,
 }: AgentPaneProps): ReactElement => {
   const [, setParams] = useSearchParams();
   const now = useNow();
@@ -191,7 +191,7 @@ export const AgentPane = ({
           compact
           selectedAgentId={selectedId}
           onSelectAgent={onSelect}
-          onStopAndSend={(item) => onStopAndSend(selected.id, item)}
+          onForceSend={(item) => onForceSend(selected.id, item)}
         />
       )}
       <PaneFoot

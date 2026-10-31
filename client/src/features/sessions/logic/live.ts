@@ -68,7 +68,7 @@ export interface QueuedItem {
   readonly key: string;
   readonly text: string;
   readonly at: number;
-  /** Stop and send was confirmed for it: the interrupt that delivers it is on its way. */
+  /** Force send was pressed for it: the interrupt that delivers it is on its way. */
   readonly interrupting: boolean;
 }
 
@@ -112,7 +112,7 @@ export type LiveAction =
   | { type: 'flow'; message: FlowMessage; at: number }
   /** The user sent `text`; `busy` is whether the agent was already working on something. */
   | { type: 'sent'; sessionId: string; text: string; busy: boolean; at: number }
-  | { type: 'stopAndSend'; sessionId: string; key: string }
+  | { type: 'forceSend'; sessionId: string; key: string }
   /** The user stopped the turn: messages still waiting for it are dropped with it. */
   | { type: 'cancelled'; sessionId: string; at: number }
   /** The transcript now holds turns before `through`; `total` is its length. */
@@ -375,7 +375,7 @@ const reduceOne = (s: LiveSession, action: LiveAction): LiveSession => {
             text: action.text,
             at: action.at,
           }));
-    case 'stopAndSend':
+    case 'forceSend':
       return {
         ...s,
         queued: s.queued.map((item) =>
@@ -414,7 +414,7 @@ const sessionOf = (action: LiveAction): string | null => {
     case 'reset':
       return null;
     case 'sent':
-    case 'stopAndSend':
+    case 'forceSend':
     case 'cancelled':
     case 'settle':
       return action.sessionId;

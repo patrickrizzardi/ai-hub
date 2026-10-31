@@ -179,7 +179,7 @@ const ButtonsSection = (): ReactElement => (
       <Row key={size}>
         {buttonVariants.map((variant) => (
           <Button key={variant} variant={variant} size={size}>
-            {variant === 'warn-outline' ? 'Stop and send' : `Button ${variant}`}
+            {variant === 'warn-outline' ? 'Force send' : `Button ${variant}`}
           </Button>
         ))}
         <Button size={size} disabled>

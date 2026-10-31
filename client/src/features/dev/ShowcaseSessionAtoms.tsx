@@ -121,7 +121,7 @@ const TranscriptSection = (): ReactElement => {
   const [selected, setSelected] = useState('executor');
   const [stops, setStops] = useState(0);
   return (
-    <Section title="Messages: yours, queued with Stop and send, the agent's narration and final answer, dispatch cards">
+    <Section title="Messages: yours, queued with Force send, the agent's narration and final answer, dispatch cards">
       <div className="mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] gap-3.5 bg-region px-6 py-5">
         <UserMessage source="Build phase 2 of the session socket plan. While that runs, have security re-check the seccomp profile." />
         <AgentMessage name="conductor">
@@ -158,18 +158,18 @@ const TranscriptSection = (): ReactElement => {
           source="Tell executor to skip the e2e suite this round."
           agent="conductor"
           step="reading the plan, 0:04"
-          canStopAndSend
-          onStopAndSend={() => setStops((count) => count + 1)}
+          canForceSend
+          onForceSend={() => setStops((count) => count + 1)}
         />
         <QueuedMessage
           source="And rerun the lint step after."
           agent="conductor"
           step="writing the report, 0:02"
-          canStopAndSend={false}
-          onStopAndSend={() => setStops((count) => count + 1)}
+          canForceSend={false}
+          onForceSend={() => setStops((count) => count + 1)}
         />
         <p className="m-0 text-right text-small text-faint">
-          Stop and send confirmed {stops} {stops === 1 ? 'time' : 'times'}
+          Force send pressed {stops} {stops === 1 ? 'time' : 'times'}
         </p>
       </div>
     </Section>

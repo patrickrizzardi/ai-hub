@@ -49,8 +49,8 @@ test('a pushed session row updates the tree and the stale marker with no refetch
   expect(treeReads(server)).toBe(readsBefore);
 });
 
-// Bug: Stop and send sends a plain message (so the agent's step is never stopped), or the nudge the hub injected never shows in the stream. Tier: Medium (the queued-message flow and the live notice).
-test('a message sent mid-turn queues, Stop and send sends it with interrupt, and a nudge shows', async () => {
+// Bug: Force send sends a plain message (so the agent's step is never stopped), or the nudge the hub injected never shows in the stream. Tier: Medium (the queued-message flow and the live notice).
+test('a message sent mid-turn queues, Force send sends it with interrupt, and a nudge shows', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -69,9 +69,7 @@ test('a message sent mid-turn queues, Stop and send sends it with interrupt, and
 
   // the agent is mid-turn, so the message waits and says what for
   await screen.findByText('You · queued');
-  await user.click(screen.getByRole('button', { name: 'Stop and send' }));
-  const dialog = await screen.findByRole('dialog', { name: 'Stop and send' });
-  await user.click(within(dialog).getByRole('button', { name: 'Stop and send' }));
+  await user.click(screen.getByRole('button', { name: 'Force send' }));
   expect(server.socket.sent.at(-1)).toEqual({
     type: 'send',
     sessionId: rootId,
