@@ -826,16 +826,6 @@
 - **Trigger** — A consultant that runs away or a seat that needs to stop one, or the consult block
   being edited next.
 
-## The Sessions page shows less than the design: what the socket and transcript do not carry
-
-- **What** — Built against the contracts as they are, the page lacks what they do not send: no
-  page starts a new session; the list shows sessions that already exist.
-- **Why deferred** — It is design work outside a front-end-only port of the approved mockup, and
-  the page degrades to the true, smaller picture instead of inventing the missing data.
-- **Cost later** — Cheap to retrofit; until then a session is started only from where one is
-  started today.
-- **Trigger** — A page that starts a session.
-
 ## A paused session's held messages live in process memory
 
 - **What** — While a session is paused (`sessions/pause.ts`), what is sent to it (the owner's

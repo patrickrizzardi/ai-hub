@@ -29,6 +29,14 @@ export const childId = '22222222-2222-4222-8222-222222222222';
 
 const stamp = '2026-10-30T12:00:00.000Z';
 
+/** The agent whose start the fake hub refuses, as the hub does for an agent deleted meanwhile. */
+export const refusedAgentId = 2;
+export const refusedStartMessage = 'That agent no longer exists.';
+
+/** The id of the nth session a start created: a uuid, as the hub's `sent` schema requires. */
+export const startedId = (nth: number): string =>
+  `33333333-3333-4333-8333-${String(nth).padStart(12, '0')}`;
+
 export const sessionEntry = (
   id: string,
   over: Partial<SessionTreeEntry> = {},
@@ -113,6 +121,8 @@ export interface FakeSocket extends SocketLike {
   acked: () => Promise<void>;
   /** Delivers one server frame to the page. */
   push: (frame: unknown) => Promise<void>;
+  /** Delivers several frames back to back, in one render pass, as a burst from the hub arrives. */
+  pushAll: (frames: ReadonlyArray<unknown>) => Promise<void>;
 }
 
 /** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
@@ -121,7 +131,11 @@ const settle = async (): Promise<void> =>
     setTimeout(resolve, 0);
   });
 
-const fakeSocket = (): FakeSocket => {
+/**
+ * The socket the hub side of a test sees. `started` is where a send with no sessionId records the
+ * session it creates, so the fake HTTP routes can answer for it.
+ */
+const fakeSocket = (started: Map<string, SessionTreeEntry>): FakeSocket => {
   const owed: Array<Promise<void>> = [];
   let messages = 0;
   const socket: FakeSocket = {
@@ -137,8 +151,31 @@ const fakeSocket = (): FakeSocket => {
       // only; an interrupt with no text has no message of its own and gets no ack
       if (frame['type'] === 'send' && typeof frame['text'] === 'string' && frame['text'] !== '') {
         messages += 1;
-        const ack = { type: 'sent', sessionId: frame['sessionId'], id: `msg-${messages}` };
-        owed.push(settle().then(async () => socket.push(ack)));
+        if (frame['sessionId'] === undefined && frame['agentId'] === refusedAgentId) {
+          const refusal = { type: 'error', message: refusedStartMessage };
+          owed.push(settle().then(async () => socket.push(refusal)));
+          return;
+        }
+        const existing = frame['sessionId'];
+        if (existing !== undefined) {
+          const ack = { type: 'sent', sessionId: existing, id: `msg-${messages}` };
+          owed.push(settle().then(async () => socket.push(ack)));
+          return;
+        }
+        // a send with no sessionId creates the session: its row is pushed, then the `sent` names
+        // it, as one burst (two separate pushes would overlap their act scopes)
+        const created = sessionEntry(startedId(started.size + 1), {
+          agentId: Number(frame['agentId']),
+          projectId: Number(frame['projectId']),
+          title: null,
+          runCount: 1,
+          ownCostMicros: 0,
+          subtreeCostMicros: 0,
+        });
+        started.set(created.id, created);
+        const ack = { type: 'sent', sessionId: created.id, id: `msg-${messages}` };
+        const row = { type: 'rowUpdated', kind: 'session', row: created };
+        owed.push(settle().then(async () => socket.pushAll([row, ack])));
       }
     },
     acked: async () => {
@@ -150,9 +187,12 @@ const fakeSocket = (): FakeSocket => {
         socket.onopen?.(new Event('open'));
         await settle();
       }),
-    push: async (frame) =>
+    push: async (frame) => socket.pushAll([frame]),
+    pushAll: async (frames) =>
       act(async () => {
-        socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+        for (const frame of frames) {
+          socket.onmessage?.({ data: JSON.stringify(frame) } as MessageEvent);
+        }
         await settle();
       }),
   };
@@ -181,9 +221,20 @@ export const fakeSessionsServer = (
   transcripts: Readonly<Record<string, ReadonlyArray<TranscriptEntry>>> = {},
 ): SessionsServer => {
   const library = fakeServer();
-  const socket = fakeSocket();
+  const started = new Map<string, SessionTreeEntry>();
+  const socket = fakeSocket(started);
   const requests: SessionsServer['requests'] = [];
   const tree = [sessionEntry(rootId), childEntry()];
+  // the planner works in two projects, listed with the one the root session runs in second, so a
+  // start that defaults to the first project of the agent shows up as the wrong one
+  const [firstProject] = library.library.projects;
+  if (firstProject !== undefined) {
+    library.library.projects.push({ ...firstProject, id: 2, name: 'claude-v3' });
+  }
+  const planner = library.library.agents.find((agent) => agent.id === 3);
+  if (planner !== undefined) {
+    planner.projectIds = [2, 1];
+  }
   const json = (body: unknown): Response =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
@@ -203,6 +254,11 @@ export const fakeSessionsServer = (
       }
       if (path === `/sessions/${rootId}/tree`) {
         return json(tree);
+      }
+      const startedOne = /^\/sessions\/([^/]+)(\/tree)?$/.exec(path);
+      const created = started.get(startedOne?.[1] ?? '');
+      if (created !== undefined) {
+        return json(startedOne?.[2] === undefined ? created : [created]);
       }
       const sessionId = /^\/sessions\/([^/]+)\/messages$/.exec(path)?.[1];
       if (sessionId !== undefined) {

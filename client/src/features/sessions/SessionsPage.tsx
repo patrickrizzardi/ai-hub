@@ -13,6 +13,7 @@ import type { SessionView } from './api/types';
 import { AgentPane } from './components/AgentPane';
 import { Conversation } from './components/Conversation';
 import { SessionList } from './components/SessionList';
+import { StartPanel } from './components/StartPanel';
 import { createLiveStore, useLiveSession } from './logic/liveStore';
 import { rowOf, sessionColumns } from './logic/sessionList';
 import { useOpenSession } from './useOpenSession';
@@ -70,6 +71,8 @@ const NoSession = ({
  * the dispatch tree with the selected agent's stream on the right. The server is the source of
  * truth: the page reads everything over GET on load and after a socket reconnect, a pushed
  * session row swaps into the list and tree, and the socket's events fill in what is being written.
+ * New session drafts a row at the top of the list and puts the start panel where the conversation
+ * is; the hub's answer to the first message turns the draft into the session it created.
  */
 export const SessionsPage = (): ReactElement => {
   const [params, setParams] = useSearchParams();
@@ -78,12 +81,16 @@ export const SessionsPage = (): ReactElement => {
   const names = useNames();
   const [store] = useState(createLiveStore);
   const [pickedAgent, setPickedAgent] = useState<{ root: string; id: string } | null>(null);
+  // a draft is the start panel and its list row; it holds the project of the session left behind
+  const [draft, setDraft] = useState<{ lastOpenedProjectId: number | null } | null>(null);
 
   const rows = (sessions.data ?? []).map((session) =>
     rowOf(session, names.agentName(session), names.projectName(session)),
   );
   const [newest] = sortedBy(rows, sessionColumns, { key: 'recent', direction: 'desc' });
-  const selectedId = params.get('id') ?? newest?.session.id ?? null;
+  const shownId = params.get('id') ?? newest?.session.id ?? null;
+  // while a draft is open no session is
+  const selectedId = draft === null ? shownId : null;
 
   const { session, entries, failure, follow } = useOpenSession(selectedId);
   const actions = useSessionActions({ store, follow, entries });
@@ -99,6 +106,44 @@ export const SessionsPage = (): ReactElement => {
     }
   };
 
+  // pressing New session with a draft already open keeps that draft
+  const startDraft = (): void =>
+    setDraft(draft ?? { lastOpenedProjectId: session?.projectId ?? null });
+
+  /** The middle: the start panel while drafting, else the open session's conversation. */
+  const middle = (): ReactElement => {
+    if (draft !== null) {
+      return (
+        <StartPanel
+          starting={actions.starting}
+          lastOpenedProjectId={draft.lastOpenedProjectId}
+          onStart={(input) =>
+            actions.startSession(input, (id) => {
+              setDraft(null);
+              setParams({ id });
+            })
+          }
+        />
+      );
+    }
+    if (session === undefined) {
+      return <NoSession selectedId={selectedId} failure={failure} />;
+    }
+    return (
+      <Conversation
+        session={session}
+        tree={entries ?? []}
+        store={store}
+        actions={actions}
+        agent={agents.data?.find((candidate) => candidate.id === session.agentId)}
+        agentName={names.agentName}
+        projectName={names.projectName(session)}
+        selectedAgentId={selectedAgentId}
+        onSelectAgent={pick}
+      />
+    );
+  };
+
   return (
     <Regions columns="260px minmax(0,1fr) 540px" className="max-lg:h-auto max-lg:grid-cols-1">
       <Panel tone="rail" aria-label="Sessions" className="max-lg:max-h-[50vh]">
@@ -108,7 +153,12 @@ export const SessionsPage = (): ReactElement => {
           errorMessage={sessions.error?.message ?? ''}
           onRetry={sessions.refetch}
           selectedId={selectedId}
-          onSelect={(id) => setParams({ id })}
+          onSelect={(id) => {
+            setDraft(null);
+            setParams({ id });
+          }}
+          drafting={draft !== null}
+          onNew={startDraft}
           liveContext={
             selectedId !== null && live.context !== null
               ? { id: selectedId, context: live.context }
@@ -116,22 +166,11 @@ export const SessionsPage = (): ReactElement => {
           }
         />
       </Panel>
-      <Panel aria-label="Conversation" className="max-lg:h-[760px]">
-        {session === undefined ? (
-          <NoSession selectedId={selectedId} failure={failure} />
-        ) : (
-          <Conversation
-            session={session}
-            tree={entries ?? []}
-            store={store}
-            actions={actions}
-            agent={agents.data?.find((candidate) => candidate.id === session.agentId)}
-            agentName={names.agentName}
-            projectName={names.projectName(session)}
-            selectedAgentId={selectedAgentId}
-            onSelectAgent={pick}
-          />
-        )}
+      <Panel
+        aria-label={draft === null ? 'Conversation' : 'New session'}
+        className="max-lg:h-[760px]"
+      >
+        {middle()}
       </Panel>
       <Panel tone="rail" aria-label="Agents" className="max-lg:h-[760px]">
         {session === undefined || entries === undefined ? null : (
@@ -144,6 +183,8 @@ export const SessionsPage = (): ReactElement => {
             onSelect={pick}
             onSend={actions.send}
             onStop={actions.stop}
+            onPause={actions.pause}
+            onResume={actions.resume}
             onForceSend={actions.forceSend}
           />
         )}

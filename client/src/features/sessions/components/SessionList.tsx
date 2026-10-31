@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
+import { Icon } from '@/components/ui/Icon';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { PanelHeader } from '@/components/ui/Panel';
@@ -12,6 +13,7 @@ import { SearchBox } from '@/components/ui/SearchBox';
 import { Spinner } from '@/components/ui/Spinner';
 import { StatusDot } from '@/components/ui/StatusDot';
 import type { DotStatus } from '@/components/ui/StatusDot';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
 import { formatAgo } from '@/lib/duration';
@@ -68,24 +70,44 @@ interface SessionListProps {
   readonly onSelect: (id: string) => void;
   /** The open session's context as it streams, newer than its row until the next push. */
   readonly liveContext: { id: string; context: LiveContext } | null;
+  /** A new session is being drafted: its row heads the list and replaces the selection. */
+  readonly drafting: boolean;
+  /** New session was pressed. */
+  readonly onNew: () => void;
 }
 
 const byRecent: SortState = { key: 'recent', direction: 'desc' };
+
+/** The row of a session that has not been started: it exists only while its panel is open. */
+const DraftRow = (): ReactElement => (
+  <ListItem
+    title="New session"
+    meta={
+      <Tooltip content="Nothing is sent until you press Start session. Picking another session drops this draft.">
+        <span tabIndex={0}>Not started yet</span>
+      </Tooltip>
+    }
+    selected
+  />
+);
 
 const Rows = ({
   shown,
   selectedId,
   onSelect,
   liveContext,
+  drafting,
 }: {
   readonly shown: ReadonlyArray<SessionRow>;
   readonly selectedId: string | null;
   readonly onSelect: (id: string) => void;
   readonly liveContext: SessionListProps['liveContext'];
+  readonly drafting: boolean;
 }): ReactElement => {
   const now = useNow();
   return (
     <ListBox aria-label="Sessions">
+      {drafting ? <DraftRow /> : null}
       {shown.map(({ session, agent, project, context }) => {
         const fill = liveContext?.id === session.id ? liveContext.context : context;
         const dot = dotFor(session);
@@ -134,7 +156,10 @@ const Rows = ({
   );
 };
 
-/** The list's loading, error and empty states, or null when it has rows to show. */
+/**
+ * The list's loading, error and empty states, or null when it has rows to show. A draft is a row,
+ * so with one the empty and nothing-matches states give way to it.
+ */
 const listStatus = (props: SessionListProps, shown: number): ReactElement | null => {
   if (props.status === 'pending') {
     return (
@@ -155,6 +180,9 @@ const listStatus = (props: SessionListProps, shown: number): ReactElement | null
         }
       />
     );
+  }
+  if (props.drafting) {
+    return null;
   }
   if (props.rows.length === 0) {
     return (
@@ -187,7 +215,22 @@ export const SessionList = (props: SessionListProps): ReactElement => {
     <>
       <PanelHeader
         title="Sessions"
-        action={liveCount > 0 ? <Badge tone="accent">{liveCount} live</Badge> : undefined}
+        action={
+          <>
+            {liveCount > 0 ? <Badge tone="accent">{liveCount} live</Badge> : undefined}
+            <Tooltip content="Start a session with one of your agents. Its first message starts the work.">
+              <Button
+                variant="secondary"
+                size="sm"
+                aria-pressed={props.drafting}
+                onClick={props.onNew}
+              >
+                <Icon name="plus" size={13} />
+                New session
+              </Button>
+            </Tooltip>
+          </>
+        }
       />
       <div className="grid flex-none grid-cols-[minmax(0,1fr)] gap-2 px-3 pb-3">
         <SearchBox
@@ -213,7 +256,13 @@ export const SessionList = (props: SessionListProps): ReactElement => {
         <SortBar noun="sessions" columns={sessionColumns} sort={sort} onSortChange={setSort} />
       </div>
       {status ?? (
-        <Rows shown={shown} selectedId={selectedId} onSelect={onSelect} liveContext={liveContext} />
+        <Rows
+          shown={shown}
+          selectedId={selectedId}
+          onSelect={onSelect}
+          liveContext={liveContext}
+          drafting={props.drafting}
+        />
       )}
     </>
   );

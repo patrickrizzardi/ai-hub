@@ -567,12 +567,8 @@ const sessionOf = (action: LiveAction): string | null => {
   }
 };
 
-/**
- * Undoes the oldest send awaiting a reply, in any session: the one the server just refused. Its
- * bubble leaves the queue (nothing is waiting for it, so no Force send) and shows as not
- * delivered with the refusal beside it; a turn the send opened locally never starts, so it closes.
- */
-const refusedSend = (state: LiveState, message: string, at: number): LiveState => {
+/** The oldest send still awaiting its reply, in any session; replies come back in send order. */
+export const oldestAwaiting = (state: LiveState): { id: string; at: number } | null => {
   let oldest: { id: string; at: number } | null = null;
   for (const [id, s] of Object.entries(state)) {
     const [head] = s.awaiting;
@@ -580,6 +576,16 @@ const refusedSend = (state: LiveState, message: string, at: number): LiveState =
       oldest = { id, at: head.at };
     }
   }
+  return oldest;
+};
+
+/**
+ * Undoes the oldest send awaiting a reply, in any session: the one the server just refused. Its
+ * bubble leaves the queue (nothing is waiting for it, so no Force send) and shows as not
+ * delivered with the refusal beside it; a turn the send opened locally never starts, so it closes.
+ */
+const refusedSend = (state: LiveState, message: string, at: number): LiveState => {
+  const oldest = oldestAwaiting(state);
   if (oldest === null) {
     return state;
   }

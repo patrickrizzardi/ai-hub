@@ -10,6 +10,7 @@ import * as v from 'valibot';
 import { applyRowUpdated } from '../../library/api/cache';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import { readRowUpdated } from '../../library/api/rowUpdated';
+import { oldestAwaiting } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { sessionKeys, swapSession } from './cache';
 import type { FlowMessage, SessionEvent, Transcript } from './types';
@@ -81,9 +82,28 @@ const readFrame = (data: unknown): Frame => {
   return { kind: 'other', data };
 };
 
+/** What a send that starts a session needs: who runs it, where, and its first message. */
+export interface StartInput {
+  readonly agentId: number;
+  readonly projectId: number;
+  readonly text: string;
+}
+
+/** What happens to a start: the hub names the session it created, or refuses with a reason. */
+export interface StartHandlers {
+  readonly onStarted: (sessionId: string, messageId: string) => void;
+  readonly onRefused: (message: string) => void;
+}
+
 export interface SessionSocket {
   /** Sends one client message; false when the socket is not open, so nothing was sent. */
   readonly send: (message: ClientMessage) => boolean;
+  /**
+   * Sends a send with no sessionId, which creates the session. The reply to it (`sent` naming the
+   * new session, or `error`) goes to `handlers`; false when the socket is not open, so nothing was
+   * sent. One start is in flight at a time.
+   */
+  readonly start: (input: StartInput, handlers: StartHandlers) => boolean;
 }
 
 interface SessionSocketOptions {
@@ -114,6 +134,42 @@ export const useSessionSocket = ({
   const subscribed = useRef(new Set<string>());
   const latestFollow = useRef(follow);
   latestFollow.current = follow;
+  // a start has no live state to wait in until the hub names its session, so it waits here
+  const pendingStart = useRef<({ at: number } & StartHandlers) | null>(null);
+
+  /**
+   * Replies come back in send order, so the next one belongs to the oldest unanswered send. The
+   * start is that send when no send in a session the page tracks was made before it.
+   */
+  const takeStart = (): ({ at: number } & StartHandlers) | null => {
+    const start = pendingStart.current;
+    if (start === null) {
+      return null;
+    }
+    const oldest = store === undefined ? null : oldestAwaiting(store.get());
+    if (oldest !== null && oldest.at < start.at) {
+      return null;
+    }
+    pendingStart.current = null;
+    return start;
+  };
+
+  /** The hub's answer to a send: to the start when that is the oldest send, else to its bubble. */
+  const onReply = (frame: Extract<Frame, { kind: 'sent' | 'refused' }>): void => {
+    const start = takeStart();
+    if (frame.kind === 'sent') {
+      if (start === null) {
+        store?.dispatch({ type: 'acked', sessionId: frame.sessionId, id: frame.id });
+      } else {
+        start.onStarted(frame.sessionId, frame.id);
+      }
+    } else if (start === null) {
+      store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
+      onRefused?.(frame.message);
+    } else {
+      start.onRefused(frame.message);
+    }
+  };
 
   const connection = useReconnectingSocket({
     onFrame: (data) => {
@@ -135,11 +191,8 @@ export const useSessionSocket = ({
           onFlow?.(frame.message);
           return;
         case 'sent':
-          store?.dispatch({ type: 'acked', sessionId: frame.sessionId, id: frame.id });
-          return;
         case 'refused':
-          store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
-          onRefused?.(frame.message);
+          onReply(frame);
           return;
         case 'other': {
           const row = readRowUpdated(frame.data);
@@ -159,6 +212,14 @@ export const useSessionSocket = ({
     },
     onOpen: (afterGap) => {
       subscribed.current.clear();
+      const lost = pendingStart.current;
+      if (afterGap && lost !== null) {
+        // the reply went with the old connection: the session may exist, and the list will show it
+        pendingStart.current = null;
+        lost.onRefused(
+          'The connection dropped before the hub answered, so it is not known whether the session started. Look for it in the list before you try again. What you wrote is still in the box.',
+        );
+      }
       if (afterGap) {
         store?.dispatch({ type: 'reset' });
         inBackground(client.invalidateQueries({ queryKey: sessionKeys.all }));
@@ -204,5 +265,13 @@ export const useSessionSocket = ({
 
   return {
     send: (message) => connection.send(JSON.stringify(message)),
+    start: (input, handlers) => {
+      const message: ClientMessage = { type: 'send', ...input };
+      if (!connection.send(JSON.stringify(message))) {
+        return false;
+      }
+      pendingStart.current = { at: Date.now(), ...handlers };
+      return true;
+    },
   };
 };

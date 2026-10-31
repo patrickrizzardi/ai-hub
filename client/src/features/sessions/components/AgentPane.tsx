@@ -11,7 +11,6 @@ import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
 import { StatusDot } from '@/components/ui/StatusDot';
-import { Tooltip } from '@/components/ui/Tooltip';
 import { useNow } from '@/lib/clock';
 import { formatUsdMicros } from '@/lib/duration';
 
@@ -20,6 +19,7 @@ import type { QueuedItem } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import { clockOf, treeNodes } from '../logic/present';
+import { PauseControls } from './PauseControls';
 import { SessionStream } from './SessionStream';
 
 interface AgentPaneProps {
@@ -33,6 +33,8 @@ interface AgentPaneProps {
   /** Sends `text` to the session; false when it could not be sent, so the draft stays. */
   readonly onSend: (sessionId: string, text: string) => boolean;
   readonly onStop: (sessionId: string) => void;
+  readonly onPause: (sessionId: string) => void;
+  readonly onResume: (sessionId: string) => void;
   readonly onForceSend: (sessionId: string, item: QueuedItem) => void;
 }
 
@@ -57,6 +59,7 @@ const Note = ({ children }: { readonly children: string }): ReactElement => (
  * (the session itself) and a finished agent show a note in its place.
  */
 const PaneFoot = ({
+  session,
   agent,
   isRoot,
   active,
@@ -64,7 +67,10 @@ const PaneFoot = ({
   onDraftChange,
   onSend,
   onStop,
+  onPause,
+  onResume,
 }: {
+  readonly session: SessionView;
   readonly agent: string;
   readonly isRoot: boolean;
   readonly active: boolean;
@@ -72,11 +78,14 @@ const PaneFoot = ({
   readonly onDraftChange: (draft: string) => void;
   readonly onSend: () => void;
   readonly onStop: () => void;
+  readonly onPause: () => void;
+  readonly onResume: () => void;
 }): ReactElement => {
   if (isRoot) {
     return <Note>This is your main chat. Message it from the box in the middle.</Note>;
   }
-  if (!active) {
+  // a paused agent is not finished: it keeps its box, and Resume
+  if (!active && session.pause === 'none') {
     return (
       <Note>{`${agent} has finished. Its session stays open: Open full to pick it up again.`}</Note>
     );
@@ -89,14 +98,16 @@ const PaneFoot = ({
       value={draft}
       onValueChange={onDraftChange}
       onSend={onSend}
+      {...(active ? { onStop } : {})}
       stopLabel="Stop"
-      onStop={onStop}
       actions={
-        <Tooltip content="Holds the agent before its next tool call. The hub has no pause yet, so this does nothing until it does.">
-          <Button variant="ghost" size="sm" aria-disabled="true" className="opacity-40">
-            Pause
-          </Button>
-        </Tooltip>
+        <PauseControls
+          session={session}
+          active={active}
+          onPause={onPause}
+          onResume={onResume}
+          size="sm"
+        />
       }
     />
   );
@@ -115,6 +126,8 @@ export const AgentPane = ({
   onSelect,
   onSend,
   onStop,
+  onPause,
+  onResume,
   onForceSend,
 }: AgentPaneProps): ReactElement => {
   const [, setParams] = useSearchParams();
@@ -194,6 +207,7 @@ export const AgentPane = ({
         />
       )}
       <PaneFoot
+        session={selected}
         agent={agentName(selected)}
         isRoot={isRoot}
         active={selected.state !== 'idle' || live.open}
@@ -205,6 +219,8 @@ export const AgentPane = ({
           }
         }}
         onStop={() => onStop(selected.id)}
+        onPause={() => onPause(selected.id)}
+        onResume={() => onResume(selected.id)}
       />
     </>
   );

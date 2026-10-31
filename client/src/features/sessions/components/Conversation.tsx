@@ -10,6 +10,7 @@ import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
 import type { SessionActions } from '../useSessionActions';
+import { PauseControls } from './PauseControls';
 import { SessionHeader } from './SessionHeader';
 import { SessionStream } from './SessionStream';
 
@@ -80,6 +81,15 @@ export const Conversation = ({
           }
         }}
         {...(actions.busy(session.id) ? { onStop: () => actions.stop(session.id) } : {})}
+        actions={
+          <PauseControls
+            session={session}
+            active={session.state !== 'idle' || live.open}
+            onPause={() => actions.pause(session.id)}
+            onResume={() => actions.resume(session.id)}
+            size="md"
+          />
+        }
         chips={
           <>
             <Badge tone="accent">{name}</Badge>

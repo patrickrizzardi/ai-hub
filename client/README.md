@@ -58,11 +58,14 @@ exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog`, `Tabs` (count badge
 (36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
 80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
 
-The session page's atoms: `UserMessage`, `QueuedMessage` (carries "Force send"),
+The session page's atoms: `UserMessage`, `QueuedMessage` (carries "Force send", or says "Held until
+resumed" while the session is paused),
 `AgentMessage` with `InterimLine` and `FinalAnswer`, `Markdown` (renders untrusted text: raw HTML is
 shown as code, images are not loaded), `CodeBlock` with `CopyButton`, `EventRow` under `ToolEvent`
 (with `ToolOutput`) and `ThinkingEvent`, `DispatchCard`, `AgentTree` (a `ListBox` of `ListItem`s with
-a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge; `variant="pane"` is the narrow box at the foot of the agent pane, with a slot for Pause) and `Legend`.
+a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge; `variant="pane"` is the narrow box at the foot of the agent pane, with a slot for Pause and Resume; `variant="panel"` fills the column of a form, and `sendLabel`, `sendTip` and `blockedReason` turn its Send into a gated button such as the start panel's "Start session") and `Legend`.
+`SegmentedControl` takes `look="cards"` for choices that carry a description and chips, as the start
+panel's agents do.
 
 Radix primitives supply the behaviour for dialog, tooltip, checkbox, tabs and select. Menus and
 dialogs sit on a 1px hairline ring rather than a drop shadow.
@@ -75,7 +78,10 @@ line and a chevron mean. Running reads every session over GET, keeps it live fro
 session rows (the Sessions page's cache) and `flow` messages, and takes a `projectId` to show one
 project's trees, which is how the Projects page will reuse it. `/library` edits agents, rules and runbooks. `/sessions` is the Sessions page: your sessions on the
 left (top-level only, with search, filter chips and sort), the open one's conversation in the middle,
-and the dispatch tree with the selected agent's stream on the right. It composes the session atoms
+and the dispatch tree with the selected agent's stream on the right. New session drafts a row at the top
+of the list and puts the start panel (agent, project, first message) in place of the conversation;
+the hub's `sent` for that first message names the session and the draft becomes it. Pause and Resume
+follow the session row's `pause` field. It composes the session atoms
 and the Library's list parts, and reads through the Library's request and socket plumbing
 (`features/library/api`). Its live state (what a turn is streaming, a message waiting for the agent)
 is folded by `features/sessions/logic/live.ts` and dropped once the transcript holds the turn.

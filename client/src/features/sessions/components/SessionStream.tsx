@@ -194,6 +194,7 @@ const Queued = ({
       step={`${doing}, ${formatElapsed(now - (tool?.startedAt ?? startedAt))}`}
       canForceSend={tool !== null && !item.interrupting}
       onForceSend={() => onForceSend(item)}
+      held={session.pause !== 'none'}
       fill={compact}
     />
   );
