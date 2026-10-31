@@ -39,6 +39,12 @@ export interface Scene {
   readonly boxes: Readonly<Record<string, Box>>;
   readonly lines: ReadonlyArray<RoutedLine>;
   readonly errors: ReadonlyArray<string>;
+  /**
+   * Lines that only found a path by going round: a delegate by a lane along the chart's edge, a
+   * consult round the outside of both seats. Worded as the error the line would have had, so an
+   * editor can refuse an edit that leaves a line needing one.
+   */
+  readonly detours: ReadonlyArray<string>;
 }
 
 /** A delegate sits at least this far below its delegator. */
@@ -119,6 +125,7 @@ export const segmentsOverlap = (s: Segment, t: Segment, tolerance: number): bool
 interface Sink {
   readonly lines: Array<RoutedLine>;
   readonly errors: Array<string>;
+  readonly detours: Array<string>;
 }
 
 interface Context {
@@ -156,6 +163,29 @@ interface Port {
   readonly straight: boolean;
 }
 
+/**
+ * A delegate's own shapes, before any detour: straight down when its port is over the child, else
+ * down, across on the first lane that is free, and down onto the child.
+ */
+const plainRoutes = function* (port: Port, bottom: number, top: number): Generator<Array<Point>> {
+  const { portX, targetX } = port;
+  if (port.straight) {
+    yield [
+      [portX, bottom],
+      [portX, top],
+    ];
+    return;
+  }
+  for (let y = bottom + LANE0; y <= top - LANE0; y += LANE_STEP) {
+    yield [
+      [portX, bottom],
+      [portX, y],
+      [targetX, y],
+      [targetX, top],
+    ];
+  }
+};
+
 /*
  * Delegate lines leave their parent's bottom edge, one port per line, spread evenly across the
  * edge. The ports are served straight lines first, then the left ones from the outside in, then the
@@ -167,7 +197,7 @@ const routeDelegates = (
   nameOf: (id: string) => string,
   sink: Sink,
 ): void => {
-  const { lines, errors } = sink;
+  const { lines, errors, detours } = sink;
   const byParent = new Map<string, Array<LineSpec>>();
   for (const spec of delegates) {
     byParent.set(spec.from, [...(byParent.get(spec.from) ?? []), spec]);
@@ -219,36 +249,20 @@ const routeDelegates = (
         errors.push(err);
         continue;
       }
-      let pts: Array<Point> | null = null;
-      if (port.straight) {
-        const direct: Array<Point> = [
-          [portX, bottom],
-          [portX, child.y],
-        ];
-        if (clear(ctx, direct, skip)) {
-          pts = direct;
-        }
-      } else {
-        for (let y = bottom + LANE0; y <= child.y - LANE0 && pts === null; y += LANE_STEP) {
-          const candidate: Array<Point> = [
-            [portX, bottom],
-            [portX, y],
-            [targetX, y],
-            [targetX, child.y],
-          ];
-          if (clear(ctx, candidate, skip)) {
-            pts = candidate;
-          }
+      let pts = firstClear(ctx, plainRoutes(port, bottom, child.y), skip);
+      const err = `The delegate line from ${nameOf(parentId)} to ${nameOf(port.spec.to)} has no clear path: another seat or line is in the way.`;
+      if (pts === null) {
+        // the simple shapes are blocked: go around the whole chart instead, by a lane along its edge
+        pts = firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip);
+        if (pts !== null) {
+          detours.push(err);
         }
       }
-      // the simple shapes are blocked: go around the whole chart instead, by a lane along its edge
-      pts ??= firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip);
       if (pts !== null) {
         claim(ctx, pts);
         lines.push({ ...base, pts });
         continue;
       }
-      const err = `The delegate line from ${nameOf(parentId)} to ${nameOf(port.spec.to)} has no clear path: another seat or line is in the way.`;
       lines.push({
         ...base,
         pts: port.straight
@@ -441,7 +455,7 @@ const routeConsults = (
   nameOf: (id: string) => string,
   sink: Sink,
 ): void => {
-  const { lines, errors } = sink;
+  const { lines, errors, detours } = sink;
   const plans = consults.map((spec) =>
     planConsult(spec, boxOf(ctx.boxes, spec.from), boxOf(ctx.boxes, spec.to)),
   );
@@ -471,20 +485,21 @@ const routeConsults = (
         },
         side,
       );
-    const pts =
-      firstClear(
-        ctx,
-        plan.mode === 'Z' ? zRoutes(xa, xb, y1, y2) : cRoutes({ xa, xb, y1, y2 }, plan.fromSide),
-        skip,
-      ) ??
-      firstClear(ctx, around('r'), skip) ??
-      firstClear(ctx, around('l'), skip);
+    const err = `The consult line from ${nameOf(plan.spec.from)} to ${nameOf(plan.spec.to)} has no clear path: another seat or line is in the way.`;
+    const planned = firstClear(
+      ctx,
+      plan.mode === 'Z' ? zRoutes(xa, xb, y1, y2) : cRoutes({ xa, xb, y1, y2 }, plan.fromSide),
+      skip,
+    );
+    const pts = planned ?? firstClear(ctx, around('r'), skip) ?? firstClear(ctx, around('l'), skip);
     if (pts !== null) {
+      if (planned === null) {
+        detours.push(err);
+      }
       claim(ctx, pts);
       lines.push({ ...base, pts });
       continue;
     }
-    const err = `The consult line from ${nameOf(plan.spec.from)} to ${nameOf(plan.spec.to)} has no clear path: another seat or line is in the way.`;
     lines.push({
       ...base,
       pts: near(y1, y2, 0.5)
@@ -514,10 +529,10 @@ export const routeScene = (
   nameOf: (id: string) => string,
 ): Scene => {
   const ctx: Context = { boxes, ids: Object.keys(boxes), taken: [] };
-  const sink: Sink = { lines: [], errors: [] };
+  const sink: Sink = { lines: [], errors: [], detours: [] };
   routeDelegates(ctx, delegates, nameOf, sink);
   routeConsults(ctx, consults, nameOf, sink);
-  return { boxes, lines: sink.lines, errors: sink.errors };
+  return { boxes, lines: sink.lines, errors: sink.errors, detours: sink.detours };
 };
 
 /**

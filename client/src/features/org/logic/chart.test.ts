@@ -57,9 +57,11 @@ test.each(rows)('checkLine: %s', (_name, candidate, expected) => {
   }
 });
 
-// Bug: a seat dropped onto another is saved and the two overlap for good. Tier: High (state logic).
-test('dropRefusal puts back a drop onto another seat and lets a clear one stay', () => {
+// Bug: a seat dropped onto another is saved and the two overlap for good, or a drop onto a line's
+// path is saved and the line detours round the whole chart instead of being put back. Tier: High (state logic).
+test('dropRefusal puts back a drop onto another seat or a line, and lets a clear one stay', () => {
   expect(dropRefusal(chart, 4, 0, 200)).toContain('would overlap');
+  expect(dropRefusal(chart, 4, 0, 304)).toContain('Seat 1 to Seat 2 has no clear path');
   expect(dropRefusal(chart, 4, 600, 200)).toBeNull();
 });
 

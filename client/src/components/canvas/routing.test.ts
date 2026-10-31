@@ -42,4 +42,6 @@ test('a delegate line with a seat on its straight path goes round the chart', ()
   const scene = routeScene(boxes, [{ id: 'd', from: 'lead', to: 'report' }], [], names);
   expect(sceneFaults(scene)).toEqual([]);
   expect(scene.lines[0]?.pts.length).toBeGreaterThan(4);
+  // flagged, so an editor can refuse an edit that needs it
+  expect(scene.detours).toHaveLength(1);
 });
