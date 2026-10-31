@@ -928,3 +928,27 @@
   `now` offset, and a turn id on transcript entries replacing the text match.
 - **Trigger** — A step line seen wrong after a reconnect (1), a new key scheme (2), a running time
   seen off by more than a few seconds (3), or the backend storing a turn id per entry (4).
+
+## Report-up noise: wake dispatchers from a task board watch, not from every settle
+
+- **What** — Today every dispatched session reports to its dispatcher each time it settles
+  (`server/modules/sessions/reports.ts`), and that cascades: a worker finishing phase 4 wakes its
+  tech lead, the lead dispatches phase 5 and settles, and the chief of staff is woken with "phase 4
+  done". On a ten-phase plan that is ten wake-ups of the most expensive model for news nobody asked
+  for. Patrick's design: a mechanical kanban/sprint board (his view in the UI, data in the db) that
+  every agent can use, and a `watch` hub tool. An agent watches a single task or a whole plan and is
+  woken only by status changes on what it watches. Statuses are forced mechanically: before a worker
+  ends its task it must set blocked, sent for review, done and so on, and leads move whole plans
+  through the same states. Each agent has a default watch level (task or plan) set on the agent in
+  the Library, applied when it never calls `watch`. Hold-over from the review of this: questions and
+  failures still wake the dispatcher whatever it watches, since neither can wait for a status
+  change.
+- **Why deferred** — Patrick's call: the board is his next big ask and its particulars are not
+  worked out; changing the report path now would be replaced by the watch tool. The interim
+  alternative (a per-dispatch "wake me on every report or only when done" switch keeping the latest
+  report per child) was considered and dropped in favour of this.
+- **Cost later** — Every settle-report keeps waking dispatchers until then, spending dispatcher
+  context on progress it did not ask for. Building it: the board's tables and routes, the forced
+  status step at a task's end, the `watch` tool and its default on the agent, and reports.ts
+  routing wake-ups through watches instead of every settle.
+- **Trigger** — Work starting on the kanban/sprint board or task management.
