@@ -911,3 +911,20 @@
   content blocks, or storing the tool entries as rows of their own at write time.
 - **Trigger** — A reload of a real long session taking over a second, or the next change to
   `transcript.ts`.
+
+## Sessions tool rows: four presentation shortcuts from the tool-events review
+
+- **What** — (1) The session list's step line (`present.ts` `stepLine`) reads live events only, so after
+  a reconnect it can disagree with the card and stream until the next tool call. (2) A child's card
+  is a fabricated `ToolCall` told apart by a `card-` key prefix (`transcript.ts` `cardCall`) rather
+  than its own atom kind. (3) A running call's time is the client clock minus the server's
+  `startedAt`, so clock skew shows as a wrong time. (4) Turn figures attach to the final answer whose
+  text matches the turn's last answer block; two turns ending in identical text could swap footers,
+  and a footer is dropped rather than misplaced whenever the text does not match.
+- **Why deferred** — None shows wrong work: (1) self-corrects on the next call, (2) holds while no
+  stored or live key starts with `card-`, (3) is presentation within normal clock drift, and (4)
+  needs the server to link a transcript entry to its turn, which the backend parked.
+- **Cost later** — Small each: read the transcript in `stepLine`, a `card` atom kind, a server
+  `now` offset, and a turn id on transcript entries replacing the text match.
+- **Trigger** — A step line seen wrong after a reconnect (1), a new key scheme (2), a running time
+  seen off by more than a few seconds (3), or the backend storing a turn id per entry (4).
