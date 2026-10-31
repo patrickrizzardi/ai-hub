@@ -29,6 +29,7 @@ const session = (
   asking: false,
   stale: false,
   staleItems: [],
+  pause: 'none',
 });
 
 const ids = (...ns: Array<number>): Array<string> => ns.map(uuid);

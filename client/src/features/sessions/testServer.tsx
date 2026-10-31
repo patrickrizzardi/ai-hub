@@ -50,6 +50,7 @@ export const sessionEntry = (
   asking: false,
   stale: false,
   staleItems: [],
+  pause: 'none',
   ownCostMicros: 420_000,
   subtreeCostMicros: 1_420_000,
   ...over,
