@@ -22,6 +22,9 @@ export const stateInfo: Record<RunState, { readonly label: string; readonly tip:
  * The definition every "Lead" badge carries. It never names an agent: a lead is a position (ui-
  * standards, Org chart), so any agent can hold it and the one you talk to with no project never does.
  */
+/** The states that want the user: shown in a tree's "needs you" count. */
+export const ATTENTION: ReadonlySet<RunState> = new Set<RunState>(['need', 'fail', 'stall']);
+
 export const LEAD_TIP =
   'Project lead: the session that crossed into this project. Its own project is set, and whatever dispatched it works outside the project, or you started it here. Any agent can be a lead; the agent you talk to with no project never is.';
 

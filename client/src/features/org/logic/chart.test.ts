@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import type { Drawing } from './chart';
-import { checkLine, dropRefusal, OWNER, placeSeats } from './chart';
+import type { DrawingScene } from './chart';
+import { checkLine, dropRefusal, faultsAdded, OWNER, placeSeats } from './chart';
 
 const seat = (id: number, x: number, y: number): Drawing['seats'][number] => ({
   id,
@@ -63,6 +64,21 @@ test('dropRefusal puts back a drop onto another seat or a line, and lets a clear
   expect(dropRefusal(chart, 4, 0, 200)).toContain('would overlap');
   expect(dropRefusal(chart, 4, 0, 304)).toContain('Seat 1 to Seat 2 has no clear path');
   expect(dropRefusal(chart, 4, 600, 200)).toBeNull();
+});
+
+// Bug: a line that already detoured is pushed into having no path at all, and the edit is accepted
+// because the detour and the error share their wording. Tier: High (state logic).
+test('faultsAdded refuses a detour turning into no path, and keeps a detour the chart had', () => {
+  const blocked =
+    'The delegate line from A to B has no clear path: another seat or line is in the way.';
+  const scene = (errors: Array<string>, detours: Array<string>): DrawingScene => ({
+    scene: { boxes: {}, lines: [], errors, detours },
+    errors,
+    bad: new Set(),
+  });
+  expect(faultsAdded(scene([], [blocked]), scene([blocked], []))).toEqual([blocked]);
+  expect(faultsAdded(scene([], [blocked]), scene([], [blocked]))).toEqual([]);
+  expect(faultsAdded(scene([], []), scene([], [blocked]))).toEqual([blocked]);
 });
 
 // Bug: seats made through the API have no position and stack at the origin, unreadable and

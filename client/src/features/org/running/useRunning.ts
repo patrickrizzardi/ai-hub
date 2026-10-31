@@ -206,7 +206,8 @@ export const useRunning = (projectId?: number): Running => {
   let status: Running['status'] = 'ready';
   if (all.isPending) {
     status = 'pending';
-  } else if (all.isError) {
+  } else if (all.isError && rows === undefined) {
+    // a failed refetch keeps the trees it already had; only a first load that failed is an error
     status = 'error';
   }
   return {
@@ -218,7 +219,9 @@ export const useRunning = (projectId?: number): Running => {
     scene,
     sessions,
     projectName,
-    flows,
+    // a flow whose line was never drawn has no animation to end it: drop it by age instead, so it
+    // never plays late when its line appears
+    flows: flows.filter((flow) => now - flow.at < FLOW_KEEP_MS),
     endFlow,
   };
 };

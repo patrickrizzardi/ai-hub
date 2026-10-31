@@ -14,6 +14,7 @@ import { OrgHeader } from '../OrgHeader';
 import { NODE_H, NODE_W } from './layout';
 import { RunningCanvas } from './RunningCanvas';
 import { RunningSide } from './RunningSide';
+import { ATTENTION } from './runStates';
 import { StateKey } from './StateKey';
 import type { Running } from './useRunning';
 import { useRunning } from './useRunning';
@@ -26,8 +27,6 @@ interface RunningViewProps {
   /** Shows only this project's trees: the Projects page's variant of the same view. */
   readonly projectId?: number;
 }
-
-const ATTENTION = new Set(['need', 'fail', 'stall']);
 
 /* The canvas, or the spinner and the error that stand in for it while the sessions load or fail to. */
 const Body = ({

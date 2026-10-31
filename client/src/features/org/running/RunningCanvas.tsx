@@ -15,6 +15,7 @@ import { formatUsdMicros } from '@/lib/duration';
 
 import { LineChip } from './LineChip';
 import { NODE_H, NODE_W } from './layout';
+import { ATTENTION } from './runStates';
 import { Age, SessionNode } from './SessionNode';
 import type { FlowItem, Running, RunningSession } from './useRunning';
 import { pathTo } from './useRunning';
@@ -132,8 +133,6 @@ const useArrivals = (ids: ReadonlyArray<string>, ready: boolean): ReadonlySet<st
   }, [ids, ready]);
   return seen?.fresh ?? new Set<string>();
 };
-
-const ATTENTION = new Set(['need', 'fail', 'stall']);
 
 const mapTones: Record<RunState, MapTone> = {
   run: 'run',
