@@ -2,6 +2,7 @@ import type { ContextBreakdown } from '../../../shared/validation/ContextBreakdo
 import { buildContextBreakdown } from '../claude/context/contextBreakdown';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
+import { scratchPath } from '../projects/workspace';
 import { ownedSession } from './sessions';
 
 /*
@@ -10,7 +11,9 @@ import { ownedSession } from './sessions';
  * the session stored when it started in place of what the chart says now (context/lineContext.ts,
  * org/reach.ts grantedHubTools), so a chart edit made after the start does not show here. Everything else in it is still read from the
  * agent as it is now: the hub does not yet record a session's rules, runbooks and definition (see
- * the resumed-session entry in .claude/plans/parked.md). The session must be the user's own.
+ * the resumed-session entry in .claude/plans/parked.md). A session started with no project is
+ * counted in its scratch folder, the folder its runs work in, instead of its agent's project folders.
+ * The session must be the user's own.
  */
 export const findSessionContext = async (userId: number, id: string): Promise<ContextBreakdown> => {
   const session = await ownedSession(userId, id);
@@ -21,5 +24,6 @@ export const findSessionContext = async (userId: number, id: string): Promise<Co
     await findAgent(userId, session.agentId),
     session.grantedHubTools,
     session.lineContext,
+    session.noProject ? scratchPath(session.id) : undefined,
   );
 };

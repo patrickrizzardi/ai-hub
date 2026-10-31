@@ -1040,3 +1040,18 @@
 - **Trigger** — An agent confused by a withdrawn ask after a take-back (1), a hub-woken run pushing
   the running total past the width limit (2), or a dispatched child of a hub-woken run that the
   owner's page does not show live (3).
+
+## Every migration test applies the whole chain, so the suite slows with each migration
+
+- **What** — Each migration test (`server/test/*-migration.test.ts`: 35, 41 to 45 so far) builds a
+  scratch database by applying every migration up to its own number before it tests that one, so a
+  new migration adds one more full-chain build to the parallel suite. The no-project builder measured
+  more client timeouts near the 1000 ms limit on its tree than at HEAD and suspects this CPU cost; it
+  was not proven.
+- **Why deferred** — The suite passes, the 1000 ms failures are client tests on a host at load 30 to
+  45, and the fix (a shared template database cloned per test, or one migration file testing several
+  steps) changes the harness every test file uses.
+- **Cost later** — A slower and flakier parallel suite with every migration, and each migration test
+  paying the same setup. The fix is one scratch database per run built once and cloned
+  (`CREATE DATABASE ... TEMPLATE`), which also lets `harness.ts` stop creating one per file.
+- **Trigger** — The next migration test, or a full-suite run that fails at 1000 ms on an idle host.

@@ -28,9 +28,12 @@ const SendSchema = v.variant('interrupt', [
  * What a client sends on the session socket (/api/v1/ws), one JSON object per frame, tagged by
  * `type`:
  *
- * send       a message to an agent. With no sessionId it starts a new session of agentId in
- *            projectId (both required then); with a sessionId it continues that session, in the
- *            agent and project the session was started with (agentId and projectId are ignored).
+ * send       a message to an agent. With no sessionId it starts a new session of agentId (required
+ *            then) in projectId, or, with no projectId, a session with no project: it runs in an
+ *            empty scratch folder of its own that is removed after each run, its view has projectId
+ *            null and noProject true (Session.ts), and it cannot consult an agent. With a sessionId
+ *            it continues that session, in the agent and project the session was started with
+ *            (agentId and projectId are ignored).
  *            The connection follows the session from then on. skipRelevance true sends the
  *            message without asking the relevance picker for rules (sessions/relevance.ts), for a
  *            continuation of the same task; absent or false, the picker runs. interrupt true, for

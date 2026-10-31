@@ -115,6 +115,7 @@ const toView = (
   title: session.title,
   agentId: session.agentId,
   projectId: session.projectId,
+  noProject: session.noProject,
   parentSessionId: session.parentSessionId,
   contextTokens: session.contextTokens,
   contextWindow: session.contextWindow,

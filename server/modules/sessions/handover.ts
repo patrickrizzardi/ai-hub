@@ -241,7 +241,8 @@ const noteFor = async (userId: number, session: Session, note: string): Promise<
       id: session.id,
       title: session.title,
       agentName: agent?.name ?? 'unknown',
-      projectName: project?.name ?? 'unknown',
+      // null: a session started with no project, which the note says in place of a name
+      projectName: session.noProject ? null : (project?.name ?? 'unknown'),
     },
     note,
   );

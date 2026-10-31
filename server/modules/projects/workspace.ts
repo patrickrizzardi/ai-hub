@@ -1,5 +1,6 @@
+import { mkdirSync, renameSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 /*
  * Where project workspaces live on disk. PROJECTS_ROOT (default /workspaces, a volume in
@@ -11,7 +12,18 @@ import { dirname, join, resolve } from 'node:path';
  * touches a workspace first asks isWorkspacePath: a stored path that is not a direct child of
  * PROJECTS_ROOT is refused, so a corrupted row can neither delete nor launch in a directory
  * elsewhere.
+ *
+ * A session started with no project (sessions/dispatch.ts) runs in a scratch folder instead:
+ * PROJECTS_ROOT/.scratch/<session id>, empty when each run starts and removed when the run closes.
+ * Its conversation is stored in the database (claude/sessionStore.ts), never in the folder, so
+ * nothing is lost with it, and the path stays the same for every run of the session. The scratch
+ * root is never a workspace (isWorkspacePath refuses it), so no project row can name it, launch in
+ * it or delete it; only isScratchPath admits a path under it, and only a session's own folder.
  */
+
+const SCRATCH_DIR = '.scratch';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // Read on every call rather than once at import, so a test can point it at a scratch directory.
 // Refuses the filesystem root: every top-level directory would then count as a workspace.
@@ -23,10 +35,63 @@ export const projectsRoot = (): string => {
 
 export const newWorkspacePath = (): string => join(projectsRoot(), crypto.randomUUID());
 
-// True only for a direct child of PROJECTS_ROOT, compared after resolving "." and ".." segments.
+// True only for a direct child of PROJECTS_ROOT, compared after resolving "." and ".." segments,
+// and never the scratch root.
 export const isWorkspacePath = (path: string): boolean => {
   const resolved = resolve(path);
-  return dirname(resolved) === projectsRoot() && resolved !== projectsRoot();
+  return (
+    dirname(resolved) === projectsRoot() &&
+    resolved !== projectsRoot() &&
+    basename(resolved) !== SCRATCH_DIR
+  );
+};
+
+const scratchRoot = (): string => join(projectsRoot(), SCRATCH_DIR);
+
+// The scratch folder of a session with no project; throws for anything but a session id.
+export const scratchPath = (sessionId: string): string => {
+  const id = sessionId.toLowerCase();
+  if (!UUID.test(id)) throw new Error('A scratch folder belongs to a session id');
+  return join(scratchRoot(), id);
+};
+
+// True only for a session's own scratch folder, compared after resolving "." and ".." segments.
+export const isScratchPath = (path: string): boolean => {
+  const resolved = resolve(path);
+  return dirname(resolved) === scratchRoot() && UUID.test(basename(resolved));
+};
+
+// Makes the session's scratch folder, and the scratch root with it; a folder already there is kept.
+export const makeScratch = (sessionId: string): string => {
+  const path = scratchPath(sessionId);
+  mkdirSync(path, { recursive: true });
+  return path;
+};
+
+/*
+ * Removes the session's scratch folder. Synchronous up to the rename that takes the folder off its
+ * path, so a run that starts right after this returns makes a fresh folder and never shares one that
+ * is being deleted; the deletion itself runs in the background under a name no session has. A folder
+ * already gone is nothing to remove. Never throws: it runs where a run has just closed.
+ */
+export const dropScratch = (sessionId: string): void => {
+  const path = scratchPath(sessionId);
+  const trash = join(scratchRoot(), `.removing-${crypto.randomUUID()}`);
+  try {
+    renameSync(path, trash);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+    console.error(`Removing scratch folder ${path} failed`, error);
+    return;
+  }
+  rm(trash, { recursive: true, force: true }).catch((error: unknown) => {
+    console.error(`Removing scratch folder ${trash} failed`, error);
+  });
+};
+
+// Removes everything under the scratch root, at start-up, when no run can be using it (main.ts).
+export const sweepScratch = async (): Promise<void> => {
+  await rm(scratchRoot(), { recursive: true, force: true });
 };
 
 // Removes a workspace directory. Returns false, and removes nothing, for a path that is not a
