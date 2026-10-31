@@ -144,7 +144,7 @@ export const SessionsPage = (): ReactElement => {
             onSelect={pick}
             onSend={actions.send}
             onStop={actions.stop}
-            onStopAndSend={actions.stopAndSend}
+            onForceSend={actions.forceSend}
           />
         )}
       </Panel>

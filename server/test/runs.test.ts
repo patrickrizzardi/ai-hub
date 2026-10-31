@@ -102,7 +102,7 @@ const startWith = (sessionId: string, turn: Turn): string => {
   turns.deliver(
     { sessionId, userId, agentId: 1 },
     'hello',
-    (_prompt, _resume, _carried, runId) => {
+    (_prompt, _resume, _carried, { runId }) => {
       started = runId;
       return turn;
     },
@@ -230,7 +230,7 @@ describe('how a run ends', () => {
     turns.startAfterStop(
       { sessionId, userId, agentId: 1 },
       'again',
-      (_prompt, _resume, _carried, runId) => {
+      (_prompt, _resume, _carried, { runId }) => {
         secondRunId = runId;
         return second.turn;
       },

@@ -4,6 +4,25 @@ import type { SessionEvent } from './SessionEvent';
 
 const SessionIdSchema = v.pipe(v.string(), v.uuid());
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const MessageTextSchema = v.pipe(v.string(), v.trim(), v.maxLength(100_000));
+
+const SendEntries = {
+  type: v.literal('send'),
+  sessionId: v.optional(SessionIdSchema),
+  agentId: v.optional(IdSchema),
+  projectId: v.optional(IdSchema),
+  skipRelevance: v.optional(v.boolean()),
+};
+
+// Text is required unless interrupt is true: an interrupt may carry only what is already queued.
+const SendSchema = v.variant('interrupt', [
+  v.object({ ...SendEntries, interrupt: v.literal(true), text: v.optional(MessageTextSchema) }),
+  v.object({
+    ...SendEntries,
+    interrupt: v.optional(v.literal(false)),
+    text: v.pipe(MessageTextSchema, v.nonEmpty('A message cannot be empty')),
+  }),
+]);
 
 /*
  * What a client sends on the session socket (/api/v1/ws), one JSON object per frame, tagged by
@@ -15,11 +34,19 @@ const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
  *            The connection follows the session from then on. skipRelevance true sends the
  *            message without asking the relevance picker for rules (sessions/relevance.ts), for a
  *            continuation of the same task; absent or false, the picker runs. interrupt true, for
-            a session whose turn is running, stops that turn's current step and delivers the
-            message at once in a new turn, with the hub's note that the step was interrupted and
-            any messages the stopped turn had not delivered yet (sessions/dispatch.ts); absent or
-            false, the message waits for the running turn's next tool boundary. With no turn
-            running it is an ordinary send.
+ *            a session whose turn is running, stops that turn's current step and delivers the
+ *            message at once in a new turn, with the hub's note that the step was interrupted and
+ *            any messages the stopped turn had not delivered yet (sessions/dispatch.ts); absent or
+ *            false, the message waits for the running turn's next tool boundary. With no turn
+ *            running it is an ordinary send.
+ *            `text` may be absent or empty only with interrupt true: the interrupt then stops the
+ *            step and carries the messages already sent into the turn and not yet taken (what a
+ *            client shows as queued), behind the same note, and sends no message of its own, so
+ *            nothing is delivered twice. It needs a sessionId, and it starts a new turn only when
+ *            it has something to carry; stopping a step with nothing queued is a stop, with no
+ *            note sent and no `sent` reply. Any other send without text is refused.
+ *            Each accepted send with text is answered with one `sent` message (below), to this
+ *            connection only.
  * cancel     stops the session's running turn; nothing happens when none is running
  * subscribe  follows a session's live events from now on, e.g. after a reconnect. Events sent
  *            while the client was away are not replayed: the client reloads the conversation over
@@ -28,20 +55,7 @@ const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.variant('type', [
-  v.object({
-    type: v.literal('send'),
-    sessionId: v.optional(SessionIdSchema),
-    agentId: v.optional(IdSchema),
-    projectId: v.optional(IdSchema),
-    text: v.pipe(
-      v.string(),
-      v.trim(),
-      v.nonEmpty('A message cannot be empty'),
-      v.maxLength(100_000),
-    ),
-    skipRelevance: v.optional(v.boolean()),
-    interrupt: v.optional(v.boolean()),
-  }),
+  SendSchema,
   v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('subscribe'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('ping') }),
@@ -73,9 +87,40 @@ export const FlowMessageSchema = v.object({
 export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
 
 /*
+ * `sent`: the answer to a send that carried text, once the hub has accepted the message: the
+ * session exists (a send without a sessionId has created it, and `sessionId` is its id) and the
+ * message has been handed to the agent, either into the session's running turn or as the first
+ * message of a turn it starts. Sent once per send, to the sending connection only, and no `sent`
+ * is sent for a send that was refused (that is an `error`) or for an interrupt with no text, which
+ * has no message of its own.
+ *
+ * `id` identifies the message in its turn. For a message that went into a running turn it is the
+ * `id` of the `messageDelivered` event that follows when the model takes the message, so a client
+ * matches its queued bubble by id. A message that started a turn (a new session's first message, a
+ * send with no turn running, an interrupt's message) is delivered by starting the turn, and no
+ * `messageDelivered` is sent for it; its `id` is the id the turn gave its first message.
+ *
+ * Order: `sent` comes before the `messageDelivered` of its id, before the `rulesInjected` of the
+ * message, and before every event of the turn the message starts, so for a new session it comes
+ * before every event of that session (the session's rowUpdated can come first). An interrupt's
+ * `sent` comes after the events that close the turn it stopped (turnEnd, turnInterrupted). A turn
+ * already running streams on meanwhile, so a mid-turn message's `sent` can follow that turn's
+ * events.
+ */
+export const SentMessageSchema = v.object({
+  type: v.literal('sent'),
+  sessionId: SessionIdSchema,
+  id: v.string(),
+});
+
+export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
+
+/*
  * What the server sends: the session events of every session the connection follows (each carries
  * its sessionId), plus
  *
+ * sent        the hub accepted a send with text (SentMessage below); sent to the connection that
+ *             sent it, never to the others following the session
  * subscribed  the connection now follows that session (after a subscribe)
  * pong        the answer to ping
  * error       a client message was refused; `message` is safe to show a user. A turn's own
@@ -91,6 +136,7 @@ export type ServerMessage =
   | SessionEvent
   | RowUpdatedMessage
   | FlowMessage
+  | SentMessage
   | { type: 'subscribed'; sessionId: string }
   | { type: 'pong' }
   | { type: 'error'; message: string };

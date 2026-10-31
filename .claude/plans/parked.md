@@ -338,24 +338,6 @@
 - **Trigger** — The first real classifier stop (compare its stream with the fixture in
   `server/test/turn-notices.test.ts`), or the SDK version in bun.lock moving past 0.3.312.
 
-## Stop and send delivers the queued message twice
-
-- **What** — The Sessions page sends a message typed mid-turn at once, so the CLI takes it at the
-  next tool boundary, and shows it as a queued bubble. Its "Stop and send" button then sends the
-  same text again with `interrupt` (the socket's `send` requires non-empty text). The interrupt
-  carries every message the stopped turn had not delivered, the queued one included, ahead of the
-  new message, so the agent receives the text twice and the reloaded transcript shows it twice. The
-  UI keeps one bubble and cannot prevent the second copy.
-- **Why deferred** — Fixing it is server work: `interrupt` with no `text` (or its own message type)
-  that stops the step and carries what is already queued. The UI branch cannot do that, and the
-  front-end alternatives are worse: holding the message back until the turn ends gives up the
-  mid-turn delivery, and a plain `cancel` first drops the queued message and sends no interrupt
-  note, so the agent is never told its command was killed.
-- **Cost later** — An agent that reads the same instruction twice may act on it twice, and every
-  Stop and send leaves a duplicate in the history.
-- **Trigger** — The next change to `sessions/dispatch.ts` or the socket's `send`, or the first
-  Stop and send that visibly doubles a message.
-
 ## A stopped generation's tokens and cost are reported as zero
 
 - **What** — When an interrupt (or a cancel) stops the model mid-generation, the SDK's result
@@ -849,17 +831,13 @@
   disabled with a tooltip. (3) The transcript carries no per-turn time, tokens or cost, so a final
   answer's footer is "Final answer" and Copy only. (4) The transcript does not say who sent a user
   message: a dispatched agent's first message is labelled with its dispatcher, a hub report "Hub",
-  anything else "You". (5) `send` has no answer carrying the message id, so a queued bubble is
-  matched to `messageDelivered` by order, and a message the agent was sent but never took (a plain
-  cancel drops it) is told apart only by the user's own Stop turn or a failed turn. (6) A new
-  session has no ack linking a `send` without a `sessionId` to the session it created, and no page
-  starts one; the list shows sessions that already exist.
+  anything else "You". (5) No page starts a new session; the list shows sessions that already exist.
 - **Why deferred** — Each is server or design work outside a front-end-only port of the approved
   mockup, and the page degrades to the true, smaller picture instead of inventing the missing data.
 - **Cost later** — Retrofitting is cheap per item (a new event, a column, an ack) but the page
-  carries workarounds until then: the order-matched queue and the dispatcher label can mislabel.
-- **Trigger** — Tool-call and dispatch events on the session socket (the first three), the next
-  change to the socket's `send` (the last two), or a mislabelled message report (the fourth).
+  carries workarounds until then: the dispatcher label can mislabel.
+- **Trigger** — Tool-call and dispatch events on the session socket (the first three), a page that
+  starts a session (the last), or a mislabelled message report (the fourth).
 
 ## Loose ends from pushing a session's state over the websocket
 

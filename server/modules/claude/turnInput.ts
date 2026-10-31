@@ -1,3 +1,4 @@
+import type { UUID } from 'node:crypto';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
 /*
@@ -5,7 +6,8 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
  * when its prompt is an AsyncIterable, so a turn's prompt is always fed through this queue instead
  * of being passed as a string.
  *
- * push enqueues a user message and returns the uuid it was stamped with; the SDK echoes that uuid
+ * push enqueues a user message and returns the uuid it was stamped with (the caller's, when it
+ * gives one, else a new one); the SDK echoes that uuid
  * in its command_lifecycle messages, which is how the caller learns the message was delivered.
  * priority 'next' folds the message into the running turn at the next tool boundary. close ends
  * the iterable once the queue is empty, and a push after close is dropped.
@@ -15,7 +17,7 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
  */
 export interface TurnInput {
   iterable: AsyncIterable<SDKUserMessage>;
-  push: (content: string | Array<string>, priority?: 'next') => string;
+  push: (content: string | Array<string>, priority?: 'next', uuid?: UUID) => string;
   close: () => void;
 }
 
@@ -52,8 +54,11 @@ export const createTurnInput = (): TurnInput => {
     }
   };
 
-  const push = (content: string | Array<string>, priority?: 'next'): string => {
-    const uuid = crypto.randomUUID();
+  const push = (
+    content: string | Array<string>,
+    priority?: 'next',
+    uuid: UUID = crypto.randomUUID(),
+  ): string => {
     if (!closed) {
       queue.push({
         type: 'user',

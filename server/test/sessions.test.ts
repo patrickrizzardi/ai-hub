@@ -46,6 +46,8 @@ interface RunnerCall {
   options: RunOptions;
   // ids of earlier messages the first message carries (ExecuteExtras.carried)
   carried: Array<string>;
+  // the id the first message is stamped with (ExecuteExtras.openingId)
+  openingId: string | undefined;
 }
 
 const calls: Array<RunnerCall> = [];
@@ -94,8 +96,13 @@ const held = new Map<string, HeldTurn>();
 const newestText = (prompt: TurnPrompt): string =>
   typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
 
-const stubRunner: typeof startTurn = (prompt, session, options, { emit, carried = [] }) => {
-  calls.push({ prompt, session, options, carried });
+const stubRunner: typeof startTurn = (
+  prompt,
+  session,
+  options,
+  { emit, carried = [], openingId },
+) => {
+  calls.push({ prompt, session, options, carried, openingId });
   const sent: Array<string> = [];
   const ids: Array<string> = [];
   const released = Promise.withResolvers<boolean>();
@@ -631,18 +638,20 @@ describe('a conversation over the session socket', () => {
   // id on the way from the runner to the client, a session row written without its owner, agent,
   // project or title, a second message that starts a fresh conversation, or runs another agent, in
   // another folder or under another title, instead of resuming, or a turn run with no title, which
-  // makes the CLI spend an API call of its own on one every turn.
+  // makes the CLI spend an API call of its own on one every turn; a new session's send answered
+  // with no `sent` naming the session it created, or after the session's first event.
   test(
     'streams a turn in order, then resumes the same session in the same agent and project',
     async () => {
       const u = await setUpUser();
       const socket = await opened(h.connect(u.user));
       const sessionId = await startSession(socket, u.agentId, u.projectId);
-      expect(socket.received.filter((m) => m.sessionId === sessionId)).toEqual(
-        stubEvents(sessionId).map((event) =>
+      expect(socket.received.filter((m) => m.sessionId === sessionId)).toEqual([
+        { type: 'sent', sessionId, id: expect.any(String) },
+        ...stubEvents(sessionId).map((event) =>
           event.type === 'turnEnd' ? { ...event, resultUuid: expect.any(String) } : event,
         ),
-      );
+      ]);
 
       socket.send({ type: 'send', sessionId, text: 'and again' });
       await socket.next(
@@ -1377,6 +1386,8 @@ describe('relevance-triggered rules', () => {
     const sessionId = started()?.session.id ?? '';
     const turn = held.get(sessionId);
     if (turn === undefined) throw new Error('no held turn');
+    // so a test that counts messages from here on does not meet this one's ack
+    await client.next((m) => m.type === 'sent' && m.sessionId === sessionId);
     return { sessionId, turn };
   };
 
@@ -1412,7 +1423,8 @@ describe('relevance-triggered rules', () => {
         expect(system.text).not.toContain('relevanceloginword');
         expect(picks.at(-1)?.message).toBe(text);
         expect(picks.at(-1)?.ruleIds.toSorted((x, y) => x - y)).toEqual([u.login, u.dependency]);
-        expect(socket.received.filter((m) => m.sessionId === sessionId)[0]).toEqual({
+        // after the `sent` of the message, before the turn's own events
+        expect(socket.received.filter((m) => m.sessionId === sessionId)[1]).toEqual({
           type: 'rulesInjected',
           sessionId,
           rules: [{ id: u.login, name: loginBody.name }],
@@ -1649,7 +1661,9 @@ describe('relevance-triggered rules', () => {
     // turn never delivered dropped, reordered, sent after the new one or not reported as carried;
     // the picked rule missing from the new message, or the picker run with skipRelevance; the
     // session's title (the stored user text) taking the note; turnInterrupted missing, sent for a
-    // turn that was not stopped, or arriving after the new turn's events.
+    // turn that was not stopped, or arriving after the new turn's events; a `sent` that is missing,
+    // carries another id than the turn gave the message (send()'s id for the queued one, the
+    // turn's opening id for the interrupt's own), or comes after the new turn's events.
     test.each([
       { case: 'stops a running turn', turn: 'running', queued: true, skip: false, noted: true },
       { case: 'with skipRelevance', turn: 'running', queued: false, skip: true, noted: true },
@@ -1666,6 +1680,9 @@ describe('relevance-triggered rules', () => {
           if (queued) {
             socket.send({ type: 'send', sessionId, text: 'queued first' });
             await eventually(async () => turn.sent.length === 1);
+            await socket.next(
+              (m) => m.type === 'sent' && m.sessionId === sessionId && m.id === turn.ids[0],
+            );
           }
           if (running === 'none') {
             turn.release();
@@ -1688,6 +1705,13 @@ describe('relevance-triggered rules', () => {
           expect(next?.prompt).toEqual(blocks.length === 1 ? sent : blocks);
           expect(next?.carried).toEqual(running === 'none' ? [] : turn.ids);
           expect(next?.session.resume).toBe(true);
+          await socket.next(
+            (m) =>
+              m.type === 'sent' &&
+              m.sessionId === sessionId &&
+              m.id === next?.openingId &&
+              socket.received.indexOf(m) >= before,
+          );
           expect(turn.cancelled()).toBe(running !== 'none');
           expect(picks.length).toBe(picksBefore + (skip ? 0 : 1));
           await socket.next(
@@ -1703,6 +1727,7 @@ describe('relevance-triggered rules', () => {
           expect(typesAfter(socket, sessionId, before)).toEqual([
             ...stopped,
             ...(noted ? ['turnInterrupted'] : []),
+            'sent',
             ...handover,
             ...stubEvents(sessionId).map((e) => e.type),
           ]);
@@ -1752,6 +1777,55 @@ describe('relevance-triggered rules', () => {
       },
       LIVENESS,
     );
+
+    // Medium tier. Bug caught: "Stop and send" delivering the message the page had already queued
+    // twice, because an interrupt needed text of its own: with none it carries the queued message
+    // once behind the note, adds no message, asks no picker and sends no `sent`; with nothing queued
+    // it only stops the step and starts no turn.
+    test('an interrupt with no text carries what is queued once and sends nothing of its own', async () => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const { sessionId, turn } = await heldSession(socket, u);
+        socket.send({ type: 'send', sessionId, text: 'queued first' });
+        await eventually(async () => turn.sent.length === 1);
+        await socket.next((m) => m.type === 'sent' && m.id === turn.ids[0]);
+        pickWith = picking(u.login);
+        const picksBefore = picks.length;
+        const before = socket.received.length;
+        socket.send({ type: 'send', sessionId, interrupt: true });
+        await eventually(async () => runsOf(sessionId).length === 2);
+        expect(runsOf(sessionId)[1]?.prompt).toEqual([INTERRUPT_NOTE_BLOCK, 'queued first']);
+        expect(runsOf(sessionId)[1]?.carried).toEqual(turn.ids);
+        expect(picks.length).toBe(picksBefore);
+        await socket.next(
+          (m) =>
+            m.type === 'turnEnd' &&
+            m.sessionId === sessionId &&
+            typesAfter(socket, sessionId, before).filter((t) => t === 'turnEnd').length === 2,
+        );
+        const events = stubEvents(sessionId).map((e) => e.type);
+        expect(typesAfter(socket, sessionId, before)).toEqual([
+          ...events,
+          'turnInterrupted',
+          ...events,
+        ]);
+
+        pickWith = pickNothing;
+        const alone = await heldSession(socket, u);
+        const aloneBefore = socket.received.length;
+        socket.send({ type: 'send', sessionId: alone.sessionId, interrupt: true, text: '' });
+        await socket.next((m) => m.type === 'turnInterrupted' && m.sessionId === alone.sessionId);
+        expect(alone.turn.cancelled()).toBe(true);
+        expect(runsOf(alone.sessionId)).toHaveLength(1);
+        expect(typesAfter(socket, alone.sessionId, aloneBefore)).toEqual([
+          ...events,
+          'turnInterrupted',
+        ]);
+      } finally {
+        await socket.close();
+      }
+    });
   });
 });
 

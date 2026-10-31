@@ -61,7 +61,7 @@ export const Conversation = ({
         dispatcher={null}
         selectedAgentId={selectedAgentId}
         onSelectAgent={onSelectAgent}
-        onStopAndSend={(item) => actions.stopAndSend(session.id, item)}
+        onForceSend={(item) => actions.forceSend(session.id, item)}
       />
       {actions.problem === null ? null : (
         <div className="mx-auto w-full max-w-[760px] flex-none px-4">

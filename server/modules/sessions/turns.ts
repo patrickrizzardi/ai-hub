@@ -1,3 +1,4 @@
+import type { UUID } from 'node:crypto';
 import { publicMessage, TurnError } from '../claude/execute';
 import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
 import { sessionIdle, sessionRunning } from './liveAgents';
@@ -23,6 +24,10 @@ import { openRun } from './runLog';
  * stopped turn and the next, or a re-delivery of undelivered messages, never counts as settled.
  * Two signals go to whoever listens (sessions/reports.ts): every turn's end, with its outcome and
  * how long it ran, and every settle, always after the end of the turn that caused it.
+ *
+ * deliver and startAfterStop tell their caller the id of the message they took (OnSent): the id
+ * send() returned for a message that went into the running turn, else the openingId minted here for
+ * the turn they start, so the sender can be answered before any event of the message's turn.
  *
  * Every turn started here is also recorded in the runs table (runLog.ts): its row is opened when
  * the turn starts and closed when the turn ends, under the run id the turn is started with, so
@@ -82,13 +87,24 @@ export const onSettled = (listener: SettleListener): void => {
 // Starts a turn of the session with this first message: resume false only for a session's very
 // first turn, which creates its transcript. carried: the ids of earlier messages the first message
 // holds, reported delivered when it starts (claude/execute.ts). runId: the id the turn's run is
-// recorded under, which its API requests carry too.
+// recorded under, which its API requests carry too. openingId: the id the first message is stamped
+// with, the one the sender was told (OnSent).
 export type StartTurn = (
   prompt: TurnPrompt,
   resume: boolean,
   carried: Array<string>,
-  runId: string,
+  ids: { runId: string; openingId: UUID },
 ) => Turn;
+
+// Told the id of the message a deliver or startAfterStop took: once, synchronously, before the turn
+// it starts begins (so before any event of it), or right after the running turn's send() returned
+// the id (so before that turn can report the message delivered).
+export type OnSent = (id: string) => void;
+
+// Who a message is for, and who is told its id.
+export interface Delivery extends Owned {
+  onSent?: OnSent | undefined;
+}
 
 export const runningTurn = (sessionId: string): Turn | undefined => running.get(sessionId)?.turn;
 
@@ -154,12 +170,14 @@ interface Opening {
 }
 
 const register = (
-  { sessionId, userId, agentId }: Owned,
+  { sessionId, userId, agentId, onSent }: Delivery,
   start: StartTurn,
   { prompt, resume, carried }: Opening,
 ): void => {
   const runId = crypto.randomUUID();
-  const turn = start(prompt, resume, carried, runId);
+  const openingId = crypto.randomUUID();
+  onSent?.(openingId);
+  const turn = start(prompt, resume, carried, { runId, openingId });
   running.set(sessionId, { turn, userId });
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
@@ -201,16 +219,20 @@ const register = (
   );
 };
 
-// Returns where the message went: into the running turn ('sent') or a turn it started.
+// Returns where the message went: into the running turn ('sent') or a turn it started. onSent is
+// told the message's id either way (OnSent); the re-delivery of a turn's leftovers passes none.
 export const deliver = (
-  { sessionId, userId, agentId }: Owned,
+  { sessionId, userId, agentId, onSent }: Delivery,
   text: string,
   start: StartTurn,
   resume: boolean,
 ): 'sent' | 'started' => {
-  const current = running.get(sessionId)?.turn;
-  if (current !== undefined && current.send(text) !== null) return 'sent';
-  register({ sessionId, userId, agentId }, start, { prompt: text, resume, carried: [] });
+  const id = running.get(sessionId)?.turn.send(text) ?? null;
+  if (id !== null) {
+    onSent?.(id);
+    return 'sent';
+  }
+  register({ sessionId, userId, agentId, onSent }, start, { prompt: text, resume, carried: [] });
   return 'started';
 };
 
@@ -246,7 +268,7 @@ export const stopTurn = (sessionId: string): Promise<StoppedTurn> | null => {
  * on one session, so it throws instead of starting a second.
  */
 export const startAfterStop = (
-  { sessionId, userId, agentId }: Owned,
+  { sessionId, userId, agentId, onSent }: Delivery,
   prompt: TurnPrompt,
   start: StartTurn,
   carried: Array<string>,
@@ -254,5 +276,5 @@ export const startAfterStop = (
   if (running.has(sessionId)) {
     throw new Error(`Session ${sessionId} has a running turn after an interrupt stopped it`);
   }
-  register({ sessionId, userId, agentId }, start, { prompt, resume: true, carried });
+  register({ sessionId, userId, agentId, onSent }, start, { prompt, resume: true, carried });
 };

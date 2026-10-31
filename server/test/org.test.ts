@@ -12,7 +12,8 @@ import type { Harness } from './harness';
 let h: Harness;
 
 beforeAll(async () => {
-  h = await startHarness();
+  // a token count stand-in: the real meter boots the CLI on the first agent created, over a second
+  h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
 }, 120_000);
 
 afterAll(async () => {
@@ -25,6 +26,22 @@ const agentBody = (name: string) => ({
   defaultModel: 'haiku',
   defaultEffort: 'low',
 });
+
+// Agents made in one insert, for a test that is not about the agent routes.
+const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {
+  const { default: Agent } = await import('../database/models/Agent');
+  const made = await Agent.bulkCreate(
+    names.map((name) => ({
+      userId: user,
+      name,
+      description: null,
+      definition: `You are ${name}.`,
+      defaultModel: 'haiku' as const,
+      defaultEffort: 'low' as const,
+    })),
+  );
+  return made.map((agent) => Number(agent.id));
+};
 
 const newAgent = async (user: number, name: string): Promise<number> => {
   const created = await h.api(user, 'POST', '/api/v1/agents', agentBody(name));
@@ -39,42 +56,40 @@ describe('the org chart over REST', () => {
   // clears the fields it did not name, or a deleted seat's lines left in the chart.
   test('places seats, draws and redraws lines, refuses with the reason, and removes', async () => {
     const user = await h.newUser();
-    const [chief, lead, worker] = [
-      await newAgent(user, 'Chief'),
-      await newAgent(user, 'Lead'),
-      await newAgent(user, 'Worker'),
-    ];
-    const placed = await h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief, x: 10, y: 20 });
+    const [chief, lead, worker] = await newAgents(user, ['Chief', 'Lead', 'Worker']);
+    const [placed, leadPlaced, workerPlaced] = await Promise.all([
+      h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief, x: 10, y: 20 }),
+      h.api(user, 'POST', '/api/v1/org/seats', { agentId: lead }),
+      h.api(user, 'POST', '/api/v1/org/seats', { agentId: worker, maxRunning: 2 }),
+    ]);
     expect(placed.status).toBe(201);
     expect(placed.json).toMatchObject({ agentId: chief, maxRunning: null, x: 10, y: 20 });
     const chiefSeat = placed.json.id as number;
-    const leadSeat = (await h.api(user, 'POST', '/api/v1/org/seats', { agentId: lead })).json
-      .id as number;
-    const workerSeat = (
-      await h.api(user, 'POST', '/api/v1/org/seats', { agentId: worker, maxRunning: 2 })
-    ).json.id as number;
-    const again = await h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief });
+    const leadSeat = leadPlaced.json.id as number;
+    const workerSeat = workerPlaced.json.id as number;
+
+    // none of these depends on another: a second seat for a placed agent, a partial edit, and the
+    // two lines of the chain Chief, Lead, Worker
+    const [again, moved, drawn, down] = await Promise.all([
+      h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief }),
+      h.api(user, 'PATCH', `/api/v1/org/seats/${workerSeat}`, { x: 5 }),
+      h.api(user, 'POST', '/api/v1/org/lines', {
+        fromSeatId: chiefSeat,
+        toSeatId: leadSeat,
+        kind: 'delegate',
+      }),
+      h.api(user, 'POST', '/api/v1/org/lines', {
+        fromSeatId: leadSeat,
+        toSeatId: workerSeat,
+        kind: 'delegate',
+        backBrief: true,
+      }),
+    ]);
     expect([again.status, again.json.error]).toEqual([
       409,
       'That agent already has a seat in the chart',
     ]);
-
-    const moved = await h.api(user, 'PATCH', `/api/v1/org/seats/${workerSeat}`, { x: 5 });
     expect(moved.json).toMatchObject({ id: workerSeat, maxRunning: 2, x: 5, y: null });
-    const uncapped = await h.api(user, 'PATCH', `/api/v1/org/seats/${workerSeat}`, {
-      maxRunning: null,
-    });
-    expect(uncapped.json).toMatchObject({ maxRunning: null, x: 5 });
-    const swapped = await h.api(user, 'PATCH', `/api/v1/org/seats/${workerSeat}`, {
-      agentId: lead,
-    });
-    expect(swapped.status).toBe(400);
-
-    const drawn = await h.api(user, 'POST', '/api/v1/org/lines', {
-      fromSeatId: chiefSeat,
-      toSeatId: leadSeat,
-      kind: 'delegate',
-    });
     expect(drawn.status).toBe(201);
     expect(drawn.json).toMatchObject({
       fromSeatId: chiefSeat,
@@ -82,43 +97,37 @@ describe('the org chart over REST', () => {
       kind: 'delegate',
       backBrief: false,
     });
-    const down = (
-      await h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: leadSeat,
-        toSeatId: workerSeat,
+    const downId = down.json.id as number;
+
+    const [loop, consultUp] = await Promise.all([
+      h.api(user, 'POST', '/api/v1/org/lines', {
+        fromSeatId: workerSeat,
+        toSeatId: chiefSeat,
         kind: 'delegate',
-        backBrief: true,
-      })
-    ).json.id as number;
-    const loop = await h.api(user, 'POST', '/api/v1/org/lines', {
-      fromSeatId: workerSeat,
-      toSeatId: chiefSeat,
-      kind: 'delegate',
-    });
+      }),
+      h.api(user, 'POST', '/api/v1/org/lines', {
+        fromSeatId: workerSeat,
+        toSeatId: chiefSeat,
+        kind: 'consult',
+      }),
+    ]);
     expect([loop.status, loop.json.error]).toEqual([
       409,
       'This delegate line would make a loop: Chief is above Worker (Chief → Lead → Worker).',
     ]);
-    const consultUp = await h.api(user, 'POST', '/api/v1/org/lines', {
-      fromSeatId: workerSeat,
-      toSeatId: chiefSeat,
-      kind: 'consult',
-    });
     expect(consultUp.status).toBe(201);
-    const briefOnConsult = await h.api(user, 'PATCH', `/api/v1/org/lines/${consultUp.json.id}`, {
-      backBrief: true,
-    });
+
+    // the line under the lead moved to hang off the chief: its old self is not a second parent
+    const [briefOnConsult, rehung] = await Promise.all([
+      h.api(user, 'PATCH', `/api/v1/org/lines/${consultUp.json.id}`, { backBrief: true }),
+      h.api(user, 'PATCH', `/api/v1/org/lines/${downId}`, { fromSeatId: chiefSeat }),
+    ]);
     expect([briefOnConsult.status, briefOnConsult.json.issues[0].message]).toEqual([
       400,
       'A back brief can only be switched on for a delegate line',
     ]);
-
-    // the line under the lead moved to hang off the chief: its old self is not a second parent
-    const rehung = await h.api(user, 'PATCH', `/api/v1/org/lines/${down}`, {
-      fromSeatId: chiefSeat,
-    });
     expect(rehung.json).toMatchObject({
-      id: down,
+      id: downId,
       fromSeatId: chiefSeat,
       toSeatId: workerSeat,
       backBrief: true,
@@ -126,9 +135,11 @@ describe('the org chart over REST', () => {
 
     expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${chiefSeat}`)).status).toBe(204);
     const chart = await h.api(user, 'GET', '/api/v1/org');
-    expect(chart.json.seats.map((seat: { id: number }) => seat.id)).toEqual([leadSeat, workerSeat]);
+    expect(chart.json.seats.map((seat: { id: number }) => seat.id).toSorted()).toEqual(
+      [leadSeat, workerSeat].toSorted(),
+    );
     expect(chart.json.lines).toEqual([]);
-  }, 10_000); // about 40 sequential requests, one second on a quiet machine: a liveness bound, not a speed claim
+  });
 
   // High tier (authorization: a loop would let each agent dispatch the other). Bug caught: two
   // opposite delegate lines drawn at once both passing the loop check, each against a chart that

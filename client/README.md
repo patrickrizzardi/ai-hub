@@ -58,7 +58,7 @@ exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog`, `Tabs` (count badge
 (36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
 80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
 
-The session page's atoms: `UserMessage`, `QueuedMessage` (carries the confirmed "Stop and send"),
+The session page's atoms: `UserMessage`, `QueuedMessage` (carries "Force send"),
 `AgentMessage` with `InterimLine` and `FinalAnswer`, `Markdown` (renders untrusted text: raw HTML is
 shown as code, images are not loaded), `CodeBlock` with `CopyButton`, `EventRow` under `ToolEvent`
 (with `ToolOutput`) and `ThinkingEvent`, `DispatchCard`, `AgentTree` (a `ListBox` of `ListItem`s with

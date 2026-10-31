@@ -26,7 +26,7 @@ import { noteMessageDelivered } from './questions';
 import { noteActivity, noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { deliver, holdSession, runningTurn, startAfterStop, stopTurn } from './turns';
-import type { Owned, StartTurn, StoppedTurn } from './turns';
+import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
 
 /*
  * A user's message to an agent: one turn of one of the user's agents, inside one of that agent's
@@ -72,6 +72,22 @@ import type { Owned, StartTurn, StoppedTurn } from './turns';
  * turn with no note, anything left undelivered ahead of it in the same first message. With no turn
  * running, or one that ended before the cancel was sent, it is a plain send.
  *
+ * An interrupt may have no text (an empty text): it has no message of its own, so the picker is not
+ * asked and nothing is added after the carried messages. It stops the running step and starts the
+ * next turn with the note and the messages the stopped turn had not delivered, exactly as above, and
+ * only when there are some: with nothing to carry it is a stop alone (turnInterrupted, no turn
+ * after it), and with no turn running it does nothing. This is how a client that already sent its
+ * message mid-turn stops the step without sending the same text twice.
+ *
+ * onSent(sessionId, id) is told, once per message with text, the id the message has in its turn,
+ * after the session exists and the message has been handed over: the id send() gave it when it went
+ * into the running turn (the id its messageDelivered carries), else the id the turn it starts gave
+ * its first message (no messageDelivered is reported for that one). It runs before the message's
+ * rulesInjected and before any event of the turn the message starts, and before the running turn
+ * can report the message delivered; for an interrupt it follows the stopped turn's turnInterrupted.
+ * It is how the socket answers its `sent` to the sending connection alone (ws/sessions.ts); hub
+ * dispatches pass none.
+ *
  * attach(sessionId) runs once every check has passed and before any event: it is how the caller
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
@@ -104,8 +120,12 @@ export type Runner = typeof startTurn;
 // Either a new session of this agent in this project, or a session the user already has.
 export type DispatchTarget = { sessionId: string } | { agentId: number; projectId: number };
 
+// What onSent is told (see the header).
+export type Sent = (sent: { sessionId: string; id: string }) => void;
+
 export type DispatchInput = DispatchTarget & {
   userId: number;
+  // empty only with interrupt (see the header); a new session needs text
   text: string;
   // a new session only: the session whose agent dispatched it through the hub tools
   parentSessionId?: string;
@@ -118,6 +138,8 @@ export type DispatchInput = DispatchTarget & {
   skipRelevance?: boolean;
   // true stops the running turn and delivers the message at once (see the header)
   interrupt?: boolean;
+  // told the message's id once it is handed over (see the header)
+  onSent?: Sent;
   attach: (sessionId: string) => Emit;
 };
 
@@ -150,11 +172,12 @@ export const sessionTitle = (text: string): string =>
 
 const turnStarter =
   ({ sessionId, accountId, options, mode, emit }: TurnSetup, runner: Runner): StartTurn =>
-  (prompt, resume, carried, runId) => {
+  (prompt, resume, carried, { runId, openingId }) => {
     noteRunMode(sessionId, mode);
     return runner(prompt, { accountId, id: sessionId, resume }, options, {
       emit: noting(emit),
       runId,
+      openingId,
       ...(carried.length === 0 ? {} : { carried }),
     });
   };
@@ -195,6 +218,8 @@ interface Handover {
   skipRelevance: boolean;
   interrupt: boolean;
   emit: Emit;
+  // tells the sender the message's id; absent when the dispatch gave no onSent
+  onSent: OnSent | undefined;
   // makes the starter of a new turn; called only when the message has to start one
   prepare: () => Promise<StartTurn>;
   resume: boolean;
@@ -204,29 +229,37 @@ interface NextTurn {
   sessionId: string;
   userId: number;
   agentId: number;
-  // the message as the agent receives it, rules appended
-  text: string;
+  // the message as the agent receives it, rules appended; null for an interrupt with no text
+  text: string | null;
   start: StartTurn;
   emit: Emit;
+  onSent: OnSent | undefined;
 }
+
+// onSent for dispatch.ts's callers, bound to the session the message is for.
+const reportTo = (sessionId: string, onSent: Sent | undefined): OnSent | undefined =>
+  onSent === undefined ? undefined : (id) => onSent({ sessionId, id });
 
 /*
  * Starts the turn that follows an interrupt (step 3 of the header): the note only when the stop
- * landed, then what the stopped turn left undelivered, then the message.
+ * landed, then what the stopped turn left undelivered, then the message when there is one. An
+ * interrupt with no text and nothing undelivered starts no turn: the stop stands alone.
  */
 const startInterrupted = (
   { cancelled, undelivered }: StoppedTurn,
-  { sessionId, userId, agentId, text, start, emit }: NextTurn,
-): 'started' => {
+  { sessionId, userId, agentId, text, start, emit, onSent }: NextTurn,
+): 'started' | 'stopped' => {
   if (cancelled) emit({ type: 'turnInterrupted', sessionId });
+  if (text === null && undelivered.length === 0) return 'stopped';
   const texts = [
     ...(cancelled ? [INTERRUPT_NOTE_BLOCK] : []),
     ...undelivered.map((message) => message.text),
-    text,
+    ...(text === null ? [] : [text]),
   ];
+  const [only] = texts;
   startAfterStop(
-    { sessionId, userId, agentId },
-    texts.length === 1 ? text : texts,
+    { sessionId, userId, agentId, onSent },
+    texts.length === 1 && only !== undefined ? only : texts,
     start,
     undelivered.map((message) => message.id),
   );
@@ -235,14 +268,17 @@ const startInterrupted = (
 
 // Into the running turn, or as a new turn when there is none (or it ended meanwhile).
 const sendOrStart = async (
-  { sessionId, userId, agentId }: Owned,
+  { sessionId, userId, agentId, onSent }: Delivery,
   text: string,
   prepare: () => Promise<StartTurn>,
   resume: boolean,
 ): Promise<'sent' | 'started'> => {
-  const current = runningTurn(sessionId);
-  if (current !== undefined && current.send(text) !== null) return 'sent';
-  return deliver({ sessionId, userId, agentId }, text, await prepare(), resume);
+  const id = runningTurn(sessionId)?.send(text) ?? null;
+  if (id !== null) {
+    onSent?.(id);
+    return 'sent';
+  }
+  return deliver({ sessionId, userId, agentId, onSent }, text, await prepare(), resume);
 };
 
 /*
@@ -253,30 +289,48 @@ const sendOrStart = async (
  * once the message is handed over, before any event of the turn it starts.
  */
 const handOver = async (
-  { userId, agentId, sessionId, text, skipRelevance, interrupt, emit, prepare, resume }: Handover,
+  {
+    userId,
+    agentId,
+    sessionId,
+    text,
+    skipRelevance,
+    interrupt,
+    emit,
+    onSent,
+    prepare,
+    resume,
+  }: Handover,
   rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
   picker: RulePicker,
 ): Promise<void> => {
+  // an interrupt with no text has no message to pick rules for or to send (see the header)
+  const textless = text === '';
   // The next turn's options are built before the cancel, so a failure there stops nothing; then the
   // cancel goes out ahead of the pick.
   const next = interrupt && runningTurn(sessionId) !== undefined ? await prepare() : null;
   const stopping = next === null ? null : stopTurn(sessionId);
   const [picked, stopped] = await Promise.all([
-    pickRelevantRules({ userId, agentId, sessionId, text, rules, skip: skipRelevance }, picker),
+    pickRelevantRules(
+      { userId, agentId, sessionId, text, rules, skip: skipRelevance || textless },
+      picker,
+    ),
     stopping,
   ]);
+  if (textless && (stopped === null || next === null)) return;
   const where =
     stopped !== null && next !== null
       ? startInterrupted(stopped, {
           sessionId,
           userId,
           agentId,
-          text: picked.text,
+          text: textless ? null : picked.text,
           start: next,
           emit,
+          onSent: textless ? undefined : onSent,
         })
       : await sendOrStart(
-          { sessionId, userId, agentId },
+          { sessionId, userId, agentId, onSent },
           picked.text,
           async () => next ?? prepare(),
           resume,
@@ -330,6 +384,7 @@ const startSession = async (
     title: givenTitle,
     skipRelevance = false,
     interrupt = false,
+    onSent,
     attach,
   }: DispatchInput & { agentId: number; projectId: number },
   runner: Runner,
@@ -381,6 +436,7 @@ const startSession = async (
         skipRelevance,
         interrupt,
         emit,
+        onSent: reportTo(id, onSent),
         prepare: async (): Promise<StartTurn> => Promise.resolve(start),
         resume: false,
       },
@@ -400,6 +456,7 @@ const continueSession = async (
     mode,
     skipRelevance = false,
     interrupt = false,
+    onSent,
     attach,
   }: DispatchInput & { sessionId: string },
   runner: Runner,
@@ -455,6 +512,7 @@ const continueSession = async (
         skipRelevance,
         interrupt,
         emit,
+        onSent: reportTo(session.id, onSent),
         prepare: ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
         resume: true,
       },

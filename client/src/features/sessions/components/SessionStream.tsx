@@ -37,8 +37,8 @@ interface SessionStreamProps {
   readonly compact?: boolean;
   readonly selectedAgentId: string;
   readonly onSelectAgent: (id: string) => void;
-  /** Stop and send was confirmed for a queued message. */
-  readonly onStopAndSend: (item: QueuedItem) => void;
+  /** Force send was pressed for a queued message. */
+  readonly onForceSend: (item: QueuedItem) => void;
 }
 
 /** A dispatch card for one session below this one, kept current by its pushed row. */
@@ -101,14 +101,14 @@ const Queued = ({
   live,
   agent,
   compact,
-  onStopAndSend,
+  onForceSend,
 }: {
   readonly item: QueuedItem;
   readonly session: SessionView;
   readonly live: LiveSession;
   readonly agent: string;
   readonly compact: boolean;
-  readonly onStopAndSend: (item: QueuedItem) => void;
+  readonly onForceSend: (item: QueuedItem) => void;
 }): ReactElement => {
   const now = useNow();
   const busy = live.open || session.state !== 'idle';
@@ -127,8 +127,8 @@ const Queued = ({
       source={item.text}
       agent={agent}
       step={`${doing}, ${formatElapsed(now - startedAt)}`}
-      canStopAndSend={busy && !item.interrupting}
-      onStopAndSend={() => onStopAndSend(item)}
+      canForceSend={busy && !item.interrupting}
+      onForceSend={() => onForceSend(item)}
       fill={compact}
     />
   );
@@ -137,7 +137,7 @@ const Queued = ({
 /**
  * One session's chat: your messages, the agent's narration and answers, thinking, notices, and a
  * card for each agent it dispatched where the dispatch happened. A message you sent while the
- * agent was busy waits at the foot as a queued bubble with Stop and send.
+ * agent was busy waits at the foot as a queued bubble with Force send.
  */
 export const SessionStream = ({
   session,
@@ -148,7 +148,7 @@ export const SessionStream = ({
   compact = false,
   selectedAgentId,
   onSelectAgent,
-  onStopAndSend,
+  onForceSend,
 }: SessionStreamProps): ReactElement => {
   const live = useLiveSession(store, session.id);
   const transcript = useTranscript(session.id, awaitsSettle(live));
@@ -277,7 +277,7 @@ export const SessionStream = ({
             live={live}
             agent={name}
             compact={compact}
-            onStopAndSend={onStopAndSend}
+            onForceSend={onForceSend}
           />
         ))}
         {transcript.isSuccess && entries.length === 0 && live.queued.length === 0 ? (
