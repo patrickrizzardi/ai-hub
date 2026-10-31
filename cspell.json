@@ -23,6 +23,8 @@
   "language": "en,en-GB",
   // words - list of words to be always considered correct
   "words": [
+    "acked", // a send the hub answered with its `sent` ack (sessions socket)
+    "acks",
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
     "bytea", // Postgres's binary column type (migration 22)
     "dfly", // the prefix of Dragonfly's environment-variable flags (`DFLY_requirepass`)
