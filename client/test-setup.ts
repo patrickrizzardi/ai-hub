@@ -15,6 +15,8 @@ const domGlobals = [
   'HTMLInputElement',
   'HTMLTextAreaElement',
   'HTMLButtonElement',
+  // Radix's Select looks for the form its hidden input belongs to
+  'HTMLFormElement',
   'SVGElement',
   'Event',
   'CustomEvent',

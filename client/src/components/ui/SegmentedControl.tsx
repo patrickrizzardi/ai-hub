@@ -20,6 +20,12 @@ interface SegmentedControlProps<Value extends string> {
   readonly 'aria-label': string;
   /** A choice waiting to be saved: it gets a cyan underline on top of the raised fill. */
   readonly staged?: boolean;
+  /**
+   * `segments` is the compact row; `cards` lays each choice out as a tile that fills a grid
+   * column, for choices that carry a name, a description and chips (the agents on the start
+   * panel). Same radio group either way: the arrow keys move the choice and Tab leaves it.
+   */
+  readonly look?: 'segments' | 'cards';
   readonly className?: string;
 }
 
@@ -32,9 +38,13 @@ export const SegmentedControl = <Value extends string>({
   value,
   onValueChange,
   staged = false,
+  look = 'segments',
   className,
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
+  const cards = look === 'cards';
+  // nothing chosen yet (the start panel's agents): the first tile stays reachable by Tab
+  const anyOn = segments.some((segment) => segment.value === value);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
@@ -55,7 +65,12 @@ export const SegmentedControl = <Value extends string>({
       role="radiogroup"
       aria-label={rest['aria-label']}
       onKeyDown={onKeyDown}
-      className={cx('inline-flex w-fit flex-wrap gap-0.5', className)}
+      className={cx(
+        cards
+          ? 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2'
+          : 'inline-flex w-fit flex-wrap gap-0.5',
+        className,
+      )}
     >
       {segments.map((segment, index) => {
         const on = segment.value === value;
@@ -68,12 +83,22 @@ export const SegmentedControl = <Value extends string>({
             type="button"
             role="radio"
             aria-checked={on}
-            tabIndex={on ? 0 : -1}
+            tabIndex={on || (!anyOn && index === 0) ? 0 : -1}
             onClick={() => onValueChange(segment.value)}
             className={cx(
-              'rounded-control border-0 px-2.5 py-1.5 text-label leading-none font-medium whitespace-nowrap',
-              on ? 'bg-hover text-fg' : 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
-              on && staged && 'shadow-[inset_0_-2px_0_var(--color-acc)]',
+              'rounded-control border-0',
+              cards
+                ? cx(
+                    'grid content-start justify-items-start gap-1 p-2.5 text-left ring-1 ring-inset',
+                    on ? 'bg-acc-soft ring-acc' : 'bg-surface ring-line hover:bg-hover',
+                  )
+                : cx(
+                    'px-2.5 py-1.5 text-label leading-none font-medium whitespace-nowrap',
+                    on
+                      ? 'bg-hover text-fg'
+                      : 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
+                    on && staged && 'shadow-[inset_0_-2px_0_var(--color-acc)]',
+                  ),
             )}
           >
             {segment.label}

@@ -22,6 +22,11 @@ interface QueuedMessageProps {
   readonly canForceSend: boolean;
   /** Stop the step in progress and deliver this message now. */
   readonly onForceSend: () => void;
+  /**
+   * The session is pausing or paused: the message is held and starts a turn only when the session
+   * is resumed, so the line says that, and no step can be forced.
+   */
+  readonly held?: boolean;
   readonly fill?: boolean;
 }
 
@@ -29,11 +34,16 @@ interface QueuedMessageProps {
 export const forceSendWarning = (agent: string): string =>
   `Shows only while a tool call is running. Stops ${agent}'s current step and sends this now. A running command is killed and may leave a half-done state, and text ${agent} was still writing is lost.`;
 
+/** What "held until resumed" means, shown on hover and focus. */
+const heldTip = (agent: string): string =>
+  `${agent} is paused, so nothing new reaches it. Held messages start one turn, in order, when you resume it.`;
+
 /**
  * A message you sent while the agent was busy: a dashed outline, and under it what it is waiting
  * on. It reaches the agent after its current step. While that step can be stopped, a small amber
  * "Force send" sits beside the line: one press stops the step and hands the agent the message now,
- * and its tooltip says what that can lose.
+ * and its tooltip says what that can lose. While the session is paused the line reads "held until
+ * resumed" instead and there is nothing to force.
  */
 export const QueuedMessage = ({
   source,
@@ -41,6 +51,7 @@ export const QueuedMessage = ({
   step,
   canForceSend,
   onForceSend,
+  held = false,
   fill = false,
 }: QueuedMessageProps): ReactElement => (
   <div className={cx('grid gap-1 justify-self-end', fill ? 'w-full' : 'max-w-[80%]')}>
@@ -54,12 +65,20 @@ export const QueuedMessage = ({
       <Markdown source={source} size="bubble" />
     </div>
     <div className="flex items-center justify-end gap-2 text-small leading-[1.3] text-dim">
-      <Spinner size={12} label="Waiting" />
-      <span>
-        Reaches {agent} after its current step:{' '}
-        <b className="font-mono font-medium text-fg">{step}</b>
-      </span>
-      {canForceSend ? (
+      {held ? (
+        <Tooltip content={heldTip(agent)}>
+          <span tabIndex={0}>Held until resumed</span>
+        </Tooltip>
+      ) : (
+        <>
+          <Spinner size={12} label="Waiting" />
+          <span>
+            Reaches {agent} after its current step:{' '}
+            <b className="font-mono font-medium text-fg">{step}</b>
+          </span>
+        </>
+      )}
+      {canForceSend && !held ? (
         <Tooltip content={forceSendWarning(agent)}>
           <Button variant="warn-outline" size="sm" onClick={onForceSend}>
             Force send

@@ -7,7 +7,9 @@ export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
   primary: 'bg-acc text-on-acc hover:bg-acc-2',
-  secondary: 'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover',
+  // aria-pressed marks a button whose panel is open, as the Sessions list's New session is
+  secondary:
+    'bg-surface-2 text-fg ring-1 ring-line ring-inset hover:bg-hover aria-pressed:bg-acc-soft aria-pressed:text-acc aria-pressed:ring-acc',
   ghost: 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',
   danger: 'bg-transparent text-crit ring-1 ring-crit-edge ring-inset hover:bg-surface-2',
   warn: 'bg-warn text-on-warn',
