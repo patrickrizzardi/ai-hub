@@ -28,6 +28,7 @@ const sent = (text: string, busy = false): LiveAction => ({
 const ack = (ackId: string): LiveAction => ({ type: 'acked', sessionId: id, id: ackId });
 const delivered = (deliveredId: string): LiveAction =>
   event({ type: 'messageDelivered', id: deliveredId });
+const refused = (message: string): LiveAction => ({ type: 'refused', message, at: 1_000 });
 const turnEnd = (cancelled = false): LiveAction =>
   event({
     type: 'turnEnd',
@@ -92,13 +93,40 @@ test('a refused send does not take the ack of the send after it', () => {
     sent('go'),
     ack('m1'),
     sent('refused', true),
-    { type: 'refused' },
+    refused('no'),
     sent('accepted', true),
     ack('m3'),
     delivered('m3'),
   );
-  expect(texts(live.items)).toEqual(['go', 'accepted']);
-  expect(live.queued.map((item) => item.text)).toEqual(['refused']);
+  expect(
+    live.items
+      .filter((item) => item.kind === 'user' && item.undelivered !== true)
+      .map((item) => 'text' in item && item.text),
+  ).toEqual(['go', 'accepted']);
+  expect(live.queued).toEqual([]);
+});
+
+// Bug: a refused idle send leaves the session "working" for good (no turn ever comes), so every later send queues. Tier: High (reducer; the refusal undoes the turn the send opened locally).
+test('a refused send that opened the turn marks its bubble undelivered and the session idle again', () => {
+  const live = run(sent('hello'), refused('That agent is gone'));
+  expect(live.open).toBe(false);
+  expect(live.items).toMatchObject([
+    { kind: 'user', text: 'hello', undelivered: true },
+    { kind: 'notice', text: 'That agent is gone' },
+  ]);
+  expect(run(sent('hello'), refused('no'), sent('again')).queued).toEqual([]);
+});
+
+// Bug: a refused mid-turn send stays "queued" with a live Force send, which stops a step for a message the server never took. Tier: High (reducer; a refusal takes the bubble out of the queue).
+test('a refused mid-turn send leaves the queue and shows as not delivered, the turn still running', () => {
+  const live = run(sent('go'), ack('m1'), sent('late', true), refused('Too long'));
+  expect(live.queued).toEqual([]);
+  expect(live.open).toBe(true);
+  expect(live.items).toMatchObject([
+    { kind: 'user', text: 'go' },
+    { kind: 'user', text: 'late', undelivered: true },
+    { kind: 'notice', text: 'Too long' },
+  ]);
 });
 
 // Bug: a message that starts a turn sits as "queued" for good, since no messageDelivered ever comes for it; or an ack for a session the page does not track creates empty state. Tier: High (reducer; turn-starting sends and the ack contract in Socket.ts).

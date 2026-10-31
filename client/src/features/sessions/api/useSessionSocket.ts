@@ -137,7 +137,7 @@ export const useSessionSocket = ({
           store?.dispatch({ type: 'acked', sessionId: frame.sessionId, id: frame.id });
           return;
         case 'refused':
-          store?.dispatch({ type: 'refused' });
+          store?.dispatch({ type: 'refused', message: frame.message, at: Date.now() });
           onRefused?.(frame.message);
           return;
         case 'other': {
