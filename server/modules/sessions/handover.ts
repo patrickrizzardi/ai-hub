@@ -11,7 +11,9 @@ import { LibraryError } from '../library/errors';
 import { publishFlow } from '../library/rowUpdated';
 import { delegatorReach } from '../org/reach';
 import { handoverMessage, wakeUpMessage } from './hubMessage';
-import { reportToWaits, sendHubMessage } from './inbox';
+import { sendHubMessage } from './dispatch';
+import { reportToWaits } from './inbox';
+import { questionsFor, withdrawQuestion } from './questions';
 import { reportTo } from './reports';
 import type { Dispatcher } from './reports';
 import { runActivity } from './runState';
@@ -47,9 +49,10 @@ import { onTurnEnd } from './turns';
  *
  * The receiver is told by one hub message: the session, its agent and project, and the owner's
  * note, which is all it learns of the session's history. It is sent the way a wake-up is
- * (inbox.ts sendHubMessage): into the receiver's running run, else starting one, held while it is
- * paused, and like a wake-up it takes no place under the width limit or the seat's cap. The session
- * itself is told nothing, and a run of it already going carries on.
+ * (dispatch.ts sendHubMessage): into the receiver's running run, else starting one, a receiver
+ * that has not run since the hub started included, held while it is paused, and like a wake-up it
+ * takes no place under the width limit or the seat's cap. The session itself is told nothing, and a
+ * run of it already going carries on.
  *
  * The session's reports go up to the receiver as a dispatched session's do (reports.ts): the
  * receiver is set as the session's dispatcher at the hand-over and again at the end of each of its
@@ -59,7 +62,8 @@ import { onTurnEnd } from './turns';
  *
  * The take-back reports to the receiver once, as a stop would: a wait on the session ends with it,
  * or else the receiver gets it as a wake-up, and the owner's clients get one failure flow from the
- * session to the receiver. A report still owed to the receiver for the session is dropped.
+ * session to the receiver. A report still owed to the receiver for the session is dropped, and a
+ * question the session asked the receiver (ask_agent) is withdrawn, so its ask returns at once.
  *
  * Both writes push the session's row and the row of every session above it (sessions.ts
  * publishSessionAndAbove): the session's costs move from one line of sessions to another. The
@@ -86,23 +90,21 @@ const inHandoverOrder = async <T>(userId: number, work: () => Promise<T>): Promi
   return result;
 };
 
-// A message to the receiver; never throws, as a wake-up's never does.
-const toReceiver = (receiverId: string, text: string, fromSessionId: string | null): void => {
-  sendHubMessage(receiverId, text, fromSessionId).then(
-    (sent) => {
-      if (!sent) {
-        console.warn(`Session ${receiverId} has not run since the hub started; a message is lost`);
-      }
-    },
-    (error: unknown) => {
-      console.error(`Sending a hub message to session ${receiverId} failed`, error);
-    },
-  );
+// A message to the user's receiving session; never throws, as a wake-up's never does.
+const toReceiver = (
+  userId: number,
+  receiverId: string,
+  text: string,
+  fromSessionId: string | null,
+): void => {
+  sendHubMessage(userId, receiverId, text, fromSessionId).catch((error: unknown) => {
+    console.error(`Sending a hub message to session ${receiverId} failed`, error);
+  });
 };
 
-const receiverDispatcher = (receiverId: string): Dispatcher => ({
+const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
   wake: (report) => {
-    toReceiver(receiverId, wakeUpMessage(report), report.sessionId);
+    toReceiver(userId, receiverId, wakeUpMessage(report), report.sessionId);
   },
 });
 
@@ -110,21 +112,21 @@ const receiverDispatcher = (receiverId: string): Dispatcher => ({
 // owed to it is dropped (reports.ts keeps one dispatcher per session).
 const dropped: Dispatcher = { wake: () => undefined };
 
-onTurnEnd(({ sessionId }) => {
+onTurnEnd(({ sessionId, userId }) => {
   const receiverId = handed.get(sessionId);
-  if (receiverId !== undefined) reportTo(sessionId, receiverDispatcher(receiverId));
+  if (receiverId !== undefined) reportTo(sessionId, receiverDispatcher(userId, receiverId));
 });
 
 // Loads every stored hand-over before the hub answers anything (main.ts); how many it found.
 export const restoreHandovers = async (): Promise<number> => {
   const rows = await Session.findAll({
     where: { handedOver: true },
-    attributes: ['id', 'parentSessionId'],
+    attributes: ['id', 'userId', 'parentSessionId'],
   });
-  for (const { id, parentSessionId } of rows) {
-    if (parentSessionId === null) continue;
+  for (const { id, userId, parentSessionId } of rows) {
+    if (parentSessionId === null || userId === null) continue;
     handed.set(id, parentSessionId);
-    reportTo(id, receiverDispatcher(parentSessionId));
+    reportTo(id, receiverDispatcher(userId, parentSessionId));
   }
   return rows.length;
 };
@@ -263,8 +265,8 @@ export const handOverSession = async (
       { where: { id: session.id, userId }, silent: true },
     );
     handed.set(session.id, receiver.id);
-    reportTo(session.id, receiverDispatcher(receiver.id));
-    toReceiver(receiver.id, message, null);
+    reportTo(session.id, receiverDispatcher(userId, receiver.id));
+    toReceiver(userId, receiver.id, message, null);
     publishSessionAndAbove(session.id);
   });
   return findSession(userId, sessionId);
@@ -282,6 +284,9 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
     );
     handed.delete(session.id);
     reportTo(session.id, dropped);
+    for (const question of questionsFor(receiverId)) {
+      if (question.askerId === session.id) withdrawQuestion(question.id);
+    }
     const report: AgentReport = {
       sessionId: session.id,
       ended: 'stopped',
@@ -292,7 +297,7 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       backBrief: false,
     };
-    if (!reportToWaits(report)) toReceiver(receiverId, wakeUpMessage(report), session.id);
+    if (!reportToWaits(report)) toReceiver(userId, receiverId, wakeUpMessage(report), session.id);
     publishFlow(userId, {
       type: 'flow',
       fromSessionId: session.id,

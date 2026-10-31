@@ -1021,3 +1021,22 @@
 - **Trigger** — A paused session seen without its held messages after a reload (1), a refused start
   or send that the user did not cause (2), a start panel stuck on "Starting" (3), or the next change
   to `Field` (4).
+
+## Loose ends from session hand-over
+
+- **What** — Three gaps. (1) After a take-back the handed session's withdrawn `ask_agent` returns
+  the generic withdrawn text ("had not reached the agent… it may be busy", or "did not answer it
+  within N s"), which never says the session was taken back (`sessions/questions.ts`,
+  `claude/tools/askAgent.ts`). (2) A note, wake-up or question that starts a run for the receiver
+  takes no place under the width limit or the seat's cap, now including runs started for a session
+  idle since a restart (`sessions/dispatch.ts` `sendHubMessage`). (3) A run the hub starts that way
+  is given a publish-only attach, so the sessions it dispatches are not followed by any connection
+  until a client subscribes to them, where a run started from a socket subscribes the owner.
+- **Why deferred** — (1) is wording the asking agent reads once and recovers from, (2) matches what
+  every wake-up already does and nothing has hit a cap that way, and (3) costs the client one
+  `subscribe` on open, which the Sessions page does for any session it shows.
+- **Cost later** — A reason carried on the withdrawal; a cap check in the one hub-message function;
+  an optional follow-the-owner subscription in the attach factory.
+- **Trigger** — An agent confused by a withdrawn ask after a take-back (1), a hub-woken run pushing
+  the running total past the width limit (2), or a dispatched child of a hub-woken run that the
+  owner's page does not show live (3).

@@ -24,7 +24,7 @@ import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reac
 import { hubSettings } from '../settings/hubSettings';
 import { briefedSend, briefedStart } from './backBrief';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
-import { awaitTakeBack, inboxOf, setInbox } from './inbox';
+import { awaitTakeBack, setInbox } from './inbox';
 import type { TakeBackWaiter } from './inbox';
 import {
   answerQuestion,
@@ -125,6 +125,8 @@ export interface HubContext extends HubCaller {
     attach: (sessionId: string) => Emit,
     fromSessionId: string | null,
   ) => Promise<string>;
+  // dispatch.ts's sendHubMessage for the caller's user, which reaches a session idle since a restart
+  hubMessage: (sessionId: string, text: string, fromSessionId: string | null) => Promise<void>;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -605,17 +607,15 @@ const askedOf = ({ id, askerId, askerName, text }: Question): AskedQuestion => (
  * which has nothing queued ahead of it and is delivered as the run starts. A paused session holds
  * it instead (turns.ts), and starts no run.
  */
-const sendQuestion = async (question: Question): Promise<void> => {
+const sendQuestion = async (ctx: HubContext, question: Question): Promise<void> => {
   const text = questionMessage(askedOf(question));
   const sendId = sendInto(question.answererId, text, question.askerId);
   if (sendId !== null) {
     markSent(question.id, sendId);
     return;
   }
-  const inbox = inboxOf(question.answererId);
-  if (inbox === undefined) return;
   const opensRun = !isBusy(question.answererId);
-  await inbox(text, question.askerId);
+  await ctx.hubMessage(question.answererId, text, question.askerId);
   if (opensRun && runningTurn(question.answererId) !== undefined) markDelivered(question.id);
 };
 
@@ -645,7 +645,7 @@ const askable = async (caller: OrgCaller): Promise<string> => {
 };
 
 const createAsk =
-  (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['ask'] =>
+  (ctx: HubContext, caller: OrgCaller): HubOps['ask'] =>
   async (text, signal) => {
     const answererId = await askable(caller);
     const asker = await findAgent(caller.userId, caller.agentId);
@@ -666,7 +666,7 @@ const createAsk =
     const resume = markSessionWaiting(caller.userId, caller.sessionId, 'answer');
     try {
       if (!heard) {
-        sendQuestion(question).catch((error: unknown) => {
+        sendQuestion(ctx, question).catch((error: unknown) => {
           console.error(`Sending question ${question.id} to session ${answererId} failed`, error);
         });
       }
@@ -677,12 +677,12 @@ const createAsk =
         },
         () => undefined,
       );
-      await timeOrAbort(waitMs, ended.signal, signal);
+      await timeOrAbort(ctx.limits.waitMs, ended.signal, question.withdrawn, signal);
     } finally {
       resume();
     }
     const delivered = question.state === 'delivered';
-    if (withdrawQuestion(question.id)) {
+    if (withdrawQuestion(question.id) || question.withdrawn.aborted) {
       publishSessionUpdated(caller.userId, caller.sessionId);
       return { state: 'unanswered', delivered, waitedMs: Date.now() - started };
     }
@@ -743,7 +743,7 @@ export const createHubOps = (ctx: HubContext): Omit<HubOps, 'pause' | 'resume'> 
     wait: createWait(caller, ctx.limits),
     status: createStatus(caller),
     stop: createStop(caller, ctx.limits),
-    ask: createAsk(caller, ctx.limits),
+    ask: createAsk(ctx, caller),
     answer: createAnswer(caller),
     questions: async () => Promise.resolve(questionsFor(caller.sessionId).map(askedOf)),
   };

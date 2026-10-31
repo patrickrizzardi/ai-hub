@@ -90,6 +90,14 @@ const inSendOrder = async (ws: WsSocket, work: () => Promise<void>): Promise<voi
   return run;
 };
 
+// Where the session's events go: its channel, whoever follows it, nobody included. The hub's own
+// attach (app.ts) is this alone, for a run it starts with no connection behind it.
+export const sessionEmit =
+  (app: YinzerFlow, sessionId: string): ((event: SessionEvent) => void) =>
+  (event) => {
+    app.publish(channel(sessionId), JSON.stringify(event));
+  };
+
 const follow = (
   app: YinzerFlow,
   ws: WsSocket,
@@ -97,9 +105,7 @@ const follow = (
 ): ((event: SessionEvent) => void) => {
   // a connection that closed while the checks ran would stay in the channel for good (register.ts)
   if (isOpen(ws)) ws.subscribe(channel(sessionId));
-  return (event: SessionEvent): void => {
-    app.publish(channel(sessionId), JSON.stringify(event));
-  };
+  return sessionEmit(app, sessionId);
 };
 
 const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Promise<void> => {

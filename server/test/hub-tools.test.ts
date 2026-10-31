@@ -1625,10 +1625,47 @@ describe('handing a session over', () => {
     release('ho-flow');
   });
 
+  // High tier (the receiver must be told). Bug caught: a receiver that has not run since the hub
+  // started, so the hub holds nothing of it, losing the note to a console warning instead of being
+  // woken by it; or that run's events not published to the session's channel, which no connection
+  // was subscribed to by the hub.
+  test('a receiver idle since the hub started is woken by the note on its channel', async () => {
+    const w = await setUp();
+    const own = await startOwn(w.user, w.worker, w.alpha, 'Mend the wall.');
+    // the receiver as a restart leaves it: its row stored, nothing of it in the hub's memory
+    const { default: Session } = await import('../database/models/Session');
+    const { grantedHubTools } = await import('../modules/org/reach');
+    const stored = await Session.findByPk(own.sessionId);
+    const receiver = await Session.create({
+      id: crypto.randomUUID(),
+      accountId: stored?.accountId ?? 0,
+      userId: w.user,
+      agentId: w.manager,
+      projectId: w.alpha,
+      title: 'Idle manager',
+      lineContext: [],
+      grantedHubTools: await grantedHubTools(w.user, w.manager),
+      mode: 'work',
+    });
+    // a client following the receiver, as the owner's open view of it does
+    const socket = h.connect(w.user);
+    await socket.opened;
+    socket.send({ type: 'subscribe', sessionId: receiver.id });
+    await socket.next((m) => m.type === 'subscribed');
+
+    expect((await handOver(w.user, own.sessionId, receiver.id, 'Take the wall.')).status).toBe(200);
+    const woken = await until(() => runs.find((run) => run.sessionId === receiver.id));
+    expect(woken.prompt).toEndWith("The user's note:\nTake the wall.\n</hub-message>");
+    const answered = await socket.next((m) => m.type === 'answer' && m.sessionId === receiver.id);
+    expect(answered.text).toStartWith('done: <hub-message>');
+    await socket.close();
+  });
+
   // High tier (a write to who reaches a session). Bug caught: a take-back that leaves the session
   // reachable by the receiver or listed under it; one that stops the session's own run; the
   // receiver's wait on it left hanging or ended without the take-back's report; no failure flow
-  // to the receiver, or a flow sent for the hand-over's note.
+  // to the receiver, or a flow sent for the hand-over's note; a question the session asked the
+  // receiver left open, so its ask_agent blocks until the hub tool cap.
   test("taking it back ends the receiver's wait and its reach", async () => {
     const w = await setUp();
     const socket = h.connect(w.user);
@@ -1656,6 +1693,15 @@ describe('handing a session over', () => {
     );
     const children = await h.api(w.user, 'GET', `/api/v1/sessions/${manager.sessionId}/children`);
     expect([own.cancelled, children.json]).toEqual([false, []]);
+
+    // handed over again, it asks the receiver; taking it back withdraws the question
+    expect((await handOver(w.user, own.sessionId, manager.sessionId)).status).toBe(200);
+    const asking = toolsOf(own)('ask_agent', { text: 'Which wall?' });
+    await until(() => manager.sent.find((message) => message.includes('Which wall?')));
+    await h.api(w.user, 'DELETE', `/api/v1/sessions/${own.sessionId}/handover`);
+    expect(textOf(await asking)).toStartWith(
+      'No answer: your question had not reached the agent that dispatched you',
+    );
     await socket.close();
     release('back-w');
     release('back-m');
