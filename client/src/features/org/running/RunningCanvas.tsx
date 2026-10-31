@@ -145,7 +145,10 @@ const mapTones: Record<RunState, MapTone> = {
   stop: 'faint',
 };
 
-/* A tree's label: the project, what its lead is doing, how long it has run, what it cost, how many need a look. */
+/*
+ * A tree's label: the project, what its lead is doing, how long it has run, what it cost, how many
+ * need a look. Opaque, so a chief's line down to the lead passes behind it.
+ */
 const TreeLabelView = ({
   running,
   leadId,
@@ -172,7 +175,7 @@ const TreeLabelView = ({
     <div
       data-tree={leadId}
       style={{ left: x, top: y, width: w }}
-      className="absolute z-[1] flex items-baseline gap-2.5 border-b border-line-solid px-0.5 pb-[9px] whitespace-nowrap"
+      className="absolute z-[1] flex items-baseline gap-2.5 border-b border-line-solid bg-region px-0.5 pb-[9px] whitespace-nowrap"
     >
       <b className="text-heading leading-[1.2] font-semibold tracking-[-0.01em]">
         {running.projectName(tree.projectId)}

@@ -1,12 +1,15 @@
 import type { Box, LineSpec } from '@/components/canvas/routing';
 
-import type { ProjectTree, TreeNode } from './sessionTrees';
+import type { Chief, ProjectTree, TreeNode } from './sessionTrees';
 
 /*
  * Where each session of the Running view sits: one tree per project lead, side by side, each
  * session centred over the span of the ones it dispatched, a consultant to the right of whoever
- * asked. Ported from the approved mockup (docs/mockups/org-chart.html, "layout"). Pure: trees in,
- * boxes and the lines to route between them out.
+ * asked. Ported from the approved mockup (docs/mockups/org-chart.html, "layout"). A session with no
+ * project (a chief) is a row above the trees it started, centred over the span of the leads and
+ * chiefs it dispatched, with a delegate line down to each; the trees of one chief sit side by
+ * side so those lines never cross another chief's. Pure: trees in, boxes and the lines to route
+ * between them out.
  */
 
 export const NODE_W = 208;
@@ -21,6 +24,8 @@ const ROOT_TOP = 128;
 const LEFT = 40;
 /** The label sits this far above the lead's row. */
 const LABEL_RISE = 54;
+/** Extra room under the last row of chiefs, so their lines pass the tree labels cleanly. */
+const CHIEF_CLEARANCE = 36;
 
 export interface TreeLabel {
   readonly leadId: string;
@@ -92,14 +97,58 @@ const subtree = (id: string, kids: Kids): Placed => {
   return { rel, cx: cx + pad, w: Math.max(span, right) + pad };
 };
 
-/** The scene of every tree: boxes in world units, a label over each tree, and the lines to route. */
-export const layoutTrees = (trees: ReadonlyArray<ProjectTree>): RunLayout => {
+/**
+ * The trees in the order they are drawn: those under one chief side by side (a chief's own leads,
+ * then the trees of the chiefs it dispatched), the chiefs' groups first, the rest after.
+ */
+const drawOrder = (
+  trees: ReadonlyArray<ProjectTree>,
+  chiefs: ReadonlyArray<Chief>,
+): Array<ProjectTree> => {
+  const ordered: Array<ProjectTree> = [];
+  const visit = (chief: Chief): void => {
+    for (const leadId of chief.leadIds) {
+      const tree = trees.find((candidate) => candidate.leadId === leadId);
+      if (tree !== undefined) {
+        ordered.push(tree);
+      }
+    }
+    for (const below of chiefs.filter((candidate) => candidate.parentId === chief.session.id)) {
+      visit(below);
+    }
+  };
+  for (const top of chiefs.filter((chief) => chief.parentId === null)) {
+    visit(top);
+  }
+  return [...ordered, ...trees.filter((tree) => !ordered.includes(tree))];
+};
+
+/** How many rows of chiefs stand above the trees: one, plus one for each level of chiefs nested in another. */
+const chiefRows = (chiefs: ReadonlyArray<Chief>): number => {
+  const depthOf = (chief: Chief): number => {
+    const parent = chiefs.find((candidate) => candidate.session.id === chief.parentId);
+    return parent === undefined ? 1 : 1 + depthOf(parent);
+  };
+  return Math.max(0, ...chiefs.map(depthOf));
+};
+
+/**
+ * The scene of every tree and the chiefs above them: boxes in world units, a label over each tree,
+ * and the lines to route.
+ */
+export const layoutTrees = (
+  trees: ReadonlyArray<ProjectTree>,
+  chiefs: ReadonlyArray<Chief> = [],
+): RunLayout => {
   const boxes: Record<string, Box> = {};
   const labels: Array<TreeLabel> = [];
   const delegates: Array<LineSpec> = [];
   const consults: Array<LineSpec> = [];
+  const rows = chiefRows(chiefs);
+  const treesTop = ROOT_TOP + (rows === 0 ? 0 : rows * LEVEL_PITCH + CHIEF_CLEARANCE);
+  const leadCentres = new Map<string, number>();
   let x0 = LEFT;
-  for (const tree of trees) {
+  for (const tree of drawOrder(trees, chiefs)) {
     const placed = subtree(tree.leadId, kidsOf(tree.nodes));
     const width = Math.max(placed.w, TREE_MIN_W);
     const offset = (width - placed.w) / 2;
@@ -107,17 +156,18 @@ export const layoutTrees = (trees: ReadonlyArray<ProjectTree>): RunLayout => {
     let x2 = -Infinity;
     for (const [id, at] of placed.rel) {
       const x = x0 + offset + at.x;
-      boxes[id] = { x, y: ROOT_TOP + at.d * LEVEL_PITCH, w: NODE_W, h: NODE_H };
+      boxes[id] = { x, y: treesTop + at.d * LEVEL_PITCH, w: NODE_W, h: NODE_H };
       x1 = Math.min(x1, x);
       x2 = Math.max(x2, x + NODE_W);
     }
+    leadCentres.set(tree.leadId, (boxes[tree.leadId]?.x ?? x0) + NODE_W / 2);
     // the label spans the tree, never narrower than the room its text needs
     const labelW = Math.max(x2 - x1, TREE_MIN_W);
     labels.push({
       leadId: tree.leadId,
       projectId: tree.projectId,
       x: (x1 + x2) / 2 - labelW / 2,
-      y: ROOT_TOP - LABEL_RISE,
+      y: treesTop - LABEL_RISE,
       w: labelW,
     });
     for (const node of tree.nodes) {
@@ -127,6 +177,28 @@ export const layoutTrees = (trees: ReadonlyArray<ProjectTree>): RunLayout => {
       }
     }
     x0 += width + GAP_TREES;
+  }
+  // a chief is centred over the leads and chiefs it dispatched, so it is placed after them
+  const placeChief = (chief: Chief, depth: number): number => {
+    const below = chiefs.filter((candidate) => candidate.parentId === chief.session.id);
+    const centres = [
+      ...chief.leadIds.flatMap((id) => leadCentres.get(id) ?? []),
+      ...below.map((candidate) => placeChief(candidate, depth + 1)),
+    ];
+    const cx = (Math.min(...centres) + Math.max(...centres)) / 2;
+    boxes[chief.session.id] = {
+      x: cx - NODE_W / 2,
+      y: ROOT_TOP + depth * LEVEL_PITCH,
+      w: NODE_W,
+      h: NODE_H,
+    };
+    for (const id of [...chief.leadIds, ...below.map((candidate) => candidate.session.id)]) {
+      delegates.push({ id, from: chief.session.id, to: id });
+    }
+    return cx;
+  };
+  for (const top of chiefs.filter((chief) => chief.parentId === null)) {
+    placeChief(top, 0);
   }
   return { boxes, labels, delegates, consults };
 };

@@ -56,7 +56,7 @@ const Summary = ({
     .filter((node) => severity[node.state] !== undefined || node.session.stale)
     .sort((a, b) => (severity[b.state] ?? 0) - (severity[a.state] ?? 0));
   const agents = new Set(nodes.map((node) => node.session.agentId));
-  const projects = new Set(nodes.map((node) => node.projectId));
+  const projects = new Set(nodes.flatMap((node) => node.projectId ?? []));
   const counts = new Map<RunState, number>();
   for (const node of nodes) {
     counts.set(node.state, (counts.get(node.state) ?? 0) + 1);

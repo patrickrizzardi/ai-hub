@@ -1,7 +1,7 @@
 import type { SessionView } from '@/features/sessions/api/types';
 import { expect, test } from 'bun:test';
 
-import { buildTrees } from './sessionTrees';
+import { buildChiefs, buildTrees } from './sessionTrees';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -111,4 +111,77 @@ test('buildTrees: a consult session hangs off its asker by a consult line', () =
     [uuid(2), 'consult', uuid(1)],
     [uuid(3), 'delegate', uuid(1)],
   ]);
+});
+
+/** A session with no project: the chief of staff, as the hub marks it. */
+const noProject = (id: number, parent: number | null): SessionView => ({
+  ...session(id, null, parent),
+  noProject: true,
+});
+
+const orphan = (id: number, parent: number | null): SessionView => session(id, null, parent);
+
+// Bug: the chief of staff is missing above the trees it started, is drawn over a project it was not
+// above, is flattened into the project trees, or an orphan (project deleted) is drawn as one.
+// Tier: High (which sessions head the chart's top row is its structure, pure and table-driven).
+const chiefRows: Array<
+  [
+    string,
+    Array<SessionView>,
+    /** Draws only this project's trees, as the Projects page does. */
+    number | undefined,
+    Array<{ chief: number; parent: number | null; leads: Array<number> }>,
+  ]
+> = [
+  [
+    'a no-project session sits above the two project leads it started',
+    [noProject(1, null), session(2, 7, 1), session(3, 8, 1), session(4, 7, 2)],
+    undefined,
+    [{ chief: 1, parent: null, leads: [2, 3] }],
+  ],
+  [
+    'a no-project session with no children is not drawn',
+    [noProject(1, null), noProject(2, null)],
+    undefined,
+    [],
+  ],
+  [
+    'an orphan (project deleted, not no-project) is not a chief, however many leads it started',
+    [orphan(1, null), session(2, 7, 1), session(3, 8, 1)],
+    undefined,
+    [],
+  ],
+  [
+    'a no-project session dispatched by another nests under it and is not flattened',
+    [noProject(1, null), noProject(2, 1), session(3, 7, 2), session(4, 8, 1)],
+    undefined,
+    [
+      { chief: 1, parent: null, leads: [4] },
+      { chief: 2, parent: 1, leads: [3] },
+    ],
+  ],
+  [
+    'with a project filter the chief stays above that project only',
+    [noProject(1, null), session(2, 7, 1), session(3, 8, 1)],
+    8,
+    [{ chief: 1, parent: null, leads: [3] }],
+  ],
+];
+
+test.each(chiefRows)('buildChiefs: %s', (_name, sessions, only, expected) => {
+  const trees = buildTrees(sessions).filter(
+    (tree) => only === undefined || tree.projectId === only,
+  );
+  const chiefs = buildChiefs(sessions, trees).map((chief) => ({
+    chief: chief.session.id,
+    parent: chief.parentId,
+    leads: [...chief.leadIds],
+  }));
+  expect(chiefs).toEqual(
+    expected.map((e) => ({
+      chief: uuid(e.chief),
+      parent: e.parent === null ? null : uuid(e.parent),
+      leads: ids(...e.leads),
+    })),
+  );
 });

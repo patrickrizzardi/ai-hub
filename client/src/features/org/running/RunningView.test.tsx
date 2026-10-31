@@ -2,17 +2,25 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { childEntry, fakeSessionsServer, HubHarness, rootId } from '@/features/sessions/testServer';
+import {
+  childEntry,
+  fakeSessionsServer,
+  HubHarness,
+  rootId,
+  sessionEntry,
+} from '@/features/sessions/testServer';
 
 import { OrgPage } from '../OrgPage';
 
 afterEach(cleanup);
 
 const newId = '33333333-3333-4333-8333-333333333333';
+const chiefId = '44444444-4444-4444-8444-444444444444';
 
 // Bug: a session the hub pushes after load never gets a node and a line on the chart, or a flow
 // message animates the wrong line or the wrong way, so the chart stops showing who is talking to
-// whom. Tier: Medium (the Running view's live feed, one flow through the real tree, HTTP and socket).
+// whom, or a session with no project that started the lead is left off the top of its tree. Tier:
+// Medium (the Running view's live feed, one flow through the real tree, HTTP and socket).
 test('a pushed session adds its node and line, and a flow message travels the right line', async () => {
   const server = fakeSessionsServer();
   const { container } = render(
@@ -73,4 +81,23 @@ test('a pushed session adds its node and line, and a flow message travels the ri
   expect(screen.getByRole('link', { name: /Open in Sessions/ }).getAttribute('href')).toBe(
     `/sessions?id=${newId}`,
   );
+
+  // a session with no project that dispatched the lead is drawn above it, with a line down to it
+  await server.socket.push({
+    type: 'rowUpdated',
+    kind: 'session',
+    row: sessionEntry(chiefId, {
+      agentId: 1,
+      projectId: null,
+      noProject: true,
+      title: 'Run the week',
+    }),
+  });
+  await server.socket.push({
+    type: 'rowUpdated',
+    kind: 'session',
+    row: sessionEntry(rootId, { parentSessionId: chiefId }),
+  });
+  expect(screen.getByRole('button', { name: /^executor, Running$/ })).toBeDefined();
+  expect(container.querySelector(`[data-line="${rootId}"]`)).not.toBeNull();
 });

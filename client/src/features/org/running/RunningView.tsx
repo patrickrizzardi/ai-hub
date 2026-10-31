@@ -60,9 +60,10 @@ const Body = ({
 };
 
 /**
- * The Running view of the Org chart: one tree per project lead on the shared canvas, drawn live
- * from the sessions the hub pushes, with the "Running now" column beside it. Clicking a session
- * traces its path back to its lead and opens its detail; the detail links to the Sessions page.
+ * The Running view of the Org chart: one tree per project lead on the shared canvas, with the
+ * session with no project that started them drawn above, live from the sessions the hub pushes
+ * and with the "Running now" column beside it. Clicking a session traces its path back to the
+ * top and opens its detail; the detail links to the Sessions page.
  */
 export const RunningView = ({
   onViewChange,
@@ -76,7 +77,7 @@ export const RunningView = ({
   const selectedId = picked !== null && running.sessions.has(picked) ? picked : null;
   const nodes = [...running.sessions.values()];
   const attention = nodes.filter((node) => ATTENTION.has(node.state)).length;
-  const projects = new Set(nodes.map((node) => node.projectId)).size;
+  const projects = new Set(nodes.flatMap((node) => node.projectId ?? [])).size;
 
   // a row in the column flies the camera to its session; a click on the canvas already has it in view
   const jumpTo = (id: string): void => {

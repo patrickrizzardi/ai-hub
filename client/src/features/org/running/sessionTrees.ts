@@ -1,8 +1,9 @@
 import type { SessionView } from '@/features/sessions/api/types';
 
 /*
- * The Running view's model: the user's sessions as one tree per project lead. Pure: session rows
- * in, trees out, so the lead rule is tested without a screen (ui-standards, "Org chart").
+ * The Running view's model: the user's sessions as one tree per project lead, and the sessions
+ * with no project drawn above the leads they started. Pure: session rows in, trees and chiefs
+ * out, so the lead rule is tested without a screen (ui-standards, "Org chart").
  */
 
 /** How a session hangs off the one that dispatched it: a delegate line, or a consult line. */
@@ -39,7 +40,7 @@ export const dispatcherOf = (
 /**
  * A project lead is a position, not an agent: the session that crossed into its project. Its own
  * project is set, and its dispatcher's is empty or different, or it has no dispatcher. A session
- * with no project (the user's top-level agent) is never a lead.
+ * with no project is never a lead: it sits above the leads it started, as a `Chief`.
  */
 export const isLead = (session: SessionView, dispatcher: SessionView | undefined): boolean =>
   session.projectId !== null &&
@@ -85,6 +86,54 @@ export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectT
   }
   // grouped by project; the sort is stable, so a project's concurrent leads stay oldest first
   return trees.sort((a, b) => a.projectId - b.projectId);
+};
+
+/**
+ * A session with no project that sits above the project leads it started (the chief of staff over
+ * the trees it runs). It is not a lead and holds no tree of its own.
+ */
+export interface Chief {
+  readonly session: SessionView;
+  /** The no-project session that dispatched it; null when it is the top one. */
+  readonly parentId: string | null;
+  /** The leads it dispatched itself, among the trees it was built from, in the trees' order. */
+  readonly leadIds: ReadonlyArray<string>;
+}
+
+/**
+ * The chiefs over `trees`: each `noProject` session that dispatched one of their leads, and each
+ * `noProject` session above one of those, so a chief that was itself dispatched by another nests
+ * under it. A no-project session with no tree under it is not a chief and is not drawn, and
+ * neither is an orphan (project deleted, `noProject` false), which was never one. Pass the trees
+ * that are shown, and a chief appears exactly while a tree under it does.
+ */
+export const buildChiefs = (
+  sessions: ReadonlyArray<SessionView>,
+  trees: ReadonlyArray<ProjectTree>,
+): Array<Chief> => {
+  const all = new Map(sessions.map((session) => [session.id, session]));
+  const held = new Map<string, { session: SessionView; leadIds: Array<string> }>();
+  for (const tree of trees) {
+    const lead = all.get(tree.leadId);
+    let above = lead === undefined ? undefined : dispatcherOf(lead, all);
+    let direct = true;
+    // a visited chief ends the walk, so a dispatch loop in the rows cannot spin it
+    while (above?.noProject === true && (direct || !held.has(above.id))) {
+      const chief = held.get(above.id) ?? { session: above, leadIds: [] };
+      if (direct) {
+        chief.leadIds.push(tree.leadId);
+      }
+      held.set(above.id, chief);
+      direct = false;
+      above = dispatcherOf(above, all);
+    }
+  }
+  return [...held.values()]
+    .sort((a, b) => byCreation(a.session, b.session))
+    .map(({ session, leadIds }) => {
+      const dispatcher = dispatcherOf(session, all);
+      return { session, parentId: dispatcher?.noProject === true ? dispatcher.id : null, leadIds };
+    });
 };
 
 /** Every state a node can show: the mockup's eight (docs/mockups/org-chart.html, States). */
