@@ -105,42 +105,72 @@ export const pendingMigrations = (
   ahead: [...recorded].filter((name) => !onDisk.includes(name)).toSorted(),
 });
 
-// The SQLSTATE of the database error in `error`'s chain (Sequelize keeps the driver's error as
-// `parent` and `original`, wrappers keep theirs as `cause`), if there is one.
-const sqlStateOf = (error: unknown): string | undefined => {
+/*
+ * The code of the first error in `error`'s chain that carries one (Sequelize keeps the driver's
+ * error as `parent` and `original`, wrappers keep theirs as `cause`): a SQLSTATE when the database
+ * raised it, a system code (EPIPE, ECONNRESET) when the connection to it failed. A system error is
+ * told apart by the errno or syscall Node gives it, not by its code's length: EPIPE is five capital
+ * letters, the shape of a SQLSTATE.
+ */
+const codeOf = (
+  error: unknown,
+): { kind: 'sqlstate' | 'system'; code: string } | { kind: 'none' } => {
   const seen = new Set<unknown>();
   let current = error;
   while (typeof current === 'object' && current !== null && !seen.has(current)) {
     seen.add(current);
-    const { code, parent, original, cause } = current as Record<string, unknown>;
-    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
+    const { code, errno, syscall, parent, original, cause } = current as Record<string, unknown>;
+    if (typeof code === 'string') {
+      const system = typeof errno === 'number' || typeof syscall === 'string';
+      if (!system && /^[0-9A-Z]{5}$/.test(code)) return { kind: 'sqlstate', code };
+      return { kind: 'system', code };
+    }
     current = parent ?? original ?? cause;
   }
-  return undefined;
+  return { kind: 'none' };
+};
+
+// The part of a message that may be printed: no DETAIL, CONTEXT or HINT line, and nothing from the
+// first quote on.
+const cutAtQuote = (message: string): string => {
+  const kept = message
+    .split('\n')
+    .filter((line) => !/^\s*(?:DETAIL|CONTEXT|HINT)\b/.test(line))
+    .join(' ')
+    .trim();
+  const quote = kept.search(/['"]/);
+  return quote === -1 ? kept : `${kept.slice(0, quote).trimEnd()} <removed>`;
 };
 
 /*
- * A failed migration's error as the rehearsal may print it: the SQLSTATE, when the database raised
- * it, and the message with every quoted part removed and every DETAIL and CONTEXT line dropped.
- * Postgres quotes the value it could not take ('invalid input syntax for type integer: "abc"', a
- * value out of range) and puts the row a constraint refused in DETAIL, so either would print a cell
- * of the real database. A quote left open removes everything after it. A value a migration's own
- * code writes into its message without quotes is not caught.
+ * A failed migration's error as the rehearsal may print it, never the raw text, which can carry a
+ * cell of the real database:
+ *  - SQLSTATE class 22 (data exception: a cast, a range, an encoding): the code and the class title
+ *    alone. These messages carry the value they could not take, sometimes outside any quotes (the
+ *    bytes of an invalid encoding).
+ *  - any other SQLSTATE: the code and the message up to its first single or double quote. Postgres
+ *    quotes the names and values it reports; a name after the first quote is lost with the value.
+ *  - a system code (the connection failed): the code alone, labelled a connection error.
+ *  - no code: the message up to its first quote, like any other SQLSTATE.
+ * DETAIL, CONTEXT and HINT lines (the row a constraint refused, the statement) are always dropped.
+ * A value a migration's own code writes into its message, unquoted and outside class 22, is not
+ * caught.
  */
 export const redactError = (error: unknown): string => {
-  const message = error instanceof Error ? error.message : String(error);
-  const unquoted = message.replaceAll(/'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g, '<removed>');
-  const kept = unquoted
-    .split('\n')
-    .filter((line) => !/^\s*(?:DETAIL|CONTEXT)\b/.test(line))
-    .join(' ')
-    .trim();
-  const state = sqlStateOf(error);
-  return state === undefined ? kept : `SQLSTATE ${state}: ${kept}`;
+  const found = codeOf(error);
+  if (found.kind === 'system') {
+    return `connection error${/^[A-Z][A-Z0-9_]*$/.test(found.code) ? ` ${found.code}` : ''}: <removed>`;
+  }
+  if (found.kind === 'sqlstate' && found.code.startsWith('22')) {
+    return `SQLSTATE ${found.code}: data exception`;
+  }
+  const kept = cutAtQuote(error instanceof Error ? error.message : String(error));
+  return found.kind === 'sqlstate' ? `SQLSTATE ${found.code}: ${kept}` : kept;
 };
 
-// Whether `error` came from the database (so its message may carry a value of the data).
-export const isDatabaseError = (error: unknown): boolean => sqlStateOf(error) !== undefined;
+// Whether `error` came from the database or the connection to it (so its message may carry a value
+// of the data).
+export const isDatabaseError = (error: unknown): boolean => codeOf(error).kind !== 'none';
 
 /*
  * The rehearsal process's marker. rehearsal-start.ts sets it before anything else in rehearse.ts

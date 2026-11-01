@@ -10,7 +10,9 @@
 #     it) and checks the postgres service is the server that database lives on;
 #  2. backs that database up with the postgres service's pg_dump (custom format), read-only, into
 #     backups/<database>-<UTC time>-<random>.dump under the checkout (gitignored, readable by this
-#     user only), and prints the path first;
+#     user only), and prints the path first. What pg_dump and pg_restore write to stderr goes to the
+#     .log beside the dump (readable by this user only), never to the screen: its DETAIL and CONTEXT
+#     lines carry rows. A failure prints only their "error:" lines (print_errors) and the log's path;
 #  3. creates a scratch database named hub_rehearsal_<time>_<random>, its time taken once the
 #     backup is done (dropping any an earlier run left), and restores the backup into it with
 #     pg_restore;
@@ -91,8 +93,8 @@ cat <<HEADER
 Migration rehearsal of $real
 Compared on a copy, migration by migration: tables (unlogged, row level security); columns (type,
 nullability, default); keys; rows (the count, and every value, matched on the key before); sequences
-(where each stands, against its column's highest value); constraints; indexes; triggers (and
-whether they fire); functions.
+(where each stands, against the highest value of every column it is owned by or whose default draws
+from it, and who owns it); constraints; indexes; triggers (and whether they fire); functions.
 Not compared, because the copy cannot show them: owners and privileges (restored with --no-owner
 --no-privileges), ALTER DATABASE settings, roles, and the real database's live locks and traffic
 (a migration that would wait on a lock, or run long under load, runs alone on the copy).
@@ -122,18 +124,33 @@ trap 'exit 143' TERM
 # 2. the backup, read-only on the real database. Only this user may read backups/ and what is in
 # it, the dumps of earlier runs included.
 if ! mkdir -p backups || ! chmod 700 backups ||
-  ! tightened=$(find backups -maxdepth 1 -type f -name '*.dump' ! -perm 600 -print -exec chmod 600 {} + | wc -l); then
+  ! tightened=$(find backups -maxdepth 1 -type f \( -name '*.dump' -o -name '*.log' \) ! -perm 600 -print -exec chmod 600 {} + | wc -l); then
   echo "The rehearsal did not run: backups/ and the dumps in it could not be made readable by this user only." >&2
   exit 2
 fi
-if ((tightened > 0)); then echo "Made $tightened earlier backup(s) in backups/ readable by this user only"; fi
+if ((tightened > 0)); then echo "Made $tightened earlier backup(s) and log(s) in backups/ readable by this user only"; fi
 suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 backup="backups/$real-$(date -u +%Y%m%dT%H%M%SZ)-$suffix.dump"
 partial="$backup.partial"
+log="${backup%.dump}.log"
 echo "Backup: $top/$backup"
+
+# What of the log a failure may print: only the tool's own "error:" lines, with anything from
+# CONTEXT, DETAIL, HINT or "Command was:" on cut off, and each cut at the first quote after the
+# server's "ERROR:" (the message that quotes a value it refused). The DETAIL line (the failing row),
+# CONTEXT (the COPY line) and the statement stay in the log.
+print_errors() {
+  local tool=$1
+  grep -E "^$tool: error:" -- "$log" |
+    sed -E -e 's/[[:space:]]*(CONTEXT|DETAIL|HINT):.*$//' -e 's/[[:space:]]*Command was:.*$//' \
+      -e "s/(ERROR:[^\"']*)[\"'].*\$/\\1<removed>/" >&2 || true
+  echo "The full $tool output is in $top/$log (readable by you only; it can hold rows of $real)." >&2
+}
+
 # noclobber: the redirect fails rather than write over a file of the same name
 if ! (set -o noclobber && "${compose[@]}" exec -T postgres pg_dump --format=custom \
-  --username="$user" --dbname="$real" >"$partial"); then
+  --username="$user" --dbname="$real" >"$partial" 2>"$log"); then
+  print_errors pg_dump
   echo "REHEARSAL FAILED at step 2, the backup: pg_dump of $real did not finish. Nothing was migrated; do not run bun run migrate on $real." >&2
   exit 1
 fi
@@ -164,9 +181,17 @@ fi
 scratch_made=yes
 rehearse prepare "$scratch"
 if ! "${compose[@]}" exec -T postgres pg_restore --username="$user" --dbname="$scratch" \
-  --no-owner --no-privileges --exit-on-error <"$backup"; then
+  --no-owner --no-privileges --exit-on-error <"$backup" 2>>"$log"; then
+  print_errors pg_restore
   echo "REHEARSAL FAILED at step 3, the restore: pg_restore of $backup into $scratch did not finish. Nothing was migrated; do not run bun run migrate on $real until the rehearsal passes." >&2
   exit 1
+fi
+
+# a clean dump and restore leave an empty log; anything else they wrote is kept, unprinted
+if [[ -s $log ]]; then
+  echo "pg_dump or pg_restore wrote warnings; they are in $top/$log (readable by you only)."
+else
+  rm -f -- "$log"
 fi
 
 # 4. the pending migrations, on the copy

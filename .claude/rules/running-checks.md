@@ -31,15 +31,18 @@
   migrations to the copy one at a time, never to the real database, and fails any change the
   migration's own step does not declare, compared before and after each one: rows (lost, matched on
   the key the table had before), columns (dropped, retyped, nullability, default), the values in
-  every column that survives, keys (a table whose rows cannot be matched fails when it holds
-  rows), sequences (moved back, or behind the highest value of their column), constraints, indexes,
-  triggers and whether they fire, functions, and whether a table is unlogged or has row level
-  security on. It does not compare owners and privileges, database settings (`ALTER DATABASE`),
-  roles, how the migration behaves under the real database's live locks and traffic, views,
-  materialized views, enums, domains, extensions, row level security policies, schemas other than
-  `public`, or collations. Exit 1 means do not migrate; exit 2 means it could not judge, including
-  a database ahead of the checkout. The tool never deletes a backup; old ones in `backups/` are
-  yours to delete.
+  every column that survives (rows with a NULL in their key are counted, not compared, and the
+  report names them), keys (a table whose rows cannot be matched fails when it holds rows),
+  sequences (moved back, or behind the highest value of a column they belong to, with sequence
+  bindings by default as well as ownership, or no longer owned while a column still draws from
+  them), constraints, indexes, triggers and whether they fire, functions, and whether a table is
+  unlogged or has row level security on. It does not compare owners and privileges, database
+  settings (`ALTER DATABASE`), roles, how the migration behaves under the real database's live locks
+  and traffic, views, materialized views, enums, domains, extensions, row level security policies,
+  schemas other than `public`, or collations. Exit 1 means do not migrate; exit 2 means it could not judge, including
+  a database ahead of the checkout. What pg_dump and pg_restore write goes to a `.log` beside the
+  backup, never to the screen (a failure prints only their `error:` lines and the log's path). The
+  tool never deletes a backup or its log; old ones in `backups/` are yours to delete.
 - No test, hook or describe carries its own timeout without Patrick's say-so. The suite's 1 second
   limit is a design check: a test that needs longer is fixed (less setup, less seeding, no real
   waits, no teardown and rebuild of a database per test), never given a limit. The `beforeAll` and

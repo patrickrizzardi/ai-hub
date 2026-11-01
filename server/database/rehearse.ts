@@ -26,7 +26,7 @@ import {
   queryOn,
 } from './rehearsal-snapshot';
 import type { Capture, Query } from './rehearsal-snapshot';
-import { judge } from './rehearsal-verdict';
+import { judge, passedSummary } from './rehearsal-verdict';
 import type { RowsDiff, Structure, Verdict } from './rehearsal-verdict';
 
 /*
@@ -50,7 +50,7 @@ import type { RowsDiff, Structure, Verdict } from './rehearsal-verdict';
  *                      migration against its own step's declarations (rehearsal-verdict.ts). Exits 1
  *                      when any migration made a change its step does not declare, or failed; 2 when
  *                      the real database is ahead of this checkout. A failed migration is printed by
- *                      its SQLSTATE and its message with every quoted value removed (redactError),
+ *                      its SQLSTATE and at most its message up to the first quote (redactError),
  *                      never the raw error, which can carry a cell of the real data.
  *   drop <scratch>     drops <scratch>.
  *
@@ -327,9 +327,6 @@ const run = async (scratch: string): Promise<number> => {
     const failures = judged.flatMap(({ migration, verdict }) =>
       verdict.failures.map((failure) => `${migration}: ${failure}`),
     );
-    const accepted = judged.flatMap(({ migration, verdict }) =>
-      verdict.accepted.map((change) => `${migration}: ${change}`),
-    );
     if (failed !== undefined) {
       console.log(
         `\nREHEARSAL FAILED: migration ${failed.migration} failed on the copy (${redactError(failed.error)}). Do not run bun run migrate on ${realDb}.`,
@@ -342,23 +339,7 @@ const run = async (scratch: string): Promise<number> => {
       );
       return 1;
     }
-    // tables that held rows whose values were not compared (their step declares it), named so the
-    // summary never claims a value unchanged that was never looked at
-    const notCompared = judged.flatMap(({ migration, rows }) =>
-      Object.entries(rows)
-        .filter(([, change]) => !change.compared && change.before > 0)
-        .map(([table]) => `${migration}: ${table}`),
-    );
-    console.log(
-      accepted.length === 0 && notCompared.length === 0
-        ? '\nREHEARSAL PASSED: every pending migration applied to the copy; no row was lost and no existing table, column, default, key, value, sequence, constraint, index, trigger or function changed.'
-        : `\nREHEARSAL PASSED: every pending migration applied to the copy, and every change it made to existing rows and schema is one its step declares:${list(accepted)}`,
-    );
-    if (notCompared.length > 0) {
-      console.log(
-        `The values of these tables were NOT compared, only their row counts (no key to match their rows on before and after):${list(notCompared)}`,
-      );
-    }
+    console.log(`\n${passedSummary(judged)}`);
     return 0;
   } finally {
     await scratchClient.end();

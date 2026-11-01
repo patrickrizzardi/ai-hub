@@ -140,43 +140,71 @@ describe('pendingMigrations', () => {
 
 describe('redactError', () => {
   // Bug caught: a failed migration printing a cell of the real database, which Postgres quotes in
-  // its message (a cast or range failure) or puts in DETAIL (the row a constraint refused).
+  // its message (a cast or range failure), puts in DETAIL (the row a constraint refused), or prints
+  // unquoted (the bytes of an invalid encoding); review round 3 found a value holding a double
+  // quote leaving a fragment when quotes were paired.
+  const errno = { errno: -32, syscall: 'write' };
   test.each([
     [
-      'removes a double-quoted value and names the SQLSTATE found down the chain',
-      Object.assign(new Error('invalid input syntax for type integer: "s3cret-42"'), {
+      'prints only the code of a cast failure on a value holding a double quote, found down the chain',
+      Object.assign(new Error('invalid input syntax for type integer: "ab"secret"'), {
         cause: { parent: { code: '22P02' } },
       }),
-      'SQLSTATE 22P02: invalid input syntax for type integer: <removed>',
+      'SQLSTATE 22P02: data exception',
     ],
     [
-      'removes a single-quoted value with a quote inside it',
-      Object.assign(new Error("value 'it''s s3cret' is out of range"), { code: '22003' }),
-      'SQLSTATE 22003: value <removed> is out of range',
+      'prints only the code of an invalid byte sequence, whose bytes are unquoted',
+      Object.assign(new Error('invalid byte sequence for encoding "UTF8": 0xe9 0x2a'), {
+        code: '22021',
+      }),
+      'SQLSTATE 22021: data exception',
     ],
     [
-      'drops DETAIL and CONTEXT lines',
+      'prints only the code of a character with no equivalent in the target encoding',
       Object.assign(
         new Error(
-          'duplicate key value violates unique constraint "k"\nDETAIL:  Key (id)=(s3cret) already exists.\nCONTEXT:  SQL statement s3cret',
+          'character with byte sequence 0xe2 0x82 0xac in encoding "UTF8" has no equivalent in encoding "LATIN1"',
         ),
-        { code: '23505' },
+        { code: '22P05' },
       ),
-      'SQLSTATE 23505: duplicate key value violates unique constraint <removed>',
+      'SQLSTATE 22P05: data exception',
     ],
     [
-      'removes everything after a quote left open',
-      Object.assign(new Error('bad value "s3cret and the rest'), { code: 'XX000' }),
-      'SQLSTATE XX000: bad value <removed>',
+      'cuts a message of another class at its first quote, a quote inside a value included',
+      Object.assign(new Error('relation "ab"secret" does not exist'), { code: '42P01' }),
+      'SQLSTATE 42P01: relation <removed>',
     ],
     [
-      'keeps an error with no SQLSTATE, quotes removed',
-      new Error('No "s3cret" here'),
-      'No <removed> here',
+      'drops the DETAIL, HINT and CONTEXT lines of a multi-line message',
+      Object.assign(
+        new Error(
+          'cannot drop table t because other objects depend on it\nDETAIL:  view secret depends on table t\nHINT:  Use DROP ... CASCADE secret\nCONTEXT:  SQL statement secret',
+        ),
+        { code: '2BP01' },
+      ),
+      'SQLSTATE 2BP01: cannot drop table t because other objects depend on it',
+    ],
+    [
+      'cuts an error with no code at its first quote, across lines',
+      new Error("No 'value\nsecret' here"),
+      'No <removed>',
+    ],
+    [
+      "labels Node's EPIPE, five capitals like a SQLSTATE, a connection error and prints none of it",
+      Object.assign(new Error('Connection lost: secret'), {
+        parent: Object.assign(new Error('write EPIPE secret'), { code: 'EPIPE', ...errno }),
+      }),
+      'connection error EPIPE: <removed>',
+    ],
+    [
+      'labels a longer system code a connection error and prints none of it',
+      Object.assign(new Error('read ECONNRESET secret'), { code: 'ECONNRESET' }),
+      'connection error ECONNRESET: <removed>',
     ],
   ])('%s', (_case, error, printed) => {
     expect(redactError(error)).toBe(printed);
-    expect(redactError(error)).not.toContain('s3cret');
+    expect(redactError(error)).not.toContain('secret');
+    expect(redactError(error)).not.toMatch(/0x[0-9a-f]{2}/);
   });
 });
 

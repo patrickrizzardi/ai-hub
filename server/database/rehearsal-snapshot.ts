@@ -5,6 +5,7 @@ import type {
   Definition,
   RowsDiff,
   Sequence,
+  SequenceColumn,
   Structure,
   Table,
   TableRows,
@@ -18,8 +19,10 @@ import type {
  *    its rows are matched on, whether it is unlogged and its row level security; every constraint
  *    with the firing state of the triggers that enforce it, every index no constraint owns (with
  *    whether it is valid), every user trigger with whether it fires, and every function, each with
- *    Postgres's own printed definition; and every sequence with where it stands, its step, and the
- *    column it belongs to with that column's highest value;
+ *    Postgres's own printed definition; and every sequence with where it stands, its step, the
+ *    column it is owned by, and every integer column it belongs to (that one and each whose default
+ *    draws from it, owned or not, through the dependency Postgres records for a default's nextval)
+ *    with that column's highest value;
  *  - the rows, kept on the server: a temporary table holding, for every row of every table, the
  *    row's key and a hash of each column's value. compareRows matches the rows of two such tables on
  *    the key the table had before, so it can say which table lost or gained rows and, for each column
@@ -33,7 +36,8 @@ import type {
  * escapes), so the same value hashes the same both times.
  *
  * A row's key is its primary key, else the first unique index on plain columns; a row with a NULL
- * in its key is counted but not matched. The rows after a migration are matched on the key the
+ * in its key is counted but not matched, so its values are not compared (TableRows.unkeyed says how
+ * many). The rows after a migration are matched on the key the
  * table had before it, as long as every column of that key still exists, so a migration that
  * changes a table's key is still compared row by row. A table with no key before, or whose key lost
  * a column, is compared by its row count alone (TableRows.compared false), which the verdict fails
@@ -68,32 +72,51 @@ const TABLE_FILTER = `n."nspname" = 'public' AND r."relkind" IN ('r', 'p')`;
 const TRIGGER_STATE = `CASE t."tgenabled" WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled'
   WHEN 'R' THEN 'replica only' WHEN 'A' THEN 'always' ELSE t."tgenabled"::text END`;
 
-// Where each sequence of `names` stands, and the highest (or lowest) value of the column it
-// belongs to. Names come from the catalog and are quoted; a sequence is read, never advanced.
+// Where each sequence of `names` stands. Names come from the catalog and are quoted; a sequence is
+// read, never advanced.
 const sequenceStates = async (
   query: Query,
-  sequences: Array<{
-    name: string;
-    increment: string;
-    table: string | null;
-    column: string | null;
-  }>,
-): Promise<Map<string, { last: string; called: boolean; extreme: string | null }>> => {
-  if (sequences.length === 0) return new Map();
-  const selects = sequences.map(({ name, increment, table, column }) => {
-    const extreme =
-      table === null || column === null
-        ? 'NULL::text'
-        : `(SELECT ${BigInt(increment) > 0n ? 'max' : 'min'}(o.${ident(column)})::text
-             FROM "public".${ident(table)} AS o)`;
-    return `SELECT ${literal(name)}::text AS "name", s."last_value"::text AS "last",
-              s."is_called" AS "called", ${extreme} AS "extreme"
-            FROM "public".${ident(name)} AS s`;
-  });
-  const rows = await query<{ name: string; last: string; called: boolean; extreme: string | null }>(
-    selects.join('\nUNION ALL\n'),
+  names: Array<string>,
+): Promise<Map<string, { last: string; called: boolean }>> => {
+  if (names.length === 0) return new Map();
+  const rows = await query<{ name: string; last: string; called: boolean }>(
+    names
+      .map(
+        (name) => `SELECT ${literal(name)}::text AS "name", s."last_value"::text AS "last",
+                     s."is_called" AS "called"
+                   FROM "public".${ident(name)} AS s`,
+      )
+      .join('\nUNION ALL\n'),
   );
   return new Map(rows.map((row) => [row.name, row]));
+};
+
+// A sequence and an integer column it belongs to; owned when the sequence is owned by it.
+interface Binding {
+  sequence: string;
+  table: string;
+  column: string;
+  owned: boolean;
+}
+
+// The highest value of each binding's column (the lowest when its sequence counts down), keyed
+// "sequence table.column". Names come from the catalog and are quoted.
+const columnExtremes = async (
+  query: Query,
+  bindings: Array<Binding & { descending: boolean }>,
+): Promise<Map<string, string | null>> => {
+  if (bindings.length === 0) return new Map();
+  const rows = await query<{ key: string; extreme: string | null }>(
+    bindings
+      .map(
+        ({ sequence, table, column, descending }) =>
+          `SELECT ${literal(`${sequence} ${table}.${column}`)}::text AS "key",
+             (SELECT ${descending ? 'min' : 'max'}(o.${ident(column)})::text
+                FROM "public".${ident(table)} AS o) AS "extreme"`,
+      )
+      .join('\nUNION ALL\n'),
+  );
+  return new Map(rows.map((row) => [row.key, row.extreme]));
 };
 
 const captureStructure = async (query: Query): Promise<Structure> => {
@@ -170,31 +193,48 @@ const captureStructure = async (query: Query): Promise<Structure> => {
          AND NOT EXISTS (SELECT 1 FROM "pg_depend" AS d
                          WHERE d."objid" = p."oid" AND d."deptype" = 'e')`,
   );
-  // every sequence of the schema, with the integer column of a public table it belongs to (a
-  // serial's or identity's, or OWNED BY), if any
-  const sequenceRows = await query<{
-    name: string;
-    increment: string;
-    table: string | null;
-    column: string | null;
-  }>(
-    `SELECT s."relname" AS "name", q."seqincrement"::text AS "increment",
-            o."table", o."column"
+  const sequenceRows = await query<{ name: string; increment: string }>(
+    `SELECT s."relname" AS "name", q."seqincrement"::text AS "increment"
        FROM "pg_class" AS s JOIN "pg_namespace" AS n ON n."oid" = s."relnamespace"
          JOIN "pg_sequence" AS q ON q."seqrelid" = s."oid"
-         LEFT JOIN LATERAL (
-           SELECT r."relname" AS "table", a."attname" AS "column"
-           FROM "pg_depend" AS d JOIN "pg_class" AS r ON r."oid" = d."refobjid"
-             JOIN "pg_namespace" AS rn ON rn."oid" = r."relnamespace"
-             JOIN "pg_attribute" AS a ON a."attrelid" = r."oid" AND a."attnum" = d."refobjsubid"
-           WHERE d."classid" = 'pg_class'::regclass AND d."objid" = s."oid"
-             AND d."refclassid" = 'pg_class'::regclass AND d."refobjsubid" > 0
-             AND d."deptype" IN ('a', 'i') AND rn."nspname" = 'public'
-             AND a."atttypid" IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)
-           LIMIT 1) AS o ON true
        WHERE n."nspname" = 'public' AND s."relkind" = 'S'`,
   );
-  const states = await sequenceStates(query, sequenceRows);
+  // the integer columns of public tables each sequence belongs to: the one it is owned by (the
+  // sequence depends on the column, automatically for a serial or OWNED BY, internally for an
+  // identity), and every one whose default draws from it (the default depends on the sequence,
+  // which Postgres records for nextval('name'::regclass), the form it stores nextval('name') in)
+  const bindingRows = await query<Binding>(
+    `SELECT s."relname" AS "sequence", r."relname" AS "table", a."attname" AS "column", b."owned"
+       FROM (SELECT d."objid" AS "seq", d."refobjid" AS "rel", d."refobjsubid" AS "attnum",
+                    true AS "owned"
+               FROM "pg_depend" AS d
+               WHERE d."classid" = 'pg_class'::regclass AND d."refclassid" = 'pg_class'::regclass
+                 AND d."refobjsubid" > 0 AND d."deptype" IN ('a', 'i')
+             UNION ALL
+             SELECT d."refobjid", ad."adrelid", ad."adnum", false
+               FROM "pg_depend" AS d JOIN "pg_attrdef" AS ad ON ad."oid" = d."objid"
+               WHERE d."classid" = 'pg_attrdef'::regclass AND d."refclassid" = 'pg_class'::regclass
+                 AND d."refobjsubid" = 0) AS b
+         JOIN "pg_class" AS s ON s."oid" = b."seq" AND s."relkind" = 'S'
+         JOIN "pg_namespace" AS sn ON sn."oid" = s."relnamespace" AND sn."nspname" = 'public'
+         JOIN "pg_class" AS r ON r."oid" = b."rel"
+         JOIN "pg_namespace" AS rn ON rn."oid" = r."relnamespace" AND rn."nspname" = 'public'
+         JOIN "pg_attribute" AS a ON a."attrelid" = r."oid" AND a."attnum" = b."attnum"
+           AND NOT a."attisdropped"
+       WHERE a."atttypid" IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)`,
+  );
+  const states = await sequenceStates(
+    query,
+    sequenceRows.map(({ name }) => name),
+  );
+  const increments = new Map(sequenceRows.map(({ name, increment }) => [name, increment]));
+  const extremes = await columnExtremes(
+    query,
+    bindingRows.map((binding) => ({
+      ...binding,
+      descending: BigInt(increments.get(binding.sequence) ?? '1') < 0n,
+    })),
+  );
 
   const columns = new Map<string, Record<string, Column>>(tableRows.map((row) => [row.table, {}]));
   for (const { table, column, type, notNull, default: fallback } of columnRows) {
@@ -224,19 +264,30 @@ const captureStructure = async (query: Query): Promise<Structure> => {
   ): Record<string, V> =>
     sorted(rows.map((row) => [`${row.table}.${row.name}`, value(row)] as const));
   const sequences = sorted(
-    sequenceRows.map(({ name, increment, table, column }) => {
+    sequenceRows.map(({ name, increment }) => {
       const state = states.get(name);
       const last = BigInt(state?.last ?? '0');
       // a sequence that has handed out nothing (or was reset with is_called false) stands one step
       // before the value it hands out next
       const position = state?.called === true ? last : last - BigInt(increment);
-      const owner =
-        table === null || column === null
-          ? null
-          : { table, column, extreme: state?.extreme ?? null };
+      const mine = bindingRows.filter((binding) => binding.sequence === name);
+      const owner = mine.find((binding) => binding.owned);
+      // a serial's column is both owned and drawn from: one entry per column
+      const bound = new Map<string, SequenceColumn>();
+      for (const { table, column } of mine) {
+        const extreme = extremes.get(`${name} ${table}.${column}`) ?? null;
+        bound.set(`${table}.${column}`, { table, column, extreme });
+      }
       return [
         name,
-        { position: position.toString(), increment, owner } satisfies Sequence,
+        {
+          position: position.toString(),
+          increment,
+          ownedBy: owner === undefined ? null : { table: owner.table, column: owner.column },
+          columns: [...bound.entries()]
+            .toSorted(([a], [b]) => a.localeCompare(b))
+            .map(([, entry]) => entry),
+        } satisfies Sequence,
       ] as const;
     }),
   );
@@ -405,6 +456,7 @@ export const compareRows = async (
         gained: Math.max(0, totalAfter - total),
         changed: {},
         compared: false,
+        unkeyed: 0,
       };
       continue;
     }
@@ -419,6 +471,7 @@ export const compareRows = async (
         changed.filter((row) => row.tbl === table).map((row) => [row.column, row.n]),
       ),
       compared: true,
+      unkeyed,
     };
   }
   return diff;

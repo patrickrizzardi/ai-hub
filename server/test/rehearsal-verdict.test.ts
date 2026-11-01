@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { judge } from '../database/rehearsal-verdict';
-import type { Declarations, Structure, TableRows } from '../database/rehearsal-verdict';
+import { judge, passedSummary } from '../database/rehearsal-verdict';
+import type { Declarations, Sequence, Structure, TableRows } from '../database/rehearsal-verdict';
 
 /*
  * The verdict on one migration (database/rehearsal-verdict.ts), which decides whether the
@@ -13,10 +13,22 @@ import type { Declarations, Structure, TableRows } from '../database/rehearsal-v
  * or a table rebuilt behind its key, a default, a key that changed, a trigger switched off, a table
  * made unlogged). A table without a row for each rule is how one goes missing again, so each of
  * those has its row too, with the boundaries of the fail-closed rule (an empty table, a declared
- * one) and of the sequence rule (already behind before the migration).
+ * one) and of the sequence rule (already behind before the migration). Review round 3 found a
+ * sequence a column's default draws from, unowned, judged against no column, so a usage table
+ * rebuilt onto one standing at 0 passed: that rebuild, and an owner removed, have rows as well.
+ * passedSummary's rows are one per thing its PASSED line could wrongly say did not change.
  */
 
 const ID_DEFAULT = "nextval('t_id_seq'::regclass)";
+
+// A sequence standing at `position` that t.id draws from, t.id's highest value being `extreme`;
+// owned by t.id unless `owned` is false.
+const idSequence = (position: string, extreme: string | null, owned = true): Sequence => ({
+  position,
+  increment: '1',
+  ownedBy: owned ? { table: 't', column: 'id' } : null,
+  columns: [{ table: 't', column: 'id', extreme }],
+});
 
 const base: Structure = {
   tables: {
@@ -54,7 +66,7 @@ const base: Structure = {
   },
   functions: { 'touch()': 'CREATE FUNCTION touch() ...' },
   sequences: {
-    t_id_seq: { position: '3', increment: '1', owner: { table: 't', column: 'id', extreme: '3' } },
+    t_id_seq: idSequence('3', '3'),
   },
 };
 
@@ -63,7 +75,15 @@ const withTable = (change: Partial<typeof table>): Structure['tables'] => ({
   t: { ...table, ...change },
 });
 
-const same: TableRows = { before: 3, after: 3, lost: 0, gained: 0, changed: {}, compared: true };
+const same: TableRows = {
+  before: 3,
+  after: 3,
+  lost: 0,
+  gained: 0,
+  changed: {},
+  compared: true,
+  unkeyed: 0,
+};
 
 // `base` with `change` applied, structure only.
 const after = (change: (s: Structure) => Partial<Structure>): Structure => ({
@@ -94,11 +114,16 @@ type Case = [
 
 const NOT_MATCHED = 't: values of 3 rows not compared';
 
+// t.id drawing from a sequence it does not own, standing at 0 (a table rebuilt onto it)
+const REBUILT_DEFAULT = "nextval('t_id_seq2'::regclass)";
+// t_id_seq owned by no column and drawn from by none
+const UNBOUND: Sequence = { position: '3', increment: '1', ownedBy: null, columns: [] };
+
 // a database whose id sequence stood behind its column before the migration ran
 const alreadyBehind: Structure = {
   ...base,
   sequences: {
-    t_id_seq: { position: '3', increment: '1', owner: { table: 't', column: 'id', extreme: '5' } },
+    t_id_seq: idSequence('3', '5'),
   },
 };
 
@@ -312,7 +337,7 @@ const cases: Array<Case> = [
       functions: { ...base.functions, 'other()': 'CREATE FUNCTION other()' },
       sequences: {
         ...base.sequences,
-        u_n_seq: { position: '0', increment: '1', owner: null },
+        u_n_seq: { position: '0', increment: '1', ownedBy: null, columns: [] },
       },
     },
     { ...same, after: 5, gained: 2 },
@@ -345,11 +370,7 @@ const cases: Array<Case> = [
     'fails a sequence set back below its column (setval to 1)',
     after(() => ({
       sequences: {
-        t_id_seq: {
-          position: '1',
-          increment: '1',
-          owner: { table: 't', column: 'id', extreme: '3' },
-        },
+        t_id_seq: idSequence('1', '3'),
       },
     })),
     same,
@@ -365,11 +386,7 @@ const cases: Array<Case> = [
     'accepts a sequence moved back its step declares',
     after(() => ({
       sequences: {
-        t_id_seq: {
-          position: '2',
-          increment: '1',
-          owner: { table: 't', column: 'id', extreme: '2' },
-        },
+        t_id_seq: idSequence('2', '2'),
       },
     })),
     { ...same, after: 2, lost: 1 },
@@ -394,11 +411,7 @@ const cases: Array<Case> = [
         default: "nextval('t_new_id_seq'::regclass)",
       }),
       sequences: {
-        t_new_id_seq: {
-          position: '0',
-          increment: '1',
-          owner: { table: 't', column: 'id', extreme: '3' },
-        },
+        t_new_id_seq: idSequence('0', '3'),
       },
     })),
     same,
@@ -507,6 +520,67 @@ const cases: Array<Case> = [
       ],
     },
   ],
+  [
+    'fails a table rebuilt onto a fresh sequence it does not own, standing behind its ids',
+    after((s) => ({
+      tables: withColumn(s, 'id', { type: 'bigint', notNull: true, default: REBUILT_DEFAULT }),
+      sequences: { t_id_seq2: idSequence('0', '3', false) },
+    })),
+    same,
+    {
+      declares: {
+        columns: { 't.id': 'rebuilt' },
+        sequences: { t_id_seq: 'replaced by t_id_seq2' },
+      },
+    },
+    {
+      failures: [
+        't_id_seq2: sequence at 0, behind t.id (3), so the next values it hands out are taken (not declared)',
+      ],
+      notes: ['t_id_seq2: sequence added'],
+    },
+  ],
+  [
+    'fails a sequence no longer owned by its column while the column still draws from it',
+    after(() => ({ sequences: { t_id_seq: idSequence('3', '3', false) } })),
+    same,
+    {},
+    {
+      failures: [
+        't_id_seq: no longer owned by t.id, while t.id still draws from it (not declared)',
+      ],
+    },
+  ],
+  [
+    'accepts an owner removed its step declares',
+    after(() => ({ sequences: { t_id_seq: idSequence('3', '3', false) } })),
+    same,
+    { declares: { sequences: { t_id_seq: 'shared' } } },
+    {
+      failures: [],
+      accepted: [
+        't_id_seq: no longer owned by t.id, while t.id still draws from it (declared: shared)',
+      ],
+    },
+  ],
+  [
+    'reports, and passes, an owner removed from a sequence no column draws from',
+    after(() => ({ sequences: { t_id_seq: UNBOUND } })),
+    same,
+    {},
+    { failures: [], notes: ['t_id_seq: sequence owned by no column (was t.id)'] },
+  ],
+  [
+    'reports, and passes, rows with a NULL in a nullable unique key',
+    after(() => ({ tables: withTable({ key: ['v'] }) })),
+    { ...same, unkeyed: 2 },
+    {},
+    {
+      failures: [],
+      notes: ['t: 2 rows with a NULL in its key (v), counted but not value-compared'],
+    },
+    { ...base, tables: withTable({ key: ['v'] }) },
+  ],
 ];
 
 describe('judge', () => {
@@ -516,4 +590,59 @@ describe('judge', () => {
     if (expected.accepted !== undefined) expect(verdict.accepted).toEqual(expected.accepted);
     if (expected.notes !== undefined) expect(verdict.notes).toEqual(expected.notes);
   });
+});
+
+const CLEAN =
+  'REHEARSAL PASSED: every pending migration applied to the copy; no row was lost and no existing table, column, default, key, value, sequence, constraint, index, trigger or function changed.';
+const LISTED =
+  'REHEARSAL PASSED: every pending migration applied to the copy; no row was lost and no existing table, column, default, key, value, sequence, constraint, index, trigger or function changed except as listed here.';
+const CHANGES =
+  'Changes to existing rows and schema, each declared by its step or reported as passing:';
+const REPORTED = '(reported: passes without a declaration)';
+
+describe('passedSummary', () => {
+  // Bug caught: the PASSED line saying no key, sequence or value changed while a key changed, a
+  // sequence's owner changed, or rows were never value-compared (review round 3).
+  test.each([
+    ['says nothing existing changed only when nothing did', base, same, {}, base, CLEAN],
+    [
+      'lists a key that changed with the declared changes',
+      after(() => ({ tables: withTable({ key: ['id', 'v'] }), indexes: {} })),
+      same,
+      { declares: { indexes: { 't.t_v': 'unused' } } },
+      base,
+      `${LISTED}\n${CHANGES}\n    m1: t.t_v: index gone (declared: unused)\n    m1: t: key (id) -> (id, v); rows matched on (id) ${REPORTED}`,
+    ],
+    [
+      "lists a sequence's owner that changed",
+      after(() => ({ sequences: { t_id_seq: UNBOUND } })),
+      same,
+      {},
+      base,
+      `${LISTED}\n${CHANGES}\n    m1: t_id_seq: sequence owned by no column (was t.id) ${REPORTED}`,
+    ],
+    [
+      'lists rows with a NULL in their key as not compared, with why',
+      after(() => ({ tables: withTable({ key: ['v'] }) })),
+      { ...same, unkeyed: 2 },
+      {},
+      { ...base, tables: withTable({ key: ['v'] }) },
+      `${LISTED}\n${CHANGES} none\nValues NOT compared, only counted:\n    m1: t: 2 rows with a NULL in its key (v), counted but not value-compared`,
+    ],
+    [
+      'lists a declared table it could not match as not compared, with why',
+      after(() => ({ tables: withTable({ key: [] }) })),
+      { ...same, compared: false },
+      { declares: { tables: { t: 'no key' } } },
+      { ...base, tables: withTable({ key: [] }) },
+      `${LISTED}\n${CHANGES}\n    m1: ${NOT_MATCHED} (it has no primary key or unique index to match them on) (declared: no key)\nValues NOT compared, only counted:\n    m1: ${NOT_MATCHED} (it has no primary key or unique index to match them on)`,
+    ],
+  ] as Array<[string, Structure, TableRows, Declarations, Structure, string]>)(
+    '%s',
+    (_case, afterStructure, rows, step, before, printed) => {
+      const verdict = judge(before, afterStructure, { t: rows }, step);
+      expect(verdict.failures).toEqual([]);
+      expect(passedSummary([{ migration: 'm1', verdict }])).toBe(printed);
+    },
+  );
 });

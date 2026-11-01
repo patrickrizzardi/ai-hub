@@ -1217,9 +1217,10 @@
 
 - **What** — Four things the rehearsal (`scripts/migrate-rehearse.sh`, `server/database/rehearsal-*.ts`)
   accepts today. (1) A declaration in a step excuses any change to the object it names: one column
-  entry covers a drop, a retype, a nullability change and rewritten values in every row; a constraint
-  or function declaration accepts any new definition (a redefined check declared like step 39 would
-  accept `CHECK (true)`). (2) An unused declaration is a note, not a failure, so the chain test shows
+  entry covers a drop, a retype, a nullability change and rewritten values in every row; one
+  `declares.tables` entry covers the table gone, its values not compared, the table made unlogged and
+  its row level security switched, all together; a constraint or function declaration accepts any
+  new definition (a redefined check declared like step 39 would accept `CHECK (true)`). (2) An unused declaration is a note, not a failure, so the chain test shows
   each declaration covers what changed, not that it is needed. (3) One `rowLoss` count has to match
   both the chain test's seeds and the real database. (4) Views, materialized views, enums, domains,
   extensions, policies, other schemas and column collation are not captured, and owners, privileges,

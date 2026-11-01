@@ -23,14 +23,18 @@
  *  - a constraint, index (one no constraint owns), user trigger or function gone or redefined; a
  *    trigger disabled or switched to replica only or always; a constraint whose enforcing triggers
  *    (a foreign key's) are switched the same way, as ALTER TABLE ... DISABLE TRIGGER ALL does;
- *  - a sequence gone, moved back, or left below the highest value of the column it belongs to (the
+ *  - a sequence gone, moved back, or left below the highest value of any column it belongs to (the
  *    next ids it hands out are taken: an insert with ON CONFLICT DO NOTHING then drops every new row
- *    without an error, as usage's bulkCreate does).
+ *    without an error, as usage's bulkCreate does). A sequence belongs to the column it is owned by
+ *    (serial, identity, OWNED BY) and to every column whose default draws from it, owned or not, so
+ *    a table rebuilt onto a fresh sequence it does not own is still judged against its ids;
+ *  - a sequence no longer owned by its column (OWNED BY NONE) while a column still draws from it.
  * Always a failure: an index that was valid before and is not after.
  * Reported, never a failure: rows gained; tables, columns, constraints, indexes, triggers,
  * functions and sequences added (a sequence added still fails when it starts below its column); a
- * key that changed while its columns survived; a sequence whose owning column changed; a
- * declaration with nothing to match.
+ * key that changed while its columns survived; any other change of a sequence's owner; rows with a
+ * NULL in their key, which are counted but never matched; a declaration with nothing to match.
+ * passedSummary (below) is the rehearsal's PASSED report built from these verdicts.
  */
 
 export interface Column {
@@ -66,14 +70,25 @@ export interface Trigger extends Definition {
   enabled: string;
 }
 
+// An integer column a sequence belongs to, with its highest value (lowest for a descending
+// sequence), null on an empty table.
+export interface SequenceColumn {
+  table: string;
+  column: string;
+  extreme: string | null;
+}
+
 export interface Sequence {
   // the last value it handed out (one step before its start when it has handed out none), and its
   // step, both as decimal text (a sequence is a bigint)
   position: string;
   increment: string;
-  // the column it belongs to (serial, identity or OWNED BY) and that column's highest value (lowest
-  // for a descending sequence), null on an empty table; null when it belongs to no column
-  owner: { table: string; column: string; extreme: string | null } | null;
+  // the column it is owned by (a serial's, an identity's, or OWNED BY); null when none, as after
+  // OWNED BY NONE
+  ownedBy: { table: string; column: string } | null;
+  // every integer column of a public table it belongs to: the one it is owned by and every one whose
+  // default draws from it (nextval), owned or not; sorted by table, then column
+  columns: ReadonlyArray<SequenceColumn>;
 }
 
 export interface Structure {
@@ -100,6 +115,9 @@ export interface TableRows {
   // false when the rows could not be matched (no key before, or a key column gone): lost and gained
   // then come from the counts alone and no value was compared
   compared: boolean;
+  // rows before with a NULL in the key they are matched on (a unique index on a nullable column):
+  // counted, never matched, so their values were not compared; 0 when compared is false
+  unkeyed: number;
 }
 
 export type RowsDiff = Readonly<Record<string, TableRows>>;
@@ -121,7 +139,8 @@ export interface Declarations {
     triggers?: Readonly<Record<string, string>>;
     // "name(argument types)"
     functions?: Readonly<Record<string, string>>;
-    // sequence name: gone, moved back, or below its column
+    // sequence name: gone, moved back, below a column it belongs to, or its owner removed while a
+    // column still draws from it
     sequences?: Readonly<Record<string, string>>;
   };
 }
@@ -131,6 +150,12 @@ export interface Verdict {
   // declared changes that happened
   accepted: Array<string>;
   notes: Array<string>;
+  // the notes that are changes to what existed before, passed without a declaration: a key that
+  // changed while its columns survived, a sequence's owner changed (each is also in notes)
+  reportedChanges: Array<string>;
+  // tables of rows whose values were not compared, each with why: rows that could not be matched
+  // (declared, or the table failed), and rows with a NULL in their key
+  notCompared: Array<string>;
 }
 
 type Kind = keyof NonNullable<Declarations['declares']>;
@@ -259,9 +284,18 @@ const noteKeyChange = (j: Judging, table: string): void => {
   const was = j.before.tables[table]?.key ?? [];
   const now = j.after.tables[table]?.key;
   if (now === undefined || was.join() === now.join()) return;
-  j.verdict.notes.push(
-    `${table}: key ${columnList(was)} -> ${now.length === 0 ? 'none' : columnList(now)}; rows matched on ${columnList(was)}`,
-  );
+  const change = `${table}: key ${columnList(was)} -> ${now.length === 0 ? 'none' : columnList(now)}; rows matched on ${columnList(was)}`;
+  j.verdict.notes.push(change);
+  j.verdict.reportedChanges.push(change);
+};
+
+// Rows with a NULL in the key they are matched on: counted, never matched, so never compared.
+const noteUnkeyed = (j: Judging, table: string, change: TableRows): void => {
+  if (change.unkeyed === 0) return;
+  const key = columnList(j.before.tables[table]?.key ?? []);
+  const what = `${table}: ${plural(change.unkeyed, 'row')} with a NULL in its key ${key}, counted but not value-compared`;
+  j.verdict.notes.push(what);
+  j.verdict.notCompared.push(what);
 };
 
 const judgeRows = (
@@ -281,13 +315,11 @@ const judgeRows = (
     if (j.goneTables.has(table)) continue;
     if (change.compared) {
       noteKeyChange(j, table);
+      noteUnkeyed(j, table, change);
     } else if (change.before > 0) {
-      unlessDeclared(
-        j,
-        'tables',
-        table,
-        `${table}: values of ${plural(change.before, 'row')} not compared (${unmatchedBecause(j, table)})`,
-      );
+      const what = `${table}: values of ${plural(change.before, 'row')} not compared (${unmatchedBecause(j, table)})`;
+      j.verdict.notCompared.push(what);
+      unlessDeclared(j, 'tables', table, what);
     }
     for (const column of keysOf(change.changed)) {
       const n = change.changed[column] ?? 0;
@@ -362,12 +394,12 @@ const judgeFunctions = (j: Judging): void => {
   }
 };
 
-// Whether `sequence` stands behind its column, so the next value it hands out is one that column
+// Whether `sequence` stands behind `column`, so the next value it hands out is one that column
 // already holds: below its highest value when it counts up, above its lowest when it counts down.
-const behindColumn = ({ position, increment, owner }: Sequence): boolean => {
-  if (owner === null || owner.extreme === null) return false;
-  const [at, extreme] = [BigInt(position), BigInt(owner.extreme)];
-  return BigInt(increment) > 0n ? at < extreme : at > extreme;
+const behindColumn = ({ position, increment }: Sequence, { extreme }: SequenceColumn): boolean => {
+  if (extreme === null) return false;
+  const [at, highest] = [BigInt(position), BigInt(extreme)];
+  return BigInt(increment) > 0n ? at < highest : at > highest;
 };
 
 // Whether `now` stands behind `was`, in the direction the sequence counts.
@@ -376,8 +408,45 @@ const movedBack = (was: Sequence, now: Sequence): boolean => {
   return (BigInt(now.position) - BigInt(was.position)) * step < 0n;
 };
 
-const ownerText = (owner: Sequence['owner']): string =>
-  owner === null ? 'no column' : `${owner.table}.${owner.column}`;
+const columnName = ({ table, column }: { table: string; column: string }): string =>
+  `${table}.${column}`;
+
+const ownerText = (owner: Sequence['ownedBy']): string =>
+  owner === null ? 'no column' : columnName(owner);
+
+// A sequence whose owner changed. Losing the owner while a column still draws from it fails (the
+// sequence stops going with its table, and a table rebuilt onto it is no longer tied to it); any
+// other change of owner is reported.
+const judgeOwner = (j: Judging, name: string, was: Sequence, now: Sequence): void => {
+  if (ownerText(was.ownedBy) === ownerText(now.ownedBy)) return;
+  if (was.ownedBy !== null && now.ownedBy === null && now.columns.length > 0) {
+    unlessDeclared(
+      j,
+      'sequences',
+      name,
+      `${name}: no longer owned by ${columnName(was.ownedBy)}, while ${now.columns.map(columnName).join(', ')} still draws from it`,
+    );
+    return;
+  }
+  const change = `${name}: sequence owned by ${ownerText(now.ownedBy)} (was ${ownerText(was.ownedBy)})`;
+  j.verdict.notes.push(change);
+  j.verdict.reportedChanges.push(change);
+};
+
+// Each column `now` stands behind fails unless declared, or is reported when the sequence already
+// stood behind that same column before the migration (the database's state, not this migration's).
+const judgeBehind = (j: Judging, name: string, now: Sequence, was: Sequence | undefined): void => {
+  for (const column of now.columns) {
+    if (!behindColumn(now, column)) continue;
+    const what = `${name}: sequence at ${now.position}, behind ${columnName(column)} (${column.extreme}), so the next values it hands out are taken`;
+    const before = was?.columns.find((c) => columnName(c) === columnName(column));
+    if (was !== undefined && before !== undefined && behindColumn(was, before)) {
+      j.verdict.notes.push(`${what}; it was already behind before this migration`);
+    } else {
+      unlessDeclared(j, 'sequences', name, what);
+    }
+  }
+};
 
 const judgeSequences = (j: Judging): void => {
   for (const name of keysOf(j.before.sequences)) {
@@ -385,7 +454,8 @@ const judgeSequences = (j: Judging): void => {
     const now = j.after.sequences[name];
     if (was === undefined) continue;
     if (now === undefined) {
-      if (was.owner === null || !goneWithTable(j, was.owner.table)) {
+      // a declared table drop takes the sequences it owns with it
+      if (was.ownedBy === null || !goneWithTable(j, was.ownedBy.table)) {
         unlessDeclared(
           j,
           'sequences',
@@ -403,25 +473,14 @@ const judgeSequences = (j: Judging): void => {
         `${name}: sequence moved back from ${was.position} to ${now.position}`,
       );
     }
-    if (ownerText(was.owner) !== ownerText(now.owner)) {
-      j.verdict.notes.push(
-        `${name}: sequence belongs to ${ownerText(now.owner)} (was ${ownerText(was.owner)})`,
-      );
-    }
+    judgeOwner(j, name, was, now);
   }
   for (const name of keysOf(j.after.sequences)) {
     const now = j.after.sequences[name];
     if (now === undefined) continue;
     const was = j.before.sequences[name];
     if (was === undefined) j.verdict.notes.push(`${name}: sequence added`);
-    if (!behindColumn(now)) continue;
-    const what = `${name}: sequence at ${now.position}, behind ${ownerText(now.owner)} (${now.owner?.extreme}), so the next values it hands out are taken`;
-    // a sequence already behind before the migration is the database's state, not this migration's
-    if (was !== undefined && ownerText(was.owner) === ownerText(now.owner) && behindColumn(was)) {
-      j.verdict.notes.push(`${what}; it was already behind before this migration`);
-    } else {
-      unlessDeclared(j, 'sequences', name, what);
-    }
+    judgeBehind(j, name, now, was);
   }
 };
 
@@ -454,7 +513,7 @@ export const judge = (
     before,
     after,
     declared: step.declares ?? {},
-    verdict: { failures: [], accepted: [], notes: [] },
+    verdict: { failures: [], accepted: [], notes: [], reportedChanges: [], notCompared: [] },
     used: new Set(),
     goneTables: new Set(keysOf(before.tables).filter((table) => !(table in after.tables))),
   };
@@ -479,4 +538,39 @@ export const judge = (
   judgeSequences(j);
   noteUnused(j);
   return j.verdict;
+};
+
+const list = (items: ReadonlyArray<string>): string =>
+  items.length === 0 ? ' none' : items.map((item) => `\n    ${item}`).join('');
+
+/*
+ * The rehearsal's PASSED report, for pending migrations none of which failed. It says that nothing
+ * existing changed only when no migration made a declared change or a reported one (a key, a
+ * sequence's owner) and every value was compared; otherwise it lists, migration by migration, each
+ * of those changes in one group and, in another, each table whose values were not compared, with
+ * why, so it never claims a value unchanged that was never looked at.
+ */
+export const passedSummary = (
+  judged: ReadonlyArray<{ migration: string; verdict: Verdict }>,
+): string => {
+  const changes = judged.flatMap(({ migration, verdict }) => [
+    ...verdict.accepted.map((change) => `${migration}: ${change}`),
+    ...verdict.reportedChanges.map(
+      (change) => `${migration}: ${change} (reported: passes without a declaration)`,
+    ),
+  ]);
+  const notCompared = judged.flatMap(({ migration, verdict }) =>
+    verdict.notCompared.map((table) => `${migration}: ${table}`),
+  );
+  if (changes.length === 0 && notCompared.length === 0) {
+    return 'REHEARSAL PASSED: every pending migration applied to the copy; no row was lost and no existing table, column, default, key, value, sequence, constraint, index, trigger or function changed.';
+  }
+  const lines = [
+    'REHEARSAL PASSED: every pending migration applied to the copy; no row was lost and no existing table, column, default, key, value, sequence, constraint, index, trigger or function changed except as listed here.',
+    `Changes to existing rows and schema, each declared by its step or reported as passing:${list(changes)}`,
+  ];
+  if (notCompared.length > 0) {
+    lines.push(`Values NOT compared, only counted:${list(notCompared)}`);
+  }
+  return lines.join('\n');
 };
