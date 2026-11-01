@@ -19,6 +19,7 @@ import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
 import { agentsOps } from './hubAgents';
+import { orgOps } from './hubOrg';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
@@ -130,8 +131,9 @@ import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
  * subscribes the connection to the session, and it returns where the events go. Turns keep running
  * when that connection goes away; their transcript and usage are stored either way.
  *
- * An agent whose org chart lines grant it hub tools (claude/tools/, org/reach.ts grantedHubTools)
- * gets the ones its session started with on every turn, bound to its own session
+ * An agent granted hub tools (claude/tools/, org/reach.ts grantedHubTools: by its org chart lines,
+ * or by attaching an attach-granted one to it) gets the ones its session started with on every
+ * turn, bound to its own session
  * and user (hubOps.ts): what it dispatches through them comes back here with the same runner,
  * picker and attach, a new session recording the dispatching session as its parent
  * (parentSessionId). The session is busy for the turns (turns.ts) from the moment a message is
@@ -491,7 +493,11 @@ const hubToolsOf = async (
     hubMessage: async (to, text, fromSessionId) => sendHubMessage(userId, to, text, fromSessionId),
   });
   const caller = { userId, sessionId, agentId };
-  return hubToolsFor(granted, { ...ops, ...agentsOps(caller), ...pauseOps(caller) }, limits);
+  return hubToolsFor(
+    granted,
+    { ...ops, ...agentsOps(caller), ...pauseOps(caller), ...orgOps(caller) },
+    limits,
+  );
 };
 
 /*

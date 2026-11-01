@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { hubTools } from '../../shared/validation/Claude';
+import { hubTools, isLineGrantedHubTool } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { OrgChartView } from '../../shared/validation/Org';
 import type { FlowMessage } from '../../shared/validation/Socket';
@@ -31,7 +31,9 @@ import type { Harness, SocketClient } from './harness';
  * flow per way the hub hands a result back differently: taken by a wait, sent mid-run when the wait
  * ran out, sent as a new run when the dispatcher is idle, taken by a stop. Four tests for the
  * dispatch flow, one over the three a Medium-tier unit gets: the hand-back paths each lose or double
- * a result in their own way. Which hub tools a seat's lines grant is one Medium-tier test. The
+ * a result in their own way. Which hub tools an agent is granted, by its seat's lines or by attaching,
+ * is one High-tier table and one test of an attached tool taken off; view_org's read of the chart is
+ * one Medium-tier flow with its cross-user negative. The
  * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
@@ -538,26 +540,40 @@ describe('what the org chart lets a dispatcher reach', () => {
 });
 
 describe('which hub tools an agent is served', () => {
-  // Medium tier (what a run is served). Bug caught: hub tools served from the agent's definition
-  // instead of its seat's lines, so a definition with no line behind it still dispatches or asks
-  // and a seat whose lines grant a tool the definition does not name goes without it; one line
-  // shape granting another's tools, or a seat with several shapes not getting their union; the
+  // High tier (authorization: which tools an agent may use). Bug caught, one row each: hub tools
+  // served from the agent's definition instead of its seat's lines, so a definition with no line
+  // behind it still dispatches or asks and a seat whose lines grant a tool the definition does not
+  // name goes without it; one line shape granting another's tools, or a seat with several shapes not
+  // getting their union; an attach-granted tool (view_org) granted without its name on the agent,
+  // missing with it, held only by a seated agent, or changing the line-granted tools beside it; the
   // CLI's tool list disagreeing with the tools served; the agent read showing another list.
   test(
-    'a seat gets exactly the hub tools its own lines grant, and a definition grants none',
+    'a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names',
     async () => {
       const w = await setUp();
+      // every hub tool named, view_org included; and every one but the attach-granted ones
       const listed = ['Read', ...hubTools];
-      const lead = await extraAgent(w, 'Lead', listed);
-      const consulter = await extraAgent(w, 'Consulter', listed);
-      const idle = await extraAgent(w, 'Idle', listed);
-      const loner = await extraAgent(w, 'Loner', listed);
-      const leadSeat = await seat(w.user, lead);
+      const lineOnly = ['Read', ...hubTools.filter(isLineGrantedHubTool)];
+      const [lead, consulter, idle, loner, bare, grunt] = await Promise.all([
+        extraAgent(w, 'Lead', listed),
+        extraAgent(w, 'Consulter', listed),
+        extraAgent(w, 'Idle', listed),
+        extraAgent(w, 'Loner', listed),
+        extraAgent(w, 'Bare', lineOnly),
+        extraAgent(w, 'Grunt', ['Read']),
+      ]);
+      const [leadSeat, gruntSeat, consulterSeat] = await Promise.all([
+        seat(w.user, lead),
+        seat(w.user, grunt),
+        seat(w.user, consulter),
+        seat(w.user, idle),
+      ]);
       // the lower line first: a seat with a leader cannot take on a seat with none (the level rule)
-      await line(w.user, leadSeat, await seat(w.user, await extraAgent(w, 'Grunt', ['Read'])));
-      await line(w.user, w.managerSeat, leadSeat);
-      await line(w.user, await seat(w.user, consulter), w.workerSeat, 'consult');
-      await seat(w.user, idle);
+      await line(w.user, leadSeat, gruntSeat);
+      await Promise.all([
+        line(w.user, w.managerSeat, leadSeat),
+        line(w.user, consulterSeat, w.workerSeat, 'consult'),
+      ]);
 
       const dispatcher = [
         'mcp__hub__agent_status',
@@ -569,29 +585,127 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__stop_agent',
         'mcp__hub__wait_for_agents',
       ];
-      for (const [agentId, granted] of [
+      const view = 'mcp__hub__view_org';
+      const rows = [
         [w.manager, dispatcher],
         [w.worker, ['mcp__hub__ask_agent', 'mcp__hub__consult_agent']],
-        [lead, [...dispatcher, 'mcp__hub__ask_agent'].toSorted()],
-        [consulter, ['mcp__hub__consult_agent']],
-        [idle, []],
-        [loner, []],
-      ] as const) {
-        const run = await startOwn(w.user, agentId, w.alpha, `grant ${agentId}`);
-        const served = (run.options.hubTools?.tools ?? []).map(
-          (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
-        );
-        const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
-        expect([agentId, served, run.options.tools, read.json.grantedHubTools]).toEqual([
-          agentId,
-          granted,
-          ['Read', ...granted],
-          granted,
-        ]);
-      }
+        [lead, [...dispatcher, 'mcp__hub__ask_agent', view].toSorted()],
+        [consulter, ['mcp__hub__consult_agent', view]],
+        [idle, [view]],
+        [loner, [view]],
+        [bare, []],
+      ] as const;
+      // each row its own agent and session, so they run side by side
+      const seen = await Promise.all(
+        rows.map(async ([agentId]) => {
+          const run = await startOwn(w.user, agentId, w.alpha, `grant ${agentId}`);
+          const served = (run.options.hubTools?.tools ?? []).map(
+            (tool: HubToolDefinition) => `mcp__hub__${tool.name}`,
+          );
+          const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
+          return [agentId, served, run.options.tools, read.json.grantedHubTools];
+        }),
+      );
+      expect(seen).toEqual(
+        rows.map(([agentId, granted]) => [agentId, granted, ['Read', ...granted], granted]),
+      );
     },
     LIVENESS,
   );
+
+  // High tier (authorization). Bug caught: an attach-granted tool still answering once its name is
+  // taken off the agent, because the grant was fixed when the session started, or the agent read
+  // still listing it.
+  test(
+    'taking an attached tool off the agent refuses its next call in a running session',
+    async () => {
+      const w = await setUp();
+      const viewer = await extraAgent(w, 'Viewer', ['Read', 'mcp__hub__view_org']);
+      const run = await startOwn(w.user, viewer, w.alpha, 'view, then lose it');
+      const call = toolsOf(run);
+      expect((await call('view_org', {})).isError).toBeUndefined();
+
+      const updated = await h.api(
+        w.user,
+        'PUT',
+        `/api/v1/agents/${viewer}`,
+        agentBody('Viewer', ['Read'], [w.alpha, w.beta]),
+      );
+      expect(updated.status).toBe(200);
+      const refused = [await call('view_org', {}), await call('view_org', { agentId: viewer })];
+      expect(refused.map((answer) => [answer.isError, textOf(answer)])).toEqual(
+        Array(2).fill([
+          true,
+          'View refused: view_org is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+        ]),
+      );
+      const read = await h.api(w.user, 'GET', `/api/v1/agents/${viewer}`);
+      expect(read.json.grantedHubTools).toEqual([]);
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (view_org's read of the chart), with its cross-user negative. Bug caught: the whole
+  // chart leaving out a seat, a line, a set switch or an owner line, or showing another user's; an
+  // agent's place showing reach or hub tools other than the chart grants, or line text that is not
+  // what buildLineContext gives a session of it; another user's agent told apart from a missing one.
+  test("view_org shows the chart, and one agent's place as a session of it gets it", async () => {
+    const w = await setUp();
+    const other = await setUp();
+    const created = await h.api(w.user, 'POST', '/api/v1/agents', {
+      ...agentBody('Analyst', ['Read', 'mcp__hub__view_org'], [w.alpha]),
+      description: 'Reads the chart',
+    });
+    expect(created.status).toBe(201);
+    const analyst = created.json.id as number;
+    const analystSeat = await seat(w.user, analyst, 2);
+    await line(w.user, analystSeat, w.workerSeat, 'consult');
+    const briefed = await h.api(w.user, 'POST', '/api/v1/org/lines', {
+      fromSeatId: w.managerSeat,
+      toSeatId: analystSeat,
+      kind: 'delegate',
+      backBrief: true,
+    });
+    expect(briefed.status).toBe(201);
+    const owned = await h.api(w.user, 'POST', '/api/v1/org/owner-lines', {
+      seatId: w.managerSeat,
+    });
+    expect(owned.status).toBe(201);
+
+    const call = toolsOf(await startOwn(w.user, analyst, w.alpha, 'where am I'));
+    const chart = textOf(await call('view_org', {}));
+    expect(chart.split('\n').filter((row) => row.startsWith('- '))).toEqual([
+      `- Analyst (agentId ${analyst}): Reads the chart`,
+      `- Manager (agentId ${w.manager})`,
+      `- Worker (agentId ${w.worker})`,
+      `- Analyst (agentId ${analyst}) <-> Worker (agentId ${w.worker}) (consult)`,
+      `- Manager (agentId ${w.manager}) -> Analyst (agentId ${analyst}) (delegate; back brief on, closing checklist on, max running 2)`,
+      `- Manager (agentId ${w.manager}) -> Worker (agentId ${w.worker}) (delegate; closing checklist on)`,
+      `- Manager (agentId ${w.manager})`,
+    ]);
+
+    const { buildLineContext } = await import('../modules/claude/context/lineContext');
+    const blocks = await buildLineContext({ id: w.worker, userId: w.user });
+    const place = textOf(await call('view_org', { agentId: w.worker }));
+    expect(blocks.map((block) => block.kind)).toEqual(['chain', 'consult', 'ask', 'debrief']);
+    expect(place).toEndWith(blocks.map(({ title, text }) => `## ${title}\n\n${text}`).join('\n\n'));
+    for (const section of [
+      `May be dispatched by:\n- Manager (agentId ${w.manager})\n`,
+      'May dispatch:\n- none\n',
+      `Consults, or is consulted by:\n- Analyst (agentId ${analyst}): Reads the chart\n`,
+      'Hub tools: mcp__hub__ask_agent, mcp__hub__consult_agent\n',
+    ]) {
+      expect(place).toContain(section);
+    }
+
+    const missing = await call('view_org', { agentId: 999_999_999 });
+    const foreign = await call('view_org', { agentId: other.worker });
+    expect([foreign.isError, textOf(foreign).replace(String(other.worker), 'N')]).toEqual([
+      missing.isError,
+      textOf(missing).replace('999999999', 'N'),
+    ]);
+    expect(missing.isError).toBe(true);
+  });
 
   // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or
   // leaves one out), or offers a project still cloning as one to dispatch into, so a no-project
@@ -1467,7 +1581,7 @@ describe("the hub tools in an agent's context breakdown", () => {
         CONTEXT_NUDGE_MESSAGE.length + MID_RUN_MESSAGE_TOKENS,
       ]);
 
-      // hub tools named on a definition with no seat grant nothing, so the breakdown has none
+      // line-granted hub tools named on a definition with no seat grant nothing, so the breakdown has none
       const loner = await extraAgent(w, 'Loner', ['Read', ...HUB_TOOLS]);
       const unseated = await h.api(w.user, 'GET', `/api/v1/agents/${loner}`);
       const plain = unseated.json.contextBreakdown as typeof manager.json.contextBreakdown;

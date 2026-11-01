@@ -964,6 +964,7 @@ describe('the tool catalog', () => {
       );
       expect(groups.filter((group) => group.source === 'custom').map((g) => g.category)).toEqual([
         'hub',
+        'library',
       ]);
       expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
     },

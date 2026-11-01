@@ -26,10 +26,12 @@ export const claudeTools = [
 
 /*
  * The hub's own tools an agent may be given, by the name the agent's CLI knows them by: each is
- * served by the hub process itself (server/modules/claude/tools/), not by the SDK, and lets an agent
- * dispatch or consult other agents, follow, pause and stop their work, and ask or answer questions
- * along a delegate line. An agent's org chart lines grant them (server/modules/org/reach.ts
- * grantedHubTools); a name here in an agent's tool list grants nothing.
+ * served by the hub process itself (server/modules/claude/tools/), not by the SDK. They let an agent
+ * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
+ * along a delegate line, and read the org chart. Each is granted one of two ways
+ * (server/modules/org/reach.ts grantedHubTools): the ones in attachedHubTools by naming them in the
+ * agent's own tool list, and every other one by the agent's org chart lines alone, where a name in
+ * the tool list grants nothing.
  */
 export const hubTools = [
   'mcp__hub__agent_status',
@@ -41,6 +43,7 @@ export const hubTools = [
   'mcp__hub__pause_agent',
   'mcp__hub__resume_agent',
   'mcp__hub__stop_agent',
+  'mcp__hub__view_org',
   'mcp__hub__wait_for_agents',
 ] as const;
 
@@ -48,6 +51,22 @@ export type HubToolName = (typeof hubTools)[number];
 
 export const isHubTool = (name: string): name is HubToolName =>
   (hubTools as ReadonlyArray<string>).includes(name);
+
+/*
+ * The hub tools granted by attaching: the owner ticks one on the agent's Tools tab, like Read or
+ * Bash, and the agent has it whether or not it has a seat or lines in the org chart. Every hub tool
+ * not listed here is granted by the org chart lines only.
+ */
+export const attachedHubTools = [
+  'mcp__hub__view_org',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+export const isAttachedHubTool = (name: string): boolean =>
+  (attachedHubTools as ReadonlyArray<string>).includes(name);
+
+// A hub tool the org chart lines alone grant: naming it in the agent's tool list grants nothing.
+export const isLineGrantedHubTool = (name: string): name is HubToolName =>
+  isHubTool(name) && !isAttachedHubTool(name);
 
 export const claudeEffort = {
   LOW: 'low',

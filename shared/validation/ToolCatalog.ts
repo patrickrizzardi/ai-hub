@@ -9,7 +9,7 @@ import * as v from 'valibot';
  */
 
 // A category's key; `label` is the text shown. A new category is a line here.
-export const toolCategory = ['files', 'shell', 'web', 'work', 'hub', 'git'] as const;
+export const toolCategory = ['files', 'shell', 'web', 'work', 'hub', 'library', 'git'] as const;
 
 export const ToolSchema = v.object({
   name: v.string(),
@@ -20,7 +20,8 @@ export const ToolSchema = v.object({
 export const ToolGroupSchema = v.object({
   source: v.picklist(['builtin', 'custom']),
   category: v.picklist(toolCategory),
-  // "File access", "Shell", "Internet access", "Planning and notebooks", "Hub management", "Git"
+  // "File access", "Shell", "Internet access", "Planning and notebooks", "Hub management",
+  // "Library and org", "Git"
   label: v.string(),
   tools: v.array(ToolSchema),
 });

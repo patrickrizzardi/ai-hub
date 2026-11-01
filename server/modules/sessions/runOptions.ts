@@ -18,9 +18,12 @@ import { recordRuleInjections } from './ruleInjections';
  * touches a matching file (globRules). The one place a session's turn is configured. Everything
  * injected is read in one query per kind, as the agent's owner's own rows. Relevance-triggered
  * rules are not part of a turn's options: the hub sends them with the message itself
- * (sessions/relevance.ts). hubTools are the hub's own tools the session's org chart lines granted
- * (null for none), already bound to the session (dispatch.ts); `tools` is the agent's other tools
- * plus their names, which lets the CLI run them. A hub tool named on the agent itself is left out.
+ * (sessions/relevance.ts). hubTools are the hub's own tools the session was granted when it started
+ * (null for none: org/reach.ts grantedHubTools, by its org chart lines or, for an attach-granted
+ * tool, by its name on the agent), already bound to the session (dispatch.ts); `tools` is the
+ * agent's other tools plus their names, which lets the CLI run them. Every hub tool name on the
+ * agent itself is left out of that list: an attach-granted one it names comes back through the
+ * grant, and any other grants nothing.
  *
  * A consult session's turn (shared/validation/Session.ts SessionMode) also gets the mode hook,
  * which denies every tool but Read, Grep and Glob (claude/modeHook.ts), and its project folder

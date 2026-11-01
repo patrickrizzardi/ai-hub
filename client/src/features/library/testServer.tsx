@@ -77,7 +77,7 @@ export const makeLibrary = (): {
   runbooks: Array<Runbook>;
   roles: Array<Role>;
   projects: Array<Project>;
-  /** The hub tools each agent's org lines grant, by agent id. */
+  /** The hub tools each agent is granted, by agent id. */
   grantedHubTools: Record<number, Array<HubToolName>>;
 } => ({
   grantedHubTools: { 1: ['mcp__hub__dispatch_agent'] },
@@ -562,6 +562,12 @@ const routes: Array<[string, RegExp, Handler]> = [
               { name: 'mcp__hub__dispatch_agent', description: 'Start another agent' },
               { name: 'mcp__hub__stop_agent', description: 'Stop a running agent' },
             ],
+          },
+          {
+            source: 'custom',
+            category: 'library',
+            label: 'Library and org',
+            tools: [{ name: 'mcp__hub__view_org', description: 'Read the org chart' }],
           },
         ],
       }),

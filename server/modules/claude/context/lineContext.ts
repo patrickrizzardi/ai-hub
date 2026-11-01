@@ -315,10 +315,11 @@ const BLOCKS: Record<string, { tag: string; build: (seat: Seat) => Promise<Block
   debrief: { tag: 'closing-reply', build: debriefBlock },
 };
 
-// The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.
-export const buildLineContext = async (
+// The blocks the agent's seat gets now, in BLOCKS order, unmeasured: what buildLineContext stores,
+// and what view_org shows (sessions/hubOrg.ts), so the two cannot differ.
+export const lineContextBlocks = async (
   agent: Pick<AgentView, 'id' | 'userId'>,
-): Promise<Array<LineContextBlock>> => {
+): Promise<Array<Omit<LineContextBlock, 'tokens'>>> => {
   const seat = { userId: agent.userId, agentId: agent.id };
   const built = await Promise.all(
     Object.entries(BLOCKS).map(async ([kind, { build }]) => {
@@ -326,7 +327,14 @@ export const buildLineContext = async (
       return block === null ? [] : [{ kind, ...block }];
     }),
   );
-  const drafts = built.flat();
+  return built.flat();
+};
+
+// The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.
+export const buildLineContext = async (
+  agent: Pick<AgentView, 'id' | 'userId'>,
+): Promise<Array<LineContextBlock>> => {
+  const drafts = await lineContextBlocks(agent);
   if (drafts.length === 0) return [];
   const measured = await measureFixed(drafts.map(({ text }) => text));
   return drafts.map((draft) => ({ ...draft, tokens: measured.of(draft.text) }));

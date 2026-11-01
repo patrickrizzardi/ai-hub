@@ -18,6 +18,7 @@ const LABELS: Record<Category, string> = {
   web: 'Internet access',
   work: 'Planning and notebooks',
   hub: 'Hub management',
+  library: 'Library and org',
   git: 'Git',
 };
 
@@ -68,6 +69,11 @@ const CUSTOM: Record<(typeof hubTools)[number], { category: Category; descriptio
   mcp__hub__consult_agent: {
     category: 'hub',
     description: 'Asks another agent a read-only question',
+  },
+  mcp__hub__view_org: {
+    category: 'library',
+    description:
+      'Reads the org chart: who may dispatch and consult whom, and what each agent is told',
   },
 };
 

@@ -1,3 +1,5 @@
+import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
 import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
@@ -133,6 +135,46 @@ export type ResumeOutcome =
   | { sessionId: string; state: 'notPaused' }
   | { sessionId: string; state: 'resumed'; held: number; started: boolean };
 
+// A seat of the caller's user's org chart, by its agent (view_org).
+export interface OrgSeatEntry {
+  agentId: number;
+  name: string;
+  // one line saying what the agent is for; null when none was written
+  description: string | null;
+}
+
+export interface OrgLineEntry {
+  kind: OrgLineKind;
+  from: { agentId: number; name: string };
+  to: { agentId: number; name: string };
+  // the line's switches; only a delegate line's are read
+  backBrief: boolean;
+  closingChecklist: boolean;
+  // the target seat's cap on running sessions of its agent; null is no cap
+  maxRunning: number | null;
+}
+
+// The caller's user's whole chart, each list by name, then agent id.
+export interface OrgChartEntry {
+  seats: Array<OrgSeatEntry>;
+  lines: Array<OrgLineEntry>;
+  // the seats the owner has drawn a line to
+  reportsToOwner: Array<OrgSeatEntry>;
+}
+
+// One agent's place in the chart, read from what a session of it started now gets.
+export interface OrgAgentEntry extends OrgSeatEntry {
+  seated: boolean;
+  // the agents that may dispatch it, whom it may dispatch, and whom it consults or is consulted by
+  dispatchedBy: Array<OrgSeatEntry>;
+  dispatches: Array<OrgSeatEntry>;
+  consults: Array<OrgSeatEntry>;
+  // its hub tools (org/reach.ts grantedHubTools), in hubTools order
+  granted: Array<HubToolName>;
+  // the text it receives about its lines (context/lineContext.ts), each block under its title
+  lineContext: Array<{ title: string; text: string }>;
+}
+
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
@@ -158,6 +200,10 @@ export interface HubOps {
   answer: (questionId: string, text: string) => Promise<void>;
   // the questions asked of the caller and not yet answered
   questions: () => Promise<Array<AskedQuestion>>;
+  // the caller's user's whole org chart, read only
+  orgChart: () => Promise<OrgChartEntry>;
+  // one of the caller's user's agents in that chart; another user's answers as a missing one
+  orgAgent: (agentId: number) => Promise<OrgAgentEntry>;
 }
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,

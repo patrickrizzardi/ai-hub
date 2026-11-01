@@ -6,11 +6,16 @@ import { NoteTag } from '@/components/ui/NoteTag';
 import { RoleChip } from '@/components/ui/RoleChip';
 import { formatTokenDelta } from '@/lib/tokens';
 import type { ToolGroup } from '@shared/validation/ToolCatalog';
-import { claudeEffort, claudeModel, isHubTool } from '@shared/validation/Claude';
+import {
+  claudeEffort,
+  claudeModel,
+  isAttachedHubTool,
+  isLineGrantedHubTool,
+} from '@shared/validation/Claude';
 
 import type { Agent, BulkPreview, Project, Role, Rule, Runbook } from '../api/types';
 import { projectPlace } from '../agent/ProjectsTab';
-import { hubToolLockTip } from '../logic/hubTools';
+import { attachedHubToolHint, hubToolLockTip } from '../logic/hubTools';
 import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
 import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';
@@ -187,17 +192,17 @@ export const BulkTools = ({
     key: `${group.source}:${group.category}`,
     label: group.label,
     source: group.source === 'custom' ? <span className="text-acc-2">custom</span> : 'built-in',
-    groupBox: group.tools.some((tool) => !isHubTool(tool.name)),
+    groupBox: group.tools.some((tool) => !isLineGrantedHubTool(tool.name)),
     entries: group.tools.map((tool) =>
       entry(
         {
-          ...(isHubTool(tool.name) ? { locked: hubToolLockTip } : {}),
+          ...(isLineGrantedHubTool(tool.name) ? { locked: hubToolLockTip } : {}),
           id: tool.name,
           name: tool.name,
           tag: '',
           scope: tool.description,
           prose: true,
-          details: `${group.source === 'custom' ? 'A hub tool, served by the hub itself. ' : 'A built-in tool. '}${tool.description}.`,
+          details: `${group.source === 'custom' ? 'A hub tool, served by the hub itself. ' : 'A built-in tool. '}${tool.description}.${isAttachedHubTool(tool.name) ? ` ${attachedHubToolHint}` : ''}`,
           preview: '',
           have: agents.filter((agent) => agent.tools.includes(tool.name)).length,
         },

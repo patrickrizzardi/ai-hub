@@ -39,8 +39,8 @@ export const SessionSchema = v.object({
   // What the hub injected about the agent's org chart lines when the session started (migration
   // 36); an empty list for a session with none, and for every session from before it.
   lineContext: v.array(LineContextBlockSchema),
-  // The hub tools the agent's org chart lines granted it when the session started (migration 38);
-  // every turn of the session is served these. An empty list for a session with none.
+  // The hub tools the agent was granted when the session started (migration 38; by its org chart
+  // lines, or by attaching, server/modules/org/reach.ts grantedHubTools); every turn of the session is served these. An empty list for a session with none.
   grantedHubTools: v.array(v.picklist(hubTools)),
   mode: SessionModeSchema,
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to

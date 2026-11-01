@@ -1,6 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
-import { hubTools } from '../../../shared/validation/Claude';
+import { hubTools, isAttachedHubTool, isHubTool } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import type { SessionMode } from '../../../shared/validation/Session';
 
@@ -11,7 +11,8 @@ import type { SessionMode } from '../../../shared/validation/Session';
  * line between two seats, drawn in either direction, lets each ask the other's definition questions
  * as a read-only consultant (consult_agent), and nothing else. An agent whose definition has no
  * seat reaches nothing. Read on every call, so a line drawn or removed applies to the next tool
- * call of a run already going.
+ * call of a run already going. The hub tools are granted here too (grantedHubTools): by the lines,
+ * and the attach-granted ones by the agent's own tool list.
  */
 
 // A seat the caller's seat delegates to, or may consult.
@@ -220,14 +221,28 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
   };
 };
 
+// The attach-granted hub tools the agent's own stored tool list names; none for another user's
+// agent or one that does not exist.
+const attachedOf = async (userId: number, agentId: number): Promise<Array<HubToolName>> => {
+  const [row] = await sequelize.query<{ tools: Array<string> }>(
+    `SELECT "tools" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return (row?.tools ?? []).filter(
+    (name): name is HubToolName => isHubTool(name) && isAttachedHubTool(name),
+  );
+};
+
 /*
- * The hub tools the agent's seat is granted by its own direct lines, in hubTools order: the tools
- * of a dispatcher (dispatch_agent, list_agents, wait_for_agents, agent_status, stop_agent,
- * pause_agent, resume_agent, answer_agent) for a seat with delegate lines out, ask_agent for one
- * with a delegate line in, consult_agent for one with a consult line at either end, and the union
- * for a seat with several. None for no seat, or a seat with no lines. The lines are the only
- * source: a hub tool named on the agent's definition grants nothing. Reach is still checked on every call (above), so a grant fixed at a session's
- * start never reaches past what the chart allows now.
+ * The hub tools the agent is granted, in hubTools order, from two sources. Its seat's own direct
+ * lines grant the tools of a dispatcher (dispatch_agent, list_agents, wait_for_agents,
+ * agent_status, stop_agent, pause_agent, resume_agent, answer_agent) for a seat with delegate lines
+ * out, ask_agent for one with a delegate line in, consult_agent for one with a consult line at
+ * either end, and the union for a seat with several; none for no seat, or a seat with no lines.
+ * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org),
+ * seat or no seat; any other hub tool named there grants nothing. Reach is still checked on every
+ * call (above, and view_org's own check, sessions/hubOrg.ts), so a grant fixed at a session's start
+ * never reaches past what the chart and the agent's tool list allow now.
  */
 const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
   'mcp__hub__dispatch_agent',
@@ -244,15 +259,17 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [down, up, consult] = await Promise.all([
+  const [down, up, consult, attached] = await Promise.all([
     delegateReach(userId, agentId),
     delegatorReach(userId, agentId),
     consultReach(userId, agentId),
+    attachedOf(userId, agentId),
   ]);
   const granted = new Set<HubToolName>([
     ...(down.targets.length > 0 ? DISPATCHER_TOOLS : []),
     ...(up.targets.length > 0 ? ['mcp__hub__ask_agent' as const] : []),
     ...(consult.targets.length > 0 ? ['mcp__hub__consult_agent' as const] : []),
+    ...attached,
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

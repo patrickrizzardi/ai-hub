@@ -8,7 +8,7 @@ import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { TokenSummary } from '@/components/ui/TokenSummary';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
-import { isHubTool } from '@shared/validation/Claude';
+import { isAttachedHubTool, isLineGrantedHubTool } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
 import {
@@ -19,7 +19,7 @@ import {
   ScopeCell,
   TagCell,
 } from '../components/ListParts';
-import { hubToolLockTip, isToolOn } from '../logic/hubTools';
+import { attachedHubToolHint, hubToolLockTip, isToolOn } from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
 
 /** Tools have no token column this round (see the parked "Tools tab shows no token cost" entry). */
@@ -49,7 +49,7 @@ const ToolRow = ({
   readonly tool: Tool;
   readonly group: ToolGroup;
   readonly on: boolean;
-  /** A hub tool: granted by the org lines, so the box cannot change. */
+  /** A line-granted hub tool: granted by the org lines, so the box cannot change. */
   readonly locked: boolean;
   readonly onToggle: () => void;
 }): ReactElement => {
@@ -80,7 +80,7 @@ const ToolRow = ({
           {group.source === 'custom'
             ? 'A hub tool, served by the hub itself. '
             : 'A built-in tool. '}
-          {tool.description}.
+          {tool.description}.{isAttachedHubTool(tool.name) ? ` ${attachedHubToolHint}` : null}
         </RowDetails>
       ) : null}
     </>
@@ -99,7 +99,7 @@ export const ToolsTab = ({
 }: {
   readonly groups: ReadonlyArray<ToolGroup>;
   readonly tools: ReadonlyArray<string>;
-  /** The hub tools the agent's org lines grant, as the server reports them. */
+  /** The hub tools the agent is granted, as the server reports them. */
   readonly granted: ReadonlyArray<string>;
   readonly onToolsChange: (names: ReadonlyArray<string>, attach: boolean) => void;
 }): ReactElement => {
@@ -107,7 +107,7 @@ export const ToolsTab = ({
   const [chip, setChip] = useState<Chip>('all');
   const [sort, setSort] = useState<SortState | null>(null);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  // a hub tool is on when the lines grant it; naming it in the agent's own list grants nothing
+  // a line-granted hub tool is on when the lines grant it, any other tool when the list names it
   const isOn = (name: string): boolean => isToolOn(name, tools, granted);
   const all = groups.flatMap((group) => group.tools.map((tool) => ({ tool, group })));
   const attached = all.filter(({ tool }) => isOn(tool.name)).length;
@@ -183,7 +183,7 @@ export const ToolsTab = ({
               ? shown
               : sortRows(shown, (tool) => cell(tool, sort.key), 'text', sort.direction);
           const on = group.tools.filter((tool) => isOn(tool.name)).length;
-          const free = group.tools.filter((tool) => !isHubTool(tool.name));
+          const free = group.tools.filter((tool) => !isLineGrantedHubTool(tool.name));
           const freeOn = free.filter((tool) => isOn(tool.name)).length;
           const lockedGroup = free.length === 0;
           const open = !closed.has(key);
@@ -230,7 +230,7 @@ export const ToolsTab = ({
                       tool={tool}
                       group={group}
                       on={isOn(tool.name)}
-                      locked={isHubTool(tool.name)}
+                      locked={isLineGrantedHubTool(tool.name)}
                       onToggle={() => onToolsChange([tool.name], !tools.includes(tool.name))}
                     />
                   ))
