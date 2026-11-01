@@ -23,6 +23,7 @@ import { addressableTarget, consultReach, delegateReach } from '../org/reach';
 import type { AddressedTarget, DelegateReach, DelegateTarget } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { briefedSend, briefedStart } from './backBrief';
+import { consultProject } from './consultProject';
 import { consultMessage, questionMessage, wakeUpMessage } from './hubMessage';
 import { awaitTakeBack, setInbox } from './inbox';
 import type { TakeBackWaiter } from './inbox';
@@ -63,10 +64,10 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto
  *
  * consult works the same way along consult lines, drawn in either direction: a new consultant may be
  * asked only of a definition the caller's seat has a consult line with, and runs as a read-only
- * child of the caller (mode consult, dispatch.ts) in the caller's own project. A consultant the
- * caller asked is addressed like a session it dispatched (sent to, waited on, looked at, stopped)
- * while that consult line stands, and its answer comes back the same way. A consultant counts
- * toward both limits below like any session.
+ * child of the caller (mode consult, dispatch.ts) in the caller's project, or in a scratch folder
+ * when it has none or the consultant is not attached to it (consultProject.ts). The consultant is
+ * addressed like a session the caller dispatched (sent to, waited on, looked at, stopped) while that
+ * consult line stands, its answer comes back the same way, and it counts toward both limits below.
  *
  * Apart from that rule, a send or a wait aimed at the caller's own session or at any session above
  * it is refused with its own reason: those sessions are waiting on the caller, so each would wait
@@ -107,7 +108,7 @@ export interface HubContext extends HubCaller {
       | {
           userId: number;
           agentId: number;
-          projectId: number;
+          projectId: number | null;
           parentSessionId: string;
           mode: SessionMode;
           // the session's title, when it is not to be made from the first message
@@ -354,9 +355,8 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
 };
 
 /*
- * A follow-up goes to a consultant the caller asked before (any other session answers "No such
- * session"). A new consultant runs in the caller's own project, whose definition must be attached
- * to it like any launch (dispatch.ts), and is sent the hub's consultant message first.
+ * A follow-up goes to a consultant the caller asked (any other session answers "No such session").
+ * A new one runs in the caller's project if attached to it, else in a scratch folder.
  */
 const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promise<Resolved> => {
   if ('sessionId' in request) {
@@ -370,24 +370,24 @@ const resolveConsult = async (caller: OrgCaller, request: ConsultRequest): Promi
     };
   }
   const seat = consultable(await consultReach(caller.userId, caller.agentId), request.agentId);
-  const [own, asker] = await Promise.all([
-    Session.findOne({ where: { id: caller.sessionId, userId: caller.userId } }),
+  const [projectId, asker] = await Promise.all([
+    consultProject(caller, request.agentId),
     findAgent(caller.userId, caller.agentId),
   ]);
-  if (own?.projectId === null || own?.projectId === undefined) {
-    throw new HubToolError('your session has no project for a consultant to read.');
-  }
   return {
     input: {
       userId: caller.userId,
       agentId: request.agentId,
-      projectId: own.projectId,
+      projectId,
       parentSessionId: caller.sessionId,
       mode: 'consult',
       // its first message opens with the hub's block, so the title is made from the question
       title: `${seat.name}: ${request.text}`,
     },
-    text: consultMessage({ name: asker.name, sessionId: caller.sessionId }, request.text),
+    text: consultMessage(
+      { name: asker.name, sessionId: caller.sessionId, hasProject: projectId !== null },
+      request.text,
+    ),
     seat,
     line: 'consult',
   };

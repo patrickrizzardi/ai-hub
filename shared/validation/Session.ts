@@ -7,7 +7,8 @@ import { RunOutcomeSchema } from './Run';
 /*
  * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
  * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
- * Glob in a project mounted read-only, and has no hub tools (server/modules/claude/modeHook.ts).
+ * Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
+ * scratch folder, mounted the same way), and has no hub tools (server/modules/claude/modeHook.ts).
  * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
  * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
  * tools are served but refused) until its dispatcher approves, which turns it to work.

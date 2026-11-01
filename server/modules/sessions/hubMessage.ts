@@ -74,18 +74,21 @@ export const approvalMessage = (text: string): string => {
 
 /*
  * The first message of a consultant (consult_agent, hubOps.ts): the hub's block saying what the
- * session is, who asked and what to do, then the asking agent's question as it wrote it. Later
+ * session is, who asked and what to do, then the asking agent's question as it wrote it. The block
+ * says whether the consultant can read a project (hasProject) or has none and only the question. Later
  * questions to the same consultant arrive as they were written.
  */
 export const consultMessage = (
-  asker: { name: string; sessionId: string },
+  asker: { name: string; sessionId: string; hasProject: boolean },
   question: string,
 ): string =>
   [
     [
       OPEN,
       `You are a read-only consultant. The agent ${asker.name} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
-      'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.',
+      asker.hasProject
+        ? 'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.'
+        : 'You have no project files: you work in an empty folder, so the question below holds everything you are given. Nothing runs but Read, Grep and Glob, and you cannot change files, run commands or start other agents. Answer from what the question says and what you know. If something you need is missing, say exactly what in your answer: the agent can ask you again in this same session with more. Then stop.',
       CLOSE,
     ].join('\n'),
     question,

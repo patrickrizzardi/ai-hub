@@ -26,8 +26,9 @@ export class HubToolError extends Error {
 
 // approve: true approves the back brief of a session in brief mode (sessions/hubOps.ts); text may
 // then be empty. Without it, a message to a session in brief mode is an addendum to its task.
+// A new agent with projectId null has no project: it runs in a scratch folder (sessions/dispatch.ts).
 export type DispatchRequest =
-  | { agentId: number; projectId: number; text: string }
+  | { agentId: number; projectId: number | null; text: string }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
@@ -118,7 +119,8 @@ export type ResumeOutcome =
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
-  // the same, for a read-only consultant run in the caller's project
+  // the same, for a read-only consultant run in the caller's project, or in a scratch folder of its
+  // own when the caller has no project
   consult: (request: ConsultRequest) => Promise<{ sessionId: string }>;
   wait: (
     sessionIds: Array<string>,

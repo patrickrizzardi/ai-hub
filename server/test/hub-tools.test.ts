@@ -40,6 +40,8 @@ import type { Harness, SocketClient } from './harness';
  * sessions.test.ts, and the pause tools' reach is rows of the reach table.
  * A session with no project is one Medium-tier flow (its scratch folder over two runs) and one
  * High-tier table of what it is refused (confinement and the orphan it must not be mistaken for).
+ * A hub dispatch with no projectId and a consult from a no-project session are one Medium-tier
+ * flow each.
  */
 
 interface Run {
@@ -1773,11 +1775,11 @@ describe('a session with no project', () => {
   });
 
   // High tier (confinement, and the orphan a no-project session must never be taken for). Bug
-  // caught, one row each: a no-project session that consults (a consultant with no project to read
-  // is pointed at the scratch folder or crashes); dispatch_agent from it with no projectId failing
-  // obscurely instead of saying it needs one; a lead it dispatches run anywhere but the project it
-  // was dispatched into; a projectId with no agentId accepted; a session whose project was deleted
-  // resumed in a scratch folder instead of refused. No refusal starts a run.
+  // caught, one row each: a session whose project was deleted (an orphan) that consults, which
+  // would put a consultant in a scratch folder meant only for a no-project session; a lead a
+  // no-project session dispatches run anywhere but the project it was dispatched into; a projectId
+  // with no agentId accepted; an orphan resumed in a scratch folder instead of refused. No refusal
+  // starts a run.
   test('refuses what needs a project, and still refuses a session whose project is gone', async () => {
     const w = await setUp();
     const adviser = await extraAgent(w, 'Adviser', ['Read']);
@@ -1786,19 +1788,17 @@ describe('a session with no project', () => {
     await socket.opened;
     await startNoProject(socket, w.manager, 'GATE np-c chief');
     const call = toolsOf(await until(() => runs.find((run) => run.prompt === 'GATE np-c chief')));
-    const orphan = await startOwn(w.user, w.worker, w.alpha, 'np-o worker');
+    // a manager too, so the orphan holds the consult_agent its seat's line grants
+    const orphan = await startOwn(w.user, w.manager, w.alpha, 'np-o manager');
     await until(() => (orphan.finished ? true : undefined));
     const { default: Session } = await import('../database/models/Session');
     // what deleting its project does to the row (migration 17's foreign key)
     await Session.update({ projectId: null }, { where: { id: orphan.sessionId } });
     const before = runs.length;
 
-    expect(textOf(await call('consult_agent', { agentId: adviser, text: 'which file?' }))).toBe(
-      'Consult refused: your session has no project for a consultant to read.',
-    );
-    expect(textOf(await call('dispatch_agent', { agentId: w.worker, text: 'GATE np-w' }))).toBe(
-      'Dispatch refused: a new agent needs both agentId and projectId; to continue one, give its sessionId.',
-    );
+    expect(
+      textOf(await toolsOf(orphan)('consult_agent', { agentId: adviser, text: 'which file?' })),
+    ).toBe('Consult refused: your session has no project for a consultant to read.');
     socket.send({ type: 'send', projectId: w.alpha, text: 'no agent' });
     expect((await socket.next((m) => m.type === 'error')).message).toBe(
       'A new session needs an agentId',
@@ -1824,5 +1824,90 @@ describe('a session with no project', () => {
     release('np-w');
     release('np-c');
     await socket.close();
+  });
+
+  // Medium tier (a hub dispatch). Bug caught: dispatch_agent with no projectId refused, or the
+  // agent stored with a project or without the noProject flag, not the dispatcher's child, run
+  // anywhere but its own scratch folder, or that folder left behind when the run closes.
+  test('a dispatch with no projectId starts the agent with no project, in a scratch folder', async () => {
+    const w = await setUp();
+    const chief = await startOwn(w.user, w.manager, w.alpha, 'GATE np-dc chief');
+    const worker = dispatched(
+      await toolsOf(chief)('dispatch_agent', { agentId: w.worker, text: 'GATE np-dw work' }),
+    );
+    const folder = join(h.workspaceRoot, '.scratch', worker);
+    const run = await until(() => runs.find((candidate) => candidate.sessionId === worker));
+    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${worker}`);
+    expect([
+      view.json.projectId,
+      view.json.noProject,
+      view.json.parentSessionId,
+      run.options.cwd,
+    ]).toEqual([null, true, chief.sessionId, folder]);
+    release('np-dw');
+    await gone(folder);
+    release('np-dc');
+  });
+
+  // Medium tier (the consult flow). Bug caught: a consult from a no-project session refused, or its
+  // consultant stored with a project or without the noProject flag, not the asker's child, not in
+  // consult mode, writable, given hub tools, or run anywhere but its own scratch folder; a
+  // specialist not attached to the asker's project failing to launch, or attached to it for the
+  // consult, instead of running with no project.
+  test('a consult from a no-project session starts a read-only consultant with no project', async () => {
+    const w = await setUp();
+    const adviser = await extraAgent(w, 'Adviser', ['Read', 'Write', ...HUB_TOOLS]);
+    await line(w.user, w.managerSeat, await seat(w.user, adviser), 'consult');
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const asker = await startNoProject(socket, w.manager, 'GATE np-k chief');
+    const call = toolsOf(await until(() => runs.find((run) => run.sessionId === asker)));
+    const consultant = dispatched(
+      await call('consult_agent', { agentId: adviser, text: 'which file?' }),
+    );
+    const folder = join(h.workspaceRoot, '.scratch', consultant);
+    const first = await until(() => runs.find((run) => run.sessionId === consultant));
+    expect(first.prompt).toStartWith(
+      '<hub-message>\nYou are a read-only consultant. The agent Manager',
+    );
+    expect(first.prompt).toEndWith('\n\nwhich file?');
+    expect([first.options.cwd, first.options.readOnlyProject, first.options.hubTools]).toEqual([
+      folder,
+      true,
+      undefined,
+    ]);
+    const view = await h.api(w.user, 'GET', `/api/v1/sessions/${consultant}`);
+    expect([
+      view.json.projectId,
+      view.json.noProject,
+      view.json.mode,
+      view.json.parentSessionId,
+      view.json.title,
+    ]).toEqual([null, true, 'consult', asker, 'Adviser: which file?']);
+    await gone(folder);
+    release('np-k');
+    await socket.close();
+
+    const specialist = (
+      await h.api(w.user, 'POST', '/api/v1/agents', agentBody('Specialist', ['Read'], []))
+    ).json.id as number;
+    await line(w.user, w.managerSeat, await seat(w.user, specialist), 'consult');
+    const lead = await startOwn(w.user, w.manager, w.alpha, 'GATE np-s lead');
+    const lone = dispatched(
+      await toolsOf(lead)('consult_agent', { agentId: specialist, text: 'what is a monad?' }),
+    );
+    const lonely = await until(() => runs.find((run) => run.sessionId === lone));
+    expect([lonely.options.cwd, lonely.options.readOnlyProject]).toEqual([
+      join(h.workspaceRoot, '.scratch', lone),
+      true,
+    ]);
+    expect(lonely.prompt).toContain('You have no project files');
+    const loneView = await h.api(w.user, 'GET', `/api/v1/sessions/${lone}`);
+    expect([
+      loneView.json.projectId,
+      loneView.json.noProject,
+      loneView.json.parentSessionId,
+    ]).toEqual([null, true, lead.sessionId]);
+    release('np-s');
   });
 });

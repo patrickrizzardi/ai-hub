@@ -5,8 +5,9 @@ import { failure, toolText } from './contract';
 import type { DispatchRequest, HubOps } from './contract';
 
 /*
- * dispatch_agent: start an agent on a task in one of its projects, or send a message to a session
- * the caller already dispatched (sessions/dispatch.ts, both paths, the interrupt included). It
+ * dispatch_agent: start an agent on a task in one of its projects, or with no project (no projectId:
+ * the session is stored noProject and works in a scratch folder of its own), or send a message to a
+ * session the caller already dispatched (sessions/dispatch.ts, all paths, the interrupt included). It
  * answers as soon as the message is handed over, with the session id and nothing else, so the model
  * cannot take the answer for a result (the same id rides along in the result's `_meta` for the hub's
  * transcript, toolEvents.ts); results come from wait_for_agents or as a hub message when
@@ -19,7 +20,7 @@ import type { DispatchRequest, HubOps } from './contract';
 
 export const DISPATCH_AGENT_DESCRIPTION = [
   "Start one of your agents on a task, or send a message to an agent you already started. It answers at once with the agent's session id while the agent works on its own. Get the result with wait_for_agents, or carry on with other work: when the agent finishes and you are not waiting on it, the hub sends you its closing reply in a message marked <hub-message>.",
-  "New agent: give agentId, projectId and text. To continue an agent's session, give sessionId and text instead; it runs in the project it started in. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
+  "New agent: give agentId, projectId and text, or agentId and text with no projectId to start it with no project: it then works in a scratch folder of its own that is emptied after every run, so nothing it writes persists and it has no project's files to read. To continue an agent's session, give sessionId and text instead; it runs in the project it started in. Continue the same session for follow-ups, corrections and more work on the same job: it keeps its memory of everything it did. Dispatch a fresh agent when that job is done or the agent's context has grown large: a fresh agent starts lean, so its text must hold everything it needs.",
   'Several agents can work at once. Agents in different projects can always run in parallel. Two agents in the same project share one folder and one git checkout (files, index, branch), so run them in parallel only when their work does not overlap: never the same files, never git commands that change state (add, commit, checkout, branch) at the same time. Otherwise dispatch them one after another.',
   "A closing reply is the agent's own claim, and anything it started in the background stops when its run ends, so check what matters.",
   'Some agents send a back brief before they start: their report says so. Approve it with sessionId and approve: true (text optional); send text without approve to add to the task instead.',
@@ -39,7 +40,9 @@ const inputSchema = {
     .int()
     .positive()
     .optional()
-    .describe('The project it works in, one attached to that agent (new agent only)'),
+    .describe(
+      'The project it works in, one attached to that agent; leave it out to start the agent with no project (new agent only)',
+    ),
   sessionId: z
     .string()
     .optional()
@@ -75,16 +78,16 @@ const requestOf = ({
   }
   if (sessionId !== undefined) {
     if (agentId !== undefined || projectId !== undefined) {
-      return 'give either agentId and projectId (a new agent) or sessionId (an agent you started), not both.';
+      return 'give either agentId, with or without projectId (a new agent), or sessionId (an agent you started), not both.';
     }
     return { sessionId, text, interrupt, approve };
   }
-  if (agentId === undefined || projectId === undefined) {
-    return 'a new agent needs both agentId and projectId; to continue one, give its sessionId.';
+  if (agentId === undefined) {
+    return 'a new agent needs an agentId; to continue one, give its sessionId.';
   }
   if (interrupt) return 'interrupt needs the sessionId of a running agent.';
   if (approve) return 'approve needs the sessionId of the agent whose back brief you approve.';
-  return { agentId, projectId, text };
+  return { agentId, projectId: projectId ?? null, text };
 };
 
 export const dispatchAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>

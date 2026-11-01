@@ -19,8 +19,9 @@ import type { RunOptions } from './execute';
  *
  * A hook that throws lets the tool run (the SDK treats a failed hook as no decision), so the body is
  * wrapped and any error denies the call: the hook fails closed. The project folder of a consult
- * session is also mounted read-only (confine.ts), so a write the hook somehow let through still
- * fails in the kernel; a brief session's is not, and the hook alone holds it.
+ * session (its scratch folder when the asker had no project) is also mounted read-only
+ * (confine.ts), so a write the hook somehow let through still fails in the kernel; a brief
+ * session's is not, and the hook alone holds it.
  */
 
 export const CONSULT_TOOLS: ReadonlyArray<string> = ['Read', 'Grep', 'Glob'];
