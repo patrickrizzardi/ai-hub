@@ -41,7 +41,11 @@ interface PanelProps {
   readonly className?: string;
 }
 
-/** One region: fills its grid cell and lays its contents out in a column that never spills. */
+/**
+ * One region: fills its grid cell and lays its contents out in a column that never spills. It is
+ * the containing block of anything absolutely positioned inside it (the `sr-only` labels of rows in
+ * a scrolling list), so those are clipped to the region instead of stretching the page.
+ */
 export const Panel = ({
   tone = 'work',
   children,
@@ -51,7 +55,7 @@ export const Panel = ({
   <section
     aria-label={rest['aria-label']}
     className={cx(
-      'flex min-h-0 min-w-0 flex-col overflow-hidden',
+      'relative flex min-h-0 min-w-0 flex-col overflow-hidden',
       tone === 'rail' ? 'bg-rail' : 'bg-region',
       className,
     )}
