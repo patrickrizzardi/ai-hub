@@ -1754,8 +1754,7 @@ describe("the hub tools in an agent's context breakdown", () => {
       // one leader: the wording every chain has had, word for word
       expect(text).toBe(
         [
-          '## Your chain of command',
-          '',
+          '<chain-of-command>',
           'Above you, nearest first:',
           '',
           `- Architect (agentId ${architect}) (Designs the system and rules on structure): your dispatcher. ask_agent reaches it, and only it.`,
@@ -1769,6 +1768,7 @@ describe("the hub tools in an agent's context breakdown", () => {
             'to contact anyone but your dispatcher. When the agent that called you tells you to ' +
             'escalate to someone you cannot reach, put the question to your dispatcher and name that ' +
             'someone.',
+          '</chain-of-command>',
         ].join('\n'),
       );
 
