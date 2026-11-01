@@ -51,12 +51,7 @@ export const BudgetPanel = ({ agent }: { readonly agent: AgentDetailView }): Rea
           label="Prompt budget"
           parts={breakdown.items.map((item) => ({ label: item.label, tokens: item.tokens }))}
         />
-        <BudgetItems
-          items={breakdown.items}
-          texts={texts}
-          open={open}
-          onToggle={toggle}
-        />
+        <BudgetItems items={breakdown.items} texts={texts} open={open} onToggle={toggle} />
       </div>
       <Button
         variant="secondary"

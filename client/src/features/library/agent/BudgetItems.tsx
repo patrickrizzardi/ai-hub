@@ -178,10 +178,7 @@ export const BudgetItems = ({
 }): ReactElement => {
   const prefix = useId();
   return (
-    <ul
-      aria-label="Prompt budget items"
-      className="m-0 grid list-none gap-0.5 p-0 text-label"
-    >
+    <ul aria-label="Prompt budget items" className="m-0 grid list-none gap-0.5 p-0 text-label">
       {items.map((item, index) => {
         const key = itemKey(item);
         const isOpen = open.has(key);
@@ -200,7 +197,10 @@ export const BudgetItems = ({
             >
               <i
                 aria-hidden="true"
-                className={cx('inline-block size-2 flex-none rounded-chip', swatchClass(budgetTone(index)))}
+                className={cx(
+                  'inline-block size-2 flex-none rounded-chip',
+                  swatchClass(budgetTone(index)),
+                )}
               />
               <span className="min-w-0">{item.label}</span>
               {isCliOwned(item) ? <NoteTag tone="neutral">CLI</NoteTag> : null}

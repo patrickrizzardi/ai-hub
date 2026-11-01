@@ -522,7 +522,11 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
   await user.click(cli);
   expect(screen.getByText(/The CLI’s own system line/)).toBeDefined();
   expect(screen.queryByRole('region', { name: /Claude Code system line/ })).toBeNull();
-  expect(within(items).getByRole('button', { name: /^Agent definition/ }).getAttribute('aria-expanded')).toBe('true');
+  expect(
+    within(items)
+      .getByRole('button', { name: /^Agent definition/ })
+      .getAttribute('aria-expanded'),
+  ).toBe('true');
 
   const opener = screen.getByRole('button', { name: 'View entire prompt' });
   await user.click(opener);
@@ -531,10 +535,24 @@ test('the prompt budget opens item by item, reads the text on demand, and shows 
   const order = (names: Array<string>): Array<number> =>
     names.map((name) => labels.findIndex((label) => name.includes(label)));
   const pieces = within(dialog).getByRole('list', { name: 'Pieces of the prompt' });
-  expect(order(within(pieces).getAllByRole('button').map((piece) => piece.textContent ?? ''))).toEqual([0, 1, 2, 3]);
+  expect(
+    order(
+      within(pieces)
+        .getAllByRole('button')
+        .map((piece) => piece.textContent),
+    ),
+  ).toEqual([0, 1, 2, 3]);
   const reader = await within(dialog).findByRole('region', { name: 'Prompt text' });
-  expect(order(within(reader).getAllByRole('heading').map((heading) => heading.textContent ?? ''))).toEqual([0, 1, 2, 3]);
-  expect(reader.textContent).toContain('<agent-definition>\nYou are executor.\n</agent-definition>');
+  expect(
+    order(
+      within(reader)
+        .getAllByRole('heading')
+        .map((heading) => heading.textContent),
+    ),
+  ).toEqual([0, 1, 2, 3]);
+  expect(reader.textContent).toContain(
+    '<agent-definition>\nYou are executor.\n</agent-definition>',
+  );
   expect(within(dialog).getAllByText('not shown, owned by the CLI')).toHaveLength(2);
 
   await user.keyboard('{Escape}');

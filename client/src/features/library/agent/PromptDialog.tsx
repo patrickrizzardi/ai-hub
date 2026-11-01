@@ -44,7 +44,7 @@ const Piece = ({
         className={cx(
           'sticky top-0 z-[1] m-0 flex items-center gap-2.5 border-y border-line bg-surface px-[18px] py-[7px] text-label leading-[1.2] font-medium max-[760px]:flex-wrap max-[760px]:gap-y-0.5 max-[760px]:px-3.5',
           index === 0 && 'border-t-0',
-          cli && 'border-b-line-strong [border-bottom-style:dashed]',
+          cli && '[border-bottom-style:dashed] border-b-line-strong',
         )}
       >
         <span className="font-mono text-micro font-normal text-dim">{pad(index + 1)}</span>
