@@ -146,7 +146,7 @@ const Harness = ({ transport }: { readonly transport: Transport }): ReactElement
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <TransportProvider transport={transport}>
-          <MemoryRouter initialEntries={['/org']}>
+          <MemoryRouter initialEntries={['/org?view=design']}>
             <OrgPage />
           </MemoryRouter>
         </TransportProvider>

@@ -11,17 +11,18 @@ import { RunningView } from './running/RunningView';
 import { StatesView } from './running/StatesView';
 
 /**
- * The Org chart page: Design and Running views over one canvas, and the States key. The view is kept in the
- * address (?view=running), so Back, Forward and a link change it, and each view's camera is kept
+ * The Org chart page: Design and Running views over one canvas, and the States key. The page opens
+ * on Running. The view is kept in the address (?view=design for Design, ?view=states for States,
+ * nothing for Running), so Back, Forward and a link change it, and each view's camera is kept
  * while the page is open, so switching away and back finds the chart where it was.
  */
 export const OrgPage = (): ReactElement => {
   const [params, setParams] = useSearchParams();
   const raw = params.get('view');
-  const view = orgViews.find((name) => name === raw) ?? 'design';
+  const view = orgViews.find((name) => name === raw) ?? 'running';
   const cameras = useRef<Partial<Record<OrgView, View>>>({});
   const props = {
-    onViewChange: (next: OrgView): void => setParams(next === 'design' ? {} : { view: next }),
+    onViewChange: (next: OrgView): void => setParams(next === 'running' ? {} : { view: next }),
     savedView: cameras.current[view] ?? null,
     onSaveView: (camera: View): void => {
       cameras.current[view] = camera;
