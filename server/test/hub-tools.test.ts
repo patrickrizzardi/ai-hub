@@ -1597,7 +1597,8 @@ describe('library changes wait for the owner', () => {
       : [changeId(reply), null];
     expect(replacedId).toBe(c.replaces ? earlier : null);
 
-    const read = async (id: number) => (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    const read = async (id: number) =>
+      (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
     const [old, fresh] = [await read(earlier), await read(newer)];
     expect([old.status, old.replacedById, old.decidedAt === null]).toEqual(
       c.replaces ? ['replaced', newer, false] : ['pending', null, true],
@@ -1612,7 +1613,10 @@ describe('library changes wait for the owner', () => {
       c.replaces ? [[newer], [earlier]] : [[newer, earlier], []],
     );
     if (c.replaces) {
-      const answers = [await decide(w.user, earlier, 'approve'), await decide(w.user, earlier, 'reject')];
+      const answers = [
+        await decide(w.user, earlier, 'approve'),
+        await decide(w.user, earlier, 'reject'),
+      ];
       expect(answers.map((answer) => answer.status)).toEqual([409, 409]);
       const pushed = await until(() => {
         const rows = socket.received
