@@ -139,10 +139,16 @@ describe('migration 50', () => {
     expect(await insert({})).toBeNull();
     expect(await insert({ operation: 'create', targetId: null, base: null })).toBeNull();
     expect(
-      await insert({ status: 'approved', decidedAt: new Date().toISOString(), proposerSessionId: null }),
+      await insert({
+        status: 'approved',
+        decidedAt: new Date().toISOString(),
+        proposerSessionId: null,
+      }),
     ).toBeNull();
     expect(await insert({ proposerAgentId: stranger.agent })).toBe('libraryChanges_agent_fkey');
-    expect(await insert({ proposerSessionId: stranger.session })).toBe('libraryChanges_session_fkey');
+    expect(await insert({ proposerSessionId: stranger.session })).toBe(
+      'libraryChanges_session_fkey',
+    );
     expect(await insert({ targetId: null })).toBe('libraryChanges_update_has_target');
     expect(await insert({ base: null })).toBe('libraryChanges_update_has_target');
     expect(await insert({ operation: 'create', targetId: null })).toBe(

@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { hubTools, isLineGrantedHubTool } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
 import type { OrgChartView } from '../../shared/validation/Org';
+import type { LibraryChangeEntry } from '../../shared/validation/LibraryChange';
 import type { FlowMessage } from '../../shared/validation/Socket';
 import { HUB_TOOLS_REQUEST_TOKENS } from '../modules/claude/context/contextConstants';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
@@ -1017,9 +1018,10 @@ describe('library changes wait for the owner', () => {
   };
 
   const changeId = (result: ToolText): number => {
-    const match = /^Submitted as change (\d+) for the owner's approval\. You will get a message with the decision\.$/.exec(
-      textOf(result),
-    );
+    const match =
+      /^Submitted as change (\d+) for the owner's approval\. You will get a message with the decision\.$/.exec(
+        textOf(result),
+      );
     if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
     return Number(match[1]);
   };
@@ -1089,7 +1091,11 @@ describe('library changes wait for the owner', () => {
         kind: 'rule',
         tool: 'write_rule',
         existing: async (w) =>
-          created(w.user, 'rule', ruleBody('Tone', [await created(w.user, 'role', { name: 'writers' })])),
+          created(
+            w.user,
+            'rule',
+            ruleBody('Tone', [await created(w.user, 'role', { name: 'writers' })]),
+          ),
         input: (id) => ({ ruleId: id, reason: 'clearer', content: 'Write plainly.' }),
         expected: (before) => ({ ...before, content: 'Write plainly.' }),
       },
@@ -1100,8 +1106,18 @@ describe('library changes wait for the owner', () => {
         kind: 'runbook',
         tool: 'write_runbook',
         existing: null,
-        input: () => ({ reason: 'missing', name: 'Ship', description: 'How to ship', content: '1. Ship' }),
-        expected: () => ({ name: 'Ship', description: 'How to ship', content: '1. Ship', roleIds: [] }),
+        input: () => ({
+          reason: 'missing',
+          name: 'Ship',
+          description: 'How to ship',
+          content: '1. Ship',
+        }),
+        expected: () => ({
+          name: 'Ship',
+          description: 'How to ship',
+          content: '1. Ship',
+          roleIds: [],
+        }),
       },
     ],
     [
@@ -1172,36 +1188,41 @@ describe('library changes wait for the owner', () => {
   // out (a rule's roles, an agent's projects); a create not given the defaults the REST create
   // gives; the request not marked approved with what it made, or approved twice, or rejected after
   // its approval applied.
-  test.each(applyCases)('approving %s applies exactly the proposed fields, once', async (_what, c) => {
-    const w = await setUp();
-    const { call } = await writer(w);
-    const targetId = c.existing === null ? null : await c.existing(w);
-    const before = targetId === null ? null : await itemFields(w.user, c.kind, targetId);
-    const id = changeId(await call(c.tool, c.input(targetId)));
+  test.each(applyCases)(
+    'approving %s applies exactly the proposed fields, once',
+    async (_what, c) => {
+      const w = await setUp();
+      const { call } = await writer(w);
+      const targetId = c.existing === null ? null : await c.existing(w);
+      const before = targetId === null ? null : await itemFields(w.user, c.kind, targetId);
+      const id = changeId(await call(c.tool, c.input(targetId)));
 
-    if (targetId !== null) expect(await itemFields(w.user, c.kind, targetId)).toEqual(before);
-    const listed = await h.api(w.user, 'GET', '/api/v1/library-changes');
-    expect(listed.json.map((change: { id: number; status: string }) => [change.id, change.status])).toEqual([
-      [id, 'pending'],
-    ]);
+      if (targetId !== null && before !== null) {
+        expect(await itemFields(w.user, c.kind, targetId)).toEqual(before);
+      }
+      const listed = await h.api(w.user, 'GET', '/api/v1/library-changes');
+      expect(
+        listed.json.map((change: { id: number; status: string }) => [change.id, change.status]),
+      ).toEqual([[id, 'pending']]);
 
-    const approved = await decide(w.user, id, 'approve');
-    expect(approved.status).toBe(200);
-    expect([approved.json.status, approved.json.operation]).toEqual([
-      'approved',
-      targetId === null ? 'create' : 'update',
-    ]);
-    const expected = c.expected(before as Record<string, unknown> | null, w);
-    expect(approved.json.proposed).toEqual(expected);
-    expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
-    if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
+      const approved = await decide(w.user, id, 'approve');
+      expect(approved.status).toBe(200);
+      expect([approved.json.status, approved.json.operation]).toEqual([
+        'approved',
+        targetId === null ? 'create' : 'update',
+      ]);
+      const expected = c.expected(before as Record<string, unknown> | null, w);
+      expect(approved.json.proposed).toEqual(expected);
+      expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
+      if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
 
-    const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
-    expect(again.map((answer) => answer.status)).toEqual([409, 409]);
-    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
-      'approved',
-    );
-  });
+      const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
+      expect(again.map((answer) => answer.status)).toEqual([409, 409]);
+      expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+        'approved',
+      );
+    },
+  );
 
   interface RefusalCase {
     // proposes the change and then changes what it stands on; answers the change and how to read
@@ -1218,8 +1239,13 @@ describe('library changes wait for the owner', () => {
       {
         stage: async (w, call) => {
           const rule = await created(w.user, 'rule', ruleBody('Tone'));
-          const id = changeId(await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }));
-          await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, { ...ruleBody('Tone'), content: 'Owner.' });
+          const id = changeId(
+            await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }),
+          );
+          await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+            ...ruleBody('Tone'),
+            content: 'Owner.',
+          });
           return { id, item: async () => itemFields(w.user, 'rule', rule) };
         },
         stale: true,
@@ -1231,7 +1257,9 @@ describe('library changes wait for the owner', () => {
       {
         stage: async (w, call) => {
           const rule = await created(w.user, 'rule', ruleBody('Tone'));
-          const id = changeId(await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }));
+          const id = changeId(
+            await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }),
+          );
           await h.api(w.user, 'DELETE', `/api/v1/rules/${rule}`);
           return { id, item: async () => itemFields(w.user, 'rule', rule) };
         },
@@ -1244,9 +1272,18 @@ describe('library changes wait for the owner', () => {
       {
         stage: async (w, call) => {
           const id = changeId(
-            await call('write_runbook', { reason: 'r', name: 'Ship', description: 'd', content: 'c' }),
+            await call('write_runbook', {
+              reason: 'r',
+              name: 'Ship',
+              description: 'd',
+              content: 'c',
+            }),
           );
-          await created(w.user, 'runbook', { name: 'Ship', description: 'Owner', content: 'Owner' });
+          await created(w.user, 'runbook', {
+            name: 'Ship',
+            description: 'Owner',
+            content: 'Owner',
+          });
           return {
             id,
             item: async () =>
@@ -1341,9 +1378,10 @@ describe('library changes wait for the owner', () => {
       ),
     );
     expect(lists).toEqual([[], [id], [id]]);
-    expect([(await decide(w.user, id, 'approve')).status, (await decide(w.user, id, 'reject')).status]).toEqual([
-      409, 409,
-    ]);
+    expect([
+      (await decide(w.user, id, 'approve')).status,
+      (await decide(w.user, id, 'reject')).status,
+    ]).toEqual([409, 409]);
   });
 
   // High tier (authorization, one cross-user negative for the resource). Bug caught: another user's
@@ -1365,7 +1403,9 @@ describe('library changes wait for the owner', () => {
     expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404, 404, 404]);
     expect(answers[0]?.json).toEqual([]);
     expect(answers[1]?.json).toEqual(answers[4]?.json);
-    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe('pending');
+    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+      'pending',
+    );
   });
 
   // High tier (untrusted input: what an agent submits). Bug caught, one row each: a proposal the
@@ -1381,11 +1421,19 @@ describe('library changes wait for the owner', () => {
     const theirs = await created(other.user, 'rule', ruleBody('Theirs'));
     const rule = { reason: 'r', description: 'd', content: 'c', trigger: 'ALWAYS' };
     const rows: Array<[string, Record<string, unknown>, string]> = [
-      ['write_rule', { reason: 'r', name: 'No text', description: 'd', trigger: 'ALWAYS' }, 'content'],
+      [
+        'write_rule',
+        { reason: 'r', name: 'No text', description: 'd', trigger: 'ALWAYS' },
+        'content',
+      ],
       ['write_rule', { ...rule, name: 'Globless', trigger: 'GLOB' }, 'trigger.globs'],
       ['write_rule', { ruleId: mine, reason: 'r', globs: ['*.md'] }, 'globs'],
       ['write_rule', { ...rule, name: 'Tone' }, 'name'],
-      ['write_rule', { ruleId: theirs, reason: 'r', content: 'Mine now.' }, `No such rule: ${theirs}`],
+      [
+        'write_rule',
+        { ruleId: theirs, reason: 'r', content: 'Mine now.' },
+        `No such rule: ${theirs}`,
+      ],
       ['write_rule', { ruleId: mine, reason: 'r', content: 'The Tone text.' }, 'changes nothing'],
       ['write_rule', { ...rule, name: 'Why', reason: '   ' }, 'reason'],
       ['write_runbook', { reason: 'r', name: ' ', description: 'd', content: 'c' }, 'name'],
@@ -1394,12 +1442,12 @@ describe('library changes wait for the owner', () => {
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);
-      expect([tool, named, answer.isError, textOf(answer).startsWith('Proposal refused: ')]).toEqual([
+      expect([
         tool,
         named,
-        true,
-        true,
-      ]);
+        answer.isError,
+        textOf(answer).startsWith('Proposal refused: '),
+      ]).toEqual([tool, named, true, true]);
       expect(textOf(answer)).toContain(named);
     }
     expect((await h.api(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
@@ -1410,7 +1458,12 @@ describe('library changes wait for the owner', () => {
   test('one agent may have 25 changes pending, and files more once the owner decides', async () => {
     const w = await setUp();
     const { call } = await writer(w);
-    const book = (n: number) => ({ reason: 'r', name: `Book ${n}`, description: 'd', content: 'c' });
+    const book = (n: number) => ({
+      reason: 'r',
+      name: `Book ${n}`,
+      description: 'd',
+      content: 'c',
+    });
     const ids: Array<number> = [];
     for (let n = 1; n <= 25; n += 1) ids.push(changeId(await call('write_runbook', book(n))));
     const over = await call('write_runbook', book(26));
@@ -1439,17 +1492,21 @@ describe('library changes wait for the owner', () => {
       await call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Write plainly.' }),
     );
     const pending = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
-    expect(pending.map((change: Record<string, unknown>) => [
-      change.id,
-      change.kind,
-      change.operation,
-      change.targetName,
-      change.proposerAgentName,
-      change.proposerSessionId,
-      change.reason,
-      change.changedFields,
-    ])).toEqual([[id, 'rule', 'update', 'Tone', 'Writer', run.sessionId, 'clearer', ['content']]]);
-    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe('The Tone text.');
+    expect(
+      pending.map((change: LibraryChangeEntry) => [
+        change.id,
+        change.kind,
+        change.operation,
+        change.targetName,
+        change.proposerAgentName,
+        change.proposerSessionId,
+        change.reason,
+        change.changedFields,
+      ]),
+    ).toEqual([[id, 'rule', 'update', 'Tone', 'Writer', run.sessionId, 'clearer', ['content']]]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe(
+      'The Tone text.',
+    );
 
     const approved = await decide(w.user, id, 'approve');
     expect([approved.status, approved.json.stale, approved.json.current.content]).toEqual([
@@ -1457,10 +1514,12 @@ describe('library changes wait for the owner', () => {
       false,
       'Write plainly.',
     ]);
-    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe('Write plainly.');
-    expect(await toldOf(run.sessionId, `Your change ${id} to rule Tone was approved and applied.`)).toStartWith(
-      '<hub-message>',
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe(
+      'Write plainly.',
     );
+    expect(
+      await toldOf(run.sessionId, `Your change ${id} to rule Tone was approved and applied.`),
+    ).toStartWith('<hub-message>');
     const pushed = await until(() => {
       const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');
       const changes = rows
@@ -1469,7 +1528,9 @@ describe('library changes wait for the owner', () => {
       const ruleRow = rows.find(
         (m: { kind: string; row: { id: number } }) => m.kind === 'rule' && m.row.id === rule,
       );
-      return changes.length === 2 && ruleRow !== undefined ? [changes, ruleRow.row.content] : undefined;
+      return changes.length === 2 && ruleRow !== undefined
+        ? [changes, ruleRow.row.content]
+        : undefined;
     });
     expect(pushed).toEqual([['pending', 'approved'], 'Write plainly.']);
     await socket.close();

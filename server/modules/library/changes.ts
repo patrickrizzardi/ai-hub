@@ -532,8 +532,9 @@ export const approveChange = async (userId: number, id: number): Promise<Library
         await currentOf(userId, change, transaction),
         transaction,
       );
-      if (refusal !== null)
+      if (refusal !== null) {
         throw conflict(`Change ${id} was not applied: ${refusal} ${STAYS_PENDING}`);
+      }
       const applied = await specs[change.kind]
         .apply(userId, change.targetId, change.proposed, transaction)
         .catch((error: unknown) => {
