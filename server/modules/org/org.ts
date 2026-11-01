@@ -141,6 +141,8 @@ export const updateSeat = async (
 // replace holds a row lock on the old line while it needs a key-share lock on the seat for the new
 // line's foreign key. Unlocked, two tabs racing could take those locks in opposite orders and
 // deadlock; locked, the delete waits for the replace and answers seatNotFound when it ran first.
+// Deleting an AGENT cascades to its seat and lines without this lock (modules/library/agents.ts), so
+// that one race with a replace can still deadlock into a 500; parked.md has it.
 export const deleteSeat = async (userId: number, id: number): Promise<void> => {
   await withChartLock(userId, async (transaction) => {
     const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
