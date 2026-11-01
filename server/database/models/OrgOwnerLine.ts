@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { Optional } from '../../../shared/utils/Optional';
 import type { OrgOwnerLineAttributes } from '../../../shared/validation/Org';
 
-// A line from the chart's owner to one seat of the user's org chart (migration 47;
+// A line from the chart's owner to one seat of the user's org chart (migration 48;
 // shared/validation/Org.ts).
 export default class OrgOwnerLine
   extends Model<

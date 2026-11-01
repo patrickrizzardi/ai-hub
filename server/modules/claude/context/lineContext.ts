@@ -39,7 +39,7 @@ interface BlockText {
   text: string;
 }
 
-// Who the seat reports to, when the owner has drawn a line to it (orgOwnerLines, migration 47). The
+// Who the seat reports to, when the owner has drawn a line to it (orgOwnerLines, migration 48). The
 // line changes only this text, never what the agent may do. The owner's name is the user's, made
 // safe for a prompt (ownerName.ts); a name that names nobody is written as "the owner".
 const ownerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {

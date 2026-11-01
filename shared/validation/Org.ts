@@ -3,7 +3,7 @@ import { hubSettingSpecs } from './HubSettings';
 
 /*
  * The org chart: which agent definitions an agent may dispatch, and who may consult whom
- * (orgSeats and orgLines, migration 35; orgOwnerLines, migration 47; server/modules/org/). The
+ * (orgSeats and orgLines, migration 35; orgOwnerLines, migration 48; server/modules/org/). The
  * owner (the user) is the chart's root and has no seat. A seat is one agent definition placed in
  * the chart; a seat that no delegate line points at has no agent above it, and is attached to the
  * owner only when an owner line is drawn to it.

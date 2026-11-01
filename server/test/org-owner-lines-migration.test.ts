@@ -10,7 +10,7 @@ import type { ScratchDatabase } from './harness';
  * seat): the case names the bugs it catches. Run with the compose stack up: see harness.ts.
  */
 
-const TARGET = '47-org-owner-lines';
+const TARGET = '48-org-owner-lines';
 
 let db: ScratchDatabase;
 let migrations: typeof import('../database/migration-utils');
@@ -101,7 +101,7 @@ afterAll(async () => {
   await db.stop();
 });
 
-describe('migration 47', () => {
+describe('migration 48', () => {
   // High tier (migration; authorization by key). Bug caught: the migration touching an existing
   // seat or line; an owner line accepted under one user for another user's seat (the key not
   // carrying userId); a second owner line to one seat; a seat's or agent's delete leaving its owner
