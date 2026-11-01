@@ -27,6 +27,33 @@
     "acks",
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
     "bytea", // Postgres's binary column type (migration 22)
+    "conrelid", // Postgres catalog columns the migration chain test and the rehearsal read (pg_constraint, pg_index, pg_trigger, pg_enum)
+    "enumtypid",
+    "indexrelid",
+    "indisvalid",
+    "tgisinternal",
+    "tgname",
+    "tgrelid",
+    "adbin", // more catalog columns the rehearsal's snapshot reads (pg_attrdef, pg_attribute, pg_index, pg_depend)
+    "adnum",
+    "adrelid",
+    "attnum",
+    "attrelid",
+    "atttypid",
+    "conindid",
+    "indisprimary",
+    "indisunique",
+    "objid",
+    "refclassid", // the catalog columns the snapshot reads for sequences and trigger states (pg_depend, pg_sequence, pg_trigger)
+    "refobjid",
+    "refobjsubid",
+    "seqrelid",
+    "tgconstraint",
+    "tgenabled",
+    "unlogged", // Postgres's UNLOGGED table, emptied on a crash and not replicated
+    "ordinality", // WITH ORDINALITY, the SQL clause that numbers a set-returning function's rows
+    "urandom", // /dev/urandom, where the rehearsal script draws a backup name's random suffix
+    "dbname", // pg_dump's and pg_restore's --dbname flag (scripts/migrate-rehearse.sh)
     "dfly", // the prefix of Dragonfly's environment-variable flags (`DFLY_requirepass`)
     "dragonflydb", // the Dragonfly image's registry path
     "fkey", // Postgres's default name suffix for a foreign key constraint
@@ -34,6 +61,7 @@
     "fsecret", // what `%2fsecret` leaves once the encoded slash is cut (a hook-matching example)
     "plpgsql", // Postgres's procedural language
     "timestamptz", // Postgres's timestamp-with-time-zone type, as a cast (modelCalls.ts)
+    "toolu", // the prefix of the API's tool-use ids (`toolu_01`) in stored transcripts
     "tsgolint", // the type-aware linter oxlint runs
     "ttft", // time to first token
     "ulimits", // a compose service setting

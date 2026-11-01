@@ -11,7 +11,7 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
-import { adminQuery, cloneMigrationTemplate, dropClone } from './migration-templates';
+import { adminQuery } from '../database/admin';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -62,12 +62,8 @@ import { adminQuery, cloneMigrationTemplate, dropClone } from './migration-templ
  * status it was answered with.
  *
  * startScratchDatabase alone gives a test an empty scratch database and the real Sequelize
- * connection to it, with no migration run and no app. startMigrationDatabase(target) gives a
- * migration test the same, already holding every migration before `target` (applied as a
- * migration test applies one: its up in a transaction, nothing recorded in sequelizeMeta), cloned
- * from a template built once rather than built per file. Its stop() closes the connection and sends
- * the clone's drop without waiting for it, since a DROP DATABASE waits on a forced checkpoint that
- * takes over a second while the suite writes; see migration-templates.ts.
+ * connection to it, with no migration run and no app (the migration chain test,
+ * server/migration-tests/chain.migration.ts, applies the migrations itself).
  *
  * The git seam: the `git` the projects module calls (modules/git/git.ts) is built with no options,
  * so it allows only the https transport (the projects schema admits only github.com addresses).
@@ -329,30 +325,6 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
       await drop();
     },
   };
-};
-
-export const startMigrationDatabase = async (target: string): Promise<ScratchDatabase> => {
-  startOnce();
-  const clone = await cloneMigrationTemplate(target);
-  const drop = async (): Promise<void> => {
-    await adminQuery(`DROP DATABASE IF EXISTS "${clone.database}" WITH (FORCE)`);
-  };
-  useDatabase(clone.database);
-  try {
-    const { sequelize } = await import('../database/models');
-    await assertScratch(sequelize, drop);
-    // connected before the clone's guard is released, so the next run's sweep leaves it alone
-    await sequelize.authenticate();
-    return {
-      sequelize,
-      stop: async () => {
-        await sequelize.close();
-        await dropClone(clone.database);
-      },
-    };
-  } finally {
-    await clone.release();
-  }
 };
 
 // The agent, picker and token seams the caller asked for, and the git seam always (see the header).

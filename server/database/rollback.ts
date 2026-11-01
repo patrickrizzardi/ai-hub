@@ -1,3 +1,5 @@
+// First, so a migration rehearsal that loads this module stops before the models connect.
+import './rollback-guard';
 import { sequelize } from './models';
 import SequelizeMeta from './models/SequelizeMeta';
 import {
@@ -7,10 +9,12 @@ import {
   metaTableExists,
   withMigrationLock,
 } from './migration-utils';
+import { refuseDuringRehearsal } from './rehearsal-guards';
 
 // Undoes the newest applied migration, or every applied migration newest-first with all: true.
-export const rollback = async (options: { all: boolean }): Promise<void> =>
-  withMigrationLock(async () => {
+export const rollback = async (options: { all: boolean }): Promise<void> => {
+  refuseDuringRehearsal('roll a migration back');
+  return withMigrationLock(async () => {
     const applied = await appliedMigrations();
     const names = await listMigrations();
 
@@ -35,6 +39,7 @@ export const rollback = async (options: { all: boolean }): Promise<void> =>
       });
     }
   });
+};
 
 if (import.meta.main) {
   const all = Bun.argv.includes('--all');

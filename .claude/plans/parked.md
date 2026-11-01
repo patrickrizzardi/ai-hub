@@ -1050,19 +1050,18 @@
 
 ## Every startHarness file still migrates its own database, and its afterAll drop waits on a checkpoint
 
-- **What** — The migration tests now clone a template built once per migration set
-  (`server/test/migration-templates.ts`), but `startHarness` still creates an empty scratch database
-  per file and runs the whole chain into it with `migrate()`, about 25 files at once, and its
-  `stop()` awaits a `DROP DATABASE`, which waits on a forced checkpoint (over a second mid-suite).
-  Those files keep the 120 s `beforeAll` and 60 s `afterAll` limits that predate the 1 s rule, as
-  does `roles-migration.test.ts`, whose `beforeAll` is about 1 s even from a template: its own
-  seeding plus the eight migrations (25 to 31, 40) it applies on top of the seeded data.
+- **What** — `startHarness` (`server/test/harness.ts`) creates an empty scratch database per file and
+  runs the whole chain into it with `migrate()`, about 25 files at once, and its `stop()` awaits a
+  `DROP DATABASE`, which waits on a forced checkpoint (over a second mid-suite). Those files keep
+  the 120 s `beforeAll` and 60 s `afterAll` limits that predate the 1 s rule, as do the four files
+  that call `migrate()` on a `startScratchDatabase` themselves (`seed`, `runs`, `run-watch`,
+  `turn-notices`).
 - **Why deferred** — Changing how `startHarness` builds its database changes the setup of every
-  endpoint test, which the template change was kept clear of so it could land on its own.
-- **Cost later** — A template at the end of the chain built with `migrate()` (so it carries the
-  `sequelizeMeta` rows the app reads), cloned by `startHarness` instead of migrating, and its drop
-  sent without being awaited as `startMigrationDatabase`'s is; then the limits on those files can
-  go. roles-migration needs its seeding and migrations made cheaper, or the limit kept by decision.
+  endpoint test, and the migration chain test was moved out of the suite on its own.
+- **Cost later** — One database migrated to the latest with `migrate()` before the test processes
+  start (so it carries the `sequelizeMeta` rows the app reads), cloned per file with
+  `CREATE DATABASE ... TEMPLATE`, and each file's drop sent without being awaited; then the limits
+  on those files can go.
 - **Trigger** — Patrick's review of the setup timeouts that predate the 1 s rule, or the next
   endpoint test file that cannot meet 1 s without a limit.
 
@@ -1150,27 +1149,6 @@
 - **Trigger** — A line from You refused with "No clear path" on a chart whose seats have a clear
   row below the owner, or more than 12 lines from You in one chart.
 
-## The migration template harness trusts its own boundaries and its target scan
-
-- **What** — Five loose ends in `server/test/migration-templates.ts` and `harness.ts`, found in the
-  review of the template database change. (1) Nothing checks a clone for migration X really lacks X's
-  artifacts; an off-by-one boundary would pass any target built from `ADD COLUMN IF NOT EXISTS`.
-  (2) `requestedTargets` finds boundaries by a regex on single-quoted literals; a double-quoted,
-  templated or typed target is missed and its template builds inside a 1 s hook, failing with a
-  timeout that does not name the cause. (3) The converted hooks run at 664 to 941 ms inside the full
-  suite against the 1000 ms limit. (4) The sweep drops leftover clones all at once, each on its own
-  connection, so about 90 leftovers hit Postgres's connection cap; clone and template drops repeat
-  the same `DROP DATABASE ... FORCE` text four times. (5) The builder drops any template whose hash is
-  not current, so two checkouts with different migration files on one shared Postgres would drop each
-  other's.
-- **Why deferred** — None ships wrong or breaks the build today: all 48 migrations pass, every
-  checkout has its own compose Postgres, and the leftovers are bounded by one run.
-- **Cost later** — Each is a small change: a guard test per boundary, a stricter target scan that
-  throws on a form it cannot read, batched drops, one drop helper, a per-checkout template prefix.
-- **Trigger** — A migration test whose setup times out near 1000 ms, a migration test added with a
-  target the scan cannot read, a shared Postgres between checkouts, or the next edit to
-  `migration-templates.ts`.
-
 ## Deleting an agent races a line PATCH, and a 404 on a seat delete always counts as removed
 
 - **What** — Two loose ends from the review of delegate lines that point any way. (1) `deleteAgent`
@@ -1234,3 +1212,28 @@
 - **Why deferred** — A write tool that applies on call lets any holder rewrite agents, widen its own tools, or inject always-rules into every other agent's prompt. Approval before apply is the control, so the tools wait for the approval path instead of shipping without it. The owner's call.
 - **Cost later** — A pending-change record, an Inbox item kind with a diff per kind, apply on approval, and the mockup revision; the write tools are thin once that exists. The read tools need no rework.
 - **Trigger** — Building the first write tool (agent, rule or runbook), or building the Inbox page.
+
+## The rehearsal's declarations are coarse and it does not capture views, enums or other schemas
+
+- **What** — Four things the rehearsal (`scripts/migrate-rehearse.sh`, `server/database/rehearsal-*.ts`)
+  accepts today. (1) A declaration in a step excuses any change to the object it names: one column
+  entry covers a drop, a retype, a nullability change and rewritten values in every row; one
+  `declares.tables` entry covers the table gone, its values not compared, the table made unlogged and
+  its row level security switched, all together; a constraint or function declaration accepts any
+  new definition (a redefined check declared like step 39 would accept `CHECK (true)`). (2) An unused declaration is a note, not a failure, so the chain test shows
+  each declaration covers what changed, not that it is needed. (3) One `rowLoss` count has to match
+  both the chain test's seeds and the real database. (4) Views, materialized views, enums, domains,
+  extensions, policies, other schemas and column collation are not captured, and owners, privileges,
+  database settings, roles and live locks are not compared (the report header says so).
+- **Why deferred** — None of the 50 migrations needs any of it: no migration declares a row loss, none
+  creates a view, enum, domain, extension, policy or second schema, and each of the six declarations
+  was checked exact. Finer declarations (the kind of change plus the expected definition or count) and
+  capture for each new object kind are design work with no migration waiting on them.
+- **Cost later** — Moderate and additive: a `kind` and an expected definition or count on each
+  declaration, a failure for a declaration that matched nothing, and one catalog query per object
+  kind in `rehearsal-snapshot.ts`; until then a migration that changes one of these passes the
+  rehearsal with a note at most.
+- **Trigger** — The first migration that creates a view, materialized view, enum, domain, extension,
+  policy or schema other than public; the first step that declares a column, constraint or function
+  change or a `rowLoss`; or the first rehearsal on a database whose owners or privileges differ from
+  the scratch copy.
