@@ -1418,7 +1418,8 @@
             op: 'update',
             target: { kind: 'runbook', name: 'Phase handover' },
             session: 'Phase 3 handover',
-            reason: 'The handover is long. Dropping the rollback step leaves three steps to follow.',
+            reason:
+              'The handover is long. Dropping the rollback step leaves three steps to follow.',
             decision: {
               when: 'yesterday',
               note: 'Keep the rollback step. A handover without it hides the one thing I read first. Propose it again with the step in place.',
@@ -1607,8 +1608,7 @@
           var m;
           while ((m = re.exec(t))) {
             out += esc(t.slice(last, m.index));
-            out +=
-              '<span class="' + (m[1] ? 'c' : m[2] ? 's' : 'k') + '">' + esc(m[0]) + '</span>';
+            out += '<span class="' + (m[1] ? 'c' : m[2] ? 's' : 'k') + '">' + esc(m[0]) + '</span>';
             last = m.index + m[0].length;
           }
           return out + esc(t.slice(last));
@@ -1763,7 +1763,10 @@
               }
               if (mark(x) === 'del') {
                 cls += ' del';
-                pre = '<span aria-hidden="true">' + MINUS + '</span><span class="sr-only">Removed: </span>';
+                pre =
+                  '<span aria-hidden="true">' +
+                  MINUS +
+                  '</span><span class="sr-only">Removed: </span>';
               }
               return '<span class="' + cls + '">' + pre + esc(x) + '</span>';
             })
@@ -1931,7 +1934,9 @@
           ];
           var html =
             '<div class="ph"><h2 class="h2">Inbox</h2>' +
-            (c.all ? '<span class="chip w">' + c.all + ' waiting</span>' : '<span class="chip">All clear</span>') +
+            (c.all
+              ? '<span class="chip w">' + c.all + ' waiting</span>'
+              : '<span class="chip">All clear</span>') +
             '</div><div class="fchips" role="group" aria-label="Filter by kind">' +
             filters
               .map(function (x) {
@@ -1975,10 +1980,9 @@
           var nb = document.getElementById('nbadge');
           nb.textContent = c.all;
           nb.hidden = !c.all;
-          document.getElementById('nav-inbox').setAttribute(
-            'aria-label',
-            'Inbox, ' + c.all + ' waiting',
-          );
+          document
+            .getElementById('nav-inbox')
+            .setAttribute('aria-label', 'Inbox, ' + c.all + ' waiting');
         }
 
         /* ---------- detail ---------- */
@@ -2159,7 +2163,17 @@
             esc(it.file) +
             '</div>';
           h += textDiff(
-            { text: { label: 'Changes', before: it.text.before, after: it.text.after, start: it.text.start }, noteAt: it.noteAt, noteBody: it.noteBody, proposer: it.proposer },
+            {
+              text: {
+                label: 'Changes',
+                before: it.text.before,
+                after: it.text.after,
+                start: it.text.start,
+              },
+              noteAt: it.noteAt,
+              noteBody: it.noteBody,
+              proposer: it.proposer,
+            },
             true,
           );
           return h;
