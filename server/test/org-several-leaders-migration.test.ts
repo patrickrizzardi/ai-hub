@@ -109,7 +109,8 @@ beforeAll(async () => {
   const [software, , tester, peer] = seats as [number, number, number, number];
   await rows(
     `INSERT INTO "orgLines" ("userId", "fromSeatId", "toSeatId", "kind", "backBrief", "closingChecklist")
-     VALUES ($1, $2, $3, 'delegate', true, false), ($1, $3, $4, 'consult', false, true)`,
+     VALUES ($1, $2, $3, 'delegate', true, false), ($1, $3, $4, 'consult', false, true),
+            ($1, $4, $3, 'consult', false, true)`,
     [owner, software, tester, peer],
   );
 });
@@ -142,7 +143,7 @@ describe('migration 49', () => {
     const several = await lines();
     expect(await errorOf(run(TARGET, 'down'))).toBe(
       'Cannot roll back migration 49: 1 seat has several leaders (more than one delegate line in). ' +
-        'Remove the extra delegate lines first, so each seat has one leader at most, then roll back again.',
+        'Remove the extra delegate lines first, so each seat has one leader at most, then roll back again, and only then deploy the older code.',
     );
     expect(await lines()).toEqual(several);
     expect(await indexes()).toEqual(['orgLines_toSeatId']);

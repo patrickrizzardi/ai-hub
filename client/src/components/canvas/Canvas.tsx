@@ -91,6 +91,8 @@ interface CanvasProps {
 
 interface Press {
   readonly id: number;
+  /** The button that went down: a right press that never moves is not a click on the background. */
+  readonly button: number;
   /** A pan moves the camera; a box draws the selection rectangle. */
   readonly mode: 'pan' | 'box';
   /** Shift was held at the press: a rectangle adds to the selection. */
@@ -198,6 +200,7 @@ export const Canvas = ({
     const boxing = boxRef.current !== undefined && event.button === 0 && !space.current;
     press.current = {
       id: event.pointerId,
+      button: event.button,
       mode: boxing ? 'box' : 'pan',
       shift: event.shiftKey,
       sx: event.clientX,
@@ -289,7 +292,7 @@ export const Canvas = ({
     if (held.mode === 'box' && held.moved && cancelled) {
       boxRef.current?.cancel();
     }
-    if (!held.moved && !cancelled) {
+    if (!held.moved && !cancelled && held.button !== 2) {
       onBackgroundClick?.(event);
     }
   };

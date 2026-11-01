@@ -28,8 +28,8 @@ import type { OrgLineKind } from '../validation/Org';
  * at most the target's), so a new leader never moves that seat, or anything under it, down a level.
  * The level-1 exception is the one line that does: two seats with no leader, and the target and
  * everything under it go one level down. A seat on its own is level 1 too, so without the
- * exception for it no lead could take a new seat under it. A line being changed is judged without its own old self,
- * so it counts neither in the chains nor in the levels.
+ * exception for it no lead could take a new seat under it. A line being changed is judged without
+ * its own old self, so it counts neither in the chains nor in the levels.
  */
 
 export interface ChartSeat {

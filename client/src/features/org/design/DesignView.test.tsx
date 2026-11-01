@@ -301,9 +301,9 @@ test('a line from You attaches a seat, a second is refused, and removing it leav
 });
 
 // Bug: the right button does nothing on the canvas (no way to pan with a mouse now that a plain drag
-// selects), or it pans and then opens the browser's menu, or it draws a selection rectangle.
-// Tier: Medium (user flow).
-test('a right-button drag pans the canvas without selecting, and the browser menu stays shut', async () => {
+// selects), or it pans and then opens the browser's menu, or it draws a selection rectangle, or a
+// right click that never moves clears the selection. Tier: Medium (user flow).
+test('a right-button drag pans the canvas and keeps the selection, and the browser menu stays shut', async () => {
   const hub = fakeHub('unused');
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
@@ -311,10 +311,15 @@ test('a right-button drag pans the canvas without selecting, and the browser men
   expect(layer).not.toBeNull();
   const before = (layer as HTMLElement).style.transform;
 
+  drawBox({ x: 0, y: 160 }, { x: 600, y: 500 });
+  await screen.findByRole('heading', { name: /seats selected/ });
+  rightDrag({ x: 700, y: 100 }, { x: 700, y: 100 });
+  expect(screen.getByRole('heading', { name: /seats selected/ })).toBeDefined();
+
   rightDrag({ x: 700, y: 600 }, { x: 560, y: 520 });
 
   expect((layer as HTMLElement).style.transform).not.toBe(before);
-  expect(screen.queryByRole('heading', { name: /seats? selected/ })).toBeNull();
+  expect(screen.getByRole('heading', { name: /seats selected/ })).toBeDefined();
   const canvas = screen.getByRole('application', { name: /Org chart canvas/ });
   // fireEvent answers false when the handler called preventDefault
   expect(fireEvent.contextMenu(canvas)).toBe(false);
