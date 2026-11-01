@@ -331,21 +331,21 @@ export const startMigrationDatabase = async (target: string): Promise<ScratchDat
     await adminQuery(`DROP DATABASE IF EXISTS "${clone.database}" WITH (FORCE)`);
   };
   useDatabase(clone.database);
-  const { sequelize } = await import('../database/models');
   try {
+    const { sequelize } = await import('../database/models');
     await assertScratch(sequelize, drop);
     // connected before the clone's guard is released, so the next run's sweep leaves it alone
     await sequelize.authenticate();
+    return {
+      sequelize,
+      stop: async () => {
+        await sequelize.close();
+        await dropClone(clone.database);
+      },
+    };
   } finally {
     await clone.release();
   }
-  return {
-    sequelize,
-    stop: async () => {
-      await sequelize.close();
-      await dropClone(clone.database);
-    },
-  };
 };
 
 // The agent, picker and token seams the caller asked for, and the git seam always (see the header).

@@ -220,8 +220,13 @@ const buildTemplates = async (
       ready.add(boundary.database);
       built += 1;
     }
-    // see the header: the new templates' dirty pages, written once here instead of mid-suite
-    if (built > 0) await client.query('CHECKPOINT');
+    // see the header: the new templates' dirty pages, written once here instead of mid-suite. An
+    // optimisation only, and CHECKPOINT needs superuser, so a refusal is logged and the build stands.
+    if (built > 0) {
+      await client.query('CHECKPOINT').catch((error: unknown) => {
+        console.warn(`migration templates: CHECKPOINT skipped (${String(error)})`);
+      });
+    }
     return built;
   });
 };

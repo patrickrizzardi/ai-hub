@@ -1142,3 +1142,24 @@
   draws 20 lines from You and expects no refusal.
 - **Trigger** — A line from You refused with "No clear path" on a chart whose seats have a clear
   row below the owner, or more than 12 lines from You in one chart.
+
+## The migration template harness trusts its own boundaries and its target scan
+
+- **What** — Five loose ends in `server/test/migration-templates.ts` and `harness.ts`, found in the
+  review of the template database change. (1) Nothing checks a clone for migration X really lacks X's
+  artifacts; an off-by-one boundary would pass any target built from `ADD COLUMN IF NOT EXISTS`.
+  (2) `requestedTargets` finds boundaries by a regex on single-quoted literals; a double-quoted,
+  templated or typed target is missed and its template builds inside a 1 s hook, failing with a
+  timeout that does not name the cause. (3) The converted hooks run at 664 to 941 ms inside the full
+  suite against the 1000 ms limit. (4) The sweep drops leftover clones all at once, each on its own
+  connection, so about 90 leftovers hit Postgres's connection cap; clone and template drops repeat
+  the same `DROP DATABASE ... FORCE` text four times. (5) The builder drops any template whose hash is
+  not current, so two checkouts with different migration files on one shared Postgres would drop each
+  other's.
+- **Why deferred** — None ships wrong or breaks the build today: all 48 migrations pass, every
+  checkout has its own compose Postgres, and the leftovers are bounded by one run.
+- **Cost later** — Each is a small change: a guard test per boundary, a stricter target scan that
+  throws on a form it cannot read, batched drops, one drop helper, a per-checkout template prefix.
+- **Trigger** — A migration test whose setup times out near 1000 ms, a migration test added with a
+  target the scan cannot read, a shared Postgres between checkouts, or the next edit to
+  `migration-templates.ts`.
