@@ -8,6 +8,9 @@ import * as v from 'valibot';
  * measuring that failed); it is never reported as 0. `complete` is false then, and every total
  * (`upFrontTokens`, `runningTokens`, `onDemand.tokens`) covers the measured items only, so it is a
  * lower bound.
+ *
+ * The items carry counts and no text (only `lineContext` carries text here); the text behind each
+ * item is a read of its own, PromptText.ts.
  */
 
 // What an item is: the agent's tool schemas, the hub's own tools' schemas, the CLI's own system

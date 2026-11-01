@@ -10,6 +10,7 @@ import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execut
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
 import { DISPATCH_AGENT_DESCRIPTION } from '../modules/claude/tools/dispatchAgent';
+import { composeSystemPrompt, PROMPT_SEPARATOR } from '../modules/claude/platformPrompt';
 import { RUN_NUDGE_MESSAGE } from '../modules/sessions/hubMessage';
 import { TranscriptSchema } from '../../shared/validation/Transcript';
 import type { Sender } from '../../shared/validation/Transcript';
@@ -1479,6 +1480,87 @@ describe("the hub tools in an agent's context breakdown", () => {
         'interruptNote',
         'contextNudge',
       ]);
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (the owner reads the text behind each budget bullet). Bug caught: the prompt read
+  // composing its text separately from a real turn (so the owner reads text the model was not
+  // sent, in another order or with a piece missing), items that differ from the breakdown's in
+  // order, label or count, a hub tool shown as a summary instead of its served definition, or text
+  // invented for what the CLI owns.
+  test(
+    "the prompt read returns the breakdown's items in order with the text a run is sent",
+    async () => {
+      const w = await setUp();
+      const rule = await h.api(w.user, 'POST', '/api/v1/rules', {
+        name: 'Be brief',
+        description: 'Keep replies short',
+        content: 'Answer in one sentence.',
+        trigger: { by: 'ALWAYS' },
+        roleIds: [],
+      });
+      expect(rule.status).toBe(201);
+      const updated = await h.api(w.user, 'PUT', `/api/v1/agents/${w.manager}`, {
+        ...agentBody('Manager', ['Read', ...HUB_TOOLS], [w.alpha]),
+        ruleIds: [rule.json.id],
+      });
+      expect(updated.status).toBe(200);
+
+      const { contextBreakdown } = (await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`))
+        .json as { contextBreakdown: ContextBreakdown };
+      const read = await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}/prompt`);
+      expect(read.status).toBe(200);
+      const items = read.json.items as Array<{
+        kind: string;
+        label: string;
+        tokens: number | null;
+        text: string | null;
+        note?: string;
+      }>;
+      expect(items.map(({ kind, label, tokens }) => ({ kind, label, tokens }))).toEqual(
+        contextBreakdown.items.map(({ kind, label, tokens }) => ({ kind, label, tokens })),
+      );
+      expect(items.map((item) => item.kind)).toEqual([
+        'tools',
+        'hubTools',
+        'cli',
+        'hub',
+        'agent',
+        'rules',
+        // the seat's owner line and its delegate line
+        'lineContext',
+        'lineContext',
+        'environment',
+      ]);
+
+      // what a real run of the agent is sent
+      const run = await startOwn(w.user, w.manager, w.alpha, 'read the prompt');
+      const byKind = (kind: string) => items.filter((item) => item.kind === kind);
+      const systemKinds = ['hub', 'agent', 'runbooks', 'rules', 'lineContext'];
+      expect(
+        items
+          .filter((item) => systemKinds.includes(item.kind))
+          .map((item) => item.text)
+          .join(PROMPT_SEPARATOR),
+      ).toBe(composeSystemPrompt(run.options.systemPrompt, run.options.context).text);
+      expect(byKind('agent')[0]?.text).toBe('You are Manager.');
+      expect(byKind('rules')[0]?.text).toContain('Answer in one sentence.');
+
+      const hubText = byKind('hubTools')[0]?.text ?? '';
+      for (const definition of run.options.hubTools?.tools ?? []) {
+        expect(hubText).toContain(`mcp__hub__${definition.name}`);
+        expect(hubText).toContain(definition.description);
+      }
+      expect(hubText).toContain('Input schema:');
+
+      // the names only; the CLI owns the schemas, and says so
+      expect(byKind('tools')[0]).toMatchObject({ text: 'Read' });
+      expect(byKind('tools')[0]?.note).toContain('Claude Code CLI');
+      for (const owned of [...byKind('cli'), ...byKind('environment')]) {
+        expect(owned.text).toBeNull();
+        expect(owned.note).toBeString();
+      }
     },
     LIVENESS,
   );

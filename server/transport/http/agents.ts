@@ -1,6 +1,9 @@
 import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
-import { buildContextBreakdown } from '../../modules/claude/context/contextBreakdown';
+import {
+  buildContextBreakdown,
+  buildPromptText,
+} from '../../modules/claude/context/contextBreakdown';
 import { statusOf, withStatus } from '../../modules/library/agentStatus';
 import { bulkPreview, bulkSave } from '../../modules/library/bulkAgents';
 import { grantedHubTools } from '../../modules/org/reach';
@@ -13,6 +16,7 @@ import {
   updateAgent,
 } from '../../modules/library/agents';
 import type { AgentDetail } from '../../../shared/validation/Agent';
+import type { PromptText } from '../../../shared/validation/PromptText';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
@@ -52,6 +56,14 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
       contextBreakdown,
       grantedHubTools: granted,
     };
+  });
+
+  // The text behind that breakdown's items (PromptText.ts), in the breakdown's order: read on
+  // demand because it is large, so the agent's GET and its "row updated" rows stay lean. It is the
+  // agent's own, scoped like the GET: another user's agent answers 404.
+  api.get('/agents/:id/prompt', async (ctx: AuthedContext): Promise<PromptText> => {
+    const agent = await findAgent(ctx.state.userId, idParam(ctx));
+    return buildPromptText(agent, await grantedHubTools(agent.userId, agent.id));
   });
 
   api.post('/agents', async (ctx: AuthedContext) => {

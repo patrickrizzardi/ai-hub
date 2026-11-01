@@ -20,13 +20,17 @@ afterAll(async () => {
 
 const LIVENESS = 30_000;
 
-const resources: Array<[type: string, path: string, body: Record<string, unknown>]> = [
+// reads: the item's read-only sub-resources (paths after the item's own), also refused to user B
+const resources: Array<
+  [type: string, path: string, body: Record<string, unknown>, reads: Array<string>]
+> = [
   [
     'rule',
     '/api/v1/rules',
     { name: 'R', description: 'd', content: 'c', trigger: { by: 'ALWAYS' }, roleIds: [] },
+    [],
   ],
-  ['runbook', '/api/v1/runbooks', { name: 'B', description: 'd', content: 'c', roleIds: [] }],
+  ['runbook', '/api/v1/runbooks', { name: 'B', description: 'd', content: 'c', roleIds: [] }, []],
   [
     'agent',
     '/api/v1/agents',
@@ -43,6 +47,7 @@ const resources: Array<[type: string, path: string, body: Record<string, unknown
       excludedRuleIds: [],
       excludedRunbookIds: [],
     },
+    ['/prompt'],
   ],
 ];
 
@@ -51,7 +56,7 @@ describe('another user’s library items', () => {
   // read, overwrite or delete user A's row (an IDOR), invisible until someone exploits it.
   test.each(resources)(
     '%s: user B cannot read, change or delete user A’s',
-    async (_type, path, body) => {
+    async (_type, path, body, reads) => {
       const userA = await h.newUser();
       const userB = await h.newUser();
       const created = await h.api(userA, 'POST', path, body);
@@ -59,6 +64,10 @@ describe('another user’s library items', () => {
       const item = `${path}/${created.json.id}`;
 
       expect((await h.api(userB, 'GET', item)).status).toBe(404);
+      for (const read of reads) {
+        expect((await h.api(userB, 'GET', `${item}${read}`)).status).toBe(404);
+        expect((await h.api(userA, 'GET', `${item}${read}`)).status).toBe(200);
+      }
       expect((await h.api(userB, 'PUT', item, { ...body, name: 'Taken' })).status).toBe(404);
       expect((await h.api(userB, 'DELETE', item)).status).toBe(404);
       expect((await h.api(userB, 'GET', path)).json).toEqual([]);

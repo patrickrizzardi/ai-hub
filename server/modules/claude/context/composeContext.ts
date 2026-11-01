@@ -35,9 +35,10 @@ import { runbookIndex } from './runbookIndex';
  * returns only the system-prompt kinds; the glob hook is built beside it, in
  * sessions/runOptions.ts, and relevance rules go with the message, in sessions/dispatch.ts.
  *
- * The context breakdown (contextBreakdown.ts) is these same pieces without their text, so a kind
- * added here shows up in the agent's breakdown by being returned from this function, with its
- * entries, introduction and joins filled in on the piece.
+ * The context breakdown (contextBreakdown.ts) is these same pieces, counted, and the agent's prompt
+ * read (buildPromptText) returns their text beside each count, so a kind added here shows up in
+ * both by being returned from this function, with its entries, introduction and joins filled in on
+ * the piece.
  */
 
 export interface ContextInput {

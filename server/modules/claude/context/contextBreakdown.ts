@@ -10,6 +10,7 @@ import type {
   OnDemandRule,
   PerUseItem,
 } from '../../../../shared/validation/ContextBreakdown';
+import type { PromptText } from '../../../../shared/validation/PromptText';
 import {
   CONTEXT_NUDGE_MESSAGE,
   RUN_NUDGE_MESSAGE,
@@ -42,6 +43,7 @@ import {
 } from './contextConstants';
 import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
+import { hubToolsText } from './hubToolsText';
 import { buildLineContext } from './lineContext';
 import { loadContextRows } from './loadContext';
 import type { ContextPiece } from './piece';
@@ -52,9 +54,12 @@ import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevan
  * per request. It is built from the same two functions a turn is built from: composeContext
  * (the injected pieces) and composeSystemPrompt (the hub's blocks, the agent's definition, then
  * those pieces, in that order), so the items are the parts a turn sends and cannot drift from
- * them. The text is left out and the counts are put in: stored counts from the rows (a runbook's
+ * them. The breakdown carries the counts and no text: stored counts from the rows (a runbook's
  * headerTokens, a rule's contentTokens, an agent's definitionTokens and toolsTokens) plus the
- * constants of contextConstants.ts.
+ * constants of contextConstants.ts. The same assembly also yields each item's text, for the
+ * agent's prompt read (buildPromptText, shared/validation/PromptText.ts): the text of the parts a
+ * turn sends, the hub tools' definitions, the built-in tool names, and none for what the CLI owns
+ * (its system line, the environment block).
  *
  * Order, as the API request carries it: the tool schemas, then the system prompt (the CLI's own
  * line, then the parts), then the environment block, which the CLI attaches to the first message.
@@ -80,6 +85,14 @@ const total = (counts: Array<number | null>): number | null =>
 
 type Draft = Omit<ContextItem, 'runningTokens'>;
 
+// An item with the text the hub holds for it (null when the CLI owns it), and the note that says
+// what the text leaves out when that differs from the item's own note.
+interface Texted {
+  draft: Draft;
+  text: string | null;
+  textNote?: string;
+}
+
 interface SystemContext {
   // the piece composeContext made for the part; absent for the hub's blocks and the definition
   piece: ContextPiece | undefined;
@@ -96,34 +109,43 @@ const systemItemKind = {
   lineContext: 'lineContext',
 } as const;
 
-// The item for a part of the system prompt.
-const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemContext): Draft => {
+// The item for a part of the system prompt, with the part's text as sent.
+const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemContext): Texted => {
   if (part.source === 'hub') {
     return {
-      kind: 'hub',
-      label: `Hub: ${part.id}`,
-      tokens: total([measured.of(part.text), lead]),
+      draft: {
+        kind: 'hub',
+        label: `Hub: ${part.id}`,
+        tokens: total([measured.of(part.text), lead]),
+      },
+      text: part.text,
     };
   }
   if (part.source === 'agent') {
     return {
-      kind: 'agent',
-      label: 'Agent definition',
-      tokens: total([agent.definitionTokens, lead]),
+      draft: {
+        kind: 'agent',
+        label: 'Agent definition',
+        tokens: total([agent.definitionTokens, lead]),
+      },
+      text: part.text,
     };
   }
   if (piece === undefined) throw new Error(`No piece composed the ${part.source} part`);
   return {
-    kind: systemItemKind[part.source],
-    label: piece.label,
-    tokens: total([
-      piece.tokens,
-      // a line context block's count is its whole text: it has no introduction to measure
-      piece.fixedText === '' ? 0 : measured.of(piece.fixedText),
-      measured.breakTokens === null ? null : piece.joins * measured.breakTokens,
-      lead,
-    ]),
-    entries: piece.entries,
+    draft: {
+      kind: systemItemKind[part.source],
+      label: piece.label,
+      tokens: total([
+        piece.tokens,
+        // a line context block's count is its whole text: it has no introduction to measure
+        piece.fixedText === '' ? 0 : measured.of(piece.fixedText),
+        measured.breakTokens === null ? null : piece.joins * measured.breakTokens,
+        lead,
+      ]),
+      entries: piece.entries,
+    },
+    text: part.text,
   };
 };
 
@@ -311,8 +333,9 @@ const compose = (
   };
 };
 
-// The breakdown, from what compose made and the measurements it asked for. Nothing is read or
-// measured here, so a list of agents is totalled by the same code the one agent's GET runs.
+// The breakdown and, for each of its items in the same order, the text the hub holds for it, from
+// what compose made and the measurements it asked for. Nothing is read or measured here, so a list
+// of agents is totalled by the same code the one agent's GET runs.
 interface Assembly {
   sources: Sources;
   composed: ReturnType<typeof compose>;
@@ -325,6 +348,14 @@ interface Assembly {
   settings: HubSettingValues;
 }
 
+interface Assembled {
+  breakdown: ContextBreakdown;
+  texts: Array<Pick<Texted, 'text' | 'textNote'>>;
+}
+
+const TOOLS_TEXT_NOTE =
+  "The agent's built-in tool names. Their schemas belong to the Claude Code CLI, so their text is not shown here: the count is a stored measurement of them (toolsTokens), with the placeholder tool the CLI adds whenever an agent has tools.";
+
 const assemble = (
   agent: AgentView,
   {
@@ -335,27 +366,34 @@ const assemble = (
     hubToolTokens,
     settings,
   }: Assembly,
-): ContextBreakdown => {
+): Assembled => {
   const builtIn = agent.tools.filter((name) => !isHubTool(name));
-  const tools: Array<Draft> = [
+  const tools: Array<Texted> = [
     ...(builtIn.length + granted.length === 0
       ? []
       : [
           {
-            kind: 'tools' as const,
-            label: 'Tools',
-            tokens: total([agent.toolsTokens, TOOL_PLACEHOLDER_TOKENS]),
-            note: 'The tool schemas, with the placeholder tool the CLI adds whenever an agent has tools.',
+            draft: {
+              kind: 'tools' as const,
+              label: 'Tools',
+              tokens: total([agent.toolsTokens, TOOL_PLACEHOLDER_TOKENS]),
+              note: 'The tool schemas, with the placeholder tool the CLI adds whenever an agent has tools.',
+            },
+            text: builtIn.length === 0 ? null : builtIn.join('\n'),
+            textNote: TOOLS_TEXT_NOTE,
           },
         ]),
     ...(granted.length === 0
       ? []
       : [
           {
-            kind: 'hubTools' as const,
-            label: 'Hub tools',
-            tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
-            note: "The hub's own tools the agent's org chart lines grant it (dispatching, consulting or asking other agents), their descriptions and input schemas.",
+            draft: {
+              kind: 'hubTools' as const,
+              label: 'Hub tools',
+              tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
+              note: "The hub's own tools the agent's org chart lines grant it (dispatching, consulting or asking other agents), their descriptions and input schemas.",
+            },
+            text: hubToolsText(granted, hubToolLimits(settings)),
           },
         ]),
   ];
@@ -367,49 +405,66 @@ const assemble = (
       lead: i === 0 ? 0 : measured.breakTokens,
     }),
   );
-  const environment: Draft = {
-    kind: 'environment',
-    label: 'Environment',
-    tokens: total([ENVIRONMENT_BLOCK_TOKENS[agent.defaultModel], cwdTokens(workspaces, measured)]),
-    note: environmentNote(agent, scratch),
+  // the CLI owns the environment block and its own system line: the hub counts them and holds no text
+  const environment: Texted = {
+    draft: {
+      kind: 'environment',
+      label: 'Environment',
+      tokens: total([
+        ENVIRONMENT_BLOCK_TOKENS[agent.defaultModel],
+        cwdTokens(workspaces, measured),
+      ]),
+      note: environmentNote(agent, scratch),
+    },
+    text: null,
   };
 
-  const items = withRunningTotals([
+  const texted: Array<Texted> = [
     ...tools,
     {
-      kind: 'cli',
-      label: 'Claude Code system line',
-      tokens: CLI_SYSTEM_LINE_TOKENS + CLI_REQUEST_EXTRA_TOKENS,
-      note: 'The CLI’s own system line, plus a fixed overhead every real request carries.',
+      draft: {
+        kind: 'cli',
+        label: 'Claude Code system line',
+        tokens: CLI_SYSTEM_LINE_TOKENS + CLI_REQUEST_EXTRA_TOKENS,
+        note: 'The CLI’s own system line, plus a fixed overhead every real request carries.',
+      },
+      text: null,
     },
     ...system,
     environment,
-  ]);
+  ];
+  const items = withRunningTotals(texted.map(({ draft }) => draft));
   const onDemand = onDemandRules(rules, measured);
   return {
-    upFrontTokens: items.at(-1)?.runningTokens ?? 0,
-    complete: items.every((item) => item.tokens !== null),
-    items,
-    onDemand: {
-      tokens: onDemand.reduce((sum, rule) => sum + (rule.tokens ?? 0), 0),
-      complete: onDemand.every((rule) => rule.tokens !== null),
-      rules: onDemand,
+    breakdown: {
+      upFrontTokens: items.at(-1)?.runningTokens ?? 0,
+      complete: items.every((item) => item.tokens !== null),
+      items,
+      onDemand: {
+        tokens: onDemand.reduce((sum, rule) => sum + (rule.tokens ?? 0), 0),
+        complete: onDemand.every((rule) => rule.tokens !== null),
+        rules: onDemand,
+      },
+      perUse: perUseItems(granted, measured, settings),
+      lineContext,
     },
-    perUse: perUseItems(granted, measured, settings),
-    lineContext,
+    texts: texted.map(({ text, textNote }) =>
+      textNote === undefined ? { text } : { text, textNote },
+    ),
   };
 };
 
-// `granted` is the hub tools the agent's seat is granted (org/reach.ts grantedHubTools), or those
-// a session started with. `lineContext` is the blocks a session started with; without it, the
-// blocks a session started now would get from the agent's lines in the chart. `scratchFolder` is
-// the folder of a session started with no project, counted in place of the agent's project folders.
-export const buildContextBreakdown = async (
+// Reads what the breakdown is made from and assembles it. `granted` is the hub tools the agent's
+// seat is granted (org/reach.ts grantedHubTools), or those a session started with. `lineContext` is
+// the blocks a session started with; without it, the blocks a session started now would get from
+// the agent's lines in the chart. `scratchFolder` is the folder of a session started with no
+// project, counted in place of the agent's project folders.
+const buildAssembled = async (
   agent: AgentView,
   granted: Array<HubToolName>,
   lineContext?: Array<LineContextBlock>,
   scratchFolder?: string,
-): Promise<ContextBreakdown> => {
+): Promise<Assembled> => {
   const { runbooks, rules } = await loadContextRows(agent);
   const sources = {
     runbooks,
@@ -426,6 +481,34 @@ export const buildContextBreakdown = async (
     measureHubTools(granted, hubToolLimits(settings)),
   ]);
   return assemble(agent, { sources, composed, measured, granted, hubToolTokens, settings });
+};
+
+export const buildContextBreakdown = async (
+  agent: AgentView,
+  granted: Array<HubToolName>,
+  lineContext?: Array<LineContextBlock>,
+  scratchFolder?: string,
+): Promise<ContextBreakdown> =>
+  (await buildAssembled(agent, granted, lineContext, scratchFolder)).breakdown;
+
+/*
+ * The agent's breakdown items with the text behind each (shared/validation/PromptText.ts), for the
+ * hub tools its seat is granted now. It is the same assembly as buildContextBreakdown, so the
+ * items, their order, labels and counts are the agent GET's own and the text is what that item is
+ * made of. The tools item's note is replaced by one saying why only the names are shown.
+ */
+export const buildPromptText = async (
+  agent: AgentView,
+  granted: Array<HubToolName>,
+): Promise<PromptText> => {
+  const { breakdown, texts } = await buildAssembled(agent, granted);
+  return {
+    items: breakdown.items.map(({ kind, label, tokens, note }, i) => {
+      const { text, textNote } = texts[i] ?? { text: null };
+      const shownNote = textNote ?? note;
+      return { kind, label, tokens, text, ...(shownNote === undefined ? {} : { note: shownNote }) };
+    }),
+  };
 };
 
 /*
@@ -496,7 +579,7 @@ export const promptTotals = async (
   ]);
   return new Map(
     prepared.map(({ agent, granted, sources, composed }, i) => {
-      const breakdown = assemble(agent, {
+      const { breakdown } = assemble(agent, {
         sources,
         composed,
         measured,
