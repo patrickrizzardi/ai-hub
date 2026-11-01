@@ -39,7 +39,7 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
       return;
     }
     createLine.mutate(
-      { fromSeatId: src, toSeatId: target, kind, backBrief: false },
+      { fromSeatId: src, toSeatId: target, kind, backBrief: false, closingChecklist: true },
       {
         onSuccess: (line) => select({ kind: 'line', id: line.id }),
         onError: (error) =>

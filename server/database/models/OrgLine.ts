@@ -8,7 +8,7 @@ import type { OrgLineAttributes, OrgLineKind } from '../../../shared/validation/
 export default class OrgLine
   extends Model<
     OrgLineAttributes,
-    Optional<OrgLineAttributes, 'id' | 'backBrief' | 'createdAt' | 'updatedAt'>
+    Optional<OrgLineAttributes, 'id' | 'backBrief' | 'closingChecklist' | 'createdAt' | 'updatedAt'>
   >
   implements OrgLineAttributes
 {
@@ -18,6 +18,7 @@ export default class OrgLine
   declare readonly toSeatId: number;
   declare readonly kind: OrgLineKind;
   declare readonly backBrief: boolean;
+  declare readonly closingChecklist: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -31,6 +32,7 @@ OrgLine.init(
     toSeatId: { type: DataTypes.BIGINT, allowNull: false },
     kind: { type: DataTypes.TEXT, allowNull: false },
     backBrief: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    closingChecklist: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },

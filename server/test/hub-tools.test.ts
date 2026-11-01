@@ -3,6 +3,7 @@ import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { hubTools } from '../../shared/validation/Claude';
 import type { ContextBreakdown } from '../../shared/validation/ContextBreakdown';
+import type { OrgChartView } from '../../shared/validation/Org';
 import type { FlowMessage } from '../../shared/validation/Socket';
 import { HUB_TOOLS_REQUEST_TOKENS } from '../modules/claude/context/contextConstants';
 import type { RunOptions, startTurn, TurnPrompt } from '../modules/claude/execute';
@@ -1426,8 +1427,10 @@ describe("the hub tools in an agent's context breakdown", () => {
 
   // Medium tier (session start and its breakdown). Bug caught: the hub's text about a seat's
   // delegate lines missing from a started session's prompt, or from its breakdown or its token
-  // count; or a later chart edit rewriting what a session already started was sent or granted,
-  // whether read from its breakdown or sent again when it is resumed (text and tools disagreeing).
+  // count; a seat told to end with the closing checklist when its delegator's line has the switch
+  // off, or not told which dispatching agent wants it; or a later chart edit rewriting what a
+  // session already started was sent or granted, whether read from its breakdown or sent again when
+  // it is resumed (text and tools disagreeing).
   test(
     'a started session is sent the text about its own delegate lines and keeps it when the chart changes',
     async () => {
@@ -1450,12 +1453,20 @@ describe("the hub tools in an agent's context breakdown", () => {
       });
       // a seat with delegate lines is also told its agents may ask it questions
       expect(before.lineContext.map((block) => block.kind)).toEqual(['delegate', 'answer']);
-      // a seat dispatched from above is told its closing reply is a done / not done checklist
-      const worker = (await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`)).json
-        .contextBreakdown as ContextBreakdown;
-      expect(worker.lineContext.find((block) => block.kind === 'debrief')?.text).toContain(
-        'the items you have done and the items you have not done',
-      );
+      // a seat dispatched from above is told its closing reply is a done / not done checklist, and
+      // which agent wants it; with the line's switch off it is told nothing about its closing reply
+      const debriefOf = async (): Promise<string | undefined> =>
+        (
+          (await h.api(w.user, 'GET', `/api/v1/agents/${w.worker}`)).json
+            .contextBreakdown as ContextBreakdown
+        ).lineContext.find((block) => block.kind === 'debrief')?.text;
+      const debrief = await debriefOf();
+      expect(debrief).toContain(`- Manager (agentId ${w.manager})`);
+      expect(debrief).toContain('the items you have done and the items you have not done');
+      const { lines } = (await h.api(w.user, 'GET', '/api/v1/org')).json as OrgChartView;
+      const workerLine = lines.find((drawn) => drawn.toSeatId === w.workerSeat)?.id;
+      await h.api(w.user, 'PATCH', `/api/v1/org/lines/${workerLine}`, { closingChecklist: false });
+      expect(await debriefOf()).toBeUndefined();
       // the stub meter counts characters, and the item adds the one join to the part before it
       const item = before.items.find((candidate) => candidate.kind === 'lineContext');
       expect(item?.tokens).toBeGreaterThan(original.length);

@@ -11,7 +11,9 @@ import { hubSettingSpecs } from './HubSettings';
  *                   seat's definition and address the sessions it dispatched of it. Lines run down
  *                   only, never form a loop, and a seat has at most one delegate line into it.
  *                   Reach is the seat the line is drawn to and no further. backBrief is the
- *                   line's startup back brief switch, off by default.
+ *                   line's startup back brief switch, off by default; closingChecklist its closing
+ *                   checklist switch (the dispatched agent ends its closing reply with what it did
+ *                   and did not do), on by default (migration 46).
  *  - consult line   a question line between two seats, in either direction; exempt from the
  *                   direction, loop and one-parent rules. It grants no dispatch.
  *
@@ -92,8 +94,9 @@ export const OrgLineInputSchema = v.pipe(
       toSeatId: IdSchema,
       kind: OrgLineKindSchema,
       backBrief: v.optional(v.boolean(), false),
+      closingChecklist: v.optional(v.boolean(), true),
     },
-    'A line is an object of fromSeatId, toSeatId, kind and backBrief only',
+    'A line is an object of fromSeatId, toSeatId, kind, backBrief and closingChecklist only',
   ),
   v.check(
     (line) => line.kind === 'delegate' || !line.backBrief,
@@ -111,8 +114,9 @@ export const OrgLinePatchSchema = v.strictObject(
     toSeatId: v.optional(IdSchema),
     kind: v.optional(OrgLineKindSchema),
     backBrief: v.optional(v.boolean()),
+    closingChecklist: v.optional(v.boolean()),
   },
-  'A line is an object of fromSeatId, toSeatId, kind and backBrief only',
+  'A line is an object of fromSeatId, toSeatId, kind, backBrief and closingChecklist only',
 );
 
 export type OrgLinePatch = v.InferOutput<typeof OrgLinePatchSchema>;
@@ -136,6 +140,7 @@ export const OrgLineViewSchema = v.object({
   toSeatId: v.number(),
   kind: OrgLineKindSchema,
   backBrief: v.boolean(),
+  closingChecklist: v.boolean(),
   createdAt: v.string(),
   updatedAt: v.string(),
 });
@@ -168,6 +173,7 @@ export interface OrgLineAttributes {
   toSeatId: number;
   kind: OrgLineKind;
   backBrief: boolean;
+  closingChecklist: boolean;
   createdAt: Date;
   updatedAt: Date;
 }

@@ -176,9 +176,11 @@ const backBriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nu
   };
 };
 
-// What the seat's closing reply is when an agent above it dispatched it.
+// The agents above the seat whose line to it asks for a closing checklist.
 const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
-  const { targets } = await delegatorReach(userId, agentId);
+  const targets = (await delegatorReach(userId, agentId)).targets.filter(
+    (line) => line.closingChecklist,
+  );
   if (targets.length === 0) return null;
   const title = 'Your closing reply';
   return {
@@ -186,10 +188,13 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
     text: [
       `## ${title}`,
       '',
-      'When an agent dispatched you, your closing reply goes to that agent. When you finish the ' +
-        'work, end your closing reply with a short checklist: the items you have done and the ' +
-        'items you have not done. Put anything you found that is outside your task under a ' +
-        'separate heading after the checklist, not in it.',
+      'When one of these agents dispatched you, your closing reply goes to that agent:',
+      '',
+      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      '',
+      'When you finish the work, end your closing reply with a short checklist: the items you ' +
+        'have done and the items you have not done. Put anything you found that is outside your ' +
+        'task under a separate heading after the checklist, not in it.',
     ].join('\n'),
   };
 };

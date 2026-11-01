@@ -58,6 +58,7 @@ const lineView = (line: OrgLine): OrgLineView => ({
   toSeatId: line.toSeatId,
   kind: line.kind,
   backBrief: line.backBrief,
+  closingChecklist: line.closingChecklist,
   createdAt: line.createdAt.toISOString(),
   updatedAt: line.updatedAt.toISOString(),
 });
@@ -186,6 +187,7 @@ export const updateLine = async (
       toSeatId: current.toSeatId,
       kind: current.kind,
       backBrief: current.backBrief,
+      closingChecklist: current.closingChecklist,
       ...patch,
     });
     await assertDrawable(userId, line, transaction, id);

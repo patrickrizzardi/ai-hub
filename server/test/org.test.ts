@@ -40,7 +40,8 @@ describe('the org chart over REST', () => {
   // Medium tier (the chart's endpoints). Bug caught: a write that does not answer with the full
   // row (the client swaps it in with no refetch), a chart rule the routes do not apply or apply to
   // a line's own old self on a PATCH, a refusal without the reason the editor shows, a PATCH that
-  // clears the fields it did not name, or a deleted seat's lines left in the chart.
+  // clears the fields it did not name, a line's closing checklist switch not defaulting to on, not
+  // saved or not returned, or a deleted seat's lines left in the chart.
   test('places seats, draws and redraws lines, refuses with the reason, and removes', async () => {
     const user = await h.newUser();
     const [chief, lead, worker] = await newAgents(user, ['Chief', 'Lead', 'Worker']);
@@ -70,6 +71,7 @@ describe('the org chart over REST', () => {
         toSeatId: workerSeat,
         kind: 'delegate',
         backBrief: true,
+        closingChecklist: false,
       }),
     ]);
     expect([again.status, again.json.error]).toEqual([
@@ -83,6 +85,7 @@ describe('the org chart over REST', () => {
       toSeatId: leadSeat,
       kind: 'delegate',
       backBrief: false,
+      closingChecklist: true,
     });
     const downId = down.json.id as number;
 
@@ -118,6 +121,16 @@ describe('the org chart over REST', () => {
       fromSeatId: chiefSeat,
       toSeatId: workerSeat,
       backBrief: true,
+      closingChecklist: false,
+    });
+    const checklistOn = await h.api(user, 'PATCH', `/api/v1/org/lines/${downId}`, {
+      closingChecklist: true,
+    });
+    expect(checklistOn.json).toMatchObject({
+      id: downId,
+      fromSeatId: chiefSeat,
+      backBrief: true,
+      closingChecklist: true,
     });
 
     expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${chiefSeat}`)).status).toBe(204);

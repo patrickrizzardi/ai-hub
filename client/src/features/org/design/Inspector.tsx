@@ -478,6 +478,14 @@ const LinePanel = ({
               label="Startup back brief"
               description={`Off by default. When on, ${to} restates the task before it starts, and ${from} approves it or sends an addendum.`}
             />
+            <Switch
+              checked={line.closingChecklist}
+              onCheckedChange={(on) =>
+                void run(actions.patchLine(line.id, { closingChecklist: on }))
+              }
+              label="Closing checklist"
+              description={`On by default. When on, ${to} ends its closing reply with what it did and did not do.`}
+            />
           </div>
         )}
         <div className="grid gap-[7px] border-b border-line px-3.5 py-[11px]">

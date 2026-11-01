@@ -52,7 +52,10 @@ const fakeHub = (refuseConsult: string): { transport: Transport; requests: Array
       return json(library.agents);
     }
     if (method === 'POST' && path === '/org/lines') {
-      const wanted = body as Pick<OrgLine, 'fromSeatId' | 'toSeatId' | 'kind' | 'backBrief'>;
+      const wanted = body as Pick<
+        OrgLine,
+        'fromSeatId' | 'toSeatId' | 'kind' | 'backBrief' | 'closingChecklist'
+      >;
       if (wanted.kind === 'consult') {
         return json({ error: refuseConsult }, 409);
       }
@@ -128,7 +131,7 @@ test('drawing a delegate line saves it, and a refused drop says why', async () =
   drag(await handleOf('planner', 'bottom'), { x: 112, y: 428 });
   await waitFor(() =>
     expect(lineWrites(hub.requests)).toEqual([
-      { fromSeatId: 1, toSeatId: 2, kind: 'delegate', backBrief: false },
+      { fromSeatId: 1, toSeatId: 2, kind: 'delegate', backBrief: false, closingChecklist: true },
     ]),
   );
   await screen.findByRole('heading', { name: 'Delegate line' });
