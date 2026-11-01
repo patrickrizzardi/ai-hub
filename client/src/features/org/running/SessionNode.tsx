@@ -11,7 +11,7 @@ import type { RunState } from './sessionTrees';
 import { isFinished } from './sessionTrees';
 
 const STALE_TIP =
-  'Rules stale: the chart or its rules changed after this session started. It keeps the text it started with; new sessions get the new text.';
+  'Prompt outdated: the chart or its rules changed after this session started. It keeps the text it started with; new sessions get the new text.';
 
 /** The refresh mark of a session whose rules changed after it started. */
 export const StaleMark = ({ size = 11 }: { readonly size?: number }): ReactElement => (

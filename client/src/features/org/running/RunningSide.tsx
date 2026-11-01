@@ -39,7 +39,7 @@ const whyText = (node: RunningSession, now: number): string => {
   }
   return node.state === 'stall'
     ? 'Stalled: the hub stopped it'
-    : 'Rules stale: started before an edit';
+    : 'Prompt outdated: started before an edit';
 };
 
 /* The page's summary while nothing is picked: sessions that want a look, and how many are in each state. */
