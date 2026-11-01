@@ -165,18 +165,59 @@ const ruleGroups = (library: Library, row: Agent): AgentDetailView['rules']['gro
   ];
 };
 
+/**
+ * An agent's prompt budget as the server measures it: four items in request order, of which the
+ * CLI writes two. `promptOf` serves the text behind the same items, so the two reads agree.
+ */
+const breakdownItems = (row: Agent): AgentDetailView['contextBreakdown']['items'] => [
+  { kind: 'tools', label: 'Tools', tokens: 900, runningTokens: 900, note: 'The tool schemas.' },
+  {
+    kind: 'cli',
+    label: 'Claude Code system line',
+    tokens: 28,
+    runningTokens: 928,
+    note: 'The CLI’s own system line, plus a fixed overhead every real request carries.',
+  },
+  {
+    kind: 'agent',
+    label: 'Agent definition',
+    tokens: row.definitionTokens ?? 400,
+    runningTokens: 928 + (row.definitionTokens ?? 400),
+  },
+  {
+    kind: 'environment',
+    label: 'Environment',
+    tokens: 300,
+    runningTokens: 1628,
+    note: 'Counted for the default model; the real block differs by a few tokens.',
+  },
+];
+
+/** The text behind each of `breakdownItems`, as GET /agents/:id/prompt answers it. */
+const promptOf = (row: Agent): unknown => ({
+  items: breakdownItems(row).map(({ kind, label, tokens, note }) => ({
+    kind,
+    label,
+    tokens,
+    text: {
+      tools: row.tools.join('\n'),
+      cli: null,
+      agent: `<agent-definition>\n${row.definition}\n</agent-definition>`,
+      environment: null,
+    }[kind as 'tools' | 'cli' | 'agent' | 'environment'],
+    ...(note === undefined ? {} : { note: kind === 'tools' ? 'Only the names are shown.' : note }),
+  })),
+});
+
 const detailOf = (library: Library, row: Agent): AgentDetailView => ({
   ...row,
   roles: library.roles
     .filter((role) => row.roleIds.includes(role.id))
     .map(({ id, name }) => ({ id, name })),
   contextBreakdown: {
-    upFrontTokens: 1300,
+    upFrontTokens: 1628,
     complete: true,
-    items: [
-      { kind: 'agent', label: 'definition', tokens: 400, runningTokens: 400 },
-      { kind: 'tools', label: 'tools', tokens: 900, runningTokens: 1300 },
-    ],
+    items: breakdownItems(row),
     onDemand: { tokens: 0, complete: true, rules: [] },
     perUse: [],
     lineContext: [],
@@ -349,6 +390,14 @@ const routes: Array<[string, RegExp, Handler]> = [
     (library, match) => {
       const row = library.agents.find((candidate) => candidate.id === id(match));
       return row === undefined ? json({ error: 'Not found' }, 404) : json(detailOf(library, row));
+    },
+  ],
+  [
+    'GET',
+    /^\/agents\/(\d+)\/prompt$/,
+    (library, match) => {
+      const row = library.agents.find((candidate) => candidate.id === id(match));
+      return row === undefined ? json({ error: 'Not found' }, 404) : json(promptOf(row));
     },
   ],
   [

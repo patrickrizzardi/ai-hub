@@ -6,14 +6,15 @@ import { Tooltip } from './Tooltip';
 
 /**
  * A small note beside a row's name: `warn` is "excluded", `outline` is "also <role>", `accent` a
- * staged change such as "+ 2 agents".
+ * staged change such as "+ 2 agents", `neutral` a plain label such as "CLI".
  */
-export type NoteTone = 'warn' | 'outline' | 'accent';
+export type NoteTone = 'warn' | 'outline' | 'accent' | 'neutral';
 
 const tones: Record<NoteTone, string> = {
   warn: 'bg-warn-soft font-medium text-warn',
   outline: 'text-faint ring-1 ring-line-solid ring-inset',
   accent: 'bg-acc-soft font-medium text-acc',
+  neutral: 'text-dim ring-1 ring-line-solid ring-inset',
 };
 
 /** Each of these notes could be read two ways, so each takes its meaning as a tooltip. */

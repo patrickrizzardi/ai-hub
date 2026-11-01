@@ -7,6 +7,13 @@ export const libraryKeys = {
   all: ['library'] as const,
   agents: ['library', 'agents'] as const,
   agent: (id: number) => ['library', 'agent', id] as const,
+  /**
+   * The text behind an agent's prompt budget. It sits under the agent's own key on purpose: every
+   * change that re-reads an agent's detail (a save, a "row updated" for the agent or for a rule or
+   * runbook it holds, a deleted item, a reconnect) matches this key by prefix and re-reads the
+   * text with it, so the text never outlives the breakdown it belongs to.
+   */
+  agentPrompt: (id: number) => ['library', 'agent', id, 'prompt'] as const,
   agentDetails: ['library', 'agent'] as const,
   rules: ['library', 'rules'] as const,
   runbooks: ['library', 'runbooks'] as const,

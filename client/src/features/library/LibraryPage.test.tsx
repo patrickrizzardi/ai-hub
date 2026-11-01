@@ -495,3 +495,69 @@ test('moving to another section by address ends bulk edit and drops what was tic
   await screen.findByText('Select rules to edit together');
   expect(screen.queryByRole('button', { name: 'Review and save' })).toBeNull();
 });
+
+// Bug: the budget opens with every item expanded, reads every item's text up front with the agent, shows a CLI-owned item as an empty code block, or the entire-prompt dialog is out of order or takes the opener's focus with it. Tier: Medium (user flow).
+test('the prompt budget opens item by item, reads the text on demand, and shows the whole prompt in a dialog', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
+
+  const items = await screen.findByRole('list', { name: 'Prompt budget items' });
+  const bullets = within(items).getAllByRole('button');
+  expect(bullets.map((bullet) => bullet.getAttribute('aria-expanded'))).toEqual([
+    'false',
+    'false',
+    'false',
+    'false',
+  ]);
+  expect(server.requests.some((request) => request.path.endsWith('/prompt'))).toBe(false);
+
+  await user.click(within(items).getByRole('button', { name: /^Agent definition/ }));
+  const text = await screen.findByRole('region', { name: 'Agent definition text' });
+  expect(text.textContent).toBe('<agent-definition>\nYou are executor.\n</agent-definition>');
+  expect(screen.getByText(/Sent as written/).textContent).toBe('Sent as written · 400 tokens');
+
+  const cli = within(items).getByRole('button', { name: /^Claude Code system line/ });
+  expect(within(cli).getByText('CLI')).toBeDefined();
+  await user.click(cli);
+  expect(screen.getByText(/The CLI’s own system line/)).toBeDefined();
+  expect(screen.queryByRole('region', { name: /Claude Code system line/ })).toBeNull();
+  expect(within(items).getByRole('button', { name: /^Agent definition/ }).getAttribute('aria-expanded')).toBe('true');
+
+  const opener = screen.getByRole('button', { name: 'View entire prompt' });
+  await user.click(opener);
+  const dialog = await screen.findByRole('dialog', { name: 'Entire prompt' });
+  const labels = ['Tools', 'Claude Code system line', 'Agent definition', 'Environment'];
+  const order = (names: Array<string>): Array<number> =>
+    names.map((name) => labels.findIndex((label) => name.includes(label)));
+  const pieces = within(dialog).getByRole('list', { name: 'Pieces of the prompt' });
+  expect(order(within(pieces).getAllByRole('button').map((piece) => piece.textContent ?? ''))).toEqual([0, 1, 2, 3]);
+  const reader = await within(dialog).findByRole('region', { name: 'Prompt text' });
+  expect(order(within(reader).getAllByRole('heading').map((heading) => heading.textContent ?? ''))).toEqual([0, 1, 2, 3]);
+  expect(reader.textContent).toContain('<agent-definition>\nYou are executor.\n</agent-definition>');
+  expect(within(dialog).getAllByText('not shown, owned by the CLI')).toHaveLength(2);
+
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+});
+
+// Bug: an item opened before a save keeps the text it was read with, because the text is cached apart from the agent and nothing re-reads it when the agent changes. Tier: Medium (user flow).
+test('an open item shows the new text once the agent is saved', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
+
+  await user.click(await screen.findByRole('button', { name: /^Agent definition/ }));
+  const before = await screen.findByRole('region', { name: 'Agent definition text' });
+  expect(before.textContent).toContain('You are executor.');
+
+  await fill(user, screen.getByRole('textbox', { name: 'Definition' }), 'You run one phase.');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Agent definition text' }).textContent).toContain(
+      'You run one phase.',
+    ),
+  );
+});

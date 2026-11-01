@@ -2,6 +2,7 @@ import type { AgentDetail, AgentListView } from '@shared/validation/Agent';
 import type { BulkAgentPreview, BulkAgentRequest } from '@shared/validation/BulkAgent';
 import type { BulkItemRolesPreview, BulkItemRolesRequest } from '@shared/validation/BulkItemRoles';
 import type { ProjectAttributes } from '@shared/validation/Project';
+import type { PromptText } from '@shared/validation/PromptText';
 import type { RoleAttributes } from '@shared/validation/Role';
 import type { ItemAgent as ItemAgentView } from '@shared/validation/ItemAgents';
 import type { RoleDeleteImpact, RoleJoinPreview } from '@shared/validation/RoleImpact';
@@ -24,6 +25,8 @@ export type Wire<T> = T extends Date
 
 export type Agent = Wire<AgentListView>;
 export type AgentDetailView = Wire<AgentDetail>;
+export type AgentPrompt = PromptText;
+export type PromptItem = PromptText['items'][number];
 export type Rule = Wire<RuleView>;
 export type Runbook = Wire<RunbookView>;
 export type ItemAgent = ItemAgentView;

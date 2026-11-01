@@ -1,5 +1,8 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
 import type { ReactElement, ReactNode } from 'react';
+import { useRef } from 'react';
+
+import { cx } from '@/lib/cx';
 
 import { Icon } from './Icon';
 
@@ -14,9 +17,28 @@ interface DialogProps {
   readonly footer?: ReactNode;
   /** A line under the action row, such as the reason the server refused what the buttons did. */
   readonly notice?: ReactNode;
+  /**
+   * `large` is a reading surface: a tall window of up to 1040px that fills the screen at phone
+   * width. Its children lay themselves out and scroll themselves, edge to edge under the header.
+   */
+  readonly size?: 'default' | 'large';
+  /** Buttons in the header, left of Close (Copy all). */
+  readonly actions?: ReactNode;
 }
 
-/** A modal over a scrim. Focus is trapped and returns to what opened it; Escape closes it. */
+const frames = {
+  default:
+    'max-h-[80%] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 top-1/2 left-1/2',
+  large: cx(
+    'top-1/2 left-1/2 h-[min(88dvh,920px)] w-[min(1040px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden',
+    'max-[760px]:top-0 max-[760px]:left-0 max-[760px]:h-dvh max-[760px]:w-full max-[760px]:translate-x-0 max-[760px]:translate-y-0 max-[760px]:rounded-none',
+  ),
+} as const;
+
+/**
+ * A modal over a scrim. Focus is trapped and returns to what opened it; Escape and a click on the
+ * scrim close it.
+ */
 export const Dialog = ({
   open,
   onOpenChange,
@@ -25,40 +47,75 @@ export const Dialog = ({
   children,
   footer,
   notice,
-}: DialogProps): ReactElement => (
-  <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
-    <RadixDialog.Portal>
-      <RadixDialog.Overlay className="fixed inset-0 z-20 bg-scrim" />
-      <RadixDialog.Content
-        {...(description === undefined ? { 'aria-describedby': undefined } : {})}
-        className="fixed top-1/2 left-1/2 z-[21] flex max-h-[80%] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-control bg-surface-2 ring-1 ring-line"
-      >
-        <div className="flex items-start justify-between gap-3 px-[18px] pt-4 pb-3">
-          <div className="grid gap-1">
-            <RadixDialog.Title className="m-0 text-body leading-[1.3] font-semibold">
-              {title}
-            </RadixDialog.Title>
-            {description === undefined ? null : (
-              <RadixDialog.Description className="m-0 text-ui leading-[1.4] text-dim">
-                {description}
-              </RadixDialog.Description>
+  size = 'default',
+  actions,
+}: DialogProps): ReactElement => {
+  const large = size === 'large';
+  // A dialog opened by state has no Radix trigger to hand focus back to, so what held focus when
+  // it opened is remembered here.
+  const opener = useRef<HTMLElement | null>(null);
+  return (
+    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
+      <RadixDialog.Portal>
+        <RadixDialog.Overlay className="fixed inset-0 z-20 bg-scrim" />
+        <RadixDialog.Content
+          {...(description === undefined ? { 'aria-describedby': undefined } : {})}
+          onOpenAutoFocus={() => {
+            opener.current =
+              document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (opener.current?.isConnected === true) {
+              opener.current.focus();
+            }
+          }}
+          className={cx(
+            'fixed z-[21] flex flex-col rounded-control bg-surface-2 ring-1 ring-line',
+            frames[size],
+          )}
+        >
+          <div
+            className={cx(
+              'flex flex-none items-start justify-between gap-3 px-[18px] pt-4 pb-3',
+              large && 'max-[760px]:px-3.5 max-[760px]:pt-3.5 max-[760px]:pb-2.5',
             )}
-          </div>
-          <RadixDialog.Close
-            aria-label="Close"
-            className="grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-hover hover:text-fg"
           >
-            <Icon name="close" size={16} />
-          </RadixDialog.Close>
-        </div>
-        <div className="grid gap-3 overflow-auto px-[18px] pb-3.5">{children}</div>
-        {footer === undefined ? null : (
-          <div className="flex items-center justify-end gap-2 border-t border-line px-[18px] py-3">
-            {footer}
+            <div className="grid gap-1">
+              <RadixDialog.Title className="m-0 text-body leading-[1.3] font-semibold">
+                {title}
+              </RadixDialog.Title>
+              {description === undefined ? null : (
+                <RadixDialog.Description className="m-0 text-ui leading-[1.4] text-dim">
+                  {description}
+                </RadixDialog.Description>
+              )}
+            </div>
+            <div className="flex flex-none items-center gap-1.5">
+              {actions}
+              <RadixDialog.Close
+                aria-label="Close"
+                className="grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-hover hover:text-fg"
+              >
+                <Icon name="close" size={16} />
+              </RadixDialog.Close>
+            </div>
           </div>
-        )}
-        {notice === undefined ? null : <div className="px-[18px] pb-3.5">{notice}</div>}
-      </RadixDialog.Content>
-    </RadixDialog.Portal>
-  </RadixDialog.Root>
-);
+          <div
+            className={
+              large ? 'flex min-h-0 flex-1 flex-col' : 'grid gap-3 overflow-auto px-[18px] pb-3.5'
+            }
+          >
+            {children}
+          </div>
+          {footer === undefined ? null : (
+            <div className="flex items-center justify-end gap-2 border-t border-line px-[18px] py-3">
+              {footer}
+            </div>
+          )}
+          {notice === undefined ? null : <div className="px-[18px] pb-3.5">{notice}</div>}
+        </RadixDialog.Content>
+      </RadixDialog.Portal>
+    </RadixDialog.Root>
+  );
+};

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 
+import type { ButtonVariant } from './Button';
 import { Button } from './Button';
 
 type CopyState = 'idle' | 'copied' | 'failed';
@@ -13,12 +14,31 @@ interface CopyButtonProps {
   readonly text: string;
   /** `box` is the code block's button; `text` the plain action in a message's footer. */
   readonly look?: 'box' | 'text';
+  /**
+   * Names what is copied when several Copy buttons share a screen: "Copy Agent definition text".
+   * It names the button only while it says "Copy", so "Copied" is what a screen reader hears
+   * after the click.
+   */
+  readonly label?: string;
+  /** What the button says before the click, when "Copy" is not enough: "Copy all". */
+  readonly idleWord?: string;
+  /** The look of the `box` button: a quiet ghost unless it stands alone in a header. */
+  readonly variant?: ButtonVariant;
+  /** Extra classes for the `box` button, such as a taller padding in a header. */
+  readonly className?: string;
 }
 
 const words: Record<CopyState, string> = { idle: 'Copy', copied: 'Copied', failed: 'Not copied' };
 
 /** "Copy", then "Copied" for a moment; "Not copied" when the browser refuses the clipboard. */
-export const CopyButton = ({ text, look = 'box' }: CopyButtonProps): ReactElement => {
+export const CopyButton = ({
+  text,
+  look = 'box',
+  label,
+  idleWord = words.idle,
+  variant = 'ghost',
+  className,
+}: CopyButtonProps): ReactElement => {
   const [state, setState] = useState<CopyState>('idle');
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => (): void => clearTimeout(timer.current), []);
@@ -34,11 +54,20 @@ export const CopyButton = ({ text, look = 'box' }: CopyButtonProps): ReactElemen
     timer.current = setTimeout(() => setState('idle'), 1600);
   };
   const onClick = (): void => inBackground(copy());
+  const name = state === 'idle' ? label : undefined;
+  const word = state === 'idle' ? idleWord : words[state];
 
   if (look === 'box') {
     return (
-      <Button variant="ghost" size="sm" aria-live="polite" onClick={onClick}>
-        {words[state]}
+      <Button
+        variant={variant}
+        size="sm"
+        aria-live="polite"
+        aria-label={name}
+        onClick={onClick}
+        {...(className === undefined ? {} : { className })}
+      >
+        {word}
       </Button>
     );
   }
@@ -46,13 +75,14 @@ export const CopyButton = ({ text, look = 'box' }: CopyButtonProps): ReactElemen
     <button
       type="button"
       aria-live="polite"
+      aria-label={name}
       onClick={onClick}
       className={cx(
         'border-0 bg-transparent p-0 text-small leading-none hover:text-fg',
         state === 'failed' ? 'text-crit' : 'text-dim',
       )}
     >
-      {words[state]}
+      {word}
     </button>
   );
 };

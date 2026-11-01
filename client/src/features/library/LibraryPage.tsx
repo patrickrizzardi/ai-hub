@@ -75,7 +75,7 @@ const useLocation = (): {
 
 const AgentSide = ({ agentId }: { readonly agentId: number }): ReactElement | null => {
   const agent = useAgent(agentId);
-  return agent.isSuccess ? <BudgetPanel agent={agent.data} /> : null;
+  return agent.isSuccess ? <BudgetPanel key={agent.data.id} agent={agent.data} /> : null;
 };
 
 const Nothing = ({

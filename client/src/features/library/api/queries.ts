@@ -17,6 +17,7 @@ import { useRequest } from './http';
 import type {
   Agent,
   AgentDetailView,
+  AgentPrompt,
   BulkItemRolesBody,
   BulkItemRolesReview,
   BulkPreview,
@@ -50,6 +51,24 @@ export const useAgent = (id: number | null): UseQueryResult<AgentDetailView, Api
     queryKey: libraryKeys.agent(id ?? 0),
     queryFn: async () => request('GET', `/agents/${id}`),
     enabled: id !== null,
+  });
+};
+
+/**
+ * The text behind each item of an agent's prompt budget, read only once `enabled` (the first item
+ * opened, or the whole prompt asked for): it is large, so the agent's own read leaves it out. Its
+ * cache key sits under the agent's (`libraryKeys.agentPrompt`), so whatever re-reads the agent
+ * re-reads this.
+ */
+export const useAgentPrompt = (
+  id: number,
+  enabled: boolean,
+): UseQueryResult<AgentPrompt, ApiError> => {
+  const request = useRequest();
+  return useQuery({
+    queryKey: libraryKeys.agentPrompt(id),
+    queryFn: async () => request('GET', `/agents/${id}/prompt`),
+    enabled,
   });
 };
 

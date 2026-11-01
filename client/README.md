@@ -53,7 +53,8 @@ glow or shadow. The two fonts, Geist and Geist Mono, are served from the `geist`
 
 `Button`, `IconButton`, `TextInput`, `TextArea` (grows by a drag grip or arrow keys, held between a
 minimum and maximum), `Select`, `Combobox` (type to filter, a "Create" row for a name that does not
-exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog`, `Tabs` (count badge slot),
+exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog` (`size="large"` is a reading surface
+that fills the screen at phone width; focus returns to what opened it), `Tabs` (count badge slot),
 `FilterChip`, `SearchBox`, `SortableTableHeader`, `DenseRow` with `DenseList` and `DenseHeaderRow`
 (36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
 80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
