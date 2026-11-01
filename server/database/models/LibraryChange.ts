@@ -16,7 +16,14 @@ export default class LibraryChange
     LibraryChangeAttributes,
     Optional<
       LibraryChangeAttributes,
-      'id' | 'changedFields' | 'status' | 'decisionNote' | 'applyError' | 'createdAt' | 'decidedAt'
+      | 'id'
+      | 'changedFields'
+      | 'status'
+      | 'decisionNote'
+      | 'applyError'
+      | 'createdAt'
+      | 'decidedAt'
+      | 'replacedById'
     >
   >
   implements LibraryChangeAttributes
@@ -37,6 +44,7 @@ export default class LibraryChange
   declare readonly applyError: string | null;
   declare readonly createdAt: Date;
   declare readonly decidedAt: Date | null;
+  declare readonly replacedById: number | null;
 }
 
 LibraryChange.init(
@@ -58,6 +66,8 @@ LibraryChange.init(
     applyError: { type: DataTypes.TEXT, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     decidedAt: { type: DataTypes.DATE, allowNull: true },
+    // the request that replaced this one, the same user's (with userId, a key to libraryChanges)
+    replacedById: { type: DataTypes.BIGINT, allowNull: true },
   },
   {
     modelName: 'LibraryChange', // Explicit modelName prevents minification issues in bundled code

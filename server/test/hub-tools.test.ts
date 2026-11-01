@@ -36,12 +36,13 @@ import type { Harness, SocketClient } from './harness';
  * is one High-tier table and one test of an attached tool taken off; view_org's read of the chart is
  * one Medium-tier flow with its cross-user negative, and so is the read of the library by
  * read_agent, read_rule and read_runbook (all three in one). The library write tools (write_agent,
- * write_rule, write_runbook) are their rows in the grant tests, six High-tier tests of the change
+ * write_rule, write_runbook) are their rows in the grant tests, seven High-tier tests of the change
  * requests they file (what an approval applies, per kind and operation; the approvals refused for
  * what changed since; a rejection; the cross-user negative; the proposals refused at once; the cap
- * on pending requests from one agent), and one Medium-tier flow of write_rule through to the
- * proposer's message: seven, under the eight a High-tier unit gets. Their migration is its own
- * test (library-changes-migration.test.ts). The
+ * on pending requests from one agent; which second proposal replaces the first), and one
+ * Medium-tier flow of write_rule through to the proposer's message: eight, the most a High-tier
+ * unit gets. Their migration is its step in the migration lane
+ * (server/migration-tests/steps/50-library-changes.ts). The
  * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
@@ -1026,6 +1027,18 @@ describe('library changes wait for the owner', () => {
     return Number(match[1]);
   };
 
+  // A reply that replaced the agent's earlier change: [the new change, the one it replaced].
+  const replacing = (result: ToolText): [number, number] => {
+    const match =
+      /^Submitted as change (\d+) for the owner's approval, replacing your earlier change (\d+)\. You will get a message with the decision\.$/.exec(
+        textOf(result),
+      );
+    if (match?.[1] === undefined || match[2] === undefined) {
+      throw new Error(`not a replacement: ${textOf(result)}`);
+    }
+    return [Number(match[1]), Number(match[2])];
+  };
+
   const decide = async (user: number, id: number, how: 'approve' | 'reject', body?: object) =>
     h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
 
@@ -1454,7 +1467,8 @@ describe('library changes wait for the owner', () => {
   });
 
   // High tier (a limit on what one agent can file). Bug caught: the cap off by one, counting decided
-  // requests or another agent's, or not lifting once the owner decides one.
+  // or replaced requests or another agent's, refusing at the cap a proposal that replaces one of
+  // the agent's own (it adds nothing to wait on), or not lifting once the owner decides one.
   test('one agent may have 25 changes pending, and files more once the owner decides', async () => {
     const w = await setUp();
     const { call } = await writer(w);
@@ -1471,10 +1485,144 @@ describe('library changes wait for the owner', () => {
       true,
       "Proposal refused: You already have 25 changes waiting for the owner's decision, the most one agent may have. Wait for the owner to decide on them before you propose more.",
     ]);
+    const [, replaced] = replacing(await call('write_runbook', { ...book(1), content: 'c again' }));
+    expect(replaced).toBe(ids[0] ?? 0);
+    expect((await call('write_runbook', book(26))).isError).toBe(true);
     const second = await writer(w, 'Second writer');
     changeId(await second.call('write_runbook', book(27)));
-    await decide(w.user, ids[0] ?? 0, 'reject');
+    await decide(w.user, ids[1] ?? 0, 'reject');
     changeId(await call('write_runbook', book(26)));
+  });
+
+  interface ReplaceWorld {
+    first: Call;
+    second: Call;
+    rule: number;
+    otherRule: number;
+  }
+
+  interface ReplaceCase {
+    earlier: (r: ReplaceWorld) => [Call, string, Record<string, unknown>];
+    later: (r: ReplaceWorld) => [Call, string, Record<string, unknown>];
+    replaces: boolean;
+    // the later request's changedFields: its diff is against the item, not the earlier proposal
+    changed: Array<string>;
+  }
+
+  const newRunbook = { reason: 'r', name: 'Ship', description: 'How to ship', content: '1. Go' };
+
+  const replaceCases: Array<[string, ReplaceCase]> = [
+    [
+      'the same agent, the same rule',
+      {
+        earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
+        later: (r) => [
+          r.first,
+          'write_rule',
+          { ruleId: r.rule, reason: 'r', description: 'Applies always' },
+        ],
+        replaces: true,
+        changed: ['description'],
+      },
+    ],
+    [
+      'the same agent, a new runbook of the same name',
+      {
+        earlier: (r) => [r.first, 'write_runbook', newRunbook],
+        later: (r) => [r.first, 'write_runbook', { ...newRunbook, content: '1. Go now' }],
+        replaces: true,
+        changed: ['name', 'description', 'content', 'roleIds'],
+      },
+    ],
+    [
+      'another agent, the same rule',
+      {
+        earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
+        later: (r) => [r.second, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'Second.' }],
+        replaces: false,
+        changed: ['content'],
+      },
+    ],
+    [
+      'the same agent, another rule',
+      {
+        earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
+        later: (r) => [
+          r.first,
+          'write_rule',
+          { ruleId: r.otherRule, reason: 'r', content: 'Second.' },
+        ],
+        replaces: false,
+        changed: ['content'],
+      },
+    ],
+    [
+      'the same agent, a new rule and a new runbook of one name',
+      {
+        earlier: (r) => [r.first, 'write_runbook', newRunbook],
+        later: (r) => [
+          r.first,
+          'write_rule',
+          { ...newRunbook, trigger: 'ALWAYS', content: 'Ship it.' },
+        ],
+        replaces: false,
+        changed: ['name', 'description', 'content', 'trigger', 'roleIds'],
+      },
+    ],
+  ];
+
+  // High tier (data integrity: what waits for the owner). Bug caught, one row each: a second
+  // proposal from the same agent for the same item (a rule by id, a create by name) leaving two
+  // items in the Inbox; one from another agent, for another item, or of another kind swallowing
+  // the first; the replaced request still decidable, missing from the decided list, without
+  // replacedById, or not pushed to the owner's clients; the newer request diffed against the
+  // earlier proposal instead of the item as it is.
+  test.each(replaceCases)('proposing again: %s', async (_what, c) => {
+    const w = await setUp();
+    const [first, second] = [await writer(w, 'First'), await writer(w, 'Second')];
+    const r: ReplaceWorld = {
+      first: first.call,
+      second: second.call,
+      rule: await created(w.user, 'rule', ruleBody('Tone')),
+      otherRule: await created(w.user, 'rule', ruleBody('Mood')),
+    };
+    const socket = h.connect(w.user);
+    await socket.opened;
+    const [earlierCall, earlierTool, earlierInput] = c.earlier(r);
+    const earlier = changeId(await earlierCall(earlierTool, earlierInput));
+    const [laterCall, laterTool, laterInput] = c.later(r);
+    const reply = await laterCall(laterTool, laterInput);
+    const [newer, replacedId]: [number, number | null] = c.replaces
+      ? replacing(reply)
+      : [changeId(reply), null];
+    expect(replacedId).toBe(c.replaces ? earlier : null);
+
+    const read = async (id: number) => (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    const [old, fresh] = [await read(earlier), await read(newer)];
+    expect([old.status, old.replacedById, old.decidedAt === null]).toEqual(
+      c.replaces ? ['replaced', newer, false] : ['pending', null, true],
+    );
+    expect([fresh.status, fresh.changedFields]).toEqual(['pending', c.changed]);
+    if (fresh.operation === 'update') expect(fresh.base).toEqual(fresh.current);
+    const ids = async (status: string) =>
+      (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+        (change: { id: number }) => change.id,
+      );
+    expect([await ids('pending'), await ids('decided')]).toEqual(
+      c.replaces ? [[newer], [earlier]] : [[newer, earlier], []],
+    );
+    if (c.replaces) {
+      const answers = [await decide(w.user, earlier, 'approve'), await decide(w.user, earlier, 'reject')];
+      expect(answers.map((answer) => answer.status)).toEqual([409, 409]);
+      const pushed = await until(() => {
+        const rows = socket.received
+          .filter((m: { kind?: string }) => m.kind === 'libraryChange')
+          .map((m: { row: { id: number; status: string } }) => `${m.row.id} ${m.row.status}`);
+        return rows.includes(`${earlier} replaced`) ? rows : undefined;
+      });
+      expect(pushed).toEqual([`${earlier} pending`, `${newer} pending`, `${earlier} replaced`]);
+    }
+    await socket.close();
   });
 
   // Medium tier (the write tools' flow, through the hub tool path and the REST layer). Bug caught: a

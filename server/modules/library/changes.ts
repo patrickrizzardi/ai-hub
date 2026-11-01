@@ -45,8 +45,12 @@ import { findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runboo
  * with the schema and ownership checks the item's own REST save uses (the shared schemas, the
  * library's assertOwned and assertRolesOwned). A proposal they refuse, a rule or runbook name the
  * owner already uses, a change that changes nothing, or one past MAX_PENDING_PER_AGENT pending from
- * one agent, throws (ValiError or LibraryError) and writes no row. One agent's proposals run one at
- * a time (its agents row is locked), so two at once cannot both slip under the cap.
+ * one agent, throws (ValiError or LibraryError) and writes no row. A proposal for an item the same
+ * agent already has a pending request for (same kind and targetId; for a create, same kind and
+ * name) replaces that request in the same transaction: the earlier one is marked replaced, with
+ * replacedById the new one, and does not count toward the cap. The new request's base is the item
+ * as it is now. One agent's proposals run one at a time (its agents row is locked), so two at once
+ * can neither both slip under the cap nor both stay pending for one item.
  *
  * approveChange locks the request and, for an update, the item, re-reads the item and refuses while
  * it differs from `base`, is gone, or the name it asks for is taken now (refusalOf), leaving the
@@ -54,9 +58,9 @@ import { findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runboo
  * same transaction that marks the request approved, so the item and the status never disagree. An
  * apply that throws rolls both back; the error is then recorded as applyError on the still-pending
  * request. rejectChange marks it rejected with the owner's note. Only a pending request can be
- * decided; a second decision is a 'conflict'.
+ * decided; a second decision, or one on a replaced request, is a 'conflict'.
  *
- * Every write here (a new request, a decision, an applyError) is pushed to the owner's clients as a
+ * Every write here (a new request, the one it replaced, a decision, an applyError) is pushed to the owner's clients as a
  * rowUpdated libraryChange with the request's entry, and an approval also pushes the item it
  * changed, as its own REST save would return it. Telling the proposing session is the caller's
  * (sessions/changeDecisions.ts), since that path belongs to the sessions module.
@@ -274,8 +278,8 @@ const changedFieldsOf = (
     )
     .map(([field]) => field);
 
-// Holds the proposing agent's row for the transaction and refuses past the cap on its pending
-// requests. The agent's row is the lock, so its proposals run one at a time.
+// Holds the proposing agent's row for the transaction: its proposals, the replacing of its earlier
+// ones and the cap on them run one at a time.
 const holdProposer = async (proposer: Proposer, transaction: Transaction): Promise<void> => {
   const held = await sequelize.query(
     `SELECT "id" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId FOR NO KEY UPDATE`,
@@ -286,10 +290,52 @@ const holdProposer = async (proposer: Proposer, transaction: Transaction): Promi
     },
   );
   if (held.length === 0) throw new LibraryError('Your agent no longer exists', 'notFound');
-  const pending = await LibraryChange.count({
-    where: { userId: proposer.userId, proposerAgentId: proposer.agentId, status: 'pending' },
-    transaction,
-  });
+};
+
+/*
+ * The proposing agent's pending requests the new one replaces: those for the same item, by kind
+ * and targetId for an update, by kind and the name it asks for for a create. Another agent's are
+ * never among them. Read under the agent's lock (holdProposer), so there is at most one.
+ */
+const predecessorsOf = async (
+  proposer: Proposer,
+  proposal: { kind: LibraryChangeKind; targetId: number | null; name: string },
+  transaction: Transaction,
+): Promise<Array<number>> =>
+  (
+    await sequelize.query<{ id: number }>(
+      `SELECT "id" FROM "libraryChanges"
+       WHERE "userId" = :userId AND "proposerAgentId" = :agentId AND "status" = 'pending'
+         AND "kind" = :kind AND (CASE WHEN :targetId::bigint IS NULL
+           THEN "operation" = 'create' AND "proposed"->>'name' = :name
+           ELSE "operation" = 'update' AND "targetId" = :targetId::bigint END)
+       ORDER BY "id"`,
+      {
+        replacements: {
+          userId: proposer.userId,
+          agentId: proposer.agentId,
+          kind: proposal.kind,
+          targetId: proposal.targetId,
+          name: proposal.name,
+        },
+        type: QueryTypes.SELECT,
+        transaction,
+      },
+    )
+  ).map(({ id }) => id);
+
+// Refuses past the cap on the agent's pending requests; the ones this proposal replaces do not
+// count, so proposing again for an item never runs into it.
+const checkCap = async (
+  proposer: Proposer,
+  replacing: number,
+  transaction: Transaction,
+): Promise<void> => {
+  const pending =
+    (await LibraryChange.count({
+      where: { userId: proposer.userId, proposerAgentId: proposer.agentId, status: 'pending' },
+      transaction,
+    })) - replacing;
   if (pending >= MAX_PENDING_PER_AGENT) {
     throw conflict(
       `You already have ${pending} changes waiting for the owner's decision, the most one agent may have. Wait for the owner to decide on them before you propose more.`,
@@ -301,7 +347,7 @@ const ENTRY_COLUMNS = `"c"."id", "c"."kind", "c"."operation", "c"."targetId",
   COALESCE("c"."base"->>'name', "c"."proposed"->>'name') AS "targetName",
   "c"."proposerAgentId", "a"."name" AS "proposerAgentName", "c"."proposerSessionId", "c"."reason",
   "c"."status", "c"."changedFields", "c"."decisionNote", "c"."applyError", "c"."createdAt",
-  "c"."decidedAt"`;
+  "c"."decidedAt", "c"."replacedById"`;
 
 type EntryRow = Omit<LibraryChangeEntry, 'createdAt' | 'decidedAt'> & {
   createdAt: Date;
@@ -316,8 +362,8 @@ const entryOf = ({ createdAt, decidedAt, ...row }: EntryRow): LibraryChangeEntry
 
 const STATUSES = {
   pending: ['pending'],
-  decided: ['approved', 'rejected'],
-  all: ['pending', 'approved', 'rejected'],
+  decided: ['approved', 'rejected', 'replaced'],
+  all: ['pending', 'approved', 'rejected', 'replaced'],
 } as const;
 
 // The user's requests, newest first; status picks pending (the default), decided, or all.
@@ -413,15 +459,21 @@ const publishChange = async (userId: number, id: number): Promise<void> => {
   });
 };
 
+// The new request, and the earlier one of the same agent's it replaced, if any.
+export interface Proposed {
+  entry: LibraryChangeEntry;
+  replaced: Array<number>;
+}
+
 export const proposeChange = async (
   proposer: Proposer,
   proposal: LibraryChangeProposal,
-): Promise<LibraryChangeEntry> => {
+): Promise<Proposed> => {
   const { userId } = proposer;
   const reason = v.parse(LibraryChangeReasonSchema, proposal.reason);
   const spec = specs[proposal.kind];
   const operation = proposal.targetId === null ? 'create' : 'update';
-  const id = await sequelize.transaction(async (transaction) => {
+  const { id, replaced } = await sequelize.transaction(async (transaction) => {
     await holdProposer(proposer, transaction);
     const base =
       proposal.targetId === null
@@ -439,6 +491,12 @@ export const proposeChange = async (
     if (changedFields.length === 0) {
       throw conflict(`This changes nothing: the ${proposal.kind} already has these fields.`);
     }
+    const predecessors = await predecessorsOf(
+      proposer,
+      { kind: proposal.kind, targetId: proposal.targetId, name: proposed.name },
+      transaction,
+    );
+    await checkCap(proposer, predecessors.length, transaction);
     const row = await LibraryChange.create(
       {
         userId,
@@ -454,11 +512,18 @@ export const proposeChange = async (
       },
       { transaction },
     );
-    return row.id;
+    if (predecessors.length > 0) {
+      await LibraryChange.update(
+        { status: 'replaced', decidedAt: new Date(), replacedById: row.id },
+        { where: { id: predecessors, userId }, transaction },
+      );
+    }
+    return { id: row.id, replaced: predecessors };
   });
   const entry = await findEntry(userId, id);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'libraryChange', row: entry });
-  return entry;
+  for (const old of replaced) await publishChange(userId, old);
+  return { entry, replaced };
 };
 
 // The request, locked for the transaction; refused unless it is the user's and still pending.
@@ -473,6 +538,9 @@ const pendingChange = async (
     transaction,
   });
   if (row === null) throw new LibraryError('No such change', 'notFound');
+  if (row.status === 'replaced') {
+    throw conflict(`Change ${id} was replaced by change ${row.replacedById ?? 'a newer one'}.`);
+  }
   if (row.status !== 'pending') throw conflict(`Change ${id} was ${row.status} already.`);
   return row;
 };

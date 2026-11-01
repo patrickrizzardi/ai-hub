@@ -39,9 +39,10 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // the plan's usage windows changed: a run reported figures other than the account's stored ones
   // (modules/claude/planLimits.ts), `row` the shape GET /api/v1/plan-limits answers with
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('planLimits'), row: PlanLimitsSchema }),
-  // a library change request (LibraryChange.ts) an agent proposed, or that was approved, rejected or
-  // failed to apply; `row` its list entry, the shape GET /api/v1/library-changes answers with, its
-  // times as ISO text
+  // a library change request (LibraryChange.ts) an agent proposed, or that was approved, rejected,
+  // replaced by the same agent's newer one (one message for each of the two rows) or failed to
+  // apply; `row` its list entry, the shape GET /api/v1/library-changes answers with, its times as
+  // ISO text
   v.object({
     type: v.literal('rowUpdated'),
     kind: v.literal('libraryChange'),

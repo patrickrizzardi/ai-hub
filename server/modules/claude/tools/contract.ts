@@ -260,8 +260,11 @@ export interface HubOps {
   libraryRunbooks: () => Promise<Array<LibraryListEntry>>;
   libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
   // records a change to the caller's user's library as a request for the owner's approval and
-  // answers with its id at once; nothing is applied until the owner approves it
-  proposeLibraryChange: (proposal: LibraryChangeProposal) => Promise<{ changeId: number }>;
+  // answers with its id at once, and the id of the caller's earlier pending request for the same
+  // item it replaced (null when none); nothing is applied until the owner approves it
+  proposeLibraryChange: (
+    proposal: LibraryChangeProposal,
+  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents

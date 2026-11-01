@@ -11,25 +11,32 @@ import { RuleTriggerSchema } from './Rule';
  * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
  * longer what the item would become; the request then stays pending and the owner can reject it.
  *
+ * One agent has at most one pending request per item: proposing again for the same item (same kind
+ * and targetId; for a create, same kind and requested name) while its earlier request is pending
+ * replaces that request. The earlier one becomes `replaced` (decidedAt set, replacedById naming the
+ * newer, nothing sent to the proposer), and the newer one is a request of its own whose `base` is
+ * the item as it is then, not the earlier proposal. Another agent's request on the same item stays
+ * separate.
+ *
  * The routes, all scoped to the signed-in user (another user's request answers 404 like a missing
  * one):
  *   GET  /api/v1/library-changes?status=pending|decided|all   LibraryChangeEntry[], newest first;
- *        status defaults to pending, decided is approved and rejected together
+ *        status defaults to pending, decided is approved, rejected and replaced together
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
  *   POST /api/v1/library-changes/:id/approve                  LibraryChangeDetail; 409 when the
- *        request is decided already, stale, a create whose name is taken now, or the apply failed
+ *        request is decided or replaced already, stale, a create whose name is taken now, or the apply failed
  *        (applyError is then set on the row and it stays pending)
  *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
  *
- * A request created by an agent's tool call, or decided or given an applyError from another client,
- * reaches the owner's open clients as a rowUpdated message of kind libraryChange carrying the
- * LibraryChangeEntry (RowUpdated.ts); a client showing the detail reloads it on that message. Times
+ * A request created by an agent's tool call, replaced by a newer one, or decided or given an
+ * applyError from another client, reaches the owner's open clients as a rowUpdated message of kind
+ * libraryChange carrying the LibraryChangeEntry (RowUpdated.ts; a replacement pushes both rows); a client showing the detail reloads it on that message. Times
  * are ISO text, as they arrive in JSON.
  */
 
 export const libraryChangeKinds = ['agent', 'rule', 'runbook'] as const;
 export const libraryChangeOperations = ['create', 'update'] as const;
-export const libraryChangeStatuses = ['pending', 'approved', 'rejected'] as const;
+export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
 export type LibraryChangeOperation = (typeof libraryChangeOperations)[number];
@@ -77,7 +84,8 @@ export type LibraryChangeFields = AgentChangeFields | RuleChangeFields | Runbook
  * for a create the name it asks for. The proposer's agent and session are null once deleted.
  * changedFields names the fields `proposed` sets differently from `base`, in field order; for a
  * create, every field. decisionNote is the owner's note on a rejection; applyError why the last
- * approval could not be applied, null otherwise.
+ * approval could not be applied, null otherwise. replacedById is the request that replaced this
+ * one (status replaced), null otherwise.
  */
 export const LibraryChangeEntrySchema = v.object({
   id: v.number(),
@@ -95,6 +103,7 @@ export const LibraryChangeEntrySchema = v.object({
   applyError: v.nullable(v.string()),
   createdAt: v.string(),
   decidedAt: v.nullable(v.string()),
+  replacedById: v.nullable(v.number()),
 });
 
 export type LibraryChangeEntry = v.InferOutput<typeof LibraryChangeEntrySchema>;
@@ -200,4 +209,5 @@ export interface LibraryChangeAttributes {
   applyError: string | null;
   createdAt: Date;
   decidedAt: Date | null;
+  replacedById: number | null;
 }

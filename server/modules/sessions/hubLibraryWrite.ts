@@ -10,7 +10,8 @@ import { stillGranted } from './hubGrant';
  * The hub operation behind write_agent, write_rule and write_runbook (claude/tools/writeLibrary.ts),
  * bound to the calling session's user, agent and session, which become the request's owner and
  * proposer. It records the change for the owner's approval through the library module
- * (library/changes.ts proposeChange) and never applies it. Each tool is granted by attaching it to
+ * (library/changes.ts proposeChange) and never applies it; a proposal for an item the agent
+ * already has a pending request for replaces that request, whose id it answers with. Each tool is granted by attaching it to
  * the agent (org/reach.ts grantedHubTools), and every call checks the grant again (hubGrant.ts), so
  * taking it off the agent refuses the next call of a session already running.
  *
@@ -38,8 +39,8 @@ export const libraryWriteOps = (
   proposeLibraryChange: async (proposal) => {
     await stillGranted(caller, TOOL[proposal.kind]);
     try {
-      const change = await proposeChange(caller, proposal);
-      return { changeId: change.id };
+      const { entry, replaced } = await proposeChange(caller, proposal);
+      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null };
     } catch (error) {
       throw asToolError(error);
     }
