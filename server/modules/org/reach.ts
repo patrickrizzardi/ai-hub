@@ -117,16 +117,20 @@ export interface ChainSeat {
 }
 
 export interface ChainAncestor extends ChainSeat {
+  // how many delegate lines up from the asking seat: 1 is a direct leader, a seat that may dispatch
+  // it, and more is a seat above one of them
+  depth: number;
   // the seat's consult partners, either direction, each once, leaving out the asking seat and every
   // seat in the chain
   consults: Array<ChainSeat>;
 }
 
 export interface ChainOfCommand {
-  // the seats above the caller's, nearest first: its delegator, that seat's delegator, and so on
+  // the seats above the caller's, nearest first (by depth, then agent id): its leaders, theirs, and
+  // so on, each once at its nearest depth
   ancestors: Array<ChainAncestor>;
-  // the owner has drawn a line to the topmost seat of the chain (the caller's own when it has no
-  // ancestors)
+  // the owner has drawn a line to a top of the chain: a seat with no delegate line into it (the
+  // caller's own when it has no leaders), on any branch
   ownerAtTop: boolean;
 }
 
@@ -135,12 +139,14 @@ const CHAIN_DEPTH_CAP = 12;
 
 interface ChainRow extends ChainSeat {
   seatId: number;
+  depth: number;
+  hasLeader: boolean;
   hasOwnerLine: boolean;
 }
 
 /*
- * The seats above the caller's, following delegate lines upward (a seat has one delegator at most,
- * but the walk holds up to a loop). Knowledge only: it grants nothing, and reach is still the direct
+ * The seats above the caller's, following delegate lines upward through every leader a seat has
+ * (the walk also holds up to a loop). Knowledge only: it grants nothing, and reach is still the direct
  * lines above.
  */
 export const chainOfCommand = async (userId: number, agentId: number): Promise<ChainOfCommand> => {
@@ -154,7 +160,11 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
        JOIN "orgLines" AS "l" ON "l"."toSeatId" = "up"."seatId" AND "l"."kind" = 'delegate'
        WHERE "up"."depth" < :cap
      )
-     SELECT "up"."seatId", "seat"."agentId", "a"."name", "a"."description",
+     SELECT "up"."seatId", "up"."depth", "seat"."agentId", "a"."name", "a"."description",
+       EXISTS (
+         SELECT 1 FROM "orgLines" AS "above"
+         WHERE "above"."toSeatId" = "up"."seatId" AND "above"."kind" = 'delegate'
+       ) AS "hasLeader",
        EXISTS (
          SELECT 1 FROM "orgOwnerLines" AS "o"
          WHERE "o"."seatId" = "up"."seatId" AND "o"."userId" = :userId
@@ -193,7 +203,8 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
           },
         );
   return {
-    ancestors: above.map(({ seatId, agentId: id, name, description }) => ({
+    ancestors: above.map(({ seatId, depth, agentId: id, name, description }) => ({
+      depth,
       agentId: id,
       name,
       description,
@@ -205,7 +216,7 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
           description: partnerDescription,
         })),
     })),
-    ownerAtTop: (above.at(-1) ?? self).hasOwnerLine,
+    ownerAtTop: chain.some((row) => !row.hasLeader && row.hasOwnerLine),
   };
 };
 

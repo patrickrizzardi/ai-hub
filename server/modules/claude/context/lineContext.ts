@@ -109,14 +109,25 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
 };
 
 // The seats above the seat, nearest first, so it knows who a question travels through and to. This
-// is knowledge only: ask_agent still reaches the dispatcher alone (org/reach.ts).
+// is knowledge only: ask_agent still reaches the agent that dispatched this session, one of the
+// seat's direct leaders (org/reach.ts). A seat with one direct leader is told that leader is its
+// dispatcher. A seat with several is told each may dispatch it and that whichever started this
+// session is the one ask_agent reaches; no direct leader is ever written as out of reach.
 const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
   const { ancestors, ownerAtTop } = await chainOfCommand(userId, agentId);
-  const [dispatcher, ...higher] = ancestors;
-  if (dispatcher === undefined) return null;
+  if (ancestors.length === 0) return null;
   const title = 'Your chain of command';
   const about = ({ description }: { description: string | null }): string =>
     description === null ? '' : ` (${description})`;
+  const several = ancestors.filter(({ depth }) => depth === 1).length > 1;
+  // what the list says of one seat: a direct leader is never written as out of reach
+  const labelOf = ({ depth }: { depth: number }): string => {
+    if (depth > 1) return 'not reachable by you.';
+    return several ? 'may dispatch you.' : 'your dispatcher. ask_agent reaches it, and only it.';
+  };
+  const listed = ancestors.map(
+    (above) => `- ${above.name} (agentId ${above.agentId})${about(above)}: ${labelOf(above)}`,
+  );
   const consulting = ancestors.filter(({ consults }) => consults.length > 0);
   return {
     title,
@@ -125,13 +136,15 @@ const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> 
       '',
       'Above you, nearest first:',
       '',
-      `- ${dispatcher.name} (agentId ${dispatcher.agentId})${about(dispatcher)}: your dispatcher. ` +
-        'ask_agent reaches it, and only it.',
-      ...higher.map(
-        (above) =>
-          `- ${above.name} (agentId ${above.agentId})${about(above)}: not reachable by you.`,
-      ),
+      ...listed,
       ...(ownerAtTop ? ['- The owner of this hub is at the top of the chain.'] : []),
+      ...(several
+        ? [
+            '',
+            'Whichever of the agents marked may dispatch you started this session is your ' +
+              'dispatcher; ask_agent reaches it and only it.',
+          ]
+        : []),
       ...(consulting.length === 0
         ? []
         : [
@@ -144,12 +157,19 @@ const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> 
             ),
           ]),
       '',
-      'Your chain is how a question travels. When something looks outside your remit or past ' +
-        "your dispatcher's authority, ask your dispatcher with ask_agent and name who it should " +
-        "be escalated to: an agent above it, or one of those agents' consult partners. Never try " +
-        'to contact anyone but your dispatcher. When the agent that called you tells you to ' +
-        'escalate to someone you cannot reach, put the question to your dispatcher and name that ' +
-        'someone.',
+      several
+        ? 'Your chain is how a question travels. When something looks outside your remit or past ' +
+          'the authority of the agent that started this session, ask that agent with ask_agent ' +
+          "and name who it should be escalated to: an agent above it, or one of those agents' " +
+          'consult partners. Never try to contact anyone but the agent that started this ' +
+          'session. When the agent that called you tells you to escalate to someone you cannot ' +
+          'reach, put the question to the agent that started this session and name that someone.'
+        : 'Your chain is how a question travels. When something looks outside your remit or past ' +
+          "your dispatcher's authority, ask your dispatcher with ask_agent and name who it should " +
+          "be escalated to: an agent above it, or one of those agents' consult partners. Never try " +
+          'to contact anyone but your dispatcher. When the agent that called you tells you to ' +
+          'escalate to someone you cannot reach, put the question to your dispatcher and name that ' +
+          'someone.',
     ].join('\n'),
   };
 };
