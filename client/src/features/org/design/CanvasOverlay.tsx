@@ -9,7 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 
-import { checkLine, lineKey } from '../logic/chart';
+import { checkLine, lineKey, OWNER, ownerLabel, ownerLineKey } from '../logic/chart';
+import type { End } from './editorCore';
 import type { DesignEditor } from './useDesignEditor';
 
 interface OverlayProps {
@@ -21,16 +22,26 @@ interface OverlayProps {
 /* The popover on a selected line: what it joins, and a way to remove it. */
 const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null => {
   const { selection, built, seats, linking, dragging } = editor;
-  if (selection?.kind !== 'line' || linking !== null || dragging !== null) {
+  if (
+    (selection?.kind !== 'line' && selection?.kind !== 'ownerLine') ||
+    linking !== null ||
+    dragging !== null
+  ) {
     return null;
   }
-  const line = built.scene.lines.find((row) => row.id === lineKey(selection.id));
+  const fromOwner = selection.kind === 'ownerLine';
+  const key = fromOwner ? ownerLineKey(selection.id) : lineKey(selection.id);
+  const line = built.scene.lines.find((row) => row.id === key);
   if (line === undefined) {
     return null;
   }
   const anchor = midPoint(line.pts);
   const consult = line.kind === 'consult';
-  const nameOf = (key: string): string => seats.get(Number(key))?.name ?? key;
+  const chip = { owner: 'From you', consult: 'Consult', delegate: 'Delegate' }[
+    fromOwner ? 'owner' : line.kind
+  ];
+  const nameOf = (end: string): string =>
+    end === OWNER ? ownerLabel(editor.ownerName) : (seats.get(Number(end))?.name ?? end);
   const left = clamp(anchor.x * view.k + view.x + 12, 8, Math.max(8, size.w - 360));
   const top = clamp(anchor.y * view.k + view.y + 12, 8, Math.max(8, size.h - 60));
   return (
@@ -39,13 +50,19 @@ const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null 
       style={{ left, top }}
       className="z-[18] flex items-center gap-2 py-[7px] pr-2 pl-2.5"
     >
-      <Badge size="sm">{consult ? 'Consult' : 'Delegate'}</Badge>
+      <Badge size="sm">{chip}</Badge>
       <span>
         <b className="font-medium">{nameOf(line.from)}</b>{' '}
         <span className="text-faint">{consult ? 'asks' : '→'}</span>{' '}
         <b className="font-medium">{nameOf(line.to)}</b>
       </span>
-      <Button variant="danger" size="sm" onClick={() => void editor.removeLine(selection.id)}>
+      <Button
+        variant="danger"
+        size="sm"
+        onClick={() =>
+          void (fromOwner ? editor.removeOwnerLine(selection.id) : editor.removeLine(selection.id))
+        }
+      >
         Delete
       </Button>
     </CanvasNotice>
@@ -60,7 +77,7 @@ const titleColour: Record<NoticeEdge, string> = {
 };
 
 interface Bubble {
-  readonly target: number;
+  readonly target: End;
   readonly edge: NoticeEdge;
   readonly title: string;
   readonly message: string;

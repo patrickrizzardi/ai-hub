@@ -2,7 +2,7 @@ import type { QueryClient } from '@tanstack/react-query';
 
 import { removeRow, upsertRow } from '@/features/library/api/cache';
 
-import type { OrgChart, OrgLine, OrgSeat } from './types';
+import type { OrgChart, OrgLine, OrgOwnerLine, OrgSeat } from './types';
 
 /** The one key the chart is cached under; a seat or line write swaps its row into this. */
 export const orgKeys = { chart: ['org', 'chart'] as const };
@@ -25,14 +25,27 @@ export const swapLine = (client: QueryClient, line: OrgLine): void => {
   );
 };
 
-/** A seat the server deleted takes its lines with it (the database cascades), so they leave too. */
+export const swapOwnerLine = (client: QueryClient, line: OrgOwnerLine): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined
+      ? undefined
+      : { ...chart, ownerLines: upsertRow(chart.ownerLines, line) ?? [] },
+  );
+};
+
+/**
+ * A seat the server deleted takes its lines and its owner line with it (the database cascades), so
+ * they leave too.
+ */
 export const dropSeat = (client: QueryClient, id: number): void => {
   client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
     chart === undefined
       ? undefined
       : {
+          ...chart,
           seats: removeRow(chart.seats, id) ?? [],
           lines: chart.lines.filter((line) => line.fromSeatId !== id && line.toSeatId !== id),
+          ownerLines: chart.ownerLines.filter((line) => line.seatId !== id),
         },
   );
 };
@@ -40,5 +53,13 @@ export const dropSeat = (client: QueryClient, id: number): void => {
 export const dropLine = (client: QueryClient, id: number): void => {
   client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
     chart === undefined ? undefined : { ...chart, lines: removeRow(chart.lines, id) ?? [] },
+  );
+};
+
+export const dropOwnerLine = (client: QueryClient, id: number): void => {
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined
+      ? undefined
+      : { ...chart, ownerLines: removeRow(chart.ownerLines, id) ?? [] },
   );
 };

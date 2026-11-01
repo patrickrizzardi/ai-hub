@@ -2,24 +2,33 @@ import { httpStatusCode } from 'yinzerflow';
 import type { RouteGroup } from 'yinzerflow';
 import {
   createLine,
+  createOwnerLine,
   createSeat,
   deleteLine,
+  deleteOwnerLine,
   deleteSeat,
   findChart,
   updateLine,
   updateSeat,
 } from '../../modules/org/org';
-import type { OrgChartView, OrgLineView, OrgSeatView } from '../../../shared/validation/Org';
+import type {
+  OrgChartView,
+  OrgLineView,
+  OrgOwnerLineView,
+  OrgSeatView,
+} from '../../../shared/validation/Org';
 import type { AuthedContext } from '../hooks/auth';
 import { idParam } from './params';
 
 /*
  * /org: the user's org chart (shared/validation/Org.ts, modules/org/org.ts). GET /org returns the
  * whole chart; seats and lines are created with POST, changed with PATCH (the fields named change,
- * the rest stay) and removed with DELETE. Every write answers with the full row, which the client
+ * the rest stay) and removed with DELETE. An owner line is created with POST and removed with
+ * DELETE; it has nothing to change. Every write answers with the full row, which the client
  * swaps into its chart; no websocket message is sent, since nothing changes the chart behind a
  * client's back. A line the chart's rules refuse answers 409 with the reason to show; an unknown or
- * someone else's seat, line or agent answers 404.
+ * someone else's seat, line, owner line or agent answers 404, and a second owner line to one seat
+ * answers 409.
  */
 export const registerOrgRoutes = (api: RouteGroup): void => {
   api.get('/org', async (ctx: AuthedContext): Promise<OrgChartView> => findChart(ctx.state.userId));
@@ -51,6 +60,17 @@ export const registerOrgRoutes = (api: RouteGroup): void => {
 
   api.delete('/org/lines/:id', async (ctx: AuthedContext) => {
     await deleteLine(ctx.state.userId, idParam(ctx));
+    ctx.response.setStatusCode(httpStatusCode.noContent);
+  });
+
+  api.post('/org/owner-lines', async (ctx: AuthedContext): Promise<OrgOwnerLineView> => {
+    const line = await createOwnerLine(ctx.state.userId, ctx.request.body);
+    ctx.response.setStatusCode(httpStatusCode.created);
+    return line;
+  });
+
+  api.delete('/org/owner-lines/:id', async (ctx: AuthedContext) => {
+    await deleteOwnerLine(ctx.state.userId, idParam(ctx));
     ctx.response.setStatusCode(httpStatusCode.noContent);
   });
 };

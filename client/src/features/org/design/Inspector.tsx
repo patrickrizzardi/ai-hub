@@ -15,7 +15,8 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { useAgent } from '@/features/library/api/queries';
 import { cx } from '@/lib/cx';
 
-import type { LinePatch, OrgLine } from '../api/types';
+import type { LinePatch, OrgLine, OrgOwnerLine } from '../api/types';
+import { ownerLabel } from '../logic/chart';
 import { GroupLabel, Header } from '../SideHeader';
 
 export interface SeatInfo {
@@ -37,20 +38,26 @@ export interface InspectorActions {
   readonly patchLine: (lineId: number, body: LinePatch) => Outcome;
   readonly removeLine: (lineId: number) => Outcome;
   readonly selectLine: (lineId: number) => void;
+  readonly removeOwnerLine: (ownerLineId: number) => Outcome;
+  readonly selectOwnerLine: (ownerLineId: number) => void;
 }
 
 export type Selection =
   | { readonly kind: 'seat'; readonly id: number }
   | { readonly kind: 'owner' }
   | { readonly kind: 'line'; readonly id: number }
+  | { readonly kind: 'ownerLine'; readonly id: number }
   | null;
 
 interface InspectorProps {
   readonly selection: Selection;
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly lines: ReadonlyArray<OrgLine>;
+  readonly ownerLines: ReadonlyArray<OrgOwnerLine>;
+  /** The account's name; empty when it has none. */
+  readonly ownerName: string;
   readonly consultCount: number;
-  /** How many seats have no delegate line in or out. */
+  /** How many seats have no delegate line in or out and no line from the owner. */
   readonly unattached: number;
   readonly actions: InspectorActions;
 }
@@ -260,11 +267,13 @@ const LineContext = ({ agent }: { readonly agent: ReturnType<typeof useAgent> })
 const SeatPanel = ({
   seat,
   lines,
+  ownerLine,
   seats,
   actions,
 }: {
   readonly seat: SeatInfo;
   readonly lines: ReadonlyArray<OrgLine>;
+  readonly ownerLine: OrgOwnerLine | undefined;
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly actions: InspectorActions;
 }): ReactElement => {
@@ -274,9 +283,21 @@ const SeatPanel = ({
   const contextTokens = blocks?.reduce((sum, block) => sum + (block.tokens ?? 0), 0);
   const name = (id: number): string => seats.get(id)?.name ?? `seat ${id}`;
   const mine = lines.filter((line) => line.fromSeatId === seat.id || line.toSeatId === seat.id);
-  const attached = mine.some((line) => line.kind === 'delegate');
+  const attached = ownerLine !== undefined || mine.some((line) => line.kind === 'delegate');
   const delegator = mine.find((line) => line.kind === 'delegate' && line.toSeatId === seat.id);
   const rows = [
+    ...(ownerLine === undefined
+      ? []
+      : [
+          <LineRow
+            key={`o${ownerLine.id}`}
+            kind="delegate"
+            label="Reports to"
+            name="you"
+            tag={<Badge size="sm">owner line</Badge>}
+            onSelect={() => actions.selectOwnerLine(ownerLine.id)}
+          />,
+        ]),
     ...(delegator === undefined
       ? []
       : [
@@ -360,9 +381,9 @@ const SeatPanel = ({
               rows
             ) : (
               <p className="m-0 py-1.5 text-label text-dim">
-                This seat is attached to nothing. Drag a line from another seat's bottom handle onto
-                it to attach it, or drag from its own bottom handle to delegate, or from a side
-                handle to consult.
+                This seat is attached to nothing. Drag a line from You or another seat's bottom
+                handle onto it to attach it, or drag from its own bottom handle to delegate, or from
+                a side handle to consult.
               </p>
             )}
           </div>
@@ -553,11 +574,92 @@ const LinePanel = ({
   );
 };
 
-const OwnerPanel = (): ReactElement => (
-  <Header title="You" chips={<Badge>owner</Badge>}>
-    The owner is the person using the chart. It sits on the canvas as a landmark and has no lines:
-    nothing is drawn to it or from it. Seats attach to each other, never to the owner.
-  </Header>
+/* The line from the owner to a seat: what it changes, and a way to remove it. */
+const OwnerLinePanel = ({
+  line,
+  ownerName,
+  seats,
+  actions,
+}: {
+  readonly line: OrgOwnerLine;
+  readonly ownerName: string;
+  readonly seats: ReadonlyMap<number, SeatInfo>;
+  readonly actions: InspectorActions;
+}): ReactElement => {
+  const { error, run } = useOutcome();
+  const owner = ownerLabel(ownerName);
+  const to = seats.get(line.seatId)?.name ?? `seat ${line.seatId}`;
+  return (
+    <>
+      <Header
+        title="Line from you"
+        chips={
+          <Badge tone="neutral" className="bg-acc-soft! text-line-delegate!">
+            blue, solid
+          </Badge>
+        }
+        meta={`${owner} → ${to}`}
+      >
+        {`${to} is told your name and that it reports to you. This line changes only what it is told, not who can start it: anyone can still start any agent from the panel. It is never a delegator, so ${to} can still take a delegate line from another seat.`}
+      </Header>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="grid gap-2 px-3.5 py-[11px]">
+          <div className="flex flex-wrap gap-1.5">
+            <Tooltip content="Removes the line. The seat stays and is unattached again if it has no other line.">
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={() => void run(actions.removeOwnerLine(line.id))}
+              >
+                Remove line
+              </Button>
+            </Tooltip>
+          </div>
+          {error === null ? null : <InlineNotice tone="warn">{error}</InlineNotice>}
+        </div>
+      </div>
+    </>
+  );
+};
+
+/* The owner: who the seats' agents are told they report to, and the seats with a line from you. */
+const OwnerPanel = ({
+  ownerName,
+  ownerLines,
+  seats,
+  actions,
+}: {
+  readonly ownerName: string;
+  readonly ownerLines: ReadonlyArray<OrgOwnerLine>;
+  readonly seats: ReadonlyMap<number, SeatInfo>;
+  readonly actions: InspectorActions;
+}): ReactElement => (
+  <>
+    <Header title={ownerLabel(ownerName)} chips={<Badge>owner</Badge>}>
+      The owner is the person using the chart. Agents on the seats below are told your name and that
+      they report to you. Anyone can still start any agent from the panel.
+    </Header>
+    <div className="min-h-0 flex-1 overflow-auto">
+      <GroupLabel label="Seats reporting to you" count={ownerLines.length} />
+      <div className="grid gap-0.5 px-3.5 pb-1">
+        {ownerLines.length > 0 ? (
+          ownerLines.map((line) => (
+            <LineRow
+              key={line.id}
+              kind="delegate"
+              label="Line to"
+              name={seats.get(line.seatId)?.name ?? `seat ${line.seatId}`}
+              onSelect={() => actions.selectOwnerLine(line.id)}
+            />
+          ))
+        ) : (
+          <p className="m-0 py-1.5 text-label text-dim">
+            No seat reports to you yet. Drag from the bottom handle of You onto a seat.
+          </p>
+        )}
+      </div>
+    </div>
+  </>
 );
 
 const ChartPanel = ({
@@ -598,21 +700,47 @@ export const Inspector = ({
   selection,
   seats,
   lines,
+  ownerLines,
+  ownerName,
   consultCount,
   unattached,
   actions,
 }: InspectorProps): ReactElement => {
   const line =
     selection?.kind === 'line' ? lines.find((row) => row.id === selection.id) : undefined;
+  const ownerLine =
+    selection?.kind === 'ownerLine' ? ownerLines.find((row) => row.id === selection.id) : undefined;
   const seat = selection?.kind === 'seat' ? seats.get(selection.id) : undefined;
   if (line !== undefined) {
     return <LinePanel key={line.id} line={line} seats={seats} actions={actions} />;
   }
+  if (ownerLine !== undefined) {
+    return (
+      <OwnerLinePanel
+        key={`o${ownerLine.id}`}
+        line={ownerLine}
+        ownerName={ownerName}
+        seats={seats}
+        actions={actions}
+      />
+    );
+  }
   if (seat !== undefined) {
-    return <SeatPanel key={seat.id} seat={seat} lines={lines} seats={seats} actions={actions} />;
+    return (
+      <SeatPanel
+        key={seat.id}
+        seat={seat}
+        lines={lines}
+        ownerLine={ownerLines.find((row) => row.seatId === seat.id)}
+        seats={seats}
+        actions={actions}
+      />
+    );
   }
   if (selection?.kind === 'owner') {
-    return <OwnerPanel />;
+    return (
+      <OwnerPanel ownerName={ownerName} ownerLines={ownerLines} seats={seats} actions={actions} />
+    );
   }
   return <ChartPanel seatCount={seats.size} consultCount={consultCount} unattached={unattached} />;
 };

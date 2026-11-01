@@ -11,7 +11,7 @@ import { Kbd } from '@/components/ui/Kbd';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import type { OrgChart } from '../api/types';
-import { lineKey, OWNER, SEAT_H, SEAT_W, unattachedIds } from '../logic/chart';
+import { lineKey, ownerLineKey, OWNER, SEAT_H, SEAT_W, unattachedIds } from '../logic/chart';
 import { CanvasOverlay } from './CanvasOverlay';
 import type { End } from './editorCore';
 import type { LinkRole } from './SeatNode';
@@ -25,6 +25,7 @@ const shortcuts: ReadonlyArray<ShortcutGroup> = [
       { label: 'Move a seat (snaps to 8px)', keys: 'Drag it' },
       { label: 'Delegate line', keys: 'Drag from the bottom handle' },
       { label: 'Consult line', keys: 'Drag from a side handle' },
+      { label: 'Line from You to a seat', keys: 'Drag from the bottom handle of You' },
       { label: 'Select a line or a seat', keys: 'Click it' },
       { label: 'Remove the selection', keys: <Kbd>Delete</Kbd> },
       { label: 'Cancel a drag, clear the selection', keys: <Kbd>Esc</Kbd> },
@@ -166,6 +167,7 @@ export const ChartCanvas = ({
   const unattached = unattachedIds(
     drawing.seats.map((seat) => seat.id),
     drawing.lines,
+    drawing.ownerLines,
   );
   const selectedSeat = selection?.kind === 'seat' ? selection.id : null;
   const items: Array<CanvasItem> = [
@@ -187,7 +189,9 @@ export const ChartCanvas = ({
       kind: line.kind,
       pts: line.pts,
       bad: line.err !== undefined,
-      selected: selection?.kind === 'line' && line.id === lineKey(selection.id),
+      selected:
+        (selection?.kind === 'line' && line.id === lineKey(selection.id)) ||
+        (selection?.kind === 'ownerLine' && line.id === ownerLineKey(selection.id)),
     })),
     ...(preview === null ? [] : [preview]),
   ];
@@ -212,8 +216,11 @@ export const ChartCanvas = ({
         <OwnerNode
           x={owner.x}
           y={owner.y}
+          name={chart.ownerName}
           selected={selection?.kind === 'owner'}
+          link={linkRoleOf(editor, OWNER)}
           onPress={editor.pressOwner}
+          onHandle={(event) => editor.pressHandle(OWNER, 'bottom', event)}
           onKeyDown={editor.seatKeyDown(OWNER)}
         />
       )}

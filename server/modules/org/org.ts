@@ -4,18 +4,22 @@ import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import OrgLine from '../../database/models/OrgLine';
+import OrgOwnerLine from '../../database/models/OrgOwnerLine';
 import OrgSeat from '../../database/models/OrgSeat';
+import User from '../../database/models/User';
 import { lineRefusal } from '../../../shared/utils/orgChart';
 import type { Chart, LineCandidate } from '../../../shared/utils/orgChart';
 import {
   OrgLineInputSchema,
   OrgLinePatchSchema,
+  OrgOwnerLineInputSchema,
   OrgSeatInputSchema,
   OrgSeatPatchSchema,
 } from '../../../shared/validation/Org';
 import type {
   OrgChartView,
   OrgLineView,
+  OrgOwnerLineView,
   OrgSeatAttributes,
   OrgSeatView,
 } from '../../../shared/validation/Org';
@@ -32,8 +36,13 @@ import { LibraryError } from '../library/errors';
  * what one row can show (a line to itself, a second parent, the same line twice), so a write that
  * slips past the checker some other way still fails.
  *
- * Deleting a seat deletes its lines (the database cascades); the seats under it then have no
- * delegate line in and sit directly under the owner. Deleting an agent deletes its seat the same way.
+ * An owner line (from the owner to a seat) has no checker rule beyond one per seat, which the
+ * database refuses on its own; it is written under the same lock so the chart's writes stay in one
+ * order. Nothing the hub enforces reads it (shared/validation/Org.ts).
+ *
+ * Deleting a seat deletes its lines and its owner line (the database cascades); the seats under it
+ * then have no delegate line in, and no agent above them. Deleting an agent deletes its seat the
+ * same way.
  */
 
 const LOCK_NAMESPACE = 3501; // any constant; the two-key form keeps it apart from the migration lock
@@ -41,6 +50,7 @@ const LOCK_NAMESPACE = 3501; // any constant; the two-key form keeps it apart fr
 const seatNotFound = (): LibraryError => new LibraryError('No such seat', 'notFound');
 const lineNotFound = (): LibraryError => new LibraryError('No such line', 'notFound');
 const agentNotFound = (): LibraryError => new LibraryError('No such agent', 'notFound');
+const ownerLineNotFound = (): LibraryError => new LibraryError('No such owner line', 'notFound');
 
 const seatView = (seat: OrgSeat): OrgSeatView => ({
   id: seat.id,
@@ -63,12 +73,27 @@ const lineView = (line: OrgLine): OrgLineView => ({
   updatedAt: line.updatedAt.toISOString(),
 });
 
+const ownerLineView = (line: OrgOwnerLine): OrgOwnerLineView => ({
+  id: line.id,
+  seatId: line.seatId,
+  createdAt: line.createdAt.toISOString(),
+  updatedAt: line.updatedAt.toISOString(),
+});
+
+// ownerName is the caller's own name, as stored; '' when the caller has no user row.
 export const findChart = async (userId: number): Promise<OrgChartView> => {
-  const [seats, lines] = await Promise.all([
+  const [seats, lines, ownerLines, owner] = await Promise.all([
     OrgSeat.findAll({ where: { userId }, order: [['id', 'ASC']] }),
     OrgLine.findAll({ where: { userId }, order: [['id', 'ASC']] }),
+    OrgOwnerLine.findAll({ where: { userId }, order: [['id', 'ASC']] }),
+    User.findByPk(userId, { attributes: ['name'] }),
   ]);
-  return { seats: seats.map(seatView), lines: lines.map(lineView) };
+  return {
+    seats: seats.map(seatView),
+    lines: lines.map(lineView),
+    ownerLines: ownerLines.map(ownerLineView),
+    ownerName: owner?.name ?? '',
+  };
 };
 
 export const createSeat = async (userId: number, input: unknown): Promise<OrgSeatView> => {
@@ -206,4 +231,28 @@ export const updateLine = async (
 export const deleteLine = async (userId: number, id: number): Promise<void> => {
   const removed = await OrgLine.destroy({ where: { id, userId } });
   if (removed === 0) throw lineNotFound();
+};
+
+// Another user's seat answers the same 'notFound' as one that does not exist.
+export const createOwnerLine = async (
+  userId: number,
+  input: unknown,
+): Promise<OrgOwnerLineView> => {
+  const { seatId } = v.parse(OrgOwnerLineInputSchema, input);
+  return withChartLock(userId, async (transaction) => {
+    if ((await OrgSeat.count({ where: { id: seatId, userId }, transaction })) === 0) {
+      throw seatNotFound();
+    }
+    return ownerLineView(await OrgOwnerLine.create({ userId, seatId }, { transaction }));
+  }).catch((error: unknown) => {
+    if (error instanceof UniqueConstraintError) {
+      throw new LibraryError('That seat already reports to you.', 'conflict');
+    }
+    throw seatGone(error);
+  });
+};
+
+export const deleteOwnerLine = async (userId: number, id: number): Promise<void> => {
+  const removed = await OrgOwnerLine.destroy({ where: { id, userId } });
+  if (removed === 0) throw ownerLineNotFound();
 };

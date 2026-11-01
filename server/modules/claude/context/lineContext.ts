@@ -1,7 +1,10 @@
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../../database/models';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import { consultReach, delegateReach, delegatorReach } from '../../org/reach';
 import { measureFixed } from './contextConstants';
+import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';
 
 /*
@@ -35,6 +38,37 @@ interface BlockText {
   title: string;
   text: string;
 }
+
+// Who the seat reports to, when the owner has drawn a line to it (orgOwnerLines, migration 47). The
+// line changes only this text, never what the agent may do. The owner's name is the user's, made
+// safe for a prompt (ownerName.ts); a name that names nobody is written as "the owner".
+const ownerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const [row] = await sequelize.query<{ name: string }>(
+    `SELECT "u"."name" FROM "orgSeats" AS "s"
+     JOIN "orgOwnerLines" AS "o" ON "o"."seatId" = "s"."id" AND "o"."userId" = "s"."userId"
+     JOIN "users" AS "u" ON "u"."id" = "s"."userId"
+     WHERE "s"."agentId" = :agentId AND "s"."userId" = :userId`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  if (row === undefined) return null;
+  const name = promptSafeOwnerName(row.name);
+  const title = 'Who you report to';
+  const opening =
+    name === null
+      ? ['You report to the owner of this hub, the person who owns it.']
+      : [`You report to ${name}, the person who owns this hub. Call them ${name}.`];
+  const who = name ?? 'the owner';
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      ...opening,
+      `When ${who} starts you directly, do the task you were given and nothing wider.`,
+      'You report up; you never assign work up.',
+    ].join('\n'),
+  };
+};
 
 // The agents the seat may dispatch, from the same read the dispatch tool's reach check uses
 // (org/reach.ts), so the text and what is allowed cannot differ.
@@ -200,6 +234,7 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
 };
 
 const BLOCKS: Record<string, (seat: Seat) => Promise<BlockText | null>> = {
+  owner: ownerBlock,
   delegate: delegateBlock,
   approve: approveBlock,
   consult: consultBlock,

@@ -70,7 +70,7 @@ const RemoveSeatDialog = ({ editor }: { readonly editor: DesignEditor }): ReactE
         }
       }}
       title={`Remove the ${name} seat?`}
-      description={`This removes the seat and every line to or from it. Any seat left with no delegate line becomes unattached. The ${name} agent itself is not deleted. This cannot be undone.`}
+      description={`This removes the seat and every line to or from it. Any seat left with no delegate line and no line from you becomes unattached. The ${name} agent itself is not deleted. This cannot be undone.`}
       pending={pending}
       error={error}
       onConfirm={() => {
@@ -162,11 +162,14 @@ const Editor = ({
             selection={editor.selection}
             seats={seats}
             lines={chart.lines}
+            ownerLines={chart.ownerLines}
+            ownerName={chart.ownerName}
             consultCount={chart.lines.filter((line) => line.kind === 'consult').length}
             unattached={
               unattachedIds(
                 drawing.seats.map((seat) => seat.id),
                 drawing.lines,
+                drawing.ownerLines,
               ).size
             }
             actions={editor.actions}
@@ -179,10 +182,10 @@ const Editor = ({
 };
 
 /**
- * The Design view: the org chart as a free canvas. The owner is a landmark above the seats, seats are agent
- * definitions you place and drag (snapped to 8px, saved when dropped), a delegate line is drawn from
- * a seat's bottom handle and a consult line from a side handle, and a drop the chart's rules refuse
- * says why. The side column edits the selected seat or line.
+ * The Design view: the org chart as a free canvas. The owner (You) sits above the seats and draws a
+ * line to a seat from its bottom handle, seats are agent definitions you place and drag (snapped to
+ * 8px, saved when dropped), a delegate line is drawn from a seat's bottom handle and a consult line
+ * from a side handle, and a drop the chart's rules refuse says why. The side column edits the selected seat or line.
  */
 export const DesignView = (props: DesignViewProps): ReactElement => {
   const org = useOrg();

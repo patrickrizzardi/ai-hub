@@ -5,8 +5,26 @@ import { libraryKeys } from '@/features/library/api/cache';
 import type { ApiError } from '@/features/library/api/http';
 import { useRequest } from '@/features/library/api/http';
 
-import { dropLine, dropSeat, orgKeys, swapLine, swapSeat } from './cache';
-import type { LinePatch, NewLine, NewSeat, OrgChart, OrgLine, OrgSeat, SeatPatch } from './types';
+import {
+  dropLine,
+  dropOwnerLine,
+  dropSeat,
+  orgKeys,
+  swapLine,
+  swapOwnerLine,
+  swapSeat,
+} from './cache';
+import type {
+  LinePatch,
+  NewLine,
+  NewOwnerLine,
+  NewSeat,
+  OrgChart,
+  OrgLine,
+  OrgOwnerLine,
+  OrgSeat,
+  SeatPatch,
+} from './types';
 
 /*
  * Every org chart read and write (server/transport/http/org.ts). A write answers with the full row
@@ -87,6 +105,34 @@ export const usePatchLine = (): UseMutationResult<
     mutationFn: async ({ id, body }) => request<OrgLine>('PATCH', `/org/lines/${id}`, body),
     onSuccess: async (line) => {
       swapLine(client, line);
+      await refreshLineContext(client);
+    },
+  });
+};
+
+/**
+ * A line from the owner changes what the seat's agent is told (its line context gains the "who you
+ * report to" block), so, like any line write, it marks the open agent details stale.
+ */
+export const useCreateOwnerLine = (): UseMutationResult<OrgOwnerLine, ApiError, NewOwnerLine> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<OrgOwnerLine>('POST', '/org/owner-lines', body),
+    onSuccess: async (line) => {
+      swapOwnerLine(client, line);
+      await refreshLineContext(client);
+    },
+  });
+};
+
+export const useDeleteOwnerLine = (): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/org/owner-lines/${id}`),
+    onSuccess: async (_nothing, id) => {
+      dropOwnerLine(client, id);
       await refreshLineContext(client);
     },
   });

@@ -18,6 +18,8 @@ export interface DesignEditor {
   readonly drawing: Drawing;
   readonly built: DrawingScene;
   readonly seats: ReadonlyMap<number, SeatInfo>;
+  /** The account's name, shown on the owner; empty when it has none. */
+  readonly ownerName: string;
   readonly selection: Selection;
   readonly dragging: number | null;
   readonly linking: Linking | null;
@@ -41,6 +43,7 @@ export interface DesignEditor {
   readonly makeConsult: () => void;
   readonly dismissRefusal: () => void;
   readonly removeLine: (lineId: number) => Promise<void>;
+  readonly removeOwnerLine: (ownerLineId: number) => Promise<void>;
   readonly cancelRemove: () => void;
   readonly confirmRemoveSeat: () => Promise<string | null>;
 }
@@ -146,6 +149,7 @@ export const useDesignEditor = (
     drawing,
     built,
     seats,
+    ownerName: chart.ownerName,
     selection,
     dragging,
     linking: draw.linking,
@@ -164,8 +168,12 @@ export const useDesignEditor = (
       core.clearTransient();
     },
     selectLine: (id) => {
+      // scene keys: `l<id>` is a seat line, `o<id>` a line from the owner
       if (id.startsWith('l')) {
         select({ kind: 'line', id: Number(id.slice(1)) });
+        core.clearTransient();
+      } else if (id.startsWith('o')) {
+        select({ kind: 'ownerLine', id: Number(id.slice(1)) });
         core.clearTransient();
       }
     },
@@ -175,6 +183,7 @@ export const useDesignEditor = (
     makeConsult: draw.makeConsult,
     dismissRefusal: () => setRefusal(null),
     removeLine: edit.removeLine,
+    removeOwnerLine: edit.removeOwnerLine,
     cancelRemove: edit.cancelRemove,
     confirmRemoveSeat: edit.confirmRemoveSeat,
   };

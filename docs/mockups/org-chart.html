@@ -3971,14 +3971,14 @@
                 '.' +
                 (isFree(info.to) ? ' ' + nm(info.to) + ' is unattached now.' : '')
             : info.kind === 'del'
-            ? 'Removed the delegate line.' +
+              ? 'Removed the delegate line.' +
                 (loose.length
                   ? ' ' +
                     loose.join(' and ') +
                     (loose.length > 1 ? ' are' : ' is') +
                     ' unattached now.'
                   : ' ' + nm(info.to) + ' has no delegator now.')
-            : 'Removed the consult line from ' + nm(info.from) + ' to ' + nm(info.to) + '.',
+              : 'Removed the consult line from ' + nm(info.from) + ' to ' + nm(info.to) + '.',
           false,
           true,
         );
@@ -4645,9 +4645,7 @@
             O +
             '.\nWhen ' +
             O +
-            ' starts you directly, do the task you were given and nothing wider.\nYou may ask ' +
-            O +
-            ' a question, send a back brief, and send a debrief when you finish.\nYou report up; you never assign work up.',
+            ' starts you directly, do the task you were given and nothing wider.\nYou report up; you never assign work up.',
           k: 'del',
           line: 'o:' + id,
         });
@@ -4854,7 +4852,8 @@
         ' tok</em></span></div>';
       if (S.tab === 'ctx') body = ctxList(bl) + ctxFoot(bl, [id]);
       else {
-        if (s.own) lr += lineRow('o:' + id, 'Reports to', 'you', '<span class="tg">owner line</span>');
+        if (s.own)
+          lr += lineRow('o:' + id, 'Reports to', 'you', '<span class="tg">owner line</span>');
         if (s.par)
           lr += lineRow(
             'd:' + id,

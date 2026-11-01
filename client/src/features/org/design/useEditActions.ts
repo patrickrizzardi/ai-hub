@@ -7,6 +7,7 @@ import { inBackground } from '@/lib/background';
 import {
   useCreateSeat,
   useDeleteLine,
+  useDeleteOwnerLine,
   useDeleteSeat,
   usePatchLine,
   usePatchSeat,
@@ -38,12 +39,27 @@ const removedLineText = (
     return `Removed the consult line from ${name(line.fromSeatId)} to ${name(line.toSeatId)}.`;
   }
   const rest = drawing.lines.filter((row) => row.id !== line.id);
-  const loose = unattachedIds([line.fromSeatId, line.toSeatId], rest);
+  const loose = unattachedIds([line.fromSeatId, line.toSeatId], rest, drawing.ownerLines);
   if (loose.size === 0) {
     return `Removed the delegate line. ${name(line.toSeatId)} has no delegator now.`;
   }
   const names = [...loose].map(name);
   return `Removed the delegate line. ${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} unattached now.`;
+};
+
+/** What the toast says once a line from the owner is gone: and whether the seat is left unattached. */
+const removedOwnerLineText = (
+  line: Drawing['ownerLines'][number] | undefined,
+  drawing: Drawing,
+  seats: EditorCore['seats'],
+): string => {
+  if (line === undefined) {
+    return 'Removed the line.';
+  }
+  const name = seats.get(line.seatId)?.name ?? 'the seat';
+  const rest = drawing.ownerLines.filter((row) => row.id !== line.id);
+  const loose = unattachedIds([line.seatId], drawing.lines, rest).has(line.seatId);
+  return `Removed the line from you to ${name}.${loose ? ` ${name} is unattached now.` : ''}`;
 };
 
 /** Runs a write and answers with the reason it failed, or null when it went through. */
@@ -64,6 +80,8 @@ export interface EditActions {
   readonly confirmRemoveSeat: () => Promise<string | null>;
   /** Removes a line; one the chart cannot lose says why in the toast. */
   readonly removeLine: (lineId: number) => Promise<void>;
+  /** Removes a line from the owner, saying in the toast why it could not be. */
+  readonly removeOwnerLine: (ownerLineId: number) => Promise<void>;
   readonly canvasKey: (event: KeyboardEvent) => void;
   readonly seatKeyDown: (
     id: number | typeof OWNER,
@@ -83,6 +101,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   const deleteSeat = useDeleteSeat();
   const patchLine = usePatchLine();
   const deleteLine = useDeleteLine();
+  const deleteOwnerLine = useDeleteOwnerLine();
   const [removing, setRemoving] = useState<number | null>(null);
   const { drawing, built, seats, canvas, select, notify, clearTransient } = core;
 
@@ -107,10 +126,26 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
       });
     },
     selectLine: (lineId) => select({ kind: 'line', id: lineId }),
+    removeOwnerLine: async (ownerLineId) => {
+      const line = drawing.ownerLines.find((row) => row.id === ownerLineId);
+      return outcome(async () => {
+        await deleteOwnerLine.mutateAsync(ownerLineId);
+        select(null);
+        notify(removedOwnerLineText(line, drawing, seats));
+      });
+    },
+    selectOwnerLine: (ownerLineId) => select({ kind: 'ownerLine', id: ownerLineId }),
   };
 
   const removeLine = async (lineId: number): Promise<void> => {
     const refused = await actions.removeLine(lineId);
+    if (refused !== null) {
+      notify(refused, true);
+    }
+  };
+
+  const removeOwnerLine = async (ownerLineId: number): Promise<void> => {
+    const refused = await actions.removeOwnerLine(ownerLineId);
     if (refused !== null) {
       notify(refused, true);
     }
@@ -136,6 +171,8 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   const removeSelection = (): void => {
     if (selection?.kind === 'line') {
       inBackground(removeLine(selection.id));
+    } else if (selection?.kind === 'ownerLine') {
+      inBackground(removeOwnerLine(selection.id));
     } else if (selection?.kind === 'seat') {
       setRemoving(selection.id);
     }
@@ -172,6 +209,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
       const draft: Drawing = {
         seats: [...drawing.seats, { id: -1, name: agent.name, x, y }],
         lines: drawing.lines,
+        ownerLines: drawing.ownerLines,
       };
       return sceneOf(draft).errors.every((error) => had.has(error));
     });
@@ -188,7 +226,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
         onSuccess: (seat) => {
           select({ kind: 'seat', id: seat.id });
           notify(
-            `Added ${agent.name}. It is attached to nothing. Drag a line from another seat's bottom handle onto it to attach it.`,
+            `Added ${agent.name}. It is attached to nothing. Drag a line from You or another seat's bottom handle onto it to attach it.`,
           );
         },
         onError: (error) => notify(messageOf(error), true),
@@ -202,6 +240,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
     cancelRemove: () => setRemoving(null),
     confirmRemoveSeat,
     removeLine,
+    removeOwnerLine,
     canvasKey,
     seatKeyDown,
     addSeat,

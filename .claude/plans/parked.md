@@ -801,11 +801,9 @@
 
 ## Loose ends from the ask and answer tools
 
-- **What** — Three small gaps. A manager's wait that is cut off after a question woke it counts the
+- **What** — Two small gaps. A manager's wait that is cut off after a question woke it counts the
   question as heard, so no hub message follows and it is seen again only on the manager's next wait
-  or `agent_status`. The question message is missing from the context breakdown's per-use list. A
-  comment in `shared/validation/ContextBreakdown.ts` still says the only line-context block is
-  `delegate`.
+  or `agent_status`. The question message is missing from the context breakdown's per-use list.
 - **Why deferred** — None changes what an agent can do on a normal run, and the owner asked for no
   scope beyond the ask and answer tools and the report-routing fix.
 - **Cost later** — A swallowed question looks like a manager that ignored a worker.
@@ -1127,3 +1125,17 @@
   `releaseDeliveries` keep those words for the carried ids instead of dropping them.
 - **Trigger** — A held or interrupting message seen missing from a live view until its turn ended,
   or the next change to how `releaseDeliveries` starts a turn.
+
+## The owner box has about eight line lanes above the top row, so a very wide fan from You may refuse
+
+- **What** — The You node sits 80 px above the highest seat (`ownerBox` in
+  `client/src/features/org/logic/chart.ts`). Lines from You to a flat row of roughly 16 or more
+  seats run out of dogleg lanes in that gap, and the later ones are refused with "No clear path".
+  Unmeasured: the count comes from reading `routing.ts`, not from a run.
+- **Why deferred** — The chart today has two or three lines from You, and widening the gap moves
+  the owner and every seat's relation to it; the right gap depends on how many seats Patrick
+  attaches to himself in real use, which no run has shown yet.
+- **Cost later** — Small: raise the gap with the line count in `ownerBox`, plus one test that
+  draws 20 lines from You and expects no refusal.
+- **Trigger** — A line from You refused with "No clear path" on a chart whose seats have a clear
+  row below the owner, or more than 12 lines from You in one chart.

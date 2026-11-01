@@ -36,12 +36,20 @@ const newAgents = async (user: number, names: Array<string>): Promise<Array<numb
   return made.map((agent) => Number(agent.id));
 };
 
+const nameOf = async (user: number): Promise<string> => {
+  const { default: User } = await import('../database/models/User');
+  return (await User.findByPk(user, { attributes: ['name'] }))?.name ?? '';
+};
+
 describe('the org chart over REST', () => {
   // Medium tier (the chart's endpoints). Bug caught: a write that does not answer with the full
   // row (the client swaps it in with no refetch), a chart rule the routes do not apply or apply to
   // a line's own old self on a PATCH, a refusal without the reason the editor shows, a PATCH that
   // clears the fields it did not name, a line's closing checklist switch not defaulting to on, not
-  // saved or not returned, or a deleted seat's lines left in the chart.
+  // saved or not returned, or a deleted seat's lines left in the chart. Owner lines: a draw that
+  // does not answer with the full row, a second owner line to one seat let in or refused without
+  // the reason, an owner line refused on a seat that also has a delegate line in, a chart read
+  // missing the owner lines or the owner's name, or an owner line that cannot be removed.
   test('places seats, draws and redraws lines, refuses with the reason, and removes', async () => {
     const user = await h.newUser();
     const [chief, lead, worker] = await newAgents(user, ['Chief', 'Lead', 'Worker']);
@@ -80,6 +88,26 @@ describe('the org chart over REST', () => {
     ]);
     expect(moved.json).toMatchObject({ id: workerSeat, maxRunning: 2, x: 5, y: null });
     expect(drawn.status).toBe(201);
+
+    // the lead has a delegate line in from the chief and may report to the owner as well, once
+    const reports = await h.api(user, 'POST', '/api/v1/org/owner-lines', { seatId: leadSeat });
+    expect(reports.status).toBe(201);
+    expect(Object.keys(reports.json).toSorted()).toEqual([
+      'createdAt',
+      'id',
+      'seatId',
+      'updatedAt',
+    ]);
+    expect(reports.json.seatId).toBe(leadSeat);
+    const twice = await h.api(user, 'POST', '/api/v1/org/owner-lines', { seatId: leadSeat });
+    expect([twice.status, twice.json.error]).toEqual([409, 'That seat already reports to you.']);
+    const withOwner = (await h.api(user, 'GET', '/api/v1/org')).json;
+    expect(withOwner.ownerLines).toEqual([reports.json]);
+    expect(withOwner.ownerName).toBe(await nameOf(user));
+    const removed = await h.api(user, 'DELETE', `/api/v1/org/owner-lines/${reports.json.id}`);
+    expect(removed.status).toBe(204);
+    expect((await h.api(user, 'GET', '/api/v1/org')).json.ownerLines).toEqual([]);
+
     expect(drawn.json).toMatchObject({
       fromSeatId: chiefSeat,
       toSeatId: leadSeat,
@@ -169,8 +197,8 @@ describe('the org chart over REST', () => {
   });
 
   // High tier (authorization), one negative per resource. Bug caught: a user reading, changing or
-  // deleting another user's seat or line, placing another user's agent, or drawing a line between
-  // another user's seats; or a refusal that tells someone else's row apart from a missing one.
+  // deleting another user's seat, line or owner line, placing another user's agent, drawing a line
+  // between another user's seats or an owner line to one, or reading another user's name; or a refusal that tells someone else's row apart from a missing one.
   test("keeps one user's chart out of another's reach", async () => {
     const owner = await h.newUser();
     const stranger = await h.newUser();
@@ -187,7 +215,15 @@ describe('the org chart over REST', () => {
       })
     ).json.id as number;
 
-    expect((await h.api(stranger, 'GET', '/api/v1/org')).json).toEqual({ seats: [], lines: [] });
+    const ownerLineId = (await h.api(owner, 'POST', '/api/v1/org/owner-lines', { seatId: seatA }))
+      .json.id as number;
+
+    expect((await h.api(stranger, 'GET', '/api/v1/org')).json).toEqual({
+      seats: [],
+      lines: [],
+      ownerLines: [],
+      ownerName: await nameOf(stranger),
+    });
     const attempts: Array<[string, string, unknown, string]> = [
       ['POST', '/api/v1/org/seats', { agentId: mine }, 'No such agent'],
       ['PATCH', `/api/v1/org/seats/${seatA}`, { x: 1 }, 'No such seat'],
@@ -201,6 +237,9 @@ describe('the org chart over REST', () => {
       ],
       ['PATCH', `/api/v1/org/lines/${lineId}`, { backBrief: true }, 'No such line'],
       ['DELETE', `/api/v1/org/lines/${lineId}`, undefined, 'No such line'],
+      ['POST', '/api/v1/org/owner-lines', { seatId: seatB }, 'No such seat'],
+      ['POST', '/api/v1/org/owner-lines', { seatId: 999999999 }, 'No such seat'],
+      ['DELETE', `/api/v1/org/owner-lines/${ownerLineId}`, undefined, 'No such owner line'],
     ];
     for (const [method, path, body, error] of attempts) {
       const answer = await h.api(stranger, method, path, body);
@@ -209,5 +248,6 @@ describe('the org chart over REST', () => {
     const chart = (await h.api(owner, 'GET', '/api/v1/org')).json;
     expect(chart.seats.map((seat: { x: number | null }) => seat.x)).toEqual([null, null]);
     expect(chart.lines).toMatchObject([{ id: lineId, backBrief: false }]);
+    expect(chart.ownerLines).toMatchObject([{ id: ownerLineId, seatId: seatA }]);
   });
 });

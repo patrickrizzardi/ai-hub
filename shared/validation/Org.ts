@@ -3,9 +3,10 @@ import { hubSettingSpecs } from './HubSettings';
 
 /*
  * The org chart: which agent definitions an agent may dispatch, and who may consult whom
- * (orgSeats and orgLines, migration 35; server/modules/org/). The owner is the root of the chart
- * and has no row. A seat is one agent definition placed in the chart; a seat that no delegate line
- * points at sits directly under the owner, a top-level seat.
+ * (orgSeats and orgLines, migration 35; orgOwnerLines, migration 47; server/modules/org/). The
+ * owner (the user) is the chart's root and has no seat. A seat is one agent definition placed in
+ * the chart; a seat that no delegate line points at has no agent above it, and is attached to the
+ * owner only when an owner line is drawn to it.
  *
  *  - delegate line  from a seat to one below it: the upper seat's agent may dispatch the lower
  *                   seat's definition and address the sessions it dispatched of it. Lines run down
@@ -16,6 +17,11 @@ import { hubSettingSpecs } from './HubSettings';
  *                   and did not do), on by default (migration 46).
  *  - consult line   a question line between two seats, in either direction; exempt from the
  *                   direction, loop and one-parent rules. It grants no dispatch.
+ *  - owner line     from the owner to a seat, at most one per seat (orgOwnerLines, not orgLines).
+ *                   It changes only what the seat's agent is told: that it reports to the owner,
+ *                   by name. Nothing the hub enforces reads it (reach, granted hub tools, the
+ *                   one-parent and loop rules), and the owner can start any agent whether or not
+ *                   its seat has one. A seat may have an owner line and a delegate line in at once.
  *
  * A seat's maxRunning caps how many sessions of its definition may run at once when an agent
  * dispatches it; null is no cap. The hub's maxRunningSessions setting still caps all of a user's
@@ -147,10 +153,30 @@ export const OrgLineViewSchema = v.object({
 
 export type OrgLineView = v.InferOutput<typeof OrgLineViewSchema>;
 
-// GET /org: the user's whole chart, seats by id and lines by id.
+// POST /org/owner-lines: draw a line from the owner to one of the user's seats.
+export const OrgOwnerLineInputSchema = v.strictObject(
+  { seatId: IdSchema },
+  'An owner line is an object of seatId only',
+);
+
+export type OrgOwnerLineInput = v.InferOutput<typeof OrgOwnerLineInputSchema>;
+
+export const OrgOwnerLineViewSchema = v.object({
+  id: v.number(),
+  seatId: v.number(),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type OrgOwnerLineView = v.InferOutput<typeof OrgOwnerLineViewSchema>;
+
+// GET /org: the user's whole chart, seats, lines and owner lines each by id, and the owner's name
+// (the user's name) for the You node.
 export const OrgChartViewSchema = v.object({
   seats: v.array(OrgSeatViewSchema),
   lines: v.array(OrgLineViewSchema),
+  ownerLines: v.array(OrgOwnerLineViewSchema),
+  ownerName: v.string(),
 });
 
 export type OrgChartView = v.InferOutput<typeof OrgChartViewSchema>;
@@ -174,6 +200,14 @@ export interface OrgLineAttributes {
   kind: OrgLineKind;
   backBrief: boolean;
   closingChecklist: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface OrgOwnerLineAttributes {
+  id: number;
+  userId: number;
+  seatId: number;
   createdAt: Date;
   updatedAt: Date;
 }

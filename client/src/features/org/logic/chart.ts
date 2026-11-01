@@ -12,6 +12,10 @@ import { GAP_MIN, routeScene } from '@/components/canvas/routing';
  * server runs on every write (shared/utils/orgChart.ts); what is added here is what only a drawing
  * has: a delegate points down by at least GAP_MIN, seats keep room between them, and every line
  * must still have a clear path after the edit.
+ *
+ * A line from the owner (an owner line) is drawn like a delegate line but is not one: it changes
+ * only what the seat's agent is told, so it takes no part in the delegator, loop, depth or reach
+ * rules. It does count as a line that attaches a seat.
  */
 
 export const SEAT_W = 144;
@@ -19,8 +23,15 @@ export const SEAT_H = 56;
 /** Seats keep this much air between them. */
 const SEAT_AIR = 16;
 
-/** The owner is a landmark on the canvas: not a seat, so it has no row, no id and no lines. */
+/** The owner on the canvas: not a seat, so it has no row and no id. It is where owner lines start. */
 export const OWNER = 'owner';
+
+/** One end of a line being drawn: a seat's id, or the owner (the start of an owner line only). */
+export type LineEnd = number | typeof OWNER;
+
+/** What the owner is called when the account has no name. */
+export const ownerLabel = (ownerName: string): string =>
+  ownerName.trim() === '' ? 'You' : ownerName;
 
 export const snap8 = (value: number): number => Math.round(value / 8) * 8;
 
@@ -39,14 +50,23 @@ export interface DrawnLine {
   readonly kind: OrgLineKind;
 }
 
+/** A line from the owner to a seat. */
+export interface DrawnOwnerLine {
+  readonly id: number;
+  readonly seatId: number;
+}
+
 /** What the router and the legality checks read: seats placed on the canvas, and the lines. */
 export interface Drawing {
   readonly seats: ReadonlyArray<DrawnSeat>;
   readonly lines: ReadonlyArray<DrawnLine>;
+  readonly ownerLines: ReadonlyArray<DrawnOwnerLine>;
 }
 
 export const seatKey = (id: number): string => String(id);
 export const lineKey = (id: number): string => `l${id}`;
+/** Owner lines have ids of their own, so their scene key never meets a seat line's. */
+export const ownerLineKey = (id: number): string => `o${id}`;
 
 /* ---------- where seats sit ---------- */
 
@@ -83,12 +103,13 @@ export const chartDepth = (
   return seatIds.reduce((deepest, id) => Math.max(deepest, depthOf(id, parents) + 1), 0);
 };
 
-/** The seats with no delegate line in or out: attached to nothing. */
+/** The seats with no delegate line in or out and no line from the owner: attached to nothing. */
 export const unattachedIds = (
   seatIds: ReadonlyArray<number>,
   lines: ReadonlyArray<DrawnLine>,
+  ownerLines: ReadonlyArray<DrawnOwnerLine>,
 ): Set<number> => {
-  const attached = new Set<number>();
+  const attached = new Set<number>(ownerLines.map((line) => line.seatId));
   for (const line of lines) {
     if (line.kind === 'delegate') {
       attached.add(line.fromSeatId);
@@ -98,13 +119,14 @@ export const unattachedIds = (
   return new Set(seatIds.filter((id) => !attached.has(id)));
 };
 
-/** The seats that lose their last delegate line when `seatId` and every line to or from it go. */
+/** The seats that lose their last line when `seatId` and every line to or from it go. */
 export const unattachedByRemoving = (drawing: Drawing, seatId: number): Set<number> => {
   const ids = drawing.seats.map((seat) => seat.id).filter((id) => id !== seatId);
-  const before = unattachedIds(ids, drawing.lines);
+  const before = unattachedIds(ids, drawing.lines, drawing.ownerLines);
   const after = unattachedIds(
     ids,
     drawing.lines.filter((line) => line.fromSeatId !== seatId && line.toSeatId !== seatId),
+    drawing.ownerLines.filter((line) => line.seatId !== seatId),
   );
   return new Set([...after].filter((id) => !before.has(id)));
 };
@@ -160,7 +182,7 @@ export const placeSeats = (
 
 /**
  * The owner's box: a landmark centred over the seats and one gap above the highest, so no seat sits
- * on it. It has no lines, so nothing is routed to it.
+ * on it. Owner lines leave its bottom edge.
  */
 export const ownerBox = (seats: ReadonlyArray<DrawnSeat>): Box => {
   if (seats.length === 0) {
@@ -188,21 +210,27 @@ export interface DrawingScene {
 }
 
 export const sceneOf = (drawing: Drawing): DrawingScene => {
-  const names = new Map<string, string>();
-  // The owner is on the canvas as an obstacle only: no line starts or ends on it.
+  const names = new Map<string, string>([[OWNER, 'You']]);
   const boxes: Record<string, Box> = { [OWNER]: ownerBox(drawing.seats) };
   for (const seat of drawing.seats) {
     names.set(seatKey(seat.id), seat.name);
     boxes[seatKey(seat.id)] = { x: seat.x, y: seat.y, w: SEAT_W, h: SEAT_H };
   }
   const nameOf = (key: string): string => names.get(key) ?? key;
-  const delegates: Array<LineSpec> = drawing.lines
-    .filter((line) => line.kind === 'delegate')
-    .map((line) => ({
-      id: lineKey(line.id),
-      from: seatKey(line.fromSeatId),
-      to: seatKey(line.toSeatId),
-    }));
+  const delegates: Array<LineSpec> = [
+    ...drawing.ownerLines.map((line) => ({
+      id: ownerLineKey(line.id),
+      from: OWNER,
+      to: seatKey(line.seatId),
+    })),
+    ...drawing.lines
+      .filter((line) => line.kind === 'delegate')
+      .map((line) => ({
+        id: lineKey(line.id),
+        from: seatKey(line.fromSeatId),
+        to: seatKey(line.toSeatId),
+      })),
+  ];
   const consults: Array<LineSpec> = drawing.lines
     .filter((line) => line.kind === 'consult')
     .map((line) => ({
@@ -272,8 +300,8 @@ export type LineVerdict =
     };
 
 export interface Candidate {
-  readonly from: number;
-  readonly to: number;
+  readonly from: LineEnd;
+  readonly to: LineEnd;
   readonly kind: OrgLineKind;
 }
 
@@ -295,20 +323,63 @@ const refuse = (title: string, message: string, offerConsult = false): LineVerdi
 
 const withReason = (reason: LineRefusalReason): boolean => reason === 'upward' || reason === 'loop';
 
+/* Whether the drawing, with `draft` added, has a fault it did not have before. */
+const pathFault = (drawing: Drawing, draft: Drawing): LineVerdict | null => {
+  const [first] = faultsAdded(sceneOf(drawing), sceneOf(draft));
+  return first === undefined ? null : refuse('No clear path', first);
+};
+
+/**
+ * A line from the owner to `to`: a seat has at most one, and it is never a delegator, so only the
+ * duplicate and the routing can refuse it.
+ */
+const checkOwnerLine = (drawing: Drawing, to: number, route: boolean): LineVerdict => {
+  const target = drawing.seats.find((seat) => seat.id === to);
+  if (target === undefined) {
+    return refuse(refusalTitles.unknownSeat, 'No such seat');
+  }
+  if (drawing.ownerLines.some((line) => line.seatId === to)) {
+    return refuse(refusalTitles.duplicate, `${target.name} already reports to you.`);
+  }
+  if (route) {
+    const fault = pathFault(drawing, {
+      ...drawing,
+      ownerLines: [...drawing.ownerLines, { id: -1, seatId: to }],
+    });
+    if (fault !== null) {
+      return fault;
+    }
+  }
+  return {
+    ok: true,
+    message: `Release to make ${target.name} report to you. It keeps any delegate line it has from another seat.`,
+  };
+};
+
 /**
  * Whether `candidate` may be drawn now, and if not why, in words to show as they are. In order: the
- * shared chart rules, the drawing's own (a delegate must sit GAP_MIN
- * below its delegator), then (unless `route` is off, for a cheap pass over many seats) whether every
- * line still has a path with it in the chart.
+ * owner's rules (a line from the owner is an owner line; none may end on the owner or be a consult),
+ * the shared chart rules, the drawing's own (a delegate must sit GAP_MIN below its delegator), then
+ * (unless `route` is off, for a cheap pass over many seats) whether every line still has a path
+ * with it in the chart.
  */
 export const checkLine = (
   drawing: Drawing,
   candidate: Candidate,
   { route = true }: { route?: boolean } = {},
 ): LineVerdict => {
+  const { from, to, kind } = candidate;
+  if (kind === 'consult' && (from === OWNER || to === OWNER)) {
+    return refuse('Not an agent', 'You are not an agent. A consult line connects two agent seats.');
+  }
+  if (to === OWNER) {
+    return refuse('Points up', 'You are the top of the chart. A seat cannot delegate to you.');
+  }
+  if (from === OWNER) {
+    return checkOwnerLine(drawing, to, route);
+  }
   const names = new Map(drawing.seats.map((seat) => [seat.id, seat.name]));
   const nameOf = (id: number): string => names.get(id) ?? `seat ${id}`;
-  const { from, to, kind } = candidate;
   const chart: Chart = {
     seats: drawing.seats.map((seat) => ({ id: seat.id, name: seat.name })),
     lines: drawing.lines.map(({ id, fromSeatId, toSeatId, kind: lineKind }) => ({
@@ -334,13 +405,12 @@ export const checkLine = (
     }
   }
   if (route) {
-    const draft: Drawing = {
-      seats: drawing.seats,
+    const fault = pathFault(drawing, {
+      ...drawing,
       lines: [...drawing.lines, { id: -1, fromSeatId: from, toSeatId: to, kind }],
-    };
-    const [first] = faultsAdded(sceneOf(drawing), sceneOf(draft));
-    if (first !== undefined) {
-      return refuse('No clear path', first);
+    });
+    if (fault !== null) {
+      return fault;
     }
   }
   return {
@@ -443,6 +513,7 @@ export const drawingOf = (
   chart: {
     seats: ReadonlyArray<{ id: number; agentId: number; x: number | null; y: number | null }>;
     lines: ReadonlyArray<DrawnLine>;
+    ownerLines: ReadonlyArray<DrawnOwnerLine>;
   },
   nameOf: (agentId: number) => string,
   held: ReadonlyMap<number, { x: number; y: number }>,
@@ -459,5 +530,6 @@ export const drawingOf = (
       toSeatId,
       kind,
     })),
+    ownerLines: chart.ownerLines.map(({ id, seatId }) => ({ id, seatId })),
   };
 };

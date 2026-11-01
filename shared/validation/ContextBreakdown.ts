@@ -75,7 +75,8 @@ export const PerUseItemSchema = v.object({
 
 /*
  * One block of the hub's text about the agent's place in the org chart (claude/context/lineContext.ts),
- * sent in the system prompt. `kind` names the block (today only 'delegate'), `title` is what a UI
+ * sent in the system prompt. `kind` names the block (the key it is registered under in lineContext.ts's BLOCKS, such as
+ * 'owner' or 'delegate'), `title` is what a UI
  * labels it with, `text` is exactly what the model reads, and `tokens` is that text measured on its
  * own (null when the measuring failed), without the separator joining it to the part before it,
  * which the matching item's `tokens` adds. A session stores its blocks when it starts

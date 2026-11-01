@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { cx } from '@/lib/cx';
 
-import { SEAT_H, SEAT_W } from '../logic/chart';
+import { ownerLabel, SEAT_H, SEAT_W } from '../logic/chart';
 
 /** What a seat looks like while a line is dragged out: the start, a drop that works, or one that does not. */
 export type LinkRole =
@@ -42,32 +42,59 @@ interface SeatNodeProps extends BaseProps {
   readonly unattached: boolean;
 }
 
-/** The owner is a landmark: it takes a press to select it and nothing else. */
-type OwnerProps = Pick<BaseProps, 'x' | 'y' | 'selected' | 'onPress' | 'onKeyDown'>;
+/** The owner takes a press to select it, a drag from its bottom handle to draw an owner line, and a drop to refuse one. */
+interface OwnerProps extends Pick<
+  BaseProps,
+  'x' | 'y' | 'selected' | 'link' | 'onPress' | 'onKeyDown'
+> {
+  /** The account's name; empty when it has none. */
+  readonly name: string;
+  readonly onHandle: (event: PointerEvent<HTMLElement>) => void;
+}
 
 const handleBase =
   'absolute z-[5] hidden size-[11px] cursor-crosshair rounded-round bg-region before:absolute before:-inset-[7px] before:content-[""] group-hover/seat:block';
+
+type Shown = 'hover' | 'always' | 'never';
+const showClass: Record<Shown, string> = { always: 'block!', never: 'hidden!', hover: '' };
+
+/* The bottom handle, in the delegate line's colour: a seat's delegates, or the owner's seats. */
+const BottomHandle = ({
+  shown,
+  tip,
+  onPointerDown,
+}: {
+  readonly shown: Shown;
+  readonly tip: string;
+  readonly onPointerDown: (event: PointerEvent<HTMLElement>) => void;
+}): ReactElement => (
+  <i
+    data-handle="bottom"
+    title={tip}
+    onPointerDown={onPointerDown}
+    className={cx(
+      handleBase,
+      'bottom-[-6px] left-1/2 -ml-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-delegate)] hover:bg-line-delegate',
+      showClass[shown],
+    )}
+  />
+);
 
 /* The three handles: the bottom one delegates, the side ones consult, each in its line's colour. */
 const Handles = ({
   shown,
   onHandle,
 }: {
-  readonly shown: 'hover' | 'always' | 'never';
+  readonly shown: Shown;
   readonly onHandle: BaseProps['onHandle'];
 }): ReactElement => {
-  const show = { always: 'block!', never: 'hidden!', hover: '' }[shown];
+  const show = showClass[shown];
   return (
     <>
-      <i
-        data-handle="bottom"
-        title="Drag from here onto a seat to delegate work to it"
+      <BottomHandle
+        shown={shown}
+        tip="Drag from here onto a seat to delegate work to it"
         onPointerDown={(event) => onHandle('bottom', event)}
-        className={cx(
-          handleBase,
-          'bottom-[-6px] left-1/2 -ml-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-delegate)] hover:bg-line-delegate',
-          show,
-        )}
       />
       {(['left', 'right'] as const).map((side) => (
         <i
@@ -130,7 +157,7 @@ const surface = (
   );
 };
 
-const handlesFor = (link: LinkRole | null, selected: boolean): 'hover' | 'always' | 'never' => {
+const handlesFor = (link: LinkRole | null, selected: boolean): Shown => {
   if (link !== null) {
     return link.role === 'source' ? 'always' : 'never';
   }
@@ -147,7 +174,7 @@ const SeatTag = ({
 }): ReactElement | null => {
   if (unattached) {
     return (
-      <Tooltip content="Attached to nothing. Drag a line from another seat's bottom handle onto it to attach it.">
+      <Tooltip content="Attached to nothing. Drag a line from You or another seat's bottom handle onto it to attach it.">
         <Badge tabIndex={0} tone="neutral" size="sm" mono className="ml-auto">
           unattached
         </Badge>
@@ -203,14 +230,15 @@ export const SeatNode = (props: SeatNodeProps): ReactElement => {
   );
 };
 
-/** The owner: a landmark on the canvas. It has no handles and no lines. */
+/** The owner: the user, where owner lines start. It has a bottom handle and no side ones. */
 export const OwnerNode = (props: OwnerProps): ReactElement => {
-  const { x, y, selected, onPress, onKeyDown } = props;
+  const { x, y, selected, link, name, onPress, onHandle, onKeyDown } = props;
+  const label = ownerLabel(name);
   return (
     <div
       role="button"
       tabIndex={0}
-      aria-label="You, the owner"
+      aria-label={`${label}, the owner`}
       aria-pressed={selected}
       data-seat="owner"
       onPointerDown={onPress}
@@ -218,16 +246,21 @@ export const OwnerNode = (props: OwnerProps): ReactElement => {
       style={{ left: x, top: y, width: SEAT_W, height: SEAT_H }}
       className={cx(
         'group/seat absolute z-[2] flex cursor-default items-center gap-[9px] overflow-visible rounded-control px-2.5 whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-acc',
-        surface({ ...props, link: null, dragging: false, bad: false }),
+        surface({ selected, link, dragging: false, bad: false }),
       )}
     >
       <span className="rounded-round ring-1 ring-acc ring-inset">
-        <Avatar />
+        <Avatar {...(name.trim() === '' ? {} : { name })} />
       </span>
-      <div className="grid gap-1">
-        <b className="text-ui leading-[1.2] font-medium">You</b>
-        <small className="font-mono text-micro leading-[1.2] text-faint">owner</small>
+      <div className="grid min-w-0 gap-1">
+        <b className="truncate text-ui leading-[1.2] font-medium">{label}</b>
+        <small className="font-mono text-micro leading-[1.2] text-faint">you · owner</small>
       </div>
+      <BottomHandle
+        shown={handlesFor(link, selected)}
+        tip="Drag from here onto a seat to make it report to you"
+        onPointerDown={onHandle}
+      />
     </div>
   );
 };

@@ -1,7 +1,7 @@
 import type { PointerEvent } from 'react';
 import { useMemo, useState } from 'react';
 
-import { useCreateLine } from '../api/queries';
+import { useCreateLine, useCreateOwnerLine } from '../api/queries';
 import type { Candidate, LineVerdict } from '../logic/chart';
 import { checkLine, OWNER } from '../logic/chart';
 import type { EditorCore, End, Kind, Linking, Refusal } from './editorCore';
@@ -25,12 +25,14 @@ export interface LineDraw {
  * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult) onto
  * another seat. While it is dragged every seat shows whether it would take the line and the seat
  * under the pointer says why; on release a line the chart's rules allow is created (POST), and one
- * they refuse leaves its reason on screen. The owner has no handles and is never a line end.
+ * they refuse leaves its reason on screen. The owner has a bottom handle of its own: a drag from it
+ * is a delegate-kind drag that draws an owner line (POST /org/owner-lines) and is never a consult.
  */
 export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw => {
   const createLine = useCreateLine();
+  const createOwnerLine = useCreateOwnerLine();
   const [linking, setLinking] = useState<Linking | null>(null);
-  const { drawing, built, canvas, select, setRefusal, clearTransient } = core;
+  const { drawing, built, canvas, seats, select, notify, setRefusal, clearTransient } = core;
 
   const verdictFor = (candidate: Candidate): LineVerdict => checkLine(drawing, candidate);
 
@@ -38,19 +40,37 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     if (!verdict.ok) {
       return;
     }
+    const refuse = (error: unknown): void =>
+      setRefusal({
+        src,
+        target,
+        kind,
+        title: 'Refused',
+        message: messageOf(error),
+        offerConsult: false,
+      });
+    // checkLine never passes a line that ends on the owner; this narrows the type to match
+    if (target === OWNER) {
+      return;
+    }
+    if (src === OWNER) {
+      createOwnerLine.mutate(
+        { seatId: target },
+        {
+          onSuccess: (line) => {
+            select({ kind: 'ownerLine', id: line.id });
+            notify(`${seats.get(target)?.name ?? 'The seat'} now reports to you.`);
+          },
+          onError: refuse,
+        },
+      );
+      return;
+    }
     createLine.mutate(
       { fromSeatId: src, toSeatId: target, kind, backBrief: false, closingChecklist: true },
       {
         onSuccess: (line) => select({ kind: 'line', id: line.id }),
-        onError: (error) =>
-          setRefusal({
-            src,
-            target,
-            kind,
-            title: 'Refused',
-            message: messageOf(error),
-            offerConsult: false,
-          }),
+        onError: refuse,
       },
     );
   };
@@ -62,8 +82,8 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
         world.x <= box.x + box.w &&
         world.y >= box.y &&
         world.y <= box.y + box.h;
-      if (inside && key !== OWNER && Number(key) !== except) {
-        return Number(key);
+      if (inside && key !== String(except)) {
+        return key === OWNER ? OWNER : Number(key);
       }
     }
     return null;
@@ -90,7 +110,7 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     event.preventDefault();
     canvas.current?.focus();
     clearTransient();
-    select({ kind: 'seat', id: src });
+    select(src === OWNER ? { kind: 'owner' } : { kind: 'seat', id: src });
     const kind: Kind = side === 'bottom' ? 'delegate' : 'consult';
     const press = { x: event.clientX, y: event.clientY };
     let live = false;
@@ -133,7 +153,8 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     if (linkSrc === null || linkKind === null) {
       return out;
     }
-    for (const { id: key } of drawing.seats) {
+    const ends: Array<End> = [OWNER, ...drawing.seats.map((seat) => seat.id)];
+    for (const key of ends) {
       if (key !== linkSrc) {
         out.set(
           key,

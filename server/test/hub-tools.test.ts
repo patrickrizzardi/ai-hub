@@ -1483,7 +1483,8 @@ describe("the hub tools in an agent's context breakdown", () => {
   // count; a seat told to end with the closing checklist when its delegator's line has the switch
   // off, or not told which dispatching agent wants it; or a later chart edit rewriting what a
   // session already started was sent or granted, whether read from its breakdown or sent again when
-  // it is resumed (text and tools disagreeing).
+  // it is resumed (text and tools disagreeing). Owner line: a seat with one not told who it reports
+  // to, by the owner's name, or told it before the line is drawn.
   test(
     'a started session is sent the text about its own delegate lines and keeps it when the chart changes',
     async () => {
@@ -1492,7 +1493,9 @@ describe("the hub tools in an agent's context breakdown", () => {
         (await h.api(w.user, 'GET', `/api/v1/sessions/${sessionId}/context-breakdown`))
           .json as ContextBreakdown;
       const lineText = (run: Run): string | undefined =>
-        run.options.context.find((part) => part.source === 'lineContext')?.text;
+        run.options.context.find(
+          (part) => part.source === 'lineContext' && part.kind === 'delegate',
+        )?.text;
 
       const first = await startOwn(w.user, w.manager, w.alpha, 'GATE line-first');
       const original = lineText(first) ?? '';
@@ -1532,6 +1535,11 @@ describe("the hub tools in an agent's context breakdown", () => {
       const testerSeat = await seat(w.user, tester);
       await line(w.user, w.managerSeat, testerSeat);
       await line(w.user, w.managerSeat, testerSeat, 'consult');
+      // and the owner draws a line to the manager's seat
+      const ownerLine = await h.api(w.user, 'POST', '/api/v1/org/owner-lines', {
+        seatId: w.managerSeat,
+      });
+      expect(ownerLine.status).toBe(201);
       release('line-first');
       await until(() => (first.finished ? true : undefined));
       const second = await startOwn(w.user, w.manager, w.alpha, 'GATE line-second');
@@ -1546,7 +1554,20 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(second.options.hubTools?.names).toContain('mcp__hub__consult_agent');
       expect(resumed.options.hubTools?.names).toEqual(first.options.hubTools?.names);
       expect((await breakdownOf(first.sessionId)).lineContext[0]?.text).toBe(original);
-      expect((await breakdownOf(second.sessionId)).lineContext[0]?.text).toContain('Tester');
+      const stored = (await breakdownOf(second.sessionId)).lineContext;
+      expect(stored.find((block) => block.kind === 'delegate')?.text).toContain('Tester');
+      const { default: User } = await import('../database/models/User');
+      const name = (await User.findByPk(w.user))?.name ?? '';
+      expect(stored[0]).toMatchObject({ kind: 'owner', title: 'Who you report to' });
+      expect(stored[0]?.text).toBe(
+        [
+          '## Who you report to',
+          '',
+          `You report to ${name}, the person who owns this hub. Call them ${name}.`,
+          `When ${name} starts you directly, do the task you were given and nothing wider.`,
+          'You report up; you never assign work up.',
+        ].join('\n'),
+      );
       release('line-second');
       release('line-again');
     },

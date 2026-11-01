@@ -7,8 +7,10 @@ import {
   checkLine,
   dropRefusal,
   faultsAdded,
+  OWNER,
   placeSeats,
   unattachedByRemoving,
+  unattachedIds,
 } from './chart';
 
 const seat = (id: number, x: number, y: number): Drawing['seats'][number] => ({
@@ -18,16 +20,24 @@ const seat = (id: number, x: number, y: number): Drawing['seats'][number] => ({
   y,
 });
 
-// 1 → 2 → 3 down the left, 4 alone on the right
+// 1 → 2 → 3 down the left, 4 alone on the right and reporting to the owner, 5 alone below it
 const chart: Drawing = {
   seats: [seat(1, 0, 200), seat(2, 0, 400), seat(3, 0, 600), seat(4, 400, 200), seat(5, 400, 600)],
   lines: [
     { id: 10, fromSeatId: 1, toSeatId: 2, kind: 'delegate' },
     { id: 11, fromSeatId: 2, toSeatId: 3, kind: 'delegate' },
   ],
+  ownerLines: [{ id: 90, seatId: 4 }],
 };
 
-type Row = [string, Parameters<typeof checkLine>[1], string | 'ok'];
+// a seat that already has a delegator: the line from the owner is not a second one
+const delegated: Drawing = {
+  seats: [seat(1, 0, 200), seat(2, 400, 400)],
+  lines: [{ id: 10, fromSeatId: 1, toSeatId: 2, kind: 'delegate' }],
+  ownerLines: [],
+};
+
+type Row = [string, Parameters<typeof checkLine>[1], string | 'ok', Drawing?];
 
 const rows: Array<Row> = [
   ['a delegate loop', { from: 3, to: 1, kind: 'delegate' }, 'Makes a loop'],
@@ -39,12 +49,27 @@ const rows: Array<Row> = [
     { from: 3, to: 1, kind: 'consult' },
     'ok',
   ],
+  [
+    'a second line from the owner to one seat',
+    { from: OWNER, to: 4, kind: 'delegate' },
+    'Already there',
+  ],
+  [
+    'a line from the owner to a seat that has a delegator',
+    { from: OWNER, to: 2, kind: 'delegate' },
+    'ok',
+    delegated,
+  ],
+  ['a delegate line dropped on the owner', { from: 2, to: OWNER, kind: 'delegate' }, 'Points up'],
+  ['a consult line from the owner', { from: OWNER, to: 2, kind: 'consult' }, 'Not an agent'],
+  ['a consult line to the owner', { from: 2, to: OWNER, kind: 'consult' }, 'Not an agent'],
 ];
 
 // Bug: a delegate loop, a second delegator, or a line pointing up is accepted by the editor and the
-// server then refuses it after the drop. Tier: High (state logic).
-test.each(rows)('checkLine: %s', (_name, candidate, expected) => {
-  const verdict = checkLine(chart, candidate);
+// server then refuses it after the drop; or a line from the owner is refused as a second delegator,
+// or accepted where it ends on the owner or is a consult. Tier: High (state logic).
+test.each(rows)('checkLine: %s', (_name, candidate, expected, drawing = chart) => {
+  const verdict = checkLine(drawing, candidate);
   if (expected === 'ok') {
     expect(verdict.ok).toBe(true);
   } else {
@@ -108,4 +133,13 @@ test('unattachedByRemoving names only the seats left with no delegate line', () 
   expect([...unattachedByRemoving(chart, 1)]).toEqual([]);
   expect([...unattachedByRemoving(chart, 2)].sort()).toEqual([1, 3]);
   expect([...unattachedByRemoving(chart, 4)]).toEqual([]);
+});
+
+// Bug: a seat with a line from the owner is counted unattached (badge, header and toast) because
+// only delegate lines were read, or goes unattached when its delegator is removed. Tier: Medium
+// (feature).
+test('a line from the owner attaches a seat, including when its delegator is removed', () => {
+  expect([...unattachedIds([4, 5], [], chart.ownerLines)]).toEqual([5]);
+  const owned = { ...chart, ownerLines: [...chart.ownerLines, { id: 91, seatId: 3 }] };
+  expect([...unattachedByRemoving(owned, 2)]).toEqual([1]);
 });

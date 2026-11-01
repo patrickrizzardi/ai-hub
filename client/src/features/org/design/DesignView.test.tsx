@@ -9,7 +9,7 @@ import { TransportProvider } from '@/features/library/api/http';
 import { makeLibrary } from '@/features/library/testServer';
 import { afterEach, expect, test } from 'bun:test';
 
-import type { OrgChart, OrgLine } from '../api/types';
+import type { OrgChart, OrgLine, OrgOwnerLine } from '../api/types';
 import { OrgPage } from '../OrgPage';
 
 afterEach(cleanup);
@@ -36,6 +36,8 @@ const fakeHub = (refuseConsult: string): { transport: Transport; requests: Array
       { id: 2, agentId: 1, maxRunning: null, x: 40, y: 400, createdAt: stamp, updatedAt: stamp },
     ],
     lines: [],
+    ownerLines: [],
+    ownerName: 'Patrick',
   };
   const requests: Array<Recorded> = [];
   const json = (body: unknown, status = 200): Response =>
@@ -47,6 +49,20 @@ const fakeHub = (refuseConsult: string): { transport: Transport; requests: Array
     requests.push({ method, path, body });
     if (method === 'GET' && path === '/org') {
       return json(chart);
+    }
+    if (method === 'POST' && path === '/org/owner-lines') {
+      const line: OrgOwnerLine = {
+        id: chart.ownerLines.length + 1,
+        seatId: (body as Pick<OrgOwnerLine, 'seatId'>).seatId,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      chart.ownerLines.push(line);
+      return json(line, 201);
+    }
+    if (method === 'DELETE' && path.startsWith('/org/owner-lines/')) {
+      chart.ownerLines = chart.ownerLines.filter((row) => `/org/owner-lines/${row.id}` !== path);
+      return new Response(null, { status: 204 });
     }
     if (method === 'GET' && path === '/agents') {
       return json(library.agents);
@@ -117,6 +133,15 @@ const handleOf = async (seat: string, side: string): Promise<Element> => {
   return handle;
 };
 
+const ownerHandle = async (): Promise<Element> => {
+  const node = await screen.findByRole('button', { name: 'Patrick, the owner' });
+  const handle = node.querySelector('[data-handle="bottom"]');
+  if (handle === null) {
+    throw new Error('the owner has no bottom handle');
+  }
+  return handle;
+};
+
 const lineWrites = (requests: Array<Recorded>): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
 
@@ -148,5 +173,43 @@ test('drawing a delegate line saves it, and a refused drop says why', async () =
     expect(screen.getByRole('alert').textContent).toContain(
       'The planner already consults the executor.',
     ),
+  );
+});
+
+// Bug: a line from You is not saved or does not attach the seat, a second one onto the same seat is
+// sent to the server instead of refused where it was dropped, or removing it leaves the seat looking
+// attached. Tier: Medium (user flow writing to the chart).
+test('a line from You attaches a seat, a second is refused, and removing it leaves the seat unattached', async () => {
+  const hub = fakeHub('unused');
+  render(<Harness transport={hub.transport} />);
+  const planner = await screen.findByRole('button', { name: 'planner seat' });
+  expect(within(planner).getByText('unattached')).toBeDefined();
+
+  drag(await ownerHandle(), { x: 112, y: 228 });
+  await screen.findByRole('heading', { name: 'Line from you' });
+  expect(screen.getByRole('status').textContent).toBe('planner now reports to you.');
+  expect(within(planner).queryByText('unattached')).toBeNull();
+  const ownerWrites = (): Array<unknown> =>
+    hub.requests.filter((r) => r.method === 'POST' && r.path === '/org/owner-lines');
+  expect(ownerWrites().map((r) => (r as Recorded).body)).toEqual([{ seatId: 1 }]);
+
+  // the same seat again: refused on the spot with the reason, nothing sent
+  drag(await ownerHandle(), { x: 112, y: 228 });
+  expect((await screen.findByRole('alert')).textContent).toContain(
+    'planner already reports to you.',
+  );
+  expect(ownerWrites()).toHaveLength(1);
+
+  // the owner lists the seat; its row opens the line, and removing it leaves the seat unattached again
+  fireEvent.click(await screen.findByRole('button', { name: /Line to\s*planner/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Remove line' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status').textContent).toBe(
+      'Removed the line from you to planner. planner is unattached now.',
+    ),
+  );
+  expect(within(planner).getByText('unattached')).toBeDefined();
+  expect(hub.requests.some((r) => r.method === 'DELETE' && r.path === '/org/owner-lines/1')).toBe(
+    true,
   );
 });

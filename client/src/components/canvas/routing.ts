@@ -186,6 +186,33 @@ const plainRoutes = function* (port: Port, bottom: number, top: number): Generat
   }
 };
 
+/**
+ * Where each delegate line lands on its child's top edge: the middle when it is the only line into
+ * that child, else one port per line spread evenly across the edge, the line from further left
+ * taking the port further left so the lines do not cross. A child has more than one line into it
+ * when a seat takes a line from the owner as well as from its delegator.
+ */
+const landingXs = (
+  boxes: Readonly<Record<string, Box>>,
+  delegates: ReadonlyArray<LineSpec>,
+): Map<string, number> => {
+  const byChild = new Map<string, Array<LineSpec>>();
+  for (const spec of delegates) {
+    byChild.set(spec.to, [...(byChild.get(spec.to) ?? []), spec]);
+  }
+  const landing = new Map<string, number>();
+  for (const [childId, list] of byChild) {
+    const child = boxOf(boxes, childId);
+    const ordered = [...list].sort(
+      (a, b) => centreX(boxOf(boxes, a.from)) - centreX(boxOf(boxes, b.from)),
+    );
+    ordered.forEach((spec, i) => {
+      landing.set(spec.id, child.x + (child.w * (i + 1)) / (ordered.length + 1));
+    });
+  }
+  return landing;
+};
+
 /*
  * Delegate lines leave their parent's bottom edge, one port per line, spread evenly across the
  * edge. The ports are served straight lines first, then the left ones from the outside in, then the
@@ -198,6 +225,7 @@ const routeDelegates = (
   sink: Sink,
 ): void => {
   const { lines, errors, detours } = sink;
+  const landing = landingXs(ctx.boxes, delegates);
   const byParent = new Map<string, Array<LineSpec>>();
   for (const spec of delegates) {
     byParent.set(spec.from, [...(byParent.get(spec.from) ?? []), spec]);
@@ -215,7 +243,7 @@ const routeDelegates = (
     const bottom = parent.y + parent.h;
     const ports: Array<Port> = list.map((spec, i) => {
       const portX = parent.x + (parent.w * (i + 1)) / (list.length + 1);
-      const targetX = centreX(boxOf(ctx.boxes, spec.to));
+      const targetX = landing.get(spec.id) ?? centreX(boxOf(ctx.boxes, spec.to));
       return { spec, portX, targetX, straight: Math.abs(portX - targetX) < 0.75 };
     });
     const left = ports
