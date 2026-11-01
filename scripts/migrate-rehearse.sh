@@ -9,7 +9,7 @@
 #  1. asks the server service which database the hub uses (POSTGRES_DB, as `bun run migrate` reads
 #     it) and checks the postgres service is the server that database lives on;
 #  2. backs that database up with the postgres service's pg_dump (custom format), read-only, into
-#     backups/<database>-<UTC time>-<random>.dump under the checkout (gitignored, readable by this
+#     backups/<database>-<UTC time>-<random>.dump under the checkout (ignored by the backups/.gitignore this script writes, readable by this
 #     user only), and prints the path first. What pg_dump and pg_restore write to stderr goes to the
 #     .log beside the dump (readable by this user only), never to the screen: its DETAIL and CONTEXT
 #     lines carry rows. A failure prints only their "error:" lines (print_errors) and the log's path;
@@ -123,7 +123,9 @@ trap 'exit 143' TERM
 
 # 2. the backup, read-only on the real database. Only this user may read backups/ and what is in
 # it, the dumps of earlier runs included.
-if ! mkdir -p backups || ! chmod 700 backups ||
+# backups/ ignores itself: a .gitignore of '*' inside it keeps every dump and log out of git whatever
+# the repository's own .gitignore says, and out of a `git add .` run from the checkout root.
+if ! mkdir -p backups || ! chmod 700 backups || ! { [ -f backups/.gitignore ] || printf '*\n' >backups/.gitignore; } ||
   ! tightened=$(find backups -maxdepth 1 -type f \( -name '*.dump' -o -name '*.log' \) ! -perm 600 -print -exec chmod 600 {} + | wc -l); then
   echo "The rehearsal did not run: backups/ and the dumps in it could not be made readable by this user only." >&2
   exit 2
