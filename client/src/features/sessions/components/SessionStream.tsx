@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { AgentMessage, InterimLine } from '@/components/ui/AgentMessage';
 import { DispatchCard } from '@/components/ui/DispatchCard';
@@ -416,8 +416,8 @@ export const SessionStream = ({
     >
       <div
         className={cx(
-          'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start gap-3.5',
-          compact ? 'px-3 pt-2 pb-4' : 'px-6 pt-5 pb-7',
+          'mx-auto grid w-full max-w-[820px] grid-cols-[minmax(0,1fr)] content-start',
+          compact ? 'gap-0.5 px-3 pt-2 pb-4' : 'gap-3.5 px-6 pt-5 pb-7',
         )}
       >
         {transcript.isPending ? (
@@ -429,6 +429,11 @@ export const SessionStream = ({
           </InlineNotice>
         ) : null}
         {entries.map((entry) => {
+          // the pane follows one agent, named in its breadcrumb: its turns are one flat list of
+          // rows with the messages it got, not a header per turn
+          if (entry.kind !== 'user' && compact) {
+            return <Fragment key={entry.key}>{entry.parts.map(renderPart)}</Fragment>;
+          }
           if (entry.kind !== 'user') {
             return (
               <AgentMessage key={entry.key} name={name}>
