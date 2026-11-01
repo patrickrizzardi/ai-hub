@@ -105,6 +105,43 @@ export const pendingMigrations = (
   ahead: [...recorded].filter((name) => !onDisk.includes(name)).toSorted(),
 });
 
+// The SQLSTATE of the database error in `error`'s chain (Sequelize keeps the driver's error as
+// `parent` and `original`, wrappers keep theirs as `cause`), if there is one.
+const sqlStateOf = (error: unknown): string | undefined => {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (typeof current === 'object' && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const { code, parent, original, cause } = current as Record<string, unknown>;
+    if (typeof code === 'string' && /^[0-9A-Z]{5}$/.test(code)) return code;
+    current = parent ?? original ?? cause;
+  }
+  return undefined;
+};
+
+/*
+ * A failed migration's error as the rehearsal may print it: the SQLSTATE, when the database raised
+ * it, and the message with every quoted part removed and every DETAIL and CONTEXT line dropped.
+ * Postgres quotes the value it could not take ('invalid input syntax for type integer: "abc"', a
+ * value out of range) and puts the row a constraint refused in DETAIL, so either would print a cell
+ * of the real database. A quote left open removes everything after it. A value a migration's own
+ * code writes into its message without quotes is not caught.
+ */
+export const redactError = (error: unknown): string => {
+  const message = error instanceof Error ? error.message : String(error);
+  const unquoted = message.replaceAll(/'(?:[^']|'')*(?:'|$)|"(?:[^"]|"")*(?:"|$)/g, '<removed>');
+  const kept = unquoted
+    .split('\n')
+    .filter((line) => !/^\s*(?:DETAIL|CONTEXT)\b/.test(line))
+    .join(' ')
+    .trim();
+  const state = sqlStateOf(error);
+  return state === undefined ? kept : `SQLSTATE ${state}: ${kept}`;
+};
+
+// Whether `error` came from the database (so its message may carry a value of the data).
+export const isDatabaseError = (error: unknown): boolean => sqlStateOf(error) !== undefined;
+
 /*
  * The rehearsal process's marker. rehearsal-start.ts sets it before anything else in rehearse.ts
  * loads, and the rollback runner (rollback.ts, through rollback-guard.ts) refuses to load or run

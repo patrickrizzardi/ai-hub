@@ -9,20 +9,35 @@ import type { Declarations, Structure, TableRows } from '../database/rehearsal-v
  * More cases than the usual eight on purpose: each row is one rule of the verdict's contract (the
  * list in the module's header), and each rule is a way real data is lost with the rehearsal
  * saying PASSED. Review round 1's blocker was the rule "a surviving column's values changed",
- * missing; a table without a row for each rule is how one goes missing again.
+ * missing; review round 2 found five more things a migration could change unseen (a sequence reset
+ * or a table rebuilt behind its key, a default, a key that changed, a trigger switched off, a table
+ * made unlogged). A table without a row for each rule is how one goes missing again, so each of
+ * those has its row too, with the boundaries of the fail-closed rule (an empty table, a declared
+ * one) and of the sequence rule (already behind before the migration).
  */
+
+const ID_DEFAULT = "nextval('t_id_seq'::regclass)";
 
 const base: Structure = {
   tables: {
     t: {
       columns: {
-        id: { type: 'bigint', notNull: true, default: null },
+        id: { type: 'bigint', notNull: true, default: ID_DEFAULT },
         v: { type: 'text', notNull: false, default: null },
       },
       key: ['id'],
+      persistence: 'permanent',
+      rowSecurity: 'off',
     },
   },
-  constraints: { 't.t_pkey': { table: 't', definition: 'PRIMARY KEY (id)' } },
+  constraints: {
+    't.t_pkey': { table: 't', definition: 'PRIMARY KEY (id)', triggers: '' },
+    't.t_v_fkey': {
+      table: 't',
+      definition: 'FOREIGN KEY (v) REFERENCES u(v)',
+      triggers: 't enabled, u enabled',
+    },
+  },
   indexes: {
     't.t_v': {
       table: 't',
@@ -31,10 +46,22 @@ const base: Structure = {
     },
   },
   triggers: {
-    't.t_touch': { table: 't', definition: 'CREATE TRIGGER t_touch BEFORE UPDATE ON public.t' },
+    't.t_touch': {
+      table: 't',
+      definition: 'CREATE TRIGGER t_touch BEFORE UPDATE ON public.t',
+      enabled: 'enabled',
+    },
   },
   functions: { 'touch()': 'CREATE FUNCTION touch() ...' },
+  sequences: {
+    t_id_seq: { position: '3', increment: '1', owner: { table: 't', column: 'id', extreme: '3' } },
+  },
 };
+
+const table = base.tables['t'] as NonNullable<Structure['tables']['t']>;
+const withTable = (change: Partial<typeof table>): Structure['tables'] => ({
+  t: { ...table, ...change },
+});
 
 const same: TableRows = { before: 3, after: 3, lost: 0, gained: 0, changed: {}, compared: true };
 
@@ -46,7 +73,7 @@ const after = (change: (s: Structure) => Partial<Structure>): Structure => ({
 
 const withColumn = (s: Structure, column: string, value: unknown): Structure['tables'] => ({
   t: {
-    key: ['id'],
+    ...table,
     columns: Object.fromEntries(
       Object.entries({ ...s.tables['t']?.columns, [column]: value }).filter(
         ([, v]) => v !== undefined,
@@ -61,7 +88,19 @@ type Case = [
   rows: TableRows,
   step: Declarations,
   expected: { failures?: Array<string>; accepted?: Array<string>; notes?: Array<string> },
+  // the structure before the migration, when it is not `base`
+  before?: Structure,
 ];
+
+const NOT_MATCHED = 't: values of 3 rows not compared';
+
+// a database whose id sequence stood behind its column before the migration ran
+const alreadyBehind: Structure = {
+  ...base,
+  sequences: {
+    t_id_seq: { position: '3', increment: '1', owner: { table: 't', column: 'id', extreme: '5' } },
+  },
+};
 
 const cases: Array<Case> = [
   [
@@ -102,7 +141,7 @@ const cases: Array<Case> = [
   [
     'fails a column made nullable',
     after((s) => ({
-      tables: withColumn(s, 'id', { type: 'bigint', notNull: false, default: null }),
+      tables: withColumn(s, 'id', { type: 'bigint', notNull: false, default: ID_DEFAULT }),
     })),
     same,
     {},
@@ -159,7 +198,14 @@ const cases: Array<Case> = [
   ],
   [
     'fails a table gone with its rows',
-    { tables: {}, constraints: {}, indexes: {}, triggers: {}, functions: base.functions },
+    {
+      tables: {},
+      constraints: {},
+      indexes: {},
+      triggers: {},
+      functions: base.functions,
+      sequences: {},
+    },
     { ...same, after: 0, lost: 3, compared: false },
     {},
     {
@@ -167,14 +213,23 @@ const cases: Array<Case> = [
         't: table gone (not declared)',
         't: 3 rows lost (3 -> 0) (not declared)',
         't.t_pkey: constraint gone (not declared)',
+        't.t_v_fkey: constraint gone (not declared)',
         't.t_v: index gone (not declared)',
         't.t_touch: trigger gone (not declared)',
+        't_id_seq: sequence gone (it stood at 3) (not declared)',
       ],
     },
   ],
   [
     'accepts a declared table drop and loss, and what went with the table',
-    { tables: {}, constraints: {}, indexes: {}, triggers: {}, functions: base.functions },
+    {
+      tables: {},
+      constraints: {},
+      indexes: {},
+      triggers: {},
+      functions: base.functions,
+      sequences: {},
+    },
     { ...same, after: 0, lost: 3, compared: false },
     { declares: { tables: { t: 'replaced' } }, rowLoss: { t: { rows: 3, reason: 'replaced' } } },
     {
@@ -188,7 +243,10 @@ const cases: Array<Case> = [
   [
     'fails a redefined constraint, and accepts an index drop its step declares',
     after(() => ({
-      constraints: { 't.t_pkey': { table: 't', definition: 'PRIMARY KEY (id, v)' } },
+      constraints: {
+        ...base.constraints,
+        't.t_pkey': { table: 't', definition: 'PRIMARY KEY (id, v)', triggers: '' },
+      },
       indexes: {},
     })),
     same,
@@ -215,7 +273,11 @@ const cases: Array<Case> = [
     'fails a trigger redefined and a function gone',
     after(() => ({
       triggers: {
-        't.t_touch': { table: 't', definition: 'CREATE TRIGGER t_touch AFTER UPDATE ON public.t' },
+        't.t_touch': {
+          table: 't',
+          definition: 'CREATE TRIGGER t_touch AFTER UPDATE ON public.t',
+          enabled: 'enabled',
+        },
       },
       functions: {},
     })),
@@ -233,18 +295,25 @@ const cases: Array<Case> = [
     {
       tables: {
         ...withColumn(base, 'w', { type: 'int', notNull: false, default: null }),
-        u: { columns: {}, key: [] },
+        u: { columns: {}, key: [], persistence: 'permanent', rowSecurity: 'off' },
       },
-      constraints: { ...base.constraints, 'u.u_check': { table: 'u', definition: 'CHECK (true)' } },
+      constraints: {
+        ...base.constraints,
+        'u.u_check': { table: 'u', definition: 'CHECK (true)', triggers: '' },
+      },
       indexes: {
         ...base.indexes,
         't.t_w': { table: 't', definition: 'CREATE INDEX t_w', valid: true },
       },
       triggers: {
         ...base.triggers,
-        'u.u_touch': { table: 'u', definition: 'CREATE TRIGGER u_touch' },
+        'u.u_touch': { table: 'u', definition: 'CREATE TRIGGER u_touch', enabled: 'enabled' },
       },
       functions: { ...base.functions, 'other()': 'CREATE FUNCTION other()' },
+      sequences: {
+        ...base.sequences,
+        u_n_seq: { position: '0', increment: '1', owner: null },
+      },
     },
     { ...same, after: 5, gained: 2 },
     {},
@@ -259,29 +328,190 @@ const cases: Array<Case> = [
         't.t_w: index added',
         'u.u_touch: trigger added',
         'other(): function added',
+        'u_n_seq: sequence added',
       ],
     },
   ],
   [
-    'reports, and passes, a changed default and a table it could not compare',
+    'fails a changed default, naming the old and new text',
     after((s) => ({
       tables: withColumn(s, 'v', { type: 'text', notNull: false, default: "'x'::text" }),
     })),
-    { ...same, compared: false },
+    same,
+    {},
+    { failures: [`t.v: default changed from none to "'x'::text" (not declared)`] },
+  ],
+  [
+    'fails a sequence set back below its column (setval to 1)',
+    after(() => ({
+      sequences: {
+        t_id_seq: {
+          position: '1',
+          increment: '1',
+          owner: { table: 't', column: 'id', extreme: '3' },
+        },
+      },
+    })),
+    same,
+    {},
+    {
+      failures: [
+        't_id_seq: sequence moved back from 3 to 1 (not declared)',
+        't_id_seq: sequence at 1, behind t.id (3), so the next values it hands out are taken (not declared)',
+      ],
+    },
+  ],
+  [
+    'accepts a sequence moved back its step declares',
+    after(() => ({
+      sequences: {
+        t_id_seq: {
+          position: '2',
+          increment: '1',
+          owner: { table: 't', column: 'id', extreme: '2' },
+        },
+      },
+    })),
+    { ...same, after: 2, lost: 1 },
+    {
+      declares: { sequences: { t_id_seq: 'reused' } },
+      rowLoss: { t: { rows: 1, reason: 'gone' } },
+    },
+    {
+      failures: [],
+      accepted: [
+        't: 1 row lost (3 -> 2) (declared: gone)',
+        't_id_seq: sequence moved back from 3 to 2 (declared: reused)',
+      ],
+    },
+  ],
+  [
+    'fails a table rebuilt under its own name and constraint names, with a fresh serial',
+    after((s) => ({
+      tables: withColumn(s, 'id', {
+        type: 'bigint',
+        notNull: true,
+        default: "nextval('t_new_id_seq'::regclass)",
+      }),
+      sequences: {
+        t_new_id_seq: {
+          position: '0',
+          increment: '1',
+          owner: { table: 't', column: 'id', extreme: '3' },
+        },
+      },
+    })),
+    same,
+    {},
+    {
+      failures: [
+        `t.id: default changed from "${ID_DEFAULT}" to "nextval('t_new_id_seq'::regclass)" (not declared)`,
+        't_id_seq: sequence gone (it stood at 3) (not declared)',
+        't_new_id_seq: sequence at 0, behind t.id (3), so the next values it hands out are taken (not declared)',
+      ],
+      notes: ['t_new_id_seq: sequence added'],
+    },
+  ],
+  [
+    'reports, and passes, a sequence that was already behind its column before the migration',
+    alreadyBehind,
+    same,
     {},
     {
       failures: [],
       notes: [
-        "t.v: default none -> 'x'::text",
-        't: values not compared (no key to match its rows on both sides)',
+        't_id_seq: sequence at 3, behind t.id (5), so the next values it hands out are taken; it was already behind before this migration',
+      ],
+    },
+    alreadyBehind,
+  ],
+  [
+    'fails closed on a table with no key that held rows',
+    after(() => ({ tables: withTable({ key: [] }) })),
+    { ...same, compared: false },
+    {},
+    {
+      failures: [
+        `${NOT_MATCHED} (it has no primary key or unique index to match them on) (not declared)`,
+      ],
+    },
+    { ...base, tables: withTable({ key: [] }) },
+  ],
+  [
+    'passes a table with no key that held no rows',
+    after(() => ({ tables: withTable({ key: [] }) })),
+    { ...same, before: 0, after: 0, compared: false },
+    {},
+    { failures: [], notes: [] },
+    { ...base, tables: withTable({ key: [] }) },
+  ],
+  [
+    'accepts rows it cannot match when its step declares the table',
+    after((s) => ({ tables: withColumn(s, 'id', undefined) })),
+    { ...same, compared: false },
+    { declares: { tables: { t: 'rekeyed' }, columns: { 't.id': 'replaced' } } },
+    {
+      failures: [],
+      accepted: [
+        't.id: column dropped (declared: replaced)',
+        `${NOT_MATCHED} (its key (id) lost id) (declared: rekeyed)`,
+      ],
+    },
+  ],
+  [
+    'fails values rewritten under a widened key, matched on the key before',
+    after(() => ({ tables: withTable({ key: ['id', 'v'] }) })),
+    { ...same, changed: { v: 3 } },
+    {},
+    {
+      failures: ['t.v: 3 rows of 3 changed value (not declared)'],
+      notes: ['t: key (id) -> (id, v); rows matched on (id)'],
+    },
+  ],
+  [
+    'fails DISABLE TRIGGER ALL: a user trigger and a foreign key switched off',
+    after(() => ({
+      constraints: {
+        ...base.constraints,
+        't.t_v_fkey': {
+          table: 't',
+          definition: 'FOREIGN KEY (v) REFERENCES u(v)',
+          triggers: 't disabled, u enabled',
+        },
+      },
+      triggers: {
+        't.t_touch': {
+          table: 't',
+          definition: 'CREATE TRIGGER t_touch BEFORE UPDATE ON public.t',
+          enabled: 'disabled',
+        },
+      },
+    })),
+    same,
+    {},
+    {
+      failures: [
+        't.t_v_fkey: enforcing triggers changed from "t enabled, u enabled" to "t disabled, u enabled" (not declared)',
+        't.t_touch: trigger disabled (was enabled) (not declared)',
+      ],
+    },
+  ],
+  [
+    'fails a table made unlogged, or given row level security',
+    after(() => ({ tables: withTable({ persistence: 'unlogged', rowSecurity: 'on' }) })),
+    same,
+    {},
+    {
+      failures: [
+        't: made unlogged (was permanent), row level security on (was off) (not declared)',
       ],
     },
   ],
 ];
 
 describe('judge', () => {
-  test.each(cases)('%s', (_case, afterStructure, rows, step, expected) => {
-    const verdict = judge(base, afterStructure, { t: rows }, step);
+  test.each(cases)('%s', (_case, afterStructure, rows, step, expected, before = base) => {
+    const verdict = judge(before, afterStructure, { t: rows }, step);
     if (expected.failures !== undefined) expect(verdict.failures).toEqual(expected.failures);
     if (expected.accepted !== undefined) expect(verdict.accepted).toEqual(expected.accepted);
     if (expected.notes !== undefined) expect(verdict.notes).toEqual(expected.notes);

@@ -7,17 +7,30 @@
  * (migration-tests/step.ts), so a declaration covers only the migration that makes it.
  *
  * A failure, unless the step declares that very change:
- *  - a table gone (and every row it held, which rowLoss must declare as well);
- *  - a column dropped, retyped, made NOT NULL or made nullable;
+ *  - a table gone (and every row it held, which rowLoss must declare as well), made unlogged or
+ *    logged, or its row level security switched;
+ *  - a column dropped, retyped, made NOT NULL or made nullable, or its default changed (a default is
+ *    what every later insert that leaves the column out writes, so a changed one rewrites future
+ *    rows the way a backfill rewrites present ones);
  *  - a column that exists before and after holding a different value in any row that exists before
- *    and after (rows are matched on the table's key, so a value moving between rows counts);
+ *    and after. Rows are matched on the key the table had before the migration (its primary key,
+ *    else a unique index), so a value moving between rows counts, and so does a key that changed
+ *    while its columns survive;
+ *  - rows of a table with no key, or whose key's columns did not all survive: their values cannot be
+ *    compared, so the table fails closed when it held rows (declared under its table);
  *  - rows lost: rows whose key is gone, so a delete followed by an insert of as many rows is a loss.
  *    A declared loss must name the exact count, and any other count fails;
- *  - a constraint, index (one no constraint owns), user trigger or function gone or redefined.
+ *  - a constraint, index (one no constraint owns), user trigger or function gone or redefined; a
+ *    trigger disabled or switched to replica only or always; a constraint whose enforcing triggers
+ *    (a foreign key's) are switched the same way, as ALTER TABLE ... DISABLE TRIGGER ALL does;
+ *  - a sequence gone, moved back, or left below the highest value of the column it belongs to (the
+ *    next ids it hands out are taken: an insert with ON CONFLICT DO NOTHING then drops every new row
+ *    without an error, as usage's bulkCreate does).
  * Always a failure: an index that was valid before and is not after.
- * Reported, never a failure: rows gained, and tables, columns, constraints, indexes, triggers and
- * functions added; a column default changed (existing rows keep their values); a declaration with
- * nothing to match.
+ * Reported, never a failure: rows gained; tables, columns, constraints, indexes, triggers,
+ * functions and sequences added (a sequence added still fails when it starts below its column); a
+ * key that changed while its columns survived; a sequence whose owning column changed; a
+ * declaration with nothing to match.
  */
 
 export interface Column {
@@ -30,6 +43,10 @@ export interface Table {
   columns: Readonly<Record<string, Column>>;
   // the columns rows are matched on: the primary key, else a unique index; empty when it has neither
   key: ReadonlyArray<string>;
+  // 'permanent' or 'unlogged' (an unlogged table is emptied by a crash and not replicated)
+  persistence: string;
+  // row level security: 'off', 'on', or 'on, forced' (applied to the table's owner too)
+  rowSecurity: string;
 }
 
 // A constraint, index or trigger: the table it is on and its definition as Postgres prints it.
@@ -38,14 +55,37 @@ export interface Definition {
   definition: string;
 }
 
+export interface Constraint extends Definition {
+  // the triggers that enforce it (a foreign key's, on both tables), each table with whether they
+  // fire: "agentRules enabled, rules enabled"; empty for a constraint no trigger enforces
+  triggers: string;
+}
+
+export interface Trigger extends Definition {
+  // 'enabled', 'disabled', 'replica only' or 'always'
+  enabled: string;
+}
+
+export interface Sequence {
+  // the last value it handed out (one step before its start when it has handed out none), and its
+  // step, both as decimal text (a sequence is a bigint)
+  position: string;
+  increment: string;
+  // the column it belongs to (serial, identity or OWNED BY) and that column's highest value (lowest
+  // for a descending sequence), null on an empty table; null when it belongs to no column
+  owner: { table: string; column: string; extreme: string | null } | null;
+}
+
 export interface Structure {
   tables: Readonly<Record<string, Table>>;
   // keyed "table.name"
-  constraints: Readonly<Record<string, Definition>>;
+  constraints: Readonly<Record<string, Constraint>>;
   indexes: Readonly<Record<string, Definition & { valid: boolean }>>;
-  triggers: Readonly<Record<string, Definition>>;
+  triggers: Readonly<Record<string, Trigger>>;
   // keyed by signature, "name(argument types)"
   functions: Readonly<Record<string, string>>;
+  // keyed by name
+  sequences: Readonly<Record<string, Sequence>>;
 }
 
 // What happened to the rows of one table that existed before the migration.
@@ -57,8 +97,8 @@ export interface TableRows {
   // column -> rows (present before and after) whose value in it changed; columns present before and
   // after only
   changed: Readonly<Record<string, number>>;
-  // false when the rows could not be matched (no key, or a key that changed): lost and gained then
-  // come from the counts alone and no value was compared
+  // false when the rows could not be matched (no key before, or a key column gone): lost and gained
+  // then come from the counts alone and no value was compared
   compared: boolean;
 }
 
@@ -69,8 +109,9 @@ export interface Declarations {
   // table -> the exact number of rows the migration removes from it
   rowLoss?: Readonly<Record<string, { rows: number; reason: string }>>;
   declares?: {
+    // gone, made unlogged or logged, row level security switched, or rows that cannot be compared
     tables?: Readonly<Record<string, string>>;
-    // "table.column": dropped, retyped, nullability changed, or values rewritten
+    // "table.column": dropped, retyped, nullability or default changed, or values rewritten
     columns?: Readonly<Record<string, string>>;
     // "table.constraint"
     constraints?: Readonly<Record<string, string>>;
@@ -80,6 +121,8 @@ export interface Declarations {
     triggers?: Readonly<Record<string, string>>;
     // "name(argument types)"
     functions?: Readonly<Record<string, string>>;
+    // sequence name: gone, moved back, or below its column
+    sequences?: Readonly<Record<string, string>>;
   };
 }
 
@@ -119,12 +162,34 @@ const unlessDeclared = (j: Judging, kind: Kind, key: string, what: string): void
   }
 };
 
+// Whether a declared drop of `table` took the object with it.
+const goneWithTable = (j: Judging, table: string): boolean =>
+  j.goneTables.has(table) && j.declared.tables?.[table] !== undefined;
+
 const judgeTables = (j: Judging): void => {
-  for (const table of j.goneTables) unlessDeclared(j, 'tables', table, `${table}: table gone`);
+  for (const table of keysOf(j.before.tables)) {
+    const was = j.before.tables[table];
+    const now = j.after.tables[table];
+    if (was === undefined) continue;
+    if (now === undefined) {
+      unlessDeclared(j, 'tables', table, `${table}: table gone`);
+      continue;
+    }
+    const changes: Array<string> = [];
+    if (was.persistence !== now.persistence) {
+      changes.push(`made ${now.persistence} (was ${was.persistence})`);
+    }
+    if (was.rowSecurity !== now.rowSecurity) {
+      changes.push(`row level security ${now.rowSecurity} (was ${was.rowSecurity})`);
+    }
+    if (changes.length > 0) unlessDeclared(j, 'tables', table, `${table}: ${changes.join(', ')}`);
+  }
   for (const table of keysOf(j.after.tables)) {
     if (!(table in j.before.tables)) j.verdict.notes.push(`${table}: table added`);
   }
 };
+
+const defaultText = (value: string | null): string => (value === null ? 'none' : `"${value}"`);
 
 const judgeColumn = (j: Judging, key: string, old: Column, current: Column | undefined): void => {
   if (current === undefined) {
@@ -136,12 +201,12 @@ const judgeColumn = (j: Judging, key: string, old: Column, current: Column | und
   if (old.notNull !== current.notNull) {
     changes.push(current.notNull ? 'made NOT NULL' : 'made nullable');
   }
-  if (changes.length > 0) unlessDeclared(j, 'columns', key, `${key}: ${changes.join(', ')}`);
   if (old.default !== current.default) {
-    j.verdict.notes.push(
-      `${key}: default ${old.default ?? 'none'} -> ${current.default ?? 'none'}`,
+    changes.push(
+      `default changed from ${defaultText(old.default)} to ${defaultText(current.default)}`,
     );
   }
+  if (changes.length > 0) unlessDeclared(j, 'columns', key, `${key}: ${changes.join(', ')}`);
 };
 
 const judgeColumns = (j: Judging): void => {
@@ -179,6 +244,26 @@ const judgeLoss = (
   else j.verdict.failures.push(`${what}, but the step declares ${loss.rows}: ${loss.reason}`);
 };
 
+const columnList = (columns: ReadonlyArray<string>): string => `(${columns.join(', ')})`;
+
+// Why the rows of `table`, which exists before and after, could not be matched.
+const unmatchedBecause = (j: Judging, table: string): string => {
+  const key = j.before.tables[table]?.key ?? [];
+  if (key.length === 0) return 'it has no primary key or unique index to match them on';
+  const gone = key.filter((column) => !(column in (j.after.tables[table]?.columns ?? {})));
+  return `its key ${columnList(key)} lost ${gone.join(', ')}`;
+};
+
+// A key that changed while its columns survived: the rows were matched on the old one.
+const noteKeyChange = (j: Judging, table: string): void => {
+  const was = j.before.tables[table]?.key ?? [];
+  const now = j.after.tables[table]?.key;
+  if (now === undefined || was.join() === now.join()) return;
+  j.verdict.notes.push(
+    `${table}: key ${columnList(was)} -> ${now.length === 0 ? 'none' : columnList(now)}; rows matched on ${columnList(was)}`,
+  );
+};
+
 const judgeRows = (
   j: Judging,
   rows: RowsDiff,
@@ -193,9 +278,15 @@ const judgeRows = (
         `${table}: ${plural(change.gained, 'row')} gained (${change.before} -> ${change.after})`,
       );
     }
-    if (!change.compared && !j.goneTables.has(table) && change.before > 0) {
-      j.verdict.notes.push(
-        `${table}: values not compared (no key to match its rows on both sides)`,
+    if (j.goneTables.has(table)) continue;
+    if (change.compared) {
+      noteKeyChange(j, table);
+    } else if (change.before > 0) {
+      unlessDeclared(
+        j,
+        'tables',
+        table,
+        `${table}: values of ${plural(change.before, 'row')} not compared (${unmatchedBecause(j, table)})`,
       );
     }
     for (const column of keysOf(change.changed)) {
@@ -220,30 +311,29 @@ const judgeRows = (
   }
 };
 
-const judgeDefinitions = (
+// `stateChange` says what changed besides the definition (whether a trigger fires), if anything.
+const judgeDefinitions = <D extends Definition>(
   j: Judging,
-  kind: 'constraints' | 'indexes' | 'triggers',
-  label: string,
+  [kind, label]: ['constraints' | 'indexes' | 'triggers', string],
+  [was, now]: [Readonly<Record<string, D>>, Readonly<Record<string, D>>],
+  stateChange: (old: D, current: D) => string | undefined = () => undefined,
 ): void => {
-  const was = j.before[kind];
-  const now = j.after[kind];
   for (const key of keysOf(was)) {
     const old = was[key];
     const current = now[key];
     if (old === undefined) continue;
-    // a declared table drop takes its constraints, indexes and triggers with it
-    const goneWithTable =
-      j.goneTables.has(old.table) && j.declared.tables?.[old.table] !== undefined;
     if (current === undefined) {
-      if (!goneWithTable) unlessDeclared(j, kind, key, `${key}: ${label} gone`);
-    } else if (old.definition !== current.definition) {
-      unlessDeclared(
-        j,
-        kind,
-        key,
-        `${key}: ${label} changed from "${old.definition}" to "${current.definition}"`,
-      );
+      // a declared table drop takes its constraints, indexes and triggers with it
+      if (!goneWithTable(j, old.table)) unlessDeclared(j, kind, key, `${key}: ${label} gone`);
+      continue;
     }
+    const changes: Array<string> = [];
+    if (old.definition !== current.definition) {
+      changes.push(`${label} changed from "${old.definition}" to "${current.definition}"`);
+    }
+    const state = stateChange(old, current);
+    if (state !== undefined) changes.push(state);
+    if (changes.length > 0) unlessDeclared(j, kind, key, `${key}: ${changes.join(', ')}`);
   }
   for (const key of keysOf(now)) {
     if (!(key in was)) j.verdict.notes.push(`${key}: ${label} added`);
@@ -272,6 +362,69 @@ const judgeFunctions = (j: Judging): void => {
   }
 };
 
+// Whether `sequence` stands behind its column, so the next value it hands out is one that column
+// already holds: below its highest value when it counts up, above its lowest when it counts down.
+const behindColumn = ({ position, increment, owner }: Sequence): boolean => {
+  if (owner === null || owner.extreme === null) return false;
+  const [at, extreme] = [BigInt(position), BigInt(owner.extreme)];
+  return BigInt(increment) > 0n ? at < extreme : at > extreme;
+};
+
+// Whether `now` stands behind `was`, in the direction the sequence counts.
+const movedBack = (was: Sequence, now: Sequence): boolean => {
+  const step = BigInt(now.increment) > 0n ? 1n : -1n;
+  return (BigInt(now.position) - BigInt(was.position)) * step < 0n;
+};
+
+const ownerText = (owner: Sequence['owner']): string =>
+  owner === null ? 'no column' : `${owner.table}.${owner.column}`;
+
+const judgeSequences = (j: Judging): void => {
+  for (const name of keysOf(j.before.sequences)) {
+    const was = j.before.sequences[name];
+    const now = j.after.sequences[name];
+    if (was === undefined) continue;
+    if (now === undefined) {
+      if (was.owner === null || !goneWithTable(j, was.owner.table)) {
+        unlessDeclared(
+          j,
+          'sequences',
+          name,
+          `${name}: sequence gone (it stood at ${was.position})`,
+        );
+      }
+      continue;
+    }
+    if (movedBack(was, now)) {
+      unlessDeclared(
+        j,
+        'sequences',
+        name,
+        `${name}: sequence moved back from ${was.position} to ${now.position}`,
+      );
+    }
+    if (ownerText(was.owner) !== ownerText(now.owner)) {
+      j.verdict.notes.push(
+        `${name}: sequence belongs to ${ownerText(now.owner)} (was ${ownerText(was.owner)})`,
+      );
+    }
+  }
+  for (const name of keysOf(j.after.sequences)) {
+    const now = j.after.sequences[name];
+    if (now === undefined) continue;
+    const was = j.before.sequences[name];
+    if (was === undefined) j.verdict.notes.push(`${name}: sequence added`);
+    if (!behindColumn(now)) continue;
+    const what = `${name}: sequence at ${now.position}, behind ${ownerText(now.owner)} (${now.owner?.extreme}), so the next values it hands out are taken`;
+    // a sequence already behind before the migration is the database's state, not this migration's
+    if (was !== undefined && ownerText(was.owner) === ownerText(now.owner) && behindColumn(was)) {
+      j.verdict.notes.push(`${what}; it was already behind before this migration`);
+    } else {
+      unlessDeclared(j, 'sequences', name, what);
+    }
+  }
+};
+
 const noteUnused = (j: Judging): void => {
   for (const kind of [
     'tables',
@@ -280,6 +433,7 @@ const noteUnused = (j: Judging): void => {
     'indexes',
     'triggers',
     'functions',
+    'sequences',
   ] as const) {
     const reasons = j.declared[kind] ?? {};
     for (const key of keysOf(reasons)) {
@@ -307,11 +461,22 @@ export const judge = (
   judgeTables(j);
   judgeColumns(j);
   judgeRows(j, rows, step.rowLoss ?? {});
-  judgeDefinitions(j, 'constraints', 'constraint');
-  judgeDefinitions(j, 'indexes', 'index');
-  judgeDefinitions(j, 'triggers', 'trigger');
+  judgeDefinitions(
+    j,
+    ['constraints', 'constraint'],
+    [before.constraints, after.constraints],
+    (old, current) =>
+      old.triggers === current.triggers
+        ? undefined
+        : `enforcing triggers changed from "${old.triggers}" to "${current.triggers}"`,
+  );
+  judgeDefinitions(j, ['indexes', 'index'], [before.indexes, after.indexes]);
+  judgeDefinitions(j, ['triggers', 'trigger'], [before.triggers, after.triggers], (old, current) =>
+    old.enabled === current.enabled ? undefined : `trigger ${current.enabled} (was ${old.enabled})`,
+  );
   judgeIndexValidity(j);
   judgeFunctions(j);
+  judgeSequences(j);
   noteUnused(j);
   return j.verdict;
 };

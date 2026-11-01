@@ -1212,3 +1212,27 @@
 - **Why deferred** — A write tool that applies on call lets any holder rewrite agents, widen its own tools, or inject always-rules into every other agent's prompt. Approval before apply is the control, so the tools wait for the approval path instead of shipping without it. The owner's call.
 - **Cost later** — A pending-change record, an Inbox item kind with a diff per kind, apply on approval, and the mockup revision; the write tools are thin once that exists. The read tools need no rework.
 - **Trigger** — Building the first write tool (agent, rule or runbook), or building the Inbox page.
+
+## The rehearsal's declarations are coarse and it does not capture views, enums or other schemas
+
+- **What** — Four things the rehearsal (`scripts/migrate-rehearse.sh`, `server/database/rehearsal-*.ts`)
+  accepts today. (1) A declaration in a step excuses any change to the object it names: one column
+  entry covers a drop, a retype, a nullability change and rewritten values in every row; a constraint
+  or function declaration accepts any new definition (a redefined check declared like step 39 would
+  accept `CHECK (true)`). (2) An unused declaration is a note, not a failure, so the chain test shows
+  each declaration covers what changed, not that it is needed. (3) One `rowLoss` count has to match
+  both the chain test's seeds and the real database. (4) Views, materialized views, enums, domains,
+  extensions, policies, other schemas and column collation are not captured, and owners, privileges,
+  database settings, roles and live locks are not compared (the report header says so).
+- **Why deferred** — None of the 50 migrations needs any of it: no migration declares a row loss, none
+  creates a view, enum, domain, extension, policy or second schema, and each of the six declarations
+  was checked exact. Finer declarations (the kind of change plus the expected definition or count) and
+  capture for each new object kind are design work with no migration waiting on them.
+- **Cost later** — Moderate and additive: a `kind` and an expected definition or count on each
+  declaration, a failure for a declaration that matched nothing, and one catalog query per object
+  kind in `rehearsal-snapshot.ts`; until then a migration that changes one of these passes the
+  rehearsal with a note at most.
+- **Trigger** — The first migration that creates a view, materialized view, enum, domain, extension,
+  policy or schema other than public; the first step that declares a column, constraint or function
+  change or a `rowLoss`; or the first rehearsal on a database whose owners or privileges differ from
+  the scratch copy.

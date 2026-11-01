@@ -11,11 +11,13 @@
 #  2. backs that database up with the postgres service's pg_dump (custom format), read-only, into
 #     backups/<database>-<UTC time>-<random>.dump under the checkout (gitignored, readable by this
 #     user only), and prints the path first;
-#  3. creates a scratch database named hub_rehearsal_<time>_<random> (dropping any earlier run left)
-#     and restores the backup into it with pg_restore;
+#  3. creates a scratch database named hub_rehearsal_<time>_<random>, its time taken once the
+#     backup is done (dropping any an earlier run left), and restores the backup into it with
+#     pg_restore;
 #  4. applies the migrations the real database has not recorded to the scratch copy only, one at a
-#     time, through the repo's own runner, and judges each against its step's declarations: tables,
-#     columns, row counts, every value (matched by key), constraints, indexes, triggers and
+#     time, through the repo's own runner, and judges each against its step's declarations: tables
+#     (unlogged, row level security), columns (type, nullability, default), keys, row counts, every
+#     value (matched by key), sequences, constraints, indexes, triggers (and whether they fire) and
 #     functions before and after it (server/database/rehearse.ts);
 #  5. drops the scratch database whatever happened. The backup is kept.
 # Exit 0: nothing pending, or every pending migration applied and changed nothing its step does not
@@ -60,29 +62,26 @@ rehearse() { "${server[@]}" bun server/database/rehearse.ts "$@"; }
 
 # 1. which database, which user, which server (exit 2 when the database is ahead of this checkout)
 plan_out=$(rehearse plan) || exit $?
-real='' user='' system_id='' scratch=''
+real='' user='' system_id=''
 while IFS='=' read -r key value; do
   case "$key" in
     REAL) real=$value ;;
     USER) user=$value ;;
     SYSTEM_ID) system_id=$value ;;
-    SCRATCH) scratch=$value ;;
     *) ;;
   esac
 done <<<"$plan_out"
-for value in "$real" "$user" "$scratch"; do
+for value in "$real" "$user"; do
   if [[ ! $value =~ ^[A-Za-z0-9_]+$ ]]; then
     echo "The server named a database or user this script will not pass on: '$value'" >&2
     exit 2
   fi
 done
-# the same guard as rehearsal-guards.ts, again here because this script writes to the scratch too
-if [[ $scratch != hub_rehearsal_* || $scratch == "$real" ]]; then
-  echo "Refusing: '$scratch' is not a rehearsal scratch name distinct from '$real'" >&2
+if ! postgres_id=$("${compose[@]}" exec -T postgres psql -U "$user" -d "$real" -tAX \
+  -c 'SELECT system_identifier FROM pg_control_system()'); then
+  echo "The rehearsal did not run: the postgres service would not say which server it is." >&2
   exit 2
 fi
-postgres_id=$("${compose[@]}" exec -T postgres psql -U "$user" -d "$real" -tAX \
-  -c 'SELECT system_identifier FROM pg_control_system()')
 if [[ -z $system_id || $postgres_id != "$system_id" ]]; then
   echo "Refusing: the hub's database ($real) is not on the postgres service, so its pg_dump would back up something else" >&2
   exit 2
@@ -90,11 +89,15 @@ fi
 
 cat <<HEADER
 Migration rehearsal of $real
-Compared on a copy, migration by migration: tables; columns (type, nullability, default); rows
-(the count, and every value, matched by key); constraints; indexes; triggers; functions.
+Compared on a copy, migration by migration: tables (unlogged, row level security); columns (type,
+nullability, default); keys; rows (the count, and every value, matched on the key before); sequences
+(where each stands, against its column's highest value); constraints; indexes; triggers (and
+whether they fire); functions.
 Not compared, because the copy cannot show them: owners and privileges (restored with --no-owner
 --no-privileges), ALTER DATABASE settings, roles, and the real database's live locks and traffic
 (a migration that would wait on a lock, or run long under load, runs alone on the copy).
+Not compared yet: views, materialized views, enums, domains, extensions, row level security
+policies, schemas other than public, and collations.
 HEADER
 
 # Removes a partial backup, and drops the scratch copy once it exists, on any exit from here on.
@@ -118,9 +121,11 @@ trap 'exit 143' TERM
 
 # 2. the backup, read-only on the real database. Only this user may read backups/ and what is in
 # it, the dumps of earlier runs included.
-mkdir -p backups
-chmod 700 backups
-tightened=$(find backups -maxdepth 1 -type f -name '*.dump' ! -perm 600 -print -exec chmod 600 {} + | wc -l)
+if ! mkdir -p backups || ! chmod 700 backups ||
+  ! tightened=$(find backups -maxdepth 1 -type f -name '*.dump' ! -perm 600 -print -exec chmod 600 {} + | wc -l); then
+  echo "The rehearsal did not run: backups/ and the dumps in it could not be made readable by this user only." >&2
+  exit 2
+fi
 if ((tightened > 0)); then echo "Made $tightened earlier backup(s) in backups/ readable by this user only"; fi
 suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 backup="backups/$real-$(date -u +%Y%m%dT%H%M%SZ)-$suffix.dump"
@@ -141,7 +146,21 @@ rm -f -- "$partial"
 partial=''
 echo "Backed up $real ($(du -h "$backup" | cut -f1))"
 
-# 3. the scratch copy
+# 3. the scratch copy, named only now: a sweep counts a scratch's age from the time in its name, so
+# a name taken before a long dump would make this run's scratch look old to a run beside it
+if ! name_out=$(rehearse name); then
+  echo "The rehearsal did not run: no scratch name. The backup is kept: $top/$backup" >&2
+  exit 2
+fi
+scratch=''
+while IFS='=' read -r key value; do
+  if [[ $key == SCRATCH ]]; then scratch=$value; fi
+done <<<"$name_out"
+# the same guard as rehearsal-guards.ts, again here because this script writes to the scratch too
+if [[ ! $scratch =~ ^hub_rehearsal_[a-z0-9_]+$ || $scratch == "$real" ]]; then
+  echo "Refusing: '$scratch' is not a rehearsal scratch name distinct from '$real'" >&2
+  exit 2
+fi
 scratch_made=yes
 rehearse prepare "$scratch"
 if ! "${compose[@]}" exec -T postgres pg_restore --username="$user" --dbname="$scratch" \

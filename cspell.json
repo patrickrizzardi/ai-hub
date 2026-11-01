@@ -44,6 +44,13 @@
     "indisprimary",
     "indisunique",
     "objid",
+    "refclassid", // the catalog columns the snapshot reads for sequences and trigger states (pg_depend, pg_sequence, pg_trigger)
+    "refobjid",
+    "refobjsubid",
+    "seqrelid",
+    "tgconstraint",
+    "tgenabled",
+    "unlogged", // Postgres's UNLOGGED table, emptied on a crash and not replicated
     "ordinality", // WITH ORDINALITY, the SQL clause that numbers a set-returning function's rows
     "urandom", // /dev/urandom, where the rehearsal script draws a backup name's random suffix
     "dbname", // pg_dump's and pg_restore's --dbname flag (scripts/migrate-rehearse.sh)

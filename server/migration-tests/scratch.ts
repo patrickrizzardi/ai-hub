@@ -3,8 +3,7 @@ import type { Sequelize } from 'sequelize';
 import { adminQuery, serverConfig, withAdmin } from '../database/admin';
 import { CHAIN_PREFIX, scratchName, sweepStatus } from '../database/rehearsal-guards';
 import {
-  captureRows,
-  captureStructure,
+  capture,
   compareRows,
   dropRows,
   prepareSession,
@@ -114,17 +113,11 @@ export const judgeUp = async (
   step: Declarations,
   apply: () => Promise<void>,
 ): Promise<Verdict> => {
-  const before = await captureStructure(audit);
-  await captureRows(audit, before, 'rehearsal_rows_before');
+  const before = await capture(audit, 'rehearsal_rows_before', null);
   await apply();
-  const after = await captureStructure(audit);
-  await captureRows(audit, after, 'rehearsal_rows_after');
-  const rows = await compareRows(
-    audit,
-    ['rehearsal_rows_before', before],
-    ['rehearsal_rows_after', after],
-  );
-  await dropRows(audit, 'rehearsal_rows_before');
-  await dropRows(audit, 'rehearsal_rows_after');
-  return judge(before, after, rows, step);
+  const after = await capture(audit, 'rehearsal_rows_after', before);
+  const rows = await compareRows(audit, before, after);
+  await dropRows(audit, before);
+  await dropRows(audit, after);
+  return judge(before.structure, after.structure, rows, step);
 };

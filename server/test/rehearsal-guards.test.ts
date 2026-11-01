@@ -7,6 +7,7 @@ import {
   assertDistinct,
   assertScratchName,
   pendingMigrations,
+  redactError,
   scratchName,
   sweepStatus,
 } from '../database/rehearsal-guards';
@@ -134,6 +135,48 @@ describe('pendingMigrations', () => {
     ],
   ])('%s', (_case, recorded, expected) => {
     expect(pendingMigrations(onDisk, new Set(recorded))).toEqual(expected);
+  });
+});
+
+describe('redactError', () => {
+  // Bug caught: a failed migration printing a cell of the real database, which Postgres quotes in
+  // its message (a cast or range failure) or puts in DETAIL (the row a constraint refused).
+  test.each([
+    [
+      'removes a double-quoted value and names the SQLSTATE found down the chain',
+      Object.assign(new Error('invalid input syntax for type integer: "s3cret-42"'), {
+        cause: { parent: { code: '22P02' } },
+      }),
+      'SQLSTATE 22P02: invalid input syntax for type integer: <removed>',
+    ],
+    [
+      'removes a single-quoted value with a quote inside it',
+      Object.assign(new Error("value 'it''s s3cret' is out of range"), { code: '22003' }),
+      'SQLSTATE 22003: value <removed> is out of range',
+    ],
+    [
+      'drops DETAIL and CONTEXT lines',
+      Object.assign(
+        new Error(
+          'duplicate key value violates unique constraint "k"\nDETAIL:  Key (id)=(s3cret) already exists.\nCONTEXT:  SQL statement s3cret',
+        ),
+        { code: '23505' },
+      ),
+      'SQLSTATE 23505: duplicate key value violates unique constraint <removed>',
+    ],
+    [
+      'removes everything after a quote left open',
+      Object.assign(new Error('bad value "s3cret and the rest'), { code: 'XX000' }),
+      'SQLSTATE XX000: bad value <removed>',
+    ],
+    [
+      'keeps an error with no SQLSTATE, quotes removed',
+      new Error('No "s3cret" here'),
+      'No <removed> here',
+    ],
+  ])('%s', (_case, error, printed) => {
+    expect(redactError(error)).toBe(printed);
+    expect(redactError(error)).not.toContain('s3cret');
   });
 });
 

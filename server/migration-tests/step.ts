@@ -27,10 +27,14 @@ import type { Db } from './db';
  * migration's up the same way over the rows the steps seeded, so a declaration the migration does
  * not need, or a change it makes and does not declare, shows there first.
  *  - rowLoss: table -> the exact number of rows the up removes, and why. Any other count fails.
- *  - declares: by name, every table, column (dropped, retyped, nullability changed, or values
- *    rewritten), constraint, index, trigger and function the up removes or changes. Anything added
- *    needs no declaration.
- * A migration with neither may not lose a row, change a value or remove or redefine anything.
+ *  - declares: by name, every table (gone, made unlogged or logged, row level security switched,
+ *    or rows that cannot be matched on a key to compare), column (dropped, retyped, nullability or
+ *    default changed, or values rewritten), constraint (redefined, or its enforcing triggers
+ *    switched), index, trigger (redefined, disabled or re-enabled), function and sequence (gone,
+ *    moved back, or left behind its column) the up removes or changes. Anything added needs no
+ *    declaration.
+ * A migration with neither may not lose a row, change a value or a default, or remove, redefine
+ * or switch off anything.
  */
 export interface Step extends Declarations {
   seed?: (db: Db) => Promise<void>;

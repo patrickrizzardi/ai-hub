@@ -1,33 +1,44 @@
 import type pg from 'pg';
 import type {
   Column,
+  Constraint,
   Definition,
   RowsDiff,
+  Sequence,
   Structure,
   Table,
   TableRows,
+  Trigger,
 } from './rehearsal-verdict';
 
 /*
  * The two halves of a snapshot of the public schema, taken before and after a migration and
  * compared by rehearsal-verdict.ts:
- *  - the structure, from the catalog: every table's columns (type, nullability, default) and the
- *    key its rows are matched on, every constraint, every index no constraint owns (with whether it
- *    is valid), every user trigger and every function, each with Postgres's own printed definition;
+ *  - the structure, from the catalog: every table's columns (type, nullability, default), the key
+ *    its rows are matched on, whether it is unlogged and its row level security; every constraint
+ *    with the firing state of the triggers that enforce it, every index no constraint owns (with
+ *    whether it is valid), every user trigger with whether it fires, and every function, each with
+ *    Postgres's own printed definition; and every sequence with where it stands, its step, and the
+ *    column it belongs to with that column's highest value;
  *  - the rows, kept on the server: a temporary table holding, for every row of every table, the
  *    row's key and a hash of each column's value. compareRows matches the rows of two such tables on
- *    their key, so it can say which table lost or gained rows and, for each column present on both
- *    sides, in how many rows the value changed. No row ever comes back to the script; only counts do.
+ *    the key the table had before, so it can say which table lost or gained rows and, for each column
+ *    present on both sides, in how many rows the value changed. No row ever comes back to the
+ *    script; only counts do.
  *
  * Both run on one session (a temporary table lives on the connection that made it), which must be
- * a connection to the scratch database, never the real one: captureRows writes the temporary table.
+ * a connection to the scratch database, never the real one: capture writes the temporary table.
  * prepareSession fixes the settings the text form of a value depends on (time zone, date, interval
- * and float formats, bytea output), so the same value hashes the same both times.
+ * and float formats, bytea output) and the one the SQL written here is read under (string
+ * escapes), so the same value hashes the same both times.
  *
  * A row's key is its primary key, else the first unique index on plain columns; a row with a NULL
- * in its key is counted but not matched. A table with no such key, or whose key changed, is compared
- * by its row count alone (TableRows.compared). Each value is hashed from its text form with
- * hashtextextended (64 bits), so a changed value could pass only through a hash collision.
+ * in its key is counted but not matched. The rows after a migration are matched on the key the
+ * table had before it, as long as every column of that key still exists, so a migration that
+ * changes a table's key is still compared row by row. A table with no key before, or whose key lost
+ * a column, is compared by its row count alone (TableRows.compared false), which the verdict fails
+ * when the table held rows. Each value is hashed from its text form with hashtextextended
+ * (64 bits), so a changed value could pass only through a hash collision.
  */
 
 // A query on the snapshot's session: the rows it returned.
@@ -40,21 +51,59 @@ export const queryOn =
     (await client.query<R>(sql, params)).rows;
 
 const ident = (name: string): string => `"${name.replaceAll('"', '""')}"`;
-const literal = (text: string): string => `'${text.replaceAll("'", "''")}'`;
+// An escape string constant, read the same whatever standard_conforming_strings says.
+const literal = (text: string): string =>
+  `E'${text.replaceAll('\\', '\\\\').replaceAll("'", "''")}'`;
 
 export const prepareSession = async (query: Query): Promise<void> => {
   await query(
     `SET TimeZone TO 'UTC'; SET DateStyle TO 'ISO, YMD'; SET IntervalStyle TO 'postgres';
-     SET extra_float_digits TO 3; SET bytea_output TO 'hex'`,
+     SET extra_float_digits TO 3; SET bytea_output TO 'hex'; SET standard_conforming_strings TO on`,
   );
 };
 
 const TABLE_FILTER = `n."nspname" = 'public' AND r."relkind" IN ('r', 'p')`;
 
-export const captureStructure = async (query: Query): Promise<Structure> => {
+// A trigger's tgenabled, in words.
+const TRIGGER_STATE = `CASE t."tgenabled" WHEN 'O' THEN 'enabled' WHEN 'D' THEN 'disabled'
+  WHEN 'R' THEN 'replica only' WHEN 'A' THEN 'always' ELSE t."tgenabled"::text END`;
+
+// Where each sequence of `names` stands, and the highest (or lowest) value of the column it
+// belongs to. Names come from the catalog and are quoted; a sequence is read, never advanced.
+const sequenceStates = async (
+  query: Query,
+  sequences: Array<{
+    name: string;
+    increment: string;
+    table: string | null;
+    column: string | null;
+  }>,
+): Promise<Map<string, { last: string; called: boolean; extreme: string | null }>> => {
+  if (sequences.length === 0) return new Map();
+  const selects = sequences.map(({ name, increment, table, column }) => {
+    const extreme =
+      table === null || column === null
+        ? 'NULL::text'
+        : `(SELECT ${BigInt(increment) > 0n ? 'max' : 'min'}(o.${ident(column)})::text
+             FROM "public".${ident(table)} AS o)`;
+    return `SELECT ${literal(name)}::text AS "name", s."last_value"::text AS "last",
+              s."is_called" AS "called", ${extreme} AS "extreme"
+            FROM "public".${ident(name)} AS s`;
+  });
+  const rows = await query<{ name: string; last: string; called: boolean; extreme: string | null }>(
+    selects.join('\nUNION ALL\n'),
+  );
+  return new Map(rows.map((row) => [row.name, row]));
+};
+
+const captureStructure = async (query: Query): Promise<Structure> => {
   // one at a time: they share one connection
-  const tableRows = await query<{ table: string }>(
-    `SELECT r."relname" AS "table" FROM "pg_class" AS r
+  const tableRows = await query<{ table: string; persistence: string; rowSecurity: string }>(
+    `SELECT r."relname" AS "table",
+            CASE r."relpersistence" WHEN 'u' THEN 'unlogged' ELSE 'permanent' END AS "persistence",
+            CASE WHEN NOT r."relrowsecurity" THEN 'off' WHEN r."relforcerowsecurity" THEN 'on, forced'
+                 ELSE 'on' END AS "rowSecurity"
+       FROM "pg_class" AS r
          JOIN "pg_namespace" AS n ON n."oid" = r."relnamespace"
        WHERE ${TABLE_FILTER}`,
   );
@@ -82,9 +131,15 @@ export const captureStructure = async (query: Query): Promise<Structure> => {
        GROUP BY r."relname", i."indisprimary", ic."relname"
        ORDER BY r."relname", i."indisprimary" DESC, ic."relname"`,
   );
-  const constraintRows = await query<Definition & { name: string }>(
+  // with the firing state of the triggers that enforce each one, which live on both tables of a
+  // foreign key and which DISABLE TRIGGER ALL switches off
+  const constraintRows = await query<Constraint & { name: string }>(
     `SELECT r."relname" AS "table", c."conname" AS "name",
-              pg_get_constraintdef(c."oid") AS "definition"
+              pg_get_constraintdef(c."oid") AS "definition",
+              coalesce((SELECT string_agg(DISTINCT tr."relname" || ' ' || ${TRIGGER_STATE}, ', '
+                                          ORDER BY tr."relname" || ' ' || ${TRIGGER_STATE})
+                        FROM "pg_trigger" AS t JOIN "pg_class" AS tr ON tr."oid" = t."tgrelid"
+                        WHERE t."tgconstraint" = c."oid"), '') AS "triggers"
        FROM "pg_constraint" AS c JOIN "pg_class" AS r ON r."oid" = c."conrelid"
          JOIN "pg_namespace" AS n ON n."oid" = r."relnamespace"
        WHERE ${TABLE_FILTER}`,
@@ -100,9 +155,9 @@ export const captureStructure = async (query: Query): Promise<Structure> => {
          WHERE c."conindid" = i."indexrelid" AND c."conrelid" = i."indrelid"
            AND c."contype" IN ('p', 'u', 'x'))`,
   );
-  const triggerRows = await query<Definition & { name: string }>(
+  const triggerRows = await query<Trigger & { name: string }>(
     `SELECT r."relname" AS "table", t."tgname" AS "name",
-              pg_get_triggerdef(t."oid") AS "definition"
+              pg_get_triggerdef(t."oid") AS "definition", ${TRIGGER_STATE} AS "enabled"
        FROM "pg_trigger" AS t JOIN "pg_class" AS r ON r."oid" = t."tgrelid"
          JOIN "pg_namespace" AS n ON n."oid" = r."relnamespace"
        WHERE ${TABLE_FILTER} AND NOT t."tgisinternal"`,
@@ -115,6 +170,31 @@ export const captureStructure = async (query: Query): Promise<Structure> => {
          AND NOT EXISTS (SELECT 1 FROM "pg_depend" AS d
                          WHERE d."objid" = p."oid" AND d."deptype" = 'e')`,
   );
+  // every sequence of the schema, with the integer column of a public table it belongs to (a
+  // serial's or identity's, or OWNED BY), if any
+  const sequenceRows = await query<{
+    name: string;
+    increment: string;
+    table: string | null;
+    column: string | null;
+  }>(
+    `SELECT s."relname" AS "name", q."seqincrement"::text AS "increment",
+            o."table", o."column"
+       FROM "pg_class" AS s JOIN "pg_namespace" AS n ON n."oid" = s."relnamespace"
+         JOIN "pg_sequence" AS q ON q."seqrelid" = s."oid"
+         LEFT JOIN LATERAL (
+           SELECT r."relname" AS "table", a."attname" AS "column"
+           FROM "pg_depend" AS d JOIN "pg_class" AS r ON r."oid" = d."refobjid"
+             JOIN "pg_namespace" AS rn ON rn."oid" = r."relnamespace"
+             JOIN "pg_attribute" AS a ON a."attrelid" = r."oid" AND a."attnum" = d."refobjsubid"
+           WHERE d."classid" = 'pg_class'::regclass AND d."objid" = s."oid"
+             AND d."refclassid" = 'pg_class'::regclass AND d."refobjsubid" > 0
+             AND d."deptype" IN ('a', 'i') AND rn."nspname" = 'public'
+             AND a."atttypid" IN ('smallint'::regtype, 'integer'::regtype, 'bigint'::regtype)
+           LIMIT 1) AS o ON true
+       WHERE n."nspname" = 'public' AND s."relkind" = 'S'`,
+  );
+  const states = await sequenceStates(query, sequenceRows);
 
   const columns = new Map<string, Record<string, Column>>(tableRows.map((row) => [row.table, {}]));
   for (const { table, column, type, notNull, default: fallback } of columnRows) {
@@ -126,28 +206,55 @@ export const captureStructure = async (query: Query): Promise<Structure> => {
     if (!keys.has(table)) keys.set(table, keyColumns);
   }
   const tables: Record<string, Table> = {};
-  for (const [table, list] of [...columns].toSorted(([a], [b]) => a.localeCompare(b))) {
-    tables[table] = { columns: list, key: keys.get(table) ?? [] };
+  for (const { table, persistence, rowSecurity } of tableRows.toSorted((a, b) =>
+    a.table.localeCompare(b.table),
+  )) {
+    tables[table] = {
+      columns: columns.get(table) ?? {},
+      key: keys.get(table) ?? [],
+      persistence,
+      rowSecurity,
+    };
   }
+  const sorted = <V>(entries: Array<readonly [string, V]>): Record<string, V> =>
+    Object.fromEntries(entries.toSorted(([a], [b]) => a.localeCompare(b)));
   const byKey = <R extends { table: string; name: string }, V>(
     rows: Array<R>,
     value: (row: R) => V,
   ): Record<string, V> =>
-    Object.fromEntries(
-      rows
-        .map((row) => [`${row.table}.${row.name}`, value(row)] as const)
-        .toSorted(([a], [b]) => a.localeCompare(b)),
-    );
+    sorted(rows.map((row) => [`${row.table}.${row.name}`, value(row)] as const));
+  const sequences = sorted(
+    sequenceRows.map(({ name, increment, table, column }) => {
+      const state = states.get(name);
+      const last = BigInt(state?.last ?? '0');
+      // a sequence that has handed out nothing (or was reset with is_called false) stands one step
+      // before the value it hands out next
+      const position = state?.called === true ? last : last - BigInt(increment);
+      const owner =
+        table === null || column === null
+          ? null
+          : { table, column, extreme: state?.extreme ?? null };
+      return [
+        name,
+        { position: position.toString(), increment, owner } satisfies Sequence,
+      ] as const;
+    }),
+  );
   return {
     tables,
-    constraints: byKey(constraintRows, ({ table, definition }) => ({ table, definition })),
+    constraints: byKey(constraintRows, ({ table, definition, triggers }) => ({
+      table,
+      definition,
+      triggers,
+    })),
     indexes: byKey(indexRows, ({ table, definition, valid }) => ({ table, definition, valid })),
-    triggers: byKey(triggerRows, ({ table, definition }) => ({ table, definition })),
-    functions: Object.fromEntries(
-      functionRows
-        .map((row) => [row.signature, row.definition] as const)
-        .toSorted(([a], [b]) => a.localeCompare(b)),
-    ),
+    triggers: byKey(triggerRows, ({ table, definition, enabled }) => ({
+      table,
+      definition,
+      enabled,
+    })),
+    functions: sorted(functionRows.map((row) => [row.signature, row.definition] as const)),
+    sequences,
   };
 };
 
@@ -158,95 +265,123 @@ const assertTempName = (name: string): void => {
   }
 };
 
-// One SELECT of a table's rows as (table, key, hashes): see the header.
-const rowsOf = (table: string, { columns, key }: Table): string => {
-  const names = Object.keys(columns);
-  const keyText =
-    key.length === 0
-      ? 'NULL::text'
-      : `CASE WHEN ${key.map((column) => `t.${ident(column)} IS NULL`).join(' OR ')} THEN NULL
+// The key the rows of `current` are matched on against `previous`: the key the table had before,
+// when it had one and every column of it still exists; null when the rows cannot be matched.
+const matchKey = (
+  previous: Table | undefined,
+  current: Table | undefined,
+): ReadonlyArray<string> | null => {
+  if (previous === undefined || current === undefined || previous.key.length === 0) return null;
+  return previous.key.every((column) => column in current.columns) ? previous.key : null;
+};
+
+// A row's key as text, NULL when any of its columns is NULL (or when there is no key).
+const keyText = (key: ReadonlyArray<string> | null): string =>
+  key === null || key.length === 0
+    ? 'NULL::text'
+    : `CASE WHEN ${key.map((column) => `t.${ident(column)} IS NULL`).join(' OR ')} THEN NULL
          ELSE ROW(${key.map((column) => `t.${ident(column)}`).join(', ')})::text END`;
+
+/*
+ * One SELECT of a table's rows as (table, key, previous key, hashes): "k" on the table's own key,
+ * which the next comparison matches against, and "k0" on the key of the capture before, which this
+ * one is compared with.
+ */
+const rowsOf = (table: string, shape: Table, previousKey: ReadonlyArray<string> | null): string => {
+  const names = Object.keys(shape.columns);
   const hashes =
     names.length === 0
       ? `'{}'::jsonb`
       : `jsonb_object(ARRAY[${names.map(literal).join(', ')}]::text[],
            ARRAY[${names.map((column) => `hashtextextended(t.${ident(column)}::text, 0)::text`).join(', ')}]::text[])`;
-  return `SELECT ${literal(table)}::text AS "tbl", ${keyText} AS "k", ${hashes} AS "h"
+  return `SELECT ${literal(table)}::text AS "tbl", ${keyText(shape.key)} AS "k",
+                 ${keyText(previousKey)} AS "k0", ${hashes} AS "h"
           FROM "public".${ident(table)} AS t`;
 };
 
-// Writes every row's key and column hashes into the temporary table `name` (see the header).
-export const captureRows = async (
+// A snapshot: its structure, and the temporary table holding its rows.
+export interface Capture {
+  rows: string;
+  structure: Structure;
+  // the structure of the capture this one is compared with, whose keys its rows carry as "k0"
+  previous: Structure | null;
+}
+
+// Snapshots the database into the temporary table `name`, its rows also keyed for comparison with
+// `previous` (the capture before the migration), when there is one (see the header).
+export const capture = async (
   query: Query,
-  structure: Structure,
   name: string,
-): Promise<void> => {
+  previous: Capture | null,
+): Promise<Capture> => {
   assertTempName(name);
-  const selects = Object.entries(structure.tables).map(([table, shape]) => rowsOf(table, shape));
+  const structure = await captureStructure(query);
+  const selects = Object.entries(structure.tables).map(([table, shape]) =>
+    rowsOf(table, shape, matchKey(previous?.structure.tables[table], shape)),
+  );
   await query(`DROP TABLE IF EXISTS pg_temp.${ident(name)}`);
   await query(
     selects.length === 0
-      ? `CREATE TEMPORARY TABLE ${ident(name)} ("tbl" text, "k" text, "h" jsonb)`
+      ? `CREATE TEMPORARY TABLE ${ident(name)} ("tbl" text, "k" text, "k0" text, "h" jsonb)`
       : `CREATE TEMPORARY TABLE ${ident(name)} AS ${selects.join('\nUNION ALL\n')}`,
   );
   // autovacuum never analyzes a temporary table; the planner needs its size for the joins below
   await query(`ANALYZE ${ident(name)}`);
+  return { rows: name, structure, previous: previous?.structure ?? null };
 };
 
-// Rows per table in the captureRows table `name`.
-export const countRows = async (query: Query, name: string): Promise<Map<string, number>> => {
-  assertTempName(name);
+// Rows per table in a capture.
+export const countRows = async (query: Query, of: Capture): Promise<Map<string, number>> => {
+  assertTempName(of.rows);
   const rows = await query<{ tbl: string; n: number }>(
-    `SELECT "tbl", count(*)::int AS "n" FROM ${ident(name)} GROUP BY "tbl"`,
+    `SELECT "tbl", count(*)::int AS "n" FROM ${ident(of.rows)} GROUP BY "tbl"`,
   );
   return new Map(rows.map((row) => [row.tbl, row.n]));
 };
 
-export const dropRows = async (query: Query, name: string): Promise<void> => {
-  assertTempName(name);
-  await query(`DROP TABLE IF EXISTS pg_temp.${ident(name)}`);
+export const dropRows = async (query: Query, of: Capture): Promise<void> => {
+  assertTempName(of.rows);
+  await query(`DROP TABLE IF EXISTS pg_temp.${ident(of.rows)}`);
 };
 
-const sameKey = (a: Table | undefined, b: Table | undefined): boolean =>
-  a !== undefined &&
-  b !== undefined &&
-  a.key.length > 0 &&
-  a.key.length === b.key.length &&
-  a.key.every((column, i) => b.key[i] === column);
-
-// What happened to the rows of each table of `before`, from two captureRows tables.
+// What happened to the rows of each table of `before`, from two captures, `after` taken with
+// `before` as its previous.
 export const compareRows = async (
   query: Query,
-  [beforeName, before]: [name: string, structure: Structure],
-  [afterName, after]: [name: string, structure: Structure],
+  before: Capture,
+  after: Capture,
 ): Promise<RowsDiff> => {
-  assertTempName(beforeName);
-  assertTempName(afterName);
-  const b = ident(beforeName);
-  const a = ident(afterName);
+  if (after.previous !== before.structure) {
+    throw new Error('The capture after a migration was not keyed against the capture before it');
+  }
+  assertTempName(before.rows);
+  assertTempName(after.rows);
+  const b = ident(before.rows);
+  const a = ident(after.rows);
   const countsBefore = await query<{ tbl: string; total: number; unkeyed: number }>(
     `SELECT "tbl", count(*)::int AS "total", count(*) FILTER (WHERE "k" IS NULL)::int AS "unkeyed"
        FROM ${b} GROUP BY "tbl"`,
   );
   const countsAfter = await query<{ tbl: string; total: number; unkeyed: number }>(
-    `SELECT "tbl", count(*)::int AS "total", count(*) FILTER (WHERE "k" IS NULL)::int AS "unkeyed"
+    `SELECT "tbl", count(*)::int AS "total", count(*) FILTER (WHERE "k0" IS NULL)::int AS "unkeyed"
        FROM ${a} GROUP BY "tbl"`,
   );
   const lost = await query<{ tbl: string; n: number }>(
     `SELECT x."tbl", count(*)::int AS "n" FROM ${b} AS x
        WHERE x."k" IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM ${a} AS y WHERE y."tbl" = x."tbl" AND y."k" = x."k")
+         AND NOT EXISTS (SELECT 1 FROM ${a} AS y WHERE y."tbl" = x."tbl" AND y."k0" = x."k")
        GROUP BY x."tbl"`,
   );
+  // rows with a key no row before had, and the second and later rows on a key one row before had
+  // (a key that was widened lets several rows share the old one)
   const gained = await query<{ tbl: string; n: number }>(
-    `SELECT y."tbl", count(*)::int AS "n" FROM ${a} AS y
-       WHERE y."k" IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM ${b} AS x WHERE x."tbl" = y."tbl" AND x."k" = y."k")
+    `SELECT y."tbl", (count(y."k0") - count(DISTINCT x."k"))::int AS "n"
+       FROM ${a} AS y LEFT JOIN ${b} AS x ON x."tbl" = y."tbl" AND x."k" = y."k0"
        GROUP BY y."tbl"`,
   );
   const changed = await query<{ tbl: string; column: string; n: number }>(
-    `SELECT x."tbl", e."key" AS "column", count(*)::int AS "n"
-       FROM ${b} AS x JOIN ${a} AS y ON y."tbl" = x."tbl" AND y."k" = x."k"
+    `SELECT x."tbl", e."key" AS "column", count(DISTINCT x."k")::int AS "n"
+       FROM ${b} AS x JOIN ${a} AS y ON y."tbl" = x."tbl" AND y."k0" = x."k"
          CROSS JOIN LATERAL jsonb_each(x."h") AS e
        WHERE y."h" ? e."key" AND (y."h" -> e."key") IS DISTINCT FROM e."value"
        GROUP BY x."tbl", e."key"`,
@@ -258,23 +393,11 @@ export const compareRows = async (
   const lostBy = tally(lost);
   const gainedBy = tally(gained);
   const diff: Record<string, TableRows> = {};
-  for (const table of Object.keys(before.tables)) {
+  for (const table of Object.keys(before.structure.tables)) {
     const total = was.get(table)?.total ?? 0;
-    const totalAfter = table in after.tables ? (now.get(table)?.total ?? 0) : 0;
-    if (sameKey(before.tables[table], after.tables[table])) {
-      const unkeyed = was.get(table)?.unkeyed ?? 0;
-      const unkeyedAfter = now.get(table)?.unkeyed ?? 0;
-      diff[table] = {
-        before: total,
-        after: totalAfter,
-        lost: (lostBy.get(table)?.n ?? 0) + Math.max(0, unkeyed - unkeyedAfter),
-        gained: (gainedBy.get(table)?.n ?? 0) + Math.max(0, unkeyedAfter - unkeyed),
-        changed: Object.fromEntries(
-          changed.filter((row) => row.tbl === table).map((row) => [row.column, row.n]),
-        ),
-        compared: true,
-      };
-    } else {
+    const current = after.structure.tables[table];
+    const totalAfter = current === undefined ? 0 : (now.get(table)?.total ?? 0);
+    if (matchKey(before.structure.tables[table], current) === null) {
       diff[table] = {
         before: total,
         after: totalAfter,
@@ -283,7 +406,20 @@ export const compareRows = async (
         changed: {},
         compared: false,
       };
+      continue;
     }
+    const unkeyed = was.get(table)?.unkeyed ?? 0;
+    const unkeyedAfter = now.get(table)?.unkeyed ?? 0;
+    diff[table] = {
+      before: total,
+      after: totalAfter,
+      lost: (lostBy.get(table)?.n ?? 0) + Math.max(0, unkeyed - unkeyedAfter),
+      gained: (gainedBy.get(table)?.n ?? 0) + Math.max(0, unkeyedAfter - unkeyed),
+      changed: Object.fromEntries(
+        changed.filter((row) => row.tbl === table).map((row) => [row.column, row.n]),
+      ),
+      compared: true,
+    };
   }
   return diff;
 };
