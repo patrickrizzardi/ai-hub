@@ -5,6 +5,8 @@ dist/
 .cache/
 *.tsbuildinfo
 server/storage/
+# the migration rehearsal's database backups (scripts/migrate-rehearse.sh)
+backups/
 
 # Local env: machine-specific overrides and worktree-birth.sh generated facts
 .env
