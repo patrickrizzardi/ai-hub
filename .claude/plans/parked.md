@@ -1190,3 +1190,40 @@
   (`useReloadOrg`) instead of dropping the seat, plus one test each.
 - **Trigger** — A 500 from a line PATCH or an agent delete in the server log, a seat that vanishes from
   the chart and returns on reload, or the next edit to `deleteAgent` or the seat delete mutation.
+
+## The prompt view cannot show the CLI-owned text, and three of its notes
+
+- **What** — The library's prompt view (budget bullets and View entire prompt) shows no text for the
+  Claude Code system line, the environment block and the built-in tool schemas: the CLI owns them
+  and the hub holds only stored token counts (`contextConstants.ts`). Capturing a real request
+  through a proxy would give the text (the measurement behind "What the CLI adds to a request" did
+  that), but a capture is of one CLI version and does not update when the CLI does. Three notes from
+  the fidelity review: the Tools and CLI note wording is longer than the mockup's, the real page
+  header is about 10px taller than the mockup's, and a phone-width shot of the dashed CLI divider
+  is missing for the mockup.
+- **Why deferred** — The owner asked to skip it if hard. A captured text goes stale the next time
+  the CLI changes and would need a re-capture per CLI version; until then a wrong text would read
+  as the truth, which is worse than a note saying the CLI owns it. The three notes are wording and
+  chrome, not defects the owner would see.
+- **Cost later** — A capture step per CLI version (run a turn through the proxy, store the text
+  beside the constants, show it with the version it came from), and the 23 request tokens nothing
+  accounts for would be found on the way.
+- **Trigger** — The next Claude Code SDK bump that re-measures the constants in `contextConstants.ts`,
+  or the owner wanting to read the system line or a tool schema in the hub.
+
+## The 1-second test limit fails under load, in tests nobody is changing
+
+- **What** — With the machine loaded (load average 20 to 25 from other worktrees' stacks), a full
+  gate failed on 1000 ms timeouts in unrelated tests, two the first time and seven the second,
+  among them the org REST test (`drawing a delegate line saves it`, 875 to 1044 ms), the session
+  store migration test, and client tests for bulk editing and saving an agent. They pass at light
+  load, but the org test passes at 875 ms, so it sits within 15% of its limit even when it passes.
+  The class recurs, so it is a diagnosis to make, not a limit to raise.
+- **Why deferred** — The limit is a design check the owner set (`running-checks.md`), so the fix is
+  less setup in the slow tests, not a longer limit, and that is a per-test job with no deliverable
+  waiting on it. Waiting for load to drop and rerunning the whole gate once got every landing
+  through.
+- **Cost later** — A landing on a busy machine costs one or two extra gate runs, and a red that is
+  load looks the same as a red that is a bug until the log is read.
+- **Trigger** — A third landing held up by 1000 ms timeouts, or the next edit to the org REST test
+  or the session store migration test.
