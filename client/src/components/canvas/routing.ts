@@ -39,12 +39,6 @@ export interface Scene {
   readonly boxes: Readonly<Record<string, Box>>;
   readonly lines: ReadonlyArray<RoutedLine>;
   readonly errors: ReadonlyArray<string>;
-  /**
-   * Lines that only found a path by going round: a delegate by a lane along the chart's edge, a
-   * consult round the outside of both seats. Worded as the error the line would have had, so an
-   * editor can refuse an edit that leaves a line needing one.
-   */
-  readonly detours: ReadonlyArray<string>;
 }
 
 /**
@@ -128,12 +122,12 @@ export const segmentsOverlap = (s: Segment, t: Segment, tolerance: number): bool
 interface Sink {
   readonly lines: Array<RoutedLine>;
   readonly errors: Array<string>;
-  readonly detours: Array<string>;
 }
 
 interface Context {
   readonly boxes: Readonly<Record<string, Box>>;
-  readonly ids: ReadonlyArray<string>;
+  /** Every box with its id, in `boxes` order, so a check walks them without a lookup per segment. */
+  readonly all: ReadonlyArray<{ readonly id: string; readonly box: Box }>;
   readonly taken: Array<Segment>;
 }
 
@@ -148,9 +142,8 @@ const boxOf = (boxes: Readonly<Record<string, Box>>, id: string): Box => {
 const clear = (ctx: Context, pts: ReadonlyArray<Point>, skip: ReadonlySet<string>): boolean =>
   segmentsOf(pts).every(
     (segment) =>
-      ctx.ids.every(
-        (id) => skip.has(id) || !segmentHitsBox(segment, boxOf(ctx.boxes, id), CLEAR),
-      ) && ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
+      ctx.all.every(({ id, box }) => skip.has(id) || !segmentHitsBox(segment, box, CLEAR)) &&
+      ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
   );
 
 /*
@@ -168,11 +161,11 @@ const clearAtEnds = (
   const last = segments.length - 1;
   return segments.every(
     (segment, i) =>
-      ctx.ids.every(
-        (id) =>
+      ctx.all.every(
+        ({ id, box }) =>
           (id === from && i === 0) ||
           (id === to && i === last) ||
-          !segmentHitsBox(segment, boxOf(ctx.boxes, id), CLEAR),
+          !segmentHitsBox(segment, box, CLEAR),
       ) && ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
   );
 };
@@ -251,7 +244,7 @@ const routeDelegates = (
   nameOf: (id: string) => string,
   sink: Sink,
 ): void => {
-  const { lines, errors, detours } = sink;
+  const { lines, errors } = sink;
   const landing = landingXs(ctx.boxes, delegates);
   const byParent = new Map<string, Array<LineSpec>>();
   for (const spec of delegates) {
@@ -299,21 +292,16 @@ const routeDelegates = (
           lines.push({ ...base, pts });
           continue;
         }
-        lines.push({ ...base, pts: outerPath(ctx, ends, { a: 0, b: 0, o: 0, side: 'l' }), err });
+        lines.push({ ...base, pts: placeholderOuterPath(ctx, ends), err });
         errors.push(err);
         continue;
       }
       // below with room: the plain drop, else round the chart by a lane along its edge, else the
-      // outer detour (which can also climb back up to the target); either way round is a detour
-      let pts = firstClear(ctx, plainRoutes(port, bottom, child.y), skip);
-      if (pts === null) {
-        pts =
-          firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip) ??
-          outerDetour(ctx, ends);
-        if (pts !== null) {
-          detours.push(err);
-        }
-      }
+      // outer route (which can also climb back up to the target)
+      const pts =
+        firstClear(ctx, plainRoutes(port, bottom, child.y), skip) ??
+        firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip) ??
+        outerDetour(ctx, ends);
       if (pts !== null) {
         claim(ctx, pts);
         lines.push({ ...base, pts });
@@ -347,30 +335,30 @@ interface Ends {
   readonly targetX: number;
 }
 
-/** One outer detour, its lanes counted in steps: under the delegator, above the target, beyond the chart. */
+/** The outer edges of every box: the first lane beyond the chart runs 16px past them. */
+const chartEdges = (ctx: Context): { readonly left: number; readonly right: number } => ({
+  left: Math.min(...ctx.all.map(({ box }) => box.x)),
+  right: Math.max(...ctx.all.map(({ box }) => box.x + box.w)),
+});
+
+/** Where the lane beyond the chart's edge runs, `o` steps out from the first one. */
+const laneX = (edges: { left: number; right: number }, side: Side, o: number): number =>
+  side === 'l' ? edges.left - 16 - LANE_STEP * o : edges.right + 16 + LANE_STEP * o;
+
+/** One outer detour's lanes: `y1` under the delegator, `x` beyond the chart, `y2` above the target. */
 interface Lanes {
-  readonly a: number;
-  readonly b: number;
-  readonly o: number;
-  readonly side: Side;
+  readonly x: number;
+  readonly y1: number;
+  readonly y2: number;
 }
 
 /*
- * Down from the delegator's bottom to a lane under it, out to a lane beyond the outer edge of every
- * box, along it (up or down) to a lane above the target, across, and down onto the target's top
- * edge, so the arrowhead always points down.
+ * Down from the delegator's bottom to its lane under it, out to the lane beyond the outer edge of
+ * every box, along it (up or down) to the lane above the target, across, and down onto the target's
+ * top edge, so the arrowhead always points down.
  */
-const outerPath = (ctx: Context, ends: Ends, lanes: Lanes): Array<Point> => {
-  const from = boxOf(ctx.boxes, ends.from);
-  const to = boxOf(ctx.boxes, ends.to);
-  const all = ctx.ids.map((id) => boxOf(ctx.boxes, id));
-  const x =
-    lanes.side === 'l'
-      ? Math.min(...all.map((b) => b.x)) - 16 - LANE_STEP * lanes.o
-      : Math.max(...all.map((b) => b.x + b.w)) + 16 + LANE_STEP * lanes.o;
-  const y1 = from.y + from.h + LANE0 + LANE_STEP * lanes.a;
-  const y2 = to.y - LANE0 - LANE_STEP * lanes.b;
-  return cleanPath([
+const outerPath = (ends: Ends, from: Box, to: Box, { x, y1, y2 }: Lanes): Array<Point> =>
+  cleanPath([
     [ends.portX, from.y + from.h],
     [ends.portX, y1],
     [x, y1],
@@ -378,10 +366,20 @@ const outerPath = (ctx: Context, ends: Ends, lanes: Lanes): Array<Point> => {
     [ends.targetX, y2],
     [ends.targetX, to.y],
   ]);
-};
 
 const pathLength = (pts: ReadonlyArray<Point>): number =>
   segmentsOf(pts).reduce((sum, [a, b]) => sum + Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), 0);
+
+/** The outer path on the first lanes of the left side: where a line with no clear path is drawn. */
+const placeholderOuterPath = (ctx: Context, ends: Ends): Array<Point> => {
+  const from = boxOf(ctx.boxes, ends.from);
+  const to = boxOf(ctx.boxes, ends.to);
+  return outerPath(ends, from, to, {
+    x: laneX(chartEdges(ctx), 'l', 0),
+    y1: from.y + from.h + LANE0,
+    y2: to.y - LANE0,
+  });
+};
 
 /**
  * The shortest clear outer detour on either side, or null when every lane tried is blocked. A lane
@@ -390,23 +388,30 @@ const pathLength = (pts: ReadonlyArray<Point>): number =>
  */
 const outerDetour = (ctx: Context, ends: Ends): Array<Point> | null => {
   const under = boxOf(ctx.boxes, ends.from);
-  const top = boxOf(ctx.boxes, ends.to).y;
+  const target = boxOf(ctx.boxes, ends.to);
+  const edges = chartEdges(ctx);
   let best: Array<Point> | null = null;
   let bestLength = Infinity;
   for (const side of ['l', 'r'] as const) {
     for (let a = 0; a < 6; a += 1) {
+      const y1 = under.y + under.h + LANE0 + LANE_STEP * a;
       for (let b = 0; b < 6; b += 1) {
-        const y1 = under.y + under.h + LANE0 + LANE_STEP * a;
-        const y2 = top - LANE0 - LANE_STEP * b;
+        const y2 = target.y - LANE0 - LANE_STEP * b;
         if (Math.abs(y2 - y1) < 5) {
           continue;
         }
+        // each step out lengthens the path, so the first clear one is this lane pair's best, and a
+        // step that is already no shorter than the best so far ends the pair
         for (let o = 0; o < 6; o += 1) {
-          const pts = outerPath(ctx, ends, { a, b, o, side });
+          const pts = outerPath(ends, under, target, { x: laneX(edges, side, o), y1, y2 });
           const length = pathLength(pts);
-          if (length < bestLength && clearAtEnds(ctx, pts, ends.from, ends.to)) {
+          if (length >= bestLength) {
+            break;
+          }
+          if (clearAtEnds(ctx, pts, ends.from, ends.to)) {
             best = pts;
             bestLength = length;
+            break;
           }
         }
       }
@@ -427,9 +432,7 @@ const detourRoutes = function* (
   span: { portX: number; bottom: number; targetX: number; top: number },
 ): Generator<Array<Point>> {
   const { portX, bottom, targetX, top } = span;
-  const all = ctx.ids.map((id) => boxOf(ctx.boxes, id));
-  const left = Math.min(...all.map((b) => b.x));
-  const right = Math.max(...all.map((b) => b.x + b.w));
+  const { left, right } = chartEdges(ctx);
   const edges: Array<number> = [];
   for (let j = 0; j < 6; j += 1) {
     edges.push(left - 16 - LANE_STEP * j, right + 16 + LANE_STEP * j);
@@ -597,7 +600,7 @@ const routeSideLines = (
   nameOf: (id: string) => string,
   sink: Sink,
 ): void => {
-  const { lines, errors, detours } = sink;
+  const { lines, errors } = sink;
   const kinds = new Map(sideLines.map(({ spec, kind }) => [spec.id, kind]));
   const plans = sideLines.map(({ spec }) =>
     planConsult(spec, boxOf(ctx.boxes, spec.from), boxOf(ctx.boxes, spec.to)),
@@ -637,9 +640,6 @@ const routeSideLines = (
     );
     const pts = planned ?? firstClear(ctx, around('r'), skip) ?? firstClear(ctx, around('l'), skip);
     if (pts !== null) {
-      if (planned === null) {
-        detours.push(err);
-      }
       claim(ctx, pts);
       lines.push({ ...base, pts });
       continue;
@@ -681,8 +681,12 @@ export const routeScene = (
   { delegates, consults, across = [] }: SceneLines,
   nameOf: (id: string) => string,
 ): Scene => {
-  const ctx: Context = { boxes, ids: Object.keys(boxes), taken: [] };
-  const sink: Sink = { lines: [], errors: [], detours: [] };
+  const ctx: Context = {
+    boxes,
+    all: Object.entries(boxes).map(([id, box]) => ({ id, box })),
+    taken: [],
+  };
+  const sink: Sink = { lines: [], errors: [] };
   routeDelegates(ctx, delegates, nameOf, sink);
   routeSideLines(
     ctx,
@@ -693,7 +697,7 @@ export const routeScene = (
     nameOf,
     sink,
   );
-  return { boxes, lines: sink.lines, errors: sink.errors, detours: sink.detours };
+  return { boxes, lines: sink.lines, errors: sink.errors };
 };
 
 /**

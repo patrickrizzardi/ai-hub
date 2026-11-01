@@ -71,6 +71,26 @@ export const selectionOf = (ids: ReadonlyArray<number>, owner: boolean): Selecti
   return owner ? { kind: 'owner' } : null;
 };
 
+/**
+ * The selection as the chart stands: seats the chart no longer has are dropped, a group left with
+ * one seat reads as that seat, and one left with none as no selection. The same selection comes
+ * back when nothing was dropped. A line selection is kept as it is; the side column already shows
+ * the chart panel for a line that is gone.
+ */
+export const reconcileSelection = (
+  selection: Selection,
+  seatIds: ReadonlySet<number>,
+): Selection => {
+  const { ids, owner } = membersOf(selection);
+  if (selection === null || ids.every((id) => seatIds.has(id))) {
+    return selection;
+  }
+  return selectionOf(
+    ids.filter((id) => seatIds.has(id)),
+    owner,
+  );
+};
+
 /** The server's refusal as it words it, or a plain line when the answer was not one. */
 export const messageOf = (error: unknown): string =>
   (error as Partial<ApiError>).message ?? 'The hub could not save that.';

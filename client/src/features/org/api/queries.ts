@@ -2,8 +2,7 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { libraryKeys } from '@/features/library/api/cache';
-import type { ApiError } from '@/features/library/api/http';
-import { useRequest } from '@/features/library/api/http';
+import { ApiError, useRequest } from '@/features/library/api/http';
 
 import {
   dropLine,
@@ -73,12 +72,25 @@ export const usePatchSeat = (): UseMutationResult<
   });
 };
 
-/** A seat's delete takes its lines with it, and every agent's line context follows the lines. */
+/**
+ * A seat's delete takes its lines with it, and every agent's line context follows the lines. A 404
+ * means the seat is already gone (another tab deleted it), which is what the caller asked for, so it
+ * counts as removed and the seat leaves the cached chart.
+ */
 export const useDeleteSeat = (): UseMutationResult<undefined, ApiError, number> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (id) => request<undefined>('DELETE', `/org/seats/${id}`),
+    mutationFn: async (id) => {
+      try {
+        return await request<undefined>('DELETE', `/org/seats/${id}`);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 404) {
+          return undefined;
+        }
+        throw error;
+      }
+    },
     onSuccess: async (_nothing, id) => {
       dropSeat(client, id);
       await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });

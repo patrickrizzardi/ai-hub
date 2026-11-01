@@ -91,25 +91,51 @@ test.each(rows)('checkLine: %s', (_name, candidate, expected, drawing = chart) =
   }
 });
 
-// Bug: a seat dropped onto another is saved and the two overlap for good, or a drop onto a line's
-// path is saved and the line detours round the whole chart instead of being put back. Tier: High (state logic).
+// seat 1 delegates to seat 2 below it, with a seat on each side of it at its own height: a seat
+// dropped just under seat 1 leaves the line nowhere to go, since the lane under seat 1 is walled
+// in on both sides and the one below that runs into the dropped seat
+const walled: Drawing = {
+  seats: [seat(1, 0, 200), seat(2, 0, 500), seat(3, -160, 210), seat(4, 160, 210), seat(5, 800, 0)],
+  lines: [{ id: 10, fromSeatId: 1, toSeatId: 2, kind: 'delegate' }],
+  ownerLines: [],
+};
+
+type DropRow = [string, Drawing, Array<[number, number, number]>, string | null];
+
+const dropRows: Array<DropRow> = [
+  ['a drop onto another seat', chart, [[4, 0, 200]], 'would overlap'],
+  ['a drop onto the path of a line, which then goes round', chart, [[4, 0, 304]], null],
+  ['a drop into empty space', chart, [[4, 600, 200]], null],
+  [
+    'a column moved together',
+    chart,
+    [
+      [1, 0, 400],
+      [2, 0, 600],
+      [3, 0, 800],
+    ],
+    null,
+  ],
+  [
+    'a drop that leaves a line with no path at all',
+    walled,
+    [[5, 0, 272]],
+    'Seat 1 to Seat 2 has no clear path',
+  ],
+];
+
+// Bug: a seat dropped onto another is saved and the two overlap for good, or a drop that leaves a
+// line with no path at all is saved; and the reverse, a drop that only makes a line go round the
+// chart is put back though that is the person's to draw. Tier: High (state logic).
 // A group is judged as one move, so two seats of a column moved together never refuse each other.
-test('dropRefusal puts back a drop onto another seat or a line, and lets a clear one stay', () => {
-  const at = (moves: Array<[number, number, number]>): Map<number, { x: number; y: number }> =>
-    new Map(moves.map(([id, x, y]) => [id, { x, y }]));
-  expect(dropRefusal(chart, at([[4, 0, 200]]))).toContain('would overlap');
-  expect(dropRefusal(chart, at([[4, 0, 304]]))).toContain('Seat 1 to Seat 2 has no clear path');
-  expect(dropRefusal(chart, at([[4, 600, 200]]))).toBeNull();
-  expect(
-    dropRefusal(
-      chart,
-      at([
-        [1, 0, 400],
-        [2, 0, 600],
-        [3, 0, 800],
-      ]),
-    ),
-  ).toBeNull();
+test.each(dropRows)('dropRefusal: %s', (_name, drawing, moves, expected) => {
+  const at = new Map(moves.map(([id, x, y]) => [id, { x, y }]));
+  const refusal = dropRefusal(drawing, at);
+  if (expected === null) {
+    expect(refusal).toBeNull();
+  } else {
+    expect(refusal).toContain(expected);
+  }
 });
 
 // Bug: the delegate onto a seat that has one is drawn without saying the old line goes, so the person
@@ -175,19 +201,21 @@ test.each(moveRows)('movedGroup: %s', (_name, drag, expected) => {
   expect([...moved].map(([id, at]) => [id, at.x, at.y])).toEqual(expected);
 });
 
-// Bug: a line that already detoured is pushed into having no path at all, and the edit is accepted
-// because the detour and the error share their wording. Tier: High (state logic).
-test('faultsAdded refuses a detour turning into no path, and keeps a detour the chart had', () => {
-  const blocked =
-    'The delegate line from A to B has no clear path: another seat or line is in the way.';
-  const scene = (errors: Array<string>, detours: Array<string>): DrawingScene => ({
-    scene: { boxes: {}, lines: [], errors, detours },
+// Bug: an edit that leaves a line with no path at all is accepted because another line already had
+// no path, or a line that had none and still has none refuses every later edit. Tier: High (state logic).
+test('faultsAdded refuses a line newly without a path, and not one that already was', () => {
+  const noPath = (from: string, to: string): string =>
+    `The delegate line from ${from} to ${to} has no clear path: another seat or line is in the way.`;
+  const scene = (errors: Array<string>): DrawingScene => ({
+    scene: { boxes: {}, lines: [], errors },
     errors,
     bad: new Set(),
   });
-  expect(faultsAdded(scene([], [blocked]), scene([blocked], []))).toEqual([blocked]);
-  expect(faultsAdded(scene([], [blocked]), scene([], [blocked]))).toEqual([]);
-  expect(faultsAdded(scene([], []), scene([], [blocked]))).toEqual([blocked]);
+  const had = noPath('A', 'B');
+  const added = noPath('C', 'D');
+  expect(faultsAdded(scene([had]), scene([had, added]))).toEqual([added]);
+  expect(faultsAdded(scene([had]), scene([had]))).toEqual([]);
+  expect(faultsAdded(scene([]), scene([added]))).toEqual([added]);
 });
 
 // Bug: seats made through the API have no position and stack at the origin, unreadable and

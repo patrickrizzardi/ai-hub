@@ -1,5 +1,5 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import type { Agent } from '@/features/library/api/types';
 import { inBackground } from '@/lib/background';
@@ -109,8 +109,14 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   const patchLine = usePatchLine();
   const deleteLine = useDeleteLine();
   const deleteOwnerLine = useDeleteOwnerLine();
-  const [removing, setRemoving] = useState<ReadonlyArray<number> | null>(null);
+  const [asked, setRemoving] = useState<ReadonlyArray<number> | null>(null);
   const { drawing, built, seats, canvas, select, notify, clearTransient } = core;
+  // The seats asked to be removed that the chart still has: one a second tab deleted, or one an
+  // earlier part of this removal already took out, drops off, and the dialog closes once none is left.
+  const removing = useMemo(() => {
+    const live = asked?.filter((id) => seats.has(id)) ?? [];
+    return live.length === 0 ? null : live;
+  }, [asked, seats]);
 
   const actions: InspectorActions = {
     setMaxRunning: async (seatId, maxRunning) =>

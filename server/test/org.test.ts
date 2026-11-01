@@ -207,7 +207,7 @@ describe('the org chart over REST', () => {
     ]);
     expect([upward.status, upward.json.error]).toEqual([
       409,
-      'A delegate line runs down only: Lead already delegates to Worker, so Worker cannot delegate to it.',
+      'Lead already delegates to Worker. A line back would point up the chain.',
     ]);
     expect([stillLoop.status, stillLoop.json.error]).toEqual([
       409,

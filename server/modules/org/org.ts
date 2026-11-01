@@ -137,9 +137,15 @@ export const updateSeat = async (
   return seatView(updated);
 };
 
+// Under the chart lock like every line write: the delete cascades into the seat's lines, and a line
+// replace holds a row lock on the old line while it needs a key-share lock on the seat for the new
+// line's foreign key. Unlocked, two tabs racing could take those locks in opposite orders and
+// deadlock; locked, the delete waits for the replace and answers seatNotFound when it ran first.
 export const deleteSeat = async (userId: number, id: number): Promise<void> => {
-  const removed = await OrgSeat.destroy({ where: { id, userId } });
-  if (removed === 0) throw seatNotFound();
+  await withChartLock(userId, async (transaction) => {
+    const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
+    if (removed === 0) throw seatNotFound();
+  });
 };
 
 // The user's chart as the checker reads it, each seat named by its agent.
@@ -209,7 +215,8 @@ const dropOldDelegator = async (
   });
 };
 
-// A seat deleted between the check and the write (seat deletes do not take the chart lock).
+// A seat gone between the check and the write. Seat deletes wait on the chart lock, so only a seat
+// that its agent's deletion cascaded away (agent deletes do not take the chart lock) gets here.
 const seatGone = (error: unknown): unknown =>
   error instanceof ForeignKeyConstraintError ? seatNotFound() : error;
 
@@ -242,7 +249,12 @@ export const updateLine = async (
       ...patch,
     });
     await assertDrawable(userId, line, transaction, id);
-    await dropOldDelegator(userId, line, transaction, id);
+    // a patch that moves neither the target nor the kind onto delegate (a back brief or checklist
+    // toggle, a new source) cannot give the target a second delegator, so there is nothing to drop
+    const retargets =
+      line.toSeatId !== current.toSeatId ||
+      (line.kind === 'delegate' && current.kind !== 'delegate');
+    if (retargets) await dropOldDelegator(userId, line, transaction, id);
     const [, [updated]] = await OrgLine.update(line, {
       where: { id, userId },
       returning: true,

@@ -37,12 +37,14 @@ const seatRow = (id: number, agentId: number, x: number, y: number): OrgSeat => 
  * `extra` seats and lines. The network is mocked at the HTTP boundary, as the Library's flow tests
  * do: every request the page makes goes through its real request code and lands here. `refuseConsult`
  * makes the server refuse a consult line the way it would for a line the client's own check let
- * through. Like the real server, a delegate line onto a seat that has one replaces the old line.
+ * through. Like the real server, a delegate line onto a seat that has one replaces the old line, and
+ * deleting a seat that is gone answers 404. `forget` deletes a seat the way another tab would,
+ * without this page being told.
  */
 const fakeHub = (
   refuseConsult: string,
   extra: { seats?: Array<OrgSeat>; lines?: Array<OrgLine> } = {},
-): { transport: Transport; requests: Array<Recorded> } => {
+): { transport: Transport; requests: Array<Recorded>; forget: (seatId: number) => void } => {
   const library = makeLibrary();
   const chart: OrgChart = {
     seats: [seatRow(1, 3, 40, 200), seatRow(2, 1, 40, 400), ...(extra.seats ?? [])],
@@ -51,8 +53,24 @@ const fakeHub = (
     ownerName: 'Patrick',
   };
   const requests: Array<Recorded> = [];
+  const forget = (seatId: number): void => {
+    chart.seats = chart.seats.filter((row) => row.id !== seatId);
+    chart.lines = chart.lines.filter((row) => row.fromSeatId !== seatId && row.toSeatId !== seatId);
+  };
   const json = (body: unknown, status = 200): Response =>
     new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+  const answerSeat = (method: 'DELETE' | 'PATCH', id: number, body: unknown): Response => {
+    const seat = chart.seats.find((row) => row.id === id);
+    if (seat === undefined) {
+      return json({ error: 'No such seat' }, 404);
+    }
+    if (method === 'DELETE') {
+      forget(id);
+      return new Response(null, { status: 204 });
+    }
+    Object.assign(seat, body);
+    return json(seat);
+  };
   const answer = (url: string, init: RequestInit | undefined): Response => {
     const path = url.replace('/api/v1', '');
     const method = init?.method ?? 'GET';
@@ -78,14 +96,9 @@ const fakeHub = (
     if (method === 'GET' && path === '/agents') {
       return json(library.agents);
     }
-    const seatPatch = /^\/org\/seats\/(\d+)$/.exec(path);
-    if (method === 'PATCH' && seatPatch !== null) {
-      const seat = chart.seats.find((row) => row.id === Number(seatPatch[1]));
-      if (seat === undefined) {
-        return json({ error: 'No such seat' }, 404);
-      }
-      Object.assign(seat, body);
-      return json(seat);
+    const seatRoute = /^\/org\/seats\/(\d+)$/.exec(path);
+    if (seatRoute !== null && (method === 'DELETE' || method === 'PATCH')) {
+      return answerSeat(method, Number(seatRoute[1]), body);
     }
     if (method === 'POST' && path === '/org/lines') {
       const wanted = body as Pick<
@@ -111,6 +124,7 @@ const fakeHub = (
   };
   return {
     requests,
+    forget,
     transport: { openSocket: null, fetch: async (url, init) => Promise.resolve(answer(url, init)) },
   };
 };
@@ -212,7 +226,7 @@ test('drawing a delegate line saves it, and a refused drop says why', async () =
   // executor back up to planner: refused before anything is sent, with the reason
   drag(await handleOf('executor', 'bottom'), { x: 112, y: 228 });
   const refusal = await screen.findByRole('alert');
-  expect(within(refusal).getByText(/runs down only/)).toBeDefined();
+  expect(within(refusal).getByText(/A line back would point up the chain/)).toBeDefined();
   expect(lineWrites(hub.requests)).toHaveLength(1);
 
   // a consult the server refuses: its own words are shown
@@ -264,16 +278,18 @@ test('a line from You attaches a seat, a second is refused, and removing it leav
 
 // Bug: a rectangle on empty canvas pans instead of selecting, the group panel never appears, or a
 // group drag moves only the seat under the pointer, or saves positions that are not the same offset
-// for every seat. Tier: Medium (user flow writing to the chart).
-test('a rectangle selects two seats, and dragging one moves and saves both', async () => {
-  const hub = fakeHub('unused');
+// for every seat. And a seat another tab deleted stays in the group (the panel counts it, the removal
+// dialog can never finish because its delete answers 404). Tier: Medium (user flow writing to the
+// chart).
+test('a rectangle selects a group, dragging one moves and saves all, and a seat deleted elsewhere leaves the group and the removal', async () => {
+  const hub = fakeHub('unused', { seats: [seatRow(3, 2, 400, 200)] });
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
 
-  // planner (40,200) and executor (40,400) both sit inside; the owner above them does not
-  drawBox({ x: 0, y: 160 }, { x: 300, y: 500 });
-  await screen.findByRole('heading', { name: '2 seats selected' });
-  expect(screen.getByRole('button', { name: 'Remove 2 seats' })).toBeDefined();
+  // planner (40,200), executor (40,400) and recon (400,200) all sit inside; the owner above does not
+  drawBox({ x: 0, y: 160 }, { x: 600, y: 500 });
+  await screen.findByRole('heading', { name: '3 seats selected' });
+  expect(screen.getByRole('button', { name: 'Remove 3 seats' })).toBeDefined();
 
   drag(planner, { x: 180, y: 260 }, { x: 100, y: 220 });
   const patches = (): Array<[string, unknown]> =>
@@ -285,8 +301,37 @@ test('a rectangle selects two seats, and dragging one moves and saves both', asy
     expect(patches()).toEqual([
       ['/org/seats/1', { x: 120, y: 240 }],
       ['/org/seats/2', { x: 120, y: 440 }],
+      ['/org/seats/3', { x: 480, y: 240 }],
     ]),
   );
+
+  // recon is deleted in another tab; when the page next reloads the chart (on reconnect) the group is
+  // the two seats left
+  hub.forget(3);
+  act(() => {
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+  });
+  await screen.findByRole('heading', { name: '2 seats selected' });
+  expect(screen.queryByRole('button', { name: 'recon seat' })).toBeNull();
+
+  // executor goes in another tab while the removal waits on its confirm: the delete answers 404,
+  // which counts as removed, so planner goes too and the dialog closes
+  fireEvent.click(screen.getByRole('button', { name: 'Remove 2 seats' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Remove 2 seats?' });
+  hub.forget(2);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+  await waitFor(() =>
+    expect(screen.getByRole('status').textContent).toContain('Removed planner and executor.'),
+  );
+  expect(
+    hub.requests
+      .filter((r) => r.method === 'DELETE')
+      .map((r) => r.path)
+      .sort(),
+  ).toEqual(['/org/seats/1', '/org/seats/2']);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'planner seat' })).toBeNull();
 });
 
 // Bug: drawing a delegate line onto a seat that already has a delegator leaves the old line on screen

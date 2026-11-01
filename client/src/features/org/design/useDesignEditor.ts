@@ -8,7 +8,7 @@ import type { OrgChart } from '../api/types';
 import type { Drawing, DrawingScene, LineVerdict, OWNER } from '../logic/chart';
 import { drawingOf, sceneOf, touchedBy } from '../logic/chart';
 import type { EditorCore, End, Linking, Refusal, Spot, Toast } from './editorCore';
-import { membersOf, selectionOf } from './editorCore';
+import { membersOf, reconcileSelection, selectionOf } from './editorCore';
 import type { InspectorActions, SeatInfo, Selection } from './Inspector';
 import type { HandleSide } from './SeatNode';
 import { useEditActions } from './useEditActions';
@@ -87,7 +87,9 @@ export const useDesignEditor = (
   agents: ReadonlyArray<Agent>,
   canvas: RefObject<CanvasApi | null>,
 ): DesignEditor => {
-  const [selection, select] = useState<Selection>(null);
+  // What was picked, which may name seats the chart has since lost (another tab deleted one, or a
+  // group removal partly failed); `selection` below is that pick as the chart stands now.
+  const [picked, select] = useState<Selection>(null);
   const [held, setHeld] = useState<ReadonlyMap<number, Spot>>(new Map());
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -105,6 +107,10 @@ export const useDesignEditor = (
   );
   const built = useMemo(() => sceneOf(drawing), [drawing]);
   const seats = useMemo(() => seatInfos(chart, agentsById), [chart, agentsById]);
+  const selection = useMemo(
+    () => reconcileSelection(picked, new Set(seats.keys())),
+    [picked, seats],
+  );
 
   useEffect((): (() => void) => () => stopTracking.current?.(), []);
   useEffect((): (() => void) | undefined => {

@@ -38,7 +38,6 @@ test('a consult line around the seat between its ends does not enter it', () => 
 type DelegateRow = [
   name: string,
   boxes: Record<string, Box>,
-  detours: number,
   // the whole path, where it must not change; null where only its ends are pinned
   exact: ReadonlyArray<readonly [number, number]> | null,
 ];
@@ -47,34 +46,37 @@ const delegateRows: Array<DelegateRow> = [
   [
     'straight below, the shape it always had',
     { lead: box(400, 0), report: box(400, 240) },
-    0,
     [
       [472, 56],
       [472, 240],
     ],
   ],
-  ['beside its delegator', { lead: box(0, 0), report: box(240, 0) }, 0, null],
-  ['above its delegator', { lead: box(0, 240), report: box(240, 0) }, 0, null],
+  ['beside its delegator', { lead: box(0, 0), report: box(240, 0) }, null],
+  ['above its delegator', { lead: box(0, 240), report: box(240, 0) }, null],
   [
-    'below with a seat on the straight path, which is a detour',
+    'below with a seat on the straight path, which goes round it',
     { lead: box(400, 0), blocker: box(400, 110), report: box(400, 240) },
-    1,
-    null,
+    [
+      [472, 56],
+      [472, 65],
+      [384, 65],
+      [384, 231],
+      [472, 231],
+      [472, 240],
+    ],
   ],
 ];
 
 // Bug: a delegate line to a seat beside or above its delegator is refused as "too close" or drawn
 // through a seat, its arrowhead points up into the target, or a line straight down changes shape (the
 // Running and States views share this router). Tier: High (geometry logic).
-test.each(delegateRows)('a delegate line to a seat %s', (_name, boxes, detours, exact) => {
+test.each(delegateRows)('a delegate line to a seat %s', (_name, boxes, exact) => {
   const scene = routeScene(
     boxes,
     { delegates: [{ id: 'd', from: 'lead', to: 'report' }], consults: [] },
     names,
   );
   expect(sceneFaults(scene)).toEqual([]);
-  // a detour is flagged, so an editor can refuse an edit that needs one
-  expect(scene.detours).toHaveLength(detours);
   const pts = scene.lines[0]?.pts ?? [];
   const lead = boxes['lead'];
   const report = boxes['report'];
@@ -90,8 +92,8 @@ test.each(delegateRows)('a delegate line to a seat %s', (_name, boxes, detours, 
 });
 
 // Bug: a dispatch from one project's tree into another's, whose target sits level with or above its
-// dispatcher, is refused as "too close" (delegate lines point down) or drawn through the seat
-// between the two trees. Tier: High (geometry logic).
+// dispatcher, is refused as "too close" (the router once drew only a delegate whose target is
+// below its delegator) or drawn through the seat between the two trees. Tier: High (geometry logic).
 test('an across delegate leaves a side port and goes round the seat between its ends', () => {
   const boxes: Record<string, Box> = { a: box(0, 200), middle: box(240, 120), c: box(480, 0) };
   const scene = routeScene(

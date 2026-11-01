@@ -103,7 +103,7 @@ export const lineRefusal = (
   if (height === 0) {
     return {
       reason: 'upward',
-      message: `A delegate line runs down only: ${to} already delegates to ${from}, so ${from} cannot delegate to it.`,
+      message: `${to} already delegates to ${from}. A line back would point up the chain.`,
     };
   }
   if (height > 0) {

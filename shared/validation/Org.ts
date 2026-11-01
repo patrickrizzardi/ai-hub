@@ -8,15 +8,17 @@ import { hubSettingSpecs } from './HubSettings';
  * the chart; a seat that no delegate line points at has no agent above it, and is attached to the
  * owner only when an owner line is drawn to it.
  *
- *  - delegate line  from a seat to one below it: the upper seat's agent may dispatch the lower
- *                   seat's definition and address the sessions it dispatched of it. Lines run down
- *                   only, never form a loop, and a seat has at most one delegate line into it.
+ *  - delegate line  from a seat to any other seat: the source seat's agent may dispatch the
+ *                   target seat's definition and address the sessions it dispatched of it. Where
+ *                   the two sit on the canvas decides nothing. A line never points back up its own
+ *                   chain (the target already delegates to the source), never forms a loop, and a
+ *                   seat has at most one delegate line into it: a second replaces the first.
  *                   Reach is the seat the line is drawn to and no further. backBrief is the
  *                   line's startup back brief switch, off by default; closingChecklist its closing
  *                   checklist switch (the dispatched agent ends its closing reply with what it did
  *                   and did not do), on by default (migration 46).
  *  - consult line   a question line between two seats, in either direction; exempt from the
- *                   direction, loop and one-parent rules. It grants no dispatch.
+ *                   upward, loop and one-delegator rules. It grants no dispatch.
  *  - owner line     from the owner to a seat, at most one per seat (orgOwnerLines, not orgLines).
  *                   It changes only what the seat's agent is told: that it reports to the owner,
  *                   by name. Nothing the hub enforces reads it (reach, granted hub tools, the

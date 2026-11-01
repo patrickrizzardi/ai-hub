@@ -278,19 +278,14 @@ export const sceneOf = (drawing: Drawing): DrawingScene => {
 };
 
 /**
- * The faults an edit adds: those in `after` that `before` did not already have. A line the edit
- * leaves needing a detour round the chart counts as a fault: your own drags and draws are refused
- * rather than detoured (decided by Patrick), while lines the chart already had keep their detours.
- * Errors and detours are compared each against their own kind: they share their wording, so a line
- * that detoured before and has no path at all after is still a new error, and refused.
+ * The faults an edit adds: the errors in `after` that `before` did not already have. A line that
+ * needs a detour round the chart is a normal line, never a fault; only a line with no path at all
+ * is an error. The wording names the line's two seats, so a line that had no path and still has
+ * none is not new, while a different line losing its path is.
  */
 export const faultsAdded = (before: DrawingScene, after: DrawingScene): Array<string> => {
   const hadErrors = new Set(before.errors);
-  const hadDetours = new Set([...before.errors, ...before.scene.detours]);
-  return [
-    ...after.errors.filter((error) => !hadErrors.has(error)),
-    ...after.scene.detours.filter((detour) => !hadDetours.has(detour)),
-  ];
+  return after.errors.filter((error) => !hadErrors.has(error));
 };
 
 /* ---------- may this line be drawn ---------- */
