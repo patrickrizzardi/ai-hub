@@ -37,8 +37,7 @@ const seatRow = (id: number, agentId: number, x: number, y: number): OrgSeat => 
  * `extra` seats and lines. The network is mocked at the HTTP boundary, as the Library's flow tests
  * do: every request the page makes goes through its real request code and lands here. `refuseConsult`
  * makes the server refuse a consult line the way it would for a line the client's own check let
- * through. Like the real server, a delegate line onto a seat that has one replaces the old line, and
- * deleting a seat that is gone answers 404. `forget` deletes a seat the way another tab would,
+ * through. Deleting a seat that is gone answers 404. `forget` deletes a seat the way another tab would,
  * without this page being told.
  */
 const fakeHub = (
@@ -71,6 +70,32 @@ const fakeHub = (
     Object.assign(seat, body);
     return json(seat);
   };
+  // a line is added as the server would (a consult is refused with `refuseConsult`) or deleted
+  const answerLine = (method: string, path: string, body: unknown): Response | null => {
+    if (method === 'POST' && path === '/org/lines') {
+      const wanted = body as Pick<
+        OrgLine,
+        'fromSeatId' | 'toSeatId' | 'kind' | 'backBrief' | 'closingChecklist'
+      >;
+      if (wanted.kind === 'consult') {
+        return json({ error: refuseConsult }, 409);
+      }
+      const line: OrgLine = {
+        id: Math.max(0, ...chart.lines.map((row) => row.id)) + 1,
+        ...wanted,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      chart.lines.push(line);
+      return json(line, 201);
+    }
+    const route = /^\/org\/lines\/(\d+)$/.exec(path);
+    if (route !== null && method === 'DELETE') {
+      chart.lines = chart.lines.filter((row) => row.id !== Number(route[1]));
+      return new Response(null, { status: 204 });
+    }
+    return null;
+  };
   const answer = (url: string, init: RequestInit | undefined): Response => {
     const path = url.replace('/api/v1', '');
     const method = init?.method ?? 'GET';
@@ -100,25 +125,9 @@ const fakeHub = (
     if (seatRoute !== null && (method === 'DELETE' || method === 'PATCH')) {
       return answerSeat(method, Number(seatRoute[1]), body);
     }
-    if (method === 'POST' && path === '/org/lines') {
-      const wanted = body as Pick<
-        OrgLine,
-        'fromSeatId' | 'toSeatId' | 'kind' | 'backBrief' | 'closingChecklist'
-      >;
-      if (wanted.kind === 'consult') {
-        return json({ error: refuseConsult }, 409);
-      }
-      const line: OrgLine = {
-        id: Math.max(0, ...chart.lines.map((row) => row.id)) + 1,
-        ...wanted,
-        createdAt: stamp,
-        updatedAt: stamp,
-      };
-      chart.lines = chart.lines.filter(
-        (row) => !(row.kind === 'delegate' && row.toSeatId === line.toSeatId),
-      );
-      chart.lines.push(line);
-      return json(line, 201);
+    const lineAnswer = answerLine(method, path, body);
+    if (lineAnswer !== null) {
+      return lineAnswer;
     }
     return json({ error: `The test hub has no ${method} ${path}` }, 404);
   };
@@ -204,6 +213,21 @@ const drawBox = (from: { x: number; y: number }, to: { x: number; y: number }): 
   });
 };
 
+const rightDrag = (from: { x: number; y: number }, to: { x: number; y: number }): void => {
+  const canvas = screen.getByRole('application', { name: /Org chart canvas/ });
+  const press = (type: string, x: number, y: number): PointerEvent =>
+    new PointerEvent(type, { clientX: x, clientY: y, button: 2, pointerId: 1, bubbles: true });
+  act(() => {
+    fireEvent(canvas, press('pointerdown', from.x, from.y));
+  });
+  act(() => {
+    fireEvent(canvas, press('pointermove', to.x, to.y));
+  });
+  act(() => {
+    fireEvent(canvas, press('pointerup', to.x, to.y));
+  });
+};
+
 const lineWrites = (requests: Array<Recorded>): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
 
@@ -276,6 +300,31 @@ test('a line from You attaches a seat, a second is refused, and removing it leav
   );
 });
 
+// Bug: the right button does nothing on the canvas (no way to pan with a mouse now that a plain drag
+// selects), or it pans and then opens the browser's menu, or it draws a selection rectangle, or a
+// right click that never moves clears the selection. Tier: Medium (user flow).
+test('a right-button drag pans the canvas and keeps the selection, and the browser menu stays shut', async () => {
+  const hub = fakeHub('unused');
+  render(<Harness transport={hub.transport} />);
+  const planner = await screen.findByRole('button', { name: 'planner seat' });
+  const layer = planner.closest('[style*="translate"]');
+  expect(layer).not.toBeNull();
+  const before = (layer as HTMLElement).style.transform;
+
+  drawBox({ x: 0, y: 160 }, { x: 600, y: 500 });
+  await screen.findByRole('heading', { name: /seats selected/ });
+  rightDrag({ x: 700, y: 100 }, { x: 700, y: 100 });
+  expect(screen.getByRole('heading', { name: /seats selected/ })).toBeDefined();
+
+  rightDrag({ x: 700, y: 600 }, { x: 560, y: 520 });
+
+  expect((layer as HTMLElement).style.transform).not.toBe(before);
+  expect(screen.getByRole('heading', { name: /seats selected/ })).toBeDefined();
+  const canvas = screen.getByRole('application', { name: /Org chart canvas/ });
+  // fireEvent answers false when the handler called preventDefault
+  expect(fireEvent.contextMenu(canvas)).toBe(false);
+});
+
 // Bug: a rectangle on empty canvas pans instead of selecting, the group panel never appears, or a
 // group drag moves only the seat under the pointer, or saves positions that are not the same offset
 // for every seat. And a seat another tab deleted stays in the group (the panel counts it, the removal
@@ -334,10 +383,11 @@ test('a rectangle selects a group, dragging one moves and saves all, and a seat 
   expect(screen.queryByRole('button', { name: 'planner seat' })).toBeNull();
 });
 
-// Bug: drawing a delegate line onto a seat that already has a delegator leaves the old line on screen
-// (the server deleted it), or reloads the whole chart to drop it. Tier: Medium (user flow writing to
-// the chart).
-test('a delegate line onto a seat with a delegator replaces the old line, with no reload', async () => {
+// Bug: drawing a delegate line onto a seat that already has a leader drops the old line from the
+// screen (as the old replace-on-draw did) or reloads the whole chart, or removing one of the two lines
+// takes the seat's other leader with it or leaves the seat looking unattached. Tier: Medium (user flow
+// writing to the chart).
+test('a delegate line onto a seat with a leader adds a second leader, and removing one keeps the other', async () => {
   const hub = fakeHub('unused', {
     seats: [seatRow(3, 2, 400, 200)],
     lines: [
@@ -355,20 +405,34 @@ test('a delegate line onto a seat with a delegator replaces the old line, with n
   });
   render(<Harness transport={hub.transport} />);
   const planner = await screen.findByRole('button', { name: 'planner seat' });
+  const executor = await screen.findByRole('button', { name: 'executor seat' });
   expect(within(planner).queryByText('unattached')).toBeNull();
+  expect(within(executor).queryByText('unattached')).toBeNull();
 
-  // recon (seat 3) delegates to executor (seat 2), which planner delegated to until now
+  // recon (seat 3) delegates to executor (seat 2), which planner already leads
   drag(await handleOf('recon', 'bottom'), { x: 112, y: 428 });
   await waitFor(() =>
+    expect(screen.getByRole('status').textContent).toBe('executor now also reports to recon.'),
+  );
+
+  // both leaders are listed on the executor, and neither line went anywhere
+  fireEvent.pointerDown(executor, { button: 0 });
+  await screen.findByRole('button', { name: /Delegator\s*recon/ });
+  expect(screen.getByRole('button', { name: /Delegator\s*planner/ })).toBeDefined();
+
+  // select the planner line alone and remove it: recon stays executor's leader and executor stays attached
+  fireEvent.click(screen.getByRole('button', { name: /Delegator\s*planner/ }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete line' }));
+  await waitFor(() =>
     expect(screen.getByRole('status').textContent).toBe(
-      'executor now reports to recon. The line from planner was replaced.',
+      'Removed the delegate line. planner is unattached now.',
     ),
   );
-  // the old line is gone: planner has no line left, and executor's delegator is recon
-  expect(within(planner).getByText('unattached')).toBeDefined();
-  fireEvent.pointerDown(await screen.findByRole('button', { name: 'executor seat' }), {
-    button: 0,
-  });
+  expect(hub.requests.filter((r) => r.method === 'DELETE').map((r) => r.path)).toEqual([
+    '/org/lines/1',
+  ]);
+  expect(within(executor).queryByText('unattached')).toBeNull();
+  fireEvent.pointerDown(executor, { button: 0 });
   await screen.findByRole('button', { name: /Delegator\s*recon/ });
   expect(screen.queryByRole('button', { name: /Delegator\s*planner/ })).toBeNull();
   expect(hub.requests.filter((r) => r.method === 'GET' && r.path === '/org')).toHaveLength(1);

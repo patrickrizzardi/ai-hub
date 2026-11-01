@@ -91,6 +91,45 @@ test.each(delegateRows)('a delegate line to a seat %s', (_name, boxes, exact) =>
   }
 });
 
+type LeadersRow = [name: string, boxes: Record<string, Box>];
+
+const leadersRows: Array<LeadersRow> = [
+  ['two leaders on one row', { lead1: box(0, 0), lead2: box(400, 0), report: box(200, 240) }],
+  [
+    'two leaders on different rows, the nearer one beside the other',
+    { lead1: box(0, 0), lead2: box(240, 120), report: box(200, 360) },
+  ],
+];
+
+// Bug: a seat with several leaders has its lines land on one point, so they overlap and the chart
+// cannot say how many leaders it has, or one of them is routed through the other's seat. Tier: High
+// (geometry logic).
+test.each(leadersRows)(
+  '%s: each line lands on its own port of the seat, none through a seat',
+  (_name, boxes) => {
+    const scene = routeScene(
+      boxes,
+      {
+        delegates: [
+          { id: 'd1', from: 'lead1', to: 'report' },
+          { id: 'd2', from: 'lead2', to: 'report' },
+        ],
+        consults: [],
+      },
+      names,
+    );
+    expect(sceneFaults(scene)).toEqual([]);
+    const report = boxes['report'];
+    const lands = scene.lines.map((line) => line.pts.at(-1));
+    expect(new Set(lands.map((point) => point?.[0])).size).toBe(2);
+    for (const point of lands) {
+      expect(point?.[1]).toBe(report?.y);
+      expect(point?.[0]).toBeGreaterThan(report?.x ?? 0);
+      expect(point?.[0]).toBeLessThan((report?.x ?? 0) + (report?.w ?? 0));
+    }
+  },
+);
+
 // Bug: a dispatch from one project's tree into another's, whose target sits level with or above its
 // dispatcher, is refused as "too close" (the router once drew only a delegate whose target is
 // below its delegator) or drawn through the seat between the two trees. Tier: High (geometry logic).

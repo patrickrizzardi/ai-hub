@@ -210,7 +210,7 @@ const plainRoutes = function* (port: Port, bottom: number, top: number): Generat
  * Where each delegate line lands on its child's top edge: the middle when it is the only line into
  * that child, else one port per line spread evenly across the edge, the line from further left
  * taking the port further left so the lines do not cross. A child has more than one line into it
- * when a seat takes a line from the owner as well as from its delegator.
+ * when a seat has several leaders, or takes a line from the owner as well as from a leader.
  */
 const landingXs = (
   boxes: Readonly<Record<string, Box>>,

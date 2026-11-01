@@ -12,7 +12,7 @@ import { hubSettingSpecs } from './HubSettings';
  *                   target seat's definition and address the sessions it dispatched of it. Where
  *                   the two sit on the canvas decides nothing. A line never points back up its own
  *                   chain (the target already delegates to the source), never forms a loop, and a
- *                   seat has at most one delegate line into it: a second replaces the first.
+ *                   seat can have several delegate lines into it: several leaders.
  *                   Reach is the seat the line is drawn to and no further. backBrief is the
  *                   line's startup back brief switch, off by default; closingChecklist its closing
  *                   checklist switch (the dispatched agent ends its closing reply with what it did

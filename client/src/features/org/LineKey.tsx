@@ -9,7 +9,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
  */
 
 export const TIP_DELEGATE =
-  'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. Each seat has exactly one delegator, so these lines form a tree.';
+  'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. A seat can have several leaders; a loop is refused.';
 export const TIP_CONSULT =
   'Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange.';
 export const TIP_TRANSITIVE =

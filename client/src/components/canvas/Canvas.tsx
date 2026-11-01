@@ -91,6 +91,8 @@ interface CanvasProps {
 
 interface Press {
   readonly id: number;
+  /** The button that went down: a right press that never moves is not a click on the background. */
+  readonly button: number;
   /** A pan moves the camera; a box draws the selection rectangle. */
   readonly mode: 'pan' | 'box';
   /** Shift was held at the press: a rectangle adds to the selection. */
@@ -183,7 +185,9 @@ export const Canvas = ({
     if ((event.target as HTMLElement).closest('[data-canvas-control]') !== null) {
       return;
     }
-    if (event.button !== 0 && event.button !== 1) {
+    // a canvas that selects with a rectangle also pans on a right-button drag, the middle button and Space
+    const rightPans = boxRef.current !== undefined && event.button === 2;
+    if (event.button !== 0 && event.button !== 1 && !rightPans) {
       return;
     }
     event.preventDefault();
@@ -196,6 +200,7 @@ export const Canvas = ({
     const boxing = boxRef.current !== undefined && event.button === 0 && !space.current;
     press.current = {
       id: event.pointerId,
+      button: event.button,
       mode: boxing ? 'box' : 'pan',
       shift: event.shiftKey,
       sx: event.clientX,
@@ -287,7 +292,7 @@ export const Canvas = ({
     if (held.mode === 'box' && held.moved && cancelled) {
       boxRef.current?.cancel();
     }
-    if (!held.moved && !cancelled) {
+    if (!held.moved && !cancelled && held.button !== 2) {
       onBackgroundClick?.(event);
     }
   };
@@ -316,6 +321,12 @@ export const Canvas = ({
           hover.current = false;
         }}
         onKeyDown={onFocusKey}
+        onContextMenu={(event) => {
+          // the right button pans a rectangle-selecting canvas, so its menu would open at the end of every pan
+          if (boxRef.current !== undefined) {
+            event.preventDefault();
+          }
+        }}
         className={cx(
           'absolute inset-0 touch-none overflow-hidden bg-region outline-none select-none focus-visible:shadow-[inset_0_0_0_1px_var(--color-acc)]',
           cursorOf({ linking, panning, boxSelect: boxSelect !== undefined, space: spaceHeld }),

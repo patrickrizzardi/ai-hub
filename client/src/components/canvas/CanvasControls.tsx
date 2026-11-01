@@ -173,7 +173,15 @@ export const ShortcutsPopover = ({
         {[
           dragPans
             ? moveAround
-            : { ...moveAround, rows: moveAround.rows.filter((row) => row.label !== 'Pan') },
+            : {
+                ...moveAround,
+                // a canvas whose plain drag selects pans with the right or middle button instead
+                rows: moveAround.rows.map((row) =>
+                  row.label === 'Pan'
+                    ? { ...row, keys: 'Right-button or middle-button drag' }
+                    : row,
+                ),
+              },
           zoom,
           ...extra,
         ].map((group) => (

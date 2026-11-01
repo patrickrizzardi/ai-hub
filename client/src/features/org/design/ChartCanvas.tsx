@@ -224,7 +224,7 @@ export const ChartCanvas = ({
   return (
     <Canvas
       ref={canvasRef}
-      label="Org chart canvas. Drag empty space to select seats, hold Space and drag to pan, Control and scroll to zoom."
+      label="Org chart canvas. Drag empty space to select seats, drag with the right button, or hold Space and drag, to pan, Control and scroll to zoom."
       items={items}
       shortcuts={shortcuts}
       linking={linking !== null}

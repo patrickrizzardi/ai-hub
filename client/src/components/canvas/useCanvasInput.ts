@@ -188,7 +188,7 @@ export interface ScreenRect {
 
 /**
  * A canvas that selects with a rectangle: a plain drag on empty space draws one instead of panning,
- * and Space with a drag or the middle button pans.
+ * and Space with a drag, the middle button or a right-button drag pans.
  */
 export interface BoxSelect {
   /** The drag has grown past the click distance and a rectangle is drawn; Shift was held at the press. */

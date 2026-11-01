@@ -33,23 +33,40 @@ const chart: Drawing = {
   ownerLines: [{ id: 90, seatId: 4 }],
 };
 
-// a seat that already has a delegator: the line from the owner is not a second one
+// a seat that already has a leader: the line from the owner is not a second one
 const delegated: Drawing = {
   seats: [seat(1, 0, 200), seat(2, 400, 400)],
   lines: [{ id: 10, fromSeatId: 1, toSeatId: 2, kind: 'delegate' }],
   ownerLines: [],
 };
 
+// the same chart with seat 4 leading seat 5: seat 4 is level 1 and heads a chain of its own
+const twoTrees: Drawing = {
+  ...chart,
+  lines: [...chart.lines, { id: 12, fromSeatId: 4, toSeatId: 5, kind: 'delegate' }],
+};
+
 type Row = [string, Parameters<typeof checkLine>[1], string | 'ok', Drawing?];
 
 const rows: Array<Row> = [
   ['a delegate loop', { from: 3, to: 1, kind: 'delegate' }, 'Makes a loop'],
-  ['a second delegator, which replaces the first', { from: 4, to: 2, kind: 'delegate' }, 'ok'],
   [
-    'a delegate to a seat above, which routes round the chart',
-    { from: 3, to: 4, kind: 'delegate' },
+    'a second leader onto a seat that has one, which adds it',
+    { from: 4, to: 2, kind: 'delegate' },
     'ok',
   ],
+  [
+    'a delegate to a seat above, which routes round the chart',
+    { from: 5, to: 4, kind: 'delegate' },
+    'ok',
+  ],
+  [
+    'a delegate to a seat that heads a chain at a higher level',
+    { from: 3, to: 4, kind: 'delegate' },
+    'Not below',
+    twoTrees,
+  ],
+  ['a delegate to a seat on its own, from any level', { from: 3, to: 4, kind: 'delegate' }, 'ok'],
   [
     'a delegate straight back up to its delegator',
     { from: 2, to: 1, kind: 'delegate' },
@@ -77,10 +94,11 @@ const rows: Array<Row> = [
   ['a consult line to the owner', { from: 2, to: OWNER, kind: 'consult' }, 'Not an agent'],
 ];
 
-// Bug: a delegate loop or a line back up its own chain is accepted by the editor and the server then
-// refuses it after the drop; a second delegator, or a target beside or above its delegator, is refused
-// though the server takes it; or a line from the owner is refused as a second delegator, or accepted
-// where it ends on the owner or is a consult. Tier: High (state logic).
+// Bug: a delegate loop, a line back up its own chain or a line onto a seat at the leader's level or
+// above is accepted by the editor and the server then refuses it after the drop; a second leader, or a
+// target beside or above its leader, is refused though the server takes it; or a line from the owner
+// is refused as a second leader, or accepted where it ends on the owner or is a consult. Tier: High
+// (state logic).
 test.each(rows)('checkLine: %s', (_name, candidate, expected, drawing = chart) => {
   const verdict = checkLine(drawing, candidate);
   if (expected === 'ok') {
@@ -138,13 +156,14 @@ test.each(dropRows)('dropRefusal: %s', (_name, drawing, moves, expected) => {
   }
 });
 
-// Bug: the delegate onto a seat that has one is drawn without saying the old line goes, so the person
-// loses a line they did not mean to remove. Tier: Medium (feature).
-test('a delegate onto a seat with a delegator says which line it replaces', () => {
-  const verdict = checkLine(chart, { from: 4, to: 2, kind: 'delegate' });
-  expect(verdict.ok ? verdict.message : '').toBe(
-    'Release to delegate to Seat 2. It replaces Seat 1 → Seat 2.',
-  );
+// Bug: the drag says a line onto a seat with a leader replaces the old one, though nothing is
+// replaced any more, and a delegate refused for its level leaves no way on, where a consult line
+// (any level, any direction) would do. Tier: Medium (feature).
+test('a delegate onto a seat with a leader promises nothing is lost, and a level refusal offers a consult', () => {
+  const second = checkLine(chart, { from: 4, to: 2, kind: 'delegate' });
+  expect(second.ok ? second.message : '').toBe('Release to delegate to Seat 2.');
+  const level = checkLine(twoTrees, { from: 3, to: 4, kind: 'delegate' });
+  expect(level.ok ? false : level.offerConsult).toBe(true);
 });
 
 type TouchRow = [string, { x: number; y: number; w: number; h: number }, Array<number>, boolean];
@@ -220,7 +239,7 @@ test('faultsAdded refuses a line newly without a path, and not one that already 
 
 // Bug: seats made through the API have no position and stack at the origin, unreadable and
 // undraggable. Tier: High (layout logic the editor's first draw depends on).
-test('placeSeats lays unplaced seats out under their delegator without overlap', () => {
+test('placeSeats lays unplaced seats out under their leader without overlap, a seat with two leaders under the lowest id', () => {
   const placed = placeSeats(
     [
       { id: 1, x: null, y: null },
@@ -233,20 +252,61 @@ test('placeSeats lays unplaced seats out under their delegator without overlap',
   expect(two?.y).toBeGreaterThan((one?.y ?? 0) + 56 + 48);
   const spots = new Set([one, two, three].map((spot) => `${spot?.x},${spot?.y}`));
   expect(spots.size).toBe(3);
+
+  // seat 3 has two leaders, both placed, and the line from the higher id comes first
+  const shared = placeSeats(
+    [
+      { id: 1, x: 40, y: 56 },
+      { id: 2, x: 720, y: 56 },
+      { id: 3, x: null, y: null },
+    ],
+    [
+      { id: 21, fromSeatId: 2, toSeatId: 3, kind: 'delegate' },
+      { id: 20, fromSeatId: 1, toSeatId: 3, kind: 'delegate' },
+    ],
+  );
+  expect(shared.get(3)?.x).toBe(40);
 });
 
-// Bug: the header's "N levels deep" counts an unattached seat as zero levels, or counts the owner as
-// a level. Tier: Medium (feature).
+// Bug: the header's "N levels deep" counts an unattached seat as zero levels, counts the owner as a
+// level, follows only one of a seat's several leaders (the short line, when it comes first), or never
+// finishes on a loop already in the data. Tier: Medium (feature).
 test('chartDepth counts the longest delegate chain in seats, an unattached seat as one level', () => {
   const ids = chart.seats.map((row) => row.id);
   expect(chartDepth(ids, chart.lines)).toBe(3);
   expect(chartDepth([4, 5], [])).toBe(1);
   expect(chartDepth([], [])).toBe(0);
+  // seat 3 also has seat 4 above it, listed first; the chain through seats 1 and 2 is still the longest
+  const shortFirst = [
+    { id: 13, fromSeatId: 4, toSeatId: 3, kind: 'delegate' as const },
+    ...chart.lines,
+  ];
+  expect(chartDepth(ids, shortFirst)).toBe(3);
+  // and a seat below that one is the fourth level
+  const deeper = [...shortFirst, { id: 14, fromSeatId: 3, toSeatId: 5, kind: 'delegate' as const }];
+  expect(chartDepth(ids, deeper)).toBe(4);
+  const loop = [
+    { id: 1, fromSeatId: 1, toSeatId: 2, kind: 'delegate' as const },
+    { id: 2, fromSeatId: 2, toSeatId: 1, kind: 'delegate' as const },
+  ];
+  expect(chartDepth([1, 2], loop)).toBeGreaterThan(0);
 });
 
-type RemoveRow = [string, Array<number>, Array<number>];
+// seats 1 and 2 both lead seat 3
+const twoLeaders: Drawing = {
+  seats: [seat(1, 0, 200), seat(2, 400, 200), seat(3, 200, 400)],
+  lines: [
+    { id: 10, fromSeatId: 1, toSeatId: 3, kind: 'delegate' },
+    { id: 11, fromSeatId: 2, toSeatId: 3, kind: 'delegate' },
+  ],
+  ownerLines: [],
+};
+
+type RemoveRow = [string, Array<number>, Array<number>, Drawing?];
 
 const removeRows: Array<RemoveRow> = [
+  ['one of two leaders, which leaves the seat attached to the other', [1], [], twoLeaders],
+  ['both leaders, which leaves the seat on its own', [1, 2], [3], twoLeaders],
   ['the top of a chain, whose delegate keeps its own delegate', [1], []],
   ['the middle of a chain, leaving both ends', [2], [1, 3]],
   ['a seat with only a line from the owner', [4], []],
@@ -256,9 +316,9 @@ const removeRows: Array<RemoveRow> = [
 
 // Bug: the Remove seat toast and dialog count every delegate of the removed seats as unattached,
 // though one with lines of its own stays attached, or count a seat that is itself being removed.
-// Tier: Medium (feature).
-test.each(removeRows)('unattachedByRemoving: %s', (_name, removed, loose) => {
-  expect([...unattachedByRemoving(chart, removed)].sort()).toEqual(loose);
+// Tier: Medium (feature). And a seat counted unattached when it lost one of two leaders.
+test.each(removeRows)('unattachedByRemoving: %s', (_name, removed, loose, drawing = chart) => {
+  expect([...unattachedByRemoving(drawing, removed)].sort()).toEqual(loose);
 });
 
 // Bug: a seat with a line from the owner is counted unattached (badge, header and toast) because

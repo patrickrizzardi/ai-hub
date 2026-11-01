@@ -358,8 +358,9 @@ describe('what the org chart lets a dispatcher reach', () => {
       const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
       const tester = await extraAgent(w, 'Tester', ['Read']);
       const leadSeat = await seat(w.user, lead);
-      const leadLine = await line(w.user, w.managerSeat, leadSeat);
+      // the lower line first: a seat with a leader cannot take on a seat with none (the level rule)
       await line(w.user, leadSeat, await seat(w.user, tester));
+      const leadLine = await line(w.user, w.managerSeat, leadSeat);
 
       const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE reach-m manage');
       const sibling = await startOwn(w.user, w.worker, w.alpha, 'GATE reach-s alone');
@@ -552,8 +553,9 @@ describe('which hub tools an agent is served', () => {
       const idle = await extraAgent(w, 'Idle', listed);
       const loner = await extraAgent(w, 'Loner', listed);
       const leadSeat = await seat(w.user, lead);
-      await line(w.user, w.managerSeat, leadSeat);
+      // the lower line first: a seat with a leader cannot take on a seat with none (the level rule)
       await line(w.user, leadSeat, await seat(w.user, await extraAgent(w, 'Grunt', ['Read'])));
+      await line(w.user, w.managerSeat, leadSeat);
       await line(w.user, await seat(w.user, consulter), w.workerSeat, 'consult');
       await seat(w.user, idle);
 
@@ -885,10 +887,11 @@ describe('getting the results back', () => {
       const w = await setUp();
       const leadAgent = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
       const leadSeat = await seat(w.user, leadAgent);
-      // the setUp worker already has the manager as its one delegate parent, so the lead gets its own
+      // the lead gets a worker of its own, apart from the setUp worker under the manager; the lower
+      // line first, since a seat with a leader cannot take on a seat with none (the level rule)
       const gruntAgent = await extraAgent(w, 'Grunt', ['Read']);
-      await line(w.user, w.managerSeat, leadSeat);
       await line(w.user, leadSeat, await seat(w.user, gruntAgent));
+      await line(w.user, w.managerSeat, leadSeat);
       const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE tri-m manage');
       const leadId = dispatched(
         await toolsOf(manager)('dispatch_agent', {
@@ -1707,7 +1710,10 @@ describe("the hub tools in an agent's context breakdown", () => {
   // first, with what each seat is for; an ancestor's consult partner (the PM) left out, so the seat
   // cannot name who a question should be escalated to; a sibling leaked into the chain, or the
   // seat told it can reach more than its dispatcher; a top seat given a chain; a leader's delegate
-  // list without what its delegates are for.
+  // list without what its delegates are for; under two leaders, either one written as out of
+  // reach (it may be the one that dispatched the session), the dispatcher named as one of them, a
+  // seat above only one branch counted as reachable, or the owner missed because the branch with the
+  // owner's line is not the highest one.
   test(
     'a seat is told its chain of command above it with descriptions, and the top seat is not',
     async () => {
@@ -1745,6 +1751,26 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(text).toContain('Architect can consult: Pm (Owns the roadmap and priorities)');
       expect(text).toContain('ask_agent reaches it, and only it');
       expect(text).not.toContain('Sibling');
+      // one leader: the wording every chain has had, word for word
+      expect(text).toBe(
+        [
+          '## Your chain of command',
+          '',
+          'Above you, nearest first:',
+          '',
+          `- Architect (agentId ${architect}) (Designs the system and rules on structure): your dispatcher. ask_agent reaches it, and only it.`,
+          `- Manager (agentId ${w.manager}): not reachable by you.`,
+          '',
+          'Architect can consult: Pm (Owns the roadmap and priorities)',
+          '',
+          'Your chain is how a question travels. When something looks outside your remit or past ' +
+            "your dispatcher's authority, ask your dispatcher with ask_agent and name who it should " +
+            "be escalated to: an agent above it, or one of those agents' consult partners. Never try " +
+            'to contact anyone but your dispatcher. When the agent that called you tells you to ' +
+            'escalate to someone you cannot reach, put the question to your dispatcher and name that ' +
+            'someone.',
+        ].join('\n'),
+      );
 
       expect(
         blockOf(await startOwn(w.user, w.manager, w.alpha, 'chain manager'), 'chain'),
@@ -1752,6 +1778,33 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(
         blockOf(await startOwn(w.user, architect, w.alpha, 'chain architect'), 'delegate'),
       ).toContain(`- Builder (agentId ${builder}): Writes the code to the architect design`);
+
+      // two leaders: the Auditor sits under the Architect (itself under the Manager) and under
+      // Lead2, which has the owner's line and no leader. Either leader may be the one that started
+      // the session, so neither is written as out of reach; the Manager, above only the Architect,
+      // is; and Lead2 being a top with an owner line is enough for the owner to be at the top.
+      const lead2 = await described('Lead2', 'Runs the second team');
+      const auditor = await described('Auditor', 'Checks the work of both teams');
+      const lead2Seat = await seat(w.user, lead2);
+      const auditorSeat = await seat(w.user, auditor);
+      await line(w.user, architectSeat, auditorSeat);
+      await line(w.user, lead2Seat, auditorSeat);
+      const none = blockOf(await startOwn(w.user, auditor, w.alpha, 'chain auditor none'), 'chain');
+      expect(none).not.toContain('owner of this hub');
+      expect(
+        (await h.api(w.user, 'POST', '/api/v1/org/owner-lines', { seatId: lead2Seat })).status,
+      ).toBe(201);
+      const two = blockOf(await startOwn(w.user, auditor, w.alpha, 'chain auditor'), 'chain') ?? '';
+      expect(two).toContain(
+        `- Architect (agentId ${architect}) (Designs the system and rules on structure): may dispatch you.`,
+      );
+      expect(two).toContain(`- Lead2 (agentId ${lead2}) (Runs the second team): may dispatch you.`);
+      expect(two).toContain(`- Manager (agentId ${w.manager}): not reachable by you.`);
+      expect(two.match(/not reachable by you/g)).toHaveLength(1);
+      expect(two).not.toContain('your dispatcher. ask_agent');
+      expect(two).toContain('ask_agent reaches it and only it');
+      expect(two).toContain('- The owner of this hub is at the top of the chain.');
+      expect(two).toContain('Architect can consult: Pm (Owns the roadmap and priorities)');
     },
     LIVENESS,
   );

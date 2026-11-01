@@ -19,25 +19,10 @@ export const swapSeat = (client: QueryClient, seat: OrgSeat): void => {
   );
 };
 
-/**
- * A seat has one delegator at most, and the server answers a delegate line onto a seat that had one
- * with the new row alone, having deleted the old line in the same write. So a delegate row coming in
- * takes out any other delegate line into the same seat; owner lines are a table of their own and stay.
- */
 export const swapLine = (client: QueryClient, line: OrgLine): void => {
-  client.setQueryData<OrgChart>(orgKeys.chart, (chart) => {
-    if (chart === undefined) {
-      return undefined;
-    }
-    const kept =
-      line.kind === 'delegate'
-        ? chart.lines.filter(
-            (row) =>
-              row.id === line.id || row.kind !== 'delegate' || row.toSeatId !== line.toSeatId,
-          )
-        : chart.lines;
-    return { ...chart, lines: upsertRow(kept, line) ?? [] };
-  });
+  client.setQueryData<OrgChart>(orgKeys.chart, (chart) =>
+    chart === undefined ? undefined : { ...chart, lines: upsertRow(chart.lines, line) ?? [] },
+  );
 };
 
 export const swapOwnerLine = (client: QueryClient, line: OrgOwnerLine): void => {

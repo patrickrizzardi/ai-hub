@@ -29,8 +29,9 @@ const Rules = (): ReactElement => (
     <em className="mr-2 text-micro font-medium tracking-[0.06em] text-faint uppercase not-italic">
       Rules
     </em>
-    The editor refuses a delegate line that makes a loop or points back up its own chain, and says
-    why. A chart edit reaches only sessions started afterwards.
+    The editor refuses a delegate line that makes a loop, points back up its own chain, or leads a
+    seat at its own level or above, and says why. A chart edit reaches only sessions started
+    afterwards.
   </div>
 );
 
@@ -158,7 +159,7 @@ const Editor = ({
         <Panel tone="work" aria-label="Org chart canvas">
           <LineLegend
             transitive
-            hint="Drag a seat to move it · drag empty space to select several · Space+drag pans · drag from a handle to draw a line · click a line to edit it"
+            hint="Drag a seat to move it · drag empty space to select several · right-drag or Space+drag pans · drag from a handle to draw a line · click a line to edit it"
           />
           <div className="relative min-h-0 flex-1">
             <ChartCanvas

@@ -290,7 +290,7 @@ const SeatPanel = ({
   const name = (id: number): string => seats.get(id)?.name ?? `seat ${id}`;
   const mine = lines.filter((line) => line.fromSeatId === seat.id || line.toSeatId === seat.id);
   const attached = ownerLine !== undefined || mine.some((line) => line.kind === 'delegate');
-  const delegator = mine.find((line) => line.kind === 'delegate' && line.toSeatId === seat.id);
+  const leaderLines = mine.filter((line) => line.kind === 'delegate' && line.toSeatId === seat.id);
   const rows = [
     ...(ownerLine === undefined
       ? []
@@ -304,18 +304,16 @@ const SeatPanel = ({
             onSelect={() => actions.selectOwnerLine(ownerLine.id)}
           />,
         ]),
-    ...(delegator === undefined
-      ? []
-      : [
-          <LineRow
-            key={`l${delegator.id}`}
-            kind="delegate"
-            label="Delegator"
-            name={name(delegator.fromSeatId)}
-            tag={<BackBriefTag on={delegator.backBrief} />}
-            onSelect={() => actions.selectLine(delegator.id)}
-          />,
-        ]),
+    ...leaderLines.map((line) => (
+      <LineRow
+        key={`l${line.id}`}
+        kind="delegate"
+        label="Delegator"
+        name={name(line.fromSeatId)}
+        tag={<BackBriefTag on={line.backBrief} />}
+        onSelect={() => actions.selectLine(line.id)}
+      />
+    )),
     ...mine
       .filter((line) => line.kind === 'delegate' && line.fromSeatId === seat.id)
       .map((line) => (
@@ -412,7 +410,7 @@ const SeatPanel = ({
             </small>
           </div>
           <div className="px-3.5 py-[11px]">
-            <Tooltip content="Removes the seat and its lines. Its delegates become unattached.">
+            <Tooltip content="Removes the seat and its lines. A delegate with no other delegate or owner line becomes unattached.">
               <Button variant="danger" size="sm" onClick={() => actions.askRemoveSeats([seat.id])}>
                 Remove seat
               </Button>
@@ -553,7 +551,7 @@ const LinePanel = ({
         <div className="grid gap-2 px-3.5 py-[11px]">
           <div className="flex flex-wrap gap-1.5">
             {consult ? null : (
-              <Tooltip content="A consult is always allowed; a delegate line is not, if it would make a loop. The seat is left with no delegator.">
+              <Tooltip content="A consult is always allowed; a delegate line is not, if it would make a loop. The seat loses this leader, and is unattached if it has no other delegate or owner line left.">
                 <Button
                   variant="secondary"
                   size="sm"
