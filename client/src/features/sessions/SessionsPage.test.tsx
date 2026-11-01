@@ -98,7 +98,7 @@ test("a picked agent's work shows in the pane folded to one line each, and a lin
   expect(within(pane).getAllByRole('button', { name: /Re-check the seccomp/ })).toHaveLength(1);
 });
 
-// Bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows. Tier: Medium (the queued-message flow and the live notice).
+// Bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows, or a message another agent sent shows only once the turn ends. Tier: Medium (the queued-message flow and the live notice).
 test('a message sent mid-turn queues, Force send interrupts with no text, and a nudge shows', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
@@ -140,6 +140,17 @@ test('a message sent mid-turn queues, Force send interrupts with no text, and a 
   await server.socket.push({ type: 'messageDelivered', sessionId: rootId, id: 'msg-1' });
   expect(screen.queryByText('You · queued')).toBeNull();
   expect(screen.getAllByText('skip the e2e suite')).toHaveLength(1);
+
+  // a message another agent sent it (a report) shows as it is delivered, with its sender
+  await server.socket.push({
+    type: 'messageDelivered',
+    sessionId: rootId,
+    id: 'w1',
+    text: 'The lockfile is clean.',
+    from: { kind: 'session', sessionId: childId },
+  });
+  expect(await screen.findByText('The lockfile is clean.')).toBeDefined();
+  expect(screen.getByText('Message from recon')).toBeDefined();
 
   await server.socket.push({
     type: 'nudge',
@@ -196,6 +207,21 @@ const pushResult = async (
     ...result,
   });
 
+/**
+ * A dispatch call announced as the model begins writing it, by name, then whole: one row, which
+ * takes the whole call's step.
+ */
+const announcedTwice = async (
+  server: ReturnType<typeof fakeSessionsServer>,
+  id: string,
+): Promise<void> => {
+  await pushCall(server, rootId, { id, name: dispatchName, label: 'dispatch_agent' });
+  await screen.findByRole('button', { name: /dispatch_agent/ });
+  await pushCall(server, rootId, { id, name: dispatchName, label: 'dispatch_agent agent 2' });
+  await screen.findByRole('button', { name: /dispatch_agent agent 2/ });
+  expect(screen.getAllByRole('button', { name: /dispatch_agent/ })).toHaveLength(1);
+};
+
 /** The tool rows and dispatch cards on screen, top to bottom. */
 const rowOrder = (): Array<string> =>
   screen
@@ -220,7 +246,7 @@ const reloadedServer = (): ReturnType<typeof fakeSessionsServer> =>
     [childId]: [toolUseEntry(0, 'c1', 'Read shared/x.ts', 'Read')],
   });
 
-// Bug: a tool call stays "running" (or keeps offering Force send) after its result, a dispatch result leaves a plain row or a second card instead of the child's card, or a reload (a call and its result on different pages) shows other rows than the live view. Tier: Medium (tool rows, dispatch card and reload of one stream).
+// Bug: a tool call stays "running" (or keeps offering Force send) after its result, a dispatch result leaves a plain row or a second card instead of the child's card, or a reload (a call and its result on different pages) shows other rows than the live view; a call shown only once the model has finished writing its input, or twice. Tier: Medium (tool rows, dispatch card and reload of one stream).
 test('tool calls stream in, a dispatch result becomes the child card, and a reload shows the same rows', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
@@ -250,9 +276,9 @@ test('tool calls stream in, a dispatch result becomes the child card, and a relo
   await user.click(row);
   expect(screen.getByText('14 pass')).toBeDefined();
 
-  // a dispatch is a row until its result names the session, then the card of that session
-  await pushCall(server, rootId, { id: 'd1', name: dispatchName, label: 'dispatch_agent agent 2' });
-  await screen.findByRole('button', { name: /dispatch_agent agent 2/ });
+  // a dispatch is a row from the moment the model begins writing it, one row however often it is
+  // announced, until its result names the session, then the card of that session
+  await announcedTwice(server, 'd1');
   expect(screen.queryByRole('button', { name: /Dispatched/ })).toBeNull();
   await pushCall(server, childId, { id: 'c1', name: 'Read', label: 'Read shared/x.ts' });
   await pushResult(server, { id: 'd1', output: '', childSessionId: childId });

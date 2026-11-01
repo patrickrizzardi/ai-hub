@@ -118,8 +118,9 @@ export type FlowMessage = v.InferOutput<typeof FlowMessageSchema>;
  * `id` identifies the message in its turn. For a message that went into a running turn it is the
  * `id` of the `messageDelivered` event that follows when the model takes the message, so a client
  * matches its queued bubble by id. A message that started a turn (a new session's first message, a
- * send with no turn running, an interrupt's message) is delivered by starting the turn, and no
- * `messageDelivered` is sent for it; its `id` is the id the turn gave its first message. A message
+ * send with no turn running, an interrupt's message) is delivered by starting the turn; its `id` is
+ * the id the turn gave its first message, which the `messageDelivered` sent as the turn starts
+ * repeats (SessionEvent.ts), and which the client already holds. A message
  * held for a paused session is delivered after the resume, and always reported by a
  * `messageDelivered` of its `id`, whether it went into a running turn or into the turn the resume
  * started.

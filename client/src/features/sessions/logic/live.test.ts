@@ -295,6 +295,53 @@ test('a tool result is folded into its call by id, in any order of arrival', () 
   expect(live.open).toBe(true);
 });
 
+// Bug: a call announced as the model begins writing it and again once it is whole shows as two rows,
+// or keeps the name-only step it was first announced with. Tier: High (reducer; one row per call id).
+test('a second announcement of a call names its row instead of adding one', () => {
+  const live = run(
+    event({
+      type: 'toolUse',
+      id: 'd',
+      name: 'mcp__hub__dispatch_agent',
+      label: 'dispatch_agent',
+      startedAt: '2026-10-30T12:00:00Z',
+    }),
+    event({
+      type: 'toolUse',
+      id: 'd',
+      name: 'mcp__hub__dispatch_agent',
+      label: 'dispatch_agent agent 3',
+      startedAt: '2026-10-30T12:00:20Z',
+    }),
+  );
+  const calls = live.items.flatMap((item) => (item.kind === 'tool' ? [item.call] : []));
+  expect(calls.map((call) => [call.id, call.label, call.startedAt])).toEqual([
+    ['d', 'dispatch_agent agent 3', Date.parse('2026-10-30T12:00:00Z')],
+  ]);
+});
+
+// Bug: a message another agent sent (a dispatch brief, a report) never shows until the turn ends and
+// the transcript is read again, or a turn's first message the page sent itself shows twice when its
+// delivery carries its words. Tier: High (reducer; deliveries the page did not send).
+test('a delivered message the page did not send shows with its sender, and one it sent is not doubled', () => {
+  const brief = event({
+    type: 'messageDelivered',
+    id: 'm1',
+    text: 'Patch the gate.',
+    from: { kind: 'session', sessionId: 'boss' },
+  });
+  const theirs = run(brief);
+  expect(theirs.items.map((item) => (item.kind === 'user' ? [item.text, item.from] : []))).toEqual([
+    ['Patch the gate.', { kind: 'session', sessionId: 'boss' }],
+  ]);
+  const mine = run(
+    sent('Fix it.'),
+    ack('m2'),
+    event({ type: 'messageDelivered', id: 'm2', text: 'Fix it.', from: { kind: 'user' } }),
+  );
+  expect(texts(mine.items)).toEqual(['Fix it.']);
+});
+
 // Bug: the final answer's time and tokens vanish when the turn settles, or a stopped turn claims figures. Tier: High (reducer; the stats survive settle, anchored after the turn).
 test('a finished turn keeps its time and tokens through settle, and a stopped one has none', () => {
   const done = run(answer('Hi'), turnEnd());

@@ -1108,3 +1108,22 @@
   table row per guard with a two-session loop.
 - **Trigger** — The next edit to `routeSideLines` or `planConsult` (1), and any server change that
   could allow a dispatch loop, or the next edit to those guards (2).
+
+## A message that carries others shows only once its turn is stored
+
+- **What** — A delivered message goes out live with its words and sender (`messageDelivered`,
+  `sessions/turns.ts` takeWords) only when it is one text. A turn's first message that carries
+  others is several blocks and goes out with no words: an interrupt's (the hub's note, the carried
+  messages, the new one) and the one a resume starts with the held messages, whose carried ids are
+  reported with no words either. So a report or question held while its receiver was paused, and
+  released into a new turn, shows on a page that did not send it only when the transcript is read at
+  the turn's end (released into a turn still running, it goes out with its words).
+- **Why deferred** — The page that sent an interrupt shows it already, and the case left is a
+  message from another agent or another tab into a paused session or an interrupt. Showing it means
+  keeping each held message's words under its id through the hold and the re-delivery, which
+  touches every path of the hold (`keep`, `releaseDeliveries`) for a case nobody has seen yet.
+- **Cost later** — A report into a paused dispatcher, once resumed, appears in the live view only
+  when that turn ends. Fix: `sayFor` each held text when it is kept, under its id, and let
+  `releaseDeliveries` keep those words for the carried ids instead of dropping them.
+- **Trigger** — A held or interrupting message seen missing from a live view until its turn ended,
+  or the next change to how `releaseDeliveries` starts a turn.

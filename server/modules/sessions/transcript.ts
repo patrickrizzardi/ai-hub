@@ -231,8 +231,9 @@ interface Words {
 }
 
 // A user message's own words: no hub note, and each block without the rules appended to it; a hub
-// message is one block, its text without the wrapping.
-const userWords = (texts: Array<unknown>): Words => {
+// message is one block, its text without the wrapping. The live messageDelivered reads a message
+// the same way (dispatch.ts).
+export const userWords = (texts: Array<unknown>): Words => {
   const blocks = strings(texts);
   const [only] = blocks;
   if (blocks.length === 1 && only !== undefined) {
@@ -253,7 +254,7 @@ const userWords = (texts: Array<unknown>): Words => {
 
 // Who sent a user message: the session the row records, else the hub when it wrapped the message
 // as its own, else the owner.
-const senderOf = (fromSessionId: string | null, fromHub: boolean): Sender => {
+export const senderOf = (fromSessionId: string | null, fromHub: boolean): Sender => {
   if (fromSessionId !== null) return { kind: 'session', sessionId: fromSessionId };
   return fromHub ? { kind: 'hub' } : { kind: 'user' };
 };

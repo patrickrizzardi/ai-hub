@@ -19,7 +19,10 @@ import type { WsSocket } from './register';
  * session is known to be the connection's user's: on a send (dispatch checks it before calling
  * attach) or on a subscribe. A turn's events are published to that channel, not to a connection,
  * so a turn keeps running and storing when its client goes away, and a client that comes back and
- * subscribes gets the events from then on; what it missed it reloads over REST. The one answer to a
+ * subscribes gets the events from then on; what it missed it reloads over REST. A session an agent
+ * dispatches is joined, as it is created and before its first event, by every connection of the user
+ * that follows the session that dispatched it (followDispatched), so a page following a dispatcher
+ * never misses the start of what it dispatched, down to any depth. The one answer to a
  * send, `sent`, is a reply to the sending connection and is not published to the channel. Apart from
  * sessions, every connection follows its user's own channel from the moment it opens, for the
  * "row updated" messages (library/rowUpdated.ts).
@@ -97,6 +100,21 @@ export const sessionEmit =
   (event) => {
     app.publish(channel(sessionId), JSON.stringify(event));
   };
+
+// Every open connection, by its user: who followDispatched looks through.
+const connections = new Map<number, Set<WsSocket>>();
+
+/*
+ * Joins each of the user's open connections that follows the dispatcher's channel to the new
+ * session's channel (dispatch.ts setFollowDispatched). Only that user's connections are looked at,
+ * and the new session is that user's, as its dispatcher is: a connection never joins another
+ * user's session this way.
+ */
+export const followDispatched = (userId: number, parentId: string, childId: string): void => {
+  for (const ws of connections.get(userId) ?? []) {
+    if (isOpen(ws) && ws.isSubscribed(channel(parentId))) ws.subscribe(channel(childId));
+  }
+};
 
 const follow = (
   app: YinzerFlow,
@@ -183,7 +201,16 @@ export const registerSessionSocket = (app: YinzerFlow, allowedOrigins: Array<str
     handlers: {
       open: (ws) => {
         // a connection that closed during the upgrade would stay in the channel for good
-        if (isOpen(ws)) ws.subscribe(userChannel(ws.data.userId));
+        if (!isOpen(ws)) return;
+        ws.subscribe(userChannel(ws.data.userId));
+        const own = connections.get(ws.data.userId) ?? new Set<WsSocket>();
+        connections.set(ws.data.userId, own);
+        own.add(ws);
+      },
+      close: (ws) => {
+        const own = connections.get(ws.data.userId);
+        own?.delete(ws);
+        if (own?.size === 0) connections.delete(ws.data.userId);
       },
       message: async (ws, data) => {
         const frame = frameOf(data);

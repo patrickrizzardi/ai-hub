@@ -371,7 +371,8 @@ describe('the messages a turn reports delivered', () => {
   // delivered because the CLI started it after the interrupted result (the next query would then
   // never be given it); the messages an interrupt carries into the next turn never reported
   // delivered, or reported twice; or the first message's blocks sent as one string or reordered,
-  // which merges the hub's note into the user's words.
+  // which merges the hub's note into the user's words. And the first message itself never reported,
+  // so a message another agent sent that starts a turn never shows until the turn ends (seen live).
   test('reports carried messages once when the first message starts, and nothing after a stop', async () => {
     const opening: Array<SDKUserMessage> = [];
     let queuedId = '';
@@ -410,6 +411,7 @@ describe('the messages a turn reports delivered', () => {
       expect(events.filter((event) => event.type === 'messageDelivered')).toEqual([
         { type: 'messageDelivered', id: 'id-a', sessionId: expect.any(String) },
         { type: 'messageDelivered', id: 'id-b', sessionId: expect.any(String) },
+        { type: 'messageDelivered', id: opening[0]?.uuid ?? '', sessionId: expect.any(String) },
       ]);
       expect(ended.cancelled).toBe(true);
       expect(ended.undelivered).toEqual([{ id: queuedId, text: 'sent while the turn ran' }]);
@@ -511,7 +513,9 @@ describe("a turn's tool calls", () => {
   // its child session live or after a reload; a call's whole input sent. And the turn's end not
   // carrying its time and tokens, or counting only the uncached input (a few tokens on a cached
   // turn) as the input. And an agent's report handed back by wait_for_agents cut at the 2,048
-  // characters any other output is cut to, live or after a reload, so its end never shows.
+  // characters any other output is cut to, live or after a reload, so its end never shows. And a
+  // call announced only once its whole input has streamed, so a long dispatch brief leaves the page
+  // showing nothing for the tens of seconds the model spends writing it (seen live).
   test('sends each call and its result live, and a reload returns the same entries', async () => {
     const sessionId = crypto.randomUUID();
     const child = crypto.randomUUID();
@@ -550,9 +554,28 @@ describe("a turn's tool calls", () => {
       ...call('toolu_inner', 'Read', { file_path: '/elsewhere' }, 2100).live,
       parent_tool_use_id: 'toolu_task',
     };
+    // the model starting to write the dispatch call, long before its whole input has streamed
+    const dispatchBegun = {
+      type: 'stream_event',
+      parent_tool_use_id: null,
+      uuid: crypto.randomUUID(),
+      session_id: 'unused',
+      event: {
+        type: 'content_block_start',
+        index: 1,
+        content_block: {
+          type: 'tool_use',
+          id: 'toolu_dispatch',
+          name: 'mcp__hub__dispatch_agent',
+          input: {},
+        },
+      },
+    };
     streamed = [
       { ...init(SONNET_5_5), cwd },
-      ...steps.slice(0, 5).map((step) => step.live),
+      ...steps.slice(0, 4).map((step) => step.live),
+      dispatchBegun,
+      ...steps.slice(4, 5).map((step) => step.live),
       inSubagent,
       ...steps.slice(5).map((step) => step.live),
       result({
@@ -599,6 +622,14 @@ describe("a turn's tool calls", () => {
         output: 'line one\nline two',
         durationMs: 50,
       },
+      // announced as the model begins writing it, by name alone, then again once it is whole
+      {
+        type: 'toolUse',
+        id: 'toolu_dispatch',
+        name: 'mcp__hub__dispatch_agent',
+        label: 'dispatch_agent',
+        startedAt: expect.any(String),
+      },
       {
         type: 'toolUse',
         id: 'toolu_dispatch',
@@ -643,6 +674,9 @@ describe("a turn's tool calls", () => {
     const reloaded = (await findTranscript(userId, sessionId, {})).messages.map(
       ({ index: _, ...entry }) => entry,
     );
-    expect(reloaded).toEqual(live);
+    // a reload holds each call once, as its last announcement named it
+    expect(reloaded).toEqual(
+      live.filter((event) => !('label' in event) || event.label !== 'dispatch_agent'),
+    );
   });
 });

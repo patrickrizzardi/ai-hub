@@ -38,7 +38,9 @@ import {
   sendInto,
   startAfterStop,
   stopTurn,
+  takeWords,
 } from './turns';
+import { senderOf, userWords } from './transcript';
 import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
 
 /*
@@ -202,13 +204,30 @@ interface TurnSetup {
   scratch: boolean;
 }
 
+// The message a messageDelivered reports, as a reloaded transcript shows it (transcript.ts): its
+// words without the hub's wrapping or the rules block, and its sender. Nothing for a message whose
+// words were not kept (turns.ts takeWords).
+const withWords = (
+  event: Extract<SessionEvent, { type: 'messageDelivered' }>,
+): Extract<SessionEvent, { type: 'messageDelivered' }> => {
+  const kept = takeWords(event.id);
+  if (kept === undefined) return event;
+  const { text, fromHub } = userWords([kept.text]);
+  return { ...event, text, from: senderOf(kept.from, fromHub) };
+};
+
 // Every event a session streams also marks it active, for the hub's agent_status, and a delivered
-// message may be a question an agent asked it (questions.ts).
+// message may be a question an agent asked it (questions.ts). A delivered message goes out with its
+// words, so a page that did not send it shows it as the model takes it.
 const noting =
   (emit: Emit): Emit =>
   (event) => {
     noteActivity(event.sessionId);
-    if (event.type === 'messageDelivered') noteMessageDelivered(event.id);
+    if (event.type === 'messageDelivered') {
+      noteMessageDelivered(event.id);
+      emit(withWords(event));
+      return;
+    }
     emit(event);
   };
 
@@ -475,6 +494,20 @@ const hubToolsOf = async (
   return hubToolsFor(granted, { ...ops, ...agentsOps(caller), ...pauseOps(caller) }, limits);
 };
 
+/*
+ * Joins every connection of the user that follows a session to a session it just dispatched, set by
+ * the transport (transport/ws/sessions.ts) and a no-op until then. Called once the new session's
+ * row exists and before its first event: the hub replays nothing, and a page can only subscribe once
+ * the session's row has reached it, after its first events may have gone.
+ */
+let followDispatched: (userId: number, parentId: string, childId: string) => void = () => undefined;
+
+export const setFollowDispatched = (
+  follow: (userId: number, parentId: string, childId: string) => void,
+): void => {
+  followDispatched = follow;
+};
+
 const startSession = async (
   {
     userId,
@@ -530,6 +563,8 @@ const startSession = async (
     grantedHubTools: granted,
     mode,
   });
+  // before any event of the new session, so a page following its dispatcher misses none of them
+  if (parentSessionId !== undefined) followDispatched(userId, parentSessionId, id);
   publishSessionUpdated(userId, id);
   const emit = attach(id);
   const start = turnStarter(

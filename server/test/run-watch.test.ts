@@ -334,7 +334,10 @@ describe('the run time nudge', () => {
       jest.advanceTimersByTime(3600 * SECOND);
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
-      expect(first.events.filter((event) => event.type === 'messageDelivered')).toEqual([]);
+      // the run's first message is reported as it starts; the nudge never is
+      expect(
+        first.events.filter((event) => event.type === 'messageDelivered').map((event) => event.id),
+      ).toEqual([first.fake.prompts[0]?.uuid ?? '']);
       expect(first.events.filter((event) => event.type === 'nudge')).toEqual([
         {
           type: 'nudge',

@@ -1,4 +1,5 @@
 import type { ToolResult, ToolUse } from './ToolEvent';
+import type { Sender } from './Transcript';
 
 /*
  * Everything a running session sends to its websocket, discriminated on `type`.
@@ -10,8 +11,13 @@ import type { ToolResult, ToolUse } from './ToolEvent';
  * context          context fill: tokens used, the model's window, used/max * 100. Sent after every
  *                   API call while the turn runs, and once more after the result is stored
  * cost              in USD: this turn's spend, and the session's total summed from its usage rows
- * messageDelivered  a message passed to the running turn's send() reached the model inside that
- *                   turn; `id` is the id send() returned
+ * messageDelivered  a message reached the model: one passed to the running turn's send(), `id`
+ *                   being the id send() returned, or the turn's first message as the turn starts,
+ *                   `id` being the id the turn gave it (after the ones it carries, each by its own
+ *                   id). `text` and `from` are the message's words and sender as a reloaded
+ *                   transcript gives them (Transcript.ts), so a page that did not send it can show
+ *                   it at once: set for a message that is one text (every message but one that
+ *                   carries others, such as an interrupt's or a resume's), absent otherwise
  * rulesInjected     the hub appended relevance-triggered rules to the user's message before handing
  *                   it to the agent (sessions/relevance.ts), each by id and name, so a UI can show
  *                   them apart from what the user typed. `delivery` says whether the message
@@ -60,8 +66,13 @@ import type { ToolResult, ToolUse } from './ToolEvent';
  *                   together: input counts uncached, cache-read and cache-written tokens alike. The
  *                   turn's cost is on its own `cost` event
  * toolUse, toolResult  a tool call of the main conversation and its answer (ToolEvent.ts, which
- *                   documents the fields). toolUse goes out when the CLI hands over the call, before
- *                   the call runs; toolResult when the answer comes back, before the model goes on.
+ *                   documents the fields). toolUse goes out twice: as the model begins writing the
+ *                   call, with the label its name alone makes and the hub's clock as `startedAt`,
+ *                   then again under the same `id` once the CLI hands over the whole call, before
+ *                   it runs, with its full label and the CLI's time; a client keeps one row per
+ *                   `id`. A call's input can take the model tens of seconds to write (a long
+ *                   dispatch brief), and the first announcement is what shows it working on it.
+ *                   toolResult goes out when the answer comes back, before the model goes on.
  *                   A reloaded transcript (Transcript.ts) returns the same two entries with the same
  *                   values, so a client that reloads shows what the live view showed. A call stopped
  *                   by a cancel or an interrupt ends with the toolResult the CLI writes for the stop
@@ -81,7 +92,7 @@ export type SessionEventBody =
   | { type: 'answer'; block: number; text: string }
   | { type: 'context'; used: number; max: number; percent: number }
   | { type: 'cost'; turnUsd: number; totalUsd: number }
-  | { type: 'messageDelivered'; id: string }
+  | { type: 'messageDelivered'; id: string; text?: string; from?: Sender }
   | {
       type: 'rulesInjected';
       rules: Array<{ id: number; name: string }>;

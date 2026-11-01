@@ -42,7 +42,8 @@ import type { Harness, SocketClient } from './harness';
  * A session with no project is one Medium-tier flow (its scratch folder over two runs) and one
  * High-tier table of what it is refused (confinement and the orphan it must not be mistaken for).
  * A hub dispatch with no projectId and a consult from a no-project session are one Medium-tier
- * flow each.
+ * flow each. What a page following a dispatcher receives of the session it dispatches is one flow,
+ * with its cross-user negative.
  */
 
 interface Run {
@@ -85,6 +86,10 @@ const stubRunner: typeof startTurn = (
   { emit, openingId, carried = [], holdNudge = () => false },
 ) => {
   const text = newestText(prompt);
+  // the turn's first message is reported delivered as it starts, as a real turn reports it; at once
+  // here, before the CLI a real turn waits on, which is the soonest a follower could miss it
+  if (openingId !== undefined)
+    emit({ type: 'messageDelivered', id: openingId, sessionId: session.id });
   const run: Run = {
     sessionId: session.id,
     resume: session.resume ?? false,
@@ -1361,6 +1366,54 @@ describe('who sent a message, after a reload', () => {
     ]);
     release('from-m');
     await until(() => (manager.finished ? true : undefined));
+  });
+});
+
+describe('what a follower of a dispatcher sees live', () => {
+  // Medium tier (the live feed of a dispatch), and High tier for who receives it (a channel joined
+  // on a connection's behalf). Bug caught: a page following the dispatcher missing the dispatched
+  // session's first events, because it can only subscribe once the session's row has reached it
+  // and the hub does not replay what went out before (seen as a pane that fills in only at the
+  // end); the message the dispatcher sent shown only once the turn is over, since no event carried
+  // its words or its sender (seen live); and a connection of another user receiving any of it.
+  test('gets the dispatched session from its first event, the message it was sent included', async () => {
+    const w = await setUp();
+    const other = await setUp();
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE live-m manage');
+    const follower = h.connect(w.user);
+    const stranger = h.connect(other.user);
+    await Promise.all([follower.opened, stranger.opened]);
+    follower.send({ type: 'subscribe', sessionId: manager.sessionId });
+    await follower.next((m) => m.type === 'subscribed');
+    stranger.send({ type: 'subscribe', sessionId: manager.sessionId });
+    await stranger.next((m) => m.type === 'error');
+
+    const child = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: w.worker,
+        projectId: w.alpha,
+        text: 'Patch the gate.',
+      }),
+    );
+    // the follower never subscribes to the child itself: the hub joined it on the follower's behalf
+    await follower.next((m) => m.type === 'turnEnd' && m.sessionId === child);
+    const childEvents = follower.received
+      .filter((m) => m.sessionId === child && m.type !== 'subscribed')
+      .map((m) => m.type);
+    expect(childEvents).toEqual(['messageDelivered', 'answer', 'turnEnd']);
+    const delivered = follower.received.find(
+      (m) => m.sessionId === child && m.type === 'messageDelivered',
+    );
+    expect([delivered.text, delivered.from]).toEqual([
+      'Patch the gate.',
+      { kind: 'session', sessionId: manager.sessionId },
+    ]);
+    // frames to one socket arrive in order: once the pong is here, anything sent before it is too
+    stranger.send({ type: 'ping' });
+    await stranger.next((m) => m.type === 'pong');
+    expect(stranger.received.filter((m) => m.sessionId === child)).toEqual([]);
+    await Promise.all([follower.close(), stranger.close()]);
+    release('live-m');
   });
 });
 

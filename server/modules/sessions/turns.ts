@@ -62,6 +62,8 @@ interface Running {
   agentId: number;
   // the ids of the turn's messages a sender was noted for
   noted: Set<string>;
+  // the ids of the turn's messages whose words are kept for their delivery (takeWords)
+  said: Set<string>;
   // what started it, which starts the next turn of the session when its messages were held
   start: StartTurn;
 }
@@ -252,6 +254,26 @@ const noteFor = (noted: Set<string>, id: string, from: string | null): void => {
 };
 
 /*
+ * The text and sender of each message a turn was given as one text, by the id it has in the turn,
+ * kept until the model takes it (takeWords) or the turn ends: what its messageDelivered carries, so
+ * a page that did not send it shows it as it is delivered (dispatch.ts). A turn's first message
+ * that carries others (an interrupt's, a resume's) is several blocks and is not kept.
+ */
+const words = new Map<string, { text: string; from: string | null }>();
+
+const sayFor = (said: Set<string>, id: string, text: string, from: string | null): void => {
+  words.set(id, { text, from });
+  said.add(id);
+};
+
+// The words kept for the message with this id, taken: each message is delivered once.
+export const takeWords = (id: string): { text: string; from: string | null } | undefined => {
+  const kept = words.get(id);
+  words.delete(id);
+  return kept;
+};
+
+/*
  * Folds a message into the session's running turn and returns the id send() gave it, its sender
  * noted under that id; null when no turn is running or the running one has ended (nothing sent).
  * A paused session's running turn takes nothing: the message is held and its id returned.
@@ -269,7 +291,10 @@ export const sendInto = (sessionId: string, text: string, from: string | null): 
     );
   }
   const id = entry.turn.send(text);
-  if (id !== null) noteFor(entry.noted, id, from);
+  if (id !== null) {
+    noteFor(entry.noted, id, from);
+    sayFor(entry.said, id, text, from);
+  }
   return id;
 };
 
@@ -310,13 +335,17 @@ const register = (
   const openingId = crypto.randomUUID();
   const noted = new Set<string>();
   noteFor(noted, openingId, from);
+  // kept before the turn starts, which may report its first message delivered at once
+  const said = new Set<string>();
+  if (typeof prompt === 'string' && carried.length === 0) sayFor(said, openingId, prompt, from);
   onSent?.(openingId);
   const turn = start(prompt, resume, carried, { runId, openingId });
-  running.set(sessionId, { turn, userId, agentId, noted, start });
+  running.set(sessionId, { turn, userId, agentId, noted, said, start });
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
   const record = openRun({ runId, sessionId, userId });
   const settle = (): void => {
+    for (const id of said) words.delete(id);
     if (running.get(sessionId)?.turn === turn) {
       running.delete(sessionId);
       sessionIdle({ sessionId, userId, agentId });
@@ -430,6 +459,17 @@ export interface Released {
   started: boolean;
 }
 
+// Sends a held text into the running turn under its id, noted like any message sent into it; false
+// when it is a message for a new turn or the turn refused it (it has ended).
+const sendHeld = (entry: Running, message: Held): boolean => {
+  if (!('text' in message)) return false;
+  const id = entry.turn.send(message.text, message.id);
+  if (id === null) return false;
+  noteFor(entry.noted, id, message.from);
+  sayFor(entry.said, id, message.text, message.from);
+  return true;
+};
+
 /*
  * Ends the session's hold (pause.ts) and hands over what it held, in order, each message under the
  * id its sender was told (see the header): into the running turn while one is open, else as one
@@ -448,12 +488,7 @@ export const releaseDeliveries = (sessionId: string): Released => {
   const entry = running.get(sessionId);
   const left: Array<Held> = [];
   for (const message of hold.held) {
-    const id =
-      entry === undefined || left.length > 0 || !('text' in message)
-        ? null
-        : entry.turn.send(message.text, message.id);
-    if (id !== null && entry !== undefined) noteFor(entry.noted, id, message.from);
-    else left.push(message);
+    if (entry === undefined || left.length > 0 || !sendHeld(entry, message)) left.push(message);
   }
   const last = left.at(-1);
   if (last === undefined) return { count, started: false };

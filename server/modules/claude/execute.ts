@@ -426,7 +426,7 @@ interface TurnRun {
  * The model began a pushed message: it is part of the turn now, so it is no longer pending. When the
  * message is the turn's first, the turn can now be interrupted (TurnControl.arm), and the messages
  * it carries from an earlier turn that never delivered them are reported, under the ids that turn
- * gave them. A nudge the hub pushed is no message of the caller's: its own nudge event goes out
+ * gave them, then the first message itself, under its opening id. A nudge the hub pushed is no message of the caller's: its own nudge event goes out
  * instead. Only a lifecycle frame of this turn counts: an interrupted turn's stream is read to its
  * result and no further (readStream), so a message the CLI starts after the stop is never reported
  * by the turn that was stopped.
@@ -443,6 +443,7 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
     run.emit({ type: 'messageDelivered', id: c.command_uuid });
   } else if (run.opening?.id === c.command_uuid) {
     for (const id of run.opening.carried) run.emit({ type: 'messageDelivered', id });
+    run.emit({ type: 'messageDelivered', id: run.opening.id });
     run.opening = null;
     run.control.arm();
   }
@@ -603,7 +604,8 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * send goes: thinking and answer deltas as they stream, each tagged with the block it belongs to,
  * a toolUse and a toolResult for each tool call of the main conversation (toolEvents.ts),
  * a context event after every API call, a messageDelivered for each send() the model picks up (and
- * for each carried message once the first message starts, see ExecuteExtras.carried),
+ * for each carried message once the first message starts, see ExecuteExtras.carried, then for the
+ * first message itself),
  * then context, cost, a turnNotice when the CLI stopped a request with its safety classifier or
  * the turn ran on another model than asked for (turnNotice.ts), one when a request missed the
  * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the turn's result is

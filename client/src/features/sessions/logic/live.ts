@@ -1,6 +1,6 @@
 import { assertNever } from '@/lib/assertNever';
 
-import type { SessionEvent } from '../api/types';
+import type { Sender, SessionEvent } from '../api/types';
 import type { ToolCall, ToolOutcome } from './tools';
 import { parseStart } from './tools';
 
@@ -31,6 +31,8 @@ export type LiveItem =
       at: number;
       /** The id the server gave the message in its `sent` ack; absent until the ack arrives. */
       id?: string;
+      /** Who sent it, for a message this page did not send (another agent, the hub); absent for yours. */
+      from?: Sender;
       /** The turn ended in an error, which stores nothing: the message never reached the agent. */
       undelivered?: boolean;
       anchor?: number;
@@ -303,13 +305,28 @@ const acked = (s: LiveSession, id: string): LiveSession => {
   };
 };
 
-/** A tool call started: a row for it, with no result yet. */
+/**
+ * A tool call started: a row for it, with no result yet. A call is announced as the model begins
+ * writing it and again once it is whole (SessionEvent.ts): the second announcement names the row's
+ * step and keeps its place and its start.
+ */
 const toolStarted = (
   s: LiveSession,
   event: Extract<SessionEvent, { type: 'toolUse' }>,
   at: number,
-): LiveSession =>
-  withItem(running(s, at), (key, turn) => ({
+): LiveSession => {
+  const held = s.items.find((item) => item.kind === 'tool' && item.call.id === event.id);
+  if (held !== undefined) {
+    return {
+      ...running(s, at),
+      items: s.items.map((item) =>
+        item === held && item.kind === 'tool'
+          ? { ...item, call: { ...item.call, name: event.name, label: event.label } }
+          : item,
+      ),
+    };
+  }
+  return withItem(running(s, at), (key, turn) => ({
     kind: 'tool',
     key,
     turn,
@@ -322,6 +339,7 @@ const toolStarted = (
       over: false,
     },
   }));
+};
 
 /**
  * A tool answered. The result is kept by id whether or not its call is held, and joins the call
@@ -373,6 +391,40 @@ const withStats = (
         finalText: finalTextOf(s),
       }));
 
+/**
+ * A message reached the model. A waiting message is matched by the id its `sent` ack gave it,
+ * whatever order the hub hands them over in. A delivery matching none is a message this page did
+ * not send (a dispatch, a report, an answer, yours from another tab): shown with the words and
+ * sender the event carries, unless the page already shows it (a turn's first message you sent).
+ */
+const messageDelivered = (
+  s: LiveSession,
+  event: Extract<SessionEvent, { type: 'messageDelivered' }>,
+  at: number,
+): LiveSession => {
+  const held = s.queued.find((item) => item.id === event.id);
+  if (held !== undefined) {
+    return withItem(
+      { ...running(s, at), queued: s.queued.filter((item) => item !== held) },
+      (key, turn) => ({ kind: 'user', key, turn, text: held.text, at, id: event.id }),
+    );
+  }
+  const { text, from } = event;
+  const shown = s.items.some((item) => item.kind === 'user' && item.id === event.id);
+  if (text === undefined || shown) {
+    return running(s, at);
+  }
+  return withItem(running(s, at), (key, turn) => ({
+    kind: 'user',
+    key,
+    turn,
+    text,
+    at,
+    id: event.id,
+    ...(from === undefined ? {} : { from }),
+  }));
+};
+
 const nudgeLabels = { run: 'Run-time nudge', context: 'Context nudge' } as const;
 
 const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession => {
@@ -391,19 +443,8 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
       return { ...s, context: { used: event.used, max: event.max, percent: event.percent } };
     case 'cost':
       return { ...s, totalUsd: event.totalUsd };
-    case 'messageDelivered': {
-      // A waiting message is matched by the id its `sent` ack gave it, whatever order the hub
-      // hands them over in. A delivery matching none is a hub message (a report, an answer),
-      // which the transcript shows.
-      const held = s.queued.find((item) => item.id === event.id);
-      if (held === undefined) {
-        return running(s, at);
-      }
-      return withItem(
-        { ...running(s, at), queued: s.queued.filter((item) => item !== held) },
-        (key, turn) => ({ kind: 'user', key, turn, text: held.text, at, id: event.id }),
-      );
-    }
+    case 'messageDelivered':
+      return messageDelivered(s, event, at);
     case 'rulesInjected':
       return event.rules.length === 0
         ? s

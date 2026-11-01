@@ -142,29 +142,55 @@ export interface ToolTracker {
  * a toolResult for each tool_result block of a main-loop user message. Messages of a subagent
  * (parent_tool_use_id set) and replays of earlier messages are left out. The working directory a
  * label is made relative to is the one the CLI reports in its init message.
+ *
+ * A call is announced first when its block starts streaming (the raw API event), by its name alone
+ * and at the hub's clock, since its input has not been written yet: the model can spend tens of
+ * seconds writing a long input (a dispatch brief), and the assistant message holding the call comes
+ * only once the input is whole. That message announces it again under the same id with its label
+ * and the CLI's time (shared/validation/SessionEvent.ts).
  */
 export const createToolTracker = (emit: (event: ToolUse | ToolResult) => void): ToolTracker => {
   let cwd: string | null = null;
   const open = new Map<string, { name: string; startedAt: string }>();
+  // a main-loop call whose block has just started: its name is known, its input not yet written
+  const announceBegun = (event: Extract<SDKMessage, { type: 'stream_event' }>['event']): void => {
+    if (event.type !== 'content_block_start' || event.content_block.type !== 'tool_use') return;
+    const { id, name } = event.content_block;
+    emit({
+      type: 'toolUse',
+      id,
+      name,
+      label: toolLabel(name, {}, cwd),
+      startedAt: new Date().toISOString(),
+    });
+  };
+  // each call of a main-loop assistant message, whole: its label, and the CLI's time for it
+  const announceWhole = (message: Extract<SDKMessage, { type: 'assistant' }>): void => {
+    const startedAt = timestampOf(message);
+    for (const block of message.message.content) {
+      if (block.type !== 'tool_use') continue;
+      open.set(block.id, { name: block.name, startedAt });
+      const input = isRecord(block.input) ? block.input : {};
+      emit({
+        type: 'toolUse',
+        id: block.id,
+        name: block.name,
+        label: toolLabel(block.name, input, cwd),
+        startedAt,
+      });
+    }
+  };
   const note = (message: SDKMessage): void => {
     if (message.type === 'system' && message.subtype === 'init') {
       ({ cwd } = message);
       return;
     }
-    if (message.type === 'assistant' && message.parent_tool_use_id === null) {
-      const startedAt = timestampOf(message);
-      for (const block of message.message.content) {
-        if (block.type !== 'tool_use') continue;
-        open.set(block.id, { name: block.name, startedAt });
-        const input = isRecord(block.input) ? block.input : {};
-        emit({
-          type: 'toolUse',
-          id: block.id,
-          name: block.name,
-          label: toolLabel(block.name, input, cwd),
-          startedAt,
-        });
-      }
+    if (message.type === 'stream_event') {
+      if (message.parent_tool_use_id === null) announceBegun(message.event);
+      return;
+    }
+    if (message.type === 'assistant') {
+      if (message.parent_tool_use_id === null) announceWhole(message);
       return;
     }
     if (message.type !== 'user' || message.parent_tool_use_id !== null) return;

@@ -1,6 +1,6 @@
 import { assertNever } from '@/lib/assertNever';
 
-import type { SessionTreeEntry, TranscriptEntry, TranscriptMessage } from '../api/types';
+import type { Sender, SessionTreeEntry, TranscriptEntry } from '../api/types';
 import type { CutState, LiveSession } from './live';
 import type { ToolCall } from './tools';
 import { dispatchTool, isOpen, mergedToolCalls } from './tools';
@@ -75,15 +75,14 @@ interface AssembleInput {
 const youTip = 'You sent this message.';
 
 /**
- * Who a stored user message came from, and what that label means. A message from another agent
- * reads "Message from X" whatever it carries (a dispatch, a consult question, a report), since the
- * transcript does not record which.
+ * Who a user message came from, stored or live, and what that label means. A message from another
+ * agent reads "Message from X" whatever it carries (a dispatch, a consult question, a report), since
+ * the transcript does not record which.
  */
 const senderOf = (
-  message: TranscriptMessage,
+  { from, interrupted }: { readonly from?: Sender | undefined; readonly interrupted: boolean },
   senderName: (sessionId: string) => string,
 ): { who: string; whoTip: string } => {
-  const { from } = message;
   if (from?.kind === 'hub') {
     return {
       who: 'Hub',
@@ -97,7 +96,7 @@ const senderOf = (
       whoTip: `${name}, another agent in this tree, sent this message.`,
     };
   }
-  return message.interrupted
+  return interrupted
     ? {
         who: 'You · interrupted the step',
         whoTip: 'You sent this and stopped the step in progress.',
@@ -136,7 +135,7 @@ const storedAtom = (
   };
 };
 
-const liveAtoms = (live: LiveSession): Array<Atom> =>
+const liveAtoms = (live: LiveSession, senderName: (sessionId: string) => string): Array<Atom> =>
   live.items.flatMap((item): Array<Atom> => {
     const base = { key: item.key, ms: null };
     switch (item.kind) {
@@ -148,8 +147,7 @@ const liveAtoms = (live: LiveSession): Array<Atom> =>
             body: {
               kind: 'user',
               text: item.text,
-              who: 'You',
-              whoTip: youTip,
+              ...senderOf({ from: item.from, interrupted: false }, senderName),
               undelivered: item.undelivered === true,
             },
           },
@@ -310,7 +308,7 @@ export const assembleTranscript = ({
   const calls = mergedToolCalls(messages, live);
   const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
   const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
-  const fresh = liveAtoms(live).flatMap((atom): Array<Atom> => {
+  const fresh = liveAtoms(live, senderName).flatMap((atom): Array<Atom> => {
     if (atom.body.kind !== 'tool') {
       return [atom];
     }
