@@ -1,0 +1,47 @@
+import * as v from 'valibot';
+import type { LibraryChangeKind } from '../../../shared/validation/LibraryChange';
+import { HubToolError } from '../claude/tools/contract';
+import type { HubCaller, HubOps } from '../claude/tools/contract';
+import { proposeChange } from '../library/changes';
+import { issuesText, LibraryError } from '../library/errors';
+import { stillGranted } from './hubGrant';
+
+/*
+ * The hub operation behind write_agent, write_rule and write_runbook (claude/tools/writeLibrary.ts),
+ * bound to the calling session's user, agent and session, which become the request's owner and
+ * proposer. It records the change for the owner's approval through the library module
+ * (library/changes.ts proposeChange) and never applies it. Each tool is granted by attaching it to
+ * the agent (org/reach.ts grantedHubTools), and every call checks the grant again (hubGrant.ts), so
+ * taking it off the agent refuses the next call of a session already running.
+ *
+ * What the library refuses (a field its schema refuses, an id that is not the user's, a name taken,
+ * a change that changes nothing, the cap on pending requests) reaches the agent as the tool's error,
+ * a field named by its path.
+ */
+
+const TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
+  agent: 'mcp__hub__write_agent',
+  rule: 'mcp__hub__write_rule',
+  runbook: 'mcp__hub__write_runbook',
+};
+
+// A refusal from the library in the words the agent reads; anything else is not the agent's to see.
+const asToolError = (error: unknown): unknown => {
+  if (error instanceof LibraryError) return new HubToolError(error.message);
+  if (error instanceof v.ValiError) return new HubToolError(issuesText(error));
+  return error;
+};
+
+export const libraryWriteOps = (
+  caller: HubCaller & { agentId: number },
+): Pick<HubOps, 'proposeLibraryChange'> => ({
+  proposeLibraryChange: async (proposal) => {
+    await stillGranted(caller, TOOL[proposal.kind]);
+    try {
+      const change = await proposeChange(caller, proposal);
+      return { changeId: change.id };
+    } catch (error) {
+      throw asToolError(error);
+    }
+  },
+});

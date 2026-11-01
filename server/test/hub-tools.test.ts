@@ -34,7 +34,13 @@ import type { Harness, SocketClient } from './harness';
  * a result in their own way. Which hub tools an agent is granted, by its seat's lines or by attaching,
  * is one High-tier table and one test of an attached tool taken off; view_org's read of the chart is
  * one Medium-tier flow with its cross-user negative, and so is the read of the library by
- * read_agent, read_rule and read_runbook (all three in one). The
+ * read_agent, read_rule and read_runbook (all three in one). The library write tools (write_agent,
+ * write_rule, write_runbook) are their rows in the grant tests, six High-tier tests of the change
+ * requests they file (what an approval applies, per kind and operation; the approvals refused for
+ * what changed since; a rejection; the cross-user negative; the proposals refused at once; the cap
+ * on pending requests from one agent), and one Medium-tier flow of write_rule through to the
+ * proposer's message: seven, under the eight a High-tier unit gets. Their migration is its own
+ * test (library-changes-migration.test.ts). The
  * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
@@ -545,7 +551,8 @@ describe('which hub tools an agent is served', () => {
   // served from the agent's definition instead of its seat's lines, so a definition with no line
   // behind it still dispatches or asks and a seat whose lines grant a tool the definition does not
   // name goes without it; one line shape granting another's tools, or a seat with several shapes not
-  // getting their union; an attach-granted tool (view_org, read_agent, read_rule, read_runbook) granted without its name on the agent,
+  // getting their union; an attach-granted tool (view_org, the library read tools, and the library
+  // write tools, whose proposals a holder could fill the owner's Inbox with) granted without its name on the agent,
   // missing with it, held only by a seated agent, or changing the line-granted tools beside it; the
   // CLI's tool list disagreeing with the tools served; the agent read showing another list.
   test(
@@ -591,6 +598,9 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__read_rule',
         'mcp__hub__read_runbook',
         'mcp__hub__view_org',
+        'mcp__hub__write_agent',
+        'mcp__hub__write_rule',
+        'mcp__hub__write_runbook',
       ];
       const rows = [
         [w.manager, dispatcher],
@@ -619,9 +629,10 @@ describe('which hub tools an agent is served', () => {
     LIVENESS,
   );
 
-  // High tier (authorization). Bug caught: an attach-granted tool (view_org, and read_rule as one of
-  // the library read tools, which share the check) still answering once its name is taken off the
-  // agent, because the grant was fixed when the session started, or the agent read still listing it.
+  // High tier (authorization). Bug caught: an attach-granted tool (view_org, read_rule as one of the
+  // library read tools, and write_rule as one of the write tools, which share the check) still
+  // answering once its name is taken off the agent, because the grant was fixed when the session
+  // started, so a proposal still reaches the Inbox; or the agent read still listing it.
   test(
     'taking an attached tool off the agent refuses its next call in a running session',
     async () => {
@@ -630,11 +641,20 @@ describe('which hub tools an agent is served', () => {
         'Read',
         'mcp__hub__read_rule',
         'mcp__hub__view_org',
+        'mcp__hub__write_rule',
       ]);
       const run = await startOwn(w.user, viewer, w.alpha, 'view, then lose it');
       const call = toolsOf(run);
+      const proposal = {
+        reason: 'a house rule',
+        name: 'House',
+        description: 'Applies always',
+        content: 'Be kind.',
+        trigger: 'ALWAYS',
+      };
       expect((await call('view_org', {})).isError).toBeUndefined();
       expect((await call('read_rule', {})).isError).toBeUndefined();
+      expect((await call('write_rule', proposal)).isError).toBeUndefined();
 
       const updated = await h.api(
         w.user,
@@ -654,6 +674,15 @@ describe('which hub tools an agent is served', () => {
       expect([readRefused.isError, textOf(readRefused)]).toEqual([
         true,
         'Read refused: read_rule is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+      ]);
+      const writeRefused = await call('write_rule', { ...proposal, name: 'House two' });
+      expect([writeRefused.isError, textOf(writeRefused)]).toEqual([
+        true,
+        'Proposal refused: write_rule is no longer attached to your agent, so it submits nothing. The owner can attach it again on your Tools tab.',
+      ]);
+      const pending = await h.api(w.user, 'GET', '/api/v1/library-changes');
+      expect(pending.json.map((change: { targetName: string }) => change.targetName)).toEqual([
+        'House',
       ]);
       const read = await h.api(w.user, 'GET', `/api/v1/agents/${viewer}`);
       expect(read.json.grantedHubTools).toEqual([]);
@@ -935,6 +964,515 @@ describe('which hub tools an agent is served', () => {
     expect(entry('Bare')).toContain('dispatch it with no projectId');
     expect(entry('Bare')).toStartWith(`- Bare (agentId `);
     expect(entry('Bare')).not.toContain('null');
+  });
+});
+
+describe('library changes wait for the owner', () => {
+  const WRITE_TOOLS = ['mcp__hub__write_agent', 'mcp__hub__write_rule', 'mcp__hub__write_runbook'];
+
+  const FIELDS = {
+    agent: [
+      'name',
+      'description',
+      'definition',
+      'defaultModel',
+      'defaultEffort',
+      'tools',
+      'roleIds',
+      'ruleIds',
+      'runbookIds',
+      'projectIds',
+      'excludedRuleIds',
+      'excludedRunbookIds',
+    ],
+    rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
+    runbook: ['name', 'description', 'content', 'roleIds'],
+  } as const;
+
+  type Kind = keyof typeof FIELDS;
+
+  const PATHS: Record<Kind | 'role', string> = {
+    agent: 'agents',
+    rule: 'rules',
+    runbook: 'runbooks',
+    role: 'roles',
+  };
+
+  // The item's fields a change shows and sets, read over its own REST GET.
+  const itemFields = async (
+    user: number,
+    kind: Kind,
+    id: number,
+  ): Promise<Record<string, unknown> | number> => {
+    const read = await h.api(user, 'GET', `/api/v1/${PATHS[kind]}/${id}`);
+    if (read.status !== 200) return read.status;
+    return Object.fromEntries(FIELDS[kind].map((field) => [field, read.json[field]]));
+  };
+
+  // A session of a further agent of the user's holding the three write tools.
+  const writer = async (w: World, name = 'Writer'): Promise<{ run: Run; call: Call }> => {
+    const agentId = await extraAgent(w, name, ['Read', ...WRITE_TOOLS]);
+    const run = await startOwn(w.user, agentId, w.alpha, `write as ${name} ${crypto.randomUUID()}`);
+    return { run, call: toolsOf(run) };
+  };
+
+  const changeId = (result: ToolText): number => {
+    const match = /^Submitted as change (\d+) for the owner's approval\. You will get a message with the decision\.$/.exec(
+      textOf(result),
+    );
+    if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
+    return Number(match[1]);
+  };
+
+  const decide = async (user: number, id: number, how: 'approve' | 'reject', body?: object) =>
+    h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
+
+  const created = async (user: number, kind: Kind | 'role', body: object): Promise<number> => {
+    const made = await h.api(user, 'POST', `/api/v1/${PATHS[kind]}`, body);
+    expect(made.status).toBe(201);
+    return made.json.id as number;
+  };
+
+  const ruleBody = (name: string, roleIds: Array<number> = []) => ({
+    name,
+    description: `About ${name}`,
+    content: `The ${name} text.`,
+    trigger: { by: 'ALWAYS' },
+    roleIds,
+  });
+
+  // The hub message a decision sends the proposing session, as the run it started reads it.
+  const toldOf = async (sessionId: string, words: string): Promise<string> =>
+    (
+      await until(() =>
+        runs.find((run) => run.sessionId === sessionId && run.prompt.includes(words)),
+      )
+    ).prompt;
+
+  interface ApplyCase {
+    kind: Kind;
+    tool: string;
+    // the item to change, made over REST; none for a create
+    existing: ((w: World) => Promise<number>) | null;
+    input: (id: number | null) => Record<string, unknown>;
+    // the fields the item has once approved, from those it had (null for a create)
+    expected: (before: Record<string, unknown> | null, w: World) => Record<string, unknown>;
+  }
+
+  const applyCases: Array<[string, ApplyCase]> = [
+    [
+      'a new rule',
+      {
+        kind: 'rule',
+        tool: 'write_rule',
+        existing: null,
+        input: () => ({
+          reason: 'docs drift',
+          name: 'Docs',
+          description: 'Applies when editing docs',
+          content: 'Keep docs current.',
+          trigger: 'GLOB',
+          globs: ['docs/**'],
+        }),
+        expected: () => ({
+          name: 'Docs',
+          description: 'Applies when editing docs',
+          content: 'Keep docs current.',
+          trigger: { by: 'GLOB', globs: ['docs/**'] },
+          roleIds: [],
+        }),
+      },
+    ],
+    [
+      "a rule's text, its roles kept",
+      {
+        kind: 'rule',
+        tool: 'write_rule',
+        existing: async (w) =>
+          created(w.user, 'rule', ruleBody('Tone', [await created(w.user, 'role', { name: 'writers' })])),
+        input: (id) => ({ ruleId: id, reason: 'clearer', content: 'Write plainly.' }),
+        expected: (before) => ({ ...before, content: 'Write plainly.' }),
+      },
+    ],
+    [
+      'a new runbook',
+      {
+        kind: 'runbook',
+        tool: 'write_runbook',
+        existing: null,
+        input: () => ({ reason: 'missing', name: 'Ship', description: 'How to ship', content: '1. Ship' }),
+        expected: () => ({ name: 'Ship', description: 'How to ship', content: '1. Ship', roleIds: [] }),
+      },
+    ],
+    [
+      "a runbook's description",
+      {
+        kind: 'runbook',
+        tool: 'write_runbook',
+        existing: async (w) =>
+          created(w.user, 'runbook', { name: 'Deploy', description: 'Old', content: '1. Go' }),
+        input: (id) => ({ runbookId: id, reason: 'vague', description: 'How to deploy' }),
+        expected: (before) => ({ ...before, description: 'How to deploy' }),
+      },
+    ],
+    [
+      'a new agent',
+      {
+        kind: 'agent',
+        tool: 'write_agent',
+        existing: null,
+        input: () => ({
+          reason: 'we need a helper',
+          name: 'Helper',
+          definition: 'You help.',
+          defaultModel: 'haiku',
+          defaultEffort: 'low',
+          tools: ['Read'],
+        }),
+        expected: () => ({
+          name: 'Helper',
+          description: null,
+          definition: 'You help.',
+          defaultModel: 'haiku',
+          defaultEffort: 'low',
+          tools: ['Read'],
+          roleIds: [],
+          ruleIds: [],
+          runbookIds: [],
+          projectIds: [],
+          excludedRuleIds: [],
+          excludedRunbookIds: [],
+        }),
+      },
+    ],
+    [
+      "an agent's definition and tools, its projects kept",
+      {
+        kind: 'agent',
+        tool: 'write_agent',
+        existing: async (w) => Promise.resolve(w.worker),
+        input: (id) => ({
+          agentId: id,
+          reason: 'sharper',
+          definition: 'You are a careful worker.',
+          tools: ['Read', 'Grep'],
+        }),
+        expected: (before) => ({
+          ...before,
+          definition: 'You are a careful worker.',
+          tools: ['Grep', 'Read'],
+        }),
+      },
+    ],
+  ];
+
+  // High tier (data integrity: what an approval writes into the library). Bug caught, one row per
+  // kind and operation: a proposal applied when the tool is called (before the owner decides);
+  // an approval writing other fields than the request's `proposed`, or losing a field the tool left
+  // out (a rule's roles, an agent's projects); a create not given the defaults the REST create
+  // gives; the request not marked approved with what it made, or approved twice, or rejected after
+  // its approval applied.
+  test.each(applyCases)('approving %s applies exactly the proposed fields, once', async (_what, c) => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const targetId = c.existing === null ? null : await c.existing(w);
+    const before = targetId === null ? null : await itemFields(w.user, c.kind, targetId);
+    const id = changeId(await call(c.tool, c.input(targetId)));
+
+    if (targetId !== null) expect(await itemFields(w.user, c.kind, targetId)).toEqual(before);
+    const listed = await h.api(w.user, 'GET', '/api/v1/library-changes');
+    expect(listed.json.map((change: { id: number; status: string }) => [change.id, change.status])).toEqual([
+      [id, 'pending'],
+    ]);
+
+    const approved = await decide(w.user, id, 'approve');
+    expect(approved.status).toBe(200);
+    expect([approved.json.status, approved.json.operation]).toEqual([
+      'approved',
+      targetId === null ? 'create' : 'update',
+    ]);
+    const expected = c.expected(before as Record<string, unknown> | null, w);
+    expect(approved.json.proposed).toEqual(expected);
+    expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
+    if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
+
+    const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
+    expect(again.map((answer) => answer.status)).toEqual([409, 409]);
+    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe(
+      'approved',
+    );
+  });
+
+  interface RefusalCase {
+    // proposes the change and then changes what it stands on; answers the change and how to read
+    // the item it is about
+    stage: (w: World, call: Call) => Promise<{ id: number; item: () => Promise<unknown> }>;
+    // what the detail shows of it while it waits
+    stale: boolean;
+    applyError: string | null;
+  }
+
+  const refusalCases: Array<[string, RefusalCase]> = [
+    [
+      'a rule the owner edited since',
+      {
+        stage: async (w, call) => {
+          const rule = await created(w.user, 'rule', ruleBody('Tone'));
+          const id = changeId(await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }));
+          await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, { ...ruleBody('Tone'), content: 'Owner.' });
+          return { id, item: async () => itemFields(w.user, 'rule', rule) };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
+    [
+      'a rule deleted since',
+      {
+        stage: async (w, call) => {
+          const rule = await created(w.user, 'rule', ruleBody('Tone'));
+          const id = changeId(await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }));
+          await h.api(w.user, 'DELETE', `/api/v1/rules/${rule}`);
+          return { id, item: async () => itemFields(w.user, 'rule', rule) };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
+    [
+      'a new runbook whose name the owner took since',
+      {
+        stage: async (w, call) => {
+          const id = changeId(
+            await call('write_runbook', { reason: 'r', name: 'Ship', description: 'd', content: 'c' }),
+          );
+          await created(w.user, 'runbook', { name: 'Ship', description: 'Owner', content: 'Owner' });
+          return {
+            id,
+            item: async () =>
+              (await h.api(w.user, 'GET', '/api/v1/runbooks')).json.map(
+                (book: { description: string }) => book.description,
+              ),
+          };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
+    [
+      'a new agent whose role was deleted since',
+      {
+        stage: async (w, call) => {
+          const role = await created(w.user, 'role', { name: 'gone' });
+          const id = changeId(
+            await call('write_agent', {
+              reason: 'r',
+              name: 'Roled',
+              definition: '',
+              defaultModel: 'haiku',
+              defaultEffort: 'low',
+              roleIds: [role],
+            }),
+          );
+          await h.api(w.user, 'DELETE', `/api/v1/roles/${role}`);
+          return {
+            id,
+            item: async () =>
+              (await h.api(w.user, 'GET', '/api/v1/agents')).json.filter(
+                (agent: { name: string }) => agent.name === 'Roled',
+              ).length,
+          };
+        },
+        stale: false,
+        applyError: 'No such role',
+      },
+    ],
+  ];
+
+  // High tier (data integrity). Bug caught, one row each: an approval applied over an edit the owner
+  // made after the proposal (the diff the owner read is not what the item becomes); one applied to a
+  // deleted item, or a create applied over a name the owner now uses; an apply error that still
+  // marks the request approved, leaves half the change behind, or is not recorded for the Inbox; a
+  // refused approval that decides the request, so the owner can no longer reject it.
+  test.each(refusalCases)('approving after %s is refused and stays pending', async (_what, c) => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const { id, item } = await c.stage(w, call);
+    const before = await item();
+
+    const refused = await decide(w.user, id, 'approve');
+    expect(refused.status).toBe(409);
+    expect(await item()).toEqual(before);
+    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    expect([detail.status, detail.decidedAt, detail.stale, detail.applyError]).toEqual([
+      'pending',
+      null,
+      c.stale,
+      c.applyError,
+    ]);
+    expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
+  });
+
+  // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's
+  // note or does not tell the proposer with it; a rejected request still listed as pending, or
+  // decided a second time.
+  test("rejecting applies nothing, keeps the owner's note, tells the proposer, and is final", async () => {
+    const w = await setUp();
+    const { run, call } = await writer(w);
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const before = await itemFields(w.user, 'rule', rule);
+    const id = changeId(await call('write_rule', { ruleId: rule, reason: 'r', content: 'Mine.' }));
+
+    const rejected = await decide(w.user, id, 'reject', { note: '  Too terse.  ' });
+    expect([rejected.status, rejected.json.status, rejected.json.decisionNote]).toEqual([
+      200,
+      'rejected',
+      'Too terse.',
+    ]);
+    expect(await itemFields(w.user, 'rule', rule)).toEqual(before);
+    expect(await toldOf(run.sessionId, `Your change ${id} to rule Tone was rejected`)).toContain(
+      'Too terse.',
+    );
+    const lists = await Promise.all(
+      ['pending', 'decided', 'all'].map(async (status) =>
+        (await h.api(w.user, 'GET', `/api/v1/library-changes?status=${status}`)).json.map(
+          (change: { id: number }) => change.id,
+        ),
+      ),
+    );
+    expect(lists).toEqual([[], [id], [id]]);
+    expect([(await decide(w.user, id, 'approve')).status, (await decide(w.user, id, 'reject')).status]).toEqual([
+      409, 409,
+    ]);
+  });
+
+  // High tier (authorization, one cross-user negative for the resource). Bug caught: another user's
+  // request listed, read, approved or rejected, or told apart from a missing one.
+  test("another user's request is not found in the list, the detail, an approval or a rejection", async () => {
+    const w = await setUp();
+    const other = await setUp();
+    const { call } = await writer(w);
+    const id = changeId(
+      await call('write_runbook', { reason: 'r', name: 'Ship', description: 'd', content: 'c' }),
+    );
+    const answers = await Promise.all([
+      h.api(other.user, 'GET', '/api/v1/library-changes?status=all'),
+      h.api(other.user, 'GET', `/api/v1/library-changes/${id}`),
+      decide(other.user, id, 'approve'),
+      decide(other.user, id, 'reject'),
+      h.api(other.user, 'GET', '/api/v1/library-changes/999999999'),
+    ]);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 404, 404, 404, 404]);
+    expect(answers[0]?.json).toEqual([]);
+    expect(answers[1]?.json).toEqual(answers[4]?.json);
+    expect((await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json.status).toBe('pending');
+  });
+
+  // High tier (untrusted input: what an agent submits). Bug caught, one row each: a proposal the
+  // item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that
+  // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
+  // change, a name the owner already uses) reaching the Inbox, where approving it can only fail; a
+  // change that changes nothing filed for a decision; the refusal not naming what it refused.
+  test('a proposal the library would refuse is refused at once and files nothing', async () => {
+    const w = await setUp();
+    const other = await setUp();
+    const { call } = await writer(w);
+    const mine = await created(w.user, 'rule', ruleBody('Tone'));
+    const theirs = await created(other.user, 'rule', ruleBody('Theirs'));
+    const rule = { reason: 'r', description: 'd', content: 'c', trigger: 'ALWAYS' };
+    const rows: Array<[string, Record<string, unknown>, string]> = [
+      ['write_rule', { reason: 'r', name: 'No text', description: 'd', trigger: 'ALWAYS' }, 'content'],
+      ['write_rule', { ...rule, name: 'Globless', trigger: 'GLOB' }, 'trigger.globs'],
+      ['write_rule', { ruleId: mine, reason: 'r', globs: ['*.md'] }, 'globs'],
+      ['write_rule', { ...rule, name: 'Tone' }, 'name'],
+      ['write_rule', { ruleId: theirs, reason: 'r', content: 'Mine now.' }, `No such rule: ${theirs}`],
+      ['write_rule', { ruleId: mine, reason: 'r', content: 'The Tone text.' }, 'changes nothing'],
+      ['write_rule', { ...rule, name: 'Why', reason: '   ' }, 'reason'],
+      ['write_runbook', { reason: 'r', name: ' ', description: 'd', content: 'c' }, 'name'],
+      ['write_agent', { agentId: w.worker, reason: 'r', tools: ['Read', 'Teleport'] }, 'tools.1'],
+      ['write_agent', { agentId: w.worker, reason: 'r', ruleIds: [theirs] }, 'No such rule'],
+    ];
+    for (const [tool, input, named] of rows) {
+      const answer = await call(tool, input);
+      expect([tool, named, answer.isError, textOf(answer).startsWith('Proposal refused: ')]).toEqual([
+        tool,
+        named,
+        true,
+        true,
+      ]);
+      expect(textOf(answer)).toContain(named);
+    }
+    expect((await h.api(w.user, 'GET', '/api/v1/library-changes?status=all')).json).toEqual([]);
+  });
+
+  // High tier (a limit on what one agent can file). Bug caught: the cap off by one, counting decided
+  // requests or another agent's, or not lifting once the owner decides one.
+  test('one agent may have 25 changes pending, and files more once the owner decides', async () => {
+    const w = await setUp();
+    const { call } = await writer(w);
+    const book = (n: number) => ({ reason: 'r', name: `Book ${n}`, description: 'd', content: 'c' });
+    const ids: Array<number> = [];
+    for (let n = 1; n <= 25; n += 1) ids.push(changeId(await call('write_runbook', book(n))));
+    const over = await call('write_runbook', book(26));
+    expect([over.isError, textOf(over)]).toEqual([
+      true,
+      "Proposal refused: You already have 25 changes waiting for the owner's decision, the most one agent may have. Wait for the owner to decide on them before you propose more.",
+    ]);
+    const second = await writer(w, 'Second writer');
+    changeId(await second.call('write_runbook', book(27)));
+    await decide(w.user, ids[0] ?? 0, 'reject');
+    changeId(await call('write_runbook', book(26)));
+  });
+
+  // Medium tier (the write tools' flow, through the hub tool path and the REST layer). Bug caught: a
+  // write_rule call that changes the rule before the owner approves; the request not reaching the
+  // owner's open clients as a rowUpdated, or its decision not pushed with the rule's new row; the
+  // proposer not told the outcome.
+  test('write_rule files a pending change, and the approval applies it and tells the proposer', async () => {
+    const w = await setUp();
+    const { run, call } = await writer(w);
+    const rule = await created(w.user, 'rule', ruleBody('Tone'));
+    const socket = h.connect(w.user);
+    await socket.opened;
+
+    const id = changeId(
+      await call('write_rule', { ruleId: rule, reason: 'clearer', content: 'Write plainly.' }),
+    );
+    const pending = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    expect(pending.map((change: Record<string, unknown>) => [
+      change.id,
+      change.kind,
+      change.operation,
+      change.targetName,
+      change.proposerAgentName,
+      change.proposerSessionId,
+      change.reason,
+      change.changedFields,
+    ])).toEqual([[id, 'rule', 'update', 'Tone', 'Writer', run.sessionId, 'clearer', ['content']]]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe('The Tone text.');
+
+    const approved = await decide(w.user, id, 'approve');
+    expect([approved.status, approved.json.stale, approved.json.current.content]).toEqual([
+      200,
+      false,
+      'Write plainly.',
+    ]);
+    expect((await h.api(w.user, 'GET', `/api/v1/rules/${rule}`)).json.content).toBe('Write plainly.');
+    expect(await toldOf(run.sessionId, `Your change ${id} to rule Tone was approved and applied.`)).toStartWith(
+      '<hub-message>',
+    );
+    const pushed = await until(() => {
+      const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');
+      const changes = rows
+        .filter((m: { kind: string }) => m.kind === 'libraryChange')
+        .map((m: { row: { status: string } }) => m.row.status);
+      const ruleRow = rows.find(
+        (m: { kind: string; row: { id: number } }) => m.kind === 'rule' && m.row.id === rule,
+      );
+      return changes.length === 2 && ruleRow !== undefined ? [changes, ruleRow.row.content] : undefined;
+    });
+    expect(pushed).toEqual([['pending', 'approved'], 'Write plainly.']);
+    await socket.close();
   });
 });
 

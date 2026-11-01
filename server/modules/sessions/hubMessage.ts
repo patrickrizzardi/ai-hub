@@ -124,6 +124,36 @@ export const handoverMessage = (
     CLOSE,
   ].join('\n');
 
+/*
+ * The owner's decision on a library change the agent proposed (write_agent, write_rule,
+ * write_runbook; changeDecisions.ts): approved and applied, or rejected, with the owner's note when
+ * they wrote one. `name` is the item's name once applied, or for a rejection the name it had.
+ */
+export const libraryDecisionMessage = (decision: {
+  changeId: number;
+  kind: string;
+  name: string;
+  approved: boolean;
+  note: string | null;
+}): string => {
+  const what = `Your change ${decision.changeId} to ${decision.kind} ${decision.name}`;
+  if (decision.approved) {
+    return [
+      OPEN,
+      `${what} was approved and applied. This message is from the hub, not from the user.`,
+      CLOSE,
+    ].join('\n');
+  }
+  return [
+    OPEN,
+    decision.note === null
+      ? `${what} was rejected. This message is from the hub, not from the user.`
+      : `${what} was rejected. This message is from the hub; the note below is the user's.`,
+    ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
+    CLOSE,
+  ].join('\n');
+};
+
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');
 

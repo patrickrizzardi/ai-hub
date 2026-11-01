@@ -1,7 +1,6 @@
 import * as v from 'valibot';
 import Runbook from '../../database/models/Runbook';
 import RunbookRole from '../../database/models/RunbookRole';
-import { sequelize } from '../../database/models';
 import type { Transaction } from 'sequelize';
 import type { ItemAgent } from '../../../shared/validation/ItemAgents';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
@@ -9,6 +8,7 @@ import type { RunbookView } from '../../../shared/validation/Runbook';
 import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
 import { assertRolesOwned } from './roles';
+import { within } from './transaction';
 
 /*
  * A user's runbooks: every way to read and write them, shaped exactly like rules.ts (see there for
@@ -91,10 +91,15 @@ const replaceRoles = async (
   );
 };
 
-export const saveRunbook = async (userId: number, input: unknown): Promise<RunbookView> => {
+// Pass a transaction to write as part of it (transaction.ts); otherwise the save is its own.
+export const saveRunbook = async (
+  userId: number,
+  input: unknown,
+  outer?: Transaction,
+): Promise<RunbookView> => {
   const { roleIds, ...fields } = v.parse(RunbookInputSchema, input);
   try {
-    return await sequelize.transaction(async (transaction) => {
+    return await within(outer, async (transaction) => {
       const created = await Runbook.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
       return viewOfRunbook(created, transaction);
@@ -108,10 +113,11 @@ export const updateRunbook = async (
   userId: number,
   id: number,
   input: unknown,
+  outer?: Transaction,
 ): Promise<RunbookView> => {
   const { roleIds, ...fields } = v.parse(RunbookUpdateSchema, input);
   try {
-    return await sequelize.transaction(async (transaction) => {
+    return await within(outer, async (transaction) => {
       const [count, [updated]] = await Runbook.update(fields, {
         where: { id, userId },
         returning: true,

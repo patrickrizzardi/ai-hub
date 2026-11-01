@@ -1,7 +1,6 @@
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import type { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
-import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import AgentProject from '../../database/models/AgentProject';
 import AgentRole from '../../database/models/AgentRole';
@@ -26,6 +25,7 @@ import {
 } from './agentLibrary';
 import type { ItemKind } from './agentLibrary';
 import { LibraryError } from './errors';
+import { within } from './transaction';
 
 /*
  * A user's agents: every way to read and write them, shaped like rules.ts (see there for how
@@ -196,7 +196,12 @@ export const findAgent = async (userId: number, id: number): Promise<AgentView> 
   return view;
 };
 
-export const saveAgent = async (userId: number, input: unknown): Promise<AgentView> => {
+// Pass a transaction to write as part of it (transaction.ts); otherwise the save is its own.
+export const saveAgent = async (
+  userId: number,
+  input: unknown,
+  outer?: Transaction,
+): Promise<AgentView> => {
   const {
     roleIds,
     ruleIds,
@@ -214,7 +219,7 @@ export const saveAgent = async (userId: number, input: unknown): Promise<AgentVi
     excludedRuleIds,
     excludedRunbookIds,
   };
-  return sequelize.transaction(async (transaction) => {
+  return within(outer, async (transaction) => {
     await assertOwned(userId, links, transaction);
     const created = await Agent.create({ ...fields, userId }, { transaction });
     await replaceLinks(created.id, userId, links, transaction);
@@ -226,6 +231,7 @@ export const updateAgent = async (
   userId: number,
   id: number,
   input: unknown,
+  outer?: Transaction,
 ): Promise<AgentView> => {
   const {
     roleIds,
@@ -245,7 +251,7 @@ export const updateAgent = async (
     excludedRuleIds,
     excludedRunbookIds,
   };
-  return sequelize.transaction(async (transaction) => {
+  return within(outer, async (transaction) => {
     // The update comes first: it locks the agent row, so two saves of one agent run one after the
     // other and cannot interleave their delete and insert of the links.
     // a description left out of the body is left as it is stored; null clears it

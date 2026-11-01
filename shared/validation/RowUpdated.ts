@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { AgentListViewSchema } from './Agent';
+import { LibraryChangeEntrySchema } from './LibraryChange';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
@@ -10,8 +11,8 @@ import { SessionTreeEntrySchema } from './Session';
 /*
  * `rowUpdated`: a library row or a session changed on the server after the response that saved it, sent on the
  * user's socket (not tied to a session). It is how a token count measured seconds after a save
- * reaches the client, and how a project's clone, which runs after the request that created it,
- * reports its end. `kind` names the resource and `row` is the whole row as the matching REST
+ * reaches the client, how a project's clone, which runs after the request that created it,
+ * reports its end, and how an agent's library change request reaches the Inbox. `kind` names the resource and `row` is the whole row as the matching REST
  * answer returns it (an agent's list shape, with its status, without the detail's breakdown and groups), for the
  * client to swap into its state. Dates are ISO strings on the wire, as in the REST answers.
  */
@@ -38,6 +39,14 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // the plan's usage windows changed: a run reported figures other than the account's stored ones
   // (modules/claude/planLimits.ts), `row` the shape GET /api/v1/plan-limits answers with
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('planLimits'), row: PlanLimitsSchema }),
+  // a library change request (LibraryChange.ts) an agent proposed, or that was approved, rejected or
+  // failed to apply; `row` its list entry, the shape GET /api/v1/library-changes answers with, its
+  // times as ISO text
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('libraryChange'),
+    row: LibraryChangeEntrySchema,
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

@@ -1,7 +1,6 @@
 import * as v from 'valibot';
 import Rule from '../../database/models/Rules';
 import RuleRole from '../../database/models/RuleRole';
-import { sequelize } from '../../database/models';
 import type { Transaction } from 'sequelize';
 import type { ItemAgent } from '../../../shared/validation/ItemAgents';
 import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
@@ -9,6 +8,7 @@ import type { RuleView } from '../../../shared/validation/Rule';
 import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
 import { assertRolesOwned } from './roles';
+import { within } from './transaction';
 
 /*
  * A user's rules: every way to read and write them. Every function takes the caller's userId and
@@ -92,10 +92,15 @@ const replaceRoles = async (
   );
 };
 
-export const saveRule = async (userId: number, input: unknown): Promise<RuleView> => {
+// Pass a transaction to write as part of it (transaction.ts); otherwise the save is its own.
+export const saveRule = async (
+  userId: number,
+  input: unknown,
+  outer?: Transaction,
+): Promise<RuleView> => {
   const { roleIds, ...fields } = v.parse(RuleInputSchema, input);
   try {
-    return await sequelize.transaction(async (transaction) => {
+    return await within(outer, async (transaction) => {
       const created = await Rule.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
       return viewOfRule(created, transaction);
@@ -105,10 +110,15 @@ export const saveRule = async (userId: number, input: unknown): Promise<RuleView
   }
 };
 
-export const updateRule = async (userId: number, id: number, input: unknown): Promise<RuleView> => {
+export const updateRule = async (
+  userId: number,
+  id: number,
+  input: unknown,
+  outer?: Transaction,
+): Promise<RuleView> => {
   const { roleIds, ...fields } = v.parse(RuleUpdateSchema, input);
   try {
-    return await sequelize.transaction(async (transaction) => {
+    return await within(outer, async (transaction) => {
       const [count, [updated]] = await Rule.update(fields, {
         where: { id, userId },
         returning: true,

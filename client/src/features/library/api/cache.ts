@@ -148,8 +148,10 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       break;
     case 'session':
     case 'planLimits':
+    case 'libraryChange':
     default:
-      // the sessions page owns session rows and the top bar the plan meters; the library holds neither
+      // the sessions page owns session rows and the top bar the plan meters; the library holds
+      // neither, nor the change requests agents propose, which are the Inbox's
       break;
   }
 };

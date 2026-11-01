@@ -127,6 +127,21 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Library Read Runbook',
     description: "Reads the owner's runbooks: the list, or one runbook's whole text",
   },
+  mcp__hub__write_agent: {
+    category: 'library',
+    label: 'Library Write Agent',
+    description: "Proposes a new agent or a change to one; it waits for the owner's approval",
+  },
+  mcp__hub__write_rule: {
+    category: 'library',
+    label: 'Library Write Rule',
+    description: "Proposes a new rule or a change to one; it waits for the owner's approval",
+  },
+  mcp__hub__write_runbook: {
+    category: 'library',
+    label: 'Library Write Runbook',
+    description: "Proposes a new runbook or a change to one; it waits for the owner's approval",
+  },
 };
 
 const groupsOf = (source: ToolGroup['source'], tools: Record<string, Entry>): Array<ToolGroup> =>

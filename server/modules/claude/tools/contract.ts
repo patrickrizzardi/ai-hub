@@ -1,4 +1,5 @@
 import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { LibraryChangeProposal } from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOutcome } from '../../../../shared/validation/Run';
@@ -258,11 +259,14 @@ export interface HubOps {
   libraryRule: (ruleId: number) => Promise<LibraryRuleEntry>;
   libraryRunbooks: () => Promise<Array<LibraryListEntry>>;
   libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
+  // records a change to the caller's user's library as a request for the owner's approval and
+  // answers with its id at once; nothing is applied until the owner approves it
+  proposeLibraryChange: (proposal: LibraryChangeProposal) => Promise<{ changeId: number }>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
-// (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts) and the library reads
-// (hubLibrary.ts).
+// (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts), the library reads
+// (hubLibrary.ts) and the library change proposals (hubLibraryWrite.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -274,7 +278,8 @@ export type OpsMadeElsewhere =
   | 'libraryRules'
   | 'libraryRule'
   | 'libraryRunbooks'
-  | 'libraryRunbook';
+  | 'libraryRunbook'
+  | 'proposeLibraryChange';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.

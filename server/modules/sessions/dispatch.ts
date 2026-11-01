@@ -18,9 +18,7 @@ import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
-import { agentsOps } from './hubAgents';
-import { libraryOps } from './hubLibrary';
-import { orgOps } from './hubOrg';
+import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
@@ -28,7 +26,6 @@ import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
 import { pickRelevantRules } from './relevance';
 import { buildRunOptions } from './runOptions';
 import { noteMessageDelivered } from './questions';
-import { pauseOps } from './pause';
 import { noteActivity, noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { takeSender } from '../claude/sessionStore';
@@ -493,10 +490,9 @@ const hubToolsOf = async (
     // oxlint-disable-next-line typescript/no-use-before-define -- defined below with dispatch, and only called later, at run time
     hubMessage: async (to, text, fromSessionId) => sendHubMessage(userId, to, text, fromSessionId),
   });
-  const caller = { userId, sessionId, agentId };
   return hubToolsFor(
     granted,
-    { ...ops, ...agentsOps(caller), ...pauseOps(caller), ...orgOps(caller), ...libraryOps(caller) },
+    { ...ops, ...opsMadeElsewhere({ userId, sessionId, agentId }) },
     limits,
   );
 };

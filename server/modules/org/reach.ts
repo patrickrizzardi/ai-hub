@@ -240,7 +240,8 @@ const attachedOf = async (userId: number, agentId: number): Promise<Array<HubToo
  * out, ask_agent for one with a delegate line in, consult_agent for one with a consult line at
  * either end, and the union for a seat with several; none for no seat, or a seat with no lines.
  * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org
- * and the library read tools), seat or no seat; any other hub tool named there grants nothing.
+ * and the library read and write tools), seat or no seat; any other hub tool named there grants
+ * nothing.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
  * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart
  * and the agent's tool list allow now.
