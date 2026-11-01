@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -63,12 +63,8 @@ const sessionCount = async (): Promise<number> =>
   Number((await rows(`SELECT count(*) AS n FROM "sessions"`))[0].n);
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   let account = 0;
   for (const i of [0, 1] as const) {
     const user = await insert(
@@ -94,11 +90,11 @@ beforeAll(async () => {
      VALUES ('${fixture.ownerless}', ${account}, now(), now())`,
   );
   await run(TARGET, 'up');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 const [u0, u1] = [0, 1] as const;
 

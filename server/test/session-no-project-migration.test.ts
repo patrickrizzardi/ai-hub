@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -49,13 +49,9 @@ const noProjectColumn = async (): Promise<Array<unknown>> =>
   );
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
   sessions = await import('../modules/sessions/sessions');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   const [user] = await rows(
     `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
      VALUES ('owner@test.local', 'x', 'u', now(), now()) RETURNING "id"`,
@@ -72,11 +68,11 @@ beforeAll(async () => {
   // and every later one, so the models the view code reads through match the schema
   const names = await migrations.listMigrations();
   for (const name of names.slice(names.indexOf(TARGET) + 1)) await run(name, 'up');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 45', () => {
   // High tier (migration). Bug caught: a column that is nullable or has no default, so a session

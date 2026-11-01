@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -67,12 +67,8 @@ const seed = async (owner: number, table: string, n: number): Promise<number> =>
 let ids: Array<number>;
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   const [user] = await rows(
     `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
      VALUES ('owner@test.local', 'x', 'u', now(), now()) RETURNING "id"`,
@@ -81,11 +77,11 @@ beforeAll(async () => {
   // applied once here, over rows saved long ago; the test checks the backfill, the stamps, the
   // rollback and a second apply
   await run(TARGET, 'up');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 41', () => {
   // High tier. Bug caught: existing rows not backfilled from updatedAt (every old session stale at

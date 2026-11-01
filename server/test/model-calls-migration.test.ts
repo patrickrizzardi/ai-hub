@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -81,12 +81,8 @@ const columnsOf = async (table: string, names: Array<string>): Promise<Array<str
   ).map((row) => row.column_name);
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TRACKER);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TRACKER) break;
-    await run(name, 'up');
-  }
   mine = await owner(1);
   theirs = await owner(2);
   await rows(
@@ -96,11 +92,11 @@ beforeAll(async () => {
        'recipe-1')`,
   );
   await run(TRACKER, 'up');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 21, the model call record', () => {
   // Bug caught: an outcome outside ok, timeout and error stored, which the summary's counts would

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -45,12 +45,8 @@ const request = (index: number, missExpected: string | null = null): Promise<boo
   );
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   const [user] = await rows(
     `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
      VALUES ('r@test.local', 'x', 'r', now(), now()) RETURNING "id"`,
@@ -65,11 +61,11 @@ beforeAll(async () => {
      VALUES ($1, $2, $3, now(), now())`,
     [sessionId, account.id, user.id],
   );
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 33', () => {
   // High tier. Bug caught: a request recorded twice under one run and index, a verdict outside the

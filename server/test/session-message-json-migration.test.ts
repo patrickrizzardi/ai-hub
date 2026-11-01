@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { SessionStoreEntry } from '@anthropic-ai/claude-agent-sdk';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -96,12 +96,8 @@ const entries = (): Array<SessionStoreEntry> => [
 ];
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   const [user] = await rows(
     `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
      VALUES ('m@test.local', 'x', 'm', now(), now()) RETURNING "id"`,
@@ -116,11 +112,11 @@ beforeAll(async () => {
      VALUES ($1, $2, $3, now(), now())`,
     [sessionId, account.id, user.id],
   );
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 32', () => {
   // High tier. Bug caught: a stored entry changed or lost by the type change in either direction,

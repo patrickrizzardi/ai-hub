@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -66,12 +66,8 @@ const insert = (
 const closed = { endedAt: '2026-10-29T10:00:00Z', reply: '' };
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   const user = async (email: string): Promise<number> => {
     const [row] = await rows(
       `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
@@ -92,11 +88,11 @@ beforeAll(async () => {
      VALUES ($1, $2, $3, now(), now())`,
     [sessionId, account.id, owner],
   );
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 34', () => {
   // High tier. Bug caught: a run recorded under another user than its session's, a run id used

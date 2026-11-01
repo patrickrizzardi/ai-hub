@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -43,12 +43,8 @@ const rename = async (table: 'rules' | 'runbooks', name: string): Promise<void> 
 };
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   const [user] = await rows(
     `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
      VALUES ('u@test.local', 'x', 'u', now(), now()) RETURNING "id"`,
@@ -63,11 +59,11 @@ beforeAll(async () => {
   );
   await measureBoth();
   await run(TARGET, 'up');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 18 on a database with measured rules and runbooks', () => {
   // Bug caught: rule counts measured on the content alone surviving the migration, so they never

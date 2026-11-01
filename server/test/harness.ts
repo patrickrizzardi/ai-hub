@@ -3,11 +3,11 @@ import { tmpdir } from 'node:os';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { mock } from 'bun:test';
-import pg from 'pg';
 import type { Sequelize } from 'sequelize';
 import type { startTurn } from '../modules/claude/execute';
 import type { measureHubToolTokens, measureTokens } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
+import { adminQuery, cloneMigrationTemplate, dropClone } from './migration-templates';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -56,8 +56,13 @@ import type { RulePicker } from '../modules/relevance/picker';
  * with that Origin unless told otherwise; `upgradeStatus` asks for the same upgrade and returns the
  * status it was answered with.
  *
- * startScratchDatabase alone gives a migration test an empty scratch database and the real
- * Sequelize connection to it, with no migration run and no app.
+ * startScratchDatabase alone gives a test an empty scratch database and the real Sequelize
+ * connection to it, with no migration run and no app. startMigrationDatabase(target) gives a
+ * migration test the same, already holding every migration before `target` (applied as a
+ * migration test applies one: its up in a transaction, nothing recorded in sequelizeMeta), cloned
+ * from a template built once rather than built per file. Its stop() closes the connection and sends
+ * the clone's drop without waiting for it, since a DROP DATABASE waits on a forced checkpoint that
+ * takes over a second while the suite writes; see migration-templates.ts.
  *
  * The git seam: the `git` the projects module calls (modules/git/git.ts) is built with no options,
  * so it allows only the https transport (the projects schema admits only github.com addresses).
@@ -228,29 +233,6 @@ export interface HarnessOptions {
   picker?: RulePicker;
 }
 
-const postgresConfig = (): { host: string; port: number; user: string; password: string } => {
-  const password = Bun.env['POSTGRES_PASSWORD'];
-  if (password === undefined || password === '') throw new Error('POSTGRES_PASSWORD is not set');
-  return {
-    host: Bun.env['POSTGRES_HOST'] ?? 'postgres',
-    port: Number(Bun.env['POSTGRES_PORT'] ?? 5432),
-    user: Bun.env['POSTGRES_USER'] ?? 'admin',
-    password,
-  };
-};
-
-// Runs one statement on the server's maintenance database ("postgres", which every cluster has),
-// where CREATE and DROP DATABASE work.
-const adminQuery = async (sql: string): Promise<void> => {
-  const client = new pg.Client({ ...postgresConfig(), database: 'postgres' });
-  await client.connect();
-  try {
-    await client.query(sql);
-  } finally {
-    await client.end();
-  }
-};
-
 export const freePort = async (): Promise<number> => {
   const probe = Bun.serve({ port: 0, fetch: () => new Response('') });
   const { port } = probe;
@@ -292,16 +274,21 @@ export interface ScratchDatabase {
   stop: () => Promise<void>;
 }
 
-// Creates an empty scratch database and points the models at it; must run before anything
-// imports them, since they read POSTGRES_DB and the pool size once, at import. Every test file is
-// its own process with its own pool, about 25 at a time against one Postgres, so each pool stays
-// small and holds no idle connection.
-const createScratchDatabase = async (): Promise<() => Promise<void>> => {
-  const databaseName = `hub_test_${crypto.randomUUID().replaceAll('-', '')}`;
-  await adminQuery(`CREATE DATABASE "${databaseName}"`);
+// Points the models at a scratch database; must run before anything imports them, since they read
+// POSTGRES_DB and the pool size once, at import. Every test file is its own process with its own
+// pool, about 25 at a time against one Postgres, so each pool stays small and holds no idle
+// connection.
+const useDatabase = (databaseName: string): void => {
   Bun.env['POSTGRES_DB'] = databaseName;
   Bun.env['DB_POOL_MAX'] = '3';
   Bun.env['DB_POOL_MIN'] = '0';
+};
+
+// Creates an empty scratch database and points the models at it (see useDatabase).
+const createScratchDatabase = async (): Promise<() => Promise<void>> => {
+  const databaseName = `hub_test_${crypto.randomUUID().replaceAll('-', '')}`;
+  await adminQuery(`CREATE DATABASE "${databaseName}"`);
+  useDatabase(databaseName);
   return async () => {
     await adminQuery(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
   };
@@ -333,6 +320,30 @@ export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
     stop: async () => {
       await sequelize.close();
       await drop();
+    },
+  };
+};
+
+export const startMigrationDatabase = async (target: string): Promise<ScratchDatabase> => {
+  startOnce();
+  const clone = await cloneMigrationTemplate(target);
+  const drop = async (): Promise<void> => {
+    await adminQuery(`DROP DATABASE IF EXISTS "${clone.database}" WITH (FORCE)`);
+  };
+  useDatabase(clone.database);
+  const { sequelize } = await import('../database/models');
+  try {
+    await assertScratch(sequelize, drop);
+    // connected before the clone's guard is released, so the next run's sweep leaves it alone
+    await sequelize.authenticate();
+  } finally {
+    await clone.release();
+  }
+  return {
+    sequelize,
+    stop: async () => {
+      await sequelize.close();
+      await dropClone(clone.database);
     },
   };
 };

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -61,12 +61,8 @@ const sessionCount = async (): Promise<number> =>
   Number((await rows(`SELECT count(*) AS n FROM "sessions"`))[0].n);
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   for (const i of [0, 1] as const) {
     fixture.users[i] = await insert(
       `INSERT INTO "users" ("email", "password", "name", "createdAt", "updatedAt")
@@ -86,11 +82,11 @@ beforeAll(async () => {
      VALUES ('${fixture.ownerless}', ${fixture.accounts[0]}, now(), now())`,
   );
   await run(TARGET, 'up');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('migration 23 on a database with sessions', () => {
   // Bug caught: existing sessions given a parent, a child accepted under another user's session or

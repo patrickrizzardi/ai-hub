@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -74,13 +74,9 @@ const tableExists = async (): Promise<boolean> =>
     .exists as boolean;
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(TARGET);
   migrations = await import('../database/migration-utils');
   org = await import('../modules/org/org');
-  for (const name of await migrations.listMigrations()) {
-    if (name === TARGET) break;
-    await run(name, 'up');
-  }
   owner = await newUser('owner@test.local');
   stranger = await newUser('stranger@test.local');
   for (const name of ['Chief', 'Lead', 'Peer']) {

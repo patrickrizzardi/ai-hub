@@ -1041,20 +1041,23 @@
   the running total past the width limit (2), or a dispatched child of a hub-woken run that the
   owner's page does not show live (3).
 
-## Every migration test applies the whole chain, so the suite slows with each migration
+## Every startHarness file still migrates its own database, and its afterAll drop waits on a checkpoint
 
-- **What** — Each migration test (`server/test/*-migration.test.ts`: 35, 41 to 45 so far) builds a
-  scratch database by applying every migration up to its own number before it tests that one, so a
-  new migration adds one more full-chain build to the parallel suite. The no-project builder measured
-  more client timeouts near the 1000 ms limit on its tree than at HEAD and suspects this CPU cost; it
-  was not proven.
-- **Why deferred** — The suite passes, the 1000 ms failures are client tests on a host at load 30 to
-  45, and the fix (a shared template database cloned per test, or one migration file testing several
-  steps) changes the harness every test file uses.
-- **Cost later** — A slower and flakier parallel suite with every migration, and each migration test
-  paying the same setup. The fix is one scratch database per run built once and cloned
-  (`CREATE DATABASE ... TEMPLATE`), which also lets `harness.ts` stop creating one per file.
-- **Trigger** — The next migration test, or a full-suite run that fails at 1000 ms on an idle host.
+- **What** — The migration tests now clone a template built once per migration set
+  (`server/test/migration-templates.ts`), but `startHarness` still creates an empty scratch database
+  per file and runs the whole chain into it with `migrate()`, about 25 files at once, and its
+  `stop()` awaits a `DROP DATABASE`, which waits on a forced checkpoint (over a second mid-suite).
+  Those files keep the 120 s `beforeAll` and 60 s `afterAll` limits that predate the 1 s rule, as
+  does `roles-migration.test.ts`, whose `beforeAll` is about 1 s even from a template: its own
+  seeding plus the eight migrations (25 to 31, 40) it applies on top of the seeded data.
+- **Why deferred** — Changing how `startHarness` builds its database changes the setup of every
+  endpoint test, which the template change was kept clear of so it could land on its own.
+- **Cost later** — A template at the end of the chain built with `migrate()` (so it carries the
+  `sequelizeMeta` rows the app reads), cloned by `startHarness` instead of migrating, and its drop
+  sent without being awaited as `startMigrationDatabase`'s is; then the limits on those files can
+  go. roles-migration needs its seeding and migrations made cheaper, or the limit kept by decision.
+- **Trigger** — Patrick's review of the setup timeouts that predate the 1 s rule, or the next
+  endpoint test file that cannot meet 1 s without a limit.
 
 ## Hand-over and no-project UI: six small edges from their review
 

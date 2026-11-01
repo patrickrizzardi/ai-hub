@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Transaction } from 'sequelize';
-import { startScratchDatabase } from './harness';
+import { startMigrationDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -108,13 +108,9 @@ const rejection = async (sql: string): Promise<string | null> => {
 };
 
 beforeAll(async () => {
-  db = await startScratchDatabase();
+  db = await startMigrationDatabase(FIRST);
   migrations = await import('../database/migration-utils');
   names = await migrations.listMigrations();
-  for (const name of names) {
-    if (name === FIRST) break;
-    await run(name, 'up');
-  }
   ids.userA = await insertUser('a@test.local');
   ids.userB = await insertUser('b@test.local');
   ids.agentA = await insertAgent(ids.userA);

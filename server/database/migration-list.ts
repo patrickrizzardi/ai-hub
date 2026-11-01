@@ -1,0 +1,30 @@
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+
+/*
+ * The migration files and their order, with no database behind them: this module imports neither
+ * the models nor Sequelize, so code that must not connect yet (the test harness, before it has named
+ * its scratch database) can read the chain. migration-utils.ts re-exports both.
+ */
+
+export const MIGRATIONS_DIR = join(import.meta.dir, 'migrations');
+
+const prefixOf = (name: string): number => Number.parseInt(name, 10);
+
+// Migration names are the file names without ".ts", ordered by their numeric prefix.
+export const listMigrations = async (): Promise<Array<string>> => {
+  const names = (await readdir(MIGRATIONS_DIR))
+    .filter((file) => file.endsWith('.ts'))
+    .map((file) => file.slice(0, -'.ts'.length));
+
+  const seen = new Map<number, string>();
+  for (const name of names) {
+    const prefix = prefixOf(name);
+    if (Number.isNaN(prefix)) throw new Error(`Migration "${name}" must start with a number`);
+    const other = seen.get(prefix);
+    if (other) throw new Error(`Migrations "${other}" and "${name}" share the prefix ${prefix}`);
+    seen.set(prefix, name);
+  }
+
+  return names.sort((a, b) => prefixOf(a) - prefixOf(b));
+};

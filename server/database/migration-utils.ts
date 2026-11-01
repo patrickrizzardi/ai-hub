@@ -1,10 +1,11 @@
-import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Transaction } from 'sequelize';
+import { MIGRATIONS_DIR } from './migration-list';
 import { sequelize } from './models';
 import SequelizeMeta from './models/SequelizeMeta';
 
-const MIGRATIONS_DIR = join(import.meta.dir, 'migrations');
+export { listMigrations } from './migration-list';
+
 const META_TABLE = 'sequelizeMeta';
 const LOCK_KEY = 727_274; // arbitrary constant, shared by every process that migrates this database
 
@@ -15,26 +16,6 @@ export interface Migration {
   up: (transaction: Transaction) => Promise<void>;
   down: (transaction: Transaction) => Promise<void>;
 }
-
-const prefixOf = (name: string): number => Number.parseInt(name, 10);
-
-// Migration names are the file names without ".ts", ordered by their numeric prefix.
-export const listMigrations = async (): Promise<Array<string>> => {
-  const names = (await readdir(MIGRATIONS_DIR))
-    .filter((file) => file.endsWith('.ts'))
-    .map((file) => file.slice(0, -'.ts'.length));
-
-  const seen = new Map<number, string>();
-  for (const name of names) {
-    const prefix = prefixOf(name);
-    if (Number.isNaN(prefix)) throw new Error(`Migration "${name}" must start with a number`);
-    const other = seen.get(prefix);
-    if (other) throw new Error(`Migrations "${other}" and "${name}" share the prefix ${prefix}`);
-    seen.set(prefix, name);
-  }
-
-  return names.sort((a, b) => prefixOf(a) - prefixOf(b));
-};
 
 export const metaTableExists = async (transaction?: Transaction): Promise<boolean> =>
   sequelize.getQueryInterface().tableExists(META_TABLE, transaction ? { transaction } : {});
