@@ -55,6 +55,15 @@ export const viewOfRule = async (row: Rule, transaction?: Transaction): Promise<
 export const findAllRules = async (userId: number): Promise<Array<RuleView>> =>
   viewsOfRules(await Rule.findAll({ where: { userId }, order: [['name', 'ASC']] }));
 
+// The caller's rules as a list shows them, with no content, roles or agents read, in no particular
+// order.
+export const findRuleList = async (
+  userId: number,
+): Promise<Array<Pick<RuleView, 'id' | 'name' | 'description' | 'trigger'>>> =>
+  (
+    await Rule.findAll({ attributes: ['id', 'name', 'description', 'trigger'], where: { userId } })
+  ).map(({ id, name, description, trigger }) => ({ id, name, description, trigger }));
+
 const findRuleRow = async (userId: number, id: number): Promise<Rule> => {
   const row = await Rule.findOne({ where: { id, userId } });
   if (row === null) throw new LibraryError('No such rule', 'notFound');

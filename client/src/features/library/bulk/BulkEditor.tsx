@@ -83,6 +83,11 @@ export const BulkEditor = ({
   const [reviewing, setReviewing] = useState(false);
   const tools = useTools();
   const save = useBulkSave();
+  const toolLabels = new Map(
+    (tools.data?.groups ?? []).flatMap((group) =>
+      group.tools.map((tool) => [tool.name, tool.label]),
+    ),
+  );
   const details = useAgentDetails(agents.map((agent) => agent.id));
   const loaded = details.every((detail) => detail.isSuccess);
   const failed = details.filter((detail) => detail.isError);
@@ -224,6 +229,7 @@ export const BulkEditor = ({
         open={reviewing}
         onOpenChange={setReviewing}
         count={agents.length}
+        toolLabels={toolLabels}
         preview={preview.data}
         previewError={preview.isError ? preview.error.message : null}
         saving={save.isPending}

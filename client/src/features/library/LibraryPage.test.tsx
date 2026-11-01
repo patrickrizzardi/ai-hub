@@ -61,8 +61,8 @@ test('editing and saving an agent sends the whole body and shows the saved row',
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
 
-// Bug: a user ticks a hub tool the hub ignores, because the agent's Tools tab lets the box change; or a save deletes a hub tool already stored on the agent. Tier: Medium (user flow).
-test('hub tools show what the org lines grant, locked, and a save never adds one', async () => {
+// Bug: a user ticks a line-granted hub tool the hub ignores, because the agent's Tools tab lets the box change; a save deletes a hub tool already stored on the agent; or an attach-granted hub tool is locked or dropped from the save, so the owner cannot give it. Tier: Medium (user flow).
+test('line-granted hub tools show what the org lines grant, locked, and an attach-granted one is ticked like any tool', async () => {
   const user = userEvent.setup();
   const library = makeLibrary();
   const stored = library.agents.find((row) => row.id === 1);
@@ -74,8 +74,10 @@ test('hub tools show what the org lines grant, locked, and a save never adds one
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
 
   await user.click(await screen.findByRole('tab', { name: /Tools/ }));
-  const granted = screen.getByRole('checkbox', { name: /dispatch_agent/ });
-  const other = screen.getByRole('checkbox', { name: /stop_agent/ });
+  const granted = screen.getByRole('checkbox', { name: /Org Dispatch/ });
+  const other = screen.getByRole('checkbox', { name: /Org Stop/ });
+  // the row leads with the label and keeps the CLI name beside it, so a prompt's name still matches
+  expect(screen.getByText('mcp__hub__dispatch_agent')).toBeDefined();
   expect(granted.getAttribute('aria-checked')).toBe('true');
   expect(other.getAttribute('aria-checked')).toBe('false');
   expect(granted.hasAttribute('disabled')).toBe(true);
@@ -85,10 +87,11 @@ test('hub tools show what the org lines grant, locked, and a save never adds one
   ).toBe(true);
 
   await user.click(screen.getByRole('checkbox', { name: 'Detach Read' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Attach Org View' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/1')).toBeDefined());
   expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({
-    tools: ['mcp__hub__stop_agent'],
+    tools: ['mcp__hub__view_org', 'mcp__hub__stop_agent'],
   });
 });
 

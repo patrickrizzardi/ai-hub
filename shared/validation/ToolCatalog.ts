@@ -9,10 +9,13 @@ import * as v from 'valibot';
  */
 
 // A category's key; `label` is the text shown. A new category is a line here.
-export const toolCategory = ['files', 'shell', 'web', 'work', 'hub', 'git'] as const;
+export const toolCategory = ['files', 'shell', 'web', 'work', 'hub', 'library', 'git'] as const;
 
 export const ToolSchema = v.object({
+  // the CLI name: what an agent's `tools` list holds and its prompt shows (`mcp__hub__ask_agent`)
   name: v.string(),
+  // the friendly name the UI shows first ("Org Ask"); unique across the catalog
+  label: v.string(),
   // what the tool does, one line
   description: v.string(),
 });
@@ -20,7 +23,8 @@ export const ToolSchema = v.object({
 export const ToolGroupSchema = v.object({
   source: v.picklist(['builtin', 'custom']),
   category: v.picklist(toolCategory),
-  // "File access", "Shell", "Internet access", "Planning and notebooks", "Hub management", "Git"
+  // "File access", "Shell", "Internet access", "Planning and notebooks", "Hub management",
+  // "Library tools", "Git"
   label: v.string(),
   tools: v.array(ToolSchema),
 });

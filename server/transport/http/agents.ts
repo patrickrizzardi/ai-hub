@@ -39,7 +39,7 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
     return { agents: await withStatus(ctx.state.userId, agents) };
   });
 
-  // The one read that carries the context breakdown and the hub tools the agent's lines grant:
+  // The one read that carries the context breakdown and the hub tools the agent is granted:
   // computed on each request, so they are left out of the list and of what a save returns.
   api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));

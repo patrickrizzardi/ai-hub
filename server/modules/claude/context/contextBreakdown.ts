@@ -404,7 +404,7 @@ const assemble = (
               kind: 'hubTools' as const,
               label: 'Hub tools',
               tokens: total([hubToolTokens, HUB_TOOLS_REQUEST_TOKENS]),
-              note: "The hub's own tools the agent's org chart lines grant it (dispatching, consulting or asking other agents), their descriptions and input schemas.",
+              note: "The hub's own tools the agent is granted, by its org chart lines (dispatching, consulting or asking other agents) or by attaching them (reading the org chart), their descriptions and input schemas.",
             },
             text: hubToolsText(granted, hubToolLimits(settings)),
           },

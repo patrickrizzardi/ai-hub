@@ -39,6 +39,7 @@ const stagedNote = (change: ItemChange, have: number, total: number): string | n
  */
 export const BulkRow = ({
   name,
+  detail,
   tag,
   tagTip,
   scope,
@@ -52,6 +53,7 @@ export const BulkRow = ({
   locked,
 }: {
   readonly name: string;
+  readonly detail?: string;
   readonly tag: string;
   readonly tagTip?: string;
   readonly scope: string;
@@ -86,6 +88,7 @@ export const BulkRow = ({
     >
       <NameCell
         name={name}
+        detail={detail}
         on={check !== false}
         notes={note === null ? null : <NoteTag tone="accent">{note}</NoteTag>}
       />

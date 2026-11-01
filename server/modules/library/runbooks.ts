@@ -51,6 +51,15 @@ export const viewOfRunbook = async (
 export const findAllRunbooks = async (userId: number): Promise<Array<RunbookView>> =>
   viewsOfRunbooks(await Runbook.findAll({ where: { userId }, order: [['name', 'ASC']] }));
 
+// The caller's runbooks as a list shows them, with no content, roles or agents read, in no
+// particular order.
+export const findRunbookList = async (
+  userId: number,
+): Promise<Array<Pick<RunbookView, 'id' | 'name' | 'description'>>> =>
+  (await Runbook.findAll({ attributes: ['id', 'name', 'description'], where: { userId } })).map(
+    ({ id, name, description }) => ({ id, name, description }),
+  );
+
 const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
   const row = await Runbook.findOne({ where: { id, userId } });
   if (row === null) throw new LibraryError('No such runbook', 'notFound');

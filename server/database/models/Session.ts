@@ -84,8 +84,8 @@ Session.init(
       allowNull: false,
       defaultValue: [],
     },
-    // The hub tools the agent's org chart lines granted it when the session started (migration
-    // 38), written once with the row.
+    // The hub tools the agent was granted when the session started (migration 38; by its org chart
+    // lines, or by attaching), written once with the row.
     grantedHubTools: {
       type: DataTypes.JSONB,
       allowNull: false,

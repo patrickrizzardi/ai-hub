@@ -1,0 +1,69 @@
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { failure, toolText } from './contract';
+import type { HubOps, LibraryListEntry, LibraryRunbookEntry } from './contract';
+
+/*
+ * read_runbook: the caller's user's runbooks, read only. With no runbookId it lists every runbook
+ * of the user's; with one it shows that runbook whole: its text word for word and the agents that
+ * get it, read by the resolver the Library pages use (sessions/hubLibrary.ts). Granted by
+ * attaching it to the agent (shared/validation/Claude.ts attachedHubTools). Changes nothing.
+ */
+
+export const READ_RUNBOOK_DESCRIPTION =
+  "Read the runbooks in the owner's library. With no runbookId it lists every runbook: its runbookId, name and one-line description. With a runbookId it shows that runbook whole: its description, its text word for word, and the agents that get it. Use it to see the procedure a runbook describes and whom it reaches. Read-only: it changes nothing.";
+
+const inputSchema = {
+  runbookId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('A runbook to show whole; leave out for the list of runbooks'),
+};
+
+const listText = (runbooks: Array<LibraryListEntry>): string =>
+  runbooks.length === 0
+    ? 'The owner has no runbooks.'
+    : [
+        'Runbooks:',
+        ...runbooks.map(
+          ({ name, id, description }) => `- ${name} (runbookId ${id}): ${description ?? ''}`,
+        ),
+        '',
+        'Call read_runbook again with a runbookId to see one runbook whole.',
+      ].join('\n');
+
+const runbookText = (runbook: LibraryRunbookEntry): string =>
+  [
+    `${runbook.name} (runbookId ${runbook.id})`,
+    `Description: ${runbook.description ?? ''}`,
+    '',
+    'Agents that get it:',
+    ...(runbook.agents.length === 0
+      ? ['- none']
+      : runbook.agents.map(({ name, id }) => `- ${name} (agentId ${id})`)),
+    '',
+    'Content:',
+    '',
+    runbook.content,
+  ].join('\n');
+
+export const readRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>
+  tool(
+    'read_runbook',
+    READ_RUNBOOK_DESCRIPTION,
+    inputSchema,
+    async ({ runbookId }) => {
+      try {
+        return toolText(
+          runbookId === undefined
+            ? listText(await ops.libraryRunbooks())
+            : runbookText(await ops.libraryRunbook(runbookId)),
+        );
+      } catch (error) {
+        return failure('Read refused', error);
+      }
+    },
+    { annotations: { readOnlyHint: true } },
+  );

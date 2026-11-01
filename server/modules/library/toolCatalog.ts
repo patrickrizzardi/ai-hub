@@ -4,13 +4,21 @@ import type { ToolCatalog, ToolGroup } from '../../../shared/validation/ToolCata
 
 /*
  * The tool picker's catalog (shared/validation/ToolCatalog.ts): every tool the hub offers, the
- * SDK's (claudeTools) and its own (hubTools), mapped to a closed category and given a one-line
- * description. The two records below are exhaustive over the name lists, so adding a tool to
- * shared/validation/Claude.ts fails the build here until it has a category and a description.
- * Token costs are not part of the catalog.
+ * SDK's (claudeTools) and its own (hubTools), mapped to a closed category, a friendly label and a
+ * one-line description. The label is what the owner reads as the tool's name in the UI, and it
+ * lives only here; the CLI name stays the tool's identity everywhere else (the agent's stored
+ * tools, its prompt). The two records below are exhaustive over the name lists, so adding a tool
+ * to shared/validation/Claude.ts fails the build here until it has a category, a label and a
+ * description. Token costs are not part of the catalog.
  */
 
 type Category = (typeof toolCategory)[number];
+
+interface Entry {
+  category: Category;
+  label: string;
+  description: string;
+}
 
 const LABELS: Record<Category, string> = {
   files: 'File access',
@@ -18,63 +26,110 @@ const LABELS: Record<Category, string> = {
   web: 'Internet access',
   work: 'Planning and notebooks',
   hub: 'Hub management',
+  library: 'Library tools',
   git: 'Git',
 };
 
-const BUILTIN: Record<(typeof claudeTools)[number], { category: Category; description: string }> = {
-  Read: { category: 'files', description: 'Reads a file from the workspace' },
-  Write: { category: 'files', description: 'Creates or overwrites a file' },
-  Edit: { category: 'files', description: 'Replaces exact text in a file' },
-  Glob: { category: 'files', description: 'Finds files by name pattern' },
-  Grep: { category: 'files', description: 'Searches file contents' },
-  Bash: { category: 'shell', description: 'Runs a shell command in the workspace' },
-  WebFetch: { category: 'web', description: 'Fetches a web page and reads it' },
-  WebSearch: { category: 'web', description: 'Searches the web' },
-  TodoWrite: { category: 'work', description: 'Keeps a task list while working' },
-  NotebookEdit: { category: 'work', description: 'Edits cells of a Jupyter notebook' },
+const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
+  Read: { category: 'files', label: 'Read', description: 'Reads a file from the workspace' },
+  Write: { category: 'files', label: 'Write', description: 'Creates or overwrites a file' },
+  Edit: { category: 'files', label: 'Edit', description: 'Replaces exact text in a file' },
+  Glob: { category: 'files', label: 'Glob', description: 'Finds files by name pattern' },
+  Grep: { category: 'files', label: 'Grep', description: 'Searches file contents' },
+  Bash: { category: 'shell', label: 'Bash', description: 'Runs a shell command in the workspace' },
+  WebFetch: {
+    category: 'web',
+    label: 'WebFetch',
+    description: 'Fetches a web page and reads it',
+  },
+  WebSearch: { category: 'web', label: 'WebSearch', description: 'Searches the web' },
+  TodoWrite: {
+    category: 'work',
+    label: 'TodoWrite',
+    description: 'Keeps a task list while working',
+  },
+  NotebookEdit: {
+    category: 'work',
+    label: 'NotebookEdit',
+    description: 'Edits cells of a Jupyter notebook',
+  },
 };
 
-const CUSTOM: Record<(typeof hubTools)[number], { category: Category; description: string }> = {
+const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   mcp__hub__dispatch_agent: {
     category: 'hub',
+    label: 'Org Dispatch',
     description: 'Starts another agent on a task in a project',
   },
   mcp__hub__list_agents: {
     category: 'hub',
+    label: 'Org List',
     description: 'Lists the agents this one may dispatch, with what each is for and its projects',
   },
   mcp__hub__wait_for_agents: {
     category: 'hub',
+    label: 'Org Wait',
     description: 'Waits for dispatched agents to finish and returns their results',
   },
   mcp__hub__agent_status: {
     category: 'hub',
+    label: 'Org Status',
     description: 'Checks how a dispatched agent is doing',
   },
-  mcp__hub__stop_agent: { category: 'hub', description: 'Stops a dispatched agent' },
+  mcp__hub__stop_agent: {
+    category: 'hub',
+    label: 'Org Stop',
+    description: 'Stops a dispatched agent',
+  },
   mcp__hub__pause_agent: {
     category: 'hub',
+    label: 'Org Pause',
     description: 'Holds a dispatched agent after its current run',
   },
-  mcp__hub__resume_agent: { category: 'hub', description: 'Lets a paused agent run again' },
+  mcp__hub__resume_agent: {
+    category: 'hub',
+    label: 'Org Resume',
+    description: 'Lets a paused agent run again',
+  },
   mcp__hub__answer_agent: {
     category: 'hub',
+    label: 'Org Answer',
     description: 'Answers a question a dispatched agent asked',
   },
   mcp__hub__ask_agent: {
     category: 'hub',
+    label: 'Org Ask',
     description: 'Asks the agent that dispatched this one a question',
   },
   mcp__hub__consult_agent: {
     category: 'hub',
+    label: 'Org Consult',
     description: 'Asks another agent a read-only question',
+  },
+  mcp__hub__view_org: {
+    category: 'library',
+    label: 'Org View',
+    description:
+      'Reads the org chart: who may dispatch and consult whom, and what each agent is told',
+  },
+  mcp__hub__read_agent: {
+    category: 'library',
+    label: 'Library Read Agent',
+    description: "Reads the owner's agents: the list, or one agent's whole definition and settings",
+  },
+  mcp__hub__read_rule: {
+    category: 'library',
+    label: 'Library Read Rule',
+    description: "Reads the owner's rules: the list, or one rule's whole text and trigger",
+  },
+  mcp__hub__read_runbook: {
+    category: 'library',
+    label: 'Library Read Runbook',
+    description: "Reads the owner's runbooks: the list, or one runbook's whole text",
   },
 };
 
-const groupsOf = (
-  source: ToolGroup['source'],
-  tools: Record<string, { category: Category; description: string }>,
-): Array<ToolGroup> =>
+const groupsOf = (source: ToolGroup['source'], tools: Record<string, Entry>): Array<ToolGroup> =>
   toolCategory.flatMap((category) => {
     const names = Object.keys(tools)
       .filter((name) => tools[name]?.category === category)
@@ -86,7 +141,11 @@ const groupsOf = (
             source,
             category,
             label: LABELS[category],
-            tools: names.map((name) => ({ name, description: tools[name]?.description ?? '' })),
+            tools: names.map((name) => ({
+              name,
+              label: tools[name]?.label ?? name,
+              description: tools[name]?.description ?? '',
+            })),
           },
         ];
   });

@@ -1227,3 +1227,10 @@
   load looks the same as a red that is a bug until the log is read.
 - **Trigger** — A third landing held up by 1000 ms timeouts, or the next edit to the org REST test
   or the session store migration test.
+
+## The library write tools wait for inbox approvals with a diff view
+
+- **What** — The write tools for agents, rules and runbooks are not built. An agent that writes the library must submit the change for the owner's approval in the Inbox, which shows a diff per kind (an agent's definition and fields, a rule's or runbook's text and trigger) before anything is applied. The approval screen exists as mockups (`docs/mockups/hub-draft-4.html` and the drafts beside it) but is not built and needs touching up for tool-call approvals; the Inbox page and its diff rows are not built either (see "The hub and inbox pages still need atoms").
+- **Why deferred** — A write tool that applies on call lets any holder rewrite agents, widen its own tools, or inject always-rules into every other agent's prompt. Approval before apply is the control, so the tools wait for the approval path instead of shipping without it. The owner's call.
+- **Cost later** — A pending-change record, an Inbox item kind with a diff per kind, apply on approval, and the mockup revision; the write tools are thin once that exists. The read tools need no rework.
+- **Trigger** — Building the first write tool (agent, rule or runbook), or building the Inbox page.

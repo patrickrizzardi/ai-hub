@@ -11,8 +11,21 @@ import type { BulkItemRolesReview, BulkPreview, ItemKind } from '../api/types';
 
 const settingNames = { defaultModel: 'model', defaultEffort: 'effort' } as const;
 
+/** A tool as the review names it: its label, then the CLI name when the label differs. */
+const toolText = (name: string, labels: ReadonlyMap<string, string>): string => {
+  const label = labels.get(name);
+  return label === undefined || label === name ? name : `${label} (${name})`;
+};
+
 /** One line of the review: + gained, − lost, ~ changed, with what kind of thing it is. */
-const ChangeLine = ({ entry }: { readonly entry: BulkChangeEntry }): ReactElement => {
+const ChangeLine = ({
+  entry,
+  toolLabels,
+}: {
+  readonly entry: BulkChangeEntry;
+  /** Each tool's friendly label by CLI name, from the tool catalog. */
+  readonly toolLabels: ReadonlyMap<string, string>;
+}): ReactElement => {
   if (entry.kind === 'setting') {
     return (
       <div className="grid grid-cols-[14px_56px_1fr] gap-2 font-mono text-label leading-normal text-acc-2">
@@ -43,7 +56,7 @@ const ChangeLine = ({ entry }: { readonly entry: BulkChangeEntry }): ReactElemen
       <span>{{ gain: '+', lose: '−', hand: '~' }[entry.change]}</span>
       <span className="text-faint">{entry.kind}</span>
       <span>
-        {entry.name}
+        {entry.kind === 'tool' ? toolText(entry.name, toolLabels) : entry.name}
         {detail}
       </span>
     </div>
@@ -104,10 +117,12 @@ export const ReviewDialog = ({
   saving,
   saveError,
   onSave,
+  toolLabels,
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly count: number;
+  readonly toolLabels: ReadonlyMap<string, string>;
   readonly preview: BulkPreview | undefined;
   readonly previewError: string | null;
   readonly saving: boolean;
@@ -151,7 +166,9 @@ export const ReviewDialog = ({
         {changes.length === 0 ? (
           <span className="text-label text-faint">No change: it already matches.</span>
         ) : (
-          changes.map((entry, index) => <ChangeLine key={index} entry={entry} />)
+          changes.map((entry, index) => (
+            <ChangeLine key={index} entry={entry} toolLabels={toolLabels} />
+          ))
         )}
       </section>
     ))}

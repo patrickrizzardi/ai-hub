@@ -13,20 +13,25 @@ import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
+import { readAgentTool } from './readAgent';
+import { readRuleTool } from './readRule';
+import { readRunbookTool } from './readRunbook';
 import type { HubToolLimits } from './settings';
 import { stopAgentTool } from './stopAgent';
+import { viewOrgTool } from './viewOrg';
 import { waitForAgentsTool } from './waitForAgents';
 
 /*
  * Every tool the hub itself serves to agents, in one place: each tool's file holds its description
  * and handler, and this registry names them and builds the set one run gets. A new hub tool is a
- * file here, a line in `registry`, and its name in hubTools (shared/validation/Claude.ts), and the
- * org chart lines that grant it (modules/org/reach.ts grantedHubTools).
+ * file here, a line in `registry`, and its name in hubTools (shared/validation/Claude.ts), and how
+ * it is granted (modules/org/reach.ts grantedHubTools): by the org chart lines, or by attaching it
+ * to the agent when its name is also in attachedHubTools.
  *
  * The tools are served by an in-process SDK MCP server named `hub`, built fresh for every run
  * (claude/execute.ts) from tools already bound to the calling session: the handlers run in the hub
  * process with the hub's privileges and reach the agent's confined CLI over its own stdio, so the
- * sandbox needs no route to the hub. Only the tools the agent's seat is granted are built, and the
+ * sandbox needs no route to the hub. Only the tools the agent is granted are built, and the
  * CLI runs only names in the run's allowedTools, which carries the same names (HubToolSet.names).
  *
  * One timeout covers every call of every hub tool, fixed for the run when its tools are built
@@ -57,8 +62,12 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
+  mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
+  mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
+  mcp__hub__read_runbook: (ops) => asMember(readRunbookTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
 };
 
@@ -111,6 +120,14 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       ask: notForUse,
       answer: notForUse,
       questions: notForUse,
+      orgChart: notForUse,
+      orgAgent: notForUse,
+      libraryAgents: notForUse,
+      libraryAgent: notForUse,
+      libraryRules: notForUse,
+      libraryRule: notForUse,
+      libraryRunbooks: notForUse,
+      libraryRunbook: notForUse,
     },
     limits,
   );

@@ -34,7 +34,7 @@ import {
   toggleItem,
 } from '../logic/agentDraft';
 import { useRoleOptions } from '../roles/useRoleOptions';
-import { isHubTool } from '@shared/validation/Claude';
+import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { IdentityTab } from './IdentityTab';
 import { ProjectsTab } from './ProjectsTab';
 import { RoleItemsTab } from './RoleItemsTab';
@@ -210,11 +210,12 @@ const LoadedAgentEditor = ({
         id: agent.id,
         body: {
           ...draft,
-          // the lines grant hub tools, so the UI never adds one: only a hub tool already stored
-          // is sent back, because an update replaces the list
+          // the lines grant the line-granted hub tools, so the UI never adds one: only one already
+          // stored is sent back, because an update replaces the list. An attach-granted one is
+          // ticked here like any other tool.
           tools: [
-            ...draft.tools.filter((name) => !isHubTool(name)),
-            ...agent.tools.filter(isHubTool),
+            ...draft.tools.filter((name) => !isLineGrantedHubTool(name)),
+            ...agent.tools.filter(isLineGrantedHubTool),
           ],
           description: descriptionBody(draft.description),
           roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),

@@ -12,6 +12,7 @@ import type {
   DispatchRequest,
   HubCaller,
   HubOps,
+  OpsMadeElsewhere,
   StatusEntry,
   StopOutcome,
   WaitEntry,
@@ -54,10 +55,10 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto
  * existing session may be addressed (sent to, waited on, looked at, stopped, paused and resumed,
  * pause.ts) only when the caller's own session dispatched it and the caller's seat still has a
  * delegate line to its definition: mayAddress. Reach is direct, so a grandchild is its own
- * dispatcher's to address, not the
- * caller's; a session the user started, a sibling's and another user's are never reachable. An
- * agent whose definition has no seat reaches nothing. Removing a line cuts the dispatcher off from
- * the sessions it dispatched along it; their results still reach it when they finish.
+ * dispatcher's to address, not the caller's; a session the user started, a sibling's and another
+ * user's are never reachable. An agent whose definition has no seat reaches nothing. Removing a
+ * line cuts the dispatcher off from the sessions it dispatched along it; their results still reach
+ * it when they finish.
  *
  * A delegate line whose back brief switch is on starts the agent in brief mode, and a send to it
  * is an approval or an addendum (backBrief.ts).
@@ -422,8 +423,7 @@ const toCaller = async (ctx: HubContext, text: string, from: string | null): Pro
     from,
   );
 
-// Hands a resolved request to dispatch.ts under both limits, with the session's report bound to come
-// back to the caller.
+// Hands a resolved request to dispatch.ts under both limits, the session's report bound to the caller.
 const sendResolved = async (
   ctx: HubContext,
   { input, text, seat, line }: Resolved,
@@ -732,7 +732,7 @@ const createStop =
     return { sessionId: id, state: 'stopped', report: taken };
   };
 
-export const createHubOps = (ctx: HubContext): Omit<HubOps, 'agents' | 'pause' | 'resume'> => {
+export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
   setInbox(ctx.sessionId, async (text, fromSessionId) => {
     await toCaller(ctx, text, fromSessionId);

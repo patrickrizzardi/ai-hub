@@ -1,3 +1,6 @@
+import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { OrgLineKind } from '../../../../shared/validation/Org';
+import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
 import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
@@ -133,6 +136,91 @@ export type ResumeOutcome =
   | { sessionId: string; state: 'notPaused' }
   | { sessionId: string; state: 'resumed'; held: number; started: boolean };
 
+// A seat of the caller's user's org chart, by its agent (view_org).
+export interface OrgSeatEntry {
+  agentId: number;
+  name: string;
+  // one line saying what the agent is for; null when none was written
+  description: string | null;
+}
+
+export interface OrgLineEntry {
+  kind: OrgLineKind;
+  from: { agentId: number; name: string };
+  to: { agentId: number; name: string };
+  // the line's switches; only a delegate line's are read
+  backBrief: boolean;
+  closingChecklist: boolean;
+  // the target seat's cap on running sessions of its agent; null is no cap
+  maxRunning: number | null;
+}
+
+// The caller's user's whole chart, each list by name, then agent id.
+export interface OrgChartEntry {
+  seats: Array<OrgSeatEntry>;
+  lines: Array<OrgLineEntry>;
+  // the seats the owner has drawn a line to
+  reportsToOwner: Array<OrgSeatEntry>;
+}
+
+// One agent's place in the chart, read from what a session of it started now gets.
+export interface OrgAgentEntry extends OrgSeatEntry {
+  seated: boolean;
+  // the agents that may dispatch it, whom it may dispatch, and whom it consults or is consulted by
+  dispatchedBy: Array<OrgSeatEntry>;
+  dispatches: Array<OrgSeatEntry>;
+  consults: Array<OrgSeatEntry>;
+  // its hub tools (org/reach.ts grantedHubTools), in hubTools order
+  granted: Array<HubToolName>;
+  // the text it receives about its lines (context/lineContext.ts), each block under its title
+  lineContext: Array<{ title: string; text: string }>;
+}
+
+// An item of the caller's user's library as a list shows it (read_agent, read_rule, read_runbook).
+// description is null only for an agent that has none.
+export interface LibraryListEntry {
+  id: number;
+  name: string;
+  description: string | null;
+}
+
+export interface LibraryRuleListEntry extends LibraryListEntry {
+  trigger: RuleAttributes['trigger'];
+}
+
+// An item named by id, where one library item is shown with the ones it is used with.
+export interface LibraryRef {
+  id: number;
+  name: string;
+}
+
+// One agent whole, with what it gets (the same test as everywhere, library/agentLibrary.ts).
+export interface LibraryAgentEntry extends LibraryListEntry {
+  definition: string;
+  model: string;
+  effort: string;
+  // the built-in tools named on the agent
+  tools: Array<string>;
+  // its hub tools (org/reach.ts grantedHubTools), in hubTools order
+  hubTools: Array<HubToolName>;
+  rules: Array<LibraryRef>;
+  runbooks: Array<LibraryRef>;
+  // the names of the projects it may be launched in
+  projects: Array<string>;
+}
+
+// One rule whole, with the agents that get it.
+export interface LibraryRuleEntry extends LibraryRuleListEntry {
+  content: string;
+  agents: Array<LibraryRef>;
+}
+
+// One runbook whole, with the agents that get it.
+export interface LibraryRunbookEntry extends LibraryListEntry {
+  content: string;
+  agents: Array<LibraryRef>;
+}
+
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
@@ -158,7 +246,35 @@ export interface HubOps {
   answer: (questionId: string, text: string) => Promise<void>;
   // the questions asked of the caller and not yet answered
   questions: () => Promise<Array<AskedQuestion>>;
+  // the caller's user's whole org chart, read only
+  orgChart: () => Promise<OrgChartEntry>;
+  // one of the caller's user's agents in that chart; another user's answers as a missing one
+  orgAgent: (agentId: number) => Promise<OrgAgentEntry>;
+  // the caller's user's agents, rules and runbooks, each by name then id, read only; an id that is
+  // not the caller's user's answers as a missing one
+  libraryAgents: () => Promise<Array<LibraryListEntry>>;
+  libraryAgent: (agentId: number) => Promise<LibraryAgentEntry>;
+  libraryRules: () => Promise<Array<LibraryRuleListEntry>>;
+  libraryRule: (ruleId: number) => Promise<LibraryRuleEntry>;
+  libraryRunbooks: () => Promise<Array<LibraryListEntry>>;
+  libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
 }
+
+// The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
+// (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts) and the library reads
+// (hubLibrary.ts).
+export type OpsMadeElsewhere =
+  | 'agents'
+  | 'pause'
+  | 'resume'
+  | 'orgChart'
+  | 'orgAgent'
+  | 'libraryAgents'
+  | 'libraryAgent'
+  | 'libraryRules'
+  | 'libraryRule'
+  | 'libraryRunbooks'
+  | 'libraryRunbook';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.
