@@ -19,7 +19,7 @@ import type { HubOps, ToolText } from './contract';
  */
 
 const APPROVAL =
-  'Nothing changes when you call it: the change is submitted to the owner, who approves or rejects it, and only an approved change is applied. The call returns at once, saying "Submitted as change N for the owner\'s approval", and you will get a message with the decision later, so carry on with your work meanwhile. A field you leave out keeps its current value (for a new item, its default); a list you give replaces the whole list. Proposing again for the same item (for a new one, the same name) while your earlier change to it still waits replaces that earlier change: the owner sees only the new one, compared with the item as it is now, so give every field you want changed again.';
+  'Nothing changes when you call it: the change is submitted to the owner, who approves or rejects it, and only an approved change is applied. The call returns at once, saying "Submitted as change N for the owner\'s approval", and you will get a message with the decision later, so carry on with your work meanwhile. A field you leave out keeps its current value (for a new item, its default); a list you give replaces the whole list. Proposing again for the same item (for a new one, the same name) while your earlier change to it still waits replaces that earlier change: the owner has one inbox item for it, your newest version, compared with the item as it is now, so give every field you want changed again. Only a change that still waits is replaced. One the owner already approved or rejected is never touched, and proposing again then makes a new inbox item. If the owner asks whether you updated it, the reply you got says which happened.';
 
 export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort.`;
 
@@ -99,10 +99,12 @@ const runbookInput = {
 const submit = async (ops: HubOps, proposal: LibraryChangeProposal): Promise<ToolText> => {
   try {
     const { changeId, replacedChangeId } = await ops.proposeLibraryChange(proposal);
-    const replacing =
-      replacedChangeId === null ? '' : `, replacing your earlier change ${replacedChangeId}`;
+    const outcome =
+      replacedChangeId === null
+        ? 'It is a new inbox item.'
+        : `It replaced your earlier change ${replacedChangeId}, which was still waiting, so the owner has one inbox item for this and it is your newest version.`;
     return toolText(
-      `Submitted as change ${changeId} for the owner's approval${replacing}. You will get a message with the decision.`,
+      `Submitted as change ${changeId} for the owner's approval. ${outcome} You will get a message with the decision.`,
     );
   } catch (error) {
     return failure('Proposal refused', error);

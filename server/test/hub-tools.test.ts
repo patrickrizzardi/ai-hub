@@ -1020,7 +1020,7 @@ describe('library changes wait for the owner', () => {
 
   const changeId = (result: ToolText): number => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It is a new inbox item\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
     if (match?.[1] === undefined) throw new Error(`not submitted: ${textOf(result)}`);
@@ -1030,7 +1030,7 @@ describe('library changes wait for the owner', () => {
   // A reply that replaced the agent's earlier change: [the new change, the one it replaced].
   const replacing = (result: ToolText): [number, number] => {
     const match =
-      /^Submitted as change (\d+) for the owner's approval, replacing your earlier change (\d+)\. You will get a message with the decision\.$/.exec(
+      /^Submitted as change (\d+) for the owner's approval\. It replaced your earlier change (\d+), which was still waiting, so the owner has one inbox item for this and it is your newest version\. You will get a message with the decision\.$/.exec(
         textOf(result),
       );
     if (match?.[1] === undefined || match[2] === undefined) {
