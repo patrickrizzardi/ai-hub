@@ -219,7 +219,8 @@ export const BulkList = ({
   }
   const everyEntry = groups.flatMap((group) => group.entries);
   const passes = (entry: BulkEntry): boolean =>
-    keptByChip(entry, chip, total) && matchesSearch(search, entry.name, entry.detail ?? '', entry.details, entry.scope);
+    keptByChip(entry, chip, total) &&
+    matchesSearch(search, entry.name, entry.detail ?? '', entry.details, entry.scope);
   const groupChip = extraChips.find((candidate) => candidate.value === chip);
   const visible = groups
     .filter((group) => groupChip === undefined || groupChip.keeps(group))

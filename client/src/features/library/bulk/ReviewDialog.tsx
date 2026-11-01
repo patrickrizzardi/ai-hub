@@ -166,7 +166,9 @@ export const ReviewDialog = ({
         {changes.length === 0 ? (
           <span className="text-label text-faint">No change: it already matches.</span>
         ) : (
-          changes.map((entry, index) => <ChangeLine key={index} entry={entry} toolLabels={toolLabels} />)
+          changes.map((entry, index) => (
+            <ChangeLine key={index} entry={entry} toolLabels={toolLabels} />
+          ))
         )}
       </section>
     ))}

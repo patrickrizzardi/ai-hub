@@ -84,7 +84,9 @@ export const BulkEditor = ({
   const tools = useTools();
   const save = useBulkSave();
   const toolLabels = new Map(
-    (tools.data?.groups ?? []).flatMap((group) => group.tools.map((tool) => [tool.name, tool.label])),
+    (tools.data?.groups ?? []).flatMap((group) =>
+      group.tools.map((tool) => [tool.name, tool.label]),
+    ),
   );
   const details = useAgentDetails(agents.map((agent) => agent.id));
   const loaded = details.every((detail) => detail.isSuccess);

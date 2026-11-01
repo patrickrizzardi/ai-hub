@@ -114,10 +114,7 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   },
 };
 
-const groupsOf = (
-  source: ToolGroup['source'],
-  tools: Record<string, Entry>,
-): Array<ToolGroup> =>
+const groupsOf = (source: ToolGroup['source'], tools: Record<string, Entry>): Array<ToolGroup> =>
   toolCategory.flatMap((category) => {
     const names = Object.keys(tools)
       .filter((name) => tools[name]?.category === category)
