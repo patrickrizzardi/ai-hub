@@ -15,16 +15,19 @@ export const agentsOps = (caller: HubCaller & { agentId: number }): Pick<HubOps,
       caller.userId,
       targets.map((target) => target.agentId),
     );
-    return targets.map(({ agentId, name, maxRunning, backBrief }): DispatchTargetEntry => {
-      const attached = projects.get(agentId);
-      return {
-        agentId,
-        name,
-        projects: attached?.ready ?? [],
-        notReady: attached?.notReady ?? [],
-        maxRunning,
-        backBrief,
-      };
-    });
+    return targets.map(
+      ({ agentId, name, description, maxRunning, backBrief }): DispatchTargetEntry => {
+        const attached = projects.get(agentId);
+        return {
+          agentId,
+          name,
+          description,
+          projects: attached?.ready ?? [],
+          notReady: attached?.notReady ?? [],
+          maxRunning,
+          backBrief,
+        };
+      },
+    );
   },
 });

@@ -717,8 +717,9 @@
   the same pair of seats, and refuses a direct line to a seat already covered by a transitive one
   above it. The owner picks per line when building the chart.
 - **Why deferred** — A good feature that nothing needs yet, and a direct line is the safer default:
-  the lead sees all of its workers' work and each agent's injected context lists only its own
-  direct lines.
+  the lead sees all of its workers' work and each agent's injected context describes only its own
+  direct lines, the chain of command above it and that chain's consult partners, never the seats
+  below its targets.
 - **Cost later** — Additive: one more line type, a reach check that walks the delegate lines below
   the target, and the context text for it; nothing built now has to change. The editor's one
   handle-to-kind mapping (`useLineDraw.ts` `pressHandle`: bottom handle delegate, side handle

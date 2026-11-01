@@ -102,6 +102,8 @@ export interface StatusEntry {
 export interface DispatchTargetEntry {
   agentId: number;
   name: string;
+  // one line saying what the agent is for; null when none was written
+  description: string | null;
   // attached to the agent and ready to launch in
   projects: Array<{ projectId: number; name: string }>;
   // attached but not ready (a clone still running or failed, or its folder gone): dispatch refuses them

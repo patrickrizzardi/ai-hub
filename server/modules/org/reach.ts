@@ -19,6 +19,8 @@ export interface DelegateTarget {
   agentId: number;
   // the agent's name, for the messages the dispatching agent reads
   name: string;
+  // one line saying what the agent is for; null when the owner wrote none
+  description: string | null;
   // the seat's cap on running sessions of this definition; null is no cap
   maxRunning: number | null;
   // the line's startup back brief switch; only a delegate line can have it on
@@ -37,6 +39,7 @@ export interface DelegateReach {
 interface ReachRow {
   agentId: number | null;
   name: string | null;
+  description: string | null;
   maxRunning: number | null;
   backBrief: boolean | null;
   closingChecklist: boolean | null;
@@ -44,13 +47,14 @@ interface ReachRow {
 
 // The rows as targets: a seat-only row (no line) is the caller's seat with nothing reached.
 const targetsOf = (rows: Array<ReachRow>): Array<DelegateTarget> =>
-  rows.flatMap(({ agentId, name, maxRunning, backBrief, closingChecklist }) =>
+  rows.flatMap(({ agentId, name, description, maxRunning, backBrief, closingChecklist }) =>
     agentId === null || name === null
       ? []
       : [
           {
             agentId,
             name,
+            description,
             maxRunning,
             backBrief: backBrief === true,
             closingChecklist: closingChecklist === true,
@@ -60,7 +64,7 @@ const targetsOf = (rows: Array<ReachRow>): Array<DelegateTarget> =>
 
 export const delegateReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
-    `SELECT "to"."agentId", "a"."name", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist"
+    `SELECT "to"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist"
      FROM "orgSeats" AS "from"
      LEFT JOIN "orgLines" AS "l" ON "l"."fromSeatId" = "from"."id" AND "l"."kind" = 'delegate'
      LEFT JOIN "orgSeats" AS "to" ON "to"."id" = "l"."toSeatId"
@@ -76,7 +80,7 @@ export const delegateReach = async (userId: number, agentId: number): Promise<De
 // ones it may ask (ask_agent), when one of them dispatched it.
 export const delegatorReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
-    `SELECT "above"."agentId", "a"."name", "above"."maxRunning", "l"."backBrief", "l"."closingChecklist"
+    `SELECT "above"."agentId", "a"."name", "a"."description", "above"."maxRunning", "l"."backBrief", "l"."closingChecklist"
      FROM "orgSeats" AS "me"
      LEFT JOIN "orgLines" AS "l" ON "l"."toSeatId" = "me"."id" AND "l"."kind" = 'delegate'
      LEFT JOIN "orgSeats" AS "above" ON "above"."id" = "l"."fromSeatId"
@@ -91,7 +95,7 @@ export const delegatorReach = async (userId: number, agentId: number): Promise<D
 // The seats the caller's seat has a consult line with, either direction, each once.
 export const consultReach = async (userId: number, agentId: number): Promise<DelegateReach> => {
   const rows = await sequelize.query<ReachRow>(
-    `SELECT DISTINCT "other"."agentId", "a"."name", "other"."maxRunning", "l"."backBrief", "l"."closingChecklist"
+    `SELECT DISTINCT "other"."agentId", "a"."name", "a"."description", "other"."maxRunning", "l"."backBrief", "l"."closingChecklist"
      FROM "orgSeats" AS "me"
      LEFT JOIN "orgLines" AS "l" ON "l"."kind" = 'consult'
        AND ("l"."fromSeatId" = "me"."id" OR "l"."toSeatId" = "me"."id")
@@ -103,6 +107,106 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
   return { seated: rows.length > 0, targets: targetsOf(rows) };
+};
+
+// A seat above the asking seat in its chain of command, or one of that seat's consult partners.
+export interface ChainSeat {
+  agentId: number;
+  name: string;
+  description: string | null;
+}
+
+export interface ChainAncestor extends ChainSeat {
+  // the seat's consult partners, either direction, each once, leaving out the asking seat and every
+  // seat in the chain
+  consults: Array<ChainSeat>;
+}
+
+export interface ChainOfCommand {
+  // the seats above the caller's, nearest first: its delegator, that seat's delegator, and so on
+  ancestors: Array<ChainAncestor>;
+  // the owner has drawn a line to the topmost seat of the chain (the caller's own when it has no
+  // ancestors)
+  ownerAtTop: boolean;
+}
+
+// How far up the walk goes; a chart this deep is a loop the checker should have refused.
+const CHAIN_DEPTH_CAP = 12;
+
+interface ChainRow extends ChainSeat {
+  seatId: number;
+  hasOwnerLine: boolean;
+}
+
+/*
+ * The seats above the caller's, following delegate lines upward (a seat has one delegator at most,
+ * but the walk holds up to a loop). Knowledge only: it grants nothing, and reach is still the direct
+ * lines above.
+ */
+export const chainOfCommand = async (userId: number, agentId: number): Promise<ChainOfCommand> => {
+  const rows = await sequelize.query<ChainRow>(
+    `WITH RECURSIVE "up"("seatId", "depth") AS (
+       SELECT "s"."id", 0 FROM "orgSeats" AS "s"
+       WHERE "s"."agentId" = :agentId AND "s"."userId" = :userId
+       UNION
+       SELECT "l"."fromSeatId", "up"."depth" + 1
+       FROM "up"
+       JOIN "orgLines" AS "l" ON "l"."toSeatId" = "up"."seatId" AND "l"."kind" = 'delegate'
+       WHERE "up"."depth" < :cap
+     )
+     SELECT "up"."seatId", "seat"."agentId", "a"."name", "a"."description",
+       EXISTS (
+         SELECT 1 FROM "orgOwnerLines" AS "o"
+         WHERE "o"."seatId" = "up"."seatId" AND "o"."userId" = :userId
+       ) AS "hasOwnerLine"
+     FROM "up"
+     JOIN "orgSeats" AS "seat" ON "seat"."id" = "up"."seatId"
+     JOIN "agents" AS "a" ON "a"."id" = "seat"."agentId"
+     ORDER BY "up"."depth", "seat"."agentId"`,
+    { replacements: { userId, agentId, cap: CHAIN_DEPTH_CAP }, type: QueryTypes.SELECT },
+  );
+  // a loop would bring a seat round again at a greater depth: keep each seat at its nearest
+  const seen = new Set<number>();
+  const chain = rows.filter((row) => {
+    if (seen.has(row.agentId)) return false;
+    seen.add(row.agentId);
+    return true;
+  });
+  const [self, ...above] = chain;
+  if (self === undefined) return { ancestors: [], ownerAtTop: false };
+  const partners =
+    above.length === 0
+      ? []
+      : await sequelize.query<ChainSeat & { seatId: number }>(
+          `SELECT DISTINCT "me"."id" AS "seatId", "other"."agentId", "a"."name", "a"."description"
+           FROM "orgSeats" AS "me"
+           JOIN "orgLines" AS "l" ON "l"."kind" = 'consult'
+             AND ("l"."fromSeatId" = "me"."id" OR "l"."toSeatId" = "me"."id")
+           JOIN "orgSeats" AS "other" ON "other"."id" =
+             CASE WHEN "l"."fromSeatId" = "me"."id" THEN "l"."toSeatId" ELSE "l"."fromSeatId" END
+           JOIN "agents" AS "a" ON "a"."id" = "other"."agentId"
+           WHERE "me"."id" IN (:seatIds) AND "me"."userId" = :userId
+           ORDER BY "a"."name", "other"."agentId"`,
+          {
+            replacements: { userId, seatIds: above.map((row) => row.seatId) },
+            type: QueryTypes.SELECT,
+          },
+        );
+  return {
+    ancestors: above.map(({ seatId, agentId: id, name, description }) => ({
+      agentId: id,
+      name,
+      description,
+      consults: partners
+        .filter((partner) => partner.seatId === seatId && !seen.has(partner.agentId))
+        .map(({ agentId: partnerId, name: partnerName, description: partnerDescription }) => ({
+          agentId: partnerId,
+          name: partnerName,
+          description: partnerDescription,
+        })),
+    })),
+    ownerAtTop: (above.at(-1) ?? self).hasOwnerLine,
+  };
 };
 
 /*
@@ -157,7 +261,7 @@ export const addressableTarget = async (
   targetId: string,
 ): Promise<AddressedTarget | null> => {
   const [row] = await sequelize.query<AddressedTarget>(
-    `SELECT "t"."agentId", "a"."name", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode"
+    `SELECT "t"."agentId", "a"."name", "a"."description", "to"."maxRunning", "l"."backBrief", "l"."closingChecklist", "t"."mode"
      FROM "sessions" AS "t"
      JOIN "orgSeats" AS "to" ON "to"."agentId" = "t"."agentId" AND "to"."userId" = "t"."userId"
      JOIN "orgSeats" AS "from" ON "from"."agentId" = :callerAgentId AND "from"."userId" = "t"."userId"

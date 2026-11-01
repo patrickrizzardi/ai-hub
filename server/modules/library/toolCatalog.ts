@@ -41,7 +41,7 @@ const CUSTOM: Record<(typeof hubTools)[number], { category: Category; descriptio
   },
   mcp__hub__list_agents: {
     category: 'hub',
-    description: 'Lists the agents this one may dispatch, with their projects',
+    description: 'Lists the agents this one may dispatch, with what each is for and its projects',
   },
   mcp__hub__wait_for_agents: {
     category: 'hub',

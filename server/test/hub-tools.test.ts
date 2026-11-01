@@ -590,7 +590,8 @@ describe('which hub tools an agent is served', () => {
 
   // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or
   // leaves one out), or offers a project still cloning as one to dispatch into, so a no-project
-  // agent picks a projectId that dispatch then refuses.
+  // agent picks a projectId that dispatch then refuses; an agent's description left out of its line,
+  // or printed as "null" when it has none.
   test('list_agents lists the agents dispatch accepts, with the projects it launches in', async () => {
     const w = await setUp();
     const { default: Project } = await import('../database/models/Project');
@@ -601,17 +602,19 @@ describe('which hub tools an agent is served', () => {
       githubUrl: 'https://github.com/acme/cloning',
       status: 'cloning',
     });
-    const attached = async (name: string, projectIds: Array<number>): Promise<void> => {
-      const created = await h.api(
-        w.user,
-        'POST',
-        '/api/v1/agents',
-        agentBody(name, ['Read'], projectIds),
-      );
+    const attached = async (
+      name: string,
+      projectIds: Array<number>,
+      description: string | null = null,
+    ): Promise<void> => {
+      const created = await h.api(w.user, 'POST', '/api/v1/agents', {
+        ...agentBody(name, ['Read'], projectIds),
+        description,
+      });
       expect(created.status).toBe(201);
       await line(w.user, w.managerSeat, await seat(w.user, created.json.id as number));
     };
-    await attached('Half', [w.alpha, cloning.id]);
+    await attached('Half', [w.alpha, cloning.id], 'Triages incoming bugs');
     await attached('Bare', []);
 
     const manager = await startOwn(w.user, w.manager, w.alpha, 'list agents');
@@ -627,9 +630,11 @@ describe('which hub tools an agent is served', () => {
       `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta})`,
     );
     expect(entry('Half')).toContain(
-      `projects: alpha (projectId ${w.alpha}); not ready, so dispatch_agent refuses them: cloning (projectId ${cloning.id})`,
+      `Triages incoming bugs; projects: alpha (projectId ${w.alpha}); not ready, so dispatch_agent refuses them: cloning (projectId ${cloning.id})`,
     );
     expect(entry('Bare')).toContain('dispatch it with no projectId');
+    expect(entry('Bare')).toStartWith(`- Bare (agentId `);
+    expect(entry('Bare')).not.toContain('null');
   });
 });
 
@@ -1570,6 +1575,59 @@ describe("the hub tools in an agent's context breakdown", () => {
       );
       release('line-second');
       release('line-again');
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (the chain of command text). Bug caught: a seat not told its chain above it nearest
+  // first, with what each seat is for; an ancestor's consult partner (the PM) left out, so the seat
+  // cannot name who a question should be escalated to; a sibling leaked into the chain, or the
+  // seat told it can reach more than its dispatcher; a top seat given a chain; a leader's delegate
+  // list without what its delegates are for.
+  test(
+    'a seat is told its chain of command above it with descriptions, and the top seat is not',
+    async () => {
+      const w = await setUp();
+      const described = async (name: string, description: string): Promise<number> => {
+        const created = await h.api(w.user, 'POST', '/api/v1/agents', {
+          ...agentBody(name, ['Read', ...HUB_TOOLS], [w.alpha]),
+          description,
+        });
+        expect(created.status).toBe(201);
+        return created.json.id as number;
+      };
+      const [architect, builder, sibling, pm] = await Promise.all([
+        described('Architect', 'Designs the system and rules on structure'),
+        described('Builder', 'Writes the code to the architect design'),
+        described('Sibling', 'Writes the docs'),
+        described('Pm', 'Owns the roadmap and priorities'),
+      ]);
+      const architectSeat = await seat(w.user, architect);
+      const builderSeat = await seat(w.user, builder);
+      await line(w.user, w.managerSeat, architectSeat);
+      await line(w.user, architectSeat, builderSeat);
+      await line(w.user, architectSeat, await seat(w.user, sibling));
+      await line(w.user, await seat(w.user, pm), architectSeat, 'consult');
+      const blockOf = (run: Run, kind: string): string | undefined =>
+        run.options.context.find((part) => part.source === 'lineContext' && part.kind === kind)
+          ?.text;
+
+      const chain = blockOf(await startOwn(w.user, builder, w.alpha, 'chain builder'), 'chain');
+      expect(chain).toBeDefined();
+      const text = chain ?? '';
+      expect(text.indexOf('Architect (agentId')).toBeGreaterThan(-1);
+      expect(text.indexOf('Architect (agentId')).toBeLessThan(text.indexOf('Manager (agentId'));
+      expect(text).toContain('Designs the system and rules on structure');
+      expect(text).toContain('Architect can consult: Pm (Owns the roadmap and priorities)');
+      expect(text).toContain('ask_agent reaches it, and only it');
+      expect(text).not.toContain('Sibling');
+
+      expect(
+        blockOf(await startOwn(w.user, w.manager, w.alpha, 'chain manager'), 'chain'),
+      ).toBeUndefined();
+      expect(
+        blockOf(await startOwn(w.user, architect, w.alpha, 'chain architect'), 'delegate'),
+      ).toContain(`- Builder (agentId ${builder}): Writes the code to the architect design`);
     },
     LIVENESS,
   );

@@ -2,7 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../../database/models';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
-import { consultReach, delegateReach, delegatorReach } from '../../org/reach';
+import { chainOfCommand, consultReach, delegateReach, delegatorReach } from '../../org/reach';
 import { measureFixed } from './contextConstants';
 import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';
@@ -10,9 +10,11 @@ import type { ContextPiece } from './piece';
 /*
  * The hub's text about an agent's place in the org chart: what its own lines (modules/org/) mean
  * for it, written by the hub in plain English to the agent. Each kind of text is one block of the
- * system prompt, after the rules (composeContext.ts), and only the agent's own direct lines are
- * ever described, never the rest of the chart. An agent with no seat, or a seat with nothing to
- * say, gets no block.
+ * system prompt, after the rules (composeContext.ts). The blocks describe the agent's own direct
+ * lines, plus the chain of command above its seat and the consult partners of that chain; never
+ * the seats below its delegate targets, its siblings, or the rest of the chart. Knowing a seat
+ * grants no reach to it: reach is the direct lines alone (org/reach.ts). An agent with no seat, or
+ * a seat with nothing to say, gets no block.
  *
  * A block is built when a session starts (buildLineContext) and stored with the session
  * (sessions.lineContext). Every turn of the session is sent the stored blocks, and its breakdown
@@ -70,6 +72,17 @@ const ownerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> 
   };
 };
 
+// A target as a list line: its name, its agentId and, when one was written, what it is for.
+const describedLine = ({
+  name,
+  agentId,
+  description,
+}: {
+  name: string;
+  agentId: number;
+  description: string | null;
+}): string => `- ${name} (agentId ${agentId})${description === null ? '' : `: ${description}`}`;
+
 // The agents the seat may dispatch, from the same read the dispatch tool's reach check uses
 // (org/reach.ts), so the text and what is allowed cannot differ.
 const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
@@ -83,7 +96,7 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
       '',
       'Your seat in the org chart lets you dispatch these agents, and only these:',
       '',
-      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      ...targets.map(describedLine),
       '',
       'Start one with dispatch_agent, giving its agentId. Call list_agents to see which agents you ' +
         "can dispatch and each one's projects before you dispatch; an agent with no projects listed " +
@@ -91,6 +104,52 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
         'and its sessionId. Use wait_for_agents, agent_status, stop_agent, pause_agent and ' +
         'resume_agent on the agents you started yourself. You can dispatch no other agent, and ' +
         'these tools reach no agent you did not start yourself.',
+    ].join('\n'),
+  };
+};
+
+// The seats above the seat, nearest first, so it knows who a question travels through and to. This
+// is knowledge only: ask_agent still reaches the dispatcher alone (org/reach.ts).
+const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> => {
+  const { ancestors, ownerAtTop } = await chainOfCommand(userId, agentId);
+  const [dispatcher, ...higher] = ancestors;
+  if (dispatcher === undefined) return null;
+  const title = 'Your chain of command';
+  const about = ({ description }: { description: string | null }): string =>
+    description === null ? '' : ` (${description})`;
+  const consulting = ancestors.filter(({ consults }) => consults.length > 0);
+  return {
+    title,
+    text: [
+      `## ${title}`,
+      '',
+      'Above you, nearest first:',
+      '',
+      `- ${dispatcher.name} (agentId ${dispatcher.agentId})${about(dispatcher)}: your dispatcher. ` +
+        'ask_agent reaches it, and only it.',
+      ...higher.map(
+        (above) =>
+          `- ${above.name} (agentId ${above.agentId})${about(above)}: not reachable by you.`,
+      ),
+      ...(ownerAtTop ? ['- The owner of this hub is at the top of the chain.'] : []),
+      ...(consulting.length === 0
+        ? []
+        : [
+            '',
+            ...consulting.map(
+              ({ name, consults }) =>
+                `${name} can consult: ${consults
+                  .map((partner) => `${partner.name}${about(partner)}`)
+                  .join(', ')}`,
+            ),
+          ]),
+      '',
+      'Your chain is how a question travels. When something looks outside your remit or past ' +
+        "your dispatcher's authority, ask your dispatcher with ask_agent and name who it should " +
+        "be escalated to: an agent above it, or one of those agents' consult partners. Never try " +
+        'to contact anyone but your dispatcher. When the agent that called you tells you to ' +
+        'escalate to someone you cannot reach, put the question to your dispatcher and name that ' +
+        'someone.',
     ].join('\n'),
   };
 };
@@ -107,7 +166,7 @@ const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
       '',
       'Your seat in the org chart lets you ask these agents questions, and only these:',
       '',
-      ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
+      ...targets.map(describedLine),
       '',
       'Ask one with consult_agent, giving its agentId and your question. It answers as a read-only ' +
         'consultant in your project if it is attached to it, and otherwise with no project files, so put ' +
@@ -235,6 +294,7 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
 
 const BLOCKS: Record<string, (seat: Seat) => Promise<BlockText | null>> = {
   owner: ownerBlock,
+  chain: chainBlock,
   delegate: delegateBlock,
   approve: approveBlock,
   consult: consultBlock,
