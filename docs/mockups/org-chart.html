@@ -1533,6 +1533,16 @@
   .vp.linking {
     cursor: crosshair;
   }
+  /* design canvas: empty space draws a selection rectangle; Space or the middle button pans */
+  .vp.boxsel {
+    cursor: crosshair;
+  }
+  .vp.boxsel.space {
+    cursor: grab;
+  }
+  .vp.boxsel.panning {
+    cursor: grabbing;
+  }
   .world {
     position: absolute;
     left: 0;
@@ -2247,7 +2257,7 @@
     /* ---------- constants (px) ---------- */
     var SW = 144, // design seat width
       SH = 56, // design seat height
-      GAP_MIN = 48, // a delegate sits at least this far below its delegator
+      GAP_MIN = 48, // a delegate line drops straight to a target at least this far below its delegator; any other position takes the outer-lane detour
       LANE0 = 9, // first lane below a box
       LSTEP = 8, // lane spacing
       CLEAR = 4, // clearance a line keeps from a box
@@ -2511,6 +2521,59 @@
       function cxOf(id) {
         return B[id].x + B[id].w / 2;
       }
+      var minX = Infinity,
+        maxX = -Infinity;
+      ids.forEach(function (id) {
+        minX = Math.min(minX, B[id].x);
+        maxX = Math.max(maxX, B[id].x + B[id].w);
+      });
+      function nearSide(x) {
+        return x - minX <= maxX - x ? -1 : 1;
+      }
+      /* ya/yb/xo count lane steps: under the delegator, above the target, beyond the chart edge */
+      function outerPts(p, to, px, cx, ya, yb, xo, side) {
+        var xl = side < 0 ? minX - 16 - LSTEP * xo : maxX + 16 + LSTEP * xo,
+          y1 = B[p].y + B[p].h + LANE0 + LSTEP * ya,
+          y2 = B[to].y - LANE0 - LSTEP * yb;
+        return clean([
+          [px, B[p].y + B[p].h],
+          [px, y1],
+          [xl, y1],
+          [xl, y2],
+          [cx, y2],
+          [cx, B[to].y],
+        ]);
+      }
+      /* the shortest clear detour; the delegator is skipped only on the line's first segment and
+         the target only on its last, so a lane can never run through either box */
+      function outerDetour(p, to, px, cx) {
+        var best = null,
+          bestLen = Infinity;
+        [-1, 1].forEach(function (side) {
+          for (var a = 0; a < 6; a++)
+            for (var b = 0; b < 6; b++)
+              for (var o = 0; o < 6; o++) {
+                var c = outerPts(p, to, px, cx, a, b, o, side),
+                  len = plen(c);
+                if (len >= bestLen) continue;
+                var okc = true;
+                for (var i = 0; i < c.length - 1 && okc; i++) {
+                  for (var j = 0; j < ids.length && okc; j++) {
+                    if (ids[j] === p && i === 0) continue;
+                    if (ids[j] === to && i === c.length - 2) continue;
+                    if (segHit(c[i], c[i + 1], B[ids[j]], CLEAR)) okc = false;
+                  }
+                  for (var k = 0; k < ctx.alloc.length && okc; k++)
+                    if (segOverlap([c[i], c[i + 1]], ctx.alloc[k], SEP)) okc = false;
+                }
+                if (okc) {
+                  best = c;
+                  bestLen = len;
+                }
+              }
+        });
+        return best;
+      }
       Object.keys(byPar)
         .sort(function (a, b) {
           return B[a].y - B[b].y || B[a].x - B[b].x;
@@ -2554,19 +2617,24 @@
               skip[p] = 1;
               skip[t.d.to] = 1;
               if (C.y - bot < GAP_MIN) {
-                line.pts = [
-                  [t.px, bot],
-                  [t.px, bot + 1],
-                  [t.cx, bot + 1],
-                  [t.cx, C.y],
-                ];
-                fail(
-                  line,
-                  nameOf(t.d.to) +
-                    ' sits too close to ' +
-                    nameOf(p) +
-                    '. Delegate lines point down, so a delegate needs room below its delegator.',
-                );
+                /* the target is beside, overlapping or above: down to a lane under the delegator,
+                   out to a lane beyond the chart, along it to a lane above the target, in and down
+                   onto the target's top edge */
+                pts = outerDetour(p, t.d.to, t.px, t.cx);
+                if (pts) {
+                  take(ctx, pts);
+                  line.pts = pts;
+                } else {
+                  line.pts = outerPts(p, t.d.to, t.px, t.cx, 0, 0, 0, nearSide(t.px));
+                  fail(
+                    line,
+                    'The delegate line from ' +
+                      nameOf(p) +
+                      ' to ' +
+                      nameOf(t.d.to) +
+                      ' has no clear path: another seat or line is in the way.',
+                  );
+                }
               } else {
                 if (t.straight) {
                   var s = [
@@ -2588,6 +2656,7 @@
                     }
                   }
                 }
+                if (!pts) pts = outerDetour(p, t.d.to, t.px, t.cx); // a straight or one-lane drop that is blocked takes the same outer lane
                 if (pts) take(ctx, pts);
                 else {
                   line.pts = t.straight
@@ -3659,6 +3728,13 @@
           msg: nm(src) + ' already delegates to ' + nm(dst) + '.',
         };
       var anc = ancestors(src);
+      if (anc[0] === dst)
+        return {
+          ok: false,
+          title: 'Points up',
+          msg: nm(dst) + ' already delegates to ' + nm(src) + '. A line back would point up the chain.',
+          alt: true,
+        };
       if (anc.indexOf(dst) >= 0) {
         var mid = anc.slice(0, anc.indexOf(dst)).reverse().map(nm);
         return {
@@ -3673,19 +3749,6 @@
           alt: true,
         };
       }
-      if (d.y < s.y + SH + GAP_MIN)
-        return {
-          ok: false,
-          title: 'Points up',
-          msg:
-            nm(dst) +
-            ' does not sit below ' +
-            nm(src) +
-            '. Delegate lines only point down: work flows down, never up. Move ' +
-            nm(dst) +
-            ' lower first.',
-          alt: true,
-        };
       if (kids(src).length >= MAX_DEL)
         return {
           ok: false,
@@ -4451,17 +4514,7 @@
             S.drag = { ids: st.ids };
           }
           var sx = snap8((ev.clientX - px) / k),
-            sy = snap8((ev.clientY - py) / k),
-            lo = -Infinity,
-            hi = Infinity;
-          movable.forEach(function (i) {
-            var p = DD.seats[i].par;
-            if (p && !st.ids[p]) lo = Math.max(lo, DD.seats[p].y + SH + GAP_MIN - st.start[i].y);
-            kids(i).forEach(function (c) {
-              if (!st.ids[c]) hi = Math.min(hi, DD.seats[c].y - SH - GAP_MIN - st.start[i].y);
-            });
-          });
-          if (lo <= hi) sy = clamp(sy, lo, hi);
+            sy = snap8((ev.clientY - py) / k);
           movable.forEach(function (i) {
             DD.seats[i].x = st.start[i].x + sx;
             DD.seats[i].y = st.start[i].y + sy;
@@ -4544,10 +4597,15 @@
       var rc = CV.vp.getBoundingClientRect(),
         sx = e0.clientX - rc.left,
         sy = e0.clientY - rc.top,
-        m = CV.marq;
+        m = CV.marq,
+        add = e0.shiftKey,
+        base = Object.assign({}, S.seats),
+        drew = false;
       S.ref = null;
       return {
         move: function (ev) {
+          if (!drew && Math.hypot(ev.clientX - e0.clientX, ev.clientY - e0.clientY) < 4) return;
+          drew = true;
           var x = ev.clientX - rc.left,
             y = ev.clientY - rc.top,
             l = Math.min(sx, x),
@@ -4561,7 +4619,7 @@
             y1 = (t - v.y) / v.k,
             x2 = (l + w - v.x) / v.k,
             y2 = (t + h - v.y) / v.k;
-          S.seats = {};
+          S.seats = add ? Object.assign({}, base) : {};
           S.line = null;
           S.pop = null;
           Object.keys(DD.seats).forEach(function (id) {
@@ -4572,10 +4630,17 @@
         },
         up: function () {
           m.hidden = true;
+          if (!drew && !add) {
+            /* a press that never grew into a rectangle is a click on empty canvas: clear */
+            S.seats = {};
+            S.line = null;
+            S.pop = null;
+          }
           drawAll();
         },
         cancel: function () {
           m.hidden = true;
+          if (drew) S.seats = base;
           drawAll();
         },
       };
@@ -4598,8 +4663,7 @@
             selectLineAt(ln.dataset.line, ww);
           },
         };
-      if (e.shiftKey) return { drag: marquee(e) };
-      return null;
+      return { drag: marquee(e) };
     }
     function dKey(e) {
       var mod = e.ctrlKey || e.metaKey;
@@ -5011,7 +5075,7 @@
         ' seats selected</h2></div><p>' +
         esc(names.slice(0, 6).join(', ')) +
         (names.length > 6 ? ' and ' + (names.length - 6) + ' more' : '') +
-        '. Drag any one of them to move the group together.</p></div>' +
+        '.</p><p>Drag any selected seat to move them all. Shift+click adds or removes a seat.</p></div>' +
         '<div class="osb"><div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the selected seats and their lines. Their delegates move up to the seat above, or become unattached if there is none. Undo brings it all back.">Remove ' +
         ids.length +
         ' seats</button></div></div></div>'
@@ -6203,11 +6267,11 @@
         '">' +
         SWT.trans +
         'Transitive delegate · later</span><span class="sp"></span>' +
-        '<span class="simnote">Drag a seat to move it · drag from a handle to draw a line · click a line to edit it</span></div>'
+        '<span class="simnote">Drag a seat to move it · drag empty space to select several · Space+drag pans · drag from a handle to draw a line · click a line to edit it</span></div>'
       );
     }
     function designFoot() {
-      return '<div class="oclg"><div class="lgr"><em>Rules</em><span class="dim">The editor refuses a delegate line that makes a loop, points up or goes past a seat’s cap, and says why. A chart edit reaches only sessions started afterwards.</span></div></div>';
+      return '<div class="oclg"><div class="lgr"><em>Rules</em><span class="dim">The editor refuses a delegate line that makes a loop, points back up its own chain or goes past a seat’s cap, and says why. A chart edit reaches only sessions started afterwards.</span></div></div>';
     }
     function simBtn() {
       return (
@@ -6395,7 +6459,7 @@
       var host = $app.querySelector('#cvhost');
       if (v === 'design' && host) {
         CV = makeCanvas(host, {
-          label: 'Org chart canvas. Drag empty space to pan, Control and scroll to zoom.',
+          label: 'Org chart canvas. Drag empty space to select seats, hold Space and drag to pan, Control and scroll to zoom.',
           view: S.vw.design,
           bounds: dBounds,
           items: dItems,
@@ -6420,7 +6484,9 @@
                 ['Delegate line', 'Drag from the bottom handle'],
                 ['Consult line', 'Drag from a side handle'],
                 ['Select a line or a seat', 'Click it'],
-                ['Select several seats', '<kbd>Shift</kbd> click, or <kbd>Shift</kbd> drag a box'],
+                ['Select several seats', 'Drag a box on empty space, or <kbd>Shift</kbd> click'],
+                ['Add to the selection', '<kbd>Shift</kbd> click or <kbd>Shift</kbd> drag a box'],
+                ['Pan', '<kbd>Space</kbd> drag, or the middle button'],
                 ['Remove the selection', '<kbd>Delete</kbd>'],
                 ['Undo', '<kbd>Ctrl</kbd><kbd>Z</kbd>'],
                 ['Cancel a drag, clear the selection', '<kbd>Esc</kbd>'],
@@ -6429,6 +6495,7 @@
           ],
         });
         S.mounted = 'design';
+        CV.vp.classList.add('boxsel');
         drawDesign();
         if (!S.vw.design) CV.fit(0);
         renderSide(false);
