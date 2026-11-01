@@ -51,7 +51,7 @@ export const ToolOutput = ({
   <div
     tabIndex={0}
     className={cx(
-      'mt-0.5 mb-2 ml-[34px] max-h-[210px] overflow-auto rounded-control bg-bg px-3 py-2.5 font-mono text-label leading-[1.6] whitespace-pre text-dim ring-1 ring-line ring-inset',
+      'mt-0.5 mb-2 ml-[34px] max-h-[210px] overflow-auto rounded-control bg-bg px-3 py-2.5 font-mono text-label leading-[1.6] break-words whitespace-pre-wrap text-dim ring-1 ring-line ring-inset',
       live &&
         "after:inline-block after:h-[1.1em] after:w-[7px] after:animate-caret after:bg-acc after:align-[-3px] after:content-['']",
     )}
