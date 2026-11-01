@@ -56,3 +56,45 @@ test('a javascript: link has no address and an image is never loaded', () => {
   expect(docs.getAttribute('href')).toBe('https://example.test/docs');
   expect(docs.getAttribute('rel')).toContain('noopener');
 });
+
+// Bug: an agent's prompt marked into sections with bare tags (`<role>` … `</role>`) renders as a dozen html code blocks with its text and lists trapped inside them. Tier: High (the HTML-as-text path for untrusted input).
+test('a section tag on its own line is a tag label and the text between tags reads as markdown', () => {
+  const { container } = render(
+    <Markdown
+      source={[
+        '<role>',
+        'You are the **chief of staff**.',
+        '</role>',
+        '',
+        '<personality>',
+        'Four characters:',
+        '- **Donna**: command',
+        '- **Harley**: the mouth',
+        '</personality>',
+        '',
+        '```xml',
+        '<role>',
+        'kept as written',
+        '</role>',
+        '```',
+        '',
+        '<div>',
+        'a real element stays code',
+        '</div>',
+      ].join('\n')}
+    />,
+  );
+
+  // the tags are labels, never elements, and the prose and the list between them are markdown
+  expect(screen.getByText('<role>').tagName).toBe('CODE');
+  expect(screen.getByText('</personality>').tagName).toBe('CODE');
+  expect(container.querySelector('role, personality')).toBeNull();
+  expect(screen.getByText('chief of staff').tagName).toBe('STRONG');
+  expect(screen.getAllByRole('listitem')).toHaveLength(2);
+  // one code block for the fence, kept whole, and one for the real HTML element: nothing else
+  const blocks = [...container.querySelectorAll('pre')].map((block) => block.textContent);
+  expect(blocks).toEqual([
+    '<role>\nkept as written\n</role>',
+    '<div>\na real element stays code\n</div>',
+  ]);
+});

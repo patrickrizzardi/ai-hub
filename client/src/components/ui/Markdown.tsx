@@ -5,7 +5,7 @@ import type { Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 import { cx } from '@/lib/cx';
-import { htmlAsCode } from '@/lib/htmlAsCode';
+import { htmlAsCode, separateSectionTags } from '@/lib/htmlAsCode';
 
 import { CodeBlock } from './CodeBlock';
 
@@ -107,7 +107,7 @@ export const Markdown = ({ source, size = 'answer' }: MarkdownProps): ReactEleme
     )}
   >
     <ReactMarkdown remarkPlugins={[remarkGfm, htmlAsCode]} components={components}>
-      {source}
+      {separateSectionTags(source)}
     </ReactMarkdown>
   </div>
 );
