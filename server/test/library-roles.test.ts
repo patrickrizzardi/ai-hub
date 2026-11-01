@@ -948,7 +948,8 @@ describe("an agent's description", () => {
 
 describe('the tool catalog', () => {
   // Medium tier (an endpoint). Bug caught: a tool the hub offers missing from the picker or listed
-  // in two groups, or the groups out of the order the picker shows (built-in first).
+  // in two groups, the groups out of the order the picker shows (built-in first), or a tool with
+  // no label or a label another tool already has.
   test(
     'lists every tool the hub offers exactly once, built-in groups first',
     async () => {
@@ -967,6 +968,12 @@ describe('the tool catalog', () => {
         'library',
       ]);
       expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
+      // two tools sharing a label would be indistinguishable rows in the picker
+      const labels = groups.flatMap((group) => group.tools.map((tool: Json) => tool.label));
+      expect(labels.every((label: unknown) => typeof label === 'string' && label !== '')).toBe(
+        true,
+      );
+      expect(new Set(labels).size).toBe(labels.length);
     },
     LIVENESS,
   );

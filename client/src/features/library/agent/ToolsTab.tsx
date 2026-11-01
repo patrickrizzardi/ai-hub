@@ -19,7 +19,7 @@ import {
   ScopeCell,
   TagCell,
 } from '../components/ListParts';
-import { attachedHubToolHint, hubToolLockTip, isToolOn } from '../logic/hubTools';
+import { attachedHubToolHint, hubToolLockTip, isToolOn, toolDetail } from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
 
 /** Tools have no token column this round (see the parked "Tools tab shows no token cost" entry). */
@@ -62,12 +62,12 @@ const ToolRow = ({
         checked={on}
         onCheckedChange={onToggle}
         checkboxDisabled={locked}
-        checkboxLabel={`${on ? 'Detach' : 'Attach'} ${tool.name}`}
+        checkboxLabel={`${on ? 'Detach' : 'Attach'} ${tool.label}`}
         checkboxTip={locked ? hubToolLockTip : toggleTip(on)}
         expanded={open}
         onSelect={() => setOpen(!open)}
       >
-        <NameCell name={tool.name} on={on} />
+        <NameCell name={tool.label} detail={toolDetail(tool)} on={on} />
         <TagCell
           tag={on ? 'on' : 'off'}
           tip={on ? 'This agent can use the tool' : 'This agent cannot use the tool'}
@@ -124,7 +124,7 @@ export const ToolsTab = ({
     if (key === 'state') {
       return isOn(tool.name) ? 'on' : 'off';
     }
-    return key === 'scope' ? tool.description : tool.name;
+    return key === 'scope' ? tool.description : tool.label;
   };
 
   return (
@@ -173,7 +173,7 @@ export const ToolsTab = ({
           const shown = group.tools.filter(
             (tool) =>
               (chip !== 'on' || isOn(tool.name)) &&
-              matchesSearch(search, tool.name, tool.description),
+              matchesSearch(search, tool.label, tool.name, tool.description),
           );
           if (shown.length === 0) {
             return null;

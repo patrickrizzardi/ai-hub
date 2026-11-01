@@ -550,8 +550,8 @@ const routes: Array<[string, RegExp, Handler]> = [
             category: 'files',
             label: 'File access',
             tools: [
-              { name: 'Read', description: 'Read files' },
-              { name: 'Edit', description: 'Edit files' },
+              { name: 'Read', label: 'Read', description: 'Read files' },
+              { name: 'Edit', label: 'Edit', description: 'Edit files' },
             ],
           },
           {
@@ -559,15 +559,25 @@ const routes: Array<[string, RegExp, Handler]> = [
             category: 'agents',
             label: 'Agent tools',
             tools: [
-              { name: 'mcp__hub__dispatch_agent', description: 'Start another agent' },
-              { name: 'mcp__hub__stop_agent', description: 'Stop a running agent' },
+              {
+                name: 'mcp__hub__dispatch_agent',
+                label: 'Org Dispatch',
+                description: 'Start another agent',
+              },
+              {
+                name: 'mcp__hub__stop_agent',
+                label: 'Org Stop',
+                description: 'Stop a running agent',
+              },
             ],
           },
           {
             source: 'custom',
             category: 'library',
             label: 'Library and org',
-            tools: [{ name: 'mcp__hub__view_org', description: 'Read the org chart' }],
+            tools: [
+              { name: 'mcp__hub__view_org', label: 'Org View', description: 'Read the org chart' },
+            ],
           },
         ],
       }),

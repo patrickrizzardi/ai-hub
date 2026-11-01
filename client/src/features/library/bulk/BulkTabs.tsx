@@ -15,7 +15,7 @@ import {
 
 import type { Agent, BulkPreview, Project, Role, Rule, Runbook } from '../api/types';
 import { projectPlace } from '../agent/ProjectsTab';
-import { attachedHubToolHint, hubToolLockTip } from '../logic/hubTools';
+import { attachedHubToolHint, hubToolLockTip, toolDetail } from '../logic/hubTools';
 import { byName, ruleScope, sortRoles, triggerTips } from '../logic/libraryLists';
 import type { ItemChange, ListField, Staged, StagedAction, StagedList } from '../logic/staged';
 import { itemChange, nextItemChange, shownCheck } from '../logic/staged';
@@ -198,7 +198,8 @@ export const BulkTools = ({
         {
           ...(isLineGrantedHubTool(tool.name) ? { locked: hubToolLockTip } : {}),
           id: tool.name,
-          name: tool.name,
+          name: tool.label,
+          ...(toolDetail(tool) === undefined ? {} : { detail: tool.name }),
           tag: '',
           scope: tool.description,
           prose: true,

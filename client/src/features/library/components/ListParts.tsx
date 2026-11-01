@@ -97,16 +97,21 @@ export const TagCell = ({
   return tip === undefined || tag === '' ? cell : <Tooltip content={tip}>{cell}</Tooltip>;
 };
 
-/** The name cell: dim when not attached, full strength when it is, struck through when excluded. */
+/**
+ * The name cell: dim when not attached, full strength when it is, struck through when excluded.
+ * A `detail` is the item's other name in faint mono beside it, taking the room the name leaves.
+ */
 export const NameCell = ({
   name,
   on,
   struck = false,
+  detail,
   notes,
 }: {
   readonly name: string;
   readonly on: boolean;
   readonly struck?: boolean;
+  readonly detail?: string | undefined;
   readonly notes?: ReactNode;
 }): ReactElement => (
   <span className="flex min-w-0 items-center gap-2">
@@ -120,6 +125,11 @@ export const NameCell = ({
     >
       {name}
     </span>
+    {detail === undefined ? null : (
+      <span title={detail} className="min-w-0 flex-1 truncate font-mono text-micro text-faint">
+        {detail}
+      </span>
+    )}
     {notes}
   </span>
 );

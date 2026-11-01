@@ -12,7 +12,10 @@ import * as v from 'valibot';
 export const toolCategory = ['files', 'shell', 'web', 'work', 'hub', 'library', 'git'] as const;
 
 export const ToolSchema = v.object({
+  // the CLI name: what an agent's `tools` list holds and its prompt shows (`mcp__hub__ask_agent`)
   name: v.string(),
+  // the friendly name the UI shows first ("Org Ask"); unique across the catalog
+  label: v.string(),
   // what the tool does, one line
   description: v.string(),
 });

@@ -74,8 +74,10 @@ test('line-granted hub tools show what the org lines grant, locked, and an attac
   render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=1" />);
 
   await user.click(await screen.findByRole('tab', { name: /Tools/ }));
-  const granted = screen.getByRole('checkbox', { name: /dispatch_agent/ });
-  const other = screen.getByRole('checkbox', { name: /stop_agent/ });
+  const granted = screen.getByRole('checkbox', { name: /Org Dispatch/ });
+  const other = screen.getByRole('checkbox', { name: /Org Stop/ });
+  // the row leads with the label and keeps the CLI name beside it, so a prompt's name still matches
+  expect(screen.getByText('mcp__hub__dispatch_agent')).toBeDefined();
   expect(granted.getAttribute('aria-checked')).toBe('true');
   expect(other.getAttribute('aria-checked')).toBe('false');
   expect(granted.hasAttribute('disabled')).toBe(true);
@@ -85,7 +87,7 @@ test('line-granted hub tools show what the org lines grant, locked, and an attac
   ).toBe(true);
 
   await user.click(screen.getByRole('checkbox', { name: 'Detach Read' }));
-  await user.click(screen.getByRole('checkbox', { name: 'Attach mcp__hub__view_org' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Attach Org View' }));
   await user.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/1')).toBeDefined());
   expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({

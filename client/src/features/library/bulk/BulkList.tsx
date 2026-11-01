@@ -20,6 +20,8 @@ import { BulkRow } from './BulkRow';
 export interface BulkEntry {
   readonly id: number | string;
   readonly name: string;
+  /** The item's other name, shown faint beside the name and searched with it. */
+  readonly detail?: string;
   readonly tag: string;
   /** What the tag means, for one that could be read two ways. */
   readonly tagTip?: string;
@@ -148,6 +150,7 @@ const Group = ({
               <Fragment key={key}>
                 <BulkRow
                   name={entry.name}
+                  {...(entry.detail === undefined ? {} : { detail: entry.detail })}
                   tag={entry.tag}
                   {...(entry.tagTip === undefined ? {} : { tagTip: entry.tagTip })}
                   scope={entry.scope}
@@ -216,7 +219,7 @@ export const BulkList = ({
   }
   const everyEntry = groups.flatMap((group) => group.entries);
   const passes = (entry: BulkEntry): boolean =>
-    keptByChip(entry, chip, total) && matchesSearch(search, entry.name, entry.details, entry.scope);
+    keptByChip(entry, chip, total) && matchesSearch(search, entry.name, entry.detail ?? '', entry.details, entry.scope);
   const groupChip = extraChips.find((candidate) => candidate.value === chip);
   const visible = groups
     .filter((group) => groupChip === undefined || groupChip.keeps(group))
