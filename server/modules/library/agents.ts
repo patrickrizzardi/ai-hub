@@ -265,6 +265,15 @@ export const deleteAgent = async (userId: number, id: number): Promise<void> => 
   if (removed === 0) throw new LibraryError('No such agent', 'notFound');
 };
 
+// The caller's agents as a list shows them, with no links read: id, name and description, in no
+// particular order.
+export const findAgentList = async (
+  userId: number,
+): Promise<Array<Pick<AgentView, 'id' | 'name' | 'description'>>> =>
+  (await Agent.findAll({ attributes: ['id', 'name', 'description'], where: { userId } })).map(
+    ({ id, name, description }) => ({ id, name, description }),
+  );
+
 // The caller's agents with these ids, by name: what "used by" lists on a rule or a runbook show.
 export const findAgentSummaries = async (
   userId: number,

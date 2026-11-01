@@ -544,14 +544,14 @@ describe('which hub tools an agent is served', () => {
   // served from the agent's definition instead of its seat's lines, so a definition with no line
   // behind it still dispatches or asks and a seat whose lines grant a tool the definition does not
   // name goes without it; one line shape granting another's tools, or a seat with several shapes not
-  // getting their union; an attach-granted tool (view_org) granted without its name on the agent,
+  // getting their union; an attach-granted tool (view_org, read_agent, read_rule, read_runbook) granted without its name on the agent,
   // missing with it, held only by a seated agent, or changing the line-granted tools beside it; the
   // CLI's tool list disagreeing with the tools served; the agent read showing another list.
   test(
     'a seat gets exactly the hub tools its own lines grant, plus the attach-granted ones its agent names',
     async () => {
       const w = await setUp();
-      // every hub tool named, view_org included; and every one but the attach-granted ones
+      // every hub tool named, the attach-granted ones included; and every one but those
       const listed = ['Read', ...hubTools];
       const lineOnly = ['Read', ...hubTools.filter(isLineGrantedHubTool)];
       const [lead, consulter, idle, loner, bare, grunt] = await Promise.all([
@@ -585,14 +585,19 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__stop_agent',
         'mcp__hub__wait_for_agents',
       ];
-      const view = 'mcp__hub__view_org';
+      const attached = [
+        'mcp__hub__read_agent',
+        'mcp__hub__read_rule',
+        'mcp__hub__read_runbook',
+        'mcp__hub__view_org',
+      ];
       const rows = [
         [w.manager, dispatcher],
         [w.worker, ['mcp__hub__ask_agent', 'mcp__hub__consult_agent']],
-        [lead, [...dispatcher, 'mcp__hub__ask_agent', view].toSorted()],
-        [consulter, ['mcp__hub__consult_agent', view]],
-        [idle, [view]],
-        [loner, [view]],
+        [lead, [...dispatcher, 'mcp__hub__ask_agent', ...attached].toSorted()],
+        [consulter, ['mcp__hub__consult_agent', ...attached].toSorted()],
+        [idle, attached],
+        [loner, attached],
         [bare, []],
       ] as const;
       // each row its own agent and session, so they run side by side
@@ -613,17 +618,22 @@ describe('which hub tools an agent is served', () => {
     LIVENESS,
   );
 
-  // High tier (authorization). Bug caught: an attach-granted tool still answering once its name is
-  // taken off the agent, because the grant was fixed when the session started, or the agent read
-  // still listing it.
+  // High tier (authorization). Bug caught: an attach-granted tool (view_org, and read_rule as one of
+  // the library read tools, which share the check) still answering once its name is taken off the
+  // agent, because the grant was fixed when the session started, or the agent read still listing it.
   test(
     'taking an attached tool off the agent refuses its next call in a running session',
     async () => {
       const w = await setUp();
-      const viewer = await extraAgent(w, 'Viewer', ['Read', 'mcp__hub__view_org']);
+      const viewer = await extraAgent(w, 'Viewer', [
+        'Read',
+        'mcp__hub__read_rule',
+        'mcp__hub__view_org',
+      ]);
       const run = await startOwn(w.user, viewer, w.alpha, 'view, then lose it');
       const call = toolsOf(run);
       expect((await call('view_org', {})).isError).toBeUndefined();
+      expect((await call('read_rule', {})).isError).toBeUndefined();
 
       const updated = await h.api(
         w.user,
@@ -639,6 +649,11 @@ describe('which hub tools an agent is served', () => {
           'View refused: view_org is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
         ]),
       );
+      const readRefused = await call('read_rule', {});
+      expect([readRefused.isError, textOf(readRefused)]).toEqual([
+        true,
+        'Read refused: read_rule is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+      ]);
       const read = await h.api(w.user, 'GET', `/api/v1/agents/${viewer}`);
       expect(read.json.grantedHubTools).toEqual([]);
     },
@@ -705,6 +720,171 @@ describe('which hub tools an agent is served', () => {
       textOf(missing).replace('999999999', 'N'),
     ]);
     expect(missing.isError).toBe(true);
+  });
+
+  // Medium tier (read_agent, read_rule, read_runbook), with their cross-user negative. Bug caught: a
+  // list that leaves out an item, shows another user's, or is not by name; a whole item that cuts
+  // its text, or names the agents that get a rule (or the rules an agent gets) differently from the
+  // role and exclusion rules the Library pages use; another user's item told apart from a missing one.
+  test("the library read tools list the owner's items and show one whole, as the Library resolves it", async () => {
+    const w = await setUp();
+    const other = await setUp();
+    const create = async (
+      user: number,
+      path: string,
+      body: object,
+    ): Promise<{ id: number; content: string }> => {
+      const created = await h.api(user, 'POST', `/api/v1/${path}`, body);
+      expect(created.status).toBe(201);
+      return created.json as { id: number; content: string };
+    };
+    const rule = (name: string, content: string, trigger: object, roleIds: Array<number> = []) => ({
+      name,
+      description: `About ${name}`,
+      content,
+      trigger,
+      roleIds,
+    });
+    const role = (await create(w.user, 'roles', { name: 'engineering' })).id;
+    const alpha = await create(
+      w.user,
+      'rules',
+      rule(
+        'alpha rule',
+        'Keep docs short.\n\n- first\n- second',
+        { by: 'GLOB', globs: ['src/**', '*.md'] },
+        [role],
+      ),
+    );
+    const zeta = await create(
+      w.user,
+      'rules',
+      rule('Zeta rule', 'Run the tests.', { by: 'ALWAYS' }),
+    );
+    const deploy = await create(w.user, 'runbooks', {
+      name: 'Deploy',
+      description: 'How to ship',
+      content: '1. Build\n2. Ship\n\n```sh\nmake ship\n```',
+    });
+    const body = (name: string, extra: object) => ({
+      ...agentBody(
+        name,
+        ['Read', 'mcp__hub__read_agent', 'mcp__hub__read_rule', 'mcp__hub__read_runbook'],
+        [w.alpha],
+      ),
+      ...extra,
+    });
+    const reader = await create(
+      w.user,
+      'agents',
+      body('Reader', {
+        description: 'Reads the library',
+        ruleIds: [zeta.id],
+        runbookIds: [deploy.id],
+        roleIds: [role],
+      }),
+    );
+    const roled = await create(w.user, 'agents', body('Roled', { roleIds: [role] }));
+    const excluder = await create(
+      w.user,
+      'agents',
+      body('Excluder', { roleIds: [role], excludedRuleIds: [alpha.id] }),
+    );
+    const foreign = {
+      agent: other.worker,
+      rule: (await create(other.user, 'rules', rule('Other rule', 'Not yours.', { by: 'ALWAYS' })))
+        .id,
+      runbook: (
+        await create(other.user, 'runbooks', {
+          name: 'Other book',
+          description: 'No',
+          content: 'x',
+        })
+      ).id,
+    };
+
+    const call = toolsOf(await startOwn(w.user, reader.id, w.alpha, 'read the library'));
+    const rows = async (tool: string) =>
+      textOf(await call(tool, {}))
+        .split('\n')
+        .filter((row) => row.startsWith('- '));
+    expect(await rows('read_agent')).toEqual([
+      `- Excluder (agentId ${excluder.id})`,
+      `- Manager (agentId ${w.manager})`,
+      `- Reader (agentId ${reader.id}): Reads the library`,
+      `- Roled (agentId ${roled.id})`,
+      `- Worker (agentId ${w.worker})`,
+    ]);
+    expect(await rows('read_rule')).toEqual([
+      `- alpha rule (ruleId ${alpha.id}): About alpha rule [GLOB src/**, *.md]`,
+      `- Zeta rule (ruleId ${zeta.id}): About Zeta rule [ALWAYS]`,
+    ]);
+    expect(await rows('read_runbook')).toEqual([`- Deploy (runbookId ${deploy.id}): How to ship`]);
+
+    expect(textOf(await call('read_agent', { agentId: reader.id }))).toBe(
+      [
+        `Reader (agentId ${reader.id})`,
+        'Description: Reads the library',
+        'Model: haiku',
+        'Effort: low',
+        'Tools: Read',
+        'Hub tools: mcp__hub__read_agent, mcp__hub__read_rule, mcp__hub__read_runbook',
+        'Projects: alpha',
+        '',
+        'Rules it gets:',
+        `- alpha rule (ruleId ${alpha.id})`,
+        `- Zeta rule (ruleId ${zeta.id})`,
+        '',
+        'Runbooks it gets:',
+        `- Deploy (runbookId ${deploy.id})`,
+        '',
+        'Definition:',
+        '',
+        'You are Reader.',
+      ].join('\n'),
+    );
+    expect(textOf(await call('read_rule', { ruleId: alpha.id }))).toBe(
+      [
+        `alpha rule (ruleId ${alpha.id})`,
+        'Description: About alpha rule',
+        'Trigger: GLOB src/**, *.md',
+        '',
+        'Agents that get it:',
+        `- Reader (agentId ${reader.id})`,
+        `- Roled (agentId ${roled.id})`,
+        '',
+        'Content:',
+        '',
+        alpha.content,
+      ].join('\n'),
+    );
+    expect(textOf(await call('read_runbook', { runbookId: deploy.id }))).toBe(
+      [
+        `Deploy (runbookId ${deploy.id})`,
+        'Description: How to ship',
+        '',
+        'Agents that get it:',
+        `- Reader (agentId ${reader.id})`,
+        '',
+        'Content:',
+        '',
+        deploy.content,
+      ].join('\n'),
+    );
+
+    for (const [tool, field, id] of [
+      ['read_agent', 'agentId', foreign.agent],
+      ['read_rule', 'ruleId', foreign.rule],
+      ['read_runbook', 'runbookId', foreign.runbook],
+    ] as const) {
+      const missing = await call(tool, { [field]: 999_999_999 });
+      const notYours = await call(tool, { [field]: id });
+      expect(missing.isError).toBe(true);
+      expect([notYours.isError, textOf(notYours).replace(String(id), 'N')]).toEqual([
+        true,
+        textOf(missing).replace('999999999', 'N'),
+      ]);
+    }
   });
 
   // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or

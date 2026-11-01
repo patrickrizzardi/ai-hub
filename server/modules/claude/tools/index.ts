@@ -13,6 +13,9 @@ import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
+import { readAgentTool } from './readAgent';
+import { readRuleTool } from './readRule';
+import { readRunbookTool } from './readRunbook';
 import type { HubToolLimits } from './settings';
 import { stopAgentTool } from './stopAgent';
 import { viewOrgTool } from './viewOrg';
@@ -59,6 +62,9 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
+  mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
+  mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
+  mcp__hub__read_runbook: (ops) => asMember(readRunbookTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
   mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
@@ -116,6 +122,12 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       questions: notForUse,
       orgChart: notForUse,
       orgAgent: notForUse,
+      libraryAgents: notForUse,
+      libraryAgent: notForUse,
+      libraryRules: notForUse,
+      libraryRule: notForUse,
+      libraryRunbooks: notForUse,
+      libraryRunbook: notForUse,
     },
     limits,
   );

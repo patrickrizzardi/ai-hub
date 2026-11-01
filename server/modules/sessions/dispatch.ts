@@ -19,6 +19,7 @@ import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
 import { agentsOps } from './hubAgents';
+import { libraryOps } from './hubLibrary';
 import { orgOps } from './hubOrg';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
@@ -495,7 +496,7 @@ const hubToolsOf = async (
   const caller = { userId, sessionId, agentId };
   return hubToolsFor(
     granted,
-    { ...ops, ...agentsOps(caller), ...pauseOps(caller), ...orgOps(caller) },
+    { ...ops, ...agentsOps(caller), ...pauseOps(caller), ...orgOps(caller), ...libraryOps(caller) },
     limits,
   );
 };

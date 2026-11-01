@@ -1,5 +1,6 @@
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
+import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
 import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
@@ -175,6 +176,51 @@ export interface OrgAgentEntry extends OrgSeatEntry {
   lineContext: Array<{ title: string; text: string }>;
 }
 
+// An item of the caller's user's library as a list shows it (read_agent, read_rule, read_runbook).
+// description is null only for an agent that has none.
+export interface LibraryListEntry {
+  id: number;
+  name: string;
+  description: string | null;
+}
+
+export interface LibraryRuleListEntry extends LibraryListEntry {
+  trigger: RuleAttributes['trigger'];
+}
+
+// An item named by id, where one library item is shown with the ones it is used with.
+export interface LibraryRef {
+  id: number;
+  name: string;
+}
+
+// One agent whole, with what it gets (the same test as everywhere, library/agentLibrary.ts).
+export interface LibraryAgentEntry extends LibraryListEntry {
+  definition: string;
+  model: string;
+  effort: string;
+  // the built-in tools named on the agent
+  tools: Array<string>;
+  // its hub tools (org/reach.ts grantedHubTools), in hubTools order
+  hubTools: Array<HubToolName>;
+  rules: Array<LibraryRef>;
+  runbooks: Array<LibraryRef>;
+  // the names of the projects it may be launched in
+  projects: Array<string>;
+}
+
+// One rule whole, with the agents that get it.
+export interface LibraryRuleEntry extends LibraryRuleListEntry {
+  content: string;
+  agents: Array<LibraryRef>;
+}
+
+// One runbook whole, with the agents that get it.
+export interface LibraryRunbookEntry extends LibraryListEntry {
+  content: string;
+  agents: Array<LibraryRef>;
+}
+
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
@@ -204,7 +250,31 @@ export interface HubOps {
   orgChart: () => Promise<OrgChartEntry>;
   // one of the caller's user's agents in that chart; another user's answers as a missing one
   orgAgent: (agentId: number) => Promise<OrgAgentEntry>;
+  // the caller's user's agents, rules and runbooks, each by name then id, read only; an id that is
+  // not the caller's user's answers as a missing one
+  libraryAgents: () => Promise<Array<LibraryListEntry>>;
+  libraryAgent: (agentId: number) => Promise<LibraryAgentEntry>;
+  libraryRules: () => Promise<Array<LibraryRuleListEntry>>;
+  libraryRule: (ruleId: number) => Promise<LibraryRuleEntry>;
+  libraryRunbooks: () => Promise<Array<LibraryListEntry>>;
+  libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
 }
+
+// The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
+// (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts) and the library reads
+// (hubLibrary.ts).
+export type OpsMadeElsewhere =
+  | 'agents'
+  | 'pause'
+  | 'resume'
+  | 'orgChart'
+  | 'orgAgent'
+  | 'libraryAgents'
+  | 'libraryAgent'
+  | 'libraryRules'
+  | 'libraryRule'
+  | 'libraryRunbooks'
+  | 'libraryRunbook';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.

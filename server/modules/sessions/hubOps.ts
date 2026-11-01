@@ -12,6 +12,7 @@ import type {
   DispatchRequest,
   HubCaller,
   HubOps,
+  OpsMadeElsewhere,
   StatusEntry,
   StopOutcome,
   WaitEntry,
@@ -731,8 +732,7 @@ const createStop =
     return { sessionId: id, state: 'stopped', report: taken };
   };
 
-type OpsBoundElsewhere = 'agents' | 'pause' | 'resume' | 'orgChart' | 'orgAgent';
-export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsBoundElsewhere> => {
+export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
   setInbox(ctx.sessionId, async (text, fromSessionId) => {
     await toCaller(ctx, text, fromSessionId);

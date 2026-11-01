@@ -12,12 +12,14 @@ import type {
 } from '../claude/tools/contract';
 import { consultReach, delegateReach, delegatorReach, grantedHubTools } from '../org/reach';
 import type { DelegateTarget } from '../org/reach';
+import { stillGranted } from './hubGrant';
 
 /*
  * The hub operations behind view_org (claude/tools/viewOrg.ts), bound to the calling session's user
  * and agent, and reading that user's chart only. The tool is granted by attaching it to the agent
- * (org/reach.ts grantedHubTools), and every call checks the grant again, so taking it off the agent
- * refuses the next call of a session already running, as a removed line does for the line tools.
+ * (org/reach.ts grantedHubTools), and every call checks the grant again (hubGrant.ts), so taking it
+ * off the agent refuses the next call of a session already running, as a removed line does for the
+ * line tools.
  *
  * One agent's place is read by the functions a session start uses: delegateReach, delegatorReach
  * and consultReach for whom it reaches, grantedHubTools for its hub tools, and lineContextBlocks
@@ -28,21 +30,6 @@ import type { DelegateTarget } from '../org/reach';
 
 const notFound = (agentId: number): HubToolError =>
   new HubToolError(`No such agent: ${agentId}. Call view_org with no agentId to see the agents.`);
-
-// Refuses once the agent no longer has the tool, whatever its session started with.
-const stillGranted = async ({
-  userId,
-  agentId,
-}: {
-  userId: number;
-  agentId: number;
-}): Promise<void> => {
-  if (!(await grantedHubTools(userId, agentId)).includes('mcp__hub__view_org')) {
-    throw new HubToolError(
-      'view_org is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
-    );
-  }
-};
 
 interface LineRow {
   kind: OrgLineKind;
@@ -134,11 +121,11 @@ export const orgOps = (
   caller: HubCaller & { agentId: number },
 ): Pick<HubOps, 'orgChart' | 'orgAgent'> => ({
   orgChart: async () => {
-    await stillGranted(caller);
+    await stillGranted(caller, 'mcp__hub__view_org');
     return chartOf(caller.userId);
   },
   orgAgent: async (agentId) => {
-    await stillGranted(caller);
+    await stillGranted(caller, 'mcp__hub__view_org');
     return agentOf(caller.userId, agentId);
   },
 });

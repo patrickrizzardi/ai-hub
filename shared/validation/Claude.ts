@@ -28,10 +28,10 @@ export const claudeTools = [
  * The hub's own tools an agent may be given, by the name the agent's CLI knows them by: each is
  * served by the hub process itself (server/modules/claude/tools/), not by the SDK. They let an agent
  * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
- * along a delegate line, and read the org chart. Each is granted one of two ways
- * (server/modules/org/reach.ts grantedHubTools): the ones in attachedHubTools by naming them in the
- * agent's own tool list, and every other one by the agent's org chart lines alone, where a name in
- * the tool list grants nothing.
+ * along a delegate line, read the org chart, and read the owner's agents, rules and runbooks. Each
+ * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
+ * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
+ * org chart lines alone, where a name in the tool list grants nothing.
  */
 export const hubTools = [
   'mcp__hub__agent_status',
@@ -41,6 +41,9 @@ export const hubTools = [
   'mcp__hub__dispatch_agent',
   'mcp__hub__list_agents',
   'mcp__hub__pause_agent',
+  'mcp__hub__read_agent',
+  'mcp__hub__read_rule',
+  'mcp__hub__read_runbook',
   'mcp__hub__resume_agent',
   'mcp__hub__stop_agent',
   'mcp__hub__view_org',
@@ -58,6 +61,9 @@ export const isHubTool = (name: string): name is HubToolName =>
  * not listed here is granted by the org chart lines only.
  */
 export const attachedHubTools = [
+  'mcp__hub__read_agent',
+  'mcp__hub__read_rule',
+  'mcp__hub__read_runbook',
   'mcp__hub__view_org',
 ] as const satisfies ReadonlyArray<HubToolName>;
 

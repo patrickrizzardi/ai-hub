@@ -574,7 +574,7 @@ const routes: Array<[string, RegExp, Handler]> = [
           {
             source: 'custom',
             category: 'library',
-            label: 'Library and org',
+            label: 'Library tools',
             tools: [
               { name: 'mcp__hub__view_org', label: 'Org View', description: 'Read the org chart' },
             ],

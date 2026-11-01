@@ -24,7 +24,7 @@ export const ToolGroupSchema = v.object({
   source: v.picklist(['builtin', 'custom']),
   category: v.picklist(toolCategory),
   // "File access", "Shell", "Internet access", "Planning and notebooks", "Hub management",
-  // "Library and org", "Git"
+  // "Library tools", "Git"
   label: v.string(),
   tools: v.array(ToolSchema),
 });

@@ -26,7 +26,7 @@ const LABELS: Record<Category, string> = {
   web: 'Internet access',
   work: 'Planning and notebooks',
   hub: 'Hub management',
-  library: 'Library and org',
+  library: 'Library tools',
   git: 'Git',
 };
 
@@ -111,6 +111,21 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Org View',
     description:
       'Reads the org chart: who may dispatch and consult whom, and what each agent is told',
+  },
+  mcp__hub__read_agent: {
+    category: 'library',
+    label: 'Library Read Agent',
+    description: "Reads the owner's agents: the list, or one agent's whole definition and settings",
+  },
+  mcp__hub__read_rule: {
+    category: 'library',
+    label: 'Library Read Rule',
+    description: "Reads the owner's rules: the list, or one rule's whole text and trigger",
+  },
+  mcp__hub__read_runbook: {
+    category: 'library',
+    label: 'Library Read Runbook',
+    description: "Reads the owner's runbooks: the list, or one runbook's whole text",
   },
 };
 
