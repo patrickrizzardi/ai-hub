@@ -8,7 +8,8 @@ import type { Chief, Link, ProjectTree, TreeNode } from './sessionTrees';
  * asked. Ported from the approved mockup (docs/mockups/org-chart.html, "layout"). A session with no
  * project (a chief) is a row above the trees it started, centred over the span of the leads and
  * chiefs it dispatched, with a delegate line down to each; the trees of one chief sit side by
- * side so those lines never cross another chief's. The no-project sessions below a chief that
+ * side so those lines never cross another chief's. A chief that started no lead stands after the
+ * trees, in its own column with room for its kids. The no-project sessions below a chief that
  * started no lead stand in a column to the right of it, one under the next, each joined to its
  * parent by a line out of the side; a dispatch from one tree into another is a line out of the side
  * too. Pure: trees in, boxes and the lines to route between them out.
@@ -220,6 +221,8 @@ export const layoutTrees = (
     }
     x0 += width + GAP_TREES + (pad.get(tree.leadId) ?? 0);
   }
+  // where the next chief with nothing under it to centre over stands: after the trees
+  let free = x0;
   // a chief is centred over the leads and chiefs it dispatched, so it is placed after them
   const placeChief = (chief: Chief, depth: number): number => {
     const below = chiefs.filter((candidate) => candidate.parentId === chief.session.id);
@@ -227,7 +230,11 @@ export const layoutTrees = (
       ...chief.leadIds.flatMap((id) => leadCentres.get(id) ?? []),
       ...below.map((candidate) => placeChief(candidate, depth + 1)),
     ];
-    const cx = (Math.min(...centres) + Math.max(...centres)) / 2;
+    let cx = (Math.min(...centres) + Math.max(...centres)) / 2;
+    if (centres.length === 0) {
+      cx = free + NODE_W / 2;
+      free += NODE_W + (chief.kids.length > 0 ? GAP_KIDS + NODE_W : 0) + GAP_TREES;
+    }
     boxes[chief.session.id] = {
       x: cx - NODE_W / 2,
       y: ROOT_TOP + depth * LEVEL_PITCH,

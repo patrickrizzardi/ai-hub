@@ -284,11 +284,12 @@ export const RunningCanvas = ({
         }
       }}
       overlay={() =>
-        status === 'ready' && layout.labels.length === 0 ? (
+        // nothing drawn at all: a run with no project has boxes but no tree label
+        status === 'ready' && Object.keys(layout.boxes).length === 0 ? (
           <div className="pointer-events-none absolute inset-0 grid place-items-center">
             <EmptyState
               title="Nothing is running"
-              description="When a session starts work in a project, its tree appears here and its lines draw in as it dispatches."
+              description="When a session starts work in a project or dispatches an agent, it appears here and its lines draw in as it dispatches."
             />
           </div>
         ) : null

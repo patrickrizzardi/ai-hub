@@ -384,6 +384,10 @@ export const fakeSessionsServer = (
       if (page !== undefined) {
         return page;
       }
+      // the tree of a session this fake holds no rows for (one only pushed), as the hub answers it
+      if (startedOne?.[2] !== undefined) {
+        return json({ error: 'No such session' }, 404);
+      }
       return json({ error: `No fake route for ${path}` });
     },
   };

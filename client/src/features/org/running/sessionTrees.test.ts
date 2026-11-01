@@ -189,17 +189,31 @@ const chiefRows: Array<
     8,
     [{ chief: 1, parent: null, leads: [3] }],
   ],
+  [
+    'a no-project session that dispatched only no-project sessions is a chief with no leads',
+    [noProject(1, null), noProject(2, 1), noProject(3, 1, 'consult')],
+    undefined,
+    [{ chief: 1, parent: null, leads: [] }],
+  ],
+  [
+    'with a project filter a chief with no tree under it is not drawn',
+    [noProject(1, null), noProject(2, 1)],
+    8,
+    [],
+  ],
 ];
 
 test.each(chiefRows)('buildChiefs: %s', (_name, sessions, only, expected) => {
   const trees = buildTrees(sessions).filter(
     (tree) => only === undefined || tree.projectId === only,
   );
-  const chiefs = buildChiefs(sessions, trees).map((chief) => ({
-    chief: chief.session.id,
-    parent: chief.parentId,
-    leads: [...chief.leadIds],
-  }));
+  const chiefs = buildChiefs(sessions, trees, () => true, { treeless: only === undefined }).map(
+    (chief) => ({
+      chief: chief.session.id,
+      parent: chief.parentId,
+      leads: [...chief.leadIds],
+    }),
+  );
   expect(chiefs).toEqual(
     expected.map((e) => ({
       chief: uuid(e.chief),
@@ -207,6 +221,35 @@ test.each(chiefRows)('buildChiefs: %s', (_name, sessions, only, expected) => {
       leads: ids(...e.leads),
     })),
   );
+});
+
+// Bug: a run with no project anywhere (a chief of staff dispatching no-project agents) missing from
+// the chart, which then says nothing is running while it runs (seen live), or kept up after
+// everything in it went quiet. Tier: High (which sessions the chart draws).
+test('buildChiefs: a chief with no tree is drawn with its kids while it or one of them is shown', () => {
+  const sessions = [
+    noProject(1, null),
+    noProject(2, 1),
+    noProject(3, 2),
+    noProject(4, null),
+    noProject(5, 4),
+  ];
+  const quiet = new Set([uuid(1), uuid(2), uuid(4), uuid(5)]);
+  const chiefs = buildChiefs(sessions, [], (s) => !quiet.has(s.id), { treeless: true });
+  expect(
+    chiefs.map((chief) => [
+      chief.session.id,
+      chief.kids.map((kid) => [kid.session.id, kid.parentId]),
+    ]),
+  ).toEqual([
+    [
+      uuid(1),
+      [
+        [uuid(2), uuid(1)],
+        [uuid(3), uuid(2)],
+      ],
+    ],
+  ]);
 });
 
 // Bug: a no-project session that sits below a chief and started no lead (a consultant, a specialist)

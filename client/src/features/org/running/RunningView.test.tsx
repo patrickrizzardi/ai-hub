@@ -18,10 +18,13 @@ const newId = '33333333-3333-4333-8333-333333333333';
 const chiefId = '55555555-5555-4555-8555-555555555555';
 const noProjectId = '66666666-6666-4666-8666-666666666666';
 const crossId = '77777777-7777-4777-8777-777777777777';
+const loneChiefId = '88888888-8888-4888-8888-888888888888';
+const loneKidId = '99999999-9999-4999-8999-999999999999';
 
 // Bug: a session the hub pushes after load never gets a node and a line on the chart, or a flow
 // message animates the wrong line or the wrong way, so the chart stops showing who is talking to
-// whom, or a session with no project that started the lead is left off the top of its tree. Tier:
+// whom, or a session with no project that started the lead is left off the top of its tree, or a
+// run with no project anywhere is left off the chart altogether (seen live). Tier:
 // Medium (the Running view's live feed, one flow through the real tree, HTTP and socket).
 test('a pushed session adds its node and line, and a flow message travels the right line', async () => {
   const server = fakeSessionsServer();
@@ -126,4 +129,32 @@ test('a pushed session adds its node and line, and a flow message travels the ri
   });
   expect(screen.getByRole('button', { name: /^executor, Running$/ })).toBeDefined();
   expect(container.querySelector(`[data-line="${rootId}"]`)).not.toBeNull();
+
+  // a run with no project anywhere: the session that started it stands on the chart, placed, with
+  // the no-project agent it dispatched on a line from it
+  await server.socket.push({
+    type: 'rowUpdated',
+    kind: 'session',
+    row: sessionEntry(loneChiefId, {
+      agentId: 1,
+      projectId: null,
+      noProject: true,
+      title: 'Tune the definitions',
+    }),
+  });
+  await server.socket.push({
+    type: 'rowUpdated',
+    kind: 'session',
+    row: sessionEntry(loneKidId, {
+      agentId: 2,
+      projectId: null,
+      noProject: true,
+      parentSessionId: loneChiefId,
+    }),
+  });
+  const lone = screen
+    .getAllByRole('button', { name: /^executor, Running$/ })
+    .find((node) => node.getAttribute('data-session') === loneChiefId);
+  expect(Number.isFinite(Number.parseFloat(lone?.style.left ?? ''))).toBe(true);
+  expect(container.querySelector(`[data-line="${loneKidId}"]`)).not.toBeNull();
 });

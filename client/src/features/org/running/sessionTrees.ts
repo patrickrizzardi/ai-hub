@@ -99,8 +99,9 @@ export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectT
 
 /**
  * A session with no project that sits above the project leads it started (the chief of staff over
- * the trees it runs). It is not a lead and holds no tree of its own. One that started leads but
- * itself hangs under a project session is not a chief: it is a node in that session's tree.
+ * the trees it runs), or that started no lead and only no-project sessions (its kids, below). It is
+ * not a lead and holds no tree of its own. One that started leads but itself hangs under a project
+ * session is not a chief: it is a node in that session's tree.
  */
 export interface Chief {
   readonly session: SessionView;
@@ -129,18 +130,37 @@ const hangsInTree = (session: SessionView, all: ReadonlyMap<string, SessionView>
   return above !== undefined && above.projectId !== null;
 };
 
+/** The no-project sessions nobody dispatched, but those `skip` names. */
+const treelessChiefs = (
+  sessions: ReadonlyArray<SessionView>,
+  all: ReadonlyMap<string, SessionView>,
+  skip: (id: string) => boolean,
+): Array<string> =>
+  sessions
+    .filter(
+      (session) =>
+        session.noProject && dispatcherOf(session, all) === undefined && !skip(session.id),
+    )
+    .map((session) => session.id);
+
 /**
  * The chiefs over `trees`: each `noProject` session that dispatched one of their leads, and each
  * `noProject` session above one of those, so a chief that was itself dispatched by another nests
- * under it. A no-project session with no tree under it is not a chief and is not drawn, and
- * neither is an orphan (project deleted, `noProject` false), which was never one. Pass the trees
- * that are shown, and a chief appears exactly while a tree under it does. The no-project sessions
+ * under it. Pass the trees that are shown, and such a chief appears exactly while a tree under it
+ * does. An orphan (project deleted, `noProject` false) was never a chief. The no-project sessions
  * below a chief that started no lead are its `kids`: those `isShown` keeps, and the ones above them.
+ *
+ * With `treeless`, a `noProject` session nobody dispatched that has no tree under it but dispatched
+ * no-project sessions (a chief of staff running agents that need no repo) is a chief with no leads,
+ * shown while it or one of its kids is. A no-project session that dispatched nothing is a
+ * conversation, not a run, and is never drawn. A view of one project's trees leaves `treeless` off,
+ * since such a chief is above no project.
  */
 export const buildChiefs = (
   sessions: ReadonlyArray<SessionView>,
   trees: ReadonlyArray<ProjectTree>,
   isShown: (session: SessionView) => boolean = () => true,
+  { treeless = false }: { readonly treeless?: boolean } = {},
 ): Array<Chief> => {
   const all = new Map(sessions.map((session) => [session.id, session]));
   const held = new Map<string, { session: SessionView; leadIds: Array<string> }>();
@@ -171,6 +191,14 @@ export const buildChiefs = (
         session,
       ]);
     }
+  }
+  // the treeless chiefs: their dispatches are all no-project ones, so no tree's walk reached them
+  const alone = new Set(
+    treeless ? treelessChiefs(sessions, all, (id) => held.has(id) || !children.has(id)) : [],
+  );
+  for (const id of alone) {
+    const session = all.get(id);
+    if (session !== undefined) held.set(id, { session, leadIds: [] });
   }
   // the held chiefs are not kids; a visited session ends the walk, so a dispatch loop cannot spin it
   const kidsOf = (chief: SessionView): Array<TreeNode> => {
@@ -210,7 +238,10 @@ export const buildChiefs = (
         leadIds,
         kids: kidsOf(session),
       };
-    });
+    })
+    .filter(
+      (chief) => !alone.has(chief.session.id) || isShown(chief.session) || chief.kids.length > 0,
+    );
 };
 
 /** A line from a dispatcher in one tree to the lead it started, which heads another. */
