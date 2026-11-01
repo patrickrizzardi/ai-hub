@@ -63,7 +63,7 @@ export const StateKey = (): ReactElement => (
           <span className="inline-grid text-dim">
             <StaleMark size={12} />
           </span>
-          Rules stale
+          Prompt outdated
         </span>
       </Tooltip>
     </Row>

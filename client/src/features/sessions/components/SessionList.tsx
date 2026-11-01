@@ -42,8 +42,8 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
   },
   {
     value: 'stale',
-    label: 'Stale',
-    tip: 'Running on a rule, runbook or definition edited since it started',
+    label: 'Outdated',
+    tip: 'Running on a rule, runbook or definition edited since it started. A new session gets the edit.',
   },
   { value: 'idle', label: 'Idle', tip: 'No run is open' },
 ];
@@ -124,7 +124,7 @@ const Rows = ({
                       tone="warn"
                       tip="Running on the rules, runbooks and definition it started with, and some were edited since. A new session gets the edit."
                     >
-                      stale
+                      outdated
                     </NoteTag>
                   </span>
                 ) : null}

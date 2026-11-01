@@ -27,7 +27,7 @@ const PromptChip = ({ session }: { readonly session: SessionView }): ReactElemen
       content={`This session runs on the rules, runbooks and definition it started with. Edited since: ${staleLine(session.staleItems)}. A new session gets the edit.`}
     >
       <Badge tone="warn" tabIndex={0}>
-        Stale · {session.staleItems.length} edited
+        Outdated · {session.staleItems.length} edited
       </Badge>
     </Tooltip>
   ) : (

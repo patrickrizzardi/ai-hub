@@ -195,7 +195,7 @@ export const StatesView = ({
               </p>
               <Sample state="stop" title="Stopped by you" startedAt={started} />
             </Card>
-            <Card title="Stale rules">
+            <Card title="Outdated prompt">
               <p className="m-0">
                 A refresh mark sits on the node when the chart or its rules changed after the
                 session started. The session keeps the text it started with; new sessions get the

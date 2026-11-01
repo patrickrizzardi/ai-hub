@@ -57,7 +57,7 @@ test('a pushed session row updates the tree and the stale marker with no refetch
   });
 
   expect(within(tree).getByRole('option', { name: /recon/ }).textContent).toContain('Done');
-  expect(screen.getByText('Stale · 1 edited')).toBeDefined();
+  expect(screen.getByText('Outdated · 1 edited')).toBeDefined();
   expect(treeReads(server)).toBe(readsBefore);
 });
 

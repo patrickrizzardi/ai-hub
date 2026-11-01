@@ -159,7 +159,7 @@ const Detail = ({
             {session.stale ? (
               <Badge>
                 <StaleMark />
-                rules stale
+                prompt outdated
               </Badge>
             ) : null}
           </>
