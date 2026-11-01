@@ -1165,21 +1165,22 @@
   target the scan cannot read, a shared Postgres between checkouts, or the next edit to
   `migration-templates.ts`.
 
-## Deleting an agent races a delegator replace, and a 404 on a seat delete always counts as removed
+## Deleting an agent races a line PATCH, and a 404 on a seat delete always counts as removed
 
 - **What** — Two loose ends from the review of delegate lines that point any way. (1) `deleteAgent`
   (`server/modules/library/agents.ts`) cascades to the agent's seat and lines without the per-user chart
-  lock, so a delegator replace that holds a row lock on the old line and needs a key-share lock on
-  that seat can deadlock against it and 500 one side; `deleteSeat` itself now takes the lock.
+  lock, so a line PATCH that holds a row lock on the line and needs a key-share lock on that seat
+  (a line touching the seat moved to new ends) can deadlock against it and 500 one side;
+  `deleteSeat` itself takes the lock. (The delegator replace this was first found on is gone: a
+  seat may have several leaders, migration 49.)
   (2) The client treats any 404 on a seat delete as "already removed" and drops the seat from its
   cache (`client/src/features/org/api/queries.ts`); `ApiError` carries only a status, so a 404 from
   an unmatched route or a proxy while client and server are out of step would hide a real seat until
-  the next GET. Also untested: `updateLine` skipping the delete when a patch cannot change the
-  target, and the `deleteSeat` lock.
-- **Why deferred** — Neither ships wrong in normal use: (1) needs two tabs racing a replace against
+  the next GET. Also untested: the `deleteSeat` lock.
+- **Why deferred** — Neither ships wrong in normal use: (1) needs two tabs racing a line PATCH against
   an agent delete and corrupts nothing (the transaction rolls back); (2) needs a server that
   answers 404 for another reason, and the client reloads over GET on page load and reconnect.
 - **Cost later** — Small: take the chart lock in `deleteAgent`, and refetch the chart on a 404
   (`useReloadOrg`) instead of dropping the seat, plus one test each.
-- **Trigger** — A 500 from a replace or an agent delete in the server log, a seat that vanishes from
+- **Trigger** — A 500 from a line PATCH or an agent delete in the server log, a seat that vanishes from
   the chart and returns on reload, or the next edit to `deleteAgent` or the seat delete mutation.

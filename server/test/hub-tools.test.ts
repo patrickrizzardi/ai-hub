@@ -355,8 +355,9 @@ describe('what the org chart lets a dispatcher reach', () => {
       const lead = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
       const tester = await extraAgent(w, 'Tester', ['Read']);
       const leadSeat = await seat(w.user, lead);
-      const leadLine = await line(w.user, w.managerSeat, leadSeat);
+      // the lower line first: a seat with a leader cannot take on a seat with none (the level rule)
       await line(w.user, leadSeat, await seat(w.user, tester));
+      const leadLine = await line(w.user, w.managerSeat, leadSeat);
 
       const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE reach-m manage');
       const sibling = await startOwn(w.user, w.worker, w.alpha, 'GATE reach-s alone');
@@ -549,8 +550,9 @@ describe('which hub tools an agent is served', () => {
       const idle = await extraAgent(w, 'Idle', listed);
       const loner = await extraAgent(w, 'Loner', listed);
       const leadSeat = await seat(w.user, lead);
-      await line(w.user, w.managerSeat, leadSeat);
+      // the lower line first: a seat with a leader cannot take on a seat with none (the level rule)
       await line(w.user, leadSeat, await seat(w.user, await extraAgent(w, 'Grunt', ['Read'])));
+      await line(w.user, w.managerSeat, leadSeat);
       await line(w.user, await seat(w.user, consulter), w.workerSeat, 'consult');
       await seat(w.user, idle);
 
@@ -882,10 +884,11 @@ describe('getting the results back', () => {
       const w = await setUp();
       const leadAgent = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
       const leadSeat = await seat(w.user, leadAgent);
-      // the setUp worker already has the manager as its one delegate parent, so the lead gets its own
+      // the lead gets a worker of its own, apart from the setUp worker under the manager; the lower
+      // line first, since a seat with a leader cannot take on a seat with none (the level rule)
       const gruntAgent = await extraAgent(w, 'Grunt', ['Read']);
-      await line(w.user, w.managerSeat, leadSeat);
       await line(w.user, leadSeat, await seat(w.user, gruntAgent));
+      await line(w.user, w.managerSeat, leadSeat);
       const manager = await startOwn(w.user, w.manager, w.alpha, 'GATE tri-m manage');
       const leadId = dispatched(
         await toolsOf(manager)('dispatch_agent', {

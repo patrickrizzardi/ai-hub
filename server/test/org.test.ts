@@ -46,10 +46,11 @@ describe('the org chart over REST', () => {
   // row (the client swaps it in with no refetch), a chart rule the routes do not apply or apply to
   // a line's own old self on a PATCH, a refusal without the reason the editor shows, a PATCH that
   // clears the fields it did not name, a line's closing checklist switch not defaulting to on, not
-  // saved or not returned, a delegate line onto a seat that has a delegator refused, or not replacing
-  // it (the old line left beside it, or its settings carried over), on a POST or a PATCH, or a
-  // loop or upward line let through because its target has a delegator, or a deleted seat's lines
-  // left in the chart. Owner lines: a draw that does not answer with the full row, a second owner
+  // saved or not returned, a second delegate line onto a seat refused or replacing the first (its
+  // line deleted or its settings lost), a line up the levels let through or refused without the
+  // reason, a PATCH judged against its own old line, a switch flipped on a line under a led seat
+  // refused by the level rule, a loop or upward line let through, or a deleted seat's lines left in
+  // the chart. Owner lines: a draw that does not answer with the full row, a second owner
   // line to one seat let in or refused without the reason, an owner line refused on a seat that
   // also has a delegate line in, a chart read missing the owner lines or the owner's name, or an
   // owner line that cannot be removed.
@@ -68,15 +69,11 @@ describe('the org chart over REST', () => {
     const workerSeat = workerPlaced.json.id as number;
 
     // none of these depends on another: a second seat for a placed agent, a partial edit, and the
-    // two lines of the chain Chief, Lead, Worker
-    const [again, moved, drawn, down] = await Promise.all([
+    // lower line of the chain Chief, Lead, Worker (drawn first: a seat with a leader cannot take
+    // on a seat with none)
+    const [again, moved, down] = await Promise.all([
       h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief }),
       h.api(user, 'PATCH', `/api/v1/org/seats/${workerSeat}`, { x: 5 }),
-      h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: chiefSeat,
-        toSeatId: leadSeat,
-        kind: 'delegate',
-      }),
       h.api(user, 'POST', '/api/v1/org/lines', {
         fromSeatId: leadSeat,
         toSeatId: workerSeat,
@@ -85,6 +82,11 @@ describe('the org chart over REST', () => {
         closingChecklist: false,
       }),
     ]);
+    const drawn = await h.api(user, 'POST', '/api/v1/org/lines', {
+      fromSeatId: chiefSeat,
+      toSeatId: leadSeat,
+      kind: 'delegate',
+    });
     expect([again.status, again.json.error]).toEqual([
       409,
       'That agent already has a seat in the chart',
@@ -134,69 +136,77 @@ describe('the org chart over REST', () => {
     ]);
     expect([loop.status, loop.json.error]).toEqual([
       409,
-      'This delegate line would make a loop: Chief is above Worker (Chief → Lead → Worker).',
+      'Chief already delegates down to Worker, through Lead. A line back would make a loop.',
     ]);
     expect(consultUp.status).toBe(201);
 
-    // the line under the lead moved to hang off the chief: its old self is not a second parent
-    const [briefOnConsult, rehung] = await Promise.all([
+    // a switch flipped on the line under the lead, whose source has a leader: the ends stay, so no
+    // rule is read (judged without itself, the worker would count as a seat with no leader)
+    const [briefOnConsult, checklistOn] = await Promise.all([
       h.api(user, 'PATCH', `/api/v1/org/lines/${consultUp.json.id}`, { backBrief: true }),
-      h.api(user, 'PATCH', `/api/v1/org/lines/${downId}`, { fromSeatId: chiefSeat }),
+      h.api(user, 'PATCH', `/api/v1/org/lines/${downId}`, { closingChecklist: true }),
     ]);
     expect([briefOnConsult.status, briefOnConsult.json.issues[0].message]).toEqual([
       400,
       'A back brief can only be switched on for a delegate line',
     ]);
-    expect(rehung.json).toMatchObject({
-      id: downId,
-      fromSeatId: chiefSeat,
-      toSeatId: workerSeat,
-      backBrief: true,
-      closingChecklist: false,
-    });
-    const checklistOn = await h.api(user, 'PATCH', `/api/v1/org/lines/${downId}`, {
-      closingChecklist: true,
-    });
     expect(checklistOn.json).toMatchObject({
       id: downId,
-      fromSeatId: chiefSeat,
+      fromSeatId: leadSeat,
+      toSeatId: workerSeat,
       backBrief: true,
       closingChecklist: true,
     });
 
-    // the lead takes the worker from the chief: the chief's line (back brief on) is replaced, and
-    // the new one starts from the defaults
-    const replaced = await h.api(user, 'POST', '/api/v1/org/lines', {
-      fromSeatId: leadSeat,
+    // the chief becomes the worker's second leader: the lead's line stays, settings and all
+    const second = await h.api(user, 'POST', '/api/v1/org/lines', {
+      fromSeatId: chiefSeat,
       toSeatId: workerSeat,
       kind: 'delegate',
     });
-    expect(replaced.status).toBe(201);
-    expect(replaced.json).toMatchObject({
-      fromSeatId: leadSeat,
-      toSeatId: workerSeat,
-      backBrief: false,
-      closingChecklist: true,
-    });
-    expect(replaced.json.id).not.toBe(downId);
-    const afterReplace = (await h.api(user, 'GET', '/api/v1/org')).json.lines as Array<{
-      id: number;
-      fromSeatId: number;
-      toSeatId: number;
-      kind: string;
-    }>;
+    expect(second.status).toBe(201);
+    const leaders = (await h.api(user, 'GET', '/api/v1/org')).json.lines.filter(
+      (line: { kind: string; toSeatId: number }) =>
+        line.kind === 'delegate' && line.toSeatId === workerSeat,
+    );
+    expect(leaders).toMatchObject([
+      { id: downId, fromSeatId: leadSeat, backBrief: true, closingChecklist: true },
+      { id: second.json.id, fromSeatId: chiefSeat, backBrief: false, closingChecklist: true },
+    ]);
+
+    // a seat on its own can go under the lead (a new seat is placed with no lines); a seat that
+    // heads a tree of its own sits at level 1, above the lead at level 2, and is refused; and with
+    // two leaders on the worker, a line back to either is still refused
+    const [peer, sub, fresh] = await newAgents(user, ['Peer', 'Sub', 'Fresh']);
+    const seatOf = async (agentId: number | undefined): Promise<number> =>
+      (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number;
+    const [peerSeat, subSeat, freshSeat] = [
+      await seatOf(peer),
+      await seatOf(sub),
+      await seatOf(fresh),
+    ];
     expect(
-      afterReplace
-        .filter((line) => line.kind === 'delegate' && line.toSeatId === workerSeat)
-        .map((line) => [line.id, line.fromSeatId]),
-    ).toEqual([[replaced.json.id, leadSeat]]);
-    expect(afterReplace.some((line) => line.id === downId)).toBe(false);
-    // the loop rules still hold with a delegator on the target: the worker is under the lead,
-    // which has the chief above it
-    const [upward, stillLoop] = await Promise.all([
+      (
+        await h.api(user, 'POST', '/api/v1/org/lines', {
+          fromSeatId: peerSeat,
+          toSeatId: subSeat,
+          kind: 'delegate',
+        })
+      ).status,
+    ).toBe(201);
+    expect(
+      (
+        await h.api(user, 'POST', '/api/v1/org/lines', {
+          fromSeatId: leadSeat,
+          toSeatId: freshSeat,
+          kind: 'delegate',
+        })
+      ).status,
+    ).toBe(201);
+    const [level, upward] = await Promise.all([
       h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: workerSeat,
-        toSeatId: leadSeat,
+        fromSeatId: leadSeat,
+        toSeatId: peerSeat,
         kind: 'delegate',
       }),
       h.api(user, 'POST', '/api/v1/org/lines', {
@@ -205,36 +215,36 @@ describe('the org chart over REST', () => {
         kind: 'delegate',
       }),
     ]);
+    expect([level.status, level.json.error]).toEqual([
+      409,
+      'Peer sits at level 1, the same as or higher than Lead at level 2. A seat can lead only seats below its own level.',
+    ]);
     expect([upward.status, upward.json.error]).toEqual([
       409,
-      'Lead already delegates to Worker. A line back would point up the chain.',
+      'Chief already delegates to Worker. A line back would point up the chain.',
     ]);
-    expect([stillLoop.status, stillLoop.json.error]).toEqual([
-      409,
-      'This delegate line would make a loop: Chief is above Worker (Chief → Lead → Worker).',
-    ]);
-    // a PATCH that points a line onto a seat with a delegator replaces that one the same way: the
-    // lead's line to the worker turned round to run worker to lead drops the chief's line to the lead
-    const turned = await h.api(user, 'PATCH', `/api/v1/org/lines/${replaced.json.id}`, {
-      fromSeatId: workerSeat,
-      toSeatId: leadSeat,
+
+    // the chief's line to the lead turned round: judged without its old self, both are level 1
+    const turned = await h.api(user, 'PATCH', `/api/v1/org/lines/${drawn.json.id}`, {
+      fromSeatId: leadSeat,
+      toSeatId: chiefSeat,
     });
     expect(turned.json).toMatchObject({
-      id: replaced.json.id,
-      fromSeatId: workerSeat,
-      toSeatId: leadSeat,
+      id: drawn.json.id,
+      fromSeatId: leadSeat,
+      toSeatId: chiefSeat,
     });
-    const delegates = (await h.api(user, 'GET', '/api/v1/org')).json.lines.filter(
-      (line: { kind: string }) => line.kind === 'delegate',
-    );
-    expect(delegates.map((line: { id: number }) => line.id)).toEqual([replaced.json.id]);
 
     expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${chiefSeat}`)).status).toBe(204);
     const chart = await h.api(user, 'GET', '/api/v1/org');
     expect(chart.json.seats.map((seat: { id: number }) => seat.id).toSorted()).toEqual(
-      [leadSeat, workerSeat].toSorted(),
+      [leadSeat, workerSeat, peerSeat, subSeat, freshSeat].toSorted(),
     );
-    expect(chart.json.lines).toMatchObject([{ id: replaced.json.id, kind: 'delegate' }]);
+    expect(chart.json.lines).toMatchObject([
+      { id: downId, kind: 'delegate' },
+      { fromSeatId: peerSeat, toSeatId: subSeat },
+      { fromSeatId: leadSeat, toSeatId: freshSeat },
+    ]);
   });
 
   // High tier (authorization: a loop would let each agent dispatch the other). Bug caught: two
@@ -303,7 +313,7 @@ describe('the org chart over REST', () => {
         { fromSeatId: seatB, toSeatId: seatA, kind: 'consult' },
         'No such seat',
       ],
-      // a delegate line onto a seat that has a delegator would replace it, were the seats his
+      // a second leader onto a seat that has one, were the seats his
       [
         'POST',
         '/api/v1/org/lines',

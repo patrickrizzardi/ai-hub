@@ -40,6 +40,12 @@ const delegated: Drawing = {
   ownerLines: [],
 };
 
+// the same chart with seat 4 leading seat 5: seat 4 is level 1 and heads a tree of its own
+const twoTrees: Drawing = {
+  ...chart,
+  lines: [...chart.lines, { id: 12, fromSeatId: 4, toSeatId: 5, kind: 'delegate' }],
+};
+
 type Row = [string, Parameters<typeof checkLine>[1], string | 'ok', Drawing?];
 
 const rows: Array<Row> = [
@@ -47,9 +53,16 @@ const rows: Array<Row> = [
   ['a second delegator, which replaces the first', { from: 4, to: 2, kind: 'delegate' }, 'ok'],
   [
     'a delegate to a seat above, which routes round the chart',
-    { from: 3, to: 4, kind: 'delegate' },
+    { from: 5, to: 4, kind: 'delegate' },
     'ok',
   ],
+  [
+    'a delegate to a seat that heads a tree at a higher level',
+    { from: 3, to: 4, kind: 'delegate' },
+    'Not below',
+    twoTrees,
+  ],
+  ['a delegate to a seat on its own, from any level', { from: 3, to: 4, kind: 'delegate' }, 'ok'],
   [
     'a delegate straight back up to its delegator',
     { from: 2, to: 1, kind: 'delegate' },

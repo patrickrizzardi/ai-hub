@@ -312,6 +312,7 @@ const refusalTitles: Record<LineRefusalReason, string> = {
   duplicate: 'Already there',
   upward: 'Points up',
   loop: 'Makes a loop',
+  level: 'Not below',
 };
 
 const refuse = (title: string, message: string, offerConsult = false): LineVerdict => ({

@@ -1,4 +1,4 @@
-import { ForeignKeyConstraintError, Op, QueryTypes, UniqueConstraintError } from 'sequelize';
+import { ForeignKeyConstraintError, QueryTypes, UniqueConstraintError } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
@@ -32,21 +32,17 @@ import { LibraryError } from '../library/errors';
  *
  * A line is checked by the shared checker (shared/utils/orgChart.ts) against the user's chart as it
  * stands. Line writes hold a per-user lock from the read of the chart to the write, so two lines
- * drawn at once (A to B and B to A) cannot both pass the loop check. The database refuses on its own
- * what one row can show (a line to itself, a second parent, the same line twice), so a write that
- * slips past the checker some other way still fails. A seat has one delegator at most, and the
- * database still refuses a second; a delegate line onto a seat that has one is not refused but
- * replaces it: in the same transaction the old line is deleted, then the new one is written, so the
- * unique index is never violated and a failure leaves the old line where it was. The replaced line
- * is gone for good; the new line starts from the defaults, not the old line's settings.
+ * drawn at once (A to B and B to A) cannot both pass the loop and level checks. The database refuses
+ * on its own what one row can show (a line to itself, the same line twice, a line to another user's
+ * seat), so a write that slips past the checker some other way still fails. A seat may have several
+ * leaders: a delegate line onto a seat that already has one adds a leader, and no line is deleted.
  *
  * An owner line (from the owner to a seat) has no checker rule beyond one per seat, which the
  * database refuses on its own; it is written under the same lock so the chart's writes stay in one
  * order. Nothing the hub enforces reads it (shared/validation/Org.ts).
  *
- * Deleting a seat deletes its lines and its owner line (the database cascades); the seats under it
- * then have no delegate line in, and no agent above them. Deleting an agent deletes its seat the
- * same way.
+ * Deleting a seat deletes its lines and its owner line (the database cascades); each seat under it
+ * loses that leader and keeps any other. Deleting an agent deletes its seat the same way.
  */
 
 const LOCK_NAMESPACE = 3501; // any constant; the two-key form keeps it apart from the migration lock
@@ -138,11 +134,11 @@ export const updateSeat = async (
 };
 
 // Under the chart lock like every line write: the delete cascades into the seat's lines, and a line
-// replace holds a row lock on the old line while it needs a key-share lock on the seat for the new
-// line's foreign key. Unlocked, two tabs racing could take those locks in opposite orders and
-// deadlock; locked, the delete waits for the replace and answers seatNotFound when it ran first.
-// Deleting an AGENT cascades to its seat and lines without this lock (modules/library/agents.ts), so
-// that one race with a replace can still deadlock into a 500; parked.md has it.
+// PATCH holds a row lock on the line while it needs a key-share lock on a seat for the line's foreign
+// keys. Unlocked, two tabs racing could take those locks in opposite orders and deadlock; locked,
+// the delete waits for the write and answers seatNotFound when it ran first. Deleting an AGENT
+// cascades to its seat and lines without this lock (modules/library/agents.ts), so that one race
+// with a line PATCH can still deadlock into a 500; parked.md has it.
 export const deleteSeat = async (userId: number, id: number): Promise<void> => {
   await withChartLock(userId, async (transaction) => {
     const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
@@ -186,35 +182,14 @@ const assertDrawable = async (
   userId: number,
   line: LineCandidate,
   transaction: Transaction,
-  replacing?: number,
+  changing?: number,
 ): Promise<void> => {
-  const refusal = lineRefusal(await chartOf(userId, transaction), line, replacing);
+  const refusal = lineRefusal(await chartOf(userId, transaction), line, changing);
   if (refusal === null) return;
   throw new LibraryError(
     refusal.message,
     refusal.reason === 'unknownSeat' ? 'notFound' : 'conflict',
   );
-};
-
-// Deletes the delegate line into the target of `line`, if `line` is a delegate line and the seat
-// has one other than `keeping` (a line being changed is not its own old delegator). Called after
-// the checker passed and before the write, inside the chart lock's transaction.
-const dropOldDelegator = async (
-  userId: number,
-  line: LineCandidate,
-  transaction: Transaction,
-  keeping?: number,
-): Promise<void> => {
-  if (line.kind !== 'delegate') return;
-  await OrgLine.destroy({
-    where: {
-      userId,
-      toSeatId: line.toSeatId,
-      kind: 'delegate',
-      ...(keeping === undefined ? {} : { id: { [Op.ne]: keeping } }),
-    },
-    transaction,
-  });
 };
 
 // A seat gone between the check and the write. Seat deletes wait on the chart lock, so only a seat
@@ -226,7 +201,6 @@ export const createLine = async (userId: number, input: unknown): Promise<OrgLin
   const line = v.parse(OrgLineInputSchema, input);
   return withChartLock(userId, async (transaction) => {
     await assertDrawable(userId, line, transaction);
-    await dropOldDelegator(userId, line, transaction);
     return lineView(await OrgLine.create({ ...line, userId }, { transaction }));
   }).catch((error: unknown) => {
     throw seatGone(error);
@@ -250,13 +224,12 @@ export const updateLine = async (
       closingChecklist: current.closingChecklist,
       ...patch,
     });
-    await assertDrawable(userId, line, transaction, id);
-    // a patch that moves neither the target nor the kind onto delegate (a back brief or checklist
-    // toggle, a new source) cannot give the target a second delegator, so there is nothing to drop
-    const retargets =
+    // a patch that keeps both ends and the kind (a switch flipped) leaves the chart as it is
+    const moves =
+      line.fromSeatId !== current.fromSeatId ||
       line.toSeatId !== current.toSeatId ||
-      (line.kind === 'delegate' && current.kind !== 'delegate');
-    if (retargets) await dropOldDelegator(userId, line, transaction, id);
+      line.kind !== current.kind;
+    if (moves) await assertDrawable(userId, line, transaction, id);
     const [, [updated]] = await OrgLine.update(line, {
       where: { id, userId },
       returning: true,

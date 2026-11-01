@@ -6,20 +6,30 @@ import type { OrgLineKind } from '../validation/Org';
  * chart it holds locked (server/modules/org/org.ts), and an editor can run the same check before it
  * asks.
  *
+ * A seat may have any number of leaders (delegate lines in), so the delegate lines form a layered
+ * hierarchy, not a tree. A seat's level is 1 plus the length of the longest chain of delegate lines
+ * above it: a seat with no leader is level 1. Owner lines are not in the chart and never count.
+ *
  * The checks, in the order they are made, so a line breaking several rules gets the reason that
  * matters most:
  *  1. unknownSeat   an end is not a seat of this chart (another user's seat included)
  *  2. self          both ends are one seat
  *  3. duplicate     the same line (same ends, same kind) exists
  *  Consult lines stop here: they may run in any direction and form any loop.
- *  4. upward        the target already delegates to the source; the line would point back up it
- *  5. loop          the target is further above the source; the line would close a loop
+ *  4. upward        the target already delegates directly to the source
+ *  5. loop          the target already reaches the source down a longer chain of delegate lines
+ *  6. level         the target's level is the same as or above the source's, unless both are level 1
+ *                   or the target is a seat on its own (no delegate line in or out), which any
+ *                   seat may take as its first line
  *
- * A seat takes work from one seat at most, so a delegate line onto a seat that already has a
- * delegator is allowed: the writer replaces the old line (server/modules/org/org.ts). With at most
- * one delegate parent per seat, a new delegate line closes a loop exactly when its target is above
- * its source, so 4 and 5 are the whole loop check, and dropping the target's old delegator cannot
- * create a loop the old chart did not have.
+ * Rule 6 alone refuses every line 4 and 5 refuse (a seat below another always has a higher level);
+ * 4 and 5 come first because they name the chain the line would break. A line that passes 6 with
+ * the target below the source leaves the target's level as it was (the source's level plus one is
+ * at most the target's), so a new leader never moves that seat, or anything under it, down a level.
+ * The level-1 exception is the one line that does: two seats with no leader, and the target and
+ * everything under it go one level down. A seat on its own is level 1 too, so without the
+ * exception for it no lead could take a new seat under it. A line being changed is judged without its own old self,
+ * so it counts neither in the chains nor in the levels.
  */
 
 export interface ChartSeat {
@@ -46,7 +56,14 @@ export interface LineCandidate {
   kind: OrgLineKind;
 }
 
-export const lineRefusalReasons = ['unknownSeat', 'self', 'duplicate', 'upward', 'loop'] as const;
+export const lineRefusalReasons = [
+  'unknownSeat',
+  'self',
+  'duplicate',
+  'upward',
+  'loop',
+  'level',
+] as const;
 
 export type LineRefusalReason = (typeof lineRefusalReasons)[number];
 
@@ -55,14 +72,74 @@ export interface LineRefusal {
   message: string;
 }
 
+// "A", "A and B", "A, B and C"
+const listed = (names: Array<string>): string =>
+  names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+
+// One shortest chain of delegate lines from `start` down to `goal`, both ends included, or null when
+// `goal` is not below `start`. Breadth first, with a seen set, so a loop already in the data ends
+// the walk.
+const chainDown = (
+  below: Map<number, Array<number>>,
+  start: number,
+  goal: number,
+): Array<number> | null => {
+  const cameFrom = new Map<number, number>();
+  const seen = new Set<number>([start]);
+  const queue = [start];
+  // for...of over an array visits the seats pushed onto it during the loop
+  for (const seat of queue) {
+    for (const next of below.get(seat) ?? []) {
+      if (seen.has(next)) continue;
+      seen.add(next);
+      cameFrom.set(next, seat);
+      if (next === goal) {
+        const chain = [goal];
+        for (let at = cameFrom.get(goal); at !== undefined; at = cameFrom.get(at)) chain.push(at);
+        return chain.reverse();
+      }
+      queue.push(next);
+    }
+  }
+  return null;
+};
+
+// A seat's level: 1 plus the longest chain of delegate lines above it. Depth first and memoised;
+// a seat already on the walk counts as nothing, so a loop already in the data cannot hang it.
+const levelOf = (
+  above: Map<number, Array<number>>,
+  seat: number,
+  memo = new Map<number, number>(),
+  walking = new Set<number>(),
+): number => {
+  const known = memo.get(seat);
+  if (known !== undefined) return known;
+  if (walking.has(seat)) return 0;
+  walking.add(seat);
+  let highest = 0;
+  for (const leader of above.get(seat) ?? []) {
+    highest = Math.max(highest, levelOf(above, leader, memo, walking));
+  }
+  walking.delete(seat);
+  memo.set(seat, highest + 1);
+  return highest + 1;
+};
+
+const push = (map: Map<number, Array<number>>, key: number, value: number): void => {
+  const list = map.get(key);
+  if (list === undefined) map.set(key, [value]);
+  else list.push(value);
+};
+
 /*
- * The refusal for `line`, or null when it may be drawn. `replacing` is the id of a line being
- * changed: it is left out of the chart, so a line is never refused because of its own old self.
+ * The refusal for `line`, or null when it may be drawn. `changing` is the id of a line being
+ * changed (a PATCH): it is left out of the chart, so a line is never refused because of its own old
+ * self.
  */
 export const lineRefusal = (
   chart: Chart,
   line: LineCandidate,
-  replacing?: number,
+  changing?: number,
 ): LineRefusal | null => {
   const names = new Map(chart.seats.map((seat) => [seat.id, seat.name]));
   const from = names.get(line.fromSeatId);
@@ -73,7 +150,7 @@ export const lineRefusal = (
   if (line.fromSeatId === line.toSeatId) {
     return { reason: 'self', message: `A line cannot run from ${from} to itself.` };
   }
-  const others = chart.lines.filter((existing) => existing.id !== replacing);
+  const others = chart.lines.filter((existing) => existing.id !== changing);
   if (
     others.some(
       (existing) =>
@@ -86,33 +163,36 @@ export const lineRefusal = (
   }
   if (line.kind === 'consult') return null;
 
-  const parentOf = new Map<number, number>();
+  // each seat's delegate lines out (the seats it leads) and in (its leaders)
+  const below = new Map<number, Array<number>>();
+  const above = new Map<number, Array<number>>();
   for (const existing of others) {
-    if (existing.kind === 'delegate') parentOf.set(existing.toSeatId, existing.fromSeatId);
+    if (existing.kind !== 'delegate') continue;
+    push(below, existing.fromSeatId, existing.toSeatId);
+    push(above, existing.toSeatId, existing.fromSeatId);
   }
-  // The seats above the source, nearest first. The seen set ends the walk on a loop already in
-  // the data (one written by hand), instead of walking it forever.
-  const above: Array<number> = [];
-  const seen = new Set<number>([line.fromSeatId]);
-  for (let seat = parentOf.get(line.fromSeatId); seat !== undefined && !seen.has(seat);) {
-    above.push(seat);
-    seen.add(seat);
-    seat = parentOf.get(seat);
-  }
-  const height = above.indexOf(line.toSeatId);
-  if (height === 0) {
+  if (below.get(line.toSeatId)?.includes(line.fromSeatId) === true) {
     return {
       reason: 'upward',
       message: `${to} already delegates to ${from}. A line back would point up the chain.`,
     };
   }
-  if (height > 0) {
-    const path = [...above.slice(0, height + 1)]
-      .reverse()
-      .map((seat) => names.get(seat) ?? `seat ${seat}`);
+  const chain = chainDown(below, line.toSeatId, line.fromSeatId);
+  if (chain !== null) {
+    const through = chain.slice(1, -1).map((seat) => names.get(seat) ?? `seat ${seat}`);
     return {
       reason: 'loop',
-      message: `This delegate line would make a loop: ${to} is above ${from} (${[...path, from].join(' → ')}).`,
+      message: `${to} already delegates down to ${from}, through ${listed(through)}. A line back would make a loop.`,
+    };
+  }
+  const memo = new Map<number, number>();
+  const source = levelOf(above, line.fromSeatId, memo);
+  const target = levelOf(above, line.toSeatId, memo);
+  const alone = !above.has(line.toSeatId) && !below.has(line.toSeatId);
+  if (target <= source && !(source === 1 && target === 1) && !alone) {
+    return {
+      reason: 'level',
+      message: `${to} sits at level ${target}, the same as or higher than ${from} at level ${source}. A seat can lead only seats below its own level.`,
     };
   }
   return null;
