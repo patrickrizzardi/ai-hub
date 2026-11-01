@@ -1733,10 +1733,6 @@
   .seat.src .hd {
     display: block;
   }
-  .seat.pat .hd.hl,
-  .seat.pat .hd.hr {
-    display: none !important;
-  }
   .vp.linking .seat .hd {
     display: none;
   }
@@ -3354,7 +3350,7 @@
     var TRANS_TIP =
       'Transitive delegate: a seat delegates to a seat further down through the one between, skipping the middle seat. It cannot coexist with a direct delegate line between the same pair. Parked; not available yet.';
     var TIP_DEL =
-      'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. Each seat has exactly one delegator, so these lines form a tree.';
+      'Delegate: work flows down. The delegate may ask its delegator, send a back brief and send a debrief up, never assign work up. A seat has at most one delegator, so these lines form trees; a seat with no delegate line is unattached.';
     var TIP_CON =
       'Consult: communication only, in any direction, including up and sideways. The arrowhead sits on the consultant, whose session is read-only, cannot dispatch and keeps memory across the exchange.';
     var STL = {
@@ -3377,7 +3373,7 @@
         model: 'sonnet',
         col: 0,
         row: 1,
-        par: 'pat',
+        par: null,
         cap: null,
         desc: 'Answers a question from the sources it reads; read-only and never dispatches.',
       },
@@ -3387,7 +3383,7 @@
         model: 'opus',
         col: 2,
         row: 1,
-        par: 'pat',
+        par: null,
         cap: null,
         desc: 'Drives a plan end to end: reads the brief, dispatches the seats below it, reports to Patrick.',
       },
@@ -3397,7 +3393,7 @@
         model: 'sonnet',
         col: 5,
         row: 1,
-        par: 'pat',
+        par: null,
         cap: null,
         desc: 'Owns versioning, changelogs and the release checklist.',
       },
@@ -3634,13 +3630,6 @@
           title: 'Same seat',
           msg: nm(dst) + ' is the seat the line starts from.',
         };
-      if (dst === 'pat')
-        return {
-          ok: false,
-          title: 'Points up',
-          msg: 'Patrick is the top of the chart. A seat cannot delegate to its owner.',
-          alt: true,
-        };
       if (d.par === src)
         return {
           ok: false,
@@ -3700,18 +3689,6 @@
           ok: false,
           title: 'Same seat',
           msg: nm(dst) + ' is the seat the line starts from.',
-        };
-      if (dst === 'pat')
-        return {
-          ok: false,
-          title: 'Not an agent',
-          msg: 'Patrick is you, not an agent. A consult line ends on an agent seat.',
-        };
-      if (src === 'pat')
-        return {
-          ok: false,
-          title: 'Not an agent',
-          msg: 'Patrick is you, not an agent. A consult line starts from an agent seat.',
         };
       var dup = DD.cons.some(function (c) {
         return c.from === src && c.to === dst;
@@ -3815,10 +3792,15 @@
         '. Communication only. The consultant is read-only, cannot dispatch and keeps memory across the exchange.'
       );
     }
+    /* a seat with no delegate line, in or out, is attached to nothing */
+    function isFree(id) {
+      return id !== 'pat' && !DD.seats[id].par && !kids(id).length;
+    }
+    /* levels deep: the longest chain of delegate lines counted in seats; an unattached seat is one level */
     function depthMax() {
       var m = 0;
       Object.keys(DD.seats).forEach(function (id) {
-        if (id !== 'pat') m = Math.max(m, ancestors(id).length);
+        if (id !== 'pat') m = Math.max(m, ancestors(id).length + 1);
       });
       return m;
     }
@@ -3933,9 +3915,16 @@
       if (ok) {
         S.line = null;
         S.pop = null;
+        var loose = [info.from, info.to].filter(isFree).map(nm);
         toast(
           info.kind === 'del'
-            ? 'Removed the delegate line. ' + nm(info.to) + ' has no delegator now.'
+            ? 'Removed the delegate line.' +
+                (loose.length
+                  ? ' ' +
+                    loose.join(' and ') +
+                    (loose.length > 1 ? ' are' : ' is') +
+                    ' unattached now.'
+                  : ' ' + nm(info.to) + ' has no delegator now.')
             : 'Removed the consult line from ' + nm(info.from) + ' to ' + nm(info.to) + '.',
           false,
           true,
@@ -4038,7 +4027,7 @@
         toast(
           'Added ' +
             def.name +
-            '. Drag from a seat’s bottom handle onto it to give it a delegator.',
+            '. It is attached to nothing. Drag a line from another seat’s bottom handle onto it to attach it.',
           false,
           true,
         );
@@ -4055,14 +4044,16 @@
       }
       if (!ids.length) return;
       var names = ids.map(nm),
-        moved = 0;
+        moved = 0,
+        loosened = 0;
       var ok = mutate(function () {
         ids.forEach(function (id) {
           var par = DD.seats[id].par;
           Object.keys(DD.seats).forEach(function (c) {
             if (DD.seats[c].par === id) {
               DD.seats[c].par = par;
-              moved++;
+              if (par) moved++;
+              else loosened++;
             }
           });
           DD.cons = DD.cons.filter(function (c) {
@@ -4078,7 +4069,14 @@
         toast(
           'Removed ' +
             (names.length > 2 ? names.length + ' seats' : names.join(' and ')) +
-            (moved ? '. ' + plural(moved, 'delegate') + ' moved up to the seat above.' : '.'),
+            (moved ? '. ' + plural(moved, 'delegate') + ' moved up to the seat above' : '') +
+            (loosened
+              ? (moved ? ', ' : '. ') +
+                plural(loosened, 'delegate') +
+                (loosened > 1 ? ' are' : ' is') +
+                ' unattached now'
+              : '') +
+            '.',
           false,
           true,
         );
@@ -4123,7 +4121,16 @@
       if (S.seats[id]) cls += ' on';
       if (S.drag && S.drag.ids[id]) cls += ' drag';
       if (R.bad[id] && S.drag) cls += ' badt';
-      if (id !== 'pat' && !s.par) cls += ' free';
+      if (isFree(id)) cls += ' free';
+      /* the owner is a landmark: no handles, never a line end */
+      if (id === 'pat')
+        return (
+          '<div class="seat pat' +
+          cls +
+          '" data-seat="pat" style="' +
+          pos +
+          '"><span class="av">PR</span><div><b>Patrick</b><small>you · owner</small></div></div>'
+        );
       if (cx) {
         if (id === cx.src) {
           cls += ' src';
@@ -4136,19 +4143,8 @@
       }
       var hd =
         '<i class="hd hb" data-k="b" data-tip="Drag from here onto a seat to delegate work to it"></i><i class="hd hl" data-k="l" data-tip="Drag from here onto a seat to consult it"></i><i class="hd hr" data-k="r" data-tip="Drag from here onto a seat to consult it"></i>';
-      if (id === 'pat')
-        return (
-          '<div class="seat pat' +
-          cls +
-          '" data-seat="pat" style="' +
-          pos +
-          style +
-          '"><span class="av">PR</span><div><b>Patrick</b><small>you · owner</small></div>' +
-          hd +
-          '</div>'
-        );
-      var tail = !s.par
-        ? '<span class="cap" data-tip="Nothing delegates to this seat yet. Drag a delegate line onto it.">no delegator</span>'
+      var tail = isFree(id)
+        ? '<span class="cap" data-tip="Attached to nothing. Drag a line from another seat’s bottom handle onto it to attach it.">unattached</span>'
         : s.cap
           ? '<span class="cap" data-tip="Cap: at most ' +
             s.cap +
@@ -4229,7 +4225,7 @@
       if (S.conn && S.conn.w) {
         cx = { src: S.conn.src, kind: S.conn.kind, tgt: S.conn.tgt, res: {} };
         ids.forEach(function (id) {
-          if (id !== S.conn.src)
+          if (id !== S.conn.src && id !== 'pat')
             cx.res[id] =
               S.conn.kind === 'del' ? canDelegate(S.conn.src, id) : canConsult(S.conn.src, id);
         });
@@ -4251,7 +4247,7 @@
             'Startup back brief is on: ' +
               nm(l.to) +
               ' restates the task and waits for ' +
-              (l.from === 'pat' ? 'you' : nm(l.from)) +
+              nm(l.from) +
               ' to approve or add an addendum before it starts.',
           );
       });
@@ -4361,7 +4357,7 @@
       var els = document.elementsFromPoint(e.clientX, e.clientY);
       for (var i = 0; i < els.length; i++) {
         var s = els[i].closest && els[i].closest('.seat[data-seat]');
-        if (s) return s.dataset.seat;
+        if (s && s.dataset.seat !== 'pat') return s.dataset.seat;
       }
       return null;
     }
@@ -4585,18 +4581,16 @@
         var P = nm(s.par),
           bb = !!DD.bb[id];
         var t =
-          s.par === 'pat'
-            ? 'Patrick started you directly. Do the task you were given and nothing wider.\nYou may ask Patrick a question, send a back brief, and send a debrief when you finish.\nYou report up; you never assign work up.\n'
-            : 'You were dispatched by ' +
-              P +
-              ' (' +
-              DD.seats[s.par].slug +
-              '). Do the task you were given and nothing wider.\nYou may ask ' +
-              P +
-              ' a question, send a back brief, and send a debrief when you finish.\nYou report up; you never assign work up.\n';
+          'You were dispatched by ' +
+          P +
+          ' (' +
+          DD.seats[s.par].slug +
+          '). Do the task you were given and nothing wider.\nYou may ask ' +
+          P +
+          ' a question, send a back brief, and send a debrief when you finish.\nYou report up; you never assign work up.\n';
         t += bb
           ? 'Startup back brief is ON: before you touch anything, restate the task in your own words with your plan in three lines, then wait for ' +
-            (s.par === 'pat' ? 'Patrick' : P) +
+            P +
             ' to approve or send an addendum.'
           : 'Startup back brief is off: start work straight away.';
         out.push({
@@ -4744,23 +4738,7 @@
         lr = '',
         body;
       if (id === 'pat') {
-        return (
-          '<div class="osh"><div class="t"><h2>Patrick</h2><span class="chip">owner</span></div><p>The first node. The seats directly under him are top-level seats, and there can be several. You assign them work the way a delegator would.</p></div>' +
-          '<div class="osb"><div class="grp"><span>Top-level seats</span><b>' +
-          kids('pat').length +
-          '</b></div><div class="lbox">' +
-          kids('pat')
-            .map(function (c) {
-              return lineRow(
-                'd:' + c,
-                'Delegates to',
-                esc(nm(c)),
-                DD.bb[c] ? '<span class="tg on">back brief on</span>' : '',
-              );
-            })
-            .join('') +
-          '</div></div>'
-        );
+        return '<div class="osh"><div class="t"><h2>Patrick</h2><span class="chip">owner</span></div><p>The owner is the person using the chart. It sits on the canvas as a landmark and has no lines: nothing is drawn to it or from it. Seats attach to each other, never to the owner.</p></div>';
       }
       var head =
         '<div class="osh"><div class="t"><h2>' +
@@ -4769,7 +4747,7 @@
         s.model +
         '</span>' +
         (n ? '<span class="chip a">' + n + ' live</span>' : '') +
-        (!s.par ? '<span class="chip w">no delegator</span>' : '') +
+        (isFree(id) ? '<span class="chip w">unattached</span>' : '') +
         '</div>' +
         '<div class="m">' +
         s.slug +
@@ -4814,7 +4792,7 @@
         var nl = lr.split('lrow2').length - 1;
         if (!nl)
           lr =
-            '<div class="dim" style="font-size:12.5px;padding:6px 0">This seat has no lines yet. Drag from its bottom handle to delegate, or from a side handle to consult.</div>';
+            '<div class="dim" style="font-size:12.5px;padding:6px 0">This seat is attached to nothing. Drag a line from another seat’s bottom handle onto it to attach it, or drag from its own bottom handle to delegate, or from a side handle to consult.</div>';
         body =
           '<div class="fld"><label>Concurrent sessions cap <span class="dim" style="font-weight:400">optional</span></label><div class="row"><input class="inp" data-cap="' +
           id +
@@ -4830,7 +4808,7 @@
           '<div class="fld" style="border-bottom:0"><div class="lb"><span>Hub-added context</span><b class="mono" style="color:var(--text);font-weight:500">' +
           ctxTotal(bl) +
           ' tok</b></div><small>Each line adds text to this seat’s prompt. <span class="lnk" data-act="tab:ctx">Preview the exact text →</span></small></div>' +
-          '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the seat and its lines. Its delegates move up to this seat’s delegator, and Undo brings it all back.">Remove seat</button></div></div>';
+          '<div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the seat and its lines. Its delegates move up to this seat’s delegator, or become unattached if it has none. Undo brings it all back.">Remove seat</button></div></div>';
       }
       return head + '<div class="osb">' + body + '</div>';
     }
@@ -4876,7 +4854,7 @@
           : 'Work flows down. ' +
             esc(nm(to)) +
             ' may ask ' +
-            (from === 'pat' ? 'you' : esc(nm(from))) +
+            esc(nm(from)) +
             ' questions, send a back brief and send a debrief up, but never assign work up.') +
         '</p></div>' +
         '<div class="tabs"><span data-act="tab:seat" class="' +
@@ -4899,10 +4877,10 @@
           '" tabindex="0"><span class="sw"></span><b>Startup back brief</b><small>Off by default. When on, ' +
           esc(nm(to)) +
           ' restates the task before it starts, and ' +
-          (from === 'pat' ? 'you' : esc(nm(from))) +
+          esc(nm(from)) +
           ' approves it or sends an addendum.</small></div></div>' +
           '<div class="fld"><div class="lb"><span>What can travel on this line</span></div><div class="msgs"><div><b>↓ Down</b>Tasks and addenda, from ' +
-          (from === 'pat' ? 'you' : esc(nm(from))) +
+          esc(nm(from)) +
           '</div><div><b>↑ Up</b>Questions, the back brief and the debrief, from ' +
           esc(nm(to)) +
           '</div></div><small>Assigning work up is not possible on a delegate line; use a consult line to ask upward.</small></div>' +
@@ -4928,16 +4906,14 @@
         esc(names.slice(0, 6).join(', ')) +
         (names.length > 6 ? ' and ' + (names.length - 6) + ' more' : '') +
         '. Drag any one of them to move the group together.</p></div>' +
-        '<div class="osb"><div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the selected seats and their lines. Their delegates move up to the seat above, and Undo brings it all back.">Remove ' +
+        '<div class="osb"><div class="fld" style="border-bottom:0"><div class="btns"><button class="btn stop" type="button" data-act="rmseat" data-tip="Removes the selected seats and their lines. Their delegates move up to the seat above, or become unattached if there is none. Undo brings it all back.">Remove ' +
         ids.length +
         ' seats</button></div></div></div>'
       );
     }
     function emptyInsp() {
       var seats = Object.keys(DD.seats).length - 1,
-        free = Object.keys(DD.seats).filter(function (i) {
-          return i !== 'pat' && !DD.seats[i].par;
-        }).length;
+        free = Object.keys(DD.seats).filter(isFree).length;
       return (
         '<div class="osh"><div class="t"><h2>Chart</h2><span class="chip">revision ' +
         DD.rev +
@@ -4945,7 +4921,7 @@
         plural(seats, 'seat') +
         ', ' +
         plural(DD.cons.length, 'consult line') +
-        (free ? ', ' + plural(free, 'seat') + ' with no delegator' : '') +
+        (free ? ', ' + plural(free, 'seat') + ' unattached' : '') +
         '.</p></div>' +
         '<div class="osb"><div class="empty"><p>Select a seat or a line to edit it here.</p><p>Drag a seat to move it. Drag from its <b style="color:var(--line-delegate);font-weight:500">bottom handle</b> onto another seat to delegate work to it, or from a <b style="color:var(--line-consult);font-weight:500">side handle</b> to consult it.</p></div>' +
         '<div class="fld" style="border-bottom:0"><div class="note2"><span>A chart edit reaches only sessions started afterwards. Sessions already running keep the text they started with.</span></div></div></div>'
@@ -6043,8 +6019,8 @@
           '<span class="chip">' +
           plural(seats, 'seat') +
           ' · ' +
-          depthMax() +
-          ' levels deep</span><span class="sub">Chart revision ' +
+          plural(depthMax(), 'level') +
+          ' deep</span><span class="sub">Chart revision ' +
           DD.rev +
           ' · ' +
           (DD.dirty ? 'edited, not saved' : 'saved ' + DD.saved) +
@@ -6053,7 +6029,7 @@
           '<button class="btn ghost" type="button" data-act="undo"' +
           (UNDO.length ? '' : ' disabled') +
           ' data-tip="Undo the last edit (Ctrl and Z)">Undo</button>' +
-          '<button class="btn ghost" type="button" data-act="addseat" data-tip="Drops the next agent from the Library onto the middle of the canvas">Add seat</button>' +
+          '<button class="btn ghost" type="button" data-act="addseat" data-tip="Drops the next agent from the Library onto the middle of the canvas, attached to nothing">Add seat</button>' +
           '<button class="btn' +
           (DD.dirty ? '' : ' ghost') +
           '" type="button" data-act="save"' +

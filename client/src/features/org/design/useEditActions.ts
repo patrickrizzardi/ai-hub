@@ -12,10 +12,39 @@ import {
   usePatchSeat,
 } from '../api/queries';
 import type { Drawing } from '../logic/chart';
-import { freeSpot, lineChangeRefusal, OWNER, removalRefusal, sceneOf } from '../logic/chart';
+import {
+  freeSpot,
+  lineChangeRefusal,
+  OWNER,
+  sceneOf,
+  unattachedByRemoving,
+  unattachedIds,
+} from '../logic/chart';
 import type { EditorCore } from './editorCore';
 import { messageOf } from './editorCore';
 import type { InspectorActions, Selection } from './Inspector';
+
+/** What the toast says once a line is gone: for a delegate line, who is left unattached. */
+const removedLineText = (
+  line: Drawing['lines'][number] | undefined,
+  drawing: Drawing,
+  seats: EditorCore['seats'],
+): string => {
+  if (line === undefined) {
+    return 'Removed the line.';
+  }
+  const name = (id: number): string => seats.get(id)?.name ?? 'the seat';
+  if (line.kind === 'consult') {
+    return `Removed the consult line from ${name(line.fromSeatId)} to ${name(line.toSeatId)}.`;
+  }
+  const rest = drawing.lines.filter((row) => row.id !== line.id);
+  const loose = unattachedIds([line.fromSeatId, line.toSeatId], rest);
+  if (loose.size === 0) {
+    return `Removed the delegate line. ${name(line.toSeatId)} has no delegator now.`;
+  }
+  const names = [...loose].map(name);
+  return `Removed the delegate line. ${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} unattached now.`;
+};
 
 /** Runs a write and answers with the reason it failed, or null when it went through. */
 const outcome = async (write: () => Promise<unknown>): Promise<string | null> => {
@@ -70,14 +99,11 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
       return refused ?? outcome(async () => patchLine.mutateAsync({ id: lineId, body }));
     },
     removeLine: async (lineId) => {
-      const refused = removalRefusal(drawing, { line: lineId });
-      if (refused !== null) {
-        return refused;
-      }
+      const line = drawing.lines.find((row) => row.id === lineId);
       return outcome(async () => {
         await deleteLine.mutateAsync(lineId);
         select(null);
-        notify('Removed the line.');
+        notify(removedLineText(line, drawing, seats));
       });
     },
     selectLine: (lineId) => select({ kind: 'line', id: lineId }),
@@ -94,14 +120,13 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
     if (removing === null) {
       return null;
     }
-    const refused = removalRefusal(drawing, { seat: removing });
-    if (refused !== null) {
-      return refused;
-    }
+    const loose = unattachedByRemoving(drawing, removing).size;
     return outcome(async () => {
       await deleteSeat.mutateAsync(removing);
       notify(
-        `Removed ${seats.get(removing)?.name ?? 'the seat'}. The seats below it are top-level now.`,
+        `Removed ${seats.get(removing)?.name ?? 'the seat'}.${
+          loose === 0 ? '' : ` ${loose} ${loose === 1 ? 'seat is' : 'seats are'} unattached now.`
+        }`,
       );
       select(null);
       setRemoving(null);
@@ -163,7 +188,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
         onSuccess: (seat) => {
           select({ kind: 'seat', id: seat.id });
           notify(
-            `Added ${agent.name} under you. Drag from a seat's bottom handle onto it to give it a delegator.`,
+            `Added ${agent.name}. It is attached to nothing. Drag a line from another seat's bottom handle onto it to attach it.`,
           );
         },
         onError: (error) => notify(messageOf(error), true),

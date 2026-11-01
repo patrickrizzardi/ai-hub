@@ -9,10 +9,8 @@ import { Button } from '@/components/ui/Button';
 import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
 
-import { checkLine, lineKey, OWNER } from '../logic/chart';
+import { checkLine, lineKey } from '../logic/chart';
 import type { DesignEditor } from './useDesignEditor';
-
-type End = number | typeof OWNER;
 
 interface OverlayProps {
   readonly editor: DesignEditor;
@@ -32,8 +30,7 @@ const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null 
   }
   const anchor = midPoint(line.pts);
   const consult = line.kind === 'consult';
-  const nameOf = (key: string): string =>
-    key === String(OWNER) ? 'You' : (seats.get(Number(key))?.name ?? key);
+  const nameOf = (key: string): string => seats.get(Number(key))?.name ?? key;
   const left = clamp(anchor.x * view.k + view.x + 12, 8, Math.max(8, size.w - 360));
   const top = clamp(anchor.y * view.k + view.y + 12, 8, Math.max(8, size.h - 60));
   return (
@@ -63,7 +60,7 @@ const titleColour: Record<NoticeEdge, string> = {
 };
 
 interface Bubble {
-  readonly target: End;
+  readonly target: number;
   readonly edge: NoticeEdge;
   readonly title: string;
   readonly message: string;

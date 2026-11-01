@@ -19,7 +19,7 @@ export const SEAT_H = 56;
 /** Seats keep this much air between them. */
 const SEAT_AIR = 16;
 
-/** The owner is the chart's first node: not a seat, so it has no row and no id of its own. */
+/** The owner is a landmark on the canvas: not a seat, so it has no row, no id and no lines. */
 export const OWNER = 'owner';
 
 export const snap8 = (value: number): number => Math.round(value / 8) * 8;
@@ -47,7 +47,6 @@ export interface Drawing {
 
 export const seatKey = (id: number): string => String(id);
 export const lineKey = (id: number): string => `l${id}`;
-export const ownerLineKey = (seatId: number): string => `o${seatId}`;
 
 /* ---------- where seats sit ---------- */
 
@@ -75,13 +74,39 @@ const depthOf = (id: number, parents: ReadonlyMap<number, number>): number => {
   return depth;
 };
 
-/** How many levels hang below the owner: the longest chain of seats, a top-level seat counting one. */
+/** How many levels deep the chart goes: the longest chain of delegate lines counted in seats, an unattached seat counting one. */
 export const chartDepth = (
   seatIds: ReadonlyArray<number>,
   lines: ReadonlyArray<DrawnLine>,
 ): number => {
   const parents = parentsOf(lines);
   return seatIds.reduce((deepest, id) => Math.max(deepest, depthOf(id, parents) + 1), 0);
+};
+
+/** The seats with no delegate line in or out: attached to nothing. */
+export const unattachedIds = (
+  seatIds: ReadonlyArray<number>,
+  lines: ReadonlyArray<DrawnLine>,
+): Set<number> => {
+  const attached = new Set<number>();
+  for (const line of lines) {
+    if (line.kind === 'delegate') {
+      attached.add(line.fromSeatId);
+      attached.add(line.toSeatId);
+    }
+  }
+  return new Set(seatIds.filter((id) => !attached.has(id)));
+};
+
+/** The seats that lose their last delegate line when `seatId` and every line to or from it go. */
+export const unattachedByRemoving = (drawing: Drawing, seatId: number): Set<number> => {
+  const ids = drawing.seats.map((seat) => seat.id).filter((id) => id !== seatId);
+  const before = unattachedIds(ids, drawing.lines);
+  const after = unattachedIds(
+    ids,
+    drawing.lines.filter((line) => line.fromSeatId !== seatId && line.toSeatId !== seatId),
+  );
+  return new Set([...after].filter((id) => !before.has(id)));
 };
 
 const overlapsAny = (boxes: ReadonlyArray<Box>, x: number, y: number): boolean =>
@@ -134,20 +159,15 @@ export const placeSeats = (
 };
 
 /**
- * The owner's box: centred over the top-level seats and one gap above the highest seat of all, so
- * the owner's lines always have room and never run past another seat to reach one.
+ * The owner's box: a landmark centred over the seats and one gap above the highest, so no seat sits
+ * on it. It has no lines, so nothing is routed to it.
  */
-export const ownerBox = (seats: ReadonlyArray<DrawnSeat>, lines: ReadonlyArray<DrawnLine>): Box => {
-  const below = new Set(
-    lines.filter((line) => line.kind === 'delegate').map((line) => line.toSeatId),
-  );
-  const top = seats.filter((seat) => !below.has(seat.id));
-  const span = top.length > 0 ? top : seats;
-  if (span.length === 0) {
+export const ownerBox = (seats: ReadonlyArray<DrawnSeat>): Box => {
+  if (seats.length === 0) {
     return { x: 0, y: 0, w: SEAT_W, h: SEAT_H };
   }
-  const left = Math.min(...span.map((seat) => seat.x));
-  const right = Math.max(...span.map((seat) => seat.x + SEAT_W));
+  const left = Math.min(...seats.map((seat) => seat.x));
+  const right = Math.max(...seats.map((seat) => seat.x + SEAT_W));
   const highest = Math.min(...seats.map((seat) => seat.y));
   return {
     x: snap8((left + right) / 2 - SEAT_W / 2),
@@ -168,26 +188,21 @@ export interface DrawingScene {
 }
 
 export const sceneOf = (drawing: Drawing): DrawingScene => {
-  const names = new Map<string, string>([[OWNER, 'You']]);
-  const boxes: Record<string, Box> = { [OWNER]: ownerBox(drawing.seats, drawing.lines) };
+  const names = new Map<string, string>();
+  // The owner is on the canvas as an obstacle only: no line starts or ends on it.
+  const boxes: Record<string, Box> = { [OWNER]: ownerBox(drawing.seats) };
   for (const seat of drawing.seats) {
     names.set(seatKey(seat.id), seat.name);
     boxes[seatKey(seat.id)] = { x: seat.x, y: seat.y, w: SEAT_W, h: SEAT_H };
   }
   const nameOf = (key: string): string => names.get(key) ?? key;
-  const parents = parentsOf(drawing.lines);
-  const delegates: Array<LineSpec> = [
-    ...drawing.lines
-      .filter((line) => line.kind === 'delegate')
-      .map((line) => ({
-        id: lineKey(line.id),
-        from: seatKey(line.fromSeatId),
-        to: seatKey(line.toSeatId),
-      })),
-    ...drawing.seats
-      .filter((seat) => !parents.has(seat.id))
-      .map((seat) => ({ id: ownerLineKey(seat.id), from: OWNER, to: seatKey(seat.id) })),
-  ];
+  const delegates: Array<LineSpec> = drawing.lines
+    .filter((line) => line.kind === 'delegate')
+    .map((line) => ({
+      id: lineKey(line.id),
+      from: seatKey(line.fromSeatId),
+      to: seatKey(line.toSeatId),
+    }));
   const consults: Array<LineSpec> = drawing.lines
     .filter((line) => line.kind === 'consult')
     .map((line) => ({
@@ -247,7 +262,7 @@ export const faultsAdded = (before: DrawingScene, after: DrawingScene): Array<st
 /* ---------- may this line be drawn ---------- */
 
 export type LineVerdict =
-  | { readonly ok: true; readonly message: string; readonly detach: boolean }
+  | { readonly ok: true; readonly message: string }
   | {
       readonly ok: false;
       readonly title: string;
@@ -257,9 +272,8 @@ export type LineVerdict =
     };
 
 export interface Candidate {
-  /** A seat id, or OWNER. */
-  readonly from: number | typeof OWNER;
-  readonly to: number | typeof OWNER;
+  readonly from: number;
+  readonly to: number;
   readonly kind: OrgLineKind;
 }
 
@@ -281,49 +295,9 @@ const refuse = (title: string, message: string, offerConsult = false): LineVerdi
 
 const withReason = (reason: LineRefusalReason): boolean => reason === 'upward' || reason === 'loop';
 
-/*
- * The owner is not a seat, so its lines are not the server's to check. A line from the owner onto a
- * seat is how a seat comes to sit directly under the owner again: it removes that seat's delegate
- * line, which is what the server calls a top-level seat.
- */
-const checkOwnerLine = (
-  drawing: Drawing,
-  candidate: Candidate,
-  nameOf: (id: number) => string,
-): LineVerdict | null => {
-  const { from, to, kind } = candidate;
-  if (to === OWNER) {
-    return kind === 'consult'
-      ? refuse('Not an agent', 'You are not an agent. A consult line ends on an agent seat.')
-      : refuse(
-          'Points up',
-          'You are the top of the chart. A seat cannot delegate to its owner.',
-          false,
-        );
-  }
-  if (from !== OWNER) {
-    return null;
-  }
-  if (kind === 'consult') {
-    return refuse(
-      'Not an agent',
-      'You are not an agent. A consult line starts from an agent seat.',
-    );
-  }
-  const parent = drawing.lines.find((line) => line.kind === 'delegate' && line.toSeatId === to);
-  if (parent === undefined) {
-    return refuse('Already there', `${nameOf(to)} already sits directly under you.`);
-  }
-  return {
-    ok: true,
-    detach: true,
-    message: `Release to put ${nameOf(to)} directly under you. It drops its line from ${nameOf(parent.fromSeatId)}.`,
-  };
-};
-
 /**
  * Whether `candidate` may be drawn now, and if not why, in words to show as they are. In order: the
- * owner's special cases, the shared chart rules, the drawing's own (a delegate must sit GAP_MIN
+ * shared chart rules, the drawing's own (a delegate must sit GAP_MIN
  * below its delegator), then (unless `route` is off, for a cheap pass over many seats) whether every
  * line still has a path with it in the chart.
  */
@@ -334,14 +308,7 @@ export const checkLine = (
 ): LineVerdict => {
   const names = new Map(drawing.seats.map((seat) => [seat.id, seat.name]));
   const nameOf = (id: number): string => names.get(id) ?? `seat ${id}`;
-  const owner = checkOwnerLine(drawing, candidate, nameOf);
-  if (owner !== null) {
-    return owner;
-  }
   const { from, to, kind } = candidate;
-  if (from === OWNER || to === OWNER) {
-    return refuse('Not an agent', 'That end of the line is not a seat.');
-  }
   const chart: Chart = {
     seats: drawing.seats.map((seat) => ({ id: seat.id, name: seat.name })),
     lines: drawing.lines.map(({ id, fromSeatId, toSeatId, kind: lineKind }) => ({
@@ -378,7 +345,6 @@ export const checkLine = (
   }
   return {
     ok: true,
-    detach: false,
     message:
       kind === 'delegate'
         ? `Release to delegate to ${nameOf(to)}.`
@@ -429,29 +395,6 @@ export const withSeatAt = (drawing: Drawing, id: number, x: number, y: number): 
 /** Why a drop must be put back, or null when the seat may stay where it was dropped. */
 export const dropRefusal = (drawing: Drawing, id: number, x: number, y: number): string | null =>
   faultsAdded(sceneOf(drawing), sceneOf(withSeatAt(drawing, id, x, y)))[0] ?? null;
-
-/**
- * Why removing a line or a seat must be refused, or null. Taking a delegate line away leaves its
- * seat directly under the owner, and removing a seat does that to the seats below it; if the owner
- * has no clear path to one of them the chart would be left with a line that cannot be drawn, so the
- * removal is refused and the reason names what to move first.
- */
-export const removalRefusal = (
-  drawing: Drawing,
-  removal: { readonly line: number } | { readonly seat: number },
-): string | null => {
-  const after: Drawing =
-    'line' in removal
-      ? { ...drawing, lines: drawing.lines.filter((line) => line.id !== removal.line) }
-      : {
-          seats: drawing.seats.filter((seat) => seat.id !== removal.seat),
-          lines: drawing.lines.filter(
-            (line) => line.fromSeatId !== removal.seat && line.toSeatId !== removal.seat,
-          ),
-        };
-  const [fault] = faultsAdded(sceneOf(drawing), sceneOf(after));
-  return fault === undefined ? null : `Removing it would leave a line with no path. ${fault}`;
-};
 
 /** Why changing a line's kind or ends must be refused, or null (the same test as a removal). */
 export const lineChangeRefusal = (

@@ -720,7 +720,10 @@
   the lead sees all of its workers' work and each agent's injected context lists only its own
   direct lines.
 - **Cost later** — Additive: one more line type, a reach check that walks the delegate lines below
-  the target, and the context text for it; nothing built now has to change.
+  the target, and the context text for it; nothing built now has to change. The editor's one
+  handle-to-kind mapping (`useLineDraw.ts` `pressHandle`: bottom handle delegate, side handle
+  consult) gives way to a kind picker on release, with its mockup approved first (a third kind
+  cannot fit on two handles).
 - **Trigger** — The owner wanting a seat to dispatch past an intermediate level, or a chart where a
   consult line is being used to skip a level.
 

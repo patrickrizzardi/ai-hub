@@ -1,16 +1,14 @@
 import type { PointerEvent } from 'react';
 import { useMemo, useState } from 'react';
 
-import { useCreateLine, useDeleteLine } from '../api/queries';
+import { useCreateLine } from '../api/queries';
 import type { Candidate, LineVerdict } from '../logic/chart';
-import { checkLine, OWNER, removalRefusal } from '../logic/chart';
+import { checkLine, OWNER } from '../logic/chart';
 import type { EditorCore, End, Kind, Linking, Refusal } from './editorCore';
 import { messageOf } from './editorCore';
 import { trackPointer } from './pointerTrack';
 import { DEADZONE } from './useSeatDrag';
 import type { HandleSide } from './SeatNode';
-
-const endOf = (end: End): number | null => (end === OWNER ? null : end);
 
 export interface LineDraw {
   readonly linking: Linking | null;
@@ -27,56 +25,21 @@ export interface LineDraw {
  * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult) onto
  * another seat. While it is dragged every seat shows whether it would take the line and the seat
  * under the pointer says why; on release a line the chart's rules allow is created (POST), and one
- * they refuse leaves its reason on screen. A line from the owner's handle puts a seat directly
- * under the owner by removing its delegate line.
+ * they refuse leaves its reason on screen. The owner has no handles and is never a line end.
  */
 export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw => {
   const createLine = useCreateLine();
-  const deleteLine = useDeleteLine();
   const [linking, setLinking] = useState<Linking | null>(null);
-  const { chart, drawing, built, seats, canvas, select, notify, setRefusal, clearTransient } = core;
+  const { drawing, built, canvas, select, setRefusal, clearTransient } = core;
 
   const verdictFor = (candidate: Candidate): LineVerdict => checkLine(drawing, candidate);
-
-  const detach = (src: End, target: End, kind: Kind, seatId: number): void => {
-    const parent = chart.lines.find((line) => line.kind === 'delegate' && line.toSeatId === seatId);
-    if (parent === undefined) {
-      return;
-    }
-    const refused = removalRefusal(drawing, { line: parent.id });
-    if (refused !== null) {
-      setRefusal({
-        src,
-        target,
-        kind,
-        title: 'No clear path',
-        message: refused,
-        offerConsult: false,
-      });
-      return;
-    }
-    deleteLine.mutate(parent.id, {
-      onSuccess: () =>
-        notify(`${seats.get(seatId)?.name ?? 'The seat'} now sits directly under you.`),
-      onError: (error) => notify(messageOf(error), true),
-    });
-  };
 
   const draw = (src: End, target: End, kind: Kind, verdict: LineVerdict): void => {
     if (!verdict.ok) {
       return;
     }
-    const from = endOf(src);
-    const to = endOf(target);
-    if (verdict.detach && to !== null) {
-      detach(src, target, kind, to);
-      return;
-    }
-    if (from === null || to === null) {
-      return;
-    }
     createLine.mutate(
-      { fromSeatId: from, toSeatId: to, kind, backBrief: false },
+      { fromSeatId: src, toSeatId: target, kind, backBrief: false },
       {
         onSuccess: (line) => select({ kind: 'line', id: line.id }),
         onError: (error) =>
@@ -99,9 +62,8 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
         world.x <= box.x + box.w &&
         world.y >= box.y &&
         world.y <= box.y + box.h;
-      const end: End = key === OWNER ? OWNER : Number(key);
-      if (inside && end !== except) {
-        return end;
+      if (inside && key !== OWNER && Number(key) !== except) {
+        return Number(key);
       }
     }
     return null;
@@ -128,7 +90,7 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     event.preventDefault();
     canvas.current?.focus();
     clearTransient();
-    select(src === OWNER ? { kind: 'owner' } : { kind: 'seat', id: src });
+    select({ kind: 'seat', id: src });
     const kind: Kind = side === 'bottom' ? 'delegate' : 'consult';
     const press = { x: event.clientX, y: event.clientY };
     let live = false;
@@ -171,8 +133,7 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
     if (linkSrc === null || linkKind === null) {
       return out;
     }
-    const ends: Array<End> = [OWNER, ...drawing.seats.map((seat) => seat.id)];
-    for (const key of ends) {
+    for (const { id: key } of drawing.seats) {
       if (key !== linkSrc) {
         out.set(
           key,

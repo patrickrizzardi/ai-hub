@@ -38,7 +38,12 @@ interface SeatNodeProps extends BaseProps {
   readonly name: string;
   readonly model: string;
   readonly maxRunning: number | null;
+  /** No delegate line in or out: the seat is attached to nothing. */
+  readonly unattached: boolean;
 }
+
+/** The owner is a landmark: it takes a press to select it and nothing else. */
+type OwnerProps = Pick<BaseProps, 'x' | 'y' | 'selected' | 'onPress' | 'onKeyDown'>;
 
 const handleBase =
   'absolute z-[5] hidden size-[11px] cursor-crosshair rounded-round bg-region before:absolute before:-inset-[7px] before:content-[""] group-hover/seat:block';
@@ -47,11 +52,9 @@ const handleBase =
 const Handles = ({
   shown,
   onHandle,
-  owner = false,
 }: {
   readonly shown: 'hover' | 'always' | 'never';
   readonly onHandle: BaseProps['onHandle'];
-  readonly owner?: boolean;
 }): ReactElement => {
   const show = { always: 'block!', never: 'hidden!', hover: '' }[shown];
   return (
@@ -66,31 +69,31 @@ const Handles = ({
           show,
         )}
       />
-      {owner ? null : (
-        <>
-          {(['left', 'right'] as const).map((side) => (
-            <i
-              key={side}
-              data-handle={side}
-              title="Drag from here onto a seat to consult it"
-              onPointerDown={(event) => onHandle(side, event)}
-              className={cx(
-                handleBase,
-                'top-1/2 -mt-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-consult)] hover:bg-line-consult/40',
-                side === 'left' ? 'left-[-6px]' : 'right-[-6px]',
-                'after:absolute after:inset-[3px] after:rounded-round after:border after:border-dashed after:border-line-consult after:content-[""]',
-                show,
-              )}
-            />
-          ))}
-        </>
-      )}
+      {(['left', 'right'] as const).map((side) => (
+        <i
+          key={side}
+          data-handle={side}
+          title="Drag from here onto a seat to consult it"
+          onPointerDown={(event) => onHandle(side, event)}
+          className={cx(
+            handleBase,
+            'top-1/2 -mt-[5.5px] shadow-[inset_0_0_0_1.5px_var(--color-line-consult)] hover:bg-line-consult/40',
+            side === 'left' ? 'left-[-6px]' : 'right-[-6px]',
+            'after:absolute after:inset-[3px] after:rounded-round after:border after:border-dashed after:border-line-consult after:content-[""]',
+            show,
+          )}
+        />
+      ))}
     </>
   );
 };
 
-const surface = (props: BaseProps): string => {
-  const { link, selected, dragging, bad } = props;
+const surface = (
+  props: Pick<BaseProps, 'link' | 'selected' | 'dragging' | 'bad'> & {
+    readonly unattached?: boolean;
+  },
+): string => {
+  const { link, selected, dragging, bad, unattached = false } = props;
   if (link?.role === 'target') {
     if (!link.ok && link.current) {
       return 'bg-crit/10 shadow-[inset_0_0_0_1px_var(--color-crit)]';
@@ -115,6 +118,9 @@ const surface = (props: BaseProps): string => {
   if (bad && dragging) {
     return 'bg-crit/10 shadow-[inset_0_0_0_1px_var(--color-crit)]';
   }
+  if (unattached) {
+    return selected || dragging ? 'bg-hover' : 'bg-transparent';
+  }
   if (selected) {
     return 'bg-hover shadow-[inset_2px_0_0_var(--color-acc),inset_0_0_0_1px_rgb(255_255_255/0.14)]';
   }
@@ -131,9 +137,39 @@ const handlesFor = (link: LinkRole | null, selected: boolean): 'hover' | 'always
   return selected ? 'always' : 'hover';
 };
 
+/* The tag at the right of a seat's second row: unattached, else its running cap, else nothing. */
+const SeatTag = ({
+  unattached,
+  maxRunning,
+}: {
+  readonly unattached: boolean;
+  readonly maxRunning: number | null;
+}): ReactElement | null => {
+  if (unattached) {
+    return (
+      <Tooltip content="Attached to nothing. Drag a line from another seat's bottom handle onto it to attach it.">
+        <Badge tabIndex={0} tone="neutral" size="sm" mono className="ml-auto">
+          unattached
+        </Badge>
+      </Tooltip>
+    );
+  }
+  if (maxRunning === null) {
+    return null;
+  }
+  return (
+    <Tooltip content={`Cap: at most ${maxRunning} sessions of this seat run at once.`}>
+      <Badge tabIndex={0} tone="neutral" size="sm" mono className="ml-auto">
+        cap {maxRunning}
+      </Badge>
+    </Tooltip>
+  );
+};
+
 /** An agent definition placed in the chart: its name, model and running cap, with a handle on three sides. */
 export const SeatNode = (props: SeatNodeProps): ReactElement => {
-  const { id, name, model, maxRunning, x, y, selected, onPress, onHandle, onKeyDown, link } = props;
+  const { id, name, model, maxRunning, unattached, x, y, selected } = props;
+  const { onPress, onHandle, onKeyDown, link } = props;
   return (
     <div
       role="button"
@@ -149,27 +185,27 @@ export const SeatNode = (props: SeatNodeProps): ReactElement => {
         surface(props),
       )}
     >
+      {unattached ? (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 rounded-control border border-dashed border-faint"
+        />
+      ) : null}
       <div className="flex h-[30px] items-center px-[9px]">
         <b className="min-w-0 flex-1 truncate text-label leading-none font-medium">{name}</b>
       </div>
       <div className="flex h-[22px] items-center gap-1.5 px-2.5 font-mono text-micro text-faint">
         <span>{model}</span>
-        {maxRunning === null ? null : (
-          <Tooltip content={`Cap: at most ${maxRunning} sessions of this seat run at once.`}>
-            <Badge tabIndex={0} tone="neutral" size="sm" mono className="ml-auto">
-              cap {maxRunning}
-            </Badge>
-          </Tooltip>
-        )}
+        <SeatTag unattached={unattached} maxRunning={maxRunning} />
       </div>
       <Handles shown={handlesFor(link, selected)} onHandle={onHandle} />
     </div>
   );
 };
 
-/** The owner: the chart's first node. It has a bottom handle only; its seats are the top-level ones. */
-export const OwnerNode = (props: BaseProps): ReactElement => {
-  const { x, y, selected, onPress, onHandle, onKeyDown, link } = props;
+/** The owner: a landmark on the canvas. It has no handles and no lines. */
+export const OwnerNode = (props: OwnerProps): ReactElement => {
+  const { x, y, selected, onPress, onKeyDown } = props;
   return (
     <div
       role="button"
@@ -182,7 +218,7 @@ export const OwnerNode = (props: BaseProps): ReactElement => {
       style={{ left: x, top: y, width: SEAT_W, height: SEAT_H }}
       className={cx(
         'group/seat absolute z-[2] flex cursor-default items-center gap-[9px] overflow-visible rounded-control px-2.5 whitespace-nowrap outline-none focus-visible:ring-1 focus-visible:ring-acc',
-        surface(props),
+        surface({ ...props, link: null, dragging: false, bad: false }),
       )}
     >
       <span className="rounded-round ring-1 ring-acc ring-inset">
@@ -192,7 +228,6 @@ export const OwnerNode = (props: BaseProps): ReactElement => {
         <b className="text-ui leading-[1.2] font-medium">You</b>
         <small className="font-mono text-micro leading-[1.2] text-faint">owner</small>
       </div>
-      <Handles shown={handlesFor(link, selected)} onHandle={onHandle} owner />
     </div>
   );
 };

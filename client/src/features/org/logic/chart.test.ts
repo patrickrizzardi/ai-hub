@@ -2,7 +2,14 @@ import { expect, test } from 'bun:test';
 
 import type { Drawing } from './chart';
 import type { DrawingScene } from './chart';
-import { checkLine, dropRefusal, faultsAdded, OWNER, placeSeats } from './chart';
+import {
+  chartDepth,
+  checkLine,
+  dropRefusal,
+  faultsAdded,
+  placeSeats,
+  unattachedByRemoving,
+} from './chart';
 
 const seat = (id: number, x: number, y: number): Drawing['seats'][number] => ({
   id,
@@ -20,23 +27,12 @@ const chart: Drawing = {
   ],
 };
 
-type Row = [string, Parameters<typeof checkLine>[1], string | 'ok' | 'detach'];
+type Row = [string, Parameters<typeof checkLine>[1], string | 'ok'];
 
 const rows: Array<Row> = [
   ['a delegate loop', { from: 3, to: 1, kind: 'delegate' }, 'Makes a loop'],
   ['a second delegator', { from: 4, to: 2, kind: 'delegate' }, 'Already has a delegator'],
   ['a delegate to a seat that is not below', { from: 3, to: 4, kind: 'delegate' }, 'Points up'],
-  ['a delegate to the owner', { from: 1, to: OWNER, kind: 'delegate' }, 'Points up'],
-  [
-    'the owner to a seat that already sits under it',
-    { from: OWNER, to: 1, kind: 'delegate' },
-    'Already there',
-  ],
-  [
-    'the owner to a delegated seat, which detaches it',
-    { from: OWNER, to: 3, kind: 'delegate' },
-    'detach',
-  ],
   ['a delegate straight down', { from: 4, to: 5, kind: 'delegate' }, 'ok'],
   [
     'a consult line up the chain, which any direction allows',
@@ -46,12 +42,11 @@ const rows: Array<Row> = [
 ];
 
 // Bug: a delegate loop, a second delegator, or a line pointing up is accepted by the editor and the
-// server then refuses it after the drop, or the owner's seat cannot be put back. Tier: High (state logic).
+// server then refuses it after the drop. Tier: High (state logic).
 test.each(rows)('checkLine: %s', (_name, candidate, expected) => {
   const verdict = checkLine(chart, candidate);
-  if (expected === 'ok' || expected === 'detach') {
+  if (expected === 'ok') {
     expect(verdict.ok).toBe(true);
-    expect(verdict.ok && verdict.detach).toBe(expected === 'detach');
   } else {
     expect(verdict.ok).toBe(false);
     expect(verdict.ok ? '' : verdict.title).toBe(expected);
@@ -96,4 +91,21 @@ test('placeSeats lays unplaced seats out under their delegator without overlap',
   expect(two?.y).toBeGreaterThan((one?.y ?? 0) + 56 + 48);
   const spots = new Set([one, two, three].map((spot) => `${spot?.x},${spot?.y}`));
   expect(spots.size).toBe(3);
+});
+
+// Bug: the header's "N levels deep" counts an unattached seat as zero levels, or counts the owner as
+// a level. Tier: Medium (feature).
+test('chartDepth counts the longest delegate chain in seats, an unattached seat as one level', () => {
+  const ids = chart.seats.map((row) => row.id);
+  expect(chartDepth(ids, chart.lines)).toBe(3);
+  expect(chartDepth([4, 5], [])).toBe(1);
+  expect(chartDepth([], [])).toBe(0);
+});
+
+// Bug: the Remove seat toast counts every delegate of the removed seat as unattached, though one with
+// lines of its own stays attached. Tier: Medium (feature).
+test('unattachedByRemoving names only the seats left with no delegate line', () => {
+  expect([...unattachedByRemoving(chart, 1)]).toEqual([]);
+  expect([...unattachedByRemoving(chart, 2)].sort()).toEqual([1, 3]);
+  expect([...unattachedByRemoving(chart, 4)]).toEqual([]);
 });

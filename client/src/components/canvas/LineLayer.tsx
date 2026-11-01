@@ -14,7 +14,7 @@ export interface DrawnPath {
   readonly selected?: boolean;
   /** A line still being dragged out: it takes no clicks and has no start dot. */
   readonly preview?: boolean;
-  /** Not a line of the chart (the owner's own): it is drawn but cannot be clicked. */
+  /** Not an editable line of the chart: it is drawn but cannot be clicked. */
   readonly inert?: boolean;
   /**
    * How the line reads against the selection on a live view: `traced` is on the path being

@@ -4,13 +4,13 @@ import type { CanvasApi } from '@/components/canvas/Canvas';
 import type { ApiError } from '@/features/library/api/http';
 
 import type { OrgChart } from '../api/types';
-import type { Drawing, DrawingScene, OWNER } from '../logic/chart';
+import type { Drawing, DrawingScene } from '../logic/chart';
 import type { SeatInfo, Selection } from './Inspector';
 import type { HandleSide } from './SeatNode';
 
 export type Kind = 'delegate' | 'consult';
-/** One end of a line: a seat's id, or the owner. */
-export type End = number | typeof OWNER;
+/** One end of a line: a seat's id. The owner is never a line end. */
+export type End = number;
 
 /** A line being dragged out from a handle. */
 export interface Linking {

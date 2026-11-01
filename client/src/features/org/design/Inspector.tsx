@@ -50,7 +50,8 @@ interface InspectorProps {
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly lines: ReadonlyArray<OrgLine>;
   readonly consultCount: number;
-  readonly topLevel: ReadonlyArray<number>;
+  /** How many seats have no delegate line in or out. */
+  readonly unattached: number;
   readonly actions: InspectorActions;
 }
 
@@ -273,6 +274,7 @@ const SeatPanel = ({
   const contextTokens = blocks?.reduce((sum, block) => sum + (block.tokens ?? 0), 0);
   const name = (id: number): string => seats.get(id)?.name ?? `seat ${id}`;
   const mine = lines.filter((line) => line.fromSeatId === seat.id || line.toSeatId === seat.id);
+  const attached = mine.some((line) => line.kind === 'delegate');
   const delegator = mine.find((line) => line.kind === 'delegate' && line.toSeatId === seat.id);
   const rows = [
     ...(delegator === undefined
@@ -314,7 +316,16 @@ const SeatPanel = ({
   ];
   return (
     <>
-      <Header title={seat.name} chips={<Badge mono>{seat.model}</Badge>} meta="agent definition">
+      <Header
+        title={seat.name}
+        chips={
+          <>
+            <Badge mono>{seat.model}</Badge>
+            {attached ? null : <Badge tone="warn">unattached</Badge>}
+          </>
+        }
+        meta="agent definition"
+      >
         {seat.description ?? 'This agent has no description.'}
         <span className="mt-1.5 block">
           <Link
@@ -349,7 +360,8 @@ const SeatPanel = ({
               rows
             ) : (
               <p className="m-0 py-1.5 text-label text-dim">
-                This seat has no lines yet. Drag from its bottom handle to delegate, or from a side
+                This seat is attached to nothing. Drag a line from another seat's bottom handle onto
+                it to attach it, or drag from its own bottom handle to delegate, or from a side
                 handle to consult.
               </p>
             )}
@@ -373,7 +385,7 @@ const SeatPanel = ({
             </small>
           </div>
           <div className="px-3.5 py-[11px]">
-            <Tooltip content="Removes the seat and its lines. The seats below it stay in the chart as top-level seats, directly under you.">
+            <Tooltip content="Removes the seat and its lines. Its delegates become unattached.">
               <Button variant="danger" size="sm" onClick={() => actions.askRemoveSeat(seat.id)}>
                 Remove seat
               </Button>
@@ -533,44 +545,25 @@ const LinePanel = ({
   );
 };
 
-const OwnerPanel = ({
-  topLevel,
-  seats,
-}: {
-  readonly topLevel: ReadonlyArray<number>;
-  readonly seats: ReadonlyMap<number, SeatInfo>;
-}): ReactElement => (
-  <>
-    <Header title="You" chips={<Badge>owner</Badge>}>
-      The first node. The seats directly under you are top-level seats, and there can be several.
-      You assign them work the way a delegator would.
-    </Header>
-    <div className="min-h-0 flex-1 overflow-auto">
-      <GroupLabel label="Top-level seats" count={topLevel.length} />
-      <div className="grid gap-0.5 px-3.5 pb-1">
-        {topLevel.map((id) => (
-          <div key={id} className="flex min-h-[30px] items-center gap-2 px-2 text-ui">
-            <span className="text-small text-faint">Delegates to</span>
-            {seats.get(id)?.name}
-          </div>
-        ))}
-      </div>
-    </div>
-  </>
+const OwnerPanel = (): ReactElement => (
+  <Header title="You" chips={<Badge>owner</Badge>}>
+    The owner is the person using the chart. It sits on the canvas as a landmark and has no lines:
+    nothing is drawn to it or from it. Seats attach to each other, never to the owner.
+  </Header>
 );
 
 const ChartPanel = ({
   seatCount,
   consultCount,
-  topLevel,
+  unattached,
 }: {
   readonly seatCount: number;
   readonly consultCount: number;
-  readonly topLevel: number;
+  readonly unattached: number;
 }): ReactElement => (
   <>
     <Header title="Chart">
-      {`${seatCount} ${seatCount === 1 ? 'seat' : 'seats'}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}, ${topLevel} top-level.`}
+      {`${seatCount} ${seatCount === 1 ? 'seat' : 'seats'}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}${unattached > 0 ? `, ${unattached} ${unattached === 1 ? 'seat' : 'seats'} unattached` : ''}.`}
     </Header>
     <div className="min-h-0 flex-1 overflow-auto">
       <div className="grid gap-2.5 px-3.5 py-3.5 text-label leading-normal text-dim">
@@ -598,7 +591,7 @@ export const Inspector = ({
   seats,
   lines,
   consultCount,
-  topLevel,
+  unattached,
   actions,
 }: InspectorProps): ReactElement => {
   const line =
@@ -611,9 +604,7 @@ export const Inspector = ({
     return <SeatPanel key={seat.id} seat={seat} lines={lines} seats={seats} actions={actions} />;
   }
   if (selection?.kind === 'owner') {
-    return <OwnerPanel topLevel={topLevel} seats={seats} />;
+    return <OwnerPanel />;
   }
-  return (
-    <ChartPanel seatCount={seats.size} consultCount={consultCount} topLevel={topLevel.length} />
-  );
+  return <ChartPanel seatCount={seats.size} consultCount={consultCount} unattached={unattached} />;
 };

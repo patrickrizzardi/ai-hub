@@ -18,7 +18,7 @@ import type { OrgChart } from '../api/types';
 import type { OrgView } from '../OrgHeader';
 import { LineLegend } from '../LineKey';
 import { OrgHeader } from '../OrgHeader';
-import { chartDepth } from '../logic/chart';
+import { chartDepth, unattachedIds } from '../logic/chart';
 import { ChartCanvas } from './ChartCanvas';
 import { Inspector } from './Inspector';
 import { useDesignEditor } from './useDesignEditor';
@@ -70,7 +70,7 @@ const RemoveSeatDialog = ({ editor }: { readonly editor: DesignEditor }): ReactE
         }
       }}
       title={`Remove the ${name} seat?`}
-      description={`This removes the seat and every line to or from it. Seats below it stay in the chart as top-level seats, directly under you. The ${name} agent itself is not deleted. This cannot be undone.`}
+      description={`This removes the seat and every line to or from it. Any seat left with no delegate line becomes unattached. The ${name} agent itself is not deleted. This cannot be undone.`}
       pending={pending}
       error={error}
       onConfirm={() => {
@@ -100,7 +100,7 @@ const AddSeatMenu = ({ editor }: { readonly editor: DesignEditor }): ReactElemen
       detail: agent.defaultModel,
       onSelect: () => editor.addSeat(agent),
     }))}
-    hint="Each agent has one seat. The seat appears in the middle of the view, directly under you."
+    hint="Each agent has one seat. The seat appears in the middle of the view, attached to nothing."
   />
 );
 
@@ -122,9 +122,6 @@ const Editor = ({
   const depth = chartDepth(
     drawing.seats.map((seat) => seat.id),
     drawing.lines,
-  );
-  const below = new Set(
-    chart.lines.filter((line) => line.kind === 'delegate').map((line) => line.toSeatId),
   );
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -166,7 +163,12 @@ const Editor = ({
             seats={seats}
             lines={chart.lines}
             consultCount={chart.lines.filter((line) => line.kind === 'consult').length}
-            topLevel={drawing.seats.filter((seat) => !below.has(seat.id)).map((seat) => seat.id)}
+            unattached={
+              unattachedIds(
+                drawing.seats.map((seat) => seat.id),
+                drawing.lines,
+              ).size
+            }
             actions={editor.actions}
           />
         </Panel>
@@ -177,7 +179,7 @@ const Editor = ({
 };
 
 /**
- * The Design view: the org chart as a free canvas. The owner sits at the top, seats are agent
+ * The Design view: the org chart as a free canvas. The owner is a landmark above the seats, seats are agent
  * definitions you place and drag (snapped to 8px, saved when dropped), a delegate line is drawn from
  * a seat's bottom handle and a consult line from a side handle, and a drop the chart's rules refuse
  * says why. The side column edits the selected seat or line.

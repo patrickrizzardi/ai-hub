@@ -11,7 +11,7 @@ import { Kbd } from '@/components/ui/Kbd';
 import { Tooltip } from '@/components/ui/Tooltip';
 
 import type { OrgChart } from '../api/types';
-import { lineKey, OWNER, SEAT_H, SEAT_W } from '../logic/chart';
+import { lineKey, OWNER, SEAT_H, SEAT_W, unattachedIds } from '../logic/chart';
 import { CanvasOverlay } from './CanvasOverlay';
 import type { End } from './editorCore';
 import type { LinkRole } from './SeatNode';
@@ -32,7 +32,7 @@ const shortcuts: ReadonlyArray<ShortcutGroup> = [
   },
 ];
 
-const boxKey = (end: End): string => (end === OWNER ? OWNER : String(end));
+const boxKey = (end: End): string => String(end);
 
 /* How a seat looks while a line is dragged: the start, or a drop that would work or be refused. */
 const linkRoleOf = (editor: DesignEditor, end: End): LinkRole | null => {
@@ -163,6 +163,10 @@ export const ChartCanvas = ({
 }: ChartCanvasProps): ReactElement => {
   const { drawing, built, selection, linking, dragging } = editor;
   const owner = built.scene.boxes[OWNER];
+  const unattached = unattachedIds(
+    drawing.seats.map((seat) => seat.id),
+    drawing.lines,
+  );
   const selectedSeat = selection?.kind === 'seat' ? selection.id : null;
   const items: Array<CanvasItem> = [
     ...(owner === undefined
@@ -184,7 +188,6 @@ export const ChartCanvas = ({
       pts: line.pts,
       bad: line.err !== undefined,
       selected: selection?.kind === 'line' && line.id === lineKey(selection.id),
-      inert: line.id.startsWith('o'),
     })),
     ...(preview === null ? [] : [preview]),
   ];
@@ -210,11 +213,7 @@ export const ChartCanvas = ({
           x={owner.x}
           y={owner.y}
           selected={selection?.kind === 'owner'}
-          dragging={false}
-          bad={false}
-          link={linkRoleOf(editor, OWNER)}
           onPress={editor.pressOwner}
-          onHandle={(side, event) => editor.pressHandle(OWNER, side, event)}
           onKeyDown={editor.seatKeyDown(OWNER)}
         />
       )}
@@ -229,6 +228,7 @@ export const ChartCanvas = ({
             maxRunning={info?.maxRunning ?? null}
             x={seat.x}
             y={seat.y}
+            unattached={unattached.has(seat.id)}
             selected={selectedSeat === seat.id}
             dragging={dragging === seat.id}
             bad={built.bad.has(String(seat.id))}
