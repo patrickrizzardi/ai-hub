@@ -1967,7 +1967,8 @@ describe("a session's transcript", () => {
 
   // The entries of a real two-message turn as the SDK mirrors them, in the shapes a live run
   // stored (sessionStore.append): the user's prompt with the hub's rules block, bookkeeping, a
-  // tool call and its result, a message sent mid-turn, and the final answer.
+  // tool call with the thinking and words before it and its result, a message sent mid-turn, and
+  // the final answer.
   const entries = (sessionId: string): Array<SessionStoreEntry> => [
     { type: 'custom-title', customTitle: 'Work', sessionId },
     {
@@ -1989,7 +1990,13 @@ describe("a session's transcript", () => {
       timestamp: at(2),
       message: {
         role: 'assistant',
-        content: [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }],
+        content: [
+          { type: 'thinking', thinking: 'List the files first.', signature: 'sig' },
+          { type: 'text', text: 'Listing.' },
+          // thinking the model kept to itself: no text, so nothing to show
+          { type: 'thinking', thinking: '', signature: 'sig' },
+          { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } },
+        ],
       },
     },
     {
@@ -2052,7 +2059,8 @@ describe("a session's transcript", () => {
   ];
 
   // Medium tier (an endpoint), with the authorization negative. Bug caught: a transcript that
-  // shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
+  // drops stored thinking (so a reload or a finished agent's pane shows none), shows a blank one, or
+  // numbers it out of its row's order, shows the hub's appended rules or its interrupt note as the user's own words (a rules block in
   // the middle of an interrupt's message included), or a hub message (the report of a dispatched
   // session) as something the user typed, loses the interrupted or mid-turn marker or the order,
   // lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a
@@ -2076,7 +2084,7 @@ describe("a session's transcript", () => {
       const all = await h.api(u.user, 'GET', path);
       expect(all.status).toBe(200);
       const transcript = v.parse(TranscriptSchema, all.json);
-      expect(transcript.total).toBe(7);
+      expect(transcript.total).toBe(9);
       expect(transcript.messages).toEqual([
         {
           type: 'message',
@@ -2090,10 +2098,22 @@ describe("a session's transcript", () => {
           fromHub: false,
           from: { kind: 'user' },
         },
-        { type: 'toolUse', index: 1, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
+        {
+          type: 'message',
+          index: 1,
+          role: 'assistant',
+          text: 'Listing.',
+          timestamp: at(2),
+          midTurn: false,
+          rulesAdded: false,
+          interrupted: false,
+          fromHub: false,
+        },
+        { type: 'thinking', index: 2, text: 'List the files first.', timestamp: at(2) },
+        { type: 'toolUse', index: 3, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
         {
           type: 'toolResult',
-          index: 2,
+          index: 4,
           id: 't1',
           ok: true,
           output: 'a secret file listing',
@@ -2101,7 +2121,7 @@ describe("a session's transcript", () => {
         },
         {
           type: 'message',
-          index: 3,
+          index: 5,
           role: 'user',
           text: 'also add logout',
           timestamp: at(4),
@@ -2113,7 +2133,7 @@ describe("a session's transcript", () => {
         },
         {
           type: 'message',
-          index: 4,
+          index: 6,
           role: 'assistant',
           text: 'Done: login and logout.',
           timestamp: at(5),
@@ -2124,7 +2144,7 @@ describe("a session's transcript", () => {
         },
         {
           type: 'message',
-          index: 5,
+          index: 7,
           role: 'user',
           text: 'also hash them\n\nstop, use sessions',
           timestamp: at(7),
@@ -2136,7 +2156,7 @@ describe("a session's transcript", () => {
         },
         {
           type: 'message',
-          index: 6,
+          index: 8,
           role: 'user',
           text: wakeUp.slice('<hub-message>\n'.length, -'\n</hub-message>'.length),
           timestamp: at(8),
@@ -2155,10 +2175,10 @@ describe("a session's transcript", () => {
 
       const second = await h.api(u.user, 'GET', `${path}?after=0&limit=1`);
       expect(second.json.messages.map((m: { index: number }) => m.index)).toEqual([1]);
-      expect(second.json.total).toBe(7);
-      expect((await h.api(u.user, 'GET', `${path}?after=6`)).json).toEqual({
+      expect(second.json.total).toBe(9);
+      expect((await h.api(u.user, 'GET', `${path}?after=8`)).json).toEqual({
         messages: [],
-        total: 7,
+        total: 9,
       });
       expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
 

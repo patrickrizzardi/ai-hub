@@ -232,16 +232,16 @@
 - **Trigger** — A missed rule traced to a message that referred back, or the owner asking for the
   picker to read recent turns.
 
-## A reloaded session shows the words only: no rule names, tool calls, thinking or notices
+## A reloaded session shows no rule names, notices or turn figures
 
 - **What** — `GET /api/v1/sessions/:id/messages` (`modules/sessions/transcript.ts`) returns the user's
-  and the agent's words and the main conversation's tool calls in order, with the `<rules>` block
-  the hub appends (`context/relevanceRules.ts`) cut off the user's text and a `rulesAdded` flag where
-  one was cut. It does not say which rules came with a message: `sessionRuleInjections` holds rule
+  and the agent's words, its thinking and the main conversation's tool calls in order, with the
+  `<rules>` block the hub appends (`context/relevanceRules.ts`) cut off the user's text and a
+  `rulesAdded` flag where one was cut. It does not say which rules came with a message: `sessionRuleInjections` holds rule
   ids per session with no link to a message, and the names cannot be read back out of the block (a
   rule's own content may hold `### ` lines, and a renamed or deleted rule no longer matches).
-  Thinking, `rulesInjected`, `turnNotice`, cost and context events, and a turn's time and tokens
-  (turnEnd's `durationMs`, `inputTokens`, `outputTokens`) are not returned either, so a client that
+  `rulesInjected`, `turnNotice`, cost and context events, a thinking block's duration, and a turn's
+  time and tokens (turnEnd's `durationMs`, `inputTokens`, `outputTokens`) are not returned either, so a client that
   reconnects can rebuild the conversation and its steps but not the rest of the live view. A turn's
   time and tokens are in its usage rows, keyed by `resultUuid`, but nothing stored ties a transcript
   entry to a `resultUuid` (the CLI's own `last-prompt` entry names the turn's last entry and its
@@ -252,14 +252,13 @@
   for a view nobody has asked for.
 - **Cost later** — A history view cannot show "these rules came with this message" after a reload,
   only that some did. Fix: store the injected rule ids with the message (a column or a table keyed
-  by the transcript entry), and return them in the transcript; thinking can be read from the same
-  `sessionMessages` rows the route already reads, and a turn's figures need its `resultUuid` stored
-  where the transcript can join it (on the runs row, with the run's last transcript entry).
-- **Trigger** — The first history view that shows which rules came with a message, thinking, or a
-  turn's figures after a reload. The Sessions page is a history view and shows thinking, the rules a
-  message got, and notices live from the socket, then drops them once the turn is stored (a stop or
-  safety notice outlives it), so after a reload they are gone: this trigger has fired and the fix
-  is the server-side persistence above.
+  by the transcript entry), and return them in the transcript; a turn's figures need its
+  `resultUuid` stored where the transcript can join it (on the runs row, with the run's last transcript entry).
+- **Trigger** — The first history view that shows which rules came with a message or a turn's
+  figures after a reload. The Sessions page is a history view and shows the rules a message got and
+  notices live from the socket, then drops them once the turn is stored (a stop or safety notice
+  outlives it), so after a reload they are gone: this trigger has fired and the fix is the
+  server-side persistence above. Thinking is returned now (`git log --grep=history-thinking`).
 
 ## A cancelled turn can take a picked rule with it
 

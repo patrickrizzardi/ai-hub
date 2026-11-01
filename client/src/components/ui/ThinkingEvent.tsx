@@ -6,8 +6,8 @@ import { EventRow } from './EventRow';
 import { Icon } from './Icon';
 
 interface ThinkingEventProps {
-  /** How long the agent thought, as shown: "6s". */
-  readonly duration: string;
+  /** How long the agent thought, as shown: "6s". Left out when not known, as for stored thinking. */
+  readonly duration?: string;
   /** Left out while the count is not known, as for thinking still streaming. */
   readonly tokens?: number;
   /** The thinking as plain paragraphs. Folded, only the first shows, cut to one line. */
@@ -16,7 +16,7 @@ interface ThinkingEventProps {
   readonly onOpenChange: (open: boolean) => void;
 }
 
-/** The agent's thinking: a line with its time and tokens, a one-line preview, and the full text open. */
+/** The agent's thinking: a line with its time and tokens where known, a one-line preview, and the full text open. */
 export const ThinkingEvent = ({
   duration,
   tokens,
@@ -29,7 +29,9 @@ export const ThinkingEvent = ({
     name={<span className="font-medium text-acc-2">Thinking</span>}
     detail={
       <span className="font-sans text-dim">
-        {tokens === undefined ? duration : `${duration} · ${formatTokens(tokens)} tokens`}
+        {[duration, tokens === undefined ? undefined : `${formatTokens(tokens)} tokens`]
+          .filter((figure) => figure !== undefined)
+          .join(' · ')}
       </span>
     }
     open={open}

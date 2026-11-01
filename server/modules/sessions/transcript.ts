@@ -28,7 +28,7 @@ import { ownedSession } from './sessions';
  *  - `user`, whose message content is the user's text (a string) or blocks (a tool result, which
  *    has no text and is skipped; a text block is taken);
  *  - `assistant`, one entry per content block of an answer: its text blocks are taken, and a
- *    tool call or thinking block has none;
+ *    tool call or thinking block has none (redacted thinking, which has no text, is left out);
  *  - `attachment` of type `queued_command` and mode `prompt`: a message the user sent while the
  *    turn was running, which the CLI folded in at a tool boundary (midTurn). The `queue-operation`
  *    entries around it are the same message again and are left out.
@@ -40,8 +40,12 @@ import { ownedSession } from './sessions';
  * is a toolUse, each tool_result block of a `user` entry a toolResult, made into the fields the live
  * events carry by the same code (claude/toolEvents.ts): the label from the call's input and the
  * entry's working directory, the duration from the call's entry time to the result's, the child
- * session from the dispatch result's `mcpMeta`. Within one entry its words come before its tool
- * blocks, and the blocks keep their order.
+ * session from the dispatch result's `mcpMeta`. Each thinking block of an `assistant` entry with
+ * text is a thinking entry, its text whole: the live thinking event is not cut, the CLI stores
+ * thinking as the model's summary (claude/settings.ts, display `summarized`; the longest seen is
+ * about 10k characters), and a reload that showed less than the live view would lose the thing it
+ * is read for. Within one entry its words come before its thinking and tool blocks, and those keep
+ * their order; the CLI writes one block per entry, so this ordering rarely applies.
  *
  * The rows are narrowed in SQL, down to the strings that matter, because a transcript's payloads
  * hold the tool schemas, whole tool inputs and results and the system prompt, none of which a
@@ -52,9 +56,11 @@ import { ownedSession } from './sessions';
  * `OFFSET 0` of its subquery keeps Postgres from folding the parse into the places it is read,
  * which would parse the payload again at each (measured on a 4,000-entry transcript: 175 ms with it,
  * the same as the jsonb column took, and 400 ms without), and MATERIALIZED keeps the CTE computed
- * once for both its readers. The `index` is an entry's place among the messages and tool blocks,
- * counted in SQL too, so a page is the rows after an index with no scan in the application. Entries
- * are only ever appended, so an index never moves.
+ * once for both its readers. The `index` is an entry's place among the messages, thinking and
+ * tool blocks, counted in SQL too, so a page is the rows after an index with no scan in the
+ * application. Entries are only ever appended, so an index never moves while this numbering
+ * stands; a change to what is counted renumbers every session (adding thinking did), which the
+ * client survives by checking the last entry it holds against the server's (Transcript.ts).
  *
  * A user's text is cut off at the rules block the hub appended for the agent (withoutRules), and the
  * hub's interrupt note in front of it is left out (withoutInterruptNote). The message an interrupt
@@ -164,6 +170,12 @@ WITH "stored" AS MATERIALIZED (
     NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError", "results"."output",
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name"
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
+  UNION ALL
+  SELECT "id", "ord", 'thinking', NULL, NULL, jsonb_build_array("block"->'thinking'), "timestamp",
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+  FROM "blocks"
+  WHERE "type" = 'assistant' AND "block"->>'type' = 'thinking'
+    AND trim(COALESCE("block"->>'thinking', '')) <> ''
 ), "indexed" AS (
   SELECT *, row_number() OVER (ORDER BY "id", "ord") - 1 AS "index" FROM "items"
 ), "page" AS (
@@ -177,7 +189,7 @@ ORDER BY "page"."index"`;
 interface Row {
   total: number;
   index: number | null;
-  kind: 'message' | 'toolUse' | 'toolResult' | null;
+  kind: 'message' | 'toolUse' | 'toolResult' | 'thinking' | null;
   role: 'user' | 'assistant' | null;
   midTurn: boolean | null;
   texts: Array<unknown> | null;
@@ -265,6 +277,14 @@ const messageOf = (row: Row, index: number): Entry | null => {
   };
 };
 
+// A stored thinking block, its text whole: the live thinking event is not cut either.
+const thinkingOf = (row: Row, index: number): Entry | null => {
+  const [text] = strings(row.texts ?? []);
+  return text === undefined
+    ? null
+    : { type: 'thinking', index, text, timestamp: row.timestamp ?? '' };
+};
+
 // A stored call or result as the live event made it (claude/toolEvents.ts).
 const toolOf = (row: Row, index: number): Entry | null => {
   if (row.toolId === null) return null;
@@ -292,6 +312,12 @@ const toolOf = (row: Row, index: number): Entry | null => {
   };
 };
 
+const entryOf = (row: Row, index: number): Entry | null => {
+  if (row.kind === 'message') return messageOf(row, index);
+  if (row.kind === 'thinking') return thinkingOf(row, index);
+  return toolOf(row, index);
+};
+
 // The user's own session, or notFound; invalid paging input then throws ValiError (400).
 export const findTranscript = async (
   userId: number,
@@ -307,7 +333,7 @@ export const findTranscript = async (
   const messages: Transcript['messages'] = [];
   for (const row of rows) {
     if (row.index === null) continue;
-    const entry = row.kind === 'message' ? messageOf(row, row.index) : toolOf(row, row.index);
+    const entry = entryOf(row, row.index);
     if (entry !== null) messages.push(entry);
   }
   return { messages, total: rows[0]?.total ?? 0 };

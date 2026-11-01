@@ -3,8 +3,9 @@ import { expect, test } from 'bun:test';
 import type { TranscriptEntry } from '../api/types';
 
 import type { SessionTreeEntry, TranscriptMessage } from '../api/types';
-import type { LiveSession } from './live';
-import { emptyLive } from './live';
+import type { SessionEvent } from '../api/types';
+import type { LiveAction, LiveSession } from './live';
+import { emptyLive, liveReducer } from './live';
 import type { Entry } from './transcript';
 import { assembleTranscript } from './transcript';
 
@@ -224,4 +225,72 @@ test('a child session keeps one card, and turn figures go only to their own answ
     text: 'Second answer',
   });
   expect(last?.kind === 'agent' && last.parts[0]).not.toHaveProperty('stats');
+});
+
+const thought = (index: number, text: string): TranscriptEntry => ({
+  type: 'thinking',
+  index,
+  text,
+  timestamp: '2026-10-30T12:00:02Z',
+});
+
+/** One session's live state after these socket events, the way the page folds them. */
+const liveAfter = (...actions: Array<LiveAction>): LiveSession =>
+  actions.reduce(liveReducer, {})['s1'] ?? emptyLive;
+const streamed = (event: Record<string, unknown>, at: number): LiveAction => ({
+  type: 'event',
+  event: { ...event, sessionId: 's1' } as SessionEvent,
+  at,
+});
+
+// Bug: stored thinking is dropped from a reload or a finished agent's pane, gets a made-up time, or shows twice when the turn that streamed it is settled and the transcript re-read. Tier: High (the transcript's merge of stored and live entries).
+test('stored thinking is a thinking part with no time, and thinking seen live shows once after settle', () => {
+  const answered = [
+    message(0, 'user', 'Go', '2026-10-30T12:00:00Z'),
+    thought(1, 'Plan the split.'),
+    message(2, 'assistant', 'Split in two', '2026-10-30T12:00:05Z'),
+  ];
+  const reloaded = assembleTranscript({
+    messages: answered,
+    live: emptyLive,
+    children: [],
+    active: false,
+    senderName,
+  });
+  expect(shape(reloaded)).toEqual(['user:You', ['thinking', 'final']]);
+  const [, turn] = reloaded;
+  expect(turn?.kind === 'agent' && turn.parts[0]).toEqual({
+    kind: 'thinking',
+    key: 'm1',
+    text: 'Plan the split.',
+  });
+
+  // the same turn streamed live, then settled once the transcript holds it
+  const live = liveAfter(
+    streamed({ type: 'thinking', block: 0, text: 'Plan the split.' }, 1_000),
+    streamed({ type: 'answer', block: 1, text: 'Split in two' }, 4_000),
+    streamed(
+      {
+        type: 'turnEnd',
+        resultUuid: 'r',
+        isError: false,
+        cancelled: false,
+        terminalReason: null,
+        undelivered: [],
+        durationMs: 5_000,
+        inputTokens: 10,
+        outputTokens: 20,
+      },
+      5_000,
+    ),
+    { type: 'settle', sessionId: 's1', through: 1, total: answered.length, generation: 0 },
+  );
+  const settled = assembleTranscript({
+    messages: answered,
+    live,
+    children: [],
+    active: false,
+    senderName,
+  });
+  expect(shape(settled)).toEqual(['user:You', ['thinking', 'final']]);
 });

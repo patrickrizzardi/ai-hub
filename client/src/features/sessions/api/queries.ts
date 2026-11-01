@@ -4,7 +4,13 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import { sessionKeys, swapSessionView } from './cache';
-import type { HandoverReceivers, SessionTreeEntry, SessionView, Transcript } from './types';
+import type {
+  HandoverReceivers,
+  SessionTreeEntry,
+  SessionView,
+  Transcript,
+  TranscriptEntry,
+} from './types';
 
 /* Every Sessions read and write. Paths follow server/transport/http/sessions.ts. */
 
@@ -66,10 +72,17 @@ export const useSessionTrees = (ids: ReadonlyArray<string>): ReadonlyArray<Sessi
 /** The most the transcript route returns in one page. */
 const pageSize = 1_000;
 
+/** The same entry as the server sent it: entries are plain JSON, built in a fixed key order. */
+const sameEntry = (a: TranscriptEntry, b: TranscriptEntry): boolean =>
+  JSON.stringify(a) === JSON.stringify(b);
+
 /**
- * What a session's conversation said, the words only. A transcript only grows and a message's
- * index never changes, so a re-read asks for what follows the last message held (`after`) and
- * appends it, instead of reading the whole conversation again.
+ * What a session's conversation said and did. A transcript only grows, so a re-read appends what
+ * follows the last entry held instead of reading the whole conversation again. An index holds only
+ * while the server numbers entries the same way, and a server restarted with a new numbering (as
+ * when thinking joined the transcript) would answer `after=n` from another place: the re-read asks
+ * from one entry earlier, and reads the conversation from the start when the entry back is not
+ * the one held. An entry that differs only in form reads as moved too, which costs one full read.
  *
  * While the live copy still holds turns the transcript will contain (`holdsLive`), nothing but
  * the turn's own end re-reads it: a remount or the browser coming back online would append words
@@ -88,15 +101,29 @@ export const useTranscript = (
       const held = client.getQueryData<Transcript>(sessionKeys.transcript(id ?? ''));
       let messages = held?.messages ?? [];
       let total = held?.total ?? 0;
+      // the entry held last, which the first page must start with
+      let resume = messages.at(-1);
       for (;;) {
-        const after = messages.at(-1)?.index;
+        const last = messages.at(-1)?.index;
+        const after = resume === undefined || last === undefined ? last : last - 1;
         const page = await request<Transcript>(
           'GET',
-          `/sessions/${id}/messages?limit=${pageSize}${after === undefined ? '' : `&after=${after}`}`,
+          `/sessions/${id}/messages?limit=${pageSize}${after === undefined || after < 0 ? '' : `&after=${after}`}`,
         );
-        messages = [...messages, ...page.messages];
+        let fresh = page.messages;
+        if (resume !== undefined) {
+          const [first, ...rest] = fresh;
+          const moved = first === undefined || !sameEntry(first, resume);
+          resume = undefined;
+          if (moved) {
+            messages = [];
+            continue;
+          }
+          fresh = rest;
+        }
+        messages = [...messages, ...fresh];
         ({ total } = page);
-        if (page.messages.length === 0 || (messages.at(-1)?.index ?? 0) >= page.total - 1) {
+        if (fresh.length === 0 || (messages.at(-1)?.index ?? 0) >= page.total - 1) {
           return { messages, total };
         }
       }

@@ -7,8 +7,8 @@ import { dispatchTool, isOpen, mergedToolCalls } from './tools';
 
 /*
  * One session's chat, assembled from three sources that each know part of it: the transcript the
- * server stores (the words, in order, no tool calls or thinking), the live stream folded by
- * live.ts (thinking, the answer being written, notices), and the sessions the agent dispatched
+ * server stores (the words, tool calls and thinking, in order), the live stream folded by live.ts
+ * (thinking, the answer being written, notices), and the sessions the agent dispatched
  * (cards). A dispatch call whose result names the session it created is shown as that session's
  * card, in the place of the call; a session no call names (one the transcript has no dispatch
  * call for) gets its card by when it was created against when each stored message was written.
@@ -28,7 +28,8 @@ export type Part =
     }
   /** Streamed text that never reached the model or the transcript. */
   | { kind: 'cut'; key: string; text: string; cut: CutState }
-  | { kind: 'thinking'; key: string; text: string; seconds: number }
+  /** `seconds` only for thinking seen live: the transcript does not store how long it took. */
+  | { kind: 'thinking'; key: string; text: string; seconds?: number }
   | { kind: 'tool'; key: string; call: ToolCall }
   /** A dispatch call's card; `call` is shown as a plain tool row while that session is unknown. */
   | { kind: 'dispatch'; key: string; childId: string; call?: ToolCall }
@@ -56,7 +57,7 @@ interface Atom {
     | { kind: 'say'; text: string; cut: CutState | null }
     | { kind: 'tool'; call: ToolCall }
     | { kind: 'stats'; durationMs: number; tokens: number; finalText: string }
-    | { kind: 'thinking'; text: string; seconds: number }
+    | { kind: 'thinking'; text: string; seconds?: number }
     | { kind: 'notice'; tone: 'warn' | 'info'; text: string };
 }
 
@@ -117,6 +118,9 @@ const storedAtom = (
   if (entry.type === 'toolUse') {
     const call = calls.get(entry.id);
     return call === undefined ? null : { ...base, body: { kind: 'tool', call } };
+  }
+  if (entry.type === 'thinking') {
+    return { ...base, body: { kind: 'thinking', text: entry.text } };
   }
   if (entry.role === 'assistant') {
     return { ...base, body: { kind: 'say', text: entry.text, cut: null } };
@@ -268,7 +272,12 @@ const partOf = (atom: Atom, linked: Set<string>): Part | null => {
         ? { kind: 'interim', key, text: body.text }
         : { kind: 'cut', key, text: body.text, cut: body.cut };
     case 'thinking':
-      return { kind: 'thinking', key, text: body.text, seconds: body.seconds };
+      return {
+        kind: 'thinking',
+        key,
+        text: body.text,
+        ...(body.seconds === undefined ? {} : { seconds: body.seconds }),
+      };
     case 'notice':
       return { kind: 'notice', key, tone: body.tone, text: body.text };
     case 'tool': {

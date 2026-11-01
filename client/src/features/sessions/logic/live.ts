@@ -6,10 +6,11 @@ import { parseStart } from './tools';
 
 /*
  * What a session streams over the socket, folded into what the page shows between two reloads of
- * the transcript. The transcript route returns the words only and cannot be asked mid-turn for
- * what is being written, so everything live (thinking, the answer being written, notices, a
- * message waiting to be delivered) is kept here and dropped once the transcript holds it
- * (`settle`). Pure: the socket and the page's sends feed it actions, it never reads a clock.
+ * the transcript. The transcript route holds a turn's words, tool calls and thinking once they are
+ * stored and cannot be asked mid-turn for what is being written, so everything live (thinking, the
+ * answer being written, notices, a message waiting to be delivered) is kept here and dropped once
+ * the transcript holds it (`settle`): the stored copy then stands in for the live one, so neither
+ * shows twice. Pure: the socket and the page's sends feed it actions, it never reads a clock.
  */
 
 export interface LiveContext {

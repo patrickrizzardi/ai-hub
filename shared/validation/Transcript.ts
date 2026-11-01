@@ -9,16 +9,24 @@ import { ToolResultSchema, ToolUseSchema } from './ToolEvent';
  *  - message     the user's or the agent's words;
  *  - toolUse     a tool call of the main conversation, the same fields and values as the live
  *                toolUse event (ToolEvent.ts);
- *  - toolResult  its answer, the same as the live toolResult event.
- * Thinking, notices, the turn's time, tokens and cost, and the CLI's own bookkeeping entries are
- * left out: those reach a client live only.
+ *  - toolResult  its answer, the same as the live toolResult event;
+ *  - thinking    one thinking block of the agent's, its whole text. The live thinking event's
+ *                time is not stored, so a stored block has none.
+ * Notices, the turn's time, tokens and cost, and the CLI's own bookkeeping entries are left out:
+ * those reach a client live only.
  *
- * `index` is an entry's place in the whole conversation, every type counted, from 0, and never
- * changes once the entry exists (the transcript only grows), so a client that holds entries up to
- * index n asks for `after=n` to get the rest. `total` counts every entry of the conversation, so
- * `total - 1` is the last index. A reconnecting client can ask for `after=<last index held>`
- * repeatedly until a response carries no entries. A toolResult can come on a later page than its
- * toolUse; they share an `id`.
+ * `index` is an entry's place in the whole conversation, every type counted, from 0. The
+ * transcript only grows, so an index does not change while the server counts entries the same way,
+ * and a client that holds entries up to index n asks for `after=n` to get the rest. `total` counts
+ * every entry of the conversation, so `total - 1` is the last index. A reconnecting client can ask
+ * for `after=<last index held>` repeatedly until a response carries no entries. A toolResult can
+ * come on a later page than its toolUse; they share an `id`.
+ *
+ * A server that starts counting another kind of entry renumbers every conversation (thinking
+ * joining shifted every later index), and a client that held entries across that restart would
+ * miss or repeat entries asking `after=n`. So a client resuming from index n asks for `after=n-1`
+ * and checks that the first entry back equals the one it holds at n, and reads the conversation
+ * from the start when it does not (client/src/features/sessions/api/queries.ts).
  */
 
 export const TRANSCRIPT_DEFAULT_LIMIT = 200;
@@ -81,10 +89,19 @@ export const TranscriptToolResultSchema = v.object({
   index: v.number(),
 });
 
+export const TranscriptThinkingSchema = v.object({
+  type: v.literal('thinking'),
+  index: v.number(),
+  text: v.string(),
+  // ISO timestamp of when the CLI wrote the block
+  timestamp: v.string(),
+});
+
 export const TranscriptEntrySchema = v.variant('type', [
   TranscriptMessageSchema,
   TranscriptToolUseSchema,
   TranscriptToolResultSchema,
+  TranscriptThinkingSchema,
 ]);
 
 export const TranscriptSchema = v.object({
@@ -96,5 +113,6 @@ export type Sender = v.InferOutput<typeof SenderSchema>;
 export type TranscriptMessage = v.InferOutput<typeof TranscriptMessageSchema>;
 export type TranscriptToolUse = v.InferOutput<typeof TranscriptToolUseSchema>;
 export type TranscriptToolResult = v.InferOutput<typeof TranscriptToolResultSchema>;
+export type TranscriptThinking = v.InferOutput<typeof TranscriptThinkingSchema>;
 export type TranscriptEntry = v.InferOutput<typeof TranscriptEntrySchema>;
 export type Transcript = v.InferOutput<typeof TranscriptSchema>;

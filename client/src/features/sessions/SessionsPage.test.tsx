@@ -61,34 +61,41 @@ test('a pushed session row updates the tree and the stale marker with no refetch
   expect(treeReads(server)).toBe(readsBefore);
 });
 
-// Bug: picking an agent in the tree pours its whole conversation into the narrow pane, so one long answer buries everything else it did. Tier: Medium (the agent pane's view of a selected agent).
+// Bug: picking an agent in the tree pours its whole conversation into the narrow pane, so one long answer buries everything else it did; or a finished agent's stored thinking never shows, or a reconnect to a server that renumbered the transcript (thinking joining it) repeats or skips entries. Tier: Medium (the agent pane's view of a selected agent, and its reload).
 test("a picked agent's work shows in the pane folded to one line each, and a line opens to the whole of it", async () => {
   const user = userEvent.setup();
-  const server = fakeSessionsServer({
-    [childId]: [
-      stored(0, 'user', 'Re-check the seccomp profile against the new syscalls.'),
-      stored(
-        1,
-        'assistant',
-        '## Findings\n\nThe profile still allows `ptrace`, which nothing uses.',
-      ),
-    ],
-  });
+  const brief = stored(0, 'user', 'Re-check the seccomp profile against the new syscalls.');
+  const findings = '## Findings\n\nThe profile still allows `ptrace`, which nothing uses.';
+  // the transcript as a server that did not return thinking numbered it
+  const transcripts = { [childId]: [brief, stored(1, 'assistant', findings)] };
+  const server = fakeSessionsServer(transcripts);
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
 
   const tree = await screen.findByRole('listbox', { name: 'Agents' });
   await user.click(within(tree).getByRole('option', { name: /recon/ }));
   const pane = screen.getByRole('region', { name: 'Agents' });
-  const brief = await within(pane).findByRole('button', {
+  const briefRow = await within(pane).findByRole('button', {
     name: /Re-check the seccomp profile against/,
   });
-  expect(brief.getAttribute('aria-expanded')).toBe('false');
+  expect(briefRow.getAttribute('aria-expanded')).toBe('false');
   const answer = within(pane).getByRole('button', { name: /^.*Findings/ });
   expect(answer.getAttribute('aria-expanded')).toBe('false');
   expect(within(pane).queryByText(/which nothing uses/)).toBeNull();
 
   await user.click(answer);
   expect(within(pane).getByText(/which nothing uses/)).toBeDefined();
+
+  // the server restarts counting thinking: the answer it held at 1 is now at 2
+  await server.socket.open();
+  transcripts[childId] = [
+    brief,
+    { type: 'thinking', index: 1, text: 'Check ptrace first.', timestamp: '2026-10-30T12:00:01Z' },
+    stored(2, 'assistant', findings),
+  ];
+  await server.socket.reconnect();
+  await within(pane).findByRole('button', { name: /Thinking/ });
+  expect(within(pane).getAllByRole('button', { name: /^.*Findings/ })).toHaveLength(1);
+  expect(within(pane).getAllByRole('button', { name: /Re-check the seccomp/ })).toHaveLength(1);
 });
 
 // Bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows. Tier: Medium (the queued-message flow and the live notice).

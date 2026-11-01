@@ -77,7 +77,7 @@ export const storedToolCalls = (
         durationMs: entry.durationMs,
         childSessionId: entry.childSessionId,
       });
-    } else if (entry.role === 'user' && !entry.midTurn) {
+    } else if (entry.type === 'message' && entry.role === 'user' && !entry.midTurn) {
       pending.forEach((id) => over.add(id));
       pending = [];
     }

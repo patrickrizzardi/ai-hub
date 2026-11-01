@@ -195,7 +195,7 @@ const ThinkingPart = ({
   const [open, setOpen] = useState(false);
   return (
     <ThinkingEvent
-      duration={`${part.seconds}s`}
+      {...(part.seconds === undefined ? {} : { duration: `${part.seconds}s` })}
       paragraphs={part.text.split(/\n{2,}/).filter((paragraph) => paragraph.trim() !== '')}
       open={open}
       onOpenChange={setOpen}
