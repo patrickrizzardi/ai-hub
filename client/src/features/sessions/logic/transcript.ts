@@ -73,10 +73,15 @@ interface AssembleInput {
 
 const youTip = 'You sent this message.';
 
-/** Who a stored user message came from, and what that label means. */
+/**
+ * Who a stored user message came from and what it is, and what that label means. A message from
+ * another agent says what kind it is: the first one a dispatched session gets is its brief, a
+ * report is a session below handing its work up (the hub wraps those), and the rest are messages.
+ */
 const senderOf = (
   message: TranscriptMessage,
   senderName: (sessionId: string) => string,
+  first: boolean,
 ): { who: string; whoTip: string } => {
   const { from } = message;
   if (from?.kind === 'hub') {
@@ -87,7 +92,22 @@ const senderOf = (
   }
   if (from?.kind === 'session') {
     const name = senderName(from.sessionId);
-    return { who: name, whoTip: `${name}, another agent in this tree, sent this message.` };
+    if (message.fromHub) {
+      return {
+        who: `Report from ${name}`,
+        whoTip: `${name}, an agent this one dispatched, handed its work back with this report.`,
+      };
+    }
+    if (first) {
+      return {
+        who: `Brief from ${name}`,
+        whoTip: `${name} dispatched this agent with this brief: the task it was given to do.`,
+      };
+    }
+    return {
+      who: `Message from ${name}`,
+      whoTip: `${name}, another agent in this tree, sent this message while the work was under way.`,
+    };
   }
   return message.interrupted
     ? {
@@ -101,6 +121,7 @@ const storedAtom = (
   entry: TranscriptEntry,
   calls: ReadonlyMap<string, ToolCall>,
   senderName: (sessionId: string) => string,
+  firstUserIndex: number | undefined,
 ): Atom | null => {
   if (entry.type === 'toolResult') {
     return null;
@@ -116,7 +137,12 @@ const storedAtom = (
   }
   return {
     ...base,
-    body: { kind: 'user', text: entry.text, ...senderOf(entry, senderName), undelivered: false },
+    body: {
+      kind: 'user',
+      text: entry.text,
+      ...senderOf(entry, senderName, entry.index === firstUserIndex),
+      undelivered: false,
+    },
   };
 };
 
@@ -288,7 +314,12 @@ export const assembleTranscript = ({
   // each call is shown once, merged from what the transcript and the live stream both know
   const calls = mergedToolCalls(messages, live);
   const held = new Set(messages.flatMap((entry) => (entry.type === 'toolUse' ? [entry.id] : [])));
-  const stored = messages.flatMap((message) => storedAtom(message, calls, senderName) ?? []);
+  const firstUserIndex = messages.find(
+    (entry) => entry.type === 'message' && entry.role === 'user',
+  )?.index;
+  const stored = messages.flatMap(
+    (message) => storedAtom(message, calls, senderName, firstUserIndex) ?? [],
+  );
   const fresh = liveAtoms(live).flatMap((atom): Array<Atom> => {
     if (atom.body.kind !== 'tool') {
       return [atom];

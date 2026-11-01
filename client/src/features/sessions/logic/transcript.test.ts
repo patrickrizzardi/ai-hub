@@ -154,25 +154,39 @@ test('a result pairs with its call across the entries held, and a dispatch resul
   });
 });
 
-// Bug: a message from another agent is labelled with a guess (the dispatcher) instead of the sender the transcript names. Tier: High (the sender label is read from `from`).
-test('a user message is labelled by its sender: you, the hub, or the sending session', () => {
-  const entries = assembleTranscript({
-    messages: [
+// Bug: a message from another agent is labelled with a guess (the dispatcher) instead of the sender the transcript names, or by name alone, so a brief, a report and a later message all read alike. Tier: High (the sender label is read from `from`).
+test('a user message is labelled by its sender and what it is: a brief, a message, a report', () => {
+  const fromBoss = { from: { kind: 'session', sessionId: 'boss' } } as const;
+  const labels = (messages: ReadonlyArray<TranscriptMessage>): ReturnType<typeof shape> =>
+    shape(
+      assembleTranscript({ messages, live: emptyLive, children: [], active: false, senderName }),
+    );
+  // a session you started: you, the hub, then other agents' messages, never a brief
+  expect(
+    labels([
       message(0, 'user', 'a', '2026-10-30T12:00:00Z', { from: { kind: 'user' } }),
       message(1, 'user', 'b', '2026-10-30T12:00:01Z', { from: { kind: 'hub' } }),
-      message(2, 'user', 'c', '2026-10-30T12:00:02Z', {
-        from: { kind: 'session', sessionId: 'boss' },
-      }),
+      message(2, 'user', 'c', '2026-10-30T12:00:02Z', fromBoss),
       message(3, 'user', 'd', '2026-10-30T12:00:03Z', {
         from: { kind: 'session', sessionId: 'gone' },
       }),
-    ],
-    live: emptyLive,
-    children: [],
-    active: false,
-    senderName,
-  });
-  expect(shape(entries)).toEqual(['user:You', 'user:Hub', 'user:conductor', 'user:Agent']);
+      message(4, 'user', 'e', '2026-10-30T12:00:04Z', { ...fromBoss, fromHub: true }),
+    ]),
+  ).toEqual([
+    'user:You',
+    'user:Hub',
+    'user:Message from conductor',
+    'user:Message from Agent',
+    'user:Report from conductor',
+  ]);
+  // a dispatched session: its first message is the brief it was given, the next ones are not
+  expect(
+    labels([
+      message(0, 'user', 'do it', '2026-10-30T12:00:00Z', fromBoss),
+      message(1, 'assistant', 'done', '2026-10-30T12:00:05Z'),
+      message(2, 'user', 'and this', '2026-10-30T12:00:06Z', fromBoss),
+    ]),
+  ).toEqual(['user:Brief from conductor', ['final'], 'user:Message from conductor']);
 });
 
 // Bug: a session continued by a later dispatch gets a second card, or a turn's time and tokens land on another turn's answer. Tier: High (card linking by first call; stats bind to the answer they were measured for).
