@@ -24,6 +24,9 @@ import { defaultSettings } from './settings';
 import type { ProjectSettings } from './settings';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
+import { createContextTracker, contextEvent, contextWindow } from './contextTracker';
+import type { ContextTracker } from './contextTracker';
+import { notePlanLimits } from './planLimits';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
 import { createModelWatch, stallNotice } from './turnNotice';
@@ -35,7 +38,7 @@ import type { ToolTracker } from './toolEvents';
 import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
-import type { ClaudeModel, TurnTokens } from './usage';
+import type { TurnTokens } from './usage';
 
 /*
  * SessionRef: which conversation a call belongs to. `id` is a uuid the caller mints for a new
@@ -82,29 +85,6 @@ export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'ti
 // Not a caller option: the hub injects context through runbooks. Omitting `skills` is NOT "off"
 // (the CLI's own defaults still apply), so an empty list is pinned and spread last in spawn().
 const pinned: Pick<Options, 'skills'> = { skills: [] };
-
-// Every model has a 1M-token window except haiku, which has 200k. Fixed here rather than read from
-// the SDK, whose reported window can be a smaller compaction window.
-export const contextWindow = (family: ClaudeModel): number =>
-  family === 'haiku' ? 200_000 : 1_000_000;
-
-// Token counts of one API call; the context after that call is everything sent plus its answer.
-interface ContextReading {
-  input: number;
-  cacheRead: number;
-  cacheCreation: number;
-  output: number;
-}
-
-const contextUsed = (r: ContextReading): number =>
-  r.input + r.cacheRead + r.cacheCreation + r.output;
-
-const contextEvent = (used: number, max: number): SessionEventBody => ({
-  type: 'context',
-  used,
-  max,
-  percent: Math.round((used / max) * 1000) / 10,
-});
 
 const usd = (micros: number): number => micros / 1_000_000;
 
@@ -251,42 +231,6 @@ const createBlockStream = (emit: Emit): BlockStream => {
     }
   };
   return { blocks, handle };
-};
-
-interface ContextTracker {
-  // takes a main-loop raw API stream event and ignores the ones that carry no token counts
-  handle: (e: SDKPartialAssistantMessage['event']) => void;
-  // the context after the latest API call; null before any call
-  used: () => number | null;
-}
-
-// Tracks the latest main-loop API call's counts, since the context is wherever that call ended,
-// and emits the context after every call.
-const createContextTracker = (emit: Emit, max: number): ContextTracker => {
-  let reading: ContextReading | null = null;
-  const handle: ContextTracker['handle'] = (e) => {
-    if (e.type === 'message_start') {
-      const u = e.message.usage;
-      reading = {
-        input: u.input_tokens,
-        cacheRead: u.cache_read_input_tokens ?? 0,
-        cacheCreation: u.cache_creation_input_tokens ?? 0,
-        output: u.output_tokens,
-      };
-    } else if (e.type === 'message_delta' && reading !== null) {
-      // message_delta carries the call's final counts; null means unchanged since message_start
-      const u = e.usage;
-      reading = {
-        input: u.input_tokens ?? reading.input,
-        cacheRead: u.cache_read_input_tokens ?? reading.cacheRead,
-        cacheCreation: u.cache_creation_input_tokens ?? reading.cacheCreation,
-        output: u.output_tokens,
-      };
-      // live: the context after every API call, not only at the end of the turn
-      emit(contextEvent(contextUsed(reading), max));
-    }
-  };
-  return { handle, used: () => (reading === null ? null : contextUsed(reading)) };
 };
 
 /*
@@ -520,6 +464,11 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     }
     if (isCommandLifecycle(m)) {
       trackDelivery(m, run);
+      continue;
+    }
+    // the plan's usage windows, reported on every request of a subscription run (planLimits.ts)
+    if (m.type === 'rate_limit_event') {
+      notePlanLimits(run.session.accountId, m.rate_limit_info);
       continue;
     }
     run.models.note(m);

@@ -270,6 +270,46 @@ describe('a turn notice', () => {
   });
 });
 
+describe("a run's plan usage windows", () => {
+  // Medium tier (the turn loop's hand-off to planLimits.ts). Bug caught: the rate_limit_event a
+  // subscription run streams on each request never reaching the account, so the top bar's meters
+  // stay empty however much the agents work. The fixture is the event a live haiku run sent.
+  test('the rate_limit_event a turn streams is stored on its account', async () => {
+    const { planLimitsSettled } = await import('../modules/claude/planLimits');
+    const { default: Account } = await import('../database/models/Account');
+    await turnEvents([
+      init(SONNET_5_5),
+      {
+        type: 'rate_limit_event',
+        rate_limit_info: {
+          status: 'allowed',
+          resetsAt: 1_793_534_400,
+          rateLimitType: 'five_hour',
+          overageStatus: 'rejected',
+          isUsingOverage: false,
+          unifiedWindows: {
+            five_hour: { utilization: 0, resetsAt: 1_793_534_400, status: 'allowed' },
+            seven_day: { utilization: 0.34, resetsAt: 1_793_869_200, status: 'allowed' },
+          },
+        },
+        uuid: crypto.randomUUID(),
+        session_id: 'unused',
+      },
+      result({
+        modelUsage: { [SONNET_5_5]: used() },
+        model_usage_since_last_result: { [SONNET_5_5]: used() },
+        safety_stops: 0,
+      }),
+    ]);
+    await planLimitsSettled();
+    const account = await Account.findByPk(accountId);
+    expect(account?.planLimits).toMatchObject({
+      fiveHour: { percent: 0, resetsAt: '2026-11-01T12:00:00.000Z' },
+      sevenDay: { percent: 34, resetsAt: '2026-11-05T09:00:00.000Z' },
+    });
+  });
+});
+
 describe("a run's API requests", () => {
   // Medium tier (a run's records and events). Bug caught: a model step not recorded or recorded
   // twice, its counts or CLI version not the stream's, a run's requests not compared with the

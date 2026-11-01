@@ -140,8 +140,9 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       swapProject(client, message.row);
       break;
     case 'session':
+    case 'planLimits':
     default:
-      // the sessions page owns session rows; the library holds none
+      // the sessions page owns session rows and the top bar the plan meters; the library holds neither
       break;
   }
 };

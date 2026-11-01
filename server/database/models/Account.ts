@@ -15,6 +15,7 @@ export default class Account
   declare readonly userId: number;
   declare readonly token: string;
   declare readonly weeklyReset: Date;
+  declare readonly planLimits: AccountAttributes['planLimits'];
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -42,6 +43,10 @@ Account.init(
     weeklyReset: {
       type: DataTypes.DATE,
       allowNull: false,
+    },
+    planLimits: {
+      type: DataTypes.JSONB,
+      allowNull: true,
     },
     createdAt: {
       allowNull: false,

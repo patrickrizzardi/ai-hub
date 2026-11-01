@@ -23,6 +23,24 @@ export const formatAgo = (ms: number): string => {
   return hours < 24 ? `${hours}h ago` : `${Math.round(hours / 24)}d ago`;
 };
 
+/** How long until something happens, largest two units: "now", "12m", "2h 14m", "4d 3h". */
+export const formatUntil = (ms: number): string => {
+  const minutes = Math.max(0, Math.ceil(ms / 60_000));
+  if (minutes === 0) {
+    return 'now';
+  }
+  const days = Math.floor(minutes / 1_440);
+  const hours = Math.floor((minutes % 1_440) / 60);
+  const rest = minutes % 60;
+  if (days > 0) {
+    return hours > 0 ? `${days}d ${hours}h` : `${days}d`;
+  }
+  if (hours > 0) {
+    return rest > 0 ? `${hours}h ${rest}m` : `${hours}h`;
+  }
+  return `${rest}m`;
+};
+
 /** Millionths of a dollar as dollars: "$0.42", "$1.42", "$0.003" under a cent. */
 export const formatUsdMicros = (micros: number): string => {
   const dollars = micros / 1_000_000;

@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { AgentListViewSchema } from './Agent';
+import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
@@ -34,6 +35,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('session'),
     row: SessionTreeEntrySchema,
   }),
+  // the plan's usage windows changed: a run reported figures other than the account's stored ones
+  // (modules/claude/planLimits.ts), `row` the shape GET /api/v1/plan-limits answers with
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('planLimits'), row: PlanLimitsSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;
