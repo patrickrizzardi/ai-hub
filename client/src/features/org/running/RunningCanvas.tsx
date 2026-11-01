@@ -318,6 +318,7 @@ export const RunningCanvas = ({
             cost={node.ownCostMicros === null ? null : formatUsdMicros(node.ownCostMicros)}
             stale={node.session.stale}
             lead={node.lead}
+            noProject={node.projectId === null && !node.chief}
             selected={selectedId === node.id}
             at={{ x: box.x, y: box.y, w: NODE_W, h: NODE_H }}
             arrived={fresh.has(node.id)}

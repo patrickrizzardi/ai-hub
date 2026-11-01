@@ -1,9 +1,11 @@
 import type { SessionView } from '@/features/sessions/api/types';
 
 /*
- * The Running view's model: the user's sessions as one tree per project lead, and the sessions
- * with no project drawn above the leads they started. Pure: session rows in, trees and chiefs
- * out, so the lead rule is tested without a screen (ui-standards, "Org chart").
+ * The Running view's model: the user's sessions as one tree per project lead, the sessions with no
+ * project that started none of their own drawn inside the tree of whoever started them, the ones
+ * above the leads they started drawn as chiefs, and a link from a dispatcher to a lead in another
+ * tree. Every dispatch and consult has a line. Pure: session rows in, trees, chiefs and links out,
+ * so the lead rule is tested without a screen (ui-standards, "Org chart").
  */
 
 /** How a session hangs off the one that dispatched it: a delegate line, or a consult line. */
@@ -23,6 +25,8 @@ export interface ProjectTree {
   /** The lead first, then every session below it in the same project, each after its parent. */
   readonly nodes: ReadonlyArray<TreeNode>;
 }
+
+const viaOf = (session: SessionView): Via => (session.mode === 'consult' ? 'consult' : 'delegate');
 
 const byCreation = (a: SessionView, b: SessionView): number =>
   a.createdAt === b.createdAt ? a.id.localeCompare(b.id) : a.createdAt.localeCompare(b.createdAt);
@@ -47,10 +51,12 @@ export const isLead = (session: SessionView, dispatcher: SessionView | undefined
   (dispatcher === undefined || dispatcher.projectId !== session.projectId);
 
 /**
- * One tree per lead, grouped by project and oldest lead first within one. A tree holds the lead and every session below it that
- * runs in the same project; a session that crosses into another project (or out of any) heads
- * a tree of its own, so two dispatches entering one project make two trees. A consult session
- * hangs off its asker by a consult line, every other one by a delegate line.
+ * One tree per lead, grouped by project and oldest lead first within one. A tree holds the lead and
+ * every session below it that runs in the same project, plus every session with no project below
+ * it (a specialist the lead called in, and what that one started that is not a lead). A session
+ * that crosses into a project different from its dispatcher's heads a tree of its own, so two
+ * dispatches entering one project make two trees, and `buildLinks` joins it to its dispatcher. A
+ * consult session hangs off its asker by a consult line, every other one by a delegate line.
  */
 export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectTree> => {
   const all = new Map(sessions.map((session) => [session.id, session]));
@@ -73,11 +79,14 @@ export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectT
     // parents are pushed before their children, so the list reads parent first as it grows
     for (const { session: parent } of nodes) {
       for (const child of children.get(parent.id) ?? []) {
-        if (child.projectId === projectId) {
+        // a no-project child stays in the tree; a project child stays only under a same-project parent
+        const stays =
+          child.projectId === null ? child.noProject : child.projectId === parent.projectId;
+        if (stays) {
           nodes.push({
             session: child,
             parentId: parent.id,
-            via: child.mode === 'consult' ? 'consult' : 'delegate',
+            via: viaOf(child),
           });
         }
       }
@@ -90,7 +99,8 @@ export const buildTrees = (sessions: ReadonlyArray<SessionView>): Array<ProjectT
 
 /**
  * A session with no project that sits above the project leads it started (the chief of staff over
- * the trees it runs). It is not a lead and holds no tree of its own.
+ * the trees it runs). It is not a lead and holds no tree of its own. One that started leads but
+ * itself hangs under a project session is not a chief: it is a node in that session's tree.
  */
 export interface Chief {
   readonly session: SessionView;
@@ -98,18 +108,39 @@ export interface Chief {
   readonly parentId: string | null;
   /** The leads it dispatched itself, among the trees it was built from, in the trees' order. */
   readonly leadIds: ReadonlyArray<string>;
+  /**
+   * The no-project sessions hanging below it that started no lead (consultants, specialists), each
+   * after its own parent, oldest first.
+   */
+  readonly kids: ReadonlyArray<TreeNode>;
 }
+
+/**
+ * Whether a no-project session was started, through no-project sessions only, by a project
+ * session: it then hangs in that session's tree rather than standing above trees as a chief.
+ */
+const hangsInTree = (session: SessionView, all: ReadonlyMap<string, SessionView>): boolean => {
+  const seen = new Set<string>([session.id]);
+  let above = dispatcherOf(session, all);
+  while (above?.noProject === true && !seen.has(above.id)) {
+    seen.add(above.id);
+    above = dispatcherOf(above, all);
+  }
+  return above !== undefined && above.projectId !== null;
+};
 
 /**
  * The chiefs over `trees`: each `noProject` session that dispatched one of their leads, and each
  * `noProject` session above one of those, so a chief that was itself dispatched by another nests
  * under it. A no-project session with no tree under it is not a chief and is not drawn, and
  * neither is an orphan (project deleted, `noProject` false), which was never one. Pass the trees
- * that are shown, and a chief appears exactly while a tree under it does.
+ * that are shown, and a chief appears exactly while a tree under it does. The no-project sessions
+ * below a chief that started no lead are its `kids`, those `isShown` keeps.
  */
 export const buildChiefs = (
   sessions: ReadonlyArray<SessionView>,
   trees: ReadonlyArray<ProjectTree>,
+  isShown: (session: SessionView) => boolean = () => true,
 ): Array<Chief> => {
   const all = new Map(sessions.map((session) => [session.id, session]));
   const held = new Map<string, { session: SessionView; leadIds: Array<string> }>();
@@ -118,7 +149,11 @@ export const buildChiefs = (
     let above = lead === undefined ? undefined : dispatcherOf(lead, all);
     let direct = true;
     // a visited chief ends the walk, so a dispatch loop in the rows cannot spin it
-    while (above?.noProject === true && (direct || !held.has(above.id))) {
+    while (
+      above?.noProject === true &&
+      !hangsInTree(above, all) &&
+      (direct || !held.has(above.id))
+    ) {
       const chief = held.get(above.id) ?? { session: above, leadIds: [] };
       if (direct) {
         chief.leadIds.push(tree.leadId);
@@ -128,12 +163,75 @@ export const buildChiefs = (
       above = dispatcherOf(above, all);
     }
   }
+  const children = new Map<string, Array<SessionView>>();
+  for (const session of [...sessions].sort(byCreation)) {
+    if (session.noProject && session.parentSessionId !== null) {
+      children.set(session.parentSessionId, [
+        ...(children.get(session.parentSessionId) ?? []),
+        session,
+      ]);
+    }
+  }
+  // the held chiefs are not kids; a visited session ends the walk, so a dispatch loop cannot spin it
+  const kidsOf = (chief: SessionView): Array<TreeNode> => {
+    const kids: Array<TreeNode> = [];
+    const seen = new Set<string>([chief.id]);
+    const queue: Array<SessionView> = [chief];
+    // parents are queued before their children, so the kids read parent first
+    for (const parent of queue) {
+      for (const child of children.get(parent.id) ?? []) {
+        if (!held.has(child.id) && !seen.has(child.id) && isShown(child)) {
+          seen.add(child.id);
+          queue.push(child);
+          kids.push({
+            session: child,
+            parentId: parent.id,
+            via: viaOf(child),
+          });
+        }
+      }
+    }
+    return kids;
+  };
   return [...held.values()]
     .sort((a, b) => byCreation(a.session, b.session))
     .map(({ session, leadIds }) => {
       const dispatcher = dispatcherOf(session, all);
-      return { session, parentId: dispatcher?.noProject === true ? dispatcher.id : null, leadIds };
+      return {
+        session,
+        parentId: dispatcher?.noProject === true ? dispatcher.id : null,
+        leadIds,
+        kids: kidsOf(session),
+      };
     });
+};
+
+/** A line from a dispatcher in one tree to the lead it started, which heads another. */
+export interface Link {
+  /** The dispatcher, a node of a shown tree. */
+  readonly from: string;
+  /** The lead. */
+  readonly to: string;
+  readonly via: Via;
+}
+
+/**
+ * The lines between trees: each shown lead whose dispatcher is a node of another shown tree. A lead
+ * under a chief is joined by the chief's line, and one whose dispatcher is not shown has no line.
+ */
+export const buildLinks = (
+  sessions: ReadonlyArray<SessionView>,
+  trees: ReadonlyArray<ProjectTree>,
+): Array<Link> => {
+  const all = new Map(sessions.map((session) => [session.id, session]));
+  const shown = new Set(trees.flatMap((tree) => tree.nodes.map((node) => node.session.id)));
+  return trees.flatMap((tree) => {
+    const lead = all.get(tree.leadId);
+    const dispatcher = lead === undefined ? undefined : dispatcherOf(lead, all);
+    return lead === undefined || dispatcher === undefined || !shown.has(dispatcher.id)
+      ? []
+      : [{ from: dispatcher.id, to: lead.id, via: viaOf(lead) }];
+  });
 };
 
 /** Every state a node can show: the mockup's eight (docs/mockups/org-chart.html, States). */

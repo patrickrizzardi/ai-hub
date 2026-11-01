@@ -68,6 +68,8 @@ export interface SessionNodeProps {
   readonly stale: boolean;
   /** A project lead: carries the "Lead" badge and a bar along its top edge. */
   readonly lead: boolean;
+  /** A session with no project drawn among others (not the chief row): carries the "no project" chip. */
+  readonly noProject?: boolean;
   readonly selected: boolean;
   /** Where it sits on the canvas, in world units; omitted for a node drawn in the page's flow. */
   readonly at?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
@@ -90,6 +92,7 @@ export const SessionNode = ({
   cost,
   stale,
   lead,
+  noProject = false,
   selected,
   at,
   arrived = false,
@@ -108,7 +111,7 @@ export const SessionNode = ({
       role="button"
       tabIndex={onSelect === undefined ? -1 : 0}
       aria-pressed={onSelect === undefined ? undefined : selected}
-      aria-label={`${name}, ${stateInfo[state].label}${lead ? ', project lead' : ''}`}
+      aria-label={`${name}, ${stateInfo[state].label}${lead ? ', project lead' : ''}${noProject ? ', no project' : ''}`}
       data-session={id}
       data-state={state}
       onPointerDown={(event: PointerEvent<HTMLDivElement>) => event.stopPropagation()}
@@ -146,7 +149,10 @@ export const SessionNode = ({
         {title}
       </div>
       <div className="flex justify-between gap-2 font-mono text-[10.5px] leading-none whitespace-nowrap text-faint">
-        <span>{cost ?? ''}</span>
+        <span className="inline-flex items-center gap-1.5">
+          {cost ?? ''}
+          {noProject ? <Badge size="sm">no project</Badge> : null}
+        </span>
         <span className="inline-flex items-center gap-1">
           {stale ? (
             <Tooltip content={STALE_TIP}>

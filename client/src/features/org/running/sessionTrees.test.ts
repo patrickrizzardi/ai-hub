@@ -1,7 +1,7 @@
 import type { SessionView } from '@/features/sessions/api/types';
 import { expect, test } from 'bun:test';
 
-import { buildChiefs, buildTrees } from './sessionTrees';
+import { buildChiefs, buildLinks, buildTrees } from './sessionTrees';
 
 const uuid = (n: number): string => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
@@ -32,6 +32,16 @@ const session = (
   pause: 'none',
   handedTo: null,
   noProject: false,
+});
+
+/** A session with no project, as the hub marks it, dispatched (or asked, in `consult` mode) by `parent`. */
+const noProject = (
+  id: number,
+  parent: number | null,
+  mode: SessionView['mode'] = 'work',
+): SessionView => ({
+  ...session(id, null, parent, mode),
+  noProject: true,
 });
 
 const ids = (...ns: Array<number>): Array<string> => ns.map(uuid);
@@ -88,6 +98,19 @@ const rows: Array<[string, Array<SessionView>, Array<{ lead: number; members: Ar
     ],
   ],
   [
+    'a no-project child of a project session is in that tree, with the sessions it started',
+    [session(1, 7, null), noProject(2, 1), noProject(3, 2)],
+    [{ lead: 1, members: [1, 2, 3] }],
+  ],
+  [
+    'a no-project session with a project dispatcher and leads below stays in its dispatcher tree, the leads head their own',
+    [session(1, 7, null), noProject(2, 1), session(3, 8, 2)],
+    [
+      { lead: 1, members: [1, 2] },
+      { lead: 3, members: [3] },
+    ],
+  ],
+  [
     'a session whose dispatcher is not in the list reads as undispatched',
     [session(2, 7, 99), session(3, 7, 2)],
     [{ lead: 2, members: [2, 3] }],
@@ -105,18 +128,18 @@ test.each(rows)('buildTrees: %s', (_name, sessions, expected) => {
 // Bug: a consult question's session drawn on a delegate line (wrong colour, wrong side of the tree).
 // Tier: High (same pure structure; one case for the line a node hangs off).
 test('buildTrees: a consult session hangs off its asker by a consult line', () => {
-  const [tree] = buildTrees([session(1, 7, null), session(2, 7, 1, 'consult'), session(3, 7, 1)]);
+  const [tree] = buildTrees([
+    session(1, 7, null),
+    session(2, 7, 1, 'consult'),
+    session(3, 7, 1),
+    noProject(4, 1, 'consult'),
+  ]);
   expect(tree?.nodes.map((node) => [node.session.id, node.via, node.parentId])).toEqual([
     [uuid(1), null, null],
     [uuid(2), 'consult', uuid(1)],
     [uuid(3), 'delegate', uuid(1)],
+    [uuid(4), 'consult', uuid(1)],
   ]);
-});
-
-/** A session with no project: the chief of staff, as the hub marks it. */
-const noProject = (id: number, parent: number | null): SessionView => ({
-  ...session(id, null, parent),
-  noProject: true,
 });
 
 const orphan = (id: number, parent: number | null): SessionView => session(id, null, parent);
@@ -183,5 +206,74 @@ test.each(chiefRows)('buildChiefs: %s', (_name, sessions, only, expected) => {
       parent: e.parent === null ? null : uuid(e.parent),
       leads: ids(...e.leads),
     })),
+  );
+});
+
+// Bug: a no-project session that sits below a chief and started no lead (a consultant, a specialist)
+// is left off the chart, or an old finished one stays up for good, or a no-project session in a
+// project's tree is drawn a second time as a chief. Tier: High (which sessions the chart draws).
+test('buildChiefs: a no-project child of a chief is shown below it, unless it is old', () => {
+  const sessions = [
+    noProject(1, null),
+    session(2, 7, 1),
+    noProject(3, 1, 'consult'),
+    noProject(4, 1),
+    noProject(5, 4),
+    // a no-project session in a project's tree, which started a lead: a tree node, never a chief
+    session(6, 8, null),
+    noProject(7, 6),
+    session(9, 9, 7),
+  ];
+  const old = new Set([uuid(4)]);
+  const chiefs = buildChiefs(sessions, buildTrees(sessions), (s) => !old.has(s.id));
+  expect(
+    chiefs.map((chief) => [chief.session.id, chief.kids.map((kid) => [kid.session.id, kid.via])]),
+  ).toEqual([[uuid(1), [[uuid(3), 'consult']]]]);
+});
+
+// Bug: a dispatch into another project leaves the two trees side by side with no line between them,
+// or a lead under a chief gets a second line, or a line runs to a tree that is not shown. Tier: High
+// (which lines the chart draws, pure and table-driven).
+const linkRows: Array<
+  [
+    string,
+    Array<SessionView>,
+    /** Draws only this project's trees, as the Projects page does. */
+    number | undefined,
+    Array<{ from: number; to: number; via: 'delegate' | 'consult' }>,
+  ]
+> = [
+  [
+    'a cross-project dispatch is a line from the dispatcher, not the lead, to the lead',
+    [session(1, 7, null), session(2, 7, 1), session(3, 8, 2)],
+    undefined,
+    [{ from: 2, to: 3, via: 'delegate' }],
+  ],
+  [
+    'a lead started by a no-project session in a project tree is joined to that session',
+    [session(1, 7, null), noProject(2, 1), session(3, 8, 2, 'consult')],
+    undefined,
+    [{ from: 2, to: 3, via: 'consult' }],
+  ],
+  [
+    'a lead under a chief has the chief line only',
+    [noProject(1, null), session(2, 7, 1)],
+    undefined,
+    [],
+  ],
+  [
+    'with a project filter a line to a tree that is not shown is not drawn',
+    [session(1, 7, null), session(2, 8, 1)],
+    8,
+    [],
+  ],
+];
+
+test.each(linkRows)('buildLinks: %s', (_name, sessions, only, expected) => {
+  const trees = buildTrees(sessions).filter(
+    (tree) => only === undefined || tree.projectId === only,
+  );
+  expect(buildLinks(sessions, trees)).toEqual(
+    expected.map((e) => ({ from: uuid(e.from), to: uuid(e.to), via: e.via })),
   );
 });

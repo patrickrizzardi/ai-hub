@@ -11,8 +11,8 @@ import { useNow } from '@/lib/clock';
 
 import type { RunLayout } from './layout';
 import { layoutTrees } from './layout';
-import type { Chief, ProjectTree, RunState, Via } from './sessionTrees';
-import { buildChiefs, buildTrees, dispatcherOf, runState } from './sessionTrees';
+import type { Chief, Link, ProjectTree, RunState, Via } from './sessionTrees';
+import { buildChiefs, buildLinks, buildTrees, dispatcherOf, runState } from './sessionTrees';
 
 /** A tree stays up this long after its last session ran, so a finished run can be read before it leaves. */
 const RECENT_MS = 30 * 60_000;
@@ -31,9 +31,14 @@ export interface RunningSession {
   readonly state: RunState;
   readonly dispatched: boolean;
   readonly lead: boolean;
-  /** Null for a session with no project: a chief drawn above the trees it started. */
+  /** A session with no project drawn above the trees it started. */
+  readonly chief: boolean;
+  /** Null for a session with no project: a chief, a chief's kid, or a node in a project's tree. */
   readonly projectId: number | null;
-  /** The session this one hangs off: its dispatcher inside its tree, or the chief above a lead. */
+  /**
+   * The session this one hangs off: its dispatcher, whether in its own tree, in another project's
+   * tree (a lead), or the chief above a lead.
+   */
   readonly parentId: string | null;
   readonly via: Via | null;
 }
@@ -54,6 +59,7 @@ export interface Running {
   readonly retry: () => void;
   readonly trees: ReadonlyArray<ProjectTree>;
   readonly chiefs: ReadonlyArray<Chief>;
+  readonly links: ReadonlyArray<Link>;
   readonly layout: RunLayout;
   readonly scene: Scene;
   readonly sessions: ReadonlyMap<string, RunningSession>;
@@ -102,9 +108,10 @@ const reducedMotion = (): boolean =>
  * The Running view's data: every session over GET, kept live by the socket's pushed rows (one
  * cache, shared with the Sessions page) and its `flow` messages, grouped into one tree per project
  * lead and laid out. A tree is shown while any of its sessions is working or ran in the last half
- * hour, and a session with no project above it is shown while any tree under it is. `projectId`
- * keeps only that project's trees, and the chiefs above them: the Projects page's variant of the
- * same view.
+ * hour, and a session with no project above it is shown while any tree under it is, with the
+ * sessions with no project it started that ran in that half hour. A session with no project that a
+ * tree's session started is a node of that tree. `projectId` keeps only that project's trees, the
+ * chiefs above them and the lines between shown trees: the Projects page's variant of the same view.
  */
 export const useRunning = (projectId?: number): Running => {
   const all = useAllSessions();
@@ -141,18 +148,21 @@ export const useRunning = (projectId?: number): Running => {
     () => new Map<string, SessionView>((rows ?? []).map((row) => [row.id, row])),
     [rows],
   );
+  const cutoff = minute * 60_000 - RECENT_MS;
   const trees = useMemo(
     () =>
-      buildTrees(rows ?? []).filter((tree) => {
-        const cutoff = minute * 60_000 - RECENT_MS;
-        return (
+      buildTrees(rows ?? []).filter(
+        (tree) =>
           (projectId === undefined || tree.projectId === projectId) &&
-          tree.nodes.some((node) => isActive(node.session, cutoff))
-        );
-      }),
-    [rows, projectId, minute],
+          tree.nodes.some((node) => isActive(node.session, cutoff)),
+      ),
+    [rows, projectId, cutoff],
   );
-  const chiefs = useMemo(() => buildChiefs(rows ?? [], trees), [rows, trees]);
+  const chiefs = useMemo(
+    () => buildChiefs(rows ?? [], trees, (session) => isActive(session, cutoff)),
+    [rows, trees, cutoff],
+  );
+  const links = useMemo(() => buildLinks(rows ?? [], trees), [rows, trees]);
   const roots = useMemo(
     () => [...new Set(trees.map((tree) => topOf(tree.leadId, byId)))],
     [trees, byId],
@@ -168,7 +178,7 @@ export const useRunning = (projectId?: number): Running => {
     const out = new Map<string, RunningSession>();
     const add = (
       source: SessionView,
-      place: Pick<RunningSession, 'lead' | 'projectId' | 'parentId' | 'via'>,
+      place: Pick<RunningSession, 'lead' | 'chief' | 'projectId' | 'parentId' | 'via'>,
     ): void => {
       const entry = entries.get(source.id);
       const session = entry ?? source;
@@ -184,39 +194,53 @@ export const useRunning = (projectId?: number): Running => {
         ...place,
       });
     };
-    // a lead hangs off the chief that dispatched it, by a delegate line
+    // a lead hangs off the chief that dispatched it, by a delegate line, or off a dispatcher in
+    // another tree, by that session's own line
     const chiefOfLead = new Map(
       chiefs.flatMap((chief) => chief.leadIds.map((id) => [id, chief.session.id] as const)),
     );
+    const linkTo = new Map(links.map((link) => [link.to, link] as const));
     for (const chief of chiefs) {
       add(chief.session, {
         lead: false,
+        chief: true,
         projectId: null,
         parentId: chief.parentId,
         via: chief.parentId === null ? null : 'delegate',
       });
+      for (const kid of chief.kids) {
+        add(kid.session, {
+          lead: false,
+          chief: false,
+          projectId: null,
+          parentId: kid.parentId,
+          via: kid.via,
+        });
+      }
     }
     for (const tree of trees) {
       for (const node of tree.nodes) {
         const chiefId = chiefOfLead.get(node.session.id);
+        const link = linkTo.get(node.session.id);
+        const above =
+          chiefId === undefined ? undefined : { parentId: chiefId, via: 'delegate' as const };
+        const { parentId, via } =
+          above ?? (link === undefined ? node : { parentId: link.from, via: link.via });
         add(node.session, {
           lead: node.parentId === null,
-          projectId: tree.projectId,
-          parentId: chiefId ?? node.parentId,
-          via: chiefId === undefined ? node.via : 'delegate',
+          chief: false,
+          projectId: node.session.noProject ? null : tree.projectId,
+          parentId,
+          via,
         });
       }
     }
     return out;
-  }, [trees, chiefs, costed, byId, agentNames]);
+  }, [trees, chiefs, links, costed, byId, agentNames]);
 
-  const layout = useMemo(() => layoutTrees(trees, chiefs), [trees, chiefs]);
+  const layout = useMemo(() => layoutTrees(trees, chiefs, links), [trees, chiefs, links]);
   const scene = useMemo(
-    () =>
-      routeScene(layout.boxes, layout.delegates, layout.consults, (id) => {
-        const found = sessions.get(id);
-        return found === undefined ? 'a session' : found.agentName;
-      }),
+    () => routeScene(layout.boxes, layout, (id) => sessions.get(id)?.agentName ?? 'a session'),
     [layout, sessions],
   );
   const projectNames = useMemo(
@@ -242,6 +266,7 @@ export const useRunning = (projectId?: number): Running => {
     retry: () => inBackground(all.refetch()),
     trees,
     chiefs,
+    links,
     layout,
     scene,
     sessions,

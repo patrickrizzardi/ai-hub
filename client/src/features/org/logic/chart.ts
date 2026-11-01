@@ -218,7 +218,7 @@ export const sceneOf = (drawing: Drawing): DrawingScene => {
       }
     }
   });
-  const scene = routeScene(boxes, delegates, consults, nameOf);
+  const scene = routeScene(boxes, { delegates, consults }, nameOf);
   for (const line of scene.lines) {
     if (line.err !== undefined) {
       bad.add(line.from);

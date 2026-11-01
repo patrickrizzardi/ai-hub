@@ -448,15 +448,26 @@ const cRoutes = function* (
   }
 };
 
-/* Consult lines leave a side port; a seat's side ports are spread so no two lines share one. */
-const routeConsults = (
+/** A line routed out of the side of its boxes, whatever its kind. */
+interface SideLine {
+  readonly spec: LineSpec;
+  readonly kind: RoutedLine['kind'];
+}
+
+/*
+ * Side lines leave a side port; a seat's side ports are spread so no two lines share one. A consult
+ * is one by nature. A delegate is one when its target is not below it, such as a dispatch from one
+ * project's tree into another's.
+ */
+const routeSideLines = (
   ctx: Context,
-  consults: ReadonlyArray<LineSpec>,
+  sideLines: ReadonlyArray<SideLine>,
   nameOf: (id: string) => string,
   sink: Sink,
 ): void => {
   const { lines, errors, detours } = sink;
-  const plans = consults.map((spec) =>
+  const kinds = new Map(sideLines.map(({ spec, kind }) => [spec.id, kind]));
+  const plans = sideLines.map(({ spec }) =>
     planConsult(spec, boxOf(ctx.boxes, spec.from), boxOf(ctx.boxes, spec.to)),
   );
   spreadSidePorts(plans, ctx.boxes);
@@ -468,9 +479,10 @@ const routeConsults = (
     const xb = plan.toSide === 'l' ? target.x : target.x + target.w;
     const y1 = source.y + source.h / 2 + plan.fromOffset;
     const y2 = target.y + target.h / 2 + plan.toOffset;
+    const kind = kinds.get(plan.spec.id) ?? 'consult';
     const base = {
       id: plan.spec.id,
-      kind: 'consult' as const,
+      kind,
       from: plan.spec.from,
       to: plan.spec.to,
     };
@@ -485,7 +497,7 @@ const routeConsults = (
         },
         side,
       );
-    const err = `The consult line from ${nameOf(plan.spec.from)} to ${nameOf(plan.spec.to)} has no clear path: another seat or line is in the way.`;
+    const err = `The ${kind} line from ${nameOf(plan.spec.from)} to ${nameOf(plan.spec.to)} has no clear path: another seat or line is in the way.`;
     const planned = firstClear(
       ctx,
       plan.mode === 'Z' ? zRoutes(xa, xb, y1, y2) : cRoutes({ xa, xb, y1, y2 }, plan.fromSide),
@@ -518,20 +530,37 @@ const routeConsults = (
   }
 };
 
+/** The lines to route, by how they leave their boxes. */
+export interface SceneLines {
+  /** Down from the bottom of the parent to the top of a child below it. */
+  readonly delegates: ReadonlyArray<LineSpec>;
+  /** Out of a side of each box, in any direction. */
+  readonly consults: ReadonlyArray<LineSpec>;
+  /** Delegates drawn out of a side because their target is not below them. */
+  readonly across?: ReadonlyArray<LineSpec>;
+}
+
 /**
- * Routes every delegate and consult line between `boxes`. Delegates are routed first (they own the
- * lanes under their parent), then consults. `nameOf` words the errors.
+ * Routes every line between `boxes`. Delegates are routed first (they own the lanes under their
+ * parent), then the side lines: the consults and the across delegates. `nameOf` words the errors.
  */
 export const routeScene = (
   boxes: Readonly<Record<string, Box>>,
-  delegates: ReadonlyArray<LineSpec>,
-  consults: ReadonlyArray<LineSpec>,
+  { delegates, consults, across = [] }: SceneLines,
   nameOf: (id: string) => string,
 ): Scene => {
   const ctx: Context = { boxes, ids: Object.keys(boxes), taken: [] };
   const sink: Sink = { lines: [], errors: [], detours: [] };
   routeDelegates(ctx, delegates, nameOf, sink);
-  routeConsults(ctx, consults, nameOf, sink);
+  routeSideLines(
+    ctx,
+    [
+      ...consults.map((spec) => ({ spec, kind: 'consult' as const })),
+      ...across.map((spec) => ({ spec, kind: 'delegate' as const })),
+    ],
+    nameOf,
+    sink,
+  );
   return { boxes, lines: sink.lines, errors: sink.errors, detours: sink.detours };
 };
 
