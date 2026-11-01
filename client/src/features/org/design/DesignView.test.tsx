@@ -204,6 +204,21 @@ const drawBox = (from: { x: number; y: number }, to: { x: number; y: number }): 
   });
 };
 
+const rightDrag = (from: { x: number; y: number }, to: { x: number; y: number }): void => {
+  const canvas = screen.getByRole('application', { name: /Org chart canvas/ });
+  const press = (type: string, x: number, y: number): PointerEvent =>
+    new PointerEvent(type, { clientX: x, clientY: y, button: 2, pointerId: 1, bubbles: true });
+  act(() => {
+    fireEvent(canvas, press('pointerdown', from.x, from.y));
+  });
+  act(() => {
+    fireEvent(canvas, press('pointermove', to.x, to.y));
+  });
+  act(() => {
+    fireEvent(canvas, press('pointerup', to.x, to.y));
+  });
+};
+
 const lineWrites = (requests: Array<Recorded>): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
 
@@ -274,6 +289,26 @@ test('a line from You attaches a seat, a second is refused, and removing it leav
   expect(hub.requests.some((r) => r.method === 'DELETE' && r.path === '/org/owner-lines/1')).toBe(
     true,
   );
+});
+
+// Bug: the right button does nothing on the canvas (no way to pan with a mouse now that a plain drag
+// selects), or it pans and then opens the browser's menu, or it draws a selection rectangle.
+// Tier: Medium (user flow).
+test('a right-button drag pans the canvas without selecting, and the browser menu stays shut', async () => {
+  const hub = fakeHub('unused');
+  render(<Harness transport={hub.transport} />);
+  const planner = await screen.findByRole('button', { name: 'planner seat' });
+  const layer = planner.closest('[style*="translate"]');
+  expect(layer).not.toBeNull();
+  const before = (layer as HTMLElement).style.transform;
+
+  rightDrag({ x: 700, y: 600 }, { x: 560, y: 520 });
+
+  expect((layer as HTMLElement).style.transform).not.toBe(before);
+  expect(screen.queryByRole('heading', { name: /seats? selected/ })).toBeNull();
+  const canvas = screen.getByRole('application', { name: /Org chart canvas/ });
+  // fireEvent answers false when the handler called preventDefault
+  expect(fireEvent.contextMenu(canvas)).toBe(false);
 });
 
 // Bug: a rectangle on empty canvas pans instead of selecting, the group panel never appears, or a

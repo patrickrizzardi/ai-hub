@@ -158,7 +158,7 @@ const Editor = ({
         <Panel tone="work" aria-label="Org chart canvas">
           <LineLegend
             transitive
-            hint="Drag a seat to move it · drag empty space to select several · Space+drag pans · drag from a handle to draw a line · click a line to edit it"
+            hint="Drag a seat to move it · drag empty space to select several · right-drag or Space+drag pans · drag from a handle to draw a line · click a line to edit it"
           />
           <div className="relative min-h-0 flex-1">
             <ChartCanvas
