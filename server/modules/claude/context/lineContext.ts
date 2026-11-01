@@ -3,6 +3,7 @@ import { sequelize } from '../../../database/models';
 import type { AgentView } from '../../../../shared/validation/Agent';
 import type { LineContextBlock } from '../../../../shared/validation/ContextBreakdown';
 import { chainOfCommand, consultReach, delegateReach, delegatorReach } from '../../org/reach';
+import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
 import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';
@@ -17,14 +18,20 @@ import type { ContextPiece } from './piece';
  * a seat with nothing to say, gets no block.
  *
  * A block is built when a session starts (buildLineContext) and stored with the session
- * (sessions.lineContext). Every turn of the session is sent the stored blocks, and its breakdown
- * shows them, so a chart edit reaches the sessions started after it and no earlier one. Each
- * block's `tokens` is its text measured with the token meter, once per distinct text per process
- * (measureFixed keeps the counts by text), so a start whose chart was seen before measures nothing;
- * null when the meter failed, which the breakdown shows as pending.
+ * (sessions.lineContext) as its title and its markdown body, with no heading that repeats the
+ * title. Every turn of the session is sent the stored blocks, and its breakdown shows them, so a
+ * chart edit reaches the sessions started after it and no earlier one. The tag a block is wrapped
+ * in (BLOCKS) is applied when the prompt is composed (lineContextPieces), never stored, so a block
+ * stored before the wrapper existed, whose text begins with a `## <title>` line, comes out the same
+ * as a new one, without the heading. Each block's `tokens` is its stored text measured with the
+ * token meter, once per distinct text per process (measureFixed keeps the counts by text), so a
+ * start whose chart was seen before measures nothing; null when the meter failed, which the
+ * breakdown shows as pending. It is the label a UI shows beside the block: the breakdown counts
+ * the body as sent, with the wrapper, and does not read it.
  *
  * Adding a block, for a line type or behaviour a later part builds, is one small function and one
- * line in BLOCKS. The function takes the agent's seat and returns the block's title and text, or
+ * line in BLOCKS, with the tag the block's text is wrapped in (kebab-case, naming what the block is
+ * for). The function takes the agent's seat and returns the block's title and markdown body, or
  * null when the seat has nothing to say; it reads whatever it needs of the chart itself, as
  * `delegateBlock` does. The key it is registered under is the block's `kind`, and the order of the
  * keys is the order the blocks are sent in. Nothing else changes: the pieces, the stored record,
@@ -63,8 +70,6 @@ const ownerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> 
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       ...opening,
       `When ${who} starts you directly, do the task you were given and nothing wider.`,
       'You report up; you never assign work up.',
@@ -92,8 +97,6 @@ const delegateBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nul
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'Your seat in the org chart lets you dispatch these agents, and only these:',
       '',
       ...targets.map(describedLine),
@@ -121,8 +124,6 @@ const chainBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> 
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'Above you, nearest first:',
       '',
       `- ${dispatcher.name} (agentId ${dispatcher.agentId})${about(dispatcher)}: your dispatcher. ` +
@@ -162,8 +163,6 @@ const consultBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'Your seat in the org chart lets you ask these agents questions, and only these:',
       '',
       ...targets.map(describedLine),
@@ -186,8 +185,6 @@ const askBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null> =>
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'These agents may dispatch you:',
       '',
       ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
@@ -207,8 +204,6 @@ const answerBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null>
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'An agent you dispatched can ask you a question with ask_agent, and it is blocked until you ' +
         'answer. wait_for_agents returns early with the question and its questionId, and returns ' +
         'at once while a question is open. When you are not waiting, the question reaches you in ' +
@@ -226,8 +221,6 @@ const approveBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'These agents send you a back brief before they start, because their delegate line from ' +
         'your seat asks for one:',
       '',
@@ -253,8 +246,6 @@ const backBriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | nu
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'When one of these agents dispatches you, your first run is a back brief:',
       '',
       ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
@@ -279,8 +270,6 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   return {
     title,
     text: [
-      `## ${title}`,
-      '',
       'When one of these agents dispatched you, your closing reply goes to that agent:',
       '',
       ...targets.map(({ name, agentId: id }) => `- ${name} (agentId ${id})`),
@@ -292,16 +281,18 @@ const debriefBlock = async ({ userId, agentId }: Seat): Promise<BlockText | null
   };
 };
 
-const BLOCKS: Record<string, (seat: Seat) => Promise<BlockText | null>> = {
-  owner: ownerBlock,
-  chain: chainBlock,
-  delegate: delegateBlock,
-  approve: approveBlock,
-  consult: consultBlock,
-  ask: askBlock,
-  backBrief: backBriefBlock,
-  answer: answerBlock,
-  debrief: debriefBlock,
+// Each block by its kind: the tag its text is wrapped in (wrapPart, platformPrompt.ts) and the
+// function that builds it. The order of the keys is the order the blocks are sent in.
+const BLOCKS: Record<string, { tag: string; build: (seat: Seat) => Promise<BlockText | null> }> = {
+  owner: { tag: 'reports-to', build: ownerBlock },
+  chain: { tag: 'chain-of-command', build: chainBlock },
+  delegate: { tag: 'can-dispatch', build: delegateBlock },
+  approve: { tag: 'back-briefs-to-approve', build: approveBlock },
+  consult: { tag: 'can-consult', build: consultBlock },
+  ask: { tag: 'can-ask', build: askBlock },
+  backBrief: { tag: 'your-back-brief', build: backBriefBlock },
+  answer: { tag: 'questions-from-agents', build: answerBlock },
+  debrief: { tag: 'closing-reply', build: debriefBlock },
 };
 
 // The blocks the agent's seat gets now, in BLOCKS order, each with its measured token count.
@@ -310,7 +301,7 @@ export const buildLineContext = async (
 ): Promise<Array<LineContextBlock>> => {
   const seat = { userId: agent.userId, agentId: agent.id };
   const built = await Promise.all(
-    Object.entries(BLOCKS).map(async ([kind, build]) => {
+    Object.entries(BLOCKS).map(async ([kind, { build }]) => {
       const block = await build(seat);
       return block === null ? [] : [{ kind, ...block }];
     }),
@@ -321,14 +312,34 @@ export const buildLineContext = async (
   return drafts.map((draft) => ({ ...draft, tokens: measured.of(draft.text) }));
 };
 
-// The blocks as the pieces composeContext returns. A block's count is its whole text, so the piece
-// has no introduction or joins of its own to add.
+// A kind no longer registered in BLOCKS (a block removed after a session stored it) is still sent,
+// under its kind written as a tag, so a resumed session is never broken by a later release.
+const tagOf = (kind: string): string =>
+  BLOCKS[kind]?.tag ?? kind.replaceAll(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
+
+// A block's body: its stored text without a leading `## <title>` line and the blank line after it.
+// Blocks stored before the tag became the title begin with that line; the tag now says it, so it
+// is dropped when the block is wrapped, and a block stored without it comes through unchanged.
+const bodyOf = ({ title, text }: LineContextBlock): string => {
+  const heading = `## ${title}\n`;
+  return text.startsWith(heading) ? text.slice(heading.length).replace(/^\n+/, '') : text;
+};
+
+// The blocks as the pieces composeContext returns, each wrapped in its tag when composed, so a block
+// stored before the wrapper existed and one stored after it come out the same. The body is the
+// piece's `fixedText`, measured as sent, and its count is not the block's stored `tokens`: a block
+// stored with its heading line was counted with it.
 export const lineContextPieces = (blocks: Array<LineContextBlock>): Array<ContextPiece> =>
-  blocks.map((block) => ({
-    part: { source: 'lineContext', kind: block.kind, text: block.text },
-    label: block.title,
-    tokens: block.tokens,
-    entries: [],
-    fixedText: '',
-    joins: 0,
-  }));
+  blocks.map((block) => {
+    const tag = tagOf(block.kind);
+    const body = bodyOf(block);
+    return {
+      part: { source: 'lineContext', kind: block.kind, text: wrapPart(tag, body) },
+      label: block.title,
+      tokens: 0,
+      entries: [],
+      fixedText: body,
+      joins: 0,
+      tag,
+    };
+  });

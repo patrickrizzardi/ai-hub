@@ -80,11 +80,13 @@ export const PerUseItemSchema = v.object({
  * One block of the hub's text about the agent's place in the org chart (claude/context/lineContext.ts),
  * sent in the system prompt. `kind` names the block (the key it is registered under in lineContext.ts's BLOCKS, such as
  * 'owner' or 'delegate'), `title` is what a UI
- * labels it with, `text` is exactly what the model reads, and `tokens` is that text measured on its
- * own (null when the measuring failed), without the separator joining it to the part before it,
- * which the matching item's `tokens` adds. A session stores its blocks when it starts
- * (sessions.lineContext), so a session's breakdown shows what it was sent, not what the chart says
- * now.
+ * labels it with, `text` is the block's markdown body as stored (a block stored before the prompt
+ * wrapped its parts in tags may begin with a `## <title>` line, which the prompt leaves out), and
+ * `tokens` is that stored text measured on its own (null when the measuring failed). The model reads
+ * the body inside the block's tag, wrapped when the prompt is composed; the matching item's
+ * `tokens` counts that, with the wrapper and the separator joining it to the part before it.
+ * A session stores its blocks when it starts (sessions.lineContext), so a session's breakdown
+ * shows what it was sent, not what the chart says now.
  */
 export const LineContextBlockSchema = v.object({
   kind: v.string(),

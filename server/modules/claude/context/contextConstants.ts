@@ -1,5 +1,6 @@
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { ClaudeModel } from '../usage';
+import { wrapPart } from '../platformPrompt';
 import { measureHubToolTokens, measureTokens } from '../tokenMeter';
 import { hubToolsToMeasure } from '../tools';
 import type { HubToolLimits } from '../tools/settings';
@@ -134,9 +135,17 @@ export const measureHubTools = async (
   }
 };
 
+// The text a tag's wrapper is measured on: the wrapper around one token. What the wrapper costs
+// is this text's count less that one token (MeasuredTexts.wrapper), the tags and both line breaks
+// together, so how the tokenizer joins a tag to its line break is measured, not assumed.
+export const wrapperProbe = (tag: string): string => wrapPart(tag, ONE);
+
 export interface MeasuredTexts {
   // the count of a text asked for, as the model reads it inside a system prompt
   of: (text: string) => number | null;
+  // what wrapping a body in this tag adds (wrapPart): the open and close tags and the two line
+  // breaks; null when unmeasured, or when the tag's wrapperProbe was not among the texts asked for
+  wrapper: (tag: string) => number | null;
   // the cost of one join; null when it could not be measured
   breakTokens: number | null;
 }
@@ -159,6 +168,10 @@ export const measureFixed = async (texts: Array<string>): Promise<MeasuredTexts>
   const joined = counts.get(JOINED) ?? null;
   return {
     of: (text) => counts.get(text) ?? null,
+    wrapper: (tag) => {
+      const probe = counts.get(wrapperProbe(tag)) ?? null;
+      return probe === null || one === null ? null : probe - one;
+    },
     breakTokens: one === null || joined === null ? null : joined - 2 * one,
   };
 };

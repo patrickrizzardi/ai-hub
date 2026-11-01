@@ -6,7 +6,8 @@ import { runbookIndex } from './runbookIndex';
 
 /*
  * Everything the hub injects into an agent's system prompt, after the agent's own definition
- * (which is sent as written and is not a piece here; platformPrompt.ts puts it in front of these).
+ * (which is sent as written inside its own tag and is not a piece here; platformPrompt.ts puts it
+ * in front of these).
  *
  * Order, most stable first: runbooks, ALWAYS rules, the org chart line context, then GLOB and
  * RELEVANCE rules in the conversation as they are triggered.
@@ -17,6 +18,9 @@ import { runbookIndex } from './runbookIndex';
  *   2. alwaysRules (alwaysRules.ts): the agent's ALWAYS rules, each by name with its full content
  *   3. lineContext (lineContext.ts): the hub's text about the agent's own lines in the org chart,
  *      one piece per block, built once when the session starts and stored with it
+ *
+ * Each is returned wrapped in one XML tag that names it (runbooks, always-rules, and one per line
+ * context block), with markdown inside and no nested tags (wrapPart, platformPrompt.ts).
  *
  * All three are fixed for the whole session, and they are the whole system prompt. The two kinds
  * after them are never part of it: they enter the conversation after the stable prefix, once per

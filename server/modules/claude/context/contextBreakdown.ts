@@ -25,7 +25,7 @@ import { projectsRoot } from '../../projects/workspace';
 import { hubSettings } from '../../settings/hubSettings';
 import { hubToolLimits } from '../tools/settings';
 import type { HubSettingValues } from '../../../../shared/validation/HubSettings';
-import { composeSystemPrompt } from '../platformPrompt';
+import { AGENT_TAG, composeSystemPrompt } from '../platformPrompt';
 import type { PromptPart } from '../platformPrompt';
 import { composeContext } from './composeContext';
 import type { ContextInput } from './composeContext';
@@ -40,6 +40,7 @@ import {
   measureHubTools,
   SAMPLE_WORKSPACE_ID,
   TOOL_PLACEHOLDER_TOKENS,
+  wrapperProbe,
 } from './contextConstants';
 import type { MeasuredTexts } from './contextConstants';
 import { isGlobRule } from './globRules';
@@ -56,7 +57,11 @@ import { isRelevanceRule, RULES_BLOCK_JOINS, RULES_BLOCK_TEXTS } from './relevan
  * those pieces, in that order), so the items are the parts a turn sends and cannot drift from
  * them. The breakdown carries the counts and no text: stored counts from the rows (a runbook's
  * headerTokens, a rule's contentTokens, an agent's definitionTokens and toolsTokens) plus the
- * constants of contextConstants.ts. The same assembly also yields each item's text, for the
+ * constants of contextConstants.ts. Each part of the system prompt is wrapped in a tag that names
+ * it (wrapPart, platformPrompt.ts), and a stored count is of the text inside the tag, so a part's
+ * count adds the wrapper (the tags and their two line breaks), measured like the hub's other texts;
+ * a hub block, measured whole, and a line context block, whose body is measured as sent, carry
+ * theirs in the measurement. The same assembly also yields each item's text, for the
  * agent's prompt read (buildPromptText, shared/validation/PromptText.ts): the text of the parts a
  * turn sends, the hub tools' definitions, the built-in tool names, and none for what the CLI owns
  * (its system line, the environment block).
@@ -126,7 +131,8 @@ const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemCo
       draft: {
         kind: 'agent',
         label: 'Agent definition',
-        tokens: total([agent.definitionTokens, lead]),
+        // the stored count is of the definition alone; the tag around it is counted beside it
+        tokens: total([agent.definitionTokens, measured.wrapper(AGENT_TAG), lead]),
       },
       text: part.text,
     };
@@ -138,9 +144,10 @@ const systemItem = (part: PromptPart, { piece, agent, measured, lead }: SystemCo
       label: piece.label,
       tokens: total([
         piece.tokens,
-        // a line context block's count is its whole text: it has no introduction to measure
         piece.fixedText === '' ? 0 : measured.of(piece.fixedText),
         measured.breakTokens === null ? null : piece.joins * measured.breakTokens,
+        // every stored count is of the inner text; the tag around it is counted beside them
+        measured.wrapper(piece.tag),
         lead,
       ]),
       entries: piece.entries,
@@ -324,10 +331,16 @@ const compose = (
       WAKE_UP_FIXED_TEXT,
       RUN_NUDGE_MESSAGE,
       CONTEXT_NUDGE_MESSAGE,
+      // a hub block is measured whole, wrapper included; every other part is its stored counts, its
+      // fixed text and the wrapper of its tag
       ...parts.flatMap((part) => {
         if (part.source === 'hub') return [part.text];
+        if (part.source === 'agent') return [wrapperProbe(AGENT_TAG)];
         const piece = pieces.find((candidate) => candidate.part === part);
-        return piece === undefined || piece.fixedText === '' ? [] : [piece.fixedText];
+        if (piece === undefined) return [];
+        return piece.fixedText === ''
+          ? [wrapperProbe(piece.tag)]
+          : [piece.fixedText, wrapperProbe(piece.tag)];
       }),
     ],
   };

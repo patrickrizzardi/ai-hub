@@ -9,9 +9,9 @@ import { contextItemKind } from './ContextBreakdown';
  * stay lean.
  *
  * `text` is what the model is sent for the item, exactly, for the items the hub writes or stores:
- * 'hub', 'agent', 'runbooks', 'rules' and 'lineContext' (the system prompt's parts, which joined by
- * a blank line are the system prompt), and 'hubTools' (each tool's name, description and input
- * schema as a run serves them to the CLI). 'tools' holds the agent's built-in tool names, one per
+ * 'hub', 'agent', 'runbooks', 'rules' and 'lineContext' (the system prompt's parts, each wrapped in
+ * the XML tag that names it, which joined by a blank line are the system prompt), and 'hubTools'
+ * (each tool's name, description and input schema as a run serves them to the CLI). 'tools' holds the agent's built-in tool names, one per
  * line, or null when it has none: the schemas behind them belong to the Claude Code CLI. 'cli' and
  * 'environment' have no text (null): the CLI writes them, and the hub only counts them.
  *

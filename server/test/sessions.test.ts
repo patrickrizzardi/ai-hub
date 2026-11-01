@@ -836,8 +836,9 @@ describe("an agent's runbooks and rules in its system prompt", () => {
   // Medium tier (the dispatch flow). Bug caught: an agent's runbooks or ALWAYS rules never reach the
   // turn, reach it out of name order, ahead of the definition or rules ahead of runbooks (which
   // reorders the cached prefix), a rule cut short, a runbook carrying its body, which this session
-  // cannot see by design, a GLOB or RELEVANCE rule leaking into the prompt, or a rules section sent
-  // for an agent that has no ALWAYS rule.
+  // cannot see by design, a GLOB or RELEVANCE rule leaking into the prompt, a rules section sent
+  // for an agent that has no ALWAYS rule, or a part sent outside its tag (the definition outside
+  // agent-definition, the rules in the `rules` tag a relevance rule is appended in).
   test(
     'sends the definition, the runbook names by name, then the ALWAYS rules in full by name, nothing else',
     async () => {
@@ -845,13 +846,13 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       const { options, text } = await promptOf(u);
       expect(options.systemPrompt).toBe('You are Helper.');
       const order = [
-        'You are Helper.',
-        '## Runbooks',
+        '<agent-definition>\nYou are Helper.\n</agent-definition>',
+        '<runbooks>\nThese are the runbooks you have',
         'Alpha backups',
         'How Alpha backups are done',
         'Zulu deploys',
         'How Zulu deploys are done',
-        '## Rules',
+        '<always-rules>\nThese rules always apply',
         'Alpha tone',
         'Keep a calm tone.\n\nNever use alphaword.',
         'Zeta replies',
@@ -859,6 +860,8 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       ].map((needle) => text.indexOf(needle));
       expect(order.every((at) => at >= 0)).toBe(true);
       expect(order).toEqual([...order].sort((a, b) => a - b));
+      expect(text).not.toContain('<rules>');
+      expect(text).not.toContain('## Runbooks');
       for (const absent of [
         'bodyonly',
         'Glob rule',
@@ -884,7 +887,7 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       expect(onlyTriggered.status).toBe(200);
       const without = await promptOf(u);
       expect(without.options.context.map((part) => part.source)).toEqual(['runbookIndex']);
-      expect(without.text).not.toContain('## Rules');
+      expect(without.text).not.toContain('<always-rules>');
       expect(without.text).not.toContain('zetaword');
       expect(without.text).not.toContain('alphaword');
     },
@@ -923,9 +926,11 @@ describe("an agent's runbooks and rules in its system prompt", () => {
       }
       // the rules section is its introduction, then exactly the measured texts, in the order sent
       const rulesPart = options.context.find((part) => part.source === 'alwaysRules');
-      expect(rulesPart?.text.endsWith(always.map((id) => contents.get(id)).join('\n\n'))).toBe(
-        true,
-      );
+      expect(
+        rulesPart?.text.endsWith(
+          `${always.map((id) => contents.get(id)).join('\n\n')}\n</always-rules>`,
+        ),
+      ).toBe(true);
       for (const id of always) {
         const stored = await h.api(u.user, 'GET', `/api/v1/rules/${id}`);
         expect(stored.json.contentTokens).toBe(fakeCount(contents.get(id) ?? ''));

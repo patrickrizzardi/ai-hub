@@ -169,6 +169,8 @@ beforeAll(async () => {
   h = await startHarness({
     runner: stubRunner,
     measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    // the built-in tool schemas belong to the CLI, which a test does not boot
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
     measureHubToolTokens: async (tools) => {
       measuredHubTools.push(tools.map((tool) => tool.description));
       return Promise.resolve(777);
@@ -1487,8 +1489,9 @@ describe("the hub tools in an agent's context breakdown", () => {
   // Medium tier (the owner reads the text behind each budget bullet). Bug caught: the prompt read
   // composing its text separately from a real turn (so the owner reads text the model was not
   // sent, in another order or with a piece missing), items that differ from the breakdown's in
-  // order, label or count, a hub tool shown as a summary instead of its served definition, or text
-  // invented for what the CLI owns.
+  // order, label or count, a hub tool shown as a summary instead of its served definition, text
+  // invented for what the CLI owns, or a part's wrapper sent but not counted (the system items
+  // adding up to less than the text a run is sent).
   test(
     "the prompt read returns the breakdown's items in order with the text a run is sent",
     async () => {
@@ -1501,11 +1504,19 @@ describe("the hub tools in an agent's context breakdown", () => {
         roleIds: [],
       });
       expect(rule.status).toBe(201);
+      const runbook = await h.api(w.user, 'POST', '/api/v1/runbooks', {
+        name: 'Ship it',
+        description: 'How a release goes out',
+        content: 'Body the index leaves out.',
+      });
+      expect(runbook.status).toBe(201);
       const updated = await h.api(w.user, 'PUT', `/api/v1/agents/${w.manager}`, {
         ...agentBody('Manager', ['Read', ...HUB_TOOLS], [w.alpha]),
         ruleIds: [rule.json.id],
+        runbookIds: [runbook.json.id],
       });
       expect(updated.status).toBe(200);
+      await (await import('../modules/library/tokenCounts')).measureMissing();
 
       const { contextBreakdown } = (await h.api(w.user, 'GET', `/api/v1/agents/${w.manager}`))
         .json as { contextBreakdown: ContextBreakdown };
@@ -1527,6 +1538,7 @@ describe("the hub tools in an agent's context breakdown", () => {
         'cli',
         'hub',
         'agent',
+        'runbooks',
         'rules',
         // the seat's owner line and its delegate line
         'lineContext',
@@ -1544,7 +1556,17 @@ describe("the hub tools in an agent's context breakdown", () => {
           .map((item) => item.text)
           .join(PROMPT_SEPARATOR),
       ).toBe(composeSystemPrompt(run.options.systemPrompt, run.options.context).text);
-      expect(byKind('agent')[0]?.text).toBe('You are Manager.');
+      // the stub meter counts characters, so the system items must add up to the length of that
+      // text, tags and breaks included (one runbook: its break is a blank line, as a join is priced)
+      expect(contextBreakdown.complete).toBe(true);
+      expect(
+        items
+          .filter((item) => systemKinds.includes(item.kind))
+          .reduce((sum, item) => sum + (item.tokens ?? Number.NaN), 0),
+      ).toBe(composeSystemPrompt(run.options.systemPrompt, run.options.context).text.length);
+      expect(byKind('agent')[0]?.text).toBe(
+        '<agent-definition>\nYou are Manager.\n</agent-definition>',
+      );
       expect(byKind('rules')[0]?.text).toContain('Answer in one sentence.');
 
       const hubText = byKind('hubTools')[0]?.text ?? '';
@@ -1571,7 +1593,9 @@ describe("the hub tools in an agent's context breakdown", () => {
   // off, or not told which dispatching agent wants it; or a later chart edit rewriting what a
   // session already started was sent or granted, whether read from its breakdown or sent again when
   // it is resumed (text and tools disagreeing). Owner line: a seat with one not told who it reports
-  // to, by the owner's name, or told it before the line is drawn.
+  // to, by the owner's name, or told it before the line is drawn. Wrapper: a block sent outside its
+  // tag, or one stored with its `## title` line (a session started before the tags) sent with the
+  // heading beside the tag, or no longer sent.
   test(
     'a started session is sent the text about its own delegate lines and keeps it when the chart changes',
     async () => {
@@ -1588,11 +1612,15 @@ describe("the hub tools in an agent's context breakdown", () => {
       const original = lineText(first) ?? '';
       expect(original).toContain(`- Worker (agentId ${w.worker})`);
       const before = await breakdownOf(first.sessionId);
+      // stored as the body alone; the tag is put around it when the prompt is composed
+      const body = before.lineContext[0]?.text ?? '';
+      expect(body).not.toStartWith('##');
+      expect(original).toBe(`<can-dispatch>\n${body}\n</can-dispatch>`);
       expect(before.lineContext[0]).toEqual({
         kind: 'delegate',
         title: 'Agents you can dispatch',
-        text: original,
-        tokens: original.length,
+        text: body,
+        tokens: body.length,
       });
       // a seat with delegate lines is also told its agents may ask it questions
       expect(before.lineContext.map((block) => block.kind)).toEqual(['delegate', 'answer']);
@@ -1612,7 +1640,7 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(await debriefOf()).toBeUndefined();
       // the stub meter counts characters, and the item adds the one join to the part before it
       const item = before.items.find((candidate) => candidate.kind === 'lineContext');
-      expect(item?.tokens).toBeGreaterThan(original.length);
+      expect(item?.tokens).toBe(original.length + PROMPT_SEPARATOR.length);
       expect(before.upFrontTokens).toBe(
         before.items.reduce((sum, candidate) => sum + (candidate.tokens ?? 0), 0),
       );
@@ -1629,6 +1657,17 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(ownerLine.status).toBe(201);
       release('line-first');
       await until(() => (first.finished ? true : undefined));
+      // a session started before the tags stored its blocks with their `## title` line
+      const { default: Session } = await import('../database/models/Session');
+      await Session.update(
+        {
+          lineContext: before.lineContext.map((block) => ({
+            ...block,
+            text: `## ${block.title}\n\n${block.text}`,
+          })),
+        },
+        { where: { id: first.sessionId } },
+      );
       const second = await startOwn(w.user, w.manager, w.alpha, 'GATE line-second');
       expect(lineText(second)).toContain(`- Tester (agentId ${tester})`);
 
@@ -1637,10 +1676,15 @@ describe("the hub tools in an agent's context breakdown", () => {
       socket.send({ type: 'send', sessionId: first.sessionId, text: 'GATE line-again' });
       const resumed = await until(() => runs.find((run) => run.prompt === 'GATE line-again'));
       await socket.close();
+      // the old-style block comes out as the one wrapped part, its heading not repeated
       expect(lineText(resumed)).toBe(original);
       expect(second.options.hubTools?.names).toContain('mcp__hub__consult_agent');
       expect(resumed.options.hubTools?.names).toEqual(first.options.hubTools?.names);
-      expect((await breakdownOf(first.sessionId)).lineContext[0]?.text).toBe(original);
+      const reread = await breakdownOf(first.sessionId);
+      expect(reread.lineContext[0]?.text).toBe(`## Agents you can dispatch\n\n${body}`);
+      expect(reread.items.find((candidate) => candidate.kind === 'lineContext')?.tokens).toBe(
+        item?.tokens,
+      );
       const stored = (await breakdownOf(second.sessionId)).lineContext;
       expect(stored.find((block) => block.kind === 'delegate')?.text).toContain('Tester');
       const { default: User } = await import('../database/models/User');
@@ -1648,8 +1692,6 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(stored[0]).toMatchObject({ kind: 'owner', title: 'Who you report to' });
       expect(stored[0]?.text).toBe(
         [
-          '## Who you report to',
-          '',
           `You report to ${name}, the person who owns this hub. Call them ${name}.`,
           `When ${name} starts you directly, do the task you were given and nothing wider.`,
           'You report up; you never assign work up.',

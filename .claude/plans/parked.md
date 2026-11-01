@@ -120,7 +120,13 @@
   and with Read, Bash, a runbook and an always-on rule, on haiku, sonnet, opus and fable (the user's
   message, 10 tokens, taken out); measured again on 2026-10-29 through a hub turn and the agent GET
   (12 runs on SDK 0.3.311 and 12 on 0.3.312, which a reinstall in the worktree installed while
-  this was being measured: all gap 0 with the same constants). The numbers the CLI owns are literals in `contextConstants.ts`, because the
+  this was being measured: all gap 0 with the same constants). Measured again on 2026-11-01, on SDK
+  0.3.312 and haiku only, with the system prompt's parts wrapped in tags (each wrapper counted as a
+  measured text of its own): a constant gap of 4 tokens, a real turn above the breakdown, the same
+  for an agent with no tools and no project, with only a runbook, with only a rule, and with Read,
+  Bash, a runbook and a rule; the code before the tags read 4 for the no-tools agent and 6 for the
+  last. The 4 is not the wrapper's, and which constant moved (the environment block, its date, the
+  model behind the alias) was not isolated, so gap 0 above no longer holds today. The numbers the CLI owns are literals in `contextConstants.ts`, because the
   token meter cannot see them: the system line (28), 23 more tokens that a real turn reports and a
   copy of its request sent through a proxy does not (cause not found; constant across every agent
   measured), the placeholder tool (83, added whenever an agent has tools, not when it has none), the
