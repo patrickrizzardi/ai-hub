@@ -16,6 +16,8 @@ afterEach(cleanup);
 
 const newId = '33333333-3333-4333-8333-333333333333';
 const chiefId = '55555555-5555-4555-8555-555555555555';
+const noProjectId = '66666666-6666-4666-8666-666666666666';
+const crossId = '77777777-7777-4777-8777-777777777777';
 
 // Bug: a session the hub pushes after load never gets a node and a line on the chart, or a flow
 // message animates the wrong line or the wrong way, so the chart stops showing who is talking to
@@ -81,6 +83,30 @@ test('a pushed session adds its node and line, and a flow message travels the ri
   expect(screen.getByRole('link', { name: /Open in Sessions/ }).getAttribute('href')).toBe(
     `/sessions?id=${newId}`,
   );
+
+  // a session with no project that the lead started is a node of its tree, tagged; a lead it
+  // dispatched into another project heads that project's tree and is joined to it
+  await server.socket.push({
+    type: 'rowUpdated',
+    kind: 'session',
+    row: sessionEntry(noProjectId, {
+      agentId: 2,
+      projectId: null,
+      noProject: true,
+      title: 'Check the licence',
+      parentSessionId: rootId,
+    }),
+  });
+  await server.socket.push({
+    type: 'rowUpdated',
+    kind: 'session',
+    row: sessionEntry(crossId, { agentId: 3, projectId: 2, parentSessionId: noProjectId }),
+  });
+  expect(screen.getByRole('button', { name: /^recon, Running, no project$/ })).toBeDefined();
+  expect(screen.getAllByRole('button', { name: /^planner.*project lead/ })).toHaveLength(2);
+  expect(screen.getByText('claude-v3')).toBeDefined();
+  expect(container.querySelector(`[data-line="${noProjectId}"]`)).not.toBeNull();
+  expect(container.querySelector(`[data-line="${crossId}"]`)).not.toBeNull();
 
   // a session with no project that dispatched the lead is drawn above it, with a line down to it
   await server.socket.push({

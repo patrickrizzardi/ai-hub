@@ -1092,3 +1092,17 @@
   screenshot of the case.
 - **Trigger** — A Running view seen with two chief rows and kids on the upper one, or the next edit
   to `placeChief`.
+
+## Running view lines: the side-line kind rides on an id lookup, and the loop guards are untested
+
+- **What** — (1) `routeSideLines` in `components/canvas/routing.ts` finds each line's kind by looking
+  its id up in a map, with a `'consult'` fallback, when the kind could ride on the plan the line is
+  routed from. (2) The loop guards added with the no-project work (`hangsInTree` and the `seen` sets
+  in `kidsOf` in `org/running/sessionTrees.ts`) have no test that feeds them a dispatch loop.
+- **Why deferred** — (1) Every caller passes a kind, so the fallback never fires and the lookup is
+  correct today. (2) The server prevents dispatch loops, so no real data reaches a guard, and a test
+  would feed it rows no path produces.
+- **Cost later** — Small each: carry `kind` on `ConsultPlan` and drop the map and fallback, and one
+  table row per guard with a two-session loop.
+- **Trigger** — The next edit to `routeSideLines` or `planConsult` (1), and any server change that
+  could allow a dispatch loop, or the next edit to those guards (2).

@@ -212,7 +212,7 @@ test.each(chiefRows)('buildChiefs: %s', (_name, sessions, only, expected) => {
 // Bug: a no-project session that sits below a chief and started no lead (a consultant, a specialist)
 // is left off the chart, or an old finished one stays up for good, or a no-project session in a
 // project's tree is drawn a second time as a chief. Tier: High (which sessions the chart draws).
-test('buildChiefs: a no-project child of a chief is shown below it, unless it is old', () => {
+test('buildChiefs: a no-project child of a chief is shown below it while it or anything under it is shown', () => {
   const sessions = [
     noProject(1, null),
     session(2, 7, 1),
@@ -224,11 +224,19 @@ test('buildChiefs: a no-project child of a chief is shown below it, unless it is
     noProject(7, 6),
     session(9, 9, 7),
   ];
-  const old = new Set([uuid(4)]);
+  const old = new Set([uuid(3), uuid(4)]);
   const chiefs = buildChiefs(sessions, buildTrees(sessions), (s) => !old.has(s.id));
   expect(
     chiefs.map((chief) => [chief.session.id, chief.kids.map((kid) => [kid.session.id, kid.via])]),
-  ).toEqual([[uuid(1), [[uuid(3), 'consult']]]]);
+  ).toEqual([
+    [
+      uuid(1),
+      [
+        [uuid(4), 'delegate'],
+        [uuid(5), 'delegate'],
+      ],
+    ],
+  ]);
 });
 
 // Bug: a dispatch into another project leaves the two trees side by side with no line between them,

@@ -135,7 +135,7 @@ const hangsInTree = (session: SessionView, all: ReadonlyMap<string, SessionView>
  * under it. A no-project session with no tree under it is not a chief and is not drawn, and
  * neither is an orphan (project deleted, `noProject` false), which was never one. Pass the trees
  * that are shown, and a chief appears exactly while a tree under it does. The no-project sessions
- * below a chief that started no lead are its `kids`, those `isShown` keeps.
+ * below a chief that started no lead are its `kids`: those `isShown` keeps, and the ones above them.
  */
 export const buildChiefs = (
   sessions: ReadonlyArray<SessionView>,
@@ -174,24 +174,31 @@ export const buildChiefs = (
   }
   // the held chiefs are not kids; a visited session ends the walk, so a dispatch loop cannot spin it
   const kidsOf = (chief: SessionView): Array<TreeNode> => {
-    const kids: Array<TreeNode> = [];
+    const below: Array<TreeNode> = [];
     const seen = new Set<string>([chief.id]);
     const queue: Array<SessionView> = [chief];
     // parents are queued before their children, so the kids read parent first
     for (const parent of queue) {
       for (const child of children.get(parent.id) ?? []) {
-        if (!held.has(child.id) && !seen.has(child.id) && isShown(child)) {
+        if (!held.has(child.id) && !seen.has(child.id)) {
           seen.add(child.id);
           queue.push(child);
-          kids.push({
-            session: child,
-            parentId: parent.id,
-            via: viaOf(child),
-          });
+          below.push({ session: child, parentId: parent.id, via: viaOf(child) });
         }
       }
     }
-    return kids;
+    // like a tree, a kid stays while it or anything below it is shown: walking the list backwards
+    // meets every child before its parent
+    const kept = new Set<string>();
+    for (const kid of [...below].reverse()) {
+      if (isShown(kid.session) || kept.has(kid.session.id)) {
+        kept.add(kid.session.id);
+        if (kid.parentId !== null) {
+          kept.add(kid.parentId);
+        }
+      }
+    }
+    return below.filter((kid) => kept.has(kid.session.id));
   };
   return [...held.values()]
     .sort((a, b) => byCreation(a.session, b.session))
