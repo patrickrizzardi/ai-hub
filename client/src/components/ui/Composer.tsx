@@ -128,24 +128,29 @@ export const Composer = ({
         onChange={(event) => onValueChange(event.target.value)}
         onKeyDown={onKeyDown}
       />
-      <div className="flex flex-wrap items-center gap-1.5">
-        {chips}
-        {pane ? buttons : null}
-        <span className="flex-1" />
-        <span
-          className={cx(
-            'flex items-center gap-1 text-small leading-none text-faint',
-            // the form's bar wraps, so its hint stays; the others need the room for their buttons
-            variant !== 'panel' && 'max-sm:hidden',
-            // beside four chips, Stop and Send the hint needs a box wider than the centre column
-            variant === 'page' && '@max-[700px]:hidden',
-          )}
-        >
-          <Kbd>Enter</Kbd> new line · <Kbd>{onMac() ? 'Cmd' : 'Ctrl'}</Kbd>+<Kbd>Enter</Kbd>{' '}
-          {hintVerb}
-        </span>
-        {pane ? null : buttons}
-        {sendButton}
+      {/* the chips wrap among themselves; the buttons stay on one line at the right, so Send never
+          drops under them when Stop or Pause joins the row mid-turn */}
+      <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {chips}
+          {pane ? buttons : null}
+        </div>
+        <div className="flex flex-none items-center gap-1.5">
+          <span
+            className={cx(
+              'flex items-center gap-1 text-small leading-none whitespace-nowrap text-faint',
+              // the form's bar has room, so its hint stays; the others need the room for their buttons
+              variant !== 'panel' && 'max-sm:hidden',
+              // beside four chips, Stop and Send the hint needs a box wider than the centre column
+              variant === 'page' && '@max-[700px]:hidden',
+            )}
+          >
+            <Kbd>Enter</Kbd> new line · <Kbd>{onMac() ? 'Cmd' : 'Ctrl'}</Kbd>+<Kbd>Enter</Kbd>{' '}
+            {hintVerb}
+          </span>
+          {pane ? null : buttons}
+          {sendButton}
+        </div>
       </div>
     </div>
   );
