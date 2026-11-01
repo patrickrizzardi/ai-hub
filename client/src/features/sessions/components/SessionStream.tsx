@@ -11,7 +11,7 @@ import { NoteTag } from '@/components/ui/NoteTag';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
 import { Spinner } from '@/components/ui/Spinner';
 import { ThinkingEvent } from '@/components/ui/ThinkingEvent';
-import { ToolEvent, ToolOutput } from '@/components/ui/ToolEvent';
+import { ToolEvent, ToolOutput, ToolReply } from '@/components/ui/ToolEvent';
 import { UserMessage } from '@/components/ui/UserMessage';
 import { assertNever } from '@/lib/assertNever';
 import { useNow } from '@/lib/clock';
@@ -34,7 +34,7 @@ import {
   stepLine,
 } from '../logic/present';
 import type { ToolCall } from '../logic/tools';
-import { isOpen, openTool, toolCalls, toolWords } from '../logic/tools';
+import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
 import { assembleTranscript } from '../logic/transcript';
 
@@ -138,7 +138,10 @@ const Folded = ({
   );
 };
 
-/** One tool call as a row that opens to its output; a call still waiting shows a spinner. */
+/**
+ * One tool call as a row that opens to its output; a call still waiting shows a spinner. A hub
+ * tool that hands back another agent's words (a report, an answer) opens to them as prose.
+ */
 const ToolPart = ({
   call,
   active,
@@ -172,6 +175,14 @@ const ToolPart = ({
   } else if (result?.ok === true) {
     status = 'done';
   }
+  let output: ReactElement | null = null;
+  if (result !== null && result.output !== '') {
+    output = isReplyTool(call) ? (
+      <ToolReply sections={replySections(result.output)} />
+    ) : (
+      <ToolOutput>{result.output}</ToolOutput>
+    );
+  }
   return (
     <ToolEvent
       tool={name}
@@ -182,7 +193,7 @@ const ToolPart = ({
       open={open}
       onOpenChange={setOpen}
     >
-      {result === null || result.output === '' ? null : <ToolOutput>{result.output}</ToolOutput>}
+      {output}
     </ToolEvent>
   );
 };

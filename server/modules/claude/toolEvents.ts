@@ -1,5 +1,5 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { TOOL_LABEL_MAX, TOOL_OUTPUT_MAX } from '../../../shared/validation/ToolEvent';
+import { outputMaxFor, TOOL_LABEL_MAX } from '../../../shared/validation/ToolEvent';
 import type { ToolResult, ToolUse } from '../../../shared/validation/ToolEvent';
 
 /*
@@ -82,8 +82,9 @@ export const toolLabel = (
   cwd: string | null,
 ): string => cut(oneLine(fullLabel(name, input, cwd)), TOOL_LABEL_MAX);
 
-// A tool result's text: the string, or its text blocks one per line, cut to TOOL_OUTPUT_MAX.
-export const toolOutput = (content: unknown): string => {
+// A tool result's text: the string, or its text blocks one per line, cut to what the call's tool
+// is given (outputMaxFor: another agent's reply is kept whole, any other output cut short).
+export const toolOutput = (content: unknown, name: string | undefined): string => {
   let text = '';
   if (typeof content === 'string') {
     text = content;
@@ -101,7 +102,7 @@ export const toolOutput = (content: unknown): string => {
       )
       .join('\n');
   }
-  return cut(text, TOOL_OUTPUT_MAX);
+  return cut(text, outputMaxFor(name));
 };
 
 // Milliseconds from one ISO time to another; 0 when either is unreadable or they run backwards.
@@ -181,7 +182,7 @@ export const createToolTracker = (emit: (event: ToolUse | ToolResult) => void): 
         type: 'toolResult',
         id: block.tool_use_id,
         ok: block.is_error !== true,
-        output: toolOutput(block.content),
+        output: toolOutput(block.content, call?.name),
         durationMs: call === undefined ? 0 : durationBetween(call.startedAt, endedAt),
         ...(child === undefined ? {} : { childSessionId: child }),
       });

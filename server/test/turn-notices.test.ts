@@ -510,10 +510,12 @@ describe("a turn's tool calls", () => {
   // it showed live; a subagent's calls shown as the session's own; the dispatch result not naming
   // its child session live or after a reload; a call's whole input sent. And the turn's end not
   // carrying its time and tokens, or counting only the uncached input (a few tokens on a cached
-  // turn) as the input.
+  // turn) as the input. And an agent's report handed back by wait_for_agents cut at the 2,048
+  // characters any other output is cut to, live or after a reload, so its end never shows.
   test('sends each call and its result live, and a reload returns the same entries', async () => {
     const sessionId = crypto.randomUUID();
     const child = crypto.randomUUID();
+    const report = `Session ${child}: finished. Ran 21.2 s, used 19,487 tokens (input 9, output 4,000, cache read 15,000, cache write 478).\nIts closing reply:\n${'The work, at length. '.repeat(200)}\n- [x] done: the last line`;
     const steps = [
       call(
         'toolu_bash',
@@ -540,6 +542,8 @@ describe("a turn's tool calls", () => {
       answer('toolu_dispatch', [{ type: 'text', text: `sessionId: ${child}` }], 2200, {
         meta: { 'hub/childSessionId': child },
       }),
+      call('toolu_wait', 'mcp__hub__wait_for_agents', { sessionIds: [child] }, 2300),
+      answer('toolu_wait', [{ type: 'text', text: report }], 2400),
     ];
     // a subagent's own call, which its parent_tool_use_id marks and the main transcript never holds
     const inSubagent = {
@@ -610,7 +614,16 @@ describe("a turn's tool calls", () => {
         durationMs: 200,
         childSessionId: child,
       },
+      {
+        type: 'toolUse',
+        id: 'toolu_wait',
+        name: 'mcp__hub__wait_for_agents',
+        label: 'wait_for_agents',
+        startedAt: at(2300),
+      },
+      { type: 'toolResult', id: 'toolu_wait', ok: true, output: report, durationMs: 100 },
     ]);
+    expect(report.length).toBeGreaterThan(2048);
     expect(JSON.stringify(events)).not.toContain('the whole private task');
     expect(events.at(-1)).toMatchObject({
       type: 'turnEnd',

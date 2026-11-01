@@ -5,6 +5,7 @@ import { cx } from '@/lib/cx';
 import { EventRow } from './EventRow';
 import type { IconName } from './Icon';
 import { Icon } from './Icon';
+import { Markdown } from './Markdown';
 import { Spinner } from './Spinner';
 
 export type ToolStatus = 'running' | 'done' | 'failed';
@@ -57,6 +58,28 @@ export const ToolOutput = ({
     )}
   >
     {children}
+  </div>
+);
+
+/**
+ * A tool output that is another agent's words: each part's status line ("Session …: finished. Ran
+ * 21.2 s, used …") small above it, and the reply as markdown at reading size, whole, with no well
+ * of its own to scroll.
+ */
+export const ToolReply = ({
+  sections,
+}: {
+  readonly sections: ReadonlyArray<{ readonly status: string; readonly reply: string }>;
+}): ReactElement => (
+  <div className="mt-0.5 mb-2 ml-[34px] grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+    {sections.map(({ status, reply }, at) => (
+      // the parts are fixed once the result arrives, so their place is their identity
+      // eslint-disable-next-line react/no-array-index-key
+      <div key={at} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
+        {status === '' ? null : <p className="m-0 text-small break-words text-faint">{status}</p>}
+        {reply === '' ? null : <Markdown source={reply} />}
+      </div>
+    ))}
   </div>
 );
 

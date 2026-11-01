@@ -1,3 +1,5 @@
+import { CLOSING_REPLY_MARKER, REPLY_TOOLS } from '@shared/validation/ToolEvent';
+
 import type { TranscriptEntry } from '../api/types';
 import type { LiveSession } from './live';
 
@@ -15,7 +17,7 @@ const hubPrefix = 'mcp__hub__';
 
 export interface ToolOutcome {
   readonly ok: boolean;
-  /** The result's text, already cut by the server. */
+  /** The result's text, already cut by the server (a reply tool's far later than any other's). */
   readonly output: string;
   readonly durationMs: number;
   /** Set only on a dispatch call's result. */
@@ -139,4 +141,47 @@ export const toolWords = (call: ToolCall): { name: string; detail: string } => {
   const name = call.name.startsWith(hubPrefix) ? call.name.slice(hubPrefix.length) : call.name;
   const detail = call.label.startsWith(`${name} `) ? call.label.slice(name.length + 1) : call.label;
   return { name, detail: detail === name ? '' : detail };
+};
+
+/** The call's result is another agent's words, read as prose rather than as machine output. */
+export const isReplyTool = (call: ToolCall): boolean =>
+  (REPLY_TOOLS as ReadonlyArray<string>).includes(call.name);
+
+/** One part of a reply tool's output: the line on how a run ended (empty when none), its reply. */
+export interface ReplySection {
+  readonly status: string;
+  readonly reply: string;
+}
+
+/**
+ * A reply tool's output in the parts it was written in. A report is the status line ("Session …:
+ * finished. Ran 21.2 s, used …") then the closing reply after CLOSING_REPLY_MARKER, and a wait
+ * joins several with blank lines, so the line just before each marker is that report's status and
+ * the text up to it belongs to the reply before. Text with no marker (an answer to ask_agent, a
+ * wait that only lists running agents) is one part with no status line.
+ */
+export const replySections = (output: string): Array<ReplySection> => {
+  const [head = '', ...replies] = output.split(`\n${CLOSING_REPLY_MARKER}`);
+  if (replies.length === 0) return [{ status: '', reply: output.trim() }];
+  // a text's last line, which is the next report's status, and what comes before it
+  const splitLast = (text: string): { before: string; status: string } => {
+    const cut = text.lastIndexOf('\n');
+    return cut === -1
+      ? { before: '', status: text }
+      : { before: text.slice(0, cut).trim(), status: text.slice(cut + 1) };
+  };
+  const first = splitLast(head);
+  const sections: Array<ReplySection> =
+    first.before === '' ? [] : [{ status: '', reply: first.before }];
+  let { status } = first;
+  for (const [at, text] of replies.entries()) {
+    if (at === replies.length - 1) {
+      sections.push({ status, reply: text.trim() });
+    } else {
+      const next = splitLast(text);
+      sections.push({ status, reply: next.before });
+      ({ status } = next);
+    }
+  }
+  return sections;
 };

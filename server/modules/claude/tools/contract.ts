@@ -1,5 +1,6 @@
 import type { RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
+import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
 import type { TurnTokens } from '../usage';
 
 /*
@@ -224,7 +225,7 @@ export const reportText = (report: AgentReport): string =>
     `Session ${report.sessionId}: ${endedText(report)}. Ran ${seconds(report.runMs)}, used ${tokensText(report.tokens)}.`,
     report.reply.trim() === ''
       ? 'It wrote no closing reply.'
-      : `Its closing reply:\n${report.reply.trim()}`,
+      : `${CLOSING_REPLY_MARKER}${report.reply.trim()}`,
     ...(report.backBrief ? [backBriefText(report.sessionId)] : []),
   ].join('\n');
 

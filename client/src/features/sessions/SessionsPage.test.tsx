@@ -202,6 +202,12 @@ const rowOrder = (): Array<string> =>
     .getAllByRole('button')
     .flatMap((button) => /Bash|Dispatched/.exec(button.textContent)?.[0] ?? []);
 
+// A dispatched agent's report as wait_for_agents hands it back, longer than any other tool output
+// is kept, its last line past where that cut would fall.
+const reportStatus = `Session ${childId}: finished. Ran 21.2 s, used 19,487 tokens.`;
+const reportLastLine = 'Not done: the e2e lane, which needs a browser.';
+const report = `${reportStatus}\nIts closing reply:\n${'The work, at length. '.repeat(200)}\n\n${reportLastLine}`;
+
 /** A hub whose transcripts hold the same calls the live test streamed, a result a page after its call. */
 const reloadedServer = (): ReturnType<typeof fakeSessionsServer> =>
   fakeSessionsServer({
@@ -271,6 +277,25 @@ test('tool calls stream in, a dispatch result becomes the child card, and a relo
   await user.click(again);
   expect(screen.getByText('14 pass')).toBeDefined();
   expect(reloadedCard.textContent).toContain('1 steps');
+});
+
+// Bug: an opened wait_for_agents row shows the agent's report as one block of machine output in a
+// short scrolling well, so its status line is not set apart and its end (the done / not-done
+// checklist) is out of sight. Tier: Medium (a tool row of the session stream).
+test("an opened wait_for_agents row reads the agent's report whole, under its status line", async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer({
+    [rootId]: [
+      toolUseEntry(0, 'w1', 'wait_for_agents', 'mcp__hub__wait_for_agents'),
+      toolResultEntry(1, 'w1', report),
+    ],
+  });
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  const wait = await screen.findByRole('button', { name: /wait_for_agents/ });
+  expect(screen.queryByText(reportLastLine)).toBeNull();
+  await user.click(wait);
+  expect(screen.getByText(reportStatus)).toBeDefined();
+  expect(screen.getByText(reportLastLine)).toBeDefined();
 });
 
 /** The last send the page made: the subscribe it follows a new session with comes after it. */

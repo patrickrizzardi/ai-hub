@@ -7,7 +7,11 @@ import {
   TranscriptQuerySchema,
 } from '../../../shared/validation/Transcript';
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
-import { TOOL_OUTPUT_MAX } from '../../../shared/validation/ToolEvent';
+import {
+  REPLY_OUTPUT_MAX,
+  REPLY_TOOLS,
+  TOOL_OUTPUT_MAX,
+} from '../../../shared/validation/ToolEvent';
 import { withoutRules } from '../claude/context/relevanceRules';
 import {
   CHILD_SESSION_META,
@@ -50,7 +54,10 @@ import { ownedSession } from './sessions';
  * The rows are narrowed in SQL, down to the strings that matter, because a transcript's payloads
  * hold the tool schemas, whole tool inputs and results and the system prompt, none of which a
  * client wants and which can be megabytes: a result's text is cut to TOOL_OUTPUT_MAX there, and a
- * call's input is read only for the fields its label uses, each cut to LABEL_FIELD_MAX. The payload
+ * call's input is read only for the fields its label uses, each cut to LABEL_FIELD_MAX. The one
+ * exception to the result cut is a result of a hub tool that hands back another agent's words
+ * (REPLY_TOOLS, by the name of the call it answers), which a person reads whole: it is cut to
+ * REPLY_OUTPUT_MAX instead, as the live event is (toolEvents.ts toolOutput). The payload
  * is stored as `json`, the text as the CLI wrote it (migration 32), which has no path or containment
  * operators, so each row the query reads is parsed into `jsonb` once, in the `stored` CTE; the
  * `OFFSET 0` of its subquery keeps Postgres from folding the parse into the places it is read,
@@ -80,6 +87,9 @@ const labelField = (key: string): string =>
      WHEN 'string' THEN to_jsonb(left("block"->'input'->>'${key}', ${LABEL_FIELD_MAX}))
      WHEN 'number' THEN "block"->'input'->'${key}'
    END`;
+
+// The reply tools' names as an SQL list. They are constants, never input.
+const replyToolList = REPLY_TOOLS.map((name) => `'${name}'`).join(', ');
 
 const SQL = `
 WITH "stored" AS MATERIALIZED (
@@ -140,14 +150,14 @@ WITH "stored" AS MATERIALIZED (
 ), "results" AS (
   SELECT "id", "ord", "timestamp", "block"->>'tool_use_id' AS "toolId",
     ("block"->'is_error') = 'true'::jsonb AS "isError",
-    left(COALESCE(CASE jsonb_typeof("block"->'content')
+    COALESCE(CASE jsonb_typeof("block"->'content')
       WHEN 'string' THEN "block"->>'content'
       WHEN 'array' THEN (
         SELECT string_agg("c"."part"->>'text', E'\\n' ORDER BY "c"."o")
         FROM jsonb_array_elements("block"->'content') WITH ORDINALITY AS "c"("part", "o")
         WHERE "c"."part"->>'type' = 'text'
       )
-    END, ''), ${TOOL_OUTPUT_MAX}) AS "output",
+    END, '') AS "output",
     "payload"->'mcpMeta'->'_meta'->>'${CHILD_SESSION_META}' AS "childSessionId"
   FROM "blocks"
   WHERE "type" = 'user' AND "block"->>'type' = 'tool_result'
@@ -167,7 +177,9 @@ WITH "stored" AS MATERIALIZED (
   FROM "uses"
   UNION ALL
   SELECT "results"."id", "results"."ord", 'toolResult', NULL, NULL, NULL, "results"."timestamp",
-    NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError", "results"."output",
+    NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
+    left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
+      THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END),
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name"
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
