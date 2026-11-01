@@ -10,6 +10,7 @@ import { SaveState } from '@/components/ui/SaveState';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextArea } from '@/components/ui/TextArea';
 import { TextInput } from '@/components/ui/TextInput';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { formatTokens } from '@/lib/tokens';
 
 import type { ItemKind, Rule, Runbook } from '../api/types';
@@ -41,6 +42,33 @@ const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatu
   }
   return dirty ? 'unsaved' : 'saved';
 };
+
+const Pattern = ({ children }: { readonly children: string }): ReactElement => (
+  <code className="font-mono text-acc-2">{children}</code>
+);
+
+/** How a GLOB rule's patterns are read, beside the field that takes them. */
+const globHelp = (
+  <div className="grid gap-1.5">
+    <p className="m-0">
+      One pattern per chip: type it, press Enter. The rule loads the first time the agent reads,
+      edits or writes a file matching any one of them.
+    </p>
+    <p className="m-0">
+      Paths are relative to the project folder. <Pattern>*</Pattern> is anything within one folder,{' '}
+      <Pattern>**</Pattern> any number of folders, <Pattern>?</Pattern> one character,{' '}
+      <Pattern>[abc]</Pattern> one of a set, <Pattern>{'{a,b}'}</Pattern> either one.
+    </p>
+    <p className="m-0">
+      <Pattern>*.ts</Pattern> matches only at the project root; <Pattern>**/*.ts</Pattern> matches
+      at any depth.
+    </p>
+    <p className="m-0">
+      Not comma-separated: <Pattern>*.ts, *.tsx</Pattern> in one chip matches nothing. Use two
+      chips, or <Pattern>{'**/*.{ts,tsx}'}</Pattern>.
+    </p>
+  </div>
+);
 
 const TriggerField = ({
   draft,
@@ -79,15 +107,26 @@ const TriggerField = ({
             ]}
           />
           {trigger.by === 'GLOB' ? (
-            <ChipInput
-              aria-label="Glob patterns"
-              values={trigger.globs}
-              onValuesChange={(next) => {
-                setGlobs(next);
-                onDraftChange(withTrigger(draft, 'GLOB', next));
-              }}
-              placeholder="Add a pattern, Enter to keep it"
-            />
+            <>
+              <ChipInput
+                aria-label="Glob patterns"
+                values={trigger.globs}
+                onValuesChange={(next) => {
+                  setGlobs(next);
+                  onDraftChange(withTrigger(draft, 'GLOB', next));
+                }}
+                placeholder="Add a pattern, Enter to keep it"
+              />
+              <Tooltip content={globHelp}>
+                <span
+                  tabIndex={0}
+                  aria-label="How glob patterns work"
+                  className="grid size-6 flex-none cursor-help place-items-center rounded-round text-label font-semibold text-dim ring-1 ring-line-solid ring-inset hover:text-fg"
+                >
+                  ?
+                </span>
+              </Tooltip>
+            </>
           ) : (
             <span className="text-label text-dim">{triggerNotes[trigger.by]}</span>
           )}
