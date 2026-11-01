@@ -18,6 +18,7 @@ import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
 import { resolveAccount } from './account';
+import { agentsOps } from './hubAgents';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
@@ -470,7 +471,8 @@ const hubToolsOf = async (
     // oxlint-disable-next-line typescript/no-use-before-define -- defined below with dispatch, and only called later, at run time
     hubMessage: async (to, text, fromSessionId) => sendHubMessage(userId, to, text, fromSessionId),
   });
-  return hubToolsFor(granted, { ...ops, ...pauseOps({ userId, sessionId, agentId }) }, limits);
+  const caller = { userId, sessionId, agentId };
+  return hubToolsFor(granted, { ...ops, ...agentsOps(caller), ...pauseOps(caller) }, limits);
 };
 
 const startSession = async (

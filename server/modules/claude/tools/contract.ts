@@ -97,6 +97,20 @@ export interface StatusEntry {
   pause: SessionPause;
 }
 
+// An agent the caller may dispatch (list_agents), with the projects it can be started in.
+export interface DispatchTargetEntry {
+  agentId: number;
+  name: string;
+  // attached to the agent and ready to launch in
+  projects: Array<{ projectId: number; name: string }>;
+  // attached but not ready (a clone still running or failed, or its folder gone): dispatch refuses them
+  notReady: Array<{ projectId: number; name: string }>;
+  // the seat's cap on running sessions of this agent; null is no cap
+  maxRunning: number | null;
+  // the agent starts in brief mode and reports a back brief first
+  backBrief: boolean;
+}
+
 export type StopOutcome =
   | { sessionId: string; state: 'notRunning' }
   | { sessionId: string; state: 'stopped'; report: AgentReport }
@@ -129,6 +143,8 @@ export interface HubOps {
   ) => Promise<Array<WaitEntry>>;
   // no ids: the sessions the caller dispatched itself
   status: (sessionIds: Array<string> | undefined) => Promise<Array<StatusEntry>>;
+  // the agents the caller's seat may dispatch, by name, with their projects
+  agents: () => Promise<Array<DispatchTargetEntry>>;
   stop: (sessionId: string, signal: AbortSignal | undefined) => Promise<StopOutcome>;
   // holds the session after its current run, or releases what it held (sessions/pause.ts)
   pause: (sessionId: string) => Promise<PauseOutcome>;

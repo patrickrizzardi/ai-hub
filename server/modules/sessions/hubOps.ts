@@ -732,7 +732,7 @@ const createStop =
     return { sessionId: id, state: 'stopped', report: taken };
   };
 
-export const createHubOps = (ctx: HubContext): Omit<HubOps, 'pause' | 'resume'> => {
+export const createHubOps = (ctx: HubContext): Omit<HubOps, 'agents' | 'pause' | 'resume'> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
   setInbox(ctx.sessionId, async (text, fromSessionId) => {
     await toCaller(ctx, text, fromSessionId);

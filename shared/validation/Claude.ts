@@ -37,6 +37,7 @@ export const hubTools = [
   'mcp__hub__ask_agent',
   'mcp__hub__consult_agent',
   'mcp__hub__dispatch_agent',
+  'mcp__hub__list_agents',
   'mcp__hub__pause_agent',
   'mcp__hub__resume_agent',
   'mcp__hub__stop_agent',

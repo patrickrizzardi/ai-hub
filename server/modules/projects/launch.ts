@@ -1,4 +1,6 @@
 import { stat } from 'node:fs/promises';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
 import Project from '../../database/models/Project';
 import { LibraryError } from '../library/errors';
@@ -21,6 +23,11 @@ import { isWorkspacePath } from './workspace';
  *
  * The session dispatch (modules/sessions/dispatch.ts) calls it for a new session and again on
  * every resume. It returns what RunOptions.cwd in claude/execute.ts takes.
+ *
+ * launchableProjects lists, for the hub's list_agents tool, the projects of several agents that
+ * resolveLaunchProject would accept (attached, ready, a workspace folder present), and those
+ * attached but not, by the same test (launchCwd), so the list cannot promise a project a dispatch
+ * then refuses.
  */
 
 const refused = (): LibraryError => new LibraryError('No such project for this agent', 'notFound');
@@ -31,6 +38,16 @@ const isDirectory = async (path: string): Promise<boolean> => {
   } catch {
     return false;
   }
+};
+
+// The folder a launch in this project runs in, or null while it has none to launch in: a clone
+// still running or failed, a path outside PROJECTS_ROOT, or a directory that is gone.
+const launchCwd = async (project: {
+  status: string;
+  workspacePath: string | null;
+}): Promise<string | null> => {
+  const cwd = project.status === 'ready' ? project.workspacePath : null;
+  return cwd !== null && isWorkspacePath(cwd) && (await isDirectory(cwd)) ? cwd : null;
 };
 
 export const resolveLaunchProject = async (
@@ -44,8 +61,54 @@ export const resolveLaunchProject = async (
   const link = await AgentProject.findOne({ where: { agentId, projectId, userId } });
   if (link === null) throw refused();
   const project = await Project.findOne({ where: { id: projectId, userId } });
-  // a clone still running (or failed) has no finished workspace to launch in
-  const cwd = project?.status === 'ready' ? project.workspacePath : null;
-  if (cwd === null || !isWorkspacePath(cwd) || !(await isDirectory(cwd))) throw refused();
+  const cwd = project === null ? null : await launchCwd(project);
+  if (cwd === null) throw refused();
   return { cwd };
+};
+
+export interface AttachedProject {
+  projectId: number;
+  name: string;
+}
+
+// An agent's attached projects: those a launch accepts, and those it would refuse.
+export interface AgentProjects {
+  ready: Array<AttachedProject>;
+  notReady: Array<AttachedProject>;
+}
+
+interface AttachedRow {
+  agentId: number;
+  projectId: number;
+  name: string;
+  status: string;
+  workspacePath: string | null;
+}
+
+// The attached projects of each of the user's agents in one query, by name then id; an agent with
+// none gets empty lists.
+export const launchableProjects = async (
+  userId: number,
+  agentIds: Array<number>,
+): Promise<Map<number, AgentProjects>> => {
+  const byAgent = new Map<number, AgentProjects>(
+    agentIds.map((id) => [id, { ready: [], notReady: [] }]),
+  );
+  if (agentIds.length === 0) return byAgent;
+  const rows = await sequelize.query<AttachedRow>(
+    `SELECT "ap"."agentId", "p"."id" AS "projectId", "p"."name", "p"."status", "p"."workspacePath"
+     FROM "agentProjects" AS "ap"
+     JOIN "projects" AS "p" ON "p"."id" = "ap"."projectId" AND "p"."userId" = "ap"."userId"
+     WHERE "ap"."userId" = :userId AND "ap"."agentId" IN (:agentIds)
+     ORDER BY "p"."name", "p"."id"`,
+    { replacements: { userId, agentIds }, type: QueryTypes.SELECT },
+  );
+  const launchable = await Promise.all(rows.map(async (row) => (await launchCwd(row)) !== null));
+  rows.forEach(({ agentId, projectId, name }, index) => {
+    byAgent.get(agentId)?.[launchable[index] === true ? 'ready' : 'notReady'].push({
+      projectId,
+      name,
+    });
+  });
+  return byAgent;
 };

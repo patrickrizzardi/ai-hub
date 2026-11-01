@@ -39,6 +39,10 @@ const CUSTOM: Record<(typeof hubTools)[number], { category: Category; descriptio
     category: 'hub',
     description: 'Starts another agent on a task in a project',
   },
+  mcp__hub__list_agents: {
+    category: 'hub',
+    description: 'Lists the agents this one may dispatch, with their projects',
+  },
   mcp__hub__wait_for_agents: {
     category: 'hub',
     description: 'Waits for dispatched agents to finish and returns their results',

@@ -552,6 +552,7 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__agent_status',
         'mcp__hub__answer_agent',
         'mcp__hub__dispatch_agent',
+        'mcp__hub__list_agents',
         'mcp__hub__pause_agent',
         'mcp__hub__resume_agent',
         'mcp__hub__stop_agent',
@@ -580,6 +581,50 @@ describe('which hub tools an agent is served', () => {
     },
     LIVENESS,
   );
+
+  // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or
+  // leaves one out), or offers a project still cloning as one to dispatch into, so a no-project
+  // agent picks a projectId that dispatch then refuses.
+  test('list_agents lists the agents dispatch accepts, with the projects it launches in', async () => {
+    const w = await setUp();
+    const { default: Project } = await import('../database/models/Project');
+    const { delegateReach } = await import('../modules/org/reach');
+    const cloning = await Project.create({
+      userId: w.user,
+      name: 'cloning',
+      githubUrl: 'https://github.com/acme/cloning',
+      status: 'cloning',
+    });
+    const attached = async (name: string, projectIds: Array<number>): Promise<void> => {
+      const created = await h.api(
+        w.user,
+        'POST',
+        '/api/v1/agents',
+        agentBody(name, ['Read'], projectIds),
+      );
+      expect(created.status).toBe(201);
+      await line(w.user, w.managerSeat, await seat(w.user, created.json.id as number));
+    };
+    await attached('Half', [w.alpha, cloning.id]);
+    await attached('Bare', []);
+
+    const manager = await startOwn(w.user, w.manager, w.alpha, 'list agents');
+    const listed = textOf(await toolsOf(manager)('list_agents', {})).split('\n');
+
+    const reach = await delegateReach(w.user, w.manager);
+    expect(listed.slice(1).map((entry) => /\(agentId (\d+)\)/.exec(entry)?.[1])).toEqual(
+      reach.targets.map((target) => String(target.agentId)),
+    );
+    const entry = (name: string): string =>
+      listed.find((text) => text.startsWith(`- ${name} `)) ?? '';
+    expect(entry('Worker')).toEndWith(
+      `projects: alpha (projectId ${w.alpha}), beta (projectId ${w.beta})`,
+    );
+    expect(entry('Half')).toContain(
+      `projects: alpha (projectId ${w.alpha}); not ready, so dispatch_agent refuses them: cloning (projectId ${cloning.id})`,
+    );
+    expect(entry('Bare')).toContain('dispatch it with no projectId');
+  });
 });
 
 describe('how many sessions of one seat may run at once', () => {
@@ -1336,9 +1381,9 @@ describe("the hub tools in an agent's context breakdown", () => {
       expect(items.find((item) => item.kind === 'hubTools')?.tokens).toBe(
         777 + HUB_TOOLS_REQUEST_TOKENS,
       );
-      // each set is measured once per process, so the dispatcher's seven may have been measured
+      // each set is measured once per process, so the dispatcher's eight may have been measured
       // by an earlier test
-      expect(measuredHubTools.find((set) => set.length === 7)).toContain(
+      expect(measuredHubTools.find((set) => set.length === 8)).toContain(
         DISPATCH_AGENT_DESCRIPTION,
       );
       expect(perUse.map((item) => item.kind)).toEqual([

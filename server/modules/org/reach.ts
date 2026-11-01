@@ -96,16 +96,16 @@ export const consultReach = async (userId: number, agentId: number): Promise<Del
 
 /*
  * The hub tools the agent's seat is granted by its own direct lines, in hubTools order: the tools
- * of a dispatcher (dispatch_agent, wait_for_agents, agent_status, stop_agent, pause_agent,
- * resume_agent, answer_agent) for a seat with delegate lines out, ask_agent for one with a delegate
- * line in, consult_agent for one with a consult line at either end, and the union for a seat with
- * several. None for no seat, or a
- * seat with no lines. The lines are the only source: a hub tool named on the agent's definition
- * grants nothing. Reach is still checked on every call (above), so a grant fixed at a session's
+ * of a dispatcher (dispatch_agent, list_agents, wait_for_agents, agent_status, stop_agent,
+ * pause_agent, resume_agent, answer_agent) for a seat with delegate lines out, ask_agent for one
+ * with a delegate line in, consult_agent for one with a consult line at either end, and the union
+ * for a seat with several. None for no seat, or a seat with no lines. The lines are the only
+ * source: a hub tool named on the agent's definition grants nothing. Reach is still checked on every call (above), so a grant fixed at a session's
  * start never reaches past what the chart allows now.
  */
 const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
   'mcp__hub__dispatch_agent',
+  'mcp__hub__list_agents',
   'mcp__hub__wait_for_agents',
   'mcp__hub__agent_status',
   'mcp__hub__stop_agent',
