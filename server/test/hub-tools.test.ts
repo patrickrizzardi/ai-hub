@@ -33,7 +33,8 @@ import type { Harness, SocketClient } from './harness';
  * dispatch flow, one over the three a Medium-tier unit gets: the hand-back paths each lose or double
  * a result in their own way. Which hub tools an agent is granted, by its seat's lines or by attaching,
  * is one High-tier table and one test of an attached tool taken off; view_org's read of the chart is
- * one Medium-tier flow with its cross-user negative. The
+ * one Medium-tier flow with its cross-user negative, and so is the read of the library by
+ * read_agent, read_rule and read_runbook (all three in one). The
  * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
