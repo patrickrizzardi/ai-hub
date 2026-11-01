@@ -1,0 +1,95 @@
+<title>Running View Lines</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: two Running view scenes, each a canvas of session boxes and the lines between them */
+  :root {
+    --bg: #0a0b0d; --surface: #111316; --surface2: #171a1e;
+    --border: rgba(255,255,255,0.07); --border-solid: #22262c; --text: #eceef0; --dim: #8b9199; --faint: #5d636b;
+    --acc: #4fd1ff; --ok: #3ecf8e; --del: #4f8dff; --con: #a67cff;
+    --r: 3px;
+    --f-body: 'Geist', system-ui, sans-serif; --f-mono: 'Geist Mono', ui-monospace, monospace;
+    color-scheme: dark;
+  }
+  body { background: var(--bg); color: var(--text); font: 400 14px/1.5 var(--f-body);
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); padding-block: 24px 48px; margin: 0; }
+  .wrap { max-width: 920px; margin: 0 auto; display: grid; gap: 28px; }
+  h1 { font: 600 18px/1.2 var(--f-body); margin: 0; }
+  h2 { font: 500 12px/1 var(--f-mono); color: var(--dim); letter-spacing: .08em; text-transform: uppercase; margin: 0 0 6px; }
+  .note { color: var(--dim); font-size: 13px; max-width: 72ch; margin: 6px 0 10px; }
+  .note b { color: var(--text); font-weight: 500; }
+  .frame { border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); overflow-x: auto; }
+  .canvas { position: relative; }
+  svg.lines { position: absolute; inset: 0; z-index: 1; }
+  .plabel { position: absolute; z-index: 2; display: flex; gap: 10px; align-items: baseline; border-bottom: 1px solid var(--border-solid); padding: 0 2px 7px; }
+  .plabel b { font: 600 15px/1.2 var(--f-body); }
+  .plabel span { font: 12px/1 var(--f-mono); color: var(--dim); }
+  .rn { position: absolute; z-index: 2; width: 200px; box-sizing: border-box; background: var(--surface); border-radius: var(--r); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1); padding: 9px 11px 8px; display: grid; gap: 5px; }
+  .rh { display: flex; align-items: center; gap: 7px; }
+  .rh b { flex: 1; font: 500 13px/1.15 var(--f-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rh time { font: 11px/1 var(--f-mono); color: var(--faint); }
+  .rs { font: 12px/1.35 var(--f-body); color: var(--dim); }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--acc); flex: none; }
+  .dot.ok { background: var(--ok); } .dot.idle { background: var(--faint); }
+  .chip { justify-self: start; font: 400 11px/1 var(--f-mono); color: var(--dim); border: 1px solid var(--border-solid); border-radius: 2px; padding: 3px 5px; }
+  .new { box-shadow: inset 0 0 0 1px rgba(79,209,255,.55); }
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; color: var(--dim); font-size: 12px; margin-top: 8px; }
+  .legend i { display: inline-block; width: 18px; height: 2px; vertical-align: 3px; margin-right: 6px; }
+  ul { margin: 0; padding-left: 18px; color: var(--dim); font-size: 13px; display: grid; gap: 6px; }
+  ul b { color: var(--text); font-weight: 500; }
+</style>
+
+<div class="wrap">
+  <div>
+    <h1>Every dispatch gets its line</h1>
+    <p class="note">For approval before it's built. The Running view as it stands, with one rule added: whoever dispatched or consulted a session is joined to it by a line, whether or not the two share a project. Boxes outlined in cyan are the ones the Running view leaves out today.</p>
+  </div>
+
+  <section>
+    <h2>A project lead calls in no-project specialists</h2>
+    <p class="note">Today the two specialists are missing from the chart. With the rule, each hangs under the agent that called it, marked <b>no project</b>: blue for a dispatch, purple for a consult.</p>
+    <div class="frame"><div class="canvas" style="width:700px;height:290px">
+      <svg class="lines" width="700" height="290" aria-hidden="true">
+        <path d="M350 112 V142 H130 V172" fill="none" stroke="var(--del)" stroke-width="1.5"/>
+        <path d="M350 112 V172" fill="none" stroke="var(--del)" stroke-width="1.5"/>
+        <path d="M350 142 H570 V172" fill="none" stroke="var(--con)" stroke-width="1.5"/>
+      </svg>
+      <div class="plabel" style="left:30px;top:12px;width:640px"><b>ai-hub</b><span>3 sessions under the lead</span></div>
+      <div class="rn" style="left:250px;top:48px"><div class="rh"><span class="dot"></span><b>tech lead</b><time>12m</time></div><div class="rs">Working on phase 3 of the auth plan</div></div>
+      <div class="rn" style="left:30px;top:172px"><div class="rh"><span class="dot"></span><b>executor</b><time>4m</time></div><div class="rs">Working</div></div>
+      <div class="rn new" style="left:250px;top:172px"><div class="rh"><span class="dot"></span><b>crypto specialist</b><time>2m</time></div><div class="rs">Working</div><span class="chip">no project</span></div>
+      <div class="rn new" style="left:470px;top:172px"><div class="rh"><span class="dot ok"></span><b>legal specialist</b><time>1m</time></div><div class="rs">Answered</div><span class="chip">no project</span></div>
+    </div></div>
+    <div class="legend"><span><i style="background:var(--del)"></i>dispatched</span><span><i style="background:var(--con)"></i>consulted</span></div>
+  </section>
+
+  <section>
+    <h2>A lead dispatches into another project</h2>
+    <p class="note">Today the two trees stand side by side with nothing between them. With the rule, a line runs from the tech lead to the voice lead it started.</p>
+    <div class="frame"><div class="canvas" style="width:720px;height:270px">
+      <svg class="lines" width="720" height="270" aria-hidden="true">
+        <path d="M130 112 V172" fill="none" stroke="var(--del)" stroke-width="1.5"/>
+        <path d="M230 80 H490" fill="none" stroke="var(--del)" stroke-width="1.5"/>
+        <path d="M590 112 V172" fill="none" stroke="var(--del)" stroke-width="1.5"/>
+      </svg>
+      <div class="plabel" style="left:30px;top:12px;width:200px"><b>ai-hub</b><span>1 under the lead</span></div>
+      <div class="plabel" style="left:490px;top:12px;width:200px"><b>claude-v3</b><span>1 under the lead</span></div>
+      <div class="rn" style="left:30px;top:48px"><div class="rh"><span class="dot"></span><b>tech lead</b><time>12m</time></div><div class="rs">Working</div></div>
+      <div class="rn" style="left:30px;top:172px"><div class="rh"><span class="dot"></span><b>executor</b><time>4m</time></div><div class="rs">Working</div></div>
+      <div class="rn new" style="left:490px;top:48px"><div class="rh"><span class="dot"></span><b>voice lead</b><time>3m</time></div><div class="rs">Working</div></div>
+      <div class="rn" style="left:490px;top:172px"><div class="rh"><span class="dot idle"></span><b>tester</b><time>1m</time></div><div class="rs">Idle</div></div>
+    </div></div>
+  </section>
+
+  <section>
+    <h2>How it behaves</h2>
+    <ul>
+      <li><b>No-project sessions</b> hang under whoever started them, inside that tree, like any other agent, with the <b>no project</b> chip.</li>
+      <li><b>A session that enters another project</b> still heads that project's tree, and the line to it starts from the agent that dispatched it.</li>
+      <li><b>The chief of staff row</b> is unchanged: a no-project session that started project leads still sits above their trees.</li>
+      <li><b>Lines keep their colours</b>: blue for a dispatch, purple for a consult. Their state chevrons are unchanged.</li>
+      <li><b>A line between two trees</b> is routed by the same router as every other line, so it goes around boxes, never through them.</li>
+    </ul>
+  </section>
+</div>
