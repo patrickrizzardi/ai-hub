@@ -18,6 +18,7 @@ import { cx } from '@/lib/cx';
 import type { LinePatch, OrgLine, OrgOwnerLine } from '../api/types';
 import { ownerLabel } from '../logic/chart';
 import { GroupLabel, Header } from '../SideHeader';
+import { ChartPanel, GroupPanel } from './SummaryPanels';
 
 export interface SeatInfo {
   readonly id: number;
@@ -33,8 +34,8 @@ type Outcome = Promise<string | null>;
 
 export interface InspectorActions {
   readonly setMaxRunning: (seatId: number, maxRunning: number | null) => Outcome;
-  /** Opens the confirm for removing a seat (the page owns it, so the Delete key opens it too). */
-  readonly askRemoveSeat: (seatId: number) => void;
+  /** Opens the confirm for removing seats (the page owns it, so the Delete key opens it too). */
+  readonly askRemoveSeats: (seatIds: ReadonlyArray<number>) => void;
   readonly patchLine: (lineId: number, body: LinePatch) => Outcome;
   readonly removeLine: (lineId: number) => Outcome;
   readonly selectLine: (lineId: number) => void;
@@ -42,9 +43,14 @@ export interface InspectorActions {
   readonly selectOwnerLine: (ownerLineId: number) => void;
 }
 
+/**
+ * What the Design view has selected. Two or more seats (the owner may be one of them) are a group,
+ * made with a rectangle or Shift+click; one seat or the owner alone is never a group.
+ */
 export type Selection =
   | { readonly kind: 'seat'; readonly id: number }
   | { readonly kind: 'owner' }
+  | { readonly kind: 'seats'; readonly ids: ReadonlyArray<number>; readonly owner: boolean }
   | { readonly kind: 'line'; readonly id: number }
   | { readonly kind: 'ownerLine'; readonly id: number }
   | null;
@@ -407,7 +413,7 @@ const SeatPanel = ({
           </div>
           <div className="px-3.5 py-[11px]">
             <Tooltip content="Removes the seat and its lines. Its delegates become unattached.">
-              <Button variant="danger" size="sm" onClick={() => actions.askRemoveSeat(seat.id)}>
+              <Button variant="danger" size="sm" onClick={() => actions.askRemoveSeats([seat.id])}>
                 Remove seat
               </Button>
             </Tooltip>
@@ -662,39 +668,6 @@ const OwnerPanel = ({
   </>
 );
 
-const ChartPanel = ({
-  seatCount,
-  consultCount,
-  unattached,
-}: {
-  readonly seatCount: number;
-  readonly consultCount: number;
-  readonly unattached: number;
-}): ReactElement => (
-  <>
-    <Header title="Chart">
-      {`${seatCount} ${seatCount === 1 ? 'seat' : 'seats'}, ${consultCount} consult ${consultCount === 1 ? 'line' : 'lines'}${unattached > 0 ? `, ${unattached} ${unattached === 1 ? 'seat' : 'seats'} unattached` : ''}.`}
-    </Header>
-    <div className="min-h-0 flex-1 overflow-auto">
-      <div className="grid gap-2.5 px-3.5 py-3.5 text-label leading-normal text-dim">
-        <p className="m-0">Select a seat or a line to edit it here.</p>
-        <p className="m-0">
-          Drag a seat to move it. Drag from its{' '}
-          <b className="font-medium text-line-delegate">bottom handle</b> onto another seat to
-          delegate work to it, or from a{' '}
-          <b className="font-medium text-line-consult">side handle</b> to consult it.
-        </p>
-      </div>
-      <div className="px-3.5 pb-3.5">
-        <InlineNotice boxed tone="info">
-          A chart edit reaches only sessions started afterwards. Sessions already running keep the
-          text they started with.
-        </InlineNotice>
-      </div>
-    </div>
-  </>
-);
-
 /** The side column of the Design view: the selected seat or line, or the chart as a whole. */
 export const Inspector = ({
   selection,
@@ -732,6 +705,17 @@ export const Inspector = ({
         seat={seat}
         lines={lines}
         ownerLine={ownerLines.find((row) => row.seatId === seat.id)}
+        seats={seats}
+        actions={actions}
+      />
+    );
+  }
+  if (selection?.kind === 'seats') {
+    return (
+      <GroupPanel
+        ids={selection.ids}
+        owner={selection.owner}
+        ownerName={ownerName}
         seats={seats}
         actions={actions}
       />

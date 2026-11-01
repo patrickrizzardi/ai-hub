@@ -8,6 +8,8 @@ import { zoomAt } from './view';
 export interface InputState {
   /** Space is held: a press pans even on a node. */
   readonly space: RefObject<boolean>;
+  /** Told when Space goes down or up, for the cursor. */
+  readonly onSpace: (held: boolean) => void;
   /** The pointer is over the canvas. */
   readonly hover: RefObject<boolean>;
   /** The last pointer position on screen, for zooming toward it. */
@@ -144,19 +146,26 @@ export const useCanvasKeys = (
         setView({ x: v.x + pan.dx, y: v.y + pan.dy, k: v.k });
       } else if (event.code === 'Space') {
         event.preventDefault();
-        input.space.current = true;
+        if (!input.space.current) {
+          input.space.current = true;
+          input.onSpace(true);
+        }
       } else {
         page.current?.(event);
       }
     };
     const onKeyUp = (event: KeyboardEvent): void => {
-      if (event.code === 'Space') {
+      if (event.code === 'Space' && input.space.current) {
         input.space.current = false;
+        input.onSpace(false);
       }
     };
     // a Space released while the window had no focus never sends keyup
     const onBlur = (): void => {
-      input.space.current = false;
+      if (input.space.current) {
+        input.space.current = false;
+        input.onSpace(false);
+      }
     };
     document.addEventListener('keydown', onKey);
     document.addEventListener('keyup', onKeyUp);
@@ -168,3 +177,38 @@ export const useCanvasKeys = (
     };
   }, [host, input, viewRef, sizeRef, setView, stopFly, fit, zoomAbout]);
 };
+
+/** A rectangle on screen, relative to the canvas: left, top, width and height. */
+export interface ScreenRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+/**
+ * A canvas that selects with a rectangle: a plain drag on empty space draws one instead of panning,
+ * and Space with a drag or the middle button pans.
+ */
+export interface BoxSelect {
+  /** The drag has grown past the click distance and a rectangle is drawn; Shift was held at the press. */
+  readonly begin: (additive: boolean) => void;
+  /** The rectangle as it is now, in world units. */
+  readonly change: (rect: { x: number; y: number; w: number; h: number }) => void;
+  /** Escape or the browser took the pointer: whatever the rectangle selected is undone. */
+  readonly cancel: () => void;
+}
+
+/** A drag on empty space has to travel this far (screen px) before it draws a rectangle. */
+export const BOX_DEADZONE = 4;
+
+/** The rectangle between the press and the pointer, either way round. */
+export const rectBetween = (
+  a: readonly [number, number],
+  b: readonly [number, number],
+): ScreenRect => ({
+  x: Math.min(a[0], b[0]),
+  y: Math.min(a[1], b[1]),
+  w: Math.abs(a[0] - b[0]),
+  h: Math.abs(a[1] - b[1]),
+});

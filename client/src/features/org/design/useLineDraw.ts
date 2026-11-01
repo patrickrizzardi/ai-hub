@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 
 import { useCreateLine, useCreateOwnerLine } from '../api/queries';
 import type { Candidate, LineVerdict } from '../logic/chart';
-import { checkLine, OWNER } from '../logic/chart';
+import { checkLine, OWNER, replacedBy } from '../logic/chart';
 import type { EditorCore, End, Kind, Linking, Refusal } from './editorCore';
 import { messageOf } from './editorCore';
 import { trackPointer } from './pointerTrack';
@@ -25,7 +25,8 @@ export interface LineDraw {
  * Drawing a line: a drag from a seat's bottom handle (delegate) or a side handle (consult) onto
  * another seat. While it is dragged every seat shows whether it would take the line and the seat
  * under the pointer says why; on release a line the chart's rules allow is created (POST), and one
- * they refuse leaves its reason on screen. The owner has a bottom handle of its own: a drag from it
+ * they refuse leaves its reason on screen. A delegate line onto a seat that already has a delegator
+ * replaces that line, and the toast says so. The owner has a bottom handle of its own: a drag from it
  * is a delegate-kind drag that draws an owner line (POST /org/owner-lines) and is never a consult.
  */
 export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw => {
@@ -66,10 +67,19 @@ export const useLineDraw = (core: EditorCore, refusal: Refusal | null): LineDraw
       );
       return;
     }
+    const replaced = replacedBy(drawing, { from: src, to: target, kind });
+    const name = (id: number): string => seats.get(id)?.name ?? `seat ${id}`;
     createLine.mutate(
       { fromSeatId: src, toSeatId: target, kind, backBrief: false, closingChecklist: true },
       {
-        onSuccess: (line) => select({ kind: 'line', id: line.id }),
+        onSuccess: (line) => {
+          select({ kind: 'line', id: line.id });
+          if (replaced !== undefined) {
+            notify(
+              `${name(target)} now reports to ${name(src)}. The line from ${name(replaced.fromSeatId)} was replaced.`,
+            );
+          }
+        },
         onError: refuse,
       },
     );

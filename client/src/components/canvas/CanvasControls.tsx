@@ -136,11 +136,16 @@ const zoom: ShortcutGroup = {
   ],
 };
 
-/** The "?" button and the list of shortcuts it opens: the canvas's own, then the page's extras. */
+/**
+ * The "?" button and the list of shortcuts it opens: the canvas's own, then the page's extras. On a
+ * canvas where a drag on empty space selects (`dragPans` off) the row saying it pans is left out.
+ */
 export const ShortcutsPopover = ({
   extra,
+  dragPans,
 }: {
   readonly extra: ReadonlyArray<ShortcutGroup>;
+  readonly dragPans: boolean;
 }): ReactElement => (
   <RadixPopover.Root>
     <Tooltip content="Keyboard shortcuts">
@@ -165,7 +170,13 @@ export const ShortcutsPopover = ({
         aria-label="Keyboard shortcuts"
         className={`${menuSurface} z-30 max-h-[70vh] w-[360px] max-w-[calc(100vw-24px)] overflow-auto px-3.5 pt-3 pb-2 text-label`}
       >
-        {[moveAround, zoom, ...extra].map((group) => (
+        {[
+          dragPans
+            ? moveAround
+            : { ...moveAround, rows: moveAround.rows.filter((row) => row.label !== 'Pan') },
+          zoom,
+          ...extra,
+        ].map((group) => (
           <section key={group.title} className="mb-2">
             <h4 className="m-0 mb-1.5 text-micro font-medium tracking-[0.06em] text-faint uppercase">
               {group.title}

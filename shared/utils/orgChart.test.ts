@@ -5,8 +5,10 @@ import type { Chart, LineCandidate, LineRefusalReason } from './orgChart';
 /*
  * The org chart's line rules (orgChart.ts), High tier (authorization: a delegate line is what lets
  * one agent dispatch another). One row per edge the rules have; the rows past eight are the
- * consult exemptions, the order of the checks when a line breaks two rules, and a line being
- * changed, each a way the chart could let through a loop or refuse a legal line.
+ * consult exemptions, a delegate line onto a seat that already has a delegator (allowed: the writer
+ * replaces the old line, so the rows after it prove the loop rules still hold when the target has
+ * one), and a line being changed, each a way the chart could let through a loop or refuse a legal
+ * line.
  *
  * The chart: Chief → Lead → Worker → Sixth by delegate lines, Tester consulting Chief, and Loner
  * placed with no lines.
@@ -83,21 +85,26 @@ const cases: Array<[string, LineCandidate, number | undefined, LineRefusalReason
     undefined,
     'loop',
   ],
-  ['a second delegate line into a seat drawn', delegate(LONER, WORKER), undefined, 'secondParent'],
   [
-    'a second parent for a seat under the owner’s first one drawn',
-    delegate(TESTER, LEAD),
+    'a delegate line onto a seat that already has a delegator refused (it replaces the old line)',
+    delegate(LONER, WORKER),
     undefined,
-    'secondParent',
+    null,
   ],
   [
-    'upward reported as a second parent (the target has a parent too)',
+    'a delegate line onto a seat whose delegator is below the source refused (a seat moved up)',
+    delegate(LEAD, SIXTH),
+    undefined,
+    null,
+  ],
+  [
+    'upward let through because the target has a delegator that hides it',
     delegate(WORKER, LEAD),
     undefined,
     'upward',
   ],
   [
-    'a loop reported as a second parent (the target has a parent too)',
+    'a loop let through because the target has a delegator that hides it',
     delegate(SIXTH, LEAD),
     undefined,
     'loop',
@@ -120,9 +127,6 @@ describe('which lines the org chart allows', () => {
   test('says which seats a refusal is about, the loop with its path', () => {
     expect(lineRefusal(chart, delegate(SIXTH, LEAD))?.message).toBe(
       'This delegate line would make a loop: Lead is above Sixth (Lead → Worker → Sixth).',
-    );
-    expect(lineRefusal(chart, delegate(LONER, WORKER))?.message).toBe(
-      'Worker already takes work from Lead, and a seat has one delegate line into it. Remove that line first.',
     );
   });
 

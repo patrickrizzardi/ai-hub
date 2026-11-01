@@ -1,13 +1,14 @@
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent, RefObject } from 'react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import type { CanvasApi } from '@/components/canvas/Canvas';
+import type { BoxSelect, CanvasApi } from '@/components/canvas/Canvas';
 import type { Agent } from '@/features/library/api/types';
 
 import type { OrgChart } from '../api/types';
 import type { Drawing, DrawingScene, LineVerdict, OWNER } from '../logic/chart';
-import { drawingOf, sceneOf } from '../logic/chart';
+import { drawingOf, sceneOf, touchedBy } from '../logic/chart';
 import type { EditorCore, End, Linking, Refusal, Spot, Toast } from './editorCore';
+import { membersOf, selectionOf } from './editorCore';
 import type { InspectorActions, SeatInfo, Selection } from './Inspector';
 import type { HandleSide } from './SeatNode';
 import { useEditActions } from './useEditActions';
@@ -21,19 +22,26 @@ export interface DesignEditor {
   /** The account's name, shown on the owner; empty when it has none. */
   readonly ownerName: string;
   readonly selection: Selection;
-  readonly dragging: number | null;
+  /** The seats being dragged, one or a whole group. */
+  readonly dragging: ReadonlySet<number>;
   readonly linking: Linking | null;
   readonly quick: ReadonlyMap<End, LineVerdict>;
   readonly liveVerdict: LineVerdict | null;
   readonly refusal: Refusal | null;
   readonly toast: Toast | null;
-  readonly removing: number | null;
+  /** The seats whose removal waits on the confirm, if any. */
+  readonly removing: ReadonlyArray<number> | null;
+  /** How many other seats that removal leaves unattached. */
+  readonly removingUnattached: number;
   readonly unseated: ReadonlyArray<Agent>;
   readonly actions: InspectorActions;
   readonly pressSeat: (id: number, event: PointerEvent<HTMLElement>) => void;
   readonly pressOwner: (event: PointerEvent<HTMLElement>) => void;
   readonly pressHandle: (src: End, side: HandleSide, event: PointerEvent<HTMLElement>) => void;
-  readonly backgroundPress: () => void;
+  /** A click on empty canvas: clears the selection, unless Shift is held. */
+  readonly backgroundPress: (event: { shiftKey: boolean }) => void;
+  /** A drag on empty canvas: selects every seat its rectangle touches. */
+  readonly boxSelect: BoxSelect;
   readonly selectLine: (id: string) => void;
   readonly canvasKey: (event: KeyboardEvent) => void;
   readonly seatKeyDown: (
@@ -84,6 +92,11 @@ export const useDesignEditor = (
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const stopTracking = useRef<(() => void) | null>(null);
+  // the selection before a rectangle began, and whether the rectangle adds to it (Shift)
+  const boxBase = useRef<{ selection: Selection; additive: boolean }>({
+    selection: null,
+    additive: false,
+  });
 
   const agentsById = useMemo(() => new Map(agents.map((agent) => [agent.id, agent])), [agents]);
   const drawing = useMemo(
@@ -112,6 +125,7 @@ export const useDesignEditor = (
     built,
     seats,
     canvas,
+    selection,
     select,
     notify,
     clearTransient: () => {
@@ -119,30 +133,36 @@ export const useDesignEditor = (
       setToast((was) => (was?.bad === true ? null : was));
     },
     setRefusal,
-    holdSeat: (id, at) => setHeld((was) => new Map(was).set(id, at)),
-    releaseSeat: (id) =>
-      setHeld((was) => {
-        const next = new Map(was);
-        next.delete(id);
-        return next;
-      }),
+    holdSeats: (at) => setHeld((was) => new Map([...was, ...at])),
+    releaseSeats: (ids) => {
+      const gone = new Set(ids);
+      setHeld((was) => new Map([...was].filter(([id]) => !gone.has(id))));
+    },
     keepTracking: (stop) => {
       stopTracking.current = stop;
     },
   };
 
-  const { dragging, pressSeat } = useSeatDrag(core);
+  const { dragging, pressSeat, pressOwner } = useSeatDrag(core);
   const draw = useLineDraw(core, refusal);
   const edit = useEditActions(core, selection);
 
-  const pressOwner = (event: PointerEvent<HTMLElement>): void => {
-    if (event.button !== 0 || canvas.current?.panHeld() === true) {
-      return;
-    }
-    event.stopPropagation();
-    canvas.current?.focus();
-    core.clearTransient();
-    select({ kind: 'owner' });
+  const boxSelect: BoxSelect = {
+    begin: (additive) => {
+      boxBase.current = { selection, additive };
+      core.clearTransient();
+    },
+    change: (rect) => {
+      const hit = touchedBy(drawing, rect);
+      const { selection: before, additive } = boxBase.current;
+      const was = membersOf(before);
+      select(
+        additive
+          ? selectionOf([...was.ids, ...hit.seats], was.owner || hit.owner)
+          : selectionOf(hit.seats, hit.owner),
+      );
+    },
+    cancel: () => select(boxBase.current.selection),
   };
 
   return {
@@ -158,15 +178,20 @@ export const useDesignEditor = (
     refusal,
     toast,
     removing: edit.removing,
+    removingUnattached: edit.removingUnattached,
     unseated: agents.filter((agent) => !chart.seats.some((seat) => seat.agentId === agent.id)),
     actions: edit.actions,
     pressSeat,
     pressOwner,
     pressHandle: draw.pressHandle,
-    backgroundPress: () => {
+    backgroundPress: (event) => {
+      if (event.shiftKey) {
+        return;
+      }
       select(null);
       core.clearTransient();
     },
+    boxSelect,
     selectLine: (id) => {
       // scene keys: `l<id>` is a seat line, `o<id>` a line from the owner
       if (id.startsWith('l')) {

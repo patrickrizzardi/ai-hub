@@ -1,4 +1,4 @@
-import { ForeignKeyConstraintError, QueryTypes, UniqueConstraintError } from 'sequelize';
+import { ForeignKeyConstraintError, Op, QueryTypes, UniqueConstraintError } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
@@ -34,7 +34,11 @@ import { LibraryError } from '../library/errors';
  * stands. Line writes hold a per-user lock from the read of the chart to the write, so two lines
  * drawn at once (A to B and B to A) cannot both pass the loop check. The database refuses on its own
  * what one row can show (a line to itself, a second parent, the same line twice), so a write that
- * slips past the checker some other way still fails.
+ * slips past the checker some other way still fails. A seat has one delegator at most, and the
+ * database still refuses a second; a delegate line onto a seat that has one is not refused but
+ * replaces it: in the same transaction the old line is deleted, then the new one is written, so the
+ * unique index is never violated and a failure leaves the old line where it was. The replaced line
+ * is gone for good; the new line starts from the defaults, not the old line's settings.
  *
  * An owner line (from the owner to a seat) has no checker rule beyond one per seat, which the
  * database refuses on its own; it is written under the same lock so the chart's writes stay in one
@@ -184,6 +188,27 @@ const assertDrawable = async (
   );
 };
 
+// Deletes the delegate line into the target of `line`, if `line` is a delegate line and the seat
+// has one other than `keeping` (a line being changed is not its own old delegator). Called after
+// the checker passed and before the write, inside the chart lock's transaction.
+const dropOldDelegator = async (
+  userId: number,
+  line: LineCandidate,
+  transaction: Transaction,
+  keeping?: number,
+): Promise<void> => {
+  if (line.kind !== 'delegate') return;
+  await OrgLine.destroy({
+    where: {
+      userId,
+      toSeatId: line.toSeatId,
+      kind: 'delegate',
+      ...(keeping === undefined ? {} : { id: { [Op.ne]: keeping } }),
+    },
+    transaction,
+  });
+};
+
 // A seat deleted between the check and the write (seat deletes do not take the chart lock).
 const seatGone = (error: unknown): unknown =>
   error instanceof ForeignKeyConstraintError ? seatNotFound() : error;
@@ -192,6 +217,7 @@ export const createLine = async (userId: number, input: unknown): Promise<OrgLin
   const line = v.parse(OrgLineInputSchema, input);
   return withChartLock(userId, async (transaction) => {
     await assertDrawable(userId, line, transaction);
+    await dropOldDelegator(userId, line, transaction);
     return lineView(await OrgLine.create({ ...line, userId }, { transaction }));
   }).catch((error: unknown) => {
     throw seatGone(error);
@@ -216,6 +242,7 @@ export const updateLine = async (
       ...patch,
     });
     await assertDrawable(userId, line, transaction, id);
+    await dropOldDelegator(userId, line, transaction, id);
     const [, [updated]] = await OrgLine.update(line, {
       where: { id, userId },
       returning: true,

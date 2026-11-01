@@ -3,15 +3,17 @@ import { lineRefusal } from '@shared/utils/orgChart';
 import type { OrgLineKind } from '@shared/validation/Org';
 
 import type { Box, LineSpec, Scene } from '@/components/canvas/routing';
-import { GAP_MIN, routeScene } from '@/components/canvas/routing';
+import { routeScene } from '@/components/canvas/routing';
 
 /*
  * The org chart as a drawing: where each seat sits, the scene its lines route through, and whether
  * a line or a move may be made. Pure, so the rules the editor refuses on are checked without a
- * screen. The ownership rules (loops, one delegator, duplicates) come from the shared checker the
- * server runs on every write (shared/utils/orgChart.ts); what is added here is what only a drawing
- * has: a delegate points down by at least GAP_MIN, seats keep room between them, and every line
- * must still have a clear path after the edit.
+ * screen. The ownership rules (loops, lines back up a chain, duplicates) come from the shared checker
+ * the server runs on every write (shared/utils/orgChart.ts); what is added here is what only a
+ * drawing has: seats keep room between them, and every line must still have a clear path after the
+ * edit. Where a seat sits decides nothing about which way a delegate line may point: one to a seat
+ * beside or above its delegator is routed round the outside of the chart (components/canvas/routing.ts).
+ * A delegate line onto a seat that already has a delegator replaces that seat's old line.
  *
  * A line from the owner (an owner line) is drawn like a delegate line but is not one: it changes
  * only what the seat's agent is told, so it takes no part in the delegator, loop, depth or reach
@@ -119,14 +121,18 @@ export const unattachedIds = (
   return new Set(seatIds.filter((id) => !attached.has(id)));
 };
 
-/** The seats that lose their last line when `seatId` and every line to or from it go. */
-export const unattachedByRemoving = (drawing: Drawing, seatId: number): Set<number> => {
-  const ids = drawing.seats.map((seat) => seat.id).filter((id) => id !== seatId);
+/** The seats that lose their last line when the seats `removed` and every line to or from them go. */
+export const unattachedByRemoving = (
+  drawing: Drawing,
+  removed: ReadonlyArray<number>,
+): Set<number> => {
+  const gone = new Set(removed);
+  const ids = drawing.seats.map((seat) => seat.id).filter((id) => !gone.has(id));
   const before = unattachedIds(ids, drawing.lines, drawing.ownerLines);
   const after = unattachedIds(
     ids,
-    drawing.lines.filter((line) => line.fromSeatId !== seatId && line.toSeatId !== seatId),
-    drawing.ownerLines.filter((line) => line.seatId !== seatId),
+    drawing.lines.filter((line) => !gone.has(line.fromSeatId) && !gone.has(line.toSeatId)),
+    drawing.ownerLines.filter((line) => !gone.has(line.seatId)),
   );
   return new Set([...after].filter((id) => !before.has(id)));
 };
@@ -311,7 +317,6 @@ const refusalTitles: Record<LineRefusalReason, string> = {
   duplicate: 'Already there',
   upward: 'Points up',
   loop: 'Makes a loop',
-  secondParent: 'Already has a delegator',
 };
 
 const refuse = (title: string, message: string, offerConsult = false): LineVerdict => ({
@@ -356,12 +361,17 @@ const checkOwnerLine = (drawing: Drawing, to: number, route: boolean): LineVerdi
   };
 };
 
+/** The delegate line that a new delegate line onto `to` would replace, if the seat has one. */
+export const replacedBy = (drawing: Drawing, candidate: Candidate): DrawnLine | undefined =>
+  candidate.kind === 'delegate'
+    ? drawing.lines.find((line) => line.kind === 'delegate' && line.toSeatId === candidate.to)
+    : undefined;
+
 /**
  * Whether `candidate` may be drawn now, and if not why, in words to show as they are. In order: the
  * owner's rules (a line from the owner is an owner line; none may end on the owner or be a consult),
- * the shared chart rules, the drawing's own (a delegate must sit GAP_MIN below its delegator), then
- * (unless `route` is off, for a cheap pass over many seats) whether every line still has a path
- * with it in the chart.
+ * the shared chart rules, then (unless `route` is off, for a cheap pass over many seats) whether
+ * every line still has a path with it in the chart, the line it replaces gone.
  */
 export const checkLine = (
   drawing: Drawing,
@@ -393,88 +403,129 @@ export const checkLine = (
   if (refusal !== null) {
     return refuse(refusalTitles[refusal.reason], refusal.message, withReason(refusal.reason));
   }
-  const source = drawing.seats.find((seat) => seat.id === from);
-  const target = drawing.seats.find((seat) => seat.id === to);
-  if (kind === 'delegate' && source !== undefined && target !== undefined) {
-    if (target.y < source.y + SEAT_H + GAP_MIN) {
-      return refuse(
-        'Points up',
-        `${target.name} does not sit below ${source.name}. Delegate lines only point down: work flows down, never up. Move ${target.name} lower first.`,
-        true,
-      );
-    }
-  }
+  const replaced = replacedBy(drawing, candidate);
   if (route) {
     const fault = pathFault(drawing, {
       ...drawing,
-      lines: [...drawing.lines, { id: -1, fromSeatId: from, toSeatId: to, kind }],
+      lines: [
+        ...drawing.lines.filter((line) => line !== replaced),
+        { id: -1, fromSeatId: from, toSeatId: to, kind },
+      ],
     });
     if (fault !== null) {
       return fault;
     }
   }
+  if (kind === 'consult') {
+    return {
+      ok: true,
+      message: `Release to let ${nameOf(from)} consult ${nameOf(to)}. A consult line can point any way.`,
+    };
+  }
   return {
     ok: true,
     message:
-      kind === 'delegate'
+      replaced === undefined
         ? `Release to delegate to ${nameOf(to)}.`
-        : `Release to let ${nameOf(from)} consult ${nameOf(to)}. A consult line can point any way.`,
+        : `Release to delegate to ${nameOf(to)}. It replaces ${nameOf(replaced.fromSeatId)} → ${nameOf(to)}.`,
   };
 };
 
-/* ---------- moving seats ---------- */
+/* ---------- selecting and moving seats ---------- */
+
+/** A rectangle in the world, such as the one dragged out on empty canvas to select seats. */
+export interface WorldRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
 
 /**
- * How far seat `id` may move vertically: not above its delegator's bottom plus the gap, nor below
- * its delegates' tops minus the gap. `lo` > `hi` means it is boxed in and the limit is dropped, so
- * the drop's route check decides.
+ * What a selection rectangle touches: every seat it overlaps even partly, and whether it overlaps
+ * the owner. A rectangle that only meets a seat's edge does not touch it.
  */
-export const verticalLimits = (drawing: Drawing, id: number): { lo: number; hi: number } => {
-  const seat = drawing.seats.find((s) => s.id === id);
-  if (seat === undefined) {
-    return { lo: -Infinity, hi: Infinity };
-  }
-  let lo = -Infinity;
-  let hi = Infinity;
-  for (const line of drawing.lines) {
-    if (line.kind !== 'delegate') {
-      continue;
-    }
-    if (line.toSeatId === id) {
-      const parent = drawing.seats.find((s) => s.id === line.fromSeatId);
-      if (parent !== undefined) {
-        lo = Math.max(lo, parent.y + SEAT_H + GAP_MIN - seat.y);
-      }
-    }
-    if (line.fromSeatId === id) {
-      const child = drawing.seats.find((s) => s.id === line.toSeatId);
-      if (child !== undefined) {
-        hi = Math.min(hi, child.y - SEAT_H - GAP_MIN - seat.y);
-      }
-    }
-  }
-  return lo <= hi ? { lo, hi } : { lo: -Infinity, hi: Infinity };
+export const touchedBy = (
+  drawing: Drawing,
+  rect: WorldRect,
+): { seats: Array<number>; owner: boolean } => {
+  const touches = (box: Box): boolean =>
+    box.x < rect.x + rect.w &&
+    box.x + box.w > rect.x &&
+    box.y < rect.y + rect.h &&
+    box.y + box.h > rect.y;
+  return {
+    seats: drawing.seats
+      .filter((seat) => touches({ x: seat.x, y: seat.y, w: SEAT_W, h: SEAT_H }))
+      .map((seat) => seat.id),
+    owner: touches(ownerBox(drawing.seats)),
+  };
 };
 
-/** The drawing with seat `id` at (x, y). */
-export const withSeatAt = (drawing: Drawing, id: number, x: number, y: number): Drawing => ({
+/**
+ * Where each seat of `ids` lands when the group is dragged by (dx, dy) screen px at zoom `k`: every
+ * seat moves by the same offset, snapped to 8px, so the group keeps its shape even where a seat sits
+ * off the grid.
+ */
+export const movedGroup = (
+  drawing: Drawing,
+  ids: ReadonlyArray<number>,
+  drag: { dx: number; dy: number; k: number },
+): Map<number, { x: number; y: number }> => {
+  const ox = snap8(drag.dx / drag.k);
+  const oy = snap8(drag.dy / drag.k);
+  const moving = new Set(ids);
+  return new Map(
+    drawing.seats
+      .filter((seat) => moving.has(seat.id))
+      .map((seat) => [seat.id, { x: seat.x + ox, y: seat.y + oy }]),
+  );
+};
+
+/** The drawing with each seat in `moved` at its new spot. */
+export const withSeatsAt = (
+  drawing: Drawing,
+  moved: ReadonlyMap<number, { x: number; y: number }>,
+): Drawing => ({
   ...drawing,
-  seats: drawing.seats.map((seat) => (seat.id === id ? { ...seat, x, y } : seat)),
+  seats: drawing.seats.map((seat) => {
+    const at = moved.get(seat.id);
+    return at === undefined ? seat : { ...seat, x: at.x, y: at.y };
+  }),
 });
 
-/** Why a drop must be put back, or null when the seat may stay where it was dropped. */
-export const dropRefusal = (drawing: Drawing, id: number, x: number, y: number): string | null =>
-  faultsAdded(sceneOf(drawing), sceneOf(withSeatAt(drawing, id, x, y)))[0] ?? null;
+/**
+ * Why a drop of one seat or a group must be put back, or null when every moved seat may stay where
+ * it was dropped. The whole move is judged at once, so seats of one group never refuse each other.
+ */
+export const dropRefusal = (
+  drawing: Drawing,
+  moved: ReadonlyMap<number, { x: number; y: number }>,
+): string | null => faultsAdded(sceneOf(drawing), sceneOf(withSeatsAt(drawing, moved)))[0] ?? null;
 
-/** Why changing a line's kind or ends must be refused, or null (the same test as a removal). */
+/**
+ * Why changing a line's kind or ends must be refused, or null (the same test as a removal). A change
+ * that makes a delegate line onto a seat with another delegator replaces that line, so it is left out.
+ */
 export const lineChangeRefusal = (
   drawing: Drawing,
   lineId: number,
   patch: { kind?: OrgLineKind; fromSeatId?: number; toSeatId?: number },
 ): string | null => {
+  const old = drawing.lines.find((line) => line.id === lineId);
+  const changed = old === undefined ? undefined : { ...old, ...patch };
   const after: Drawing = {
     ...drawing,
-    lines: drawing.lines.map((line) => (line.id === lineId ? { ...line, ...patch } : line)),
+    lines: drawing.lines.flatMap((line) => {
+      if (line.id === lineId) {
+        return changed === undefined ? [] : [changed];
+      }
+      const replaced =
+        changed?.kind === 'delegate' &&
+        line.kind === 'delegate' &&
+        line.toSeatId === changed.toSeatId;
+      return replaced ? [] : [line];
+    }),
   };
   const [fault] = faultsAdded(sceneOf(drawing), sceneOf(after));
   return fault === undefined ? null : `That change would leave a line with no path. ${fault}`;

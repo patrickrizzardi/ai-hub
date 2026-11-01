@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 import type { Size, View } from '@/components/canvas/view';
-import { midPoint } from '@/components/canvas/routing';
+import { midPoint } from '@/components/canvas/paths';
 import { CanvasNotice } from '@/components/canvas/CanvasNotice';
 import type { NoticeEdge } from '@/components/canvas/CanvasNotice';
 import { Badge } from '@/components/ui/Badge';
@@ -25,7 +25,7 @@ const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null 
   if (
     (selection?.kind !== 'line' && selection?.kind !== 'ownerLine') ||
     linking !== null ||
-    dragging !== null
+    dragging.size > 0
   ) {
     return null;
   }

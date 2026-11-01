@@ -22,7 +22,7 @@ import {
   unattachedIds,
 } from '../logic/chart';
 import type { EditorCore } from './editorCore';
-import { messageOf } from './editorCore';
+import { membersOf, messageOf } from './editorCore';
 import type { InspectorActions, Selection } from './Inspector';
 
 /** What the toast says once a line is gone: for a delegate line, who is left unattached. */
@@ -72,10 +72,16 @@ const outcome = async (write: () => Promise<unknown>): Promise<string | null> =>
   }
 };
 
+/** "1 seat is" or "3 seats are", with the verb that follows. */
+const seatsAre = (count: number, singular: string, plural: string): string =>
+  `${count} ${count === 1 ? `seat ${singular}` : `seats ${plural}`}`;
+
 export interface EditActions {
   readonly actions: InspectorActions;
-  /** The seat whose removal is waiting on the confirm, if any. */
-  readonly removing: number | null;
+  /** The seats whose removal is waiting on the confirm, if any. */
+  readonly removing: ReadonlyArray<number> | null;
+  /** How many other seats the removal waiting on the confirm leaves unattached. */
+  readonly removingUnattached: number;
   readonly cancelRemove: () => void;
   readonly confirmRemoveSeat: () => Promise<string | null>;
   /** Removes a line; one the chart cannot lose says why in the toast. */
@@ -91,7 +97,8 @@ export interface EditActions {
 
 /**
  * The edits made from the side column, the keyboard and the Add seat menu: a seat's cap, a line's
- * back brief, kind and ends, removing a line or a seat (after a confirm), and placing a new seat.
+ * back brief, kind and ends, removing a line, a seat or a group of seats (after a confirm), and
+ * placing a new seat.
  * Each is checked against the chart's rules first, and a write that still fails reports the
  * server's own words.
  */
@@ -102,13 +109,13 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   const patchLine = usePatchLine();
   const deleteLine = useDeleteLine();
   const deleteOwnerLine = useDeleteOwnerLine();
-  const [removing, setRemoving] = useState<number | null>(null);
+  const [removing, setRemoving] = useState<ReadonlyArray<number> | null>(null);
   const { drawing, built, seats, canvas, select, notify, clearTransient } = core;
 
   const actions: InspectorActions = {
     setMaxRunning: async (seatId, maxRunning) =>
       outcome(async () => patchSeat.mutateAsync({ id: seatId, body: { maxRunning } })),
-    askRemoveSeat: (seatId) => setRemoving(seatId),
+    askRemoveSeats: (seatIds) => setRemoving(seatIds.length === 0 ? null : seatIds),
     patchLine: async (lineId, body) => {
       const refused = lineChangeRefusal(drawing, lineId, {
         ...(body.kind === undefined ? {} : { kind: body.kind }),
@@ -151,21 +158,33 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
     }
   };
 
+  const removingUnattached = removing === null ? 0 : unattachedByRemoving(drawing, removing).size;
+
+  // Each seat is deleted on its own request, all at once. A seat whose delete went through leaves the
+  // cached chart with its lines; the ones that failed stay waiting on the confirm, with the reason.
   const confirmRemoveSeat = async (): Promise<string | null> => {
     if (removing === null) {
       return null;
     }
-    const loose = unattachedByRemoving(drawing, removing).size;
-    return outcome(async () => {
-      await deleteSeat.mutateAsync(removing);
-      notify(
-        `Removed ${seats.get(removing)?.name ?? 'the seat'}.${
-          loose === 0 ? '' : ` ${loose} ${loose === 1 ? 'seat is' : 'seats are'} unattached now.`
-        }`,
-      );
-      select(null);
-      setRemoving(null);
-    });
+    const loose = removingUnattached;
+    const results = await Promise.allSettled(
+      removing.map(async (id) => deleteSeat.mutateAsync(id)),
+    );
+    const failed = removing.filter((_id, i) => results[i]?.status === 'rejected');
+    const reason = results.find((result) => result.status === 'rejected');
+    if (reason !== undefined) {
+      setRemoving(failed);
+      return messageOf(reason.reason);
+    }
+    const names = removing.map((id) => seats.get(id)?.name ?? 'the seat');
+    notify(
+      `Removed ${names.length > 2 ? `${names.length} seats` : names.join(' and ')}.${
+        loose === 0 ? '' : ` ${seatsAre(loose, 'is', 'are')} unattached now.`
+      }`,
+    );
+    select(null);
+    setRemoving(null);
+    return null;
   };
 
   const removeSelection = (): void => {
@@ -173,8 +192,12 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
       inBackground(removeLine(selection.id));
     } else if (selection?.kind === 'ownerLine') {
       inBackground(removeOwnerLine(selection.id));
-    } else if (selection?.kind === 'seat') {
-      setRemoving(selection.id);
+    } else {
+      // a seat, or a group; the owner is never removed
+      const { ids } = membersOf(selection);
+      if (ids.length > 0) {
+        setRemoving(ids);
+      }
     }
   };
 
@@ -196,7 +219,8 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
         select(id === OWNER ? { kind: 'owner' } : { kind: 'seat', id });
       } else if ((event.key === 'Delete' || event.key === 'Backspace') && id !== OWNER) {
         event.preventDefault();
-        setRemoving(id);
+        // a seat of a selected group takes the group with it
+        setRemoving(membersOf(selection).ids.includes(id) ? membersOf(selection).ids : [id]);
       } else if (event.key === 'Escape') {
         select(null);
       }
@@ -237,6 +261,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   return {
     actions,
     removing,
+    removingUnattached,
     cancelRemove: () => setRemoving(null),
     confirmRemoveSeat,
     removeLine,

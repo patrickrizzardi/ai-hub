@@ -1,103 +1,170 @@
 import type { PointerEvent } from 'react';
 import { useState } from 'react';
 
-import { clamp } from '@/lib/clamp';
+import { inBackground } from '@/lib/background';
 
-import { usePatchSeat } from '../api/queries';
-import { dropRefusal, snap8, verticalLimits } from '../logic/chart';
+import { usePatchSeat, useReloadOrg } from '../api/queries';
+import { dropRefusal, movedGroup } from '../logic/chart';
 import type { EditorCore, Spot } from './editorCore';
-import { messageOf } from './editorCore';
+import { membersOf, messageOf, selectionOf } from './editorCore';
 import { trackPointer } from './pointerTrack';
 
 /** A drag has to travel this far (screen px) before it is a drag and not a click. */
 export const DEADZONE = 4;
 
-/** The whole-grid bound a seat may move to: a limit rounded inward, an unbounded one left alone. */
-const gridBound = (limit: number, round: (n: number) => number): number =>
-  Number.isFinite(limit) ? round(limit / 8) * 8 : limit;
+const none: ReadonlySet<number> = new Set();
 
 /**
- * Pressing a seat selects it, and dragging it moves it: snapped to 8px, held between its delegator
- * and its delegates so it never crosses them, put back with the reason when the drop leaves a line
- * with no path, and saved (PATCH x and y) when it is let go.
+ * Pressing a seat selects it and dragging it moves it, snapped to 8px. Shift+click adds a seat to
+ * the selection or takes it out. Dragging any seat of a group moves the whole group by the same
+ * offset; a seat outside the selection selects itself alone and drags alone. The drop is judged as
+ * one move: refused, every seat goes back with the reason; accepted, each moved seat is saved (PATCH
+ * x and y) at once. The owner can be part of a group, and pressing it drags the group's seats, but
+ * it is placed from the seats, so it is never saved.
  */
 export const useSeatDrag = (
   core: EditorCore,
 ): {
-  readonly dragging: number | null;
+  readonly dragging: ReadonlySet<number>;
   readonly pressSeat: (id: number, event: PointerEvent<HTMLElement>) => void;
+  readonly pressOwner: (event: PointerEvent<HTMLElement>) => void;
 } => {
   const patchSeat = usePatchSeat();
-  const [dragging, setDragging] = useState<number | null>(null);
-  const { drawing, canvas, select, clearTransient, holdSeat, releaseSeat, notify } = core;
+  const reload = useReloadOrg();
+  const [dragging, setDragging] = useState<ReadonlySet<number>>(none);
+  const { drawing, canvas, selection, select, clearTransient, holdSeats, releaseSeats, notify } =
+    core;
 
   // mutateAsync, not mutate's per-call callbacks: those fire only for the hook's latest call, so a
   // second drop before the first PATCH returned left the first seat held, or not put back on failure.
-  const save = (id: number, at: Spot): void => {
-    void patchSeat
-      .mutateAsync({ id, body: { x: at.x, y: at.y } })
-      .catch((error: unknown) => {
-        notify(`Put back: ${messageOf(error)}`, true);
-      })
-      .finally(() => releaseSeat(id));
+  // A group that only partly saved is reloaded over GET before its seats are let go, so the chart
+  // never shows half a move the server does not have.
+  const save = (at: ReadonlyMap<number, Spot>): void => {
+    const writes = [...at].map(async ([id, spot]) =>
+      patchSeat.mutateAsync({ id, body: { x: spot.x, y: spot.y } }),
+    );
+    inBackground(
+      Promise.allSettled(writes)
+        .then(async (results) => {
+          const failed = results.find((result) => result.status === 'rejected');
+          if (failed === undefined) {
+            return;
+          }
+          notify(`Put back: ${messageOf(failed.reason)}`, true);
+          if (at.size > 1) {
+            await reload();
+          }
+        })
+        .finally(() => releaseSeats(at.keys())),
+    );
   };
 
-  const pressSeat = (id: number, event: PointerEvent<HTMLElement>): void => {
-    if (event.button !== 0 || canvas.current?.panHeld() === true) {
-      return;
-    }
-    event.stopPropagation();
-    canvas.current?.focus();
-    clearTransient();
-    select({ kind: 'seat', id });
-    const start = drawing.seats.find((seat) => seat.id === id);
-    if (start === undefined) {
-      return;
-    }
-    const limits = verticalLimits(drawing, id);
-    const lo = gridBound(limits.lo, Math.ceil);
-    const hi = gridBound(limits.hi, Math.floor);
-    const origin = { x: start.x, y: start.y };
+  /* Follows a press on a member of the selection: a drag moves `movable`, a click calls `click`. */
+  const track = (
+    event: PointerEvent<HTMLElement>,
+    movable: ReadonlyArray<number>,
+    click: () => void,
+  ): void => {
     const press = { x: event.clientX, y: event.clientY };
-    let at: Spot = origin;
+    let at: ReadonlyMap<number, Spot> = new Map();
     let moved = false;
+    const unchanged = (): boolean =>
+      [...at].every(([id, spot]) => {
+        const seat = drawing.seats.find((row) => row.id === id);
+        return seat?.x === spot.x && seat.y === spot.y;
+      });
     const finish = (): void => {
-      setDragging(null);
-      if (!moved || (at.x === origin.x && at.y === origin.y)) {
-        releaseSeat(id);
+      setDragging(none);
+      if (!moved) {
+        click();
         return;
       }
-      const refused = dropRefusal(drawing, id, at.x, at.y);
+      if (unchanged()) {
+        releaseSeats(movable);
+        return;
+      }
+      const refused = dropRefusal(drawing, at);
       if (refused === null) {
-        save(id, at);
+        save(at);
         return;
       }
-      releaseSeat(id);
+      releaseSeats(movable);
       notify(`Put back: ${refused}`, true);
     };
     core.keepTracking(
       trackPointer({
         move: (move) => {
+          if (movable.length === 0) {
+            return;
+          }
           if (!moved && Math.hypot(move.clientX - press.x, move.clientY - press.y) < DEADZONE) {
             return;
           }
           moved = true;
           const k = canvas.current?.view().k ?? 1;
-          at = {
-            x: origin.x + snap8((move.clientX - press.x) / k),
-            y: origin.y + clamp(snap8((move.clientY - press.y) / k), lo, hi),
-          };
-          setDragging(id);
-          holdSeat(id, at);
+          at = movedGroup(drawing, movable, {
+            dx: move.clientX - press.x,
+            dy: move.clientY - press.y,
+            k,
+          });
+          setDragging(new Set(movable));
+          holdSeats(at);
         },
         up: finish,
         cancel: () => {
-          setDragging(null);
-          releaseSeat(id);
+          setDragging(none);
+          releaseSeats(movable);
         },
       }),
     );
   };
 
-  return { dragging, pressSeat };
+  const claim = (event: PointerEvent<HTMLElement>): boolean => {
+    if (event.button !== 0 || canvas.current?.panHeld() === true) {
+      return false;
+    }
+    event.stopPropagation();
+    canvas.current?.focus();
+    clearTransient();
+    return true;
+  };
+
+  const pressSeat = (id: number, event: PointerEvent<HTMLElement>): void => {
+    if (!claim(event)) {
+      return;
+    }
+    const members = membersOf(selection);
+    const was = members.ids.includes(id);
+    if (event.shiftKey) {
+      const ids = was ? members.ids.filter((other) => other !== id) : [...members.ids, id];
+      select(selectionOf(ids, members.owner));
+      track(event, was ? [] : ids, () => undefined);
+      return;
+    }
+    if (!was) {
+      select({ kind: 'seat', id });
+      track(event, [id], () => undefined);
+      return;
+    }
+    // a click on a seat of a group, with no drag, narrows the selection to that seat
+    track(event, members.ids, () => select({ kind: 'seat', id }));
+  };
+
+  const pressOwner = (event: PointerEvent<HTMLElement>): void => {
+    if (!claim(event)) {
+      return;
+    }
+    const members = membersOf(selection);
+    if (event.shiftKey) {
+      select(selectionOf(members.ids, !members.owner));
+      return;
+    }
+    if (members.owner && members.ids.length > 0) {
+      track(event, members.ids, () => select({ kind: 'owner' }));
+      return;
+    }
+    select({ kind: 'owner' });
+  };
+
+  return { dragging, pressSeat, pressOwner };
 };

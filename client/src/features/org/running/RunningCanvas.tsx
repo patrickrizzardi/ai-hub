@@ -6,7 +6,7 @@ import type { MapTone } from '@/components/canvas/Minimap';
 import { Canvas } from '@/components/canvas/Canvas';
 import type { DrawnPath } from '@/components/canvas/LineLayer';
 import { LineLayer } from '@/components/canvas/LineLayer';
-import { chipPoint, pathData } from '@/components/canvas/routing';
+import { chipPoint, pathData } from '@/components/canvas/paths';
 import { Badge } from '@/components/ui/Badge';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Kbd } from '@/components/ui/Kbd';

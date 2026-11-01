@@ -14,11 +14,12 @@ import type { OrgLineKind } from '../validation/Org';
  *  Consult lines stop here: they may run in any direction and form any loop.
  *  4. upward        the target already delegates to the source; the line would point back up it
  *  5. loop          the target is further above the source; the line would close a loop
- *  6. secondParent  the target already has a delegate line into it
  *
- * In a chart where every seat has at most one delegate parent, a new delegate line closes a loop
- * exactly when its target is above its source, so 4 and 5 are the whole loop check, and 4 runs
- * before 6 so that a line pointing back up names the direction, not the parent it would add.
+ * A seat takes work from one seat at most, so a delegate line onto a seat that already has a
+ * delegator is allowed: the writer replaces the old line (server/modules/org/org.ts). With at most
+ * one delegate parent per seat, a new delegate line closes a loop exactly when its target is above
+ * its source, so 4 and 5 are the whole loop check, and dropping the target's old delegator cannot
+ * create a loop the old chart did not have.
  */
 
 export interface ChartSeat {
@@ -45,14 +46,7 @@ export interface LineCandidate {
   kind: OrgLineKind;
 }
 
-export const lineRefusalReasons = [
-  'unknownSeat',
-  'self',
-  'duplicate',
-  'upward',
-  'loop',
-  'secondParent',
-] as const;
+export const lineRefusalReasons = ['unknownSeat', 'self', 'duplicate', 'upward', 'loop'] as const;
 
 export type LineRefusalReason = (typeof lineRefusalReasons)[number];
 
@@ -119,13 +113,6 @@ export const lineRefusal = (
     return {
       reason: 'loop',
       message: `This delegate line would make a loop: ${to} is above ${from} (${[...path, from].join(' → ')}).`,
-    };
-  }
-  const parent = parentOf.get(line.toSeatId);
-  if (parent !== undefined) {
-    return {
-      reason: 'secondParent',
-      message: `${to} already takes work from ${names.get(parent) ?? `seat ${parent}`}, and a seat has one delegate line into it. Remove that line first.`,
     };
   }
   return null;

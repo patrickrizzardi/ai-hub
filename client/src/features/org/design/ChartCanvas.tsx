@@ -4,8 +4,8 @@ import type { CanvasApi, CanvasItem, ShortcutGroup, View } from '@/components/ca
 import { Canvas } from '@/components/canvas/Canvas';
 import type { DrawnPath } from '@/components/canvas/LineLayer';
 import { LineLayer } from '@/components/canvas/LineLayer';
+import { chipPoint } from '@/components/canvas/paths';
 import type { Box, Point } from '@/components/canvas/routing';
-import { chipPoint } from '@/components/canvas/routing';
 import { Badge } from '@/components/ui/Badge';
 import { Kbd } from '@/components/ui/Kbd';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -14,6 +14,7 @@ import type { OrgChart } from '../api/types';
 import { lineKey, ownerLineKey, OWNER, SEAT_H, SEAT_W, unattachedIds } from '../logic/chart';
 import { CanvasOverlay } from './CanvasOverlay';
 import type { End } from './editorCore';
+import { membersOf } from './editorCore';
 import type { LinkRole } from './SeatNode';
 import { OwnerNode, SeatNode } from './SeatNode';
 import type { DesignEditor } from './useDesignEditor';
@@ -27,6 +28,30 @@ const shortcuts: ReadonlyArray<ShortcutGroup> = [
       { label: 'Consult line', keys: 'Drag from a side handle' },
       { label: 'Line from You to a seat', keys: 'Drag from the bottom handle of You' },
       { label: 'Select a line or a seat', keys: 'Click it' },
+      {
+        label: 'Select several seats',
+        keys: (
+          <>
+            Drag a box on empty space, or <Kbd>Shift</Kbd> click
+          </>
+        ),
+      },
+      {
+        label: 'Add to the selection',
+        keys: (
+          <>
+            <Kbd>Shift</Kbd> click or <Kbd>Shift</Kbd> drag a box
+          </>
+        ),
+      },
+      {
+        label: 'Pan',
+        keys: (
+          <>
+            <Kbd>Space</Kbd> drag, or the middle button
+          </>
+        ),
+      },
       { label: 'Remove the selection', keys: <Kbd>Delete</Kbd> },
       { label: 'Cancel a drag, clear the selection', keys: <Kbd>Esc</Kbd> },
     ],
@@ -169,17 +194,18 @@ export const ChartCanvas = ({
     drawing.lines,
     drawing.ownerLines,
   );
-  const selectedSeat = selection?.kind === 'seat' ? selection.id : null;
+  const members = membersOf(selection);
+  const selectedSeats = new Set(members.ids);
   const items: Array<CanvasItem> = [
     ...(owner === undefined
       ? []
-      : [{ ...owner, ...(selection?.kind === 'owner' ? { tone: 'on' as const } : {}) }]),
+      : [{ ...owner, ...(members.owner ? { tone: 'on' as const } : {}) }]),
     ...drawing.seats.map((seat) => ({
       x: seat.x,
       y: seat.y,
       w: SEAT_W,
       h: SEAT_H,
-      ...(seat.id === selectedSeat ? { tone: 'on' as const } : {}),
+      ...(selectedSeats.has(seat.id) ? { tone: 'on' as const } : {}),
     })),
   ];
   const preview = previewPath(editor);
@@ -198,10 +224,11 @@ export const ChartCanvas = ({
   return (
     <Canvas
       ref={canvasRef}
-      label="Org chart canvas. Drag empty space to pan, Control and scroll to zoom."
+      label="Org chart canvas. Drag empty space to select seats, hold Space and drag to pan, Control and scroll to zoom."
       items={items}
       shortcuts={shortcuts}
       linking={linking !== null}
+      boxSelect={editor.boxSelect}
       initialView={savedView}
       onViewChange={onSaveView}
       onBackgroundClick={editor.backgroundPress}
@@ -217,7 +244,7 @@ export const ChartCanvas = ({
           x={owner.x}
           y={owner.y}
           name={chart.ownerName}
-          selected={selection?.kind === 'owner'}
+          selected={members.owner}
           link={linkRoleOf(editor, OWNER)}
           onPress={editor.pressOwner}
           onHandle={(event) => editor.pressHandle(OWNER, 'bottom', event)}
@@ -236,8 +263,8 @@ export const ChartCanvas = ({
             x={seat.x}
             y={seat.y}
             unattached={unattached.has(seat.id)}
-            selected={selectedSeat === seat.id}
-            dragging={dragging === seat.id}
+            selected={selectedSeats.has(seat.id)}
+            dragging={dragging.has(seat.id)}
             bad={built.bad.has(String(seat.id))}
             link={linkRoleOf(editor, seat.id)}
             onPress={(event) => editor.pressSeat(seat.id, event)}

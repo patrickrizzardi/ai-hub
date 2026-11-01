@@ -3732,7 +3732,11 @@
         return {
           ok: false,
           title: 'Points up',
-          msg: nm(dst) + ' already delegates to ' + nm(src) + '. A line back would point up the chain.',
+          msg:
+            nm(dst) +
+            ' already delegates to ' +
+            nm(src) +
+            '. A line back would point up the chain.',
           alt: true,
         };
       if (anc.indexOf(dst) >= 0) {
@@ -6459,7 +6463,8 @@
       var host = $app.querySelector('#cvhost');
       if (v === 'design' && host) {
         CV = makeCanvas(host, {
-          label: 'Org chart canvas. Drag empty space to select seats, hold Space and drag to pan, Control and scroll to zoom.',
+          label:
+            'Org chart canvas. Drag empty space to select seats, hold Space and drag to pan, Control and scroll to zoom.',
           view: S.vw.design,
           bounds: dBounds,
           items: dItems,

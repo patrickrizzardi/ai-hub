@@ -29,8 +29,8 @@ const Rules = (): ReactElement => (
     <em className="mr-2 text-micro font-medium tracking-[0.06em] text-faint uppercase not-italic">
       Rules
     </em>
-    The editor refuses a delegate line that makes a loop or points up, and says why. A chart edit
-    reaches only sessions started afterwards.
+    The editor refuses a delegate line that makes a loop or points back up its own chain, and says
+    why. A chart edit reaches only sessions started afterwards.
   </div>
 );
 
@@ -55,11 +55,21 @@ const Shell = ({
   </div>
 );
 
-/* Removing a seat is confirmed first: it takes every line of the seat with it. */
+/* What removing seats leaves behind: how many other seats end up attached to nothing. */
+const leftUnattached = (count: number): string =>
+  count === 0
+    ? 'No other seat is left unattached.'
+    : `${count} other ${count === 1 ? 'seat is' : 'seats are'} left with no delegate line and no line from you, and ${count === 1 ? 'becomes' : 'become'} unattached.`;
+
+/* Removing seats is confirmed first: it takes every line of each seat with it. */
 const RemoveSeatDialog = ({ editor }: { readonly editor: DesignEditor }): ReactElement => {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const name = editor.removing === null ? '' : (editor.seats.get(editor.removing)?.name ?? '');
+  const removing = editor.removing ?? [];
+  const names = removing.map((id) => editor.seats.get(id)?.name ?? `seat ${id}`);
+  const [only] = names;
+  const loose = leftUnattached(editor.removingUnattached);
+  const one = names.length === 1 && only !== undefined;
   return (
     <DeleteDialog
       open={editor.removing !== null}
@@ -69,8 +79,12 @@ const RemoveSeatDialog = ({ editor }: { readonly editor: DesignEditor }): ReactE
           setError(null);
         }
       }}
-      title={`Remove the ${name} seat?`}
-      description={`This removes the seat and every line to or from it. Any seat left with no delegate line and no line from you becomes unattached. The ${name} agent itself is not deleted. This cannot be undone.`}
+      title={one ? `Remove the ${only} seat?` : `Remove ${names.length} seats?`}
+      description={
+        one
+          ? `This removes the seat and every line to or from it. ${loose} The ${only} agent itself is not deleted. This cannot be undone.`
+          : `This removes ${names.join(', ')} and every line to or from them. ${loose} The agents themselves are not deleted. This cannot be undone.`
+      }
       pending={pending}
       error={error}
       onConfirm={() => {
@@ -144,7 +158,7 @@ const Editor = ({
         <Panel tone="work" aria-label="Org chart canvas">
           <LineLegend
             transitive
-            hint="Drag a seat to move it · drag from a handle to draw a line · click a line to edit it"
+            hint="Drag a seat to move it · drag empty space to select several · Space+drag pans · drag from a handle to draw a line · click a line to edit it"
           />
           <div className="relative min-h-0 flex-1">
             <ChartCanvas

@@ -5,7 +5,15 @@ import type {
   ReactNode,
   Ref,
 } from 'react';
-import { createContext, useContext, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -14,12 +22,14 @@ import { ShortcutsPopover, ZoomControls } from './CanvasControls';
 import type { CanvasItem } from './Minimap';
 import { Minimap } from './Minimap';
 import { useCanvasCamera } from './useCanvasCamera';
-import { useCanvasKeys, useCanvasWheel } from './useCanvasInput';
+import type { BoxSelect, ScreenRect } from './useCanvasInput';
+import { BOX_DEADZONE, rectBetween, useCanvasKeys, useCanvasWheel } from './useCanvasInput';
 import type { Rect, Size, View } from './view';
 import { viewRect } from './view';
 
 export type { CanvasItem } from './Minimap';
 export type { ShortcutGroup } from './CanvasControls';
+export type { BoxSelect } from './useCanvasInput';
 export type { View } from './view';
 
 /** What a view drawn on the canvas needs to turn a pointer into a point in the world. */
@@ -68,6 +78,11 @@ interface CanvasProps {
   readonly onKeyDown?: (event: KeyboardEvent) => void;
   /** Shows the crosshair: a line is being drawn. */
   readonly linking?: boolean;
+  /**
+   * Turns a plain drag on empty space into a selection rectangle; Space with a drag, or the middle
+   * button, then pans. Without it a plain drag pans.
+   */
+  readonly boxSelect?: BoxSelect;
   /** Where the camera starts; with none, the first draw fits everything. */
   readonly initialView?: View | null;
   /** The camera, as it moves, so a page can bring it back after leaving. */
@@ -76,6 +91,10 @@ interface CanvasProps {
 
 interface Press {
   readonly id: number;
+  /** A pan moves the camera; a box draws the selection rectangle. */
+  readonly mode: 'pan' | 'box';
+  /** Shift was held at the press: a rectangle adds to the selection. */
+  readonly shift: boolean;
   readonly sx: number;
   readonly sy: number;
   readonly vx: number;
@@ -83,16 +102,25 @@ interface Press {
   moved: boolean;
 }
 
-const cursorOf = (linking: boolean, panning: boolean): string => {
-  if (linking) {
+const cursorOf = (state: {
+  linking: boolean;
+  panning: boolean;
+  boxSelect: boolean;
+  space: boolean;
+}): string => {
+  if (state.linking) {
     return 'cursor-crosshair';
   }
-  return panning ? 'cursor-grabbing' : 'cursor-grab';
+  if (state.panning) {
+    return 'cursor-grabbing';
+  }
+  return state.boxSelect && !state.space ? 'cursor-crosshair' : 'cursor-grab';
 };
 
 /**
  * An infinite canvas with no scrollbars and no grid, ported from the approved org chart mockup.
- * Drag on empty space, Space and drag, the plain wheel and the arrow keys pan; Ctrl or Cmd with the
+ * Drag on empty space (or, on a canvas that selects with a rectangle, only Space and drag or the
+ * middle button), Space and drag, the plain wheel and the arrow keys pan; Ctrl or Cmd with the
  * wheel zooms toward the pointer; Ctrl = and Ctrl − zoom, Ctrl 0 resets to 100%, Shift 1 fits
  * everything. Zoom runs from 25% to 200%. Zoom controls, a minimap and a shortcuts popover sit on
  * its edges. A view draws its nodes as children and claims a press on one with stopPropagation, so
@@ -109,17 +137,24 @@ export const Canvas = ({
   onBackgroundClick,
   onKeyDown,
   linking = false,
+  boxSelect,
   initialView = null,
   onViewChange,
 }: CanvasProps): ReactElement => {
   const camera = useCanvasCamera({ items, initialView, onViewChange });
   const { host, view, size, viewRef, sizeRef, setView, stopFly, fit, zoomAbout, centreOn } = camera;
   const [panning, setPanning] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [marquee, setMarquee] = useState<ScreenRect | null>(null);
   const space = useRef(false);
   const hover = useRef(false);
   const pointer = useRef<[number, number] | null>(null);
   const press = useRef<Press | null>(null);
-  const input = useMemo(() => ({ space, hover, pointer }), []);
+  const boxRef = useRef(boxSelect);
+  boxRef.current = boxSelect;
+  const stopEscape = useRef<(() => void) | null>(null);
+  const input = useMemo(() => ({ space, hover, pointer, onSpace: setSpaceHeld }), []);
+  useEffect((): (() => void) => () => stopEscape.current?.(), []);
   useCanvasWheel(camera);
   useCanvasKeys(camera, input, onKeyDown);
 
@@ -158,19 +193,75 @@ export const Canvas = ({
       event.currentTarget.setPointerCapture(event.pointerId);
     }
     const v = viewRef.current;
+    const boxing = boxRef.current !== undefined && event.button === 0 && !space.current;
     press.current = {
       id: event.pointerId,
+      mode: boxing ? 'box' : 'pan',
+      shift: event.shiftKey,
       sx: event.clientX,
       sy: event.clientY,
       vx: v.x,
       vy: v.y,
       moved: false,
     };
+    if (boxing) {
+      // Escape ends the rectangle and undoes it, and goes no further: the page's own Escape would
+      // clear the selection the rectangle is putting back
+      const onKey = (key: KeyboardEvent): void => {
+        if (key.key !== 'Escape') {
+          return;
+        }
+        key.preventDefault();
+        key.stopPropagation();
+        const held = press.current;
+        press.current = null;
+        stopEscape.current?.();
+        setMarquee(null);
+        if (held?.moved === true) {
+          boxRef.current?.cancel();
+        }
+      };
+      window.addEventListener('keydown', onKey, true);
+      stopEscape.current = (): void => {
+        window.removeEventListener('keydown', onKey, true);
+        stopEscape.current = null;
+      };
+    }
+  };
+  const moveBox = (held: Press, event: PointerEvent<HTMLDivElement>): void => {
+    const dx = event.clientX - held.sx;
+    const dy = event.clientY - held.sy;
+    if (!held.moved && Math.hypot(dx, dy) < BOX_DEADZONE) {
+      return;
+    }
+    if (!held.moved) {
+      held.moved = true;
+      boxRef.current?.begin(held.shift);
+    }
+    const origin = host.current?.getBoundingClientRect();
+    const left = origin?.left ?? 0;
+    const top = origin?.top ?? 0;
+    const rect = rectBetween(
+      [held.sx - left, held.sy - top],
+      [event.clientX - left, event.clientY - top],
+    );
+    setMarquee(rect);
+    const v = viewRef.current;
+    boxRef.current?.change({
+      x: (rect.x - v.x) / v.k,
+      y: (rect.y - v.y) / v.k,
+      w: rect.w / v.k,
+      h: rect.h / v.k,
+    });
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
     pointer.current = [event.clientX, event.clientY];
     const held = press.current;
     if (held === null || held.id !== event.pointerId) {
+      return;
+    }
+    if (held.mode === 'box') {
+      moveBox(held, event);
       return;
     }
     const dx = event.clientX - held.sx;
@@ -190,7 +281,12 @@ export const Canvas = ({
       return;
     }
     press.current = null;
+    stopEscape.current?.();
     setPanning(false);
+    setMarquee(null);
+    if (held.mode === 'box' && held.moved && cancelled) {
+      boxRef.current?.cancel();
+    }
     if (!held.moved && !cancelled) {
       onBackgroundClick?.(event);
     }
@@ -222,7 +318,7 @@ export const Canvas = ({
         onKeyDown={onFocusKey}
         className={cx(
           'absolute inset-0 touch-none overflow-hidden bg-region outline-none select-none focus-visible:shadow-[inset_0_0_0_1px_var(--color-acc)]',
-          cursorOf(linking, panning),
+          cursorOf({ linking, panning, boxSelect: boxSelect !== undefined, space: spaceHeld }),
         )}
       >
         <div
@@ -238,6 +334,13 @@ export const Canvas = ({
         <div className="pointer-events-none absolute inset-0 z-[15] overflow-hidden [&>*]:pointer-events-auto">
           {overlay?.(view, size)}
         </div>
+        {marquee === null ? null : (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute z-[16] border border-acc bg-acc-soft"
+            style={{ left: marquee.x, top: marquee.y, width: marquee.w, height: marquee.h }}
+          />
+        )}
         <ZoomControls
           k={view.k}
           onZoomOut={() => zoomAbout(size.w / 2, size.h / 2, 1 / 1.25)}
@@ -246,7 +349,7 @@ export const Canvas = ({
           onFit={() => fit()}
         />
         <Minimap items={items} view={view} size={size} onCenter={centreOn} />
-        <ShortcutsPopover extra={shortcuts} />
+        <ShortcutsPopover extra={shortcuts} dragPans={boxSelect === undefined} />
       </div>
     </CanvasContext.Provider>
   );

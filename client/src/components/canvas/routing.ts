@@ -47,7 +47,10 @@ export interface Scene {
   readonly detours: ReadonlyArray<string>;
 }
 
-/** A delegate sits at least this far below its delegator. */
+/**
+ * A delegate at least this far below its delegator gets the plain drop; one beside, overlapping in
+ * height or above it is routed round the outside of the chart.
+ */
 export const GAP_MIN = 48;
 // first lane below a box, then the spacing between lanes
 const LANE0 = 9;
@@ -149,6 +152,30 @@ const clear = (ctx: Context, pts: ReadonlyArray<Point>, skip: ReadonlySet<string
         (id) => skip.has(id) || !segmentHitsBox(segment, boxOf(ctx.boxes, id), CLEAR),
       ) && ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
   );
+
+/*
+ * Whether a path is clear when its own two boxes are exempt only where it meets them: the first
+ * segment may leave `from`, the last may enter `to`, and no other segment may cross either, so a
+ * lane can never run through the delegator or the target.
+ */
+const clearAtEnds = (
+  ctx: Context,
+  pts: ReadonlyArray<Point>,
+  from: string,
+  to: string,
+): boolean => {
+  const segments = segmentsOf(pts);
+  const last = segments.length - 1;
+  return segments.every(
+    (segment, i) =>
+      ctx.ids.every(
+        (id) =>
+          (id === from && i === 0) ||
+          (id === to && i === last) ||
+          !segmentHitsBox(segment, boxOf(ctx.boxes, id), CLEAR),
+      ) && ctx.taken.every((other) => !segmentsOverlap(segment, other, SEP)),
+  );
+};
 
 const claim = (ctx: Context, pts: ReadonlyArray<Point>): void => {
   ctx.taken.push(...segmentsOf(pts));
@@ -262,26 +289,27 @@ const routeDelegates = (
         to: port.spec.to,
       };
       const { portX, targetX } = port;
+      const err = `The delegate line from ${nameOf(parentId)} to ${nameOf(port.spec.to)} has no clear path: another seat or line is in the way.`;
+      const ends = { from: parentId, to: port.spec.to, portX, targetX };
       if (child.y - bottom < GAP_MIN) {
-        const err = `${nameOf(port.spec.to)} sits too close to ${nameOf(parentId)}. Delegate lines point down, so a delegate needs room below its delegator.`;
-        lines.push({
-          ...base,
-          pts: [
-            [portX, bottom],
-            [portX, bottom + 1],
-            [targetX, bottom + 1],
-            [targetX, child.y],
-          ],
-          err,
-        });
+        // beside, overlapping in height, or above: round the outside of the chart is its own shape
+        const pts = outerDetour(ctx, ends);
+        if (pts !== null) {
+          claim(ctx, pts);
+          lines.push({ ...base, pts });
+          continue;
+        }
+        lines.push({ ...base, pts: outerPath(ctx, ends, { a: 0, b: 0, o: 0, side: 'l' }), err });
         errors.push(err);
         continue;
       }
+      // below with room: the plain drop, else round the chart by a lane along its edge, else the
+      // outer detour (which can also climb back up to the target); either way round is a detour
       let pts = firstClear(ctx, plainRoutes(port, bottom, child.y), skip);
-      const err = `The delegate line from ${nameOf(parentId)} to ${nameOf(port.spec.to)} has no clear path: another seat or line is in the way.`;
       if (pts === null) {
-        // the simple shapes are blocked: go around the whole chart instead, by a lane along its edge
-        pts = firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip);
+        pts =
+          firstClear(ctx, detourRoutes(ctx, { portX, bottom, targetX, top: child.y }), skip) ??
+          outerDetour(ctx, ends);
         if (pts !== null) {
           detours.push(err);
         }
@@ -309,6 +337,82 @@ const routeDelegates = (
       errors.push(err);
     }
   }
+};
+
+/** A delegate line's two ends: the boxes, the port it leaves from and where it lands. */
+interface Ends {
+  readonly from: string;
+  readonly to: string;
+  readonly portX: number;
+  readonly targetX: number;
+}
+
+/** One outer detour, its lanes counted in steps: under the delegator, above the target, beyond the chart. */
+interface Lanes {
+  readonly a: number;
+  readonly b: number;
+  readonly o: number;
+  readonly side: Side;
+}
+
+/*
+ * Down from the delegator's bottom to a lane under it, out to a lane beyond the outer edge of every
+ * box, along it (up or down) to a lane above the target, across, and down onto the target's top
+ * edge, so the arrowhead always points down.
+ */
+const outerPath = (ctx: Context, ends: Ends, lanes: Lanes): Array<Point> => {
+  const from = boxOf(ctx.boxes, ends.from);
+  const to = boxOf(ctx.boxes, ends.to);
+  const all = ctx.ids.map((id) => boxOf(ctx.boxes, id));
+  const x =
+    lanes.side === 'l'
+      ? Math.min(...all.map((b) => b.x)) - 16 - LANE_STEP * lanes.o
+      : Math.max(...all.map((b) => b.x + b.w)) + 16 + LANE_STEP * lanes.o;
+  const y1 = from.y + from.h + LANE0 + LANE_STEP * lanes.a;
+  const y2 = to.y - LANE0 - LANE_STEP * lanes.b;
+  return cleanPath([
+    [ends.portX, from.y + from.h],
+    [ends.portX, y1],
+    [x, y1],
+    [x, y2],
+    [ends.targetX, y2],
+    [ends.targetX, to.y],
+  ]);
+};
+
+const pathLength = (pts: ReadonlyArray<Point>): number =>
+  segmentsOf(pts).reduce((sum, [a, b]) => sum + Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]), 0);
+
+/**
+ * The shortest clear outer detour on either side, or null when every lane tried is blocked. A lane
+ * under the delegator level with the lane above the target is skipped: the line would run out to
+ * the edge and back along itself.
+ */
+const outerDetour = (ctx: Context, ends: Ends): Array<Point> | null => {
+  const under = boxOf(ctx.boxes, ends.from);
+  const top = boxOf(ctx.boxes, ends.to).y;
+  let best: Array<Point> | null = null;
+  let bestLength = Infinity;
+  for (const side of ['l', 'r'] as const) {
+    for (let a = 0; a < 6; a += 1) {
+      for (let b = 0; b < 6; b += 1) {
+        const y1 = under.y + under.h + LANE0 + LANE_STEP * a;
+        const y2 = top - LANE0 - LANE_STEP * b;
+        if (Math.abs(y2 - y1) < 5) {
+          continue;
+        }
+        for (let o = 0; o < 6; o += 1) {
+          const pts = outerPath(ctx, ends, { a, b, o, side });
+          const length = pathLength(pts);
+          if (length < bestLength && clearAtEnds(ctx, pts, ends.from, ends.to)) {
+            best = pts;
+            bestLength = length;
+          }
+        }
+      }
+    }
+  }
+  return best;
 };
 
 type Side = 'l' | 'r';
@@ -560,7 +664,7 @@ const routeSideLines = (
 
 /** The lines to route, by how they leave their boxes. */
 export interface SceneLines {
-  /** Down from the bottom of the parent to the top of a child below it. */
+  /** From the bottom of the parent down onto the top of the child, wherever the child sits. */
   readonly delegates: ReadonlyArray<LineSpec>;
   /** Out of a side of each box, in any direction. */
   readonly consults: ReadonlyArray<LineSpec>;
@@ -622,75 +726,4 @@ export const sceneFaults = (scene: Scene): Array<string> => {
     }
   });
   return faults;
-};
-
-const r1 = (n: number): number => Math.round(n * 10) / 10;
-
-const manhattan = (a: Point, b: Point): number => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]);
-
-/** The SVG path for a polyline, its corners rounded with radius `radius`. */
-export const pathData = (pts: ReadonlyArray<Point>, radius = 6): string => {
-  const clean = cleanPath(pts);
-  const [first] = clean;
-  const last = clean.at(-1);
-  if (first === undefined || last === undefined) {
-    return '';
-  }
-  let d = `M${r1(first[0])} ${r1(first[1])}`;
-  for (let i = 1; i < clean.length - 1; i += 1) {
-    const a = clean[i - 1];
-    const b = clean[i];
-    const c = clean[i + 1];
-    if (a === undefined || b === undefined || c === undefined) {
-      continue;
-    }
-    const l1 = manhattan(a, b);
-    const l2 = manhattan(b, c);
-    const rr = Math.min(radius, l1 / 2, l2 / 2);
-    d += ` L${r1(b[0] + ((a[0] - b[0]) / l1) * rr)} ${r1(b[1] + ((a[1] - b[1]) / l1) * rr)}`;
-    d += ` Q${r1(b[0])} ${r1(b[1])} ${r1(b[0] + ((c[0] - b[0]) / l2) * rr)} ${r1(b[1] + ((c[1] - b[1]) / l2) * rr)}`;
-  }
-  return `${d} L${r1(last[0])} ${r1(last[1])}`;
-};
-
-/**
- * Where a label sits on a line: `frac` of the way along its last segment, or the middle of its
- * longest segment when the last is too short to hold one.
- */
-export const chipPoint = (pts: ReadonlyArray<Point>, frac: number): { x: number; y: number } => {
-  const segments = segmentsOf(pts);
-  const last = segments.at(-1);
-  if (last === undefined) {
-    return { x: 0, y: 0 };
-  }
-  let [a, b] = last;
-  let at = frac;
-  if (manhattan(a, b) < 30) {
-    const longest = segments.reduce((best, s) => (manhattan(...s) > manhattan(...best) ? s : best));
-    [a, b] = longest;
-    at = 0.5;
-  }
-  return { x: a[0] + (b[0] - a[0]) * at, y: a[1] + (b[1] - a[1]) * at };
-};
-
-/** The point halfway along a path, where a line's popover anchors. */
-export const midPoint = (pts: ReadonlyArray<Point>): { x: number; y: number } => {
-  const clean = cleanPath(pts);
-  const total = clean.slice(1).reduce((sum, p, i) => sum + manhattan(clean[i] ?? p, p), 0);
-  let walked = 0;
-  for (let i = 0; i < clean.length - 1; i += 1) {
-    const a = clean[i];
-    const b = clean[i + 1];
-    if (a === undefined || b === undefined) {
-      continue;
-    }
-    const d = manhattan(a, b);
-    if (walked + d >= total / 2) {
-      const f = d === 0 ? 0 : (total / 2 - walked) / d;
-      return { x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f };
-    }
-    walked += d;
-  }
-  const [start] = clean;
-  return { x: start?.[0] ?? 0, y: start?.[1] ?? 0 };
 };

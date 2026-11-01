@@ -3,7 +3,7 @@ import type { CSSProperties, ReactElement } from 'react';
 import { cx } from '@/lib/cx';
 
 import type { Point } from './routing';
-import { pathData } from './routing';
+import { pathData } from './paths';
 
 export interface DrawnPath {
   readonly id: string;

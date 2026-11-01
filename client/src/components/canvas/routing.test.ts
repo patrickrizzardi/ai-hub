@@ -35,23 +35,58 @@ test('a consult line around the seat between its ends does not enter it', () => 
   expect(scene.lines[0]?.pts.length).toBeGreaterThan(2);
 });
 
-// Bug: a delegate line whose straight path has a seat on it is refused or drawn through the seat, so a
-// seat under the owner behind another one has no line. Tier: High (geometry logic).
-test('a delegate line with a seat on its straight path goes round the chart', () => {
-  const boxes: Record<string, Box> = {
-    lead: box(400, 0),
-    blocker: box(400, 110),
-    report: box(400, 240),
-  };
+type DelegateRow = [
+  name: string,
+  boxes: Record<string, Box>,
+  detours: number,
+  // the whole path, where it must not change; null where only its ends are pinned
+  exact: ReadonlyArray<readonly [number, number]> | null,
+];
+
+const delegateRows: Array<DelegateRow> = [
+  [
+    'straight below, the shape it always had',
+    { lead: box(400, 0), report: box(400, 240) },
+    0,
+    [
+      [472, 56],
+      [472, 240],
+    ],
+  ],
+  ['beside its delegator', { lead: box(0, 0), report: box(240, 0) }, 0, null],
+  ['above its delegator', { lead: box(0, 240), report: box(240, 0) }, 0, null],
+  [
+    'below with a seat on the straight path, which is a detour',
+    { lead: box(400, 0), blocker: box(400, 110), report: box(400, 240) },
+    1,
+    null,
+  ],
+];
+
+// Bug: a delegate line to a seat beside or above its delegator is refused as "too close" or drawn
+// through a seat, its arrowhead points up into the target, or a line straight down changes shape (the
+// Running and States views share this router). Tier: High (geometry logic).
+test.each(delegateRows)('a delegate line to a seat %s', (_name, boxes, detours, exact) => {
   const scene = routeScene(
     boxes,
     { delegates: [{ id: 'd', from: 'lead', to: 'report' }], consults: [] },
     names,
   );
   expect(sceneFaults(scene)).toEqual([]);
-  expect(scene.lines[0]?.pts.length).toBeGreaterThan(4);
-  // flagged, so an editor can refuse an edit that needs it
-  expect(scene.detours).toHaveLength(1);
+  // a detour is flagged, so an editor can refuse an edit that needs one
+  expect(scene.detours).toHaveLength(detours);
+  const pts = scene.lines[0]?.pts ?? [];
+  const lead = boxes['lead'];
+  const report = boxes['report'];
+  expect(pts[0]?.[1]).toBe((lead?.y ?? 0) + 56);
+  // lands on the target's top edge from above: the arrowhead points down
+  const [beforeLast, last] = pts.slice(-2);
+  expect(last).toEqual([(report?.x ?? 0) + 72, report?.y ?? 0]);
+  expect(beforeLast?.[0]).toBe(last?.[0]);
+  expect(beforeLast?.[1]).toBeLessThan(last?.[1] ?? 0);
+  if (exact !== null) {
+    expect(pts).toEqual(exact);
+  }
 });
 
 // Bug: a dispatch from one project's tree into another's, whose target sits level with or above its

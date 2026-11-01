@@ -42,6 +42,15 @@ export const useOrg = (): UseQueryResult<OrgChart, ApiError> => {
   });
 };
 
+/**
+ * Reloads the chart over GET: after a write of several rows that only partly went through, so the
+ * cached chart matches the server again rather than holding half the change.
+ */
+export const useReloadOrg = (): (() => Promise<void>) => {
+  const client = useQueryClient();
+  return async () => client.refetchQueries({ queryKey: orgKeys.chart });
+};
+
 export const useCreateSeat = (): UseMutationResult<OrgSeat, ApiError, NewSeat> => {
   const request = useRequest();
   const client = useQueryClient();

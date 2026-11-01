@@ -42,6 +42,35 @@ export interface Spot {
   readonly y: number;
 }
 
+/** Who is in a selection: its seats, and whether the owner is one of them. */
+export interface Members {
+  readonly ids: ReadonlyArray<number>;
+  readonly owner: boolean;
+}
+
+export const membersOf = (selection: Selection): Members => {
+  if (selection?.kind === 'seat') {
+    return { ids: [selection.id], owner: false };
+  }
+  if (selection?.kind === 'seats') {
+    return { ids: selection.ids, owner: selection.owner };
+  }
+  return { ids: [], owner: selection?.kind === 'owner' };
+};
+
+/** The selection holding these seats and maybe the owner: a group from two members, else one or none. */
+export const selectionOf = (ids: ReadonlyArray<number>, owner: boolean): Selection => {
+  const unique = [...new Set(ids)];
+  const [only] = unique;
+  if (unique.length + (owner ? 1 : 0) >= 2) {
+    return { kind: 'seats', ids: unique, owner };
+  }
+  if (only !== undefined) {
+    return { kind: 'seat', id: only };
+  }
+  return owner ? { kind: 'owner' } : null;
+};
+
 /** The server's refusal as it words it, or a plain line when the answer was not one. */
 export const messageOf = (error: unknown): string =>
   (error as Partial<ApiError>).message ?? 'The hub could not save that.';
@@ -57,14 +86,15 @@ export interface EditorCore {
   readonly built: DrawingScene;
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly canvas: RefObject<CanvasApi | null>;
+  readonly selection: Selection;
   readonly select: (selection: Selection) => void;
   readonly notify: (message: string, bad?: boolean) => void;
   /** A press elsewhere ends a refused drop's bubble and any error toast. */
   readonly clearTransient: () => void;
   readonly setRefusal: (refusal: Refusal | null) => void;
-  /** Shows a seat at `at` until it is released: while it is dragged, and while its save is out. */
-  readonly holdSeat: (id: number, at: Spot) => void;
-  readonly releaseSeat: (id: number) => void;
+  /** Shows seats at these spots until they are released: while dragged, and while their save is out. */
+  readonly holdSeats: (at: ReadonlyMap<number, Spot>) => void;
+  readonly releaseSeats: (ids: Iterable<number>) => void;
   /** Hands over the cleanup of the pointer tracking a gesture started, run when the page closes. */
   readonly keepTracking: (stop: () => void) => void;
 }
