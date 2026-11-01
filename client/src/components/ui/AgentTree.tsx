@@ -22,7 +22,7 @@ export interface AgentNode {
 /**
  * The dispatch tree: every agent and the ones it dispatched, parent first, each with its status
  * and current step. A finished agent stays in the list, dimmed. It is a ListBox, so the arrow keys
- * move through it and Enter opens the highlighted agent.
+ * move through it and Enter opens the highlighted agent. It takes the height its parent gives it.
  */
 export const AgentTree = ({
   nodes,
@@ -33,7 +33,7 @@ export const AgentTree = ({
   readonly selectedId: string;
   readonly onSelect: (id: string) => void;
 }): ReactElement => (
-  <div className="flex max-h-[45%] min-h-0 flex-none flex-col border-b border-line py-1.5">
+  <div className="min-h-0 py-1.5">
     <ListBox aria-label="Agents">
       {nodes.map((node) => (
         <ListItem

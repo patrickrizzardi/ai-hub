@@ -3,7 +3,9 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { AgentMessage, InterimLine } from '@/components/ui/AgentMessage';
 import { DispatchCard } from '@/components/ui/DispatchCard';
+import { EventRow } from '@/components/ui/EventRow';
 import { FinalAnswer } from '@/components/ui/FinalAnswer';
+import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { NoteTag } from '@/components/ui/NoteTag';
 import { QueuedMessage } from '@/components/ui/QueuedMessage';
@@ -22,7 +24,15 @@ import type { LiveSession, QueuedItem } from '../logic/live';
 import { awaitsSettle } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
-import { agentStatus, clockOf, descendants, stepLine } from '../logic/present';
+import {
+  agentStatus,
+  clockOf,
+  contextLabel,
+  contextOf,
+  descendants,
+  previewOf,
+  stepLine,
+} from '../logic/present';
 import type { ToolCall } from '../logic/tools';
 import { isOpen, openTool, toolCalls, toolWords } from '../logic/tools';
 import type { Part } from '../logic/transcript';
@@ -81,9 +91,50 @@ const CardFor = ({
       elapsed={clockOf(child, now)}
       {...(below > 0 ? { subAgents: below } : {})}
       cost={formatUsdMicros(child.subtreeCostMicros)}
+      {...contextProp(contextOf(child, live))}
       selected={selected}
       onSelect={onSelect}
     />
+  );
+};
+
+const contextProp = (fill: ReturnType<typeof contextOf>): { context?: string } =>
+  fill === null ? {} : { context: contextLabel(fill) };
+
+/**
+ * The agent pane's fold: a message, an answer or a line of narration as one collapsed row, its
+ * first line as the preview, opening to the whole thing. The pane is narrow and follows several
+ * agents, so everything starts folded, like the thinking and tool rows beside it.
+ */
+const Folded = ({
+  icon,
+  name,
+  text,
+  trailing,
+  children,
+}: {
+  readonly icon: ReactElement;
+  readonly name: string;
+  readonly text: string;
+  readonly trailing?: string;
+  readonly children: ReactElement;
+}): ReactElement => {
+  const [open, setOpen] = useState(false);
+  return (
+    <EventRow
+      icon={icon}
+      name={name}
+      detail={<span className="font-sans text-dim">{previewOf(text)}</span>}
+      {...(trailing === undefined
+        ? {}
+        : {
+            trailing: <span className="flex-none font-mono text-small text-faint">{trailing}</span>,
+          })}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {open ? <div className="pt-1 pb-2.5">{children}</div> : null}
+    </EventRow>
   );
 };
 
@@ -250,14 +301,27 @@ export const SessionStream = ({
 
   const renderPart = (part: Part): ReactElement => {
     switch (part.kind) {
-      case 'interim':
-        return (
+      case 'interim': {
+        const line = (
           <InterimLine key={part.key}>
             <span className="whitespace-pre-line">{part.text}</span>
           </InterimLine>
         );
-      case 'final':
-        return (
+        return compact ? (
+          <Folded
+            key={part.key}
+            icon={<span aria-hidden="true">↳</span>}
+            name="Said"
+            text={part.text}
+          >
+            {line}
+          </Folded>
+        ) : (
+          line
+        );
+      }
+      case 'final': {
+        const answer = (
           <FinalAnswer
             key={part.key}
             source={part.text}
@@ -270,6 +334,22 @@ export const SessionStream = ({
                 })}
           />
         );
+        return compact ? (
+          <Folded
+            key={part.key}
+            icon={<Icon name="check" size={14} className="text-ok" />}
+            name={part.streaming ? 'Answering' : 'Answer'}
+            text={part.text}
+            {...(part.stats === undefined
+              ? {}
+              : { trailing: formatCallTime(part.stats.durationMs) })}
+          >
+            {answer}
+          </Folded>
+        ) : (
+          answer
+        );
+      }
       case 'tool':
         return <ToolPart key={part.key} call={part.call} active={active} />;
       case 'cut':
@@ -348,22 +428,38 @@ export const SessionStream = ({
             The conversation could not be loaded: {transcript.error.message}
           </InlineNotice>
         ) : null}
-        {entries.map((entry) =>
-          entry.kind === 'user' ? (
+        {entries.map((entry) => {
+          if (entry.kind !== 'user') {
+            return (
+              <AgentMessage key={entry.key} name={name}>
+                {entry.parts.map(renderPart)}
+              </AgentMessage>
+            );
+          }
+          const who = entry.undelivered ? `${entry.who} · not delivered` : entry.who;
+          const message = (
             <UserMessage
               key={entry.key}
               source={entry.text}
-              who={entry.undelivered ? `${entry.who} · not delivered` : entry.who}
+              who={who}
               whoTip={entry.whoTip}
               undelivered={entry.undelivered}
               fill={compact}
             />
+          );
+          return compact ? (
+            <Folded
+              key={entry.key}
+              icon={<Icon name="user" size={14} />}
+              name={who}
+              text={entry.text}
+            >
+              {message}
+            </Folded>
           ) : (
-            <AgentMessage key={entry.key} name={name}>
-              {entry.parts.map(renderPart)}
-            </AgentMessage>
-          ),
-        )}
+            message
+          );
+        })}
         {live.queued.map((item) => (
           <Queued
             key={item.key}

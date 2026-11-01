@@ -87,7 +87,11 @@ export const childEntry = (over: Partial<SessionTreeEntry> = {}): SessionTreeEnt
     ...over,
   });
 
-const stored = (index: number, role: 'user' | 'assistant', text: string): TranscriptEntry => ({
+export const stored = (
+  index: number,
+  role: 'user' | 'assistant',
+  text: string,
+): TranscriptEntry => ({
   type: 'message',
   index,
   role,

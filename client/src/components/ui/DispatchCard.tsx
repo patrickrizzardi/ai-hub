@@ -21,13 +21,16 @@ interface DispatchCardProps {
   readonly subAgents?: number;
   /** What it has cost so far, as shown: "$1.42". */
   readonly cost: string;
+  /** Its context fill, as shown: "62% · 124k / 200k". Left out until its first response. */
+  readonly context?: string;
   /** This agent's stream is the one open in the pane. */
   readonly selected?: boolean;
   readonly onSelect: () => void;
 }
 
 /**
- * A dispatch, live in the chat where it happened: agent, task, current step, counts and cost. It
+ * A dispatch, live in the chat where it happened: agent, task, current step, counts, context and
+ * cost. It
  * stays where it was placed and updates in place; clicking it opens that agent's stream.
  */
 export const DispatchCard = ({
@@ -39,6 +42,7 @@ export const DispatchCard = ({
   steps,
   subAgents,
   cost,
+  context,
   selected = false,
   onSelect,
 }: DispatchCardProps): ReactElement => (
@@ -72,6 +76,11 @@ export const DispatchCard = ({
       {subAgents === undefined || subAgents === 0 ? null : (
         <Tooltip content="Agents below this one in the tree, at any depth.">
           <span>{subAgents} sub-agents</span>
+        </Tooltip>
+      )}
+      {context === undefined ? null : (
+        <Tooltip content="How full this agent's context is after its latest response: tokens in use of its model's window.">
+          <span>ctx {context}</span>
         </Tooltip>
       )}
       <Tooltip content="What this agent and everything below it have cost so far.">

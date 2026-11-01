@@ -1,6 +1,7 @@
 import type { AgentNode } from '@/components/ui/AgentTree';
 import type { AgentStatus } from '@/components/ui/AgentStatus';
 import { formatAgo, formatElapsed } from '@/lib/duration';
+import { formatTokens } from '@/lib/tokens';
 
 import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { LiveSession } from './live';
@@ -98,6 +99,22 @@ export const contextOf = (session: SessionView, live?: LiveSession): ContextFill
   return contextTokens === null || contextWindow === null || contextWindow === 0
     ? null
     : { percent: (contextTokens / contextWindow) * 100, used: contextTokens, max: contextWindow };
+};
+
+/** A context fill as the pane and the cards show it: "62% · 124k / 200k". */
+export const contextLabel = (fill: ContextFill): string =>
+  `${Math.round(fill.percent)}% · ${formatTokens(fill.used)} / ${formatTokens(fill.max)}`;
+
+/**
+ * The first line of a message or an answer, as a folded row's preview: blank lines and markdown's
+ * leading marks (headings, bullets, quotes, emphasis) dropped, so "## Plan" reads "Plan".
+ */
+export const previewOf = (text: string): string => {
+  const line = text.split('\n').find((candidate) => candidate.trim() !== '') ?? '';
+  return line
+    .replace(/^\s*(#{1,6}\s+|[-*+]\s+|>\s*|\d+\.\s+)/, '')
+    .replace(/[*_`]/g, '')
+    .trim();
 };
 
 /** The tree's rows, parent first, with each one's depth below the session the pane is rooted at. */

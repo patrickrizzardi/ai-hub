@@ -1,5 +1,5 @@
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { KeyboardEvent, PointerEvent, ReactElement, RefObject } from 'react';
+import { useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
 import type { AgentNode } from '@/components/ui/AgentTree';
@@ -11,6 +11,7 @@ import { Composer } from '@/components/ui/Composer';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { PanelHeader } from '@/components/ui/Panel';
 import { StatusDot } from '@/components/ui/StatusDot';
+import { clamp } from '@/lib/clamp';
 import { useNow } from '@/lib/clock';
 import { formatUsdMicros } from '@/lib/duration';
 
@@ -18,7 +19,7 @@ import type { SessionTreeEntry, SessionView } from '../api/types';
 import type { QueuedItem } from '../logic/live';
 import type { LiveStore } from '../logic/liveStore';
 import { useLiveSession } from '../logic/liveStore';
-import { clockOf, treeNodes } from '../logic/present';
+import { clockOf, contextLabel, contextOf, treeNodes } from '../logic/present';
 import { PauseControls } from './PauseControls';
 import { SessionStream } from './SessionStream';
 
@@ -48,6 +49,67 @@ const pathTo = (tree: ReadonlyArray<SessionTreeEntry>, id: string): Array<Sessio
     at = tree.find((entry) => entry.id === parent);
   }
   return path;
+};
+
+/** The tree's share of the pane: half by default, and never so small either half disappears. */
+const splitDefault = 50;
+const splitMin = 15;
+const splitMax = 85;
+/** What one arrow-key press on the grip moves, in percent. */
+const splitKeyStep = 5;
+
+/**
+ * The bar between the tree and the selected agent's work: drag it, or focus it and press the up
+ * and down arrows, to give one half more of the pane.
+ */
+const SplitGrip = ({
+  split,
+  onSplit,
+  container,
+}: {
+  readonly split: number;
+  readonly onSplit: (split: number) => void;
+  readonly container: RefObject<HTMLDivElement | null>;
+}): ReactElement => {
+  const dragging = useRef(false);
+  const resizeTo = (next: number): void => onSplit(clamp(next, splitMin, splitMax));
+  const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
+    const box = container.current?.getBoundingClientRect();
+    if (dragging.current && box !== undefined && box.height > 0) {
+      resizeTo(((event.clientY - box.top) / box.height) * 100);
+    }
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      resizeTo(split + (event.key === 'ArrowDown' ? splitKeyStep : -splitKeyStep));
+    }
+  };
+  const stop = (): void => {
+    dragging.current = false;
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label="Resize the agent tree"
+      aria-valuenow={Math.round(split)}
+      aria-valuemin={splitMin}
+      aria-valuemax={splitMax}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onPointerDown={(event) => {
+        dragging.current = true;
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }}
+      onPointerMove={onPointerMove}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      className="group grid h-2.5 flex-none cursor-ns-resize touch-none place-items-center border-y border-line"
+    >
+      <span className="h-[3px] w-8 rounded-chip bg-line-solid group-hover:bg-faint" />
+    </div>
+  );
 };
 
 const Note = ({ children }: { readonly children: string }): ReactElement => (
@@ -114,8 +176,9 @@ const PaneFoot = ({
 };
 
 /**
- * The right pane: the dispatch tree pinned on top, the selected agent's stream below it, and at
- * the foot that agent's own message box with Pause and Stop.
+ * The right pane, split in two by a grip: the dispatch tree on top, and below it the selected
+ * agent's work (its stream folded to one line per event) with that agent's own message box with
+ * Pause and Stop at the foot. The halves start even.
  */
 export const AgentPane = ({
   root,
@@ -133,6 +196,8 @@ export const AgentPane = ({
   const [, setParams] = useSearchParams();
   const now = useNow();
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [split, setSplit] = useState(splitDefault);
+  const halves = useRef<HTMLDivElement>(null);
   const [first] = tree;
   const selected = tree.find((entry) => entry.id === selectedId) ?? first;
   const live = useLiveSession(store, selected?.id ?? null);
@@ -146,6 +211,7 @@ export const AgentPane = ({
   const isRoot = selected.id === root.id;
   const path = pathTo(tree, selected.id);
   const draft = drafts[selected.id] ?? '';
+  const context = contextOf(selected, live);
 
   return (
     <>
@@ -161,67 +227,79 @@ export const AgentPane = ({
           </span>
         }
       />
-      <AgentTree nodes={nodes} selectedId={selected.id} onSelect={onSelect} />
-      <div className="px-4 pt-3 pb-1.5">
-        <Breadcrumb
-          items={path.map((entry, index) => ({
-            label: agentName(entry),
-            ...(index < path.length - 1 ? { onSelect: () => onSelect(entry.id) } : {}),
-          }))}
-          action={
-            isRoot ? undefined : (
-              <Button variant="ghost" size="sm" onClick={() => setParams({ id: selected.id })}>
-                Open full ›
-              </Button>
-            )
-          }
-        />
-      </div>
-      <div className="flex flex-none gap-4 border-b border-line px-4 pb-3 font-mono text-small text-dim">
-        <span>{clockOf(selected, now)}</span>
-        <span>
-          cost <b className="font-medium text-fg">{formatUsdMicros(selected.ownCostMicros)}</b>
-        </span>
-        <span>
-          runs <b className="font-medium text-fg">{selected.runCount}</b>
-        </span>
-      </div>
-      {isRoot ? (
-        <div className="min-h-0 flex-1 overflow-auto px-4 pt-4">
-          <InlineNotice boxed>
-            {agentName(selected)} is the session in the middle. Select an agent in the tree to
-            follow its work here.
-          </InlineNotice>
+      <div ref={halves} className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-none overflow-auto" style={{ flexBasis: `${split}%` }}>
+          <AgentTree nodes={nodes} selectedId={selected.id} onSelect={onSelect} />
         </div>
-      ) : (
-        <SessionStream
-          key={selected.id}
-          session={selected}
-          tree={tree}
-          store={store}
-          agentName={agentName}
-          compact
-          selectedAgentId={selectedId}
-          onSelectAgent={onSelect}
-          onForceSend={(item) => onForceSend(selected.id, item)}
-        />
-      )}
-      <PaneFoot
-        session={selected}
-        agent={agentName(selected)}
-        isRoot={isRoot}
-        active={selected.state !== 'idle' || live.open}
-        draft={draft}
-        onDraftChange={(next) => setDrafts({ ...drafts, [selected.id]: next })}
-        onSend={() => {
-          if (onSend(selected.id, draft)) {
-            setDrafts({ ...drafts, [selected.id]: '' });
-          }
-        }}
-        onStop={() => onStop(selected.id)}
-        onPause={() => onPause(selected.id)}
-        onResume={() => onResume(selected.id)}
-      />
+        <SplitGrip split={split} onSplit={setSplit} container={halves} />
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="px-4 pt-3 pb-1.5">
+            <Breadcrumb
+              items={path.map((entry, index) => ({
+                label: agentName(entry),
+                ...(index < path.length - 1 ? { onSelect: () => onSelect(entry.id) } : {}),
+              }))}
+              action={
+                isRoot ? undefined : (
+                  <Button variant="ghost" size="sm" onClick={() => setParams({ id: selected.id })}>
+                    Open full ›
+                  </Button>
+                )
+              }
+            />
+          </div>
+          <div className="flex flex-none flex-wrap gap-x-4 gap-y-1 border-b border-line px-4 pb-3 font-mono text-small text-dim">
+            <span>{clockOf(selected, now)}</span>
+            {context === null ? null : (
+              <span>
+                context <b className="font-medium text-fg">{contextLabel(context)}</b>
+              </span>
+            )}
+            <span>
+              cost <b className="font-medium text-fg">{formatUsdMicros(selected.ownCostMicros)}</b>
+            </span>
+            <span>
+              runs <b className="font-medium text-fg">{selected.runCount}</b>
+            </span>
+          </div>
+          {isRoot ? (
+            <div className="min-h-0 flex-1 overflow-auto px-4 pt-4">
+              <InlineNotice boxed>
+                {agentName(selected)} is the session in the middle. Select an agent in the tree to
+                follow its work here.
+              </InlineNotice>
+            </div>
+          ) : (
+            <SessionStream
+              key={selected.id}
+              session={selected}
+              tree={tree}
+              store={store}
+              agentName={agentName}
+              compact
+              selectedAgentId={selectedId}
+              onSelectAgent={onSelect}
+              onForceSend={(item) => onForceSend(selected.id, item)}
+            />
+          )}
+          <PaneFoot
+            session={selected}
+            agent={agentName(selected)}
+            isRoot={isRoot}
+            active={selected.state !== 'idle' || live.open}
+            draft={draft}
+            onDraftChange={(next) => setDrafts({ ...drafts, [selected.id]: next })}
+            onSend={() => {
+              if (onSend(selected.id, draft)) {
+                setDrafts({ ...drafts, [selected.id]: '' });
+              }
+            }}
+            onStop={() => onStop(selected.id)}
+            onPause={() => onPause(selected.id)}
+            onResume={() => onResume(selected.id)}
+          />
+        </div>
+      </div>
     </>
   );
 };

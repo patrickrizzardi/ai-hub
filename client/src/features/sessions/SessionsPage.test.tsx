@@ -17,6 +17,7 @@ import {
   rootId,
   sessionEntry,
   SessionsHarness,
+  stored,
   toolResultEntry,
   toolUseEntry,
 } from './testServer';
@@ -58,6 +59,36 @@ test('a pushed session row updates the tree and the stale marker with no refetch
   expect(within(tree).getByRole('option', { name: /recon/ }).textContent).toContain('Done');
   expect(screen.getByText('Stale · 1 edited')).toBeDefined();
   expect(treeReads(server)).toBe(readsBefore);
+});
+
+// Bug: picking an agent in the tree pours its whole conversation into the narrow pane, so one long answer buries everything else it did. Tier: Medium (the agent pane's view of a selected agent).
+test("a picked agent's work shows in the pane folded to one line each, and a line opens to the whole of it", async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer({
+    [childId]: [
+      stored(0, 'user', 'Re-check the seccomp profile against the new syscalls.'),
+      stored(
+        1,
+        'assistant',
+        '## Findings\n\nThe profile still allows `ptrace`, which nothing uses.',
+      ),
+    ],
+  });
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+
+  const tree = await screen.findByRole('listbox', { name: 'Agents' });
+  await user.click(within(tree).getByRole('option', { name: /recon/ }));
+  const pane = screen.getByRole('region', { name: 'Agents' });
+  const brief = await within(pane).findByRole('button', {
+    name: /Re-check the seccomp profile against/,
+  });
+  expect(brief.getAttribute('aria-expanded')).toBe('false');
+  const answer = within(pane).getByRole('button', { name: /^.*Findings/ });
+  expect(answer.getAttribute('aria-expanded')).toBe('false');
+  expect(within(pane).queryByText(/which nothing uses/)).toBeNull();
+
+  await user.click(answer);
+  expect(within(pane).getByText(/which nothing uses/)).toBeDefined();
 });
 
 // Bug: Force send sends the queued text again (the agent receives it twice) or sends no interrupt (the step is never stopped), or the nudge the hub injected never shows. Tier: Medium (the queued-message flow and the live notice).
