@@ -106,7 +106,7 @@ const chainDown = (
 
 // A seat's level: 1 plus the longest chain of delegate lines above it. Depth first and memoised;
 // a seat already on the walk counts as nothing, so a loop already in the data cannot hang it.
-const levelOf = (
+export const levelOf = (
   above: Map<number, Array<number>>,
   seat: number,
   memo = new Map<number, number>(),

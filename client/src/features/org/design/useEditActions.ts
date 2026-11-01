@@ -41,7 +41,10 @@ const removedLineText = (
   const rest = drawing.lines.filter((row) => row.id !== line.id);
   const loose = unattachedIds([line.fromSeatId, line.toSeatId], rest, drawing.ownerLines);
   if (loose.size === 0) {
-    return `Removed the delegate line. ${name(line.toSeatId)} has no delegator now.`;
+    const stillLed = rest.some((row) => row.kind === 'delegate' && row.toSeatId === line.toSeatId);
+    return stillLed
+      ? 'Removed the delegate line.'
+      : `Removed the delegate line. ${name(line.toSeatId)} has no delegator now.`;
   }
   const names = [...loose].map(name);
   return `Removed the delegate line. ${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} unattached now.`;

@@ -29,8 +29,9 @@ const Rules = (): ReactElement => (
     <em className="mr-2 text-micro font-medium tracking-[0.06em] text-faint uppercase not-italic">
       Rules
     </em>
-    The editor refuses a delegate line that makes a loop or points back up its own chain, and says
-    why. A chart edit reaches only sessions started afterwards.
+    The editor refuses a delegate line that makes a loop, points back up its own chain, or leads a
+    seat at its own level or above, and says why. A chart edit reaches only sessions started
+    afterwards.
   </div>
 );
 

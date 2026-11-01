@@ -1,5 +1,5 @@
 import type { Chart, LineRefusalReason } from '@shared/utils/orgChart';
-import { lineRefusal } from '@shared/utils/orgChart';
+import { levelOf, lineRefusal } from '@shared/utils/orgChart';
 import type { OrgLineKind } from '@shared/validation/Org';
 
 import type { Box, LineSpec, Scene } from '@/components/canvas/routing';
@@ -8,16 +8,17 @@ import { routeScene } from '@/components/canvas/routing';
 /*
  * The org chart as a drawing: where each seat sits, the scene its lines route through, and whether
  * a line or a move may be made. Pure, so the rules the editor refuses on are checked without a
- * screen. The ownership rules (loops, lines back up a chain, duplicates) come from the shared checker
- * the server runs on every write (shared/utils/orgChart.ts); what is added here is what only a
- * drawing has: seats keep room between them, and every line must still have a clear path after the
- * edit. Where a seat sits decides nothing about which way a delegate line may point: one to a seat
- * beside or above its delegator is routed round the outside of the chart (components/canvas/routing.ts).
- * A delegate line onto a seat that already has a delegator replaces that seat's old line.
+ * screen. Which lines may be drawn (a loop, a line back up a chain, a duplicate, a level at or above
+ * the leader's) comes from the shared checker the server runs on every write
+ * (shared/utils/orgChart.ts); what is added here is what only a drawing has: seats keep room between
+ * them, and every line must still have a clear path after the edit. Where a seat sits decides nothing
+ * about which way a delegate line may point: one to a seat beside or above its leader is routed round
+ * the outside of the chart (components/canvas/routing.ts). A seat may have several leaders, so a
+ * delegate line onto a seat that already has one adds a leader and takes nothing away.
  *
  * A line from the owner (an owner line) is drawn like a delegate line but is not one: it changes
- * only what the seat's agent is told, so it takes no part in the delegator, loop, depth or reach
- * rules. It does count as a line that attaches a seat.
+ * only what the seat's agent is told, so it takes no part in the loop, level or reach rules. It does
+ * count as a line that attaches a seat.
  */
 
 export const SEAT_W = 144;
@@ -78,31 +79,30 @@ interface Unplaced {
   readonly y: number | null;
 }
 
-const parentsOf = (lines: ReadonlyArray<DrawnLine>): Map<number, number> =>
-  new Map(
-    lines
-      .filter((line) => line.kind === 'delegate')
-      .map((line) => [line.toSeatId, line.fromSeatId]),
-  );
-
-/** How many delegate lines lie above a seat; a loop already in the data ends the walk. */
-const depthOf = (id: number, parents: ReadonlyMap<number, number>): number => {
-  const seen = new Set<number>([id]);
-  let depth = 0;
-  for (let at = parents.get(id); at !== undefined && !seen.has(at); at = parents.get(at)) {
-    seen.add(at);
-    depth += 1;
+/** Each seat's leaders: the seats with a delegate line into it, in the order the lines come. */
+const leadersOf = (lines: ReadonlyArray<DrawnLine>): Map<number, Array<number>> => {
+  const leaders = new Map<number, Array<number>>();
+  for (const line of lines) {
+    if (line.kind !== 'delegate') continue;
+    const own = leaders.get(line.toSeatId);
+    if (own === undefined) leaders.set(line.toSeatId, [line.fromSeatId]);
+    else own.push(line.fromSeatId);
   }
-  return depth;
+  return leaders;
 };
 
-/** How many levels deep the chart goes: the longest chain of delegate lines counted in seats, an unattached seat counting one. */
+/**
+ * How many levels deep the chart goes: the longest chain of delegate lines counted in seats, an
+ * unattached seat counting one. A seat's level is the one the shared checker uses (1 plus its longest
+ * chain of leaders), and a loop already in the data cannot hang the walk.
+ */
 export const chartDepth = (
   seatIds: ReadonlyArray<number>,
   lines: ReadonlyArray<DrawnLine>,
 ): number => {
-  const parents = parentsOf(lines);
-  return seatIds.reduce((deepest, id) => Math.max(deepest, depthOf(id, parents) + 1), 0);
+  const leaders = leadersOf(lines);
+  const memo = new Map<number, number>();
+  return seatIds.reduce((deepest, id) => Math.max(deepest, levelOf(leaders, id, memo)), 0);
 };
 
 /** The seats with no delegate line in or out and no line from the owner: attached to nothing. */
@@ -151,8 +151,8 @@ const ROW = 136;
 
 /**
  * Every seat's position: the one the editor saved, or for a seat never placed (one made through the
- * API) a row for its depth under its delegator, moved right until it clears the seats already
- * there. The same chart always lays out the same way.
+ * API) a row for its depth under its first leader that is already placed (the lowest id), moved
+ * right until it clears the seats already there. The same chart always lays out the same way.
  */
 export const placeSeats = (
   seats: ReadonlyArray<Unplaced>,
@@ -166,14 +166,18 @@ export const placeSeats = (
       taken.push({ x: seat.x, y: seat.y, w: SEAT_W, h: SEAT_H });
     }
   }
-  const parents = parentsOf(lines);
+  const leaders = leadersOf(lines);
+  const memo = new Map<number, number>();
   const loose = seats
     .filter((seat) => !placed.has(seat.id))
-    .map((seat) => ({ id: seat.id, depth: depthOf(seat.id, parents) }))
+    .map((seat) => ({ id: seat.id, depth: levelOf(leaders, seat.id, memo) - 1 }))
     .sort((a, b) => a.depth - b.depth || a.id - b.id);
   let column = 0;
   for (const seat of loose) {
-    const parent = placed.get(parents.get(seat.id) ?? -1);
+    const [leader] = (leaders.get(seat.id) ?? [])
+      .filter((id) => placed.has(id))
+      .sort((a, b) => a - b);
+    const parent = leader === undefined ? undefined : placed.get(leader);
     const y = snap8(56 + (seat.depth + 1) * ROW);
     let x = snap8(parent === undefined ? 40 + column * COLUMN : parent.x);
     column += 1;
@@ -322,7 +326,10 @@ const refuse = (title: string, message: string, offerConsult = false): LineVerdi
   offerConsult,
 });
 
-const withReason = (reason: LineRefusalReason): boolean => reason === 'upward' || reason === 'loop';
+// the refusals a consult line gets round: it may run any way, so a delegate refused for its
+// direction or its level can still be drawn as one
+const withReason = (reason: LineRefusalReason): boolean =>
+  reason === 'upward' || reason === 'loop' || reason === 'level';
 
 /* Whether the drawing, with `draft` added, has a fault it did not have before. */
 const pathFault = (drawing: Drawing, draft: Drawing): LineVerdict | null => {
@@ -331,7 +338,7 @@ const pathFault = (drawing: Drawing, draft: Drawing): LineVerdict | null => {
 };
 
 /**
- * A line from the owner to `to`: a seat has at most one, and it is never a delegator, so only the
+ * A line from the owner to `to`: a seat has at most one, and it is never a leader, so only the
  * duplicate and the routing can refuse it.
  */
 const checkOwnerLine = (drawing: Drawing, to: number, route: boolean): LineVerdict => {
@@ -357,17 +364,11 @@ const checkOwnerLine = (drawing: Drawing, to: number, route: boolean): LineVerdi
   };
 };
 
-/** The delegate line that a new delegate line onto `to` would replace, if the seat has one. */
-export const replacedBy = (drawing: Drawing, candidate: Candidate): DrawnLine | undefined =>
-  candidate.kind === 'delegate'
-    ? drawing.lines.find((line) => line.kind === 'delegate' && line.toSeatId === candidate.to)
-    : undefined;
-
 /**
  * Whether `candidate` may be drawn now, and if not why, in words to show as they are. In order: the
  * owner's rules (a line from the owner is an owner line; none may end on the owner or be a consult),
  * the shared chart rules, then (unless `route` is off, for a cheap pass over many seats) whether
- * every line still has a path with it in the chart, the line it replaces gone.
+ * every line still has a path with it in the chart.
  */
 export const checkLine = (
   drawing: Drawing,
@@ -399,14 +400,10 @@ export const checkLine = (
   if (refusal !== null) {
     return refuse(refusalTitles[refusal.reason], refusal.message, withReason(refusal.reason));
   }
-  const replaced = replacedBy(drawing, candidate);
   if (route) {
     const fault = pathFault(drawing, {
       ...drawing,
-      lines: [
-        ...drawing.lines.filter((line) => line !== replaced),
-        { id: -1, fromSeatId: from, toSeatId: to, kind },
-      ],
+      lines: [...drawing.lines, { id: -1, fromSeatId: from, toSeatId: to, kind }],
     });
     if (fault !== null) {
       return fault;
@@ -418,13 +415,7 @@ export const checkLine = (
       message: `Release to let ${nameOf(from)} consult ${nameOf(to)}. A consult line can point any way.`,
     };
   }
-  return {
-    ok: true,
-    message:
-      replaced === undefined
-        ? `Release to delegate to ${nameOf(to)}.`
-        : `Release to delegate to ${nameOf(to)}. It replaces ${nameOf(replaced.fromSeatId)} → ${nameOf(to)}.`,
-  };
+  return { ok: true, message: `Release to delegate to ${nameOf(to)}.` };
 };
 
 /* ---------- selecting and moving seats ---------- */
@@ -500,8 +491,8 @@ export const dropRefusal = (
 ): string | null => faultsAdded(sceneOf(drawing), sceneOf(withSeatsAt(drawing, moved)))[0] ?? null;
 
 /**
- * Why changing a line's kind or ends must be refused, or null (the same test as a removal). A change
- * that makes a delegate line onto a seat with another delegator replaces that line, so it is left out.
+ * Why changing a line's kind or ends must be refused, or null (the same test as a removal). Only the
+ * line's own old self is left out of the drawing it is routed in.
  */
 export const lineChangeRefusal = (
   drawing: Drawing,
@@ -513,14 +504,10 @@ export const lineChangeRefusal = (
   const after: Drawing = {
     ...drawing,
     lines: drawing.lines.flatMap((line) => {
-      if (line.id === lineId) {
-        return changed === undefined ? [] : [changed];
+      if (line.id !== lineId) {
+        return [line];
       }
-      const replaced =
-        changed?.kind === 'delegate' &&
-        line.kind === 'delegate' &&
-        line.toSeatId === changed.toSeatId;
-      return replaced ? [] : [line];
+      return changed === undefined ? [] : [changed];
     }),
   };
   const [fault] = faultsAdded(sceneOf(drawing), sceneOf(after));
