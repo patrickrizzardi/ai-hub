@@ -84,6 +84,10 @@ const storedTexts = async (q: Queries, sessionId: string): Promise<Array<unknown
   );
 
 const step: Step = {
+  // jsonb to json, so a payload keeps its key order; every stored value casts to the same text.
+  declares: {
+    columns: { 'sessionMessages.payload': 'json keeps the key order the CLI wrote' },
+  },
   seed: async (db) => {
     fixture.userId = await newUser(db, 'm');
     fixture.accountId = await newAccount(db, fixture.userId);

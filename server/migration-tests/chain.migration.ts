@@ -1,10 +1,11 @@
 import { readdir } from 'node:fs/promises';
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { listMigrations } from '../database/migration-list';
-import { startScratchDatabase } from '../test/harness';
-import type { ScratchDatabase } from '../test/harness';
+import { CHAIN_PREFIX } from '../database/rehearsal-guards';
 import { makeDb } from './db';
 import type { Db } from './db';
+import { judgeUp, startChainDatabase } from './scratch';
+import type { ChainDatabase } from './scratch';
 import { dumpSchema } from './schema';
 import type { SchemaDump } from './schema';
 import { STEPS_DIR, loadStep } from './step';
@@ -16,9 +17,12 @@ import type { Step } from './step';
  * then every migration again from empty. High tier (migrations, data integrity): each step's
  * assertions name the bug they catch (steps/<migration>.ts; step.ts says what each hook is for).
  *
- * What the whole run proves on top of the steps: the chain applies from empty; every down runs over
- * the data the forward pass left; nothing is left once the first migration is down; and the schema
- * the second forward pass builds is the one the first built, so up, down, up holds for the chain.
+ * What the whole run proves on top of the steps: the chain applies from empty; every up changes
+ * nothing in the rows and schema before it that its step does not declare (judged as the rehearsal
+ * judges a pending migration, scratch.ts judgeUp, so the declarations the rehearsal trusts are
+ * checked here against every migration); every down runs over the data the forward pass left;
+ * nothing is left once the first migration is down; and the schema the second forward pass builds
+ * is the one the first built, so up, down, up holds for the chain.
  *
  * Each migration applies as the runner applies it (database/migrate.ts): its up or down in a
  * transaction of its own. Nothing is recorded in sequelizeMeta, so a step sees the tables the
@@ -26,7 +30,8 @@ import type { Step } from './step';
  *
  * Not part of `bun run test` (the name keeps it out of bun's test discovery): run it with
  * `bun run test:migrations` in the compose server service, in the last phase of a plan that adds or
- * changes a migration. Every test is one migration's work, well under the suite's 1 s limit.
+ * changes a migration. Every test is one migration's work, well under the suite's 1 s limit. The
+ * scratch database is hub_chain_<time>_<random>, dropped when the run ends (scratch.ts says how).
  */
 
 const names = await listMigrations();
@@ -35,13 +40,15 @@ const steps = new Map<string, Step>(
 );
 const stepOf = (name: string): Step => steps.get(name) ?? {};
 
-const SCRATCH_PREFIX = 'hub_test_';
-
 // Set by beforeAll; the schema by the test after the first forward pass.
-const run: { scratch: ScratchDatabase | null; db: Db | null; firstSchema: SchemaDump | null } = {
+const run: { scratch: ChainDatabase | null; db: Db | null; firstSchema: SchemaDump | null } = {
   scratch: null,
   db: null,
   firstSchema: null,
+};
+const auditOf = (): ChainDatabase['audit'] => {
+  if (run.scratch === null) throw new Error('The scratch database was not started');
+  return run.scratch.audit;
 };
 const dbOf = (): Db => {
   if (run.db === null) throw new Error('The scratch database was not started');
@@ -49,13 +56,13 @@ const dbOf = (): Db => {
 };
 
 beforeAll(async () => {
-  run.scratch = await startScratchDatabase();
+  run.scratch = await startChainDatabase();
   const { loadMigration } = await import('../database/migration-utils');
   const db = makeDb(run.scratch.sequelize, loadMigration);
   run.db = db;
   // Every statement below goes through this one pool, which cannot change database.
   const connected = await db.one('SELECT current_database() AS "name"');
-  if (!String(connected['name']).startsWith(SCRATCH_PREFIX)) {
+  if (connected['name'] !== run.scratch.name || !run.scratch.name.startsWith(CHAIN_PREFIX)) {
     throw new Error(
       `The chain test is connected to "${String(connected['name'])}", not a scratch database`,
     );
@@ -73,7 +80,11 @@ const forwardPass = (title: string): void => {
       test(`${name}: seed, up, after up`, async () => {
         const db = dbOf();
         await step.seed?.(db);
-        await db.migrate(name, 'up');
+        // Bug caught: a migration that drops, retypes or rewrites something that existed before it,
+        // or loses a row, with no declaration in its step, so the rehearsal would fail it on the
+        // real database (or a declaration that names the wrong count or object).
+        const verdict = await judgeUp(auditOf(), step, async () => db.migrate(name, 'up'));
+        expect(verdict.failures).toEqual([]);
         await step.afterUp?.(db);
       });
     }

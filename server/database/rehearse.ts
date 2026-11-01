@@ -1,16 +1,32 @@
+// First, before anything else loads: marks this process as a rehearsal, so the rollback runner
+// refuses to load or run in it (rehearsal-guards.ts, REHEARSAL_MARKER).
+import './rehearsal-start';
 import pg from 'pg';
 import { loadStep } from '../migration-tests/step';
+import type { Step } from '../migration-tests/step';
 import { serverConfig, withAdmin } from './admin';
 import { listMigrations } from './migration-list';
 import {
   SCRATCH_PREFIX,
   assertDistinct,
   assertScratchName,
-  compareCounts,
-  isLeftover,
+  pendingMigrations,
   scratchName,
+  sweepStatus,
 } from './rehearsal-guards';
-import type { DatabaseIdentity, LossReport, RowCounts } from './rehearsal-guards';
+import type { DatabaseIdentity } from './rehearsal-guards';
+import {
+  captureRows,
+  captureStructure,
+  compareRows,
+  countRows,
+  dropRows,
+  prepareSession,
+  queryOn,
+} from './rehearsal-snapshot';
+import type { Query } from './rehearsal-snapshot';
+import { judge } from './rehearsal-verdict';
+import type { RowsDiff, Structure, Verdict } from './rehearsal-verdict';
 
 /*
  * The migration rehearsal's database side, run in the compose server service by
@@ -19,22 +35,31 @@ import type { DatabaseIdentity, LossReport, RowCounts } from './rehearsal-guards
  * Commands, in the order the script runs them:
  *
  *   plan               names the real database (POSTGRES_DB, as the models read it), its user, the
- *                      server it is on, and a fresh scratch name. Writes nothing.
- *   prepare <scratch>  drops the scratch databases earlier runs left (crashed before their own drop,
- *                      and connected to by nobody), then creates <scratch>, empty.
- *   run <scratch>      on <scratch>, holding the restored copy: records every table's row count and
- *                      every constraint and index, applies the migrations the real database has not
- *                      recorded through the repo's own runner (migrate.ts) pointed at <scratch>,
- *                      records again and reports. Exits 1 when a table lost rows that no applied
- *                      migration's step declared (Step.rowLoss), or when a migration failed.
+ *                      server it is on, and a fresh scratch name. Writes nothing. Exits 2 when the
+ *                      real database records a migration this checkout has no file for.
+ *   prepare <scratch>  drops the scratch databases earlier runs left (a readable time in the name
+ *                      more than an hour old, and connected to by nobody; a prefixed name with no
+ *                      readable time is reported and left alone), then creates <scratch>, empty.
+ *   run <scratch>      on <scratch>, holding the restored copy: applies the migrations the real
+ *                      database has not recorded through the repo's own runner (migrate.ts) pointed
+ *                      at <scratch>, ONE AT A TIME, snapshotting the copy before the first and after
+ *                      each (rehearsal-snapshot.ts: columns, row counts, a hash of every value,
+ *                      constraints, indexes, triggers, functions), and judges each migration against
+ *                      its own step's declarations (rehearsal-verdict.ts). Exits 1 when any
+ *                      migration made a change its step does not declare, or failed; 2 when the
+ *                      real database is ahead of this checkout.
  *   drop <scratch>     drops <scratch>.
  *
- * The real database is only ever read, on a connection Postgres itself holds read-only
- * (default_transaction_read_only), to learn its identity and its migration record. Every write goes
- * to a database whose name passes assertScratchName (the scratch prefix, never the real name),
- * checked before each write, and `run` refuses to migrate unless the scratch connection and the
- * models' connection both reached a database other than the real one (assertDistinct). Nothing
- * here rolls a migration back.
+ * The real database is only ever read: every statement sent to it runs inside one transaction
+ * opened READ ONLY before its first query (withRealDatabase), and Postgres refuses any write in
+ * such a transaction and refuses to switch it to read-write once it has run a query. Nothing here
+ * commits that transaction or opens another on that connection. That stops this code writing to it;
+ * it is not a permission, so it does nothing about another client of the same user.
+ *
+ * Every write goes to a database whose name passes assertScratchName (the scratch prefix, never the
+ * real name), checked before each write, and `run` refuses to migrate unless the scratch connection
+ * and the models' connection both reached a database other than the real one (assertDistinct).
+ * Nothing here rolls a migration back, and the rollback runner refuses to load in this process.
  */
 
 const realName = (): string => Bun.env['POSTGRES_DB'] ?? 'hub';
@@ -49,14 +74,19 @@ const connect = async (database: string, readOnly = false): Promise<pg.Client> =
   return client;
 };
 
-const withClient = async <T>(
+// Runs `work` on the real database inside one READ ONLY transaction, rolled back at the end.
+const withRealDatabase = async <T>(
   database: string,
-  readOnly: boolean,
-  work: (client: pg.Client) => Promise<T>,
+  work: (query: Query) => Promise<T>,
 ): Promise<T> => {
-  const client = await connect(database, readOnly);
+  const client = await connect(database, true);
   try {
-    return await work(client);
+    await client.query('BEGIN TRANSACTION READ ONLY');
+    try {
+      return await work(queryOn(client));
+    } finally {
+      await client.query('ROLLBACK');
+    }
   } finally {
     await client.end();
   }
@@ -67,107 +97,96 @@ const IDENTITY_SQL = `SELECT current_database() AS "name",
   (SELECT "oid"::int FROM "pg_database" WHERE "datname" = current_database()) AS "oid",
   (SELECT "system_identifier"::text FROM pg_control_system()) AS "systemId"`;
 
-const identityOf = async (client: pg.Client): Promise<DatabaseIdentity> => {
-  const { rows } = await client.query<DatabaseIdentity>(IDENTITY_SQL);
-  const [row] = rows;
+const identityOf = async (query: Query): Promise<DatabaseIdentity> => {
+  const [row] = await query<DatabaseIdentity>(IDENTITY_SQL);
   if (row === undefined) throw new Error('The database did not say who it is');
   return row;
 };
 
 // The migrations a database has recorded, in no particular order; none when it has no record.
-const recordedMigrations = async (client: pg.Client): Promise<Set<string>> => {
-  const { rows: exists } = await client.query<{ found: boolean }>(
+const recordedMigrations = async (query: Query): Promise<Set<string>> => {
+  const [exists] = await query<{ found: boolean }>(
     `SELECT to_regclass('public."sequelizeMeta"') IS NOT NULL AS "found"`,
   );
-  if (exists[0]?.found !== true) return new Set();
-  const { rows } = await client.query<{ table: string }>('SELECT "table" FROM "sequelizeMeta"');
+  if (exists?.found !== true) return new Set();
+  const rows = await query<{ table: string }>('SELECT "table" FROM "sequelizeMeta"');
   return new Set(rows.map((row) => row.table));
 };
 
-interface Snapshot {
-  counts: RowCounts;
-  // "table constraint (type)" for every constraint, and whether Postgres has validated it
-  constraints: Map<string, boolean>;
-  // "table index" for every index, and whether it is valid
-  indexes: Map<string, boolean>;
-}
-
-const snapshot = async (client: pg.Client): Promise<Snapshot> => {
-  const { rows: tables } = await client.query<{ name: string }>(
-    `SELECT "tablename" AS "name" FROM "pg_tables" WHERE "schemaname" = 'public' ORDER BY 1`,
-  );
-  const counts: Record<string, number> = {};
-  for (const { name } of tables) {
-    const { rows } = await client.query<{ n: number }>(
-      `SELECT count(*)::int AS "n" FROM "public".${client.escapeIdentifier(name)}`,
+// The pending migrations of `real`, refusing (exit 2) when it records one this checkout lacks.
+const pendingOf = async (real: string, recorded: Set<string>): Promise<Array<string>> => {
+  const { pending, ahead } = pendingMigrations(await listMigrations(), recorded);
+  if (ahead.length > 0) {
+    throw new Error(
+      `REHEARSAL FAILED: the database is ahead of this checkout. ${real} records ${ahead.join(', ')}, which this checkout has no migration file for (a newer checkout migrated it, or a migration was renamed). Rehearse from the checkout that matches it.`,
     );
-    counts[name] = rows[0]?.n ?? 0;
   }
-  const { rows: constraints } = await client.query<{ key: string; valid: boolean }>(
-    `SELECT c."conrelid"::regclass::text || ' ' || c."conname" || ' (' || c."contype"::text || ')' AS "key",
-            c."convalidated" AS "valid"
-     FROM "pg_constraint" AS c JOIN "pg_namespace" AS n ON n."oid" = c."connamespace"
-     WHERE n."nspname" = 'public'`,
-  );
-  const { rows: indexes } = await client.query<{ key: string; valid: boolean }>(
-    `SELECT i."indrelid"::regclass::text || ' ' || i."indexrelid"::regclass::text AS "key",
-            i."indisvalid" AS "valid"
-     FROM "pg_index" AS i JOIN "pg_class" AS c ON c."oid" = i."indexrelid"
-       JOIN "pg_namespace" AS n ON n."oid" = c."relnamespace"
-     WHERE n."nspname" = 'public'`,
-  );
-  return {
-    counts,
-    constraints: new Map(constraints.map((row) => [row.key, row.valid])),
-    indexes: new Map(indexes.map((row) => [row.key, row.valid])),
-  };
+  return pending;
 };
 
 const plan = async (): Promise<void> => {
   const real = realName();
   const scratch = scratchName();
   assertScratchName(scratch, real);
-  const identity = await withClient(real, true, identityOf);
+  const [identity, recorded] = await withRealDatabase(
+    real,
+    async (query) => [await identityOf(query), await recordedMigrations(query)] as const,
+  );
+  await pendingOf(real, recorded);
   console.log(`REAL=${real}`);
   console.log(`USER=${serverConfig().user}`);
   console.log(`SYSTEM_ID=${identity.systemId}`);
   console.log(`SCRATCH=${scratch}`);
 };
 
-// The one DROP DATABASE in the rehearsal, behind the scratch-name guard.
-const dropScratch = async (admin: pg.Client, scratch: string, real: string): Promise<void> => {
+const dropScratch = async (
+  admin: pg.Client,
+  scratch: string,
+  real: string,
+  { force }: { force: boolean },
+): Promise<void> => {
   assertScratchName(scratch, real);
-  await admin.query(`DROP DATABASE IF EXISTS ${admin.escapeIdentifier(scratch)} WITH (FORCE)`);
+  await admin.query(
+    `DROP DATABASE IF EXISTS ${admin.escapeIdentifier(scratch)}${force ? ' WITH (FORCE)' : ''}`,
+  );
 };
 
-// Drops every scratch database left over by an earlier run (isLeftover) that nobody is connected to,
-// one at a time; returns their names.
-const sweep = async (admin: pg.Client, real: string): Promise<Array<string>> => {
-  const { rows } = await admin.query<{ datname: string }>(
-    `SELECT "datname" FROM "pg_database" AS d
-     WHERE starts_with("datname", $1)
-       AND NOT EXISTS (SELECT 1 FROM "pg_stat_activity" AS a WHERE a."datname" = d."datname")
-     ORDER BY 1`,
+/*
+ * Drops the scratch databases earlier runs left: a readable time more than an hour old
+ * (sweepStatus) and nobody connected. The drop is not forced, so a connection that arrives after
+ * the check makes it fail instead of being cut. Reports what it dropped, and what it left alone
+ * because its name carries no readable time.
+ */
+const sweep = async (admin: pg.Client, real: string): Promise<void> => {
+  const { rows } = await admin.query<{ datname: string; connections: number }>(
+    `SELECT d."datname",
+       (SELECT count(*)::int FROM "pg_stat_activity" AS a WHERE a."datname" = d."datname") AS "connections"
+     FROM "pg_database" AS d WHERE starts_with(d."datname", $1) ORDER BY 1`,
     [SCRATCH_PREFIX],
   );
-  const dropped: Array<string> = [];
-  for (const { datname } of rows.filter((row) => isLeftover(row.datname, real))) {
-    await dropScratch(admin, datname, real);
-    dropped.push(datname);
+  const now = new Date();
+  for (const { datname, connections } of rows) {
+    const status = sweepStatus(datname, real, now);
+    if (status === 'unreadable') {
+      console.log(`Left alone: ${datname} carries the scratch prefix but no readable time`);
+    } else if (status === 'leftover' && connections === 0) {
+      try {
+        await dropScratch(admin, datname, real, { force: false });
+        console.log(`Dropped ${datname}, left by an earlier run`);
+      } catch (error) {
+        console.log(
+          `Could not drop ${datname}: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
   }
-  return dropped;
 };
 
 const prepare = async (scratch: string): Promise<void> => {
   const real = realName();
   assertScratchName(scratch, real);
   await withAdmin(async (admin) => {
-    const swept = await sweep(admin, real);
-    if (swept.length > 0) {
-      console.log(
-        `Dropped ${swept.length} scratch database(s) left by earlier runs: ${swept.join(', ')}`,
-      );
-    }
+    await sweep(admin, real);
     assertScratchName(scratch, real);
     await admin.query(`CREATE DATABASE ${admin.escapeIdentifier(scratch)}`);
   });
@@ -176,15 +195,20 @@ const prepare = async (scratch: string): Promise<void> => {
 const drop = async (scratch: string): Promise<void> => {
   const real = realName();
   assertScratchName(scratch, real);
-  await withAdmin(async (admin) => dropScratch(admin, scratch, real));
+  await withAdmin(async (admin) => dropScratch(admin, scratch, real, { force: true }));
 };
 
+const asError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error));
+
 // Points the models, and with them the repo's migration runner, at the scratch database, checks
-// they reached it, and runs migrate(). Returns the error a migration threw, if one did.
-const migrateScratch = async (
+// they reached it, and hands `work` a function that applies the pending migrations up to and
+// including the one named, returning the error a migration threw, if one did.
+const withScratchModels = async <T>(
   scratch: string,
   real: DatabaseIdentity,
-): Promise<Error | undefined> => {
+  work: (applyThrough: (name: string) => Promise<Error | undefined>) => Promise<T>,
+): Promise<T> => {
   assertScratchName(scratch, real.name);
   Bun.env['POSTGRES_DB'] = scratch;
   Bun.env['DB_POOL_MAX'] = '2';
@@ -199,110 +223,131 @@ const migrateScratch = async (
     if (models?.name !== scratch) throw new Error('The models did not reach the scratch database');
     assertDistinct(real, models);
     const { migrate } = await import('./migrate');
-    return await migrate().then(
-      () => undefined,
-      (error: unknown) => (error instanceof Error ? error : new Error(String(error))),
-    );
+    return await work(async (name) => migrate({ through: name }).then(() => undefined, asError));
   } finally {
     await sequelize.close();
   }
 };
 
-// The tables the applied migrations' steps say they shrink on purpose, with the reasons.
-const declaredLoss = async (applied: Array<string>): Promise<Record<string, string>> => {
-  const declared: Record<string, string> = {};
-  for (const name of applied) {
-    for (const [table, reason] of Object.entries((await loadStep(name)).rowLoss ?? {})) {
-      declared[table] = `${name}: ${reason}`;
-    }
-  }
-  return declared;
+interface Judged {
+  migration: string;
+  verdict: Verdict;
+  rows: RowsDiff;
+}
+
+const list = (items: Array<string>): string =>
+  items.length === 0 ? ' none' : items.map((item) => `\n    ${item}`).join('');
+
+const printJudged = ({ migration, verdict }: Judged): void => {
+  console.log(`\n${migration}`);
+  console.log(`  Not declared (fails):${list(verdict.failures)}`);
+  console.log(`  Declared and accepted:${list(verdict.accepted)}`);
+  console.log(`  Reported:${list(verdict.notes)}`);
 };
 
-const missingOrUnvalidated = (
-  before: Map<string, boolean>,
-  after: Map<string, boolean>,
-): {
-  missing: Array<string>;
-  invalid: Array<string>;
-} => ({
-  missing: [...before.keys()].filter((key) => !after.has(key)).toSorted(),
-  invalid: [...after.entries()]
-    .filter(([, valid]) => !valid)
-    .map(([key]) => key)
-    .toSorted(),
-});
-
-const printReport = (
-  { applied, failure }: { applied: Array<string>; failure: Error | undefined },
-  loss: LossReport,
-  structure: { before: Snapshot; after: Snapshot },
+// Row counts of every table before the first migration and after the last.
+const printCounts = (
+  first: RowsDiff | undefined,
+  last: Structure,
+  counts: Map<string, number>,
 ): void => {
-  const list = (items: Array<string>): string => (items.length === 0 ? 'none' : items.join(', '));
-  const change = ({
-    table,
-    before,
-    after,
-  }: {
-    table: string;
-    before: number;
-    after: number;
-  }): string => `${table} ${before} -> ${after}`;
-  const constraints = missingOrUnvalidated(
-    structure.before.constraints,
-    structure.after.constraints,
-  );
-  const indexes = missingOrUnvalidated(structure.before.indexes, structure.after.indexes);
-  console.log(`\nMigrations applied: ${list(applied)}`);
-  if (failure !== undefined) console.log(`Migration FAILED: ${failure.message}`);
-  console.log(
-    `Rows lost: ${list(loss.lost.map((row) => `${change(row)}${row.reason === undefined ? ' (NOT DECLARED)' : ` (declared: ${row.reason})`}`))}`,
-  );
-  console.log(`Rows gained: ${list(loss.grew.map(change))}`);
-  console.log(`Tables added: ${list(loss.added)}`);
-  console.log(`Empty tables dropped: ${list(loss.dropped)}`);
-  console.log(`Constraints gone: ${list(constraints.missing)}`);
-  console.log(`Constraints not validated: ${list(constraints.invalid)}`);
-  console.log(`Indexes gone: ${list(indexes.missing)}`);
-  console.log(`Indexes not valid: ${list(indexes.invalid)}`);
+  const tables = [
+    ...new Set([...Object.keys(first ?? {}), ...Object.keys(last.tables)]),
+  ].toSorted();
+  const line = tables.map((table) => {
+    const was = first?.[table]?.before;
+    return `${table} ${was ?? '-'} -> ${table in last.tables ? (counts.get(table) ?? 0) : '-'}`;
+  });
+  console.log(`\nRows before the first migration and after the last:${list(line)}`);
 };
 
 const run = async (scratch: string): Promise<number> => {
   const realDb = realName();
   assertScratchName(scratch, realDb);
-  const [real, realRecord] = await withClient(realDb, true, async (client) =>
-    Promise.all([identityOf(client), recordedMigrations(client)]),
+  const [real, realRecord] = await withRealDatabase(
+    realDb,
+    async (query) => [await identityOf(query), await recordedMigrations(query)] as const,
   );
+  const pending = await pendingOf(realDb, realRecord);
   const scratchClient = await connect(scratch);
   try {
-    assertDistinct(real, await identityOf(scratchClient));
-    const copyRecord = await recordedMigrations(scratchClient);
+    const query = queryOn(scratchClient);
+    assertDistinct(real, await identityOf(query));
+    const copyRecord = await recordedMigrations(query);
     if ([...realRecord].toSorted().join() !== [...copyRecord].toSorted().join()) {
       throw new Error(
         'The copy does not hold the migration record the real database holds; rerun the rehearsal',
       );
     }
-    const pending = (await listMigrations()).filter((name) => !realRecord.has(name));
     console.log(`Rehearsing on ${scratch}, a copy of ${realDb}`);
     console.log(`Pending migrations: ${pending.length === 0 ? 'none' : pending.join(', ')}`);
-    const before = await snapshot(scratchClient);
     if (pending.length === 0) {
       console.log('\nNothing to rehearse: the real database already holds every migration.');
       return 0;
     }
-    const failure = await migrateScratch(scratch, real);
-    const recordAfter = await recordedMigrations(scratchClient);
-    const applied = pending.filter((name) => recordAfter.has(name));
-    const after = await snapshot(scratchClient);
-    const loss = compareCounts(before.counts, after.counts, await declaredLoss(applied));
-    printReport({ applied, failure }, loss, { before, after });
-    const failed = failure !== undefined || loss.undeclared.length > 0;
-    console.log(
-      failed
-        ? `\nREHEARSAL FAILED: ${failure === undefined ? `rows lost from ${loss.undeclared.join(', ')} with no migration declaring it` : 'a migration failed on the copy'}. Do not run bun run migrate on ${realDb}.`
-        : `\nREHEARSAL PASSED: every pending migration applied to the copy with no row lost.`,
+    // every step loads before anything is applied, so a missing one stops the run untouched
+    const steps = new Map<string, Step>();
+    for (const name of pending) steps.set(name, await loadStep(name));
+
+    await prepareSession(query);
+    let before = { rows: 'rehearsal_rows_0', structure: await captureStructure(query) };
+    await captureRows(query, before.structure, before.rows);
+    const judged: Array<Judged> = [];
+    const failed = await withScratchModels(scratch, real, async (applyThrough) => {
+      for (const [index, name] of pending.entries()) {
+        const error = await applyThrough(name);
+        if (error === undefined && !(await recordedMigrations(query)).has(name)) {
+          return { migration: name, error: new Error('the runner returned without recording it') };
+        }
+        if (error !== undefined) return { migration: name, error };
+        const after = {
+          rows: `rehearsal_rows_${index + 1}`,
+          structure: await captureStructure(query),
+        };
+        await captureRows(query, after.structure, after.rows);
+        const rows = await compareRows(
+          query,
+          [before.rows, before.structure],
+          [after.rows, after.structure],
+        );
+        await dropRows(query, before.rows);
+        judged.push({
+          migration: name,
+          verdict: judge(before.structure, after.structure, rows, steps.get(name) ?? {}),
+          rows,
+        });
+        before = after;
+      }
+      return undefined;
+    });
+
+    for (const entry of judged) printJudged(entry);
+    printCounts(judged[0]?.rows, before.structure, await countRows(query, before.rows));
+
+    const failures = judged.flatMap(({ migration, verdict }) =>
+      verdict.failures.map((failure) => `${migration}: ${failure}`),
     );
-    return failed ? 1 : 0;
+    const accepted = judged.flatMap(({ migration, verdict }) =>
+      verdict.accepted.map((change) => `${migration}: ${change}`),
+    );
+    if (failed !== undefined) {
+      console.log(
+        `\nREHEARSAL FAILED: migration ${failed.migration} failed on the copy: ${failed.error.message}. Do not run bun run migrate on ${realDb}.`,
+      );
+      return 1;
+    }
+    if (failures.length > 0) {
+      console.log(
+        `\nREHEARSAL FAILED: ${failures.length} change(s) that differ from what the migration's own step declares:${list(failures)}\nDo not run bun run migrate on ${realDb}.`,
+      );
+      return 1;
+    }
+    console.log(
+      accepted.length === 0
+        ? '\nREHEARSAL PASSED: every pending migration applied to the copy; no row was lost and no existing table, column, value, constraint, index, trigger or function changed.'
+        : `\nREHEARSAL PASSED: every pending migration applied to the copy, and every change it made to existing rows and schema is one its step declares:${list(accepted)}`,
+    );
+    return 0;
   } finally {
     await scratchClient.end();
   }

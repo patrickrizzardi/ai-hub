@@ -34,6 +34,18 @@
     "tgisinternal",
     "tgname",
     "tgrelid",
+    "adbin", // more catalog columns the rehearsal's snapshot reads (pg_attrdef, pg_attribute, pg_index, pg_depend)
+    "adnum",
+    "adrelid",
+    "attnum",
+    "attrelid",
+    "atttypid",
+    "conindid",
+    "indisprimary",
+    "indisunique",
+    "objid",
+    "ordinality", // WITH ORDINALITY, the SQL clause that numbers a set-returning function's rows
+    "urandom", // /dev/urandom, where the rehearsal script draws a backup name's random suffix
     "dbname", // pg_dump's and pg_restore's --dbname flag (scripts/migrate-rehearse.sh)
     "dfly", // the prefix of Dragonfly's environment-variable flags (`DFLY_requirepass`)
     "dragonflydb", // the Dragonfly image's registry path

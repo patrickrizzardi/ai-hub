@@ -48,6 +48,10 @@ const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
 const secondLeader = (): [number, number, number] => [fixture.owner, fixture.game, fixture.tester];
 
 const step: Step = {
+  // The point of the migration: a seat may have several leaders.
+  declares: {
+    indexes: { 'orgLines.orgLines_one_parent': 'allowed one delegate line per seat' },
+  },
   seed: async (db) => {
     fixture.owner = await newUser(db, 'owner');
     fixture.stranger = await newUser(db, 'stranger');

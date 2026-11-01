@@ -31,6 +31,15 @@ const triggerCount = async (q: Queries): Promise<number> =>
 let rule = 0;
 
 const step: Step = {
+  // The vector matching this drops was replaced by the Haiku picker; nothing reads the vectors.
+  declares: {
+    columns: {
+      'rules.embedding': 'vector matching is gone; the picker reads no vector',
+      'rules.embeddingModel': 'vector matching is gone; the picker reads no vector',
+    },
+    triggers: { 'rules.rules_reset_embedding': 'cleared the vector columns this drops' },
+    functions: { 'reset_rule_embedding()': "the trigger's function, dropped with it" },
+  },
   seed: async (db) => {
     const user = await newUser(db);
     rule = await db.id(

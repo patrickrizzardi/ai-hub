@@ -9,20 +9,25 @@
 #  1. asks the server service which database the hub uses (POSTGRES_DB, as `bun run migrate` reads
 #     it) and checks the postgres service is the server that database lives on;
 #  2. backs that database up with the postgres service's pg_dump (custom format), read-only, into
-#     backups/<database>-<UTC time>.dump under the checkout (gitignored), and prints the path first;
+#     backups/<database>-<UTC time>-<random>.dump under the checkout (gitignored, readable by this
+#     user only), and prints the path first;
 #  3. creates a scratch database named hub_rehearsal_<time>_<random> (dropping any earlier run left)
 #     and restores the backup into it with pg_restore;
-#  4. applies the migrations the real database has not recorded to the scratch copy only, through
-#     the repo's own runner, and reports the migrations applied, every table that lost or gained
-#     rows, and constraints or indexes that went missing or are not valid (server/database/rehearse.ts);
+#  4. applies the migrations the real database has not recorded to the scratch copy only, one at a
+#     time, through the repo's own runner, and judges each against its step's declarations: tables,
+#     columns, row counts, every value (matched by key), constraints, indexes, triggers and
+#     functions before and after it (server/database/rehearse.ts);
 #  5. drops the scratch database whatever happened. The backup is kept.
-# Exit 0: nothing pending, or every pending migration applied with no row lost. Exit 1: a
-# migration failed on the copy or lost rows its step did not declare (do not migrate). Exit 2: the
-# rehearsal itself could not run.
+# Exit 0: nothing pending, or every pending migration applied and changed nothing its step does not
+# declare. Exit 1: a migration failed on the copy or made an undeclared change, or the backup or the
+# restore failed (do not migrate). Exit 2: the rehearsal itself could not run, or the database is
+# ahead of this checkout.
 #
 # A worktree's .env.worktree is honoured, so compose reaches that worktree's own stack.
 
 set -euo pipefail
+# Before anything is created: the backup holds every row of the hub, so only this user reads it.
+umask 077
 
 top=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$top"
@@ -53,7 +58,8 @@ else
 fi
 rehearse() { "${server[@]}" bun server/database/rehearse.ts "$@"; }
 
-# 1. which database, which user, which server
+# 1. which database, which user, which server (exit 2 when the database is ahead of this checkout)
+plan_out=$(rehearse plan) || exit $?
 real='' user='' system_id='' scratch=''
 while IFS='=' read -r key value; do
   case "$key" in
@@ -63,7 +69,7 @@ while IFS='=' read -r key value; do
     SCRATCH) scratch=$value ;;
     *) ;;
   esac
-done < <(rehearse plan)
+done <<<"$plan_out"
 for value in "$real" "$user" "$scratch"; do
   if [[ ! $value =~ ^[A-Za-z0-9_]+$ ]]; then
     echo "The server named a database or user this script will not pass on: '$value'" >&2
@@ -82,29 +88,67 @@ if [[ -z $system_id || $postgres_id != "$system_id" ]]; then
   exit 2
 fi
 
-# 2. the backup, read-only on the real database
-mkdir -p backups
-backup="backups/$real-$(date -u +%Y%m%dT%H%M%SZ).dump"
-echo "Backup: $top/$backup"
-"${compose[@]}" exec -T postgres pg_dump --format=custom --username="$user" --dbname="$real" \
-  >"$backup.partial"
-mv "$backup.partial" "$backup"
-echo "Backed up $real ($(du -h "$backup" | cut -f1))"
+cat <<HEADER
+Migration rehearsal of $real
+Compared on a copy, migration by migration: tables; columns (type, nullability, default); rows
+(the count, and every value, matched by key); constraints; indexes; triggers; functions.
+Not compared, because the copy cannot show them: owners and privileges (restored with --no-owner
+--no-privileges), ALTER DATABASE settings, roles, and the real database's live locks and traffic
+(a migration that would wait on a lock, or run long under load, runs alone on the copy).
+HEADER
 
-# 3. the scratch copy, dropped on any exit from here on
+# Removes a partial backup, and drops the scratch copy once it exists, on any exit from here on.
+partial='' scratch_made=''
 cleanup() {
   local status=$?
-  if rehearse drop "$scratch"; then
-    echo "Dropped $scratch"
-  else
-    echo "Could not drop $scratch; the next rehearsal drops it" >&2
+  trap - EXIT INT TERM
+  if [[ -n $partial && -e $partial ]]; then rm -f -- "$partial"; fi
+  if [[ -n $scratch_made ]]; then
+    if rehearse drop "$scratch"; then
+      echo "Dropped $scratch"
+    else
+      echo "Could not drop $scratch; the next rehearsal drops it" >&2
+    fi
   fi
   exit "$status"
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# 2. the backup, read-only on the real database. Only this user may read backups/ and what is in
+# it, the dumps of earlier runs included.
+mkdir -p backups
+chmod 700 backups
+tightened=$(find backups -maxdepth 1 -type f -name '*.dump' ! -perm 600 -print -exec chmod 600 {} + | wc -l)
+if ((tightened > 0)); then echo "Made $tightened earlier backup(s) in backups/ readable by this user only"; fi
+suffix=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
+backup="backups/$real-$(date -u +%Y%m%dT%H%M%SZ)-$suffix.dump"
+partial="$backup.partial"
+echo "Backup: $top/$backup"
+# noclobber: the redirect fails rather than write over a file of the same name
+if ! (set -o noclobber && "${compose[@]}" exec -T postgres pg_dump --format=custom \
+  --username="$user" --dbname="$real" >"$partial"); then
+  echo "REHEARSAL FAILED at step 2, the backup: pg_dump of $real did not finish. Nothing was migrated; do not run bun run migrate on $real." >&2
+  exit 1
+fi
+# a hard link fails when the name is taken, so a finished backup is never overwritten
+if ! ln -- "$partial" "$backup"; then
+  echo "REHEARSAL FAILED at step 2, the backup: $backup already exists. Run the rehearsal again." >&2
+  exit 1
+fi
+rm -f -- "$partial"
+partial=''
+echo "Backed up $real ($(du -h "$backup" | cut -f1))"
+
+# 3. the scratch copy
+scratch_made=yes
 rehearse prepare "$scratch"
-"${compose[@]}" exec -T postgres pg_restore --username="$user" --dbname="$scratch" \
-  --no-owner --no-privileges --exit-on-error <"$backup"
+if ! "${compose[@]}" exec -T postgres pg_restore --username="$user" --dbname="$scratch" \
+  --no-owner --no-privileges --exit-on-error <"$backup"; then
+  echo "REHEARSAL FAILED at step 3, the restore: pg_restore of $backup into $scratch did not finish. Nothing was migrated; do not run bun run migrate on $real until the rehearsal passes." >&2
+  exit 1
+fi
 
 # 4. the pending migrations, on the copy
 set +e

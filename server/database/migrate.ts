@@ -7,10 +7,20 @@ import {
   withMigrationLock,
 } from './migration-utils';
 
-export const migrate = async (): Promise<void> =>
+// Applies every migration not yet recorded, in order; with `through`, stops once that one is
+// applied (the migration rehearsal applies one at a time and compares the copy between them).
+export const migrate = async (options: { through?: string } = {}): Promise<void> =>
   withMigrationLock(async () => {
     const applied = await appliedMigrations();
-    for (const name of await listMigrations()) {
+    const names = await listMigrations();
+    const { through } = options;
+    if (through !== undefined && !names.includes(through)) {
+      throw new Error(`No migration named "${through}"`);
+    }
+    for (const name of names.slice(
+      0,
+      through === undefined ? undefined : names.indexOf(through) + 1,
+    )) {
       if (applied.has(name)) continue;
       console.log(`Running migration ${name}`);
       const migration = await loadMigration(name);

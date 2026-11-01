@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { Declarations } from '../database/rehearsal-verdict';
 import type { Db } from './db';
 
 /*
@@ -19,17 +20,24 @@ import type { Db } from './db';
  * pass beforeDown, down, afterDown from the latest to the first; then the forward pass again from
  * an empty database, seeds included.
  *
- * rowLoss is read by the rehearsal (bun run migrate:rehearse): a migration that deletes rows on
- * purpose names each table it shrinks, with the reason, and the rehearsal then reports that table's
- * drop as intended instead of failing on it. A migration with no entry may not lose a row.
+ * rowLoss and declares are the migration's declarations (database/rehearsal-verdict.ts says what
+ * each covers): what it changes on purpose in data that exists before it runs, each with the
+ * reason. The rehearsal (bun run migrate:rehearse) applies the pending migrations to its copy one
+ * at a time and judges each against its own step's declarations, and the chain test judges every
+ * migration's up the same way over the rows the steps seeded, so a declaration the migration does
+ * not need, or a change it makes and does not declare, shows there first.
+ *  - rowLoss: table -> the exact number of rows the up removes, and why. Any other count fails.
+ *  - declares: by name, every table, column (dropped, retyped, nullability changed, or values
+ *    rewritten), constraint, index, trigger and function the up removes or changes. Anything added
+ *    needs no declaration.
+ * A migration with neither may not lose a row, change a value or remove or redefine anything.
  */
-export interface Step {
+export interface Step extends Declarations {
   seed?: (db: Db) => Promise<void>;
   afterUp?: (db: Db) => Promise<void>;
   atLatest?: (db: Db) => Promise<void>;
   beforeDown?: (db: Db) => Promise<void>;
   afterDown?: (db: Db) => Promise<void>;
-  rowLoss?: Readonly<Record<string, string>>;
 }
 
 // The step of a migration that seeds and asserts nothing.

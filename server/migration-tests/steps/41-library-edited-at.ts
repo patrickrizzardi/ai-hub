@@ -51,6 +51,13 @@ const moved = async (q: Queries, table: string, change: string, id: number): Pro
   )['moved'];
 
 const step: Step = {
+  // The count-reset functions also stamp the new editedAt columns.
+  declares: {
+    functions: {
+      'reset_agent_token_counts()': "an agent's definition edit also stamps editedAt",
+      'reset_token_counts()': "a rule's or runbook's prompt text edit also stamps editedAt",
+    },
+  },
   seed: async (db) => {
     const user = await newUser(db);
     ids = [];

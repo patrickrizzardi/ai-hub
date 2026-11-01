@@ -33,6 +33,12 @@ const rename = async (q: Queries, table: 'rules' | 'runbooks', name: string): Pr
 };
 
 const step: Step = {
+  // The up nulls every rule's count (measured on the content alone) for the worker to measure again,
+  // and makes the reset trigger's function also null it on a rename.
+  declares: {
+    columns: { 'rules.contentTokens': "every rule's count is nulled, to be measured again" },
+    functions: { 'reset_token_counts()': 'a rule rename also nulls its contentTokens' },
+  },
   seed: async (db) => {
     const user = await newUser(db);
     ids.rule = await db.id(
