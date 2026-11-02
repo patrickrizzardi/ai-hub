@@ -28,6 +28,11 @@ interface SegmentedControlProps<Value extends string> {
    * keys move the choice and Tab leaves it.
    */
   readonly look?: 'segments' | 'cards' | 'rows';
+  /**
+   * The compact row sits in its own dark well with a hairline ring, so it reads as a switch
+   * between two views (the Inbox diff's Side by side and Inline) rather than a row of filters.
+   */
+  readonly framed?: boolean;
   readonly className?: string;
 }
 
@@ -41,6 +46,7 @@ export const SegmentedControl = <Value extends string>({
   onValueChange,
   staged = false,
   look = 'segments',
+  framed = false,
   className,
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
@@ -74,7 +80,10 @@ export const SegmentedControl = <Value extends string>({
       onKeyDown={onKeyDown}
       className={cx(
         {
-          segments: 'inline-flex w-fit flex-wrap gap-0.5',
+          segments: cx(
+            'inline-flex w-fit flex-wrap gap-0.5',
+            framed && 'rounded-control bg-bg p-[3px] ring-1 ring-line ring-inset',
+          ),
           cards: 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2',
           rows: 'grid gap-1.5',
         }[look],
@@ -95,7 +104,8 @@ export const SegmentedControl = <Value extends string>({
             tabIndex={on || (!anyOn && index === 0) ? 0 : -1}
             onClick={() => onValueChange(segment.value)}
             className={cx(
-              'rounded-control border-0',
+              framed && !tiles ? 'rounded-[1px]' : 'rounded-control',
+              'border-0',
               tiles
                 ? cx(
                     'text-left ring-1 ring-inset',

@@ -1,0 +1,132 @@
+import type { ReactElement, ReactNode } from 'react';
+
+import { cx } from '@/lib/cx';
+
+/*
+ * The text diff's rows, as the approved Inbox mockup draws them: two layouts of the same lines. Side
+ * by side puts the old text on the left and the new on the right, with a hatched gap where a side
+ * has no line; inline stacks them, removed lines red with a "−", added lines green with a "+".
+ * Colour is never the only signal: a changed cell also says "Removed:" or "Added:" to a screen
+ * reader. Rows go inside a DiffFrame.
+ */
+
+export type DiffLayout = 'side' | 'inline';
+
+const lineNumber = 'text-right pr-2.5 text-dim opacity-80 select-none';
+const lineText = 'min-w-0 px-2 [overflow-wrap:anywhere] whitespace-pre-wrap';
+
+/** An empty line still needs a space to keep its height under `pre-wrap`. */
+const shown = (text: string): string => (text === '' ? ' ' : text);
+
+interface DiffFrameProps {
+  /** What the text is, such as "Definition": it names the region and the table. */
+  readonly label: string;
+  readonly layout: DiffLayout;
+  readonly children: ReactNode;
+}
+
+/** The scrolling, focusable frame around a diff's rows. Side by side keeps a width it scrolls to. */
+export const DiffFrame = ({ label, layout, children }: DiffFrameProps): ReactElement => (
+  <div
+    role="region"
+    aria-label={`${label} diff, scrollable`}
+    tabIndex={0}
+    className="relative overflow-auto rounded-control bg-bg ring-1 ring-line ring-inset"
+  >
+    <div
+      role="table"
+      aria-label={layout === 'side' ? 'Side by side diff' : 'Inline diff'}
+      className={cx('font-mono text-label leading-[1.65]', layout === 'side' && 'min-w-[640px]')}
+    >
+      {children}
+    </div>
+  </div>
+);
+
+/** One side of a changed row: a line, or nothing where the other side has one. */
+interface SideLine {
+  readonly no: number | null;
+  readonly text: string;
+}
+
+interface SideDiffRowProps {
+  /** The old side's line; null where the new side added a line. */
+  readonly old: SideLine | null;
+  /** The new side's line; null where the old side lost one. */
+  readonly next: SideLine | null;
+  /** `same` is a line both sides share; `changed` tints the old side red and the new green. */
+  readonly change: 'same' | 'changed';
+}
+
+const hatched =
+  '[background:repeating-linear-gradient(135deg,transparent_0_6px,rgb(255_255_255/0.02)_6px_12px)]';
+
+/** One row of the side by side layout. */
+export const SideDiffRow = ({ old, next, change }: SideDiffRowProps): ReactElement => {
+  const changed = change === 'changed';
+  return (
+    <div role="row" className="grid grid-cols-[44px_minmax(0,1fr)_44px_minmax(0,1fr)]">
+      <span aria-hidden="true" className={lineNumber}>
+        {old?.no}
+      </span>
+      <span
+        role="cell"
+        className={cx(
+          lineText,
+          'border-r border-line-solid',
+          changed && (old === null ? hatched : 'bg-crit-soft'),
+        )}
+      >
+        {changed && old !== null ? <span className="sr-only">Removed: </span> : null}
+        {old === null ? null : shown(old.text)}
+      </span>
+      <span aria-hidden="true" className={lineNumber}>
+        {next?.no}
+      </span>
+      <span
+        role="cell"
+        className={cx(lineText, changed && (next === null ? hatched : 'bg-ok-soft'))}
+      >
+        {changed && next !== null ? <span className="sr-only">Added: </span> : null}
+        {next === null ? null : shown(next.text)}
+      </span>
+    </div>
+  );
+};
+
+interface InlineDiffRowProps {
+  /** The line's number in the old text; null for an added line. */
+  readonly oldNo: number | null;
+  /** The line's number in the new text; null for a removed line. */
+  readonly newNo: number | null;
+  readonly change: 'same' | 'removed' | 'added';
+  readonly text: string;
+}
+
+const inlineTints = {
+  same: { row: '', signColor: 'text-dim', sign: ' ', word: '' },
+  removed: { row: 'bg-crit-soft', signColor: 'text-crit', sign: '−', word: 'Removed: ' },
+  added: { row: 'bg-ok-soft', signColor: 'text-ok', sign: '+', word: 'Added: ' },
+} as const;
+
+/** One row of the inline layout. */
+export const InlineDiffRow = ({ oldNo, newNo, change, text }: InlineDiffRowProps): ReactElement => {
+  const tint = inlineTints[change];
+  return (
+    <div role="row" className={cx('grid grid-cols-[44px_44px_18px_minmax(0,1fr)]', tint.row)}>
+      <span aria-hidden="true" className={lineNumber}>
+        {oldNo}
+      </span>
+      <span aria-hidden="true" className={lineNumber}>
+        {newNo}
+      </span>
+      <span aria-hidden="true" className={cx('text-center select-none', tint.signColor)}>
+        {tint.sign}
+      </span>
+      <span role="cell" className={lineText}>
+        {tint.word === '' ? null : <span className="sr-only">{tint.word}</span>}
+        {shown(text)}
+      </span>
+    </div>
+  );
+};

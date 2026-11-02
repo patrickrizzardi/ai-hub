@@ -2,7 +2,7 @@ import type { ComponentProps, ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type BadgeTone = 'neutral' | 'accent' | 'teal' | 'ok' | 'warn' | 'outline';
+export type BadgeTone = 'neutral' | 'accent' | 'teal' | 'ok' | 'warn' | 'crit' | 'outline';
 
 const tones: Record<BadgeTone, string> = {
   neutral: 'bg-surface-2 text-dim',
@@ -10,6 +10,7 @@ const tones: Record<BadgeTone, string> = {
   teal: 'bg-transparent text-acc-2',
   ok: 'bg-ok-soft text-ok',
   warn: 'bg-warn-soft text-warn',
+  crit: 'bg-crit-soft text-crit',
   outline: 'bg-transparent text-faint ring-1 ring-line-solid ring-inset',
 };
 

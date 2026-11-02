@@ -31,6 +31,7 @@ import { TextArea } from '@/components/ui/TextArea';
 import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 
+import { InboxAtomsSections } from './ShowcaseInboxAtoms';
 import { LibraryAtomsSections } from './ShowcaseLibraryAtoms';
 import { SessionAtomsSections } from './ShowcaseSessionAtoms';
 import type { SortState } from '@/lib/sort';
@@ -61,7 +62,15 @@ const buttonVariants: ReadonlyArray<ButtonVariant> = [
   'warn',
   'warn-outline',
 ];
-const badgeTones: ReadonlyArray<BadgeTone> = ['neutral', 'accent', 'teal', 'ok', 'warn', 'outline'];
+const badgeTones: ReadonlyArray<BadgeTone> = [
+  'neutral',
+  'accent',
+  'teal',
+  'ok',
+  'warn',
+  'crit',
+  'outline',
+];
 
 const agentRows = [
   { id: 'executor', meta: 'opus · high', figure: '13.0k' },
@@ -540,6 +549,7 @@ export const ShowcasePage = (): ReactElement => (
     <SidebarRowsSection />
     <LibraryAtomsSections />
     <SessionAtomsSections />
+    <InboxAtomsSections />
     <FeedbackSection />
   </div>
 );

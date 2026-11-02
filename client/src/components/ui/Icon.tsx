@@ -57,6 +57,13 @@ const paths = {
   file: <path d="M6 3h9l4 4v14H6zM14 3v5h5" />,
   terminal: <path d="M4 6l5 5-5 5M11 17h9" />,
   bulb: <path d="M12 3a6 6 0 0 0-3 11v3h6v-3a6 6 0 0 0-3-11zM10 21h4" />,
+  inbox: (
+    <>
+      <path d="M3 13l3-8h12l3 8v6H3z" />
+      <path d="M3 13h5l1 2h6l1-2h5" />
+    </>
+  ),
+  send: <path d="M4 12l16-7-6 15-2.5-6z" />,
   warn: (
     <>
       <path d="M12 3l10 18H2z" />
