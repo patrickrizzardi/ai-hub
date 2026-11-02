@@ -4,7 +4,12 @@ import { sequelize } from '../../database/models';
 import Task from '../../database/models/Task';
 import TaskEvent from '../../database/models/TaskEvent';
 import { meetsGate } from '../../../shared/validation/Board';
-import type { BlockedBy, DependencyGate, TaskStatus } from '../../../shared/validation/Board';
+import type {
+  BlockedBy,
+  Decision,
+  DependencyGate,
+  TaskStatus,
+} from '../../../shared/validation/Board';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
@@ -27,6 +32,16 @@ import { viewOfTask, viewsOfTasks } from './views';
  * nothing, and a listener's failure fails no write.
  */
 
+// The session a wait on the owner is answered to (moves.ts askerOf), and the owner's decision
+// when the move carried one (a move out of blocked to anything but inProgress carries none).
+export interface Answer {
+  sessionId: string;
+  handedBack: boolean;
+  decision: Decision | null;
+  // the owner's note on a rejection
+  note: string | null;
+}
+
 type Actor = MoveActor | { kind: 'hub' };
 
 // What a watcher of a card is woken by: a status change, as made, who made it and why, and the
@@ -41,7 +56,7 @@ export type BoardChange = { taskId: number; title: string; planId: number | null
       heldBy: string | null;
       // the owner answering a wait on them: the session that blocked the card, when it still
       // exists, and whether the card was handed back to it (moves.ts)
-      answers: { sessionId: string; handedBack: boolean } | null;
+      answers: Answer | null;
     }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: TaskStatus }
 );
@@ -170,7 +185,7 @@ export interface StatusChange {
   // the session an agent's move into inProgress records on the card
   acceptedSessionId?: string;
   // the owner's answer to a wait on them (moves.ts askerOf)
-  answers?: { sessionId: string; handedBack: boolean };
+  answers?: Answer;
   // the parked card's trigger just fired
   fired?: boolean;
 }

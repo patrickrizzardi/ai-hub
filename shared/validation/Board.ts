@@ -32,7 +32,9 @@ import * as v from 'valibot';
  * Moves: the owner may make any move, with two refusals that hold for every mover: a card does not
  * move to the status it is in, and queued to inProgress is refused (409) while a dependsOn card is
  * not at or past the gate (hubSettings.taskDependencyGate). A move to blocked needs a `reason`,
- * and `blockedBy` is 'lead' unless the body says 'patrick'. Moving to parked needs no trigger; the
+ * and `blockedBy` is 'lead' unless the body says 'patrick'. The owner moving a blockedBy 'patrick'
+ * card to inProgress must send `decision` ('approved' | 'rejected'; rejected needs `reason`, the
+ * note), and `decision` on any other move is a 400. Moving to parked needs no trigger; the
  * trigger is set with PATCH while the card is parked. A parked card whose cardDone trigger card
  * reaches done moves to backlog with triggerFiredAt set.
  *
@@ -77,12 +79,14 @@ export const meetsGate = (status: TaskStatus, gate: DependencyGate): boolean => 
 };
 
 export const blockedByValues = ['lead', 'patrick'] as const;
+export const decisions = ['approved', 'rejected'] as const;
 export const triggerKinds = ['text', 'cardDone'] as const;
 export const actorKinds = ['owner', 'agent', 'hub'] as const;
 export const watchKinds = ['task', 'plan'] as const;
 export const boardScopes = ['reach', 'all'] as const;
 
 export type BlockedBy = (typeof blockedByValues)[number];
+export type Decision = (typeof decisions)[number];
 export type TriggerKind = (typeof triggerKinds)[number];
 export type ActorKind = (typeof actorKinds)[number];
 
@@ -153,6 +157,8 @@ export const TaskMoveSchema = v.strictObject({
   reason: v.optional(ShortTextSchema),
   // read only when `to` is blocked; defaults to 'lead'
   blockedBy: v.optional(v.picklist(blockedByValues)),
+  // the owner's answer to a blockedBy 'patrick' card; the board (moves.ts) says where it is required
+  decision: v.optional(v.picklist(decisions)),
 });
 
 export type TaskMove = v.InferOutput<typeof TaskMoveSchema>;

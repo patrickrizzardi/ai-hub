@@ -337,7 +337,7 @@ describe('answering a wait', () => {
   // that asked (it sleeps on a card nobody tells it moved), reaching it twice when it watches the
   // card, reaching it only when it watches, or the card coming back unheld so the agent's own
   // moves on it are refused.
-  test('the owner’s reason wakes the asker once, watching or not, and hands the card back', async () => {
+  test('the owner’s decision wakes the asker once, watching or not, and hands the card back', async () => {
     const [watched, unwatched] = [await queuedCard('Watched ask'), await queuedCard('Plain ask')];
     const { lead, worker, workerId } = await leadAndWorker('ans-l', 'ans-w');
     const call = toolsOf(worker);
@@ -348,33 +348,39 @@ describe('answering a wait', () => {
     await call('watch', { kind: 'task', id: watched });
     expect(worker.sent).toHaveLength(0);
 
-    const answer = async (id: number, reason: string): Promise<void> => {
+    const answer = async (
+      id: number,
+      decision: 'approved' | 'rejected',
+      reason = '',
+    ): Promise<void> => {
       const card = await Task.findByPk(id);
       const moved = await h.api(w.user, 'POST', `/api/v1/tasks/${id}/move`, {
         version: card?.version,
         to: 'inProgress',
-        reason,
+        decision,
+        ...(reason === '' ? {} : { reason }),
       });
       expect(moved.status).toBe(200);
     };
-    await answer(watched, 'use the staging key');
+    await answer(watched, 'approved');
     await until(() => (worker.sent.length > 0 ? true : undefined));
-    await answer(unwatched, 'use the prod key');
+    await answer(unwatched, 'rejected', 'use the prod key');
     await until(() => (worker.sent.length > 1 ? true : undefined));
     await h.api(w.user, 'GET', '/api/v1/health');
 
     expect(worker.sent).toHaveLength(2);
-    expect(worker.sent[0]).toContain(`card #${watched} "Watched ask"`);
-    expect(worker.sent[0]).toContain('Their answer: use the staging key');
+    expect(worker.sent[0]).toContain(`#${watched} Watched ask`);
+    expect(worker.sent[0]).toContain(`Patrick approved #${watched} Watched ask.`);
     expect(worker.sent[0]).toContain('The card is now inProgress');
-    expect(worker.sent[1]).toContain('Their answer: use the prod key');
+    expect(worker.sent[1]).toContain(`Patrick rejected #${unwatched} Plain ask: use the prod key.`);
+    expect(worker.sent[1]).toContain('You hold it again.');
     for (const id of [watched, unwatched]) {
       const row = await Task.findByPk(id);
       expect([row?.status, row?.acceptedSessionId]).toEqual(['inProgress', workerId]);
     }
-    // the history keeps the reason as the move's note
+    // the history keeps the decision as the move's note
     const last = await TaskEvent.findOne({ where: { taskId: watched }, order: [['id', 'DESC']] });
-    expect([last?.actorKind, last?.note]).toEqual(['owner', 'use the staging key']);
+    expect([last?.actorKind, last?.note]).toEqual(['owner', 'Approved']);
     // the other watcher is woken as usual
     await until(() =>
       lead.sent.some((text) => text.includes(`Card #${watched} "Watched ask" moved from blocked`))

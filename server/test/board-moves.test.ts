@@ -175,6 +175,69 @@ describe('version and refused moves', () => {
   });
 });
 
+describe('the owner’s decision on a card waiting on Patrick', () => {
+  const waiting = async (user: number): Promise<TaskView> => {
+    const task = await card(user);
+    return board.moveTask(user, owner, task.id, {
+      to: 'blocked',
+      reason: 'Order the Noctua fan, $34',
+      blockedBy: 'patrick',
+    });
+  };
+
+  // Medium tier. Bug caught: a waiting card released with no answer (the asker is woken with
+  // nothing to act on), a decision slipped onto an ordinary move, or a rejection that tells the
+  // asker nothing.
+  type Attempt = {
+    to: TaskStatus;
+    decision?: 'approved' | 'rejected';
+    reason?: string;
+  };
+  test.each<[string, Attempt]>([
+    ['no decision on the release', { to: 'inProgress' }],
+    ['a rejection with no note', { to: 'inProgress', decision: 'rejected' }],
+    ['a rejection with a blank note', { to: 'inProgress', decision: 'rejected', reason: '  ' }],
+    ['a decision on a move to cancelled', { to: 'cancelled', decision: 'approved' }],
+  ])('%s is refused', async (_name, attempt) => {
+    const user = await h.newUser();
+    const task = await waiting(user);
+    await expect(board.moveTask(user, owner, task.id, attempt)).rejects.toMatchObject({
+      kind: 'invalid',
+    });
+  });
+
+  test('a decision on an ordinary move is refused', async () => {
+    const user = await h.newUser();
+    const task = await card(user);
+    await expect(
+      board.moveTask(user, owner, task.id, { to: 'queued', decision: 'approved' }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  test('approved releases the card and the history note is Approved; rejected keeps the note', async () => {
+    const user = await h.newUser();
+    const [approved, rejected] = [await waiting(user), await waiting(user)];
+    const out = await board.moveTask(user, owner, approved.id, {
+      to: 'inProgress',
+      decision: 'approved',
+    });
+    expect(out.status).toBe('inProgress');
+    await board.moveTask(user, owner, rejected.id, {
+      to: 'inProgress',
+      decision: 'rejected',
+      reason: 'too loud',
+    });
+    const note = async (id: number): Promise<string | null | undefined> => {
+      const history = await h.api(user, 'GET', `/api/v1/tasks/${id}/history`);
+      return (history.json as Array<{ note: string | null }>).at(-1)?.note;
+    };
+    expect([await note(approved.id), await note(rejected.id)]).toEqual([
+      'Approved',
+      'Rejected: too loud',
+    ]);
+  });
+});
+
 describe('dependency cycles', () => {
   // Bug caught: a cycle accepted (the board would hold two cards that can never start), directly,
   // through a chain, or through the card itself; or a legitimate diamond refused.

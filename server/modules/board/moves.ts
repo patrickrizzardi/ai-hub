@@ -1,4 +1,4 @@
-import type { BlockedBy, TaskStatus, TaskView } from '../../../shared/validation/Board';
+import type { BlockedBy, Decision, TaskStatus, TaskView } from '../../../shared/validation/Board';
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import type Task from '../../database/models/Task';
@@ -16,7 +16,7 @@ import {
   taskConflict,
   unmetDependencies,
 } from './write';
-import type { Write } from './write';
+import type { Answer, Write } from './write';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
 
@@ -36,9 +36,11 @@ import { assertSees } from './visibility';
  *
  * Answering a wait: the owner moving a card out of blocked with `blockedBy: patrick` answers the
  * session that moved it into blocked (askerOf). That session, if it still exists and is the user's,
- * is woken with the owner's reason after the commit (sessions/boardWake.ts); if it also runs the
+ * is woken with the owner's decision (or, on a move to another status, their reason) after the commit (sessions/boardWake.ts); if it also runs the
  * card's assignee agent and the card goes to inProgress, the card is handed back to it
- * (acceptedSessionId). The dependency gate binds that move into inProgress like any other.
+ * (acceptedSessionId). The move to inProgress carries the owner's `decision` (approved, or rejected with
+ * the note in `reason`), which is the history line ("Approved", "Rejected: <note>"); a decision on
+ * any other move is refused. The dependency gate binds that move into inProgress like any other.
  *
  * acceptTask is the one way an agent starts a queued card. Accepting and an assignee's unblocking
  * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
@@ -53,6 +55,9 @@ export interface MoveRequest {
   reason?: string | undefined;
   // for a move to blocked; defaults to 'lead'
   blockedBy?: BlockedBy | undefined;
+  // the owner's answer to a blockedBy 'patrick' card: required on its move to inProgress, refused
+  // on any other move; a rejection's note is `reason`
+  decision?: Decision | undefined;
 }
 
 // The session that blocked the card on the owner and is still there to be answered, or null.
@@ -60,7 +65,8 @@ const askerOf = async (
   write: Write,
   task: Task,
   to: TaskStatus,
-): Promise<{ sessionId: string; handedBack: boolean } | null> => {
+  decided: { decision: Decision | null; note: string | null },
+): Promise<Answer | null> => {
   const blocking = await TaskEvent.findOne({
     attributes: ['actorSessionId'],
     where: { taskId: task.id, userId: write.userId, toStatus: 'blocked' },
@@ -80,7 +86,41 @@ const askerOf = async (
       to === 'inProgress' &&
       task.assignedAgentId !== null &&
       session.agentId === task.assignedAgentId,
+    ...decided,
   };
+};
+
+// What the move's history line says, once the reason and the decision are in order: a blocked card
+// needs a reason; a release of a card waiting on Patrick carries his decision (a rejection with its
+// note as the reason), and nothing else carries one.
+const checkedNote = (
+  to: TaskStatus,
+  reason: string,
+  decision: Decision | undefined,
+  answering: boolean,
+): string | null => {
+  if (to === 'blocked' && reason === '') {
+    throw new BoardError('A blocked card needs a reason', 'invalid');
+  }
+  const releasing = answering && to === 'inProgress';
+  if (releasing && decision === undefined) {
+    throw new BoardError(
+      'A card waiting on Patrick needs a decision: approved or rejected',
+      'invalid',
+    );
+  }
+  if (!releasing && decision !== undefined) {
+    throw new BoardError(
+      'A decision answers a card waiting on Patrick, and only on its move to inProgress',
+      'invalid',
+    );
+  }
+  if (decision === 'approved') return 'Approved';
+  if (decision === 'rejected') {
+    if (reason === '') throw new BoardError('A rejection needs a note in reason', 'invalid');
+    return `Rejected: ${reason}`;
+  }
+  return reason === '' ? null : reason;
 };
 
 const performMove = async (
@@ -100,9 +140,9 @@ const performMove = async (
       throw await taskConflict(write, task, `The card is already ${from}`);
     }
     const reason = request.reason?.trim() ?? '';
-    if (request.to === 'blocked' && reason === '') {
-      throw new BoardError('A blocked card needs a reason', 'invalid');
-    }
+    const answering = from === 'blocked' && task.blockedBy === 'patrick';
+    const { decision } = request;
+    const note = checkedNote(request.to, reason, decision, answering);
     if (request.to === 'inProgress') {
       const unmet = await unmetDependencies(write, task.id, gate);
       if (unmet.length > 0) {
@@ -114,8 +154,11 @@ const performMove = async (
       }
     }
     const answered =
-      actor.kind === 'owner' && from === 'blocked' && task.blockedBy === 'patrick'
-        ? await askerOf(write, task, request.to)
+      actor.kind === 'owner' && answering
+        ? await askerOf(write, task, request.to, {
+            decision: decision ?? null,
+            note: decision === 'rejected' ? reason : null,
+          })
         : null;
     const acceptedByAgent =
       actor.kind === 'agent' && task.assignedAgentId === actor.agentId
@@ -126,7 +169,7 @@ const performMove = async (
     await setStatus(write, task, {
       to: request.to,
       actor,
-      note: reason === '' ? null : reason,
+      note,
       ...defined({
         blockedBy: request.blockedBy,
         acceptedSessionId: accepting,
