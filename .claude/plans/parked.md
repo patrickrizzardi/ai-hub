@@ -392,9 +392,11 @@
   and the new turn's first token comes 2.5 to 3.7 s after the pick, so 4.1 to 5.9 s from the send
   to the first token, against about 0.8 s plus the pick for option A. A resume also writes about
   500 to 1,000 cache tokens (each new turn's `cacheCreationTokens` in the run: 487 to 986).
-- **Why deferred** — Option A needs the turn loop to outlive an aborted result (it ends the turn at
-  the first result today) and to keep delivery and usage honest across it; option B reuses the
-  cancel and resume paths every turn already takes.
+- **Why deferred** — Option A needs the turn loop to outlive an aborted result and keep delivery
+  and usage honest across it. The loop now reads every result of a run (a late turn the CLI runs
+  after the first result is drained, recorded as its own usage rows and counted in the outcome), but
+  it still ends the run when a result is cancelled, and it closes the CLI's input after the first
+  result; option B reuses the cancel and resume paths every turn already takes.
 - **Cost later** — About 2 to 3 s more per interrupt, and 500 to 1,000 cache tokens written.
 - **Trigger** — The owner calling the interrupt slow, or the manager agent interrupting often
   enough that the restart shows in usage.
@@ -1528,3 +1530,54 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   trips it, once per occurrence; the first one is found only by a usage total that looks too high.
 - **Trigger** — A usage row for a session whose cost is above the CLI's own `cost-state` total, or a
   CLI release that changes which counters `modelUsage` carries.
+
+## A drained result's usage can go unrecorded without a trace
+
+- **What** — In the drain after a turn's first result, a failure of `record()` (usage.ts) is logged
+  only when the run was not aborted (`server/modules/claude/execute.ts`, the catch in readStream),
+  so a Stop or stall abort swallows it silently. Even when it is logged, the message names no result
+  uuid or cost, so a paid result with no usage row leaves nothing to find it by.
+- **Why deferred** — A record failure in the drain needs a database fault at the moment of a late
+  turn, and the abort path is where the read is expected to throw, which is why the catch is quiet
+  there. Telling the two apart needs `record()` failures raised apart from stream errors.
+- **Cost later** — Spend that the CLI reports and no row holds; the session's total reads low, and
+  the gap shows only against the CLI's own cost-state total.
+- **Trigger** — A session whose usage rows sum below its CLI `cost-state` total by about a result's
+  worth, or the next change to readStream's error handling.
+
+## A usage row can be written that the turn's sum leaves out
+
+- **What** — `recordUsage` (`server/modules/claude/usage.ts`) writes the rows with `bulkCreate` and
+  then reads the session's total in a second query. If the write succeeds and the read fails, the
+  row exists, the tracker's baseline has not advanced, and the turn's reported cost omits it.
+- **Why deferred** — The two statements are not in one transaction, and a retry of the same result
+  is safe because the rows are keyed by (resultUuid, model); a failure between them needs a database
+  fault in that gap.
+- **Cost later** — One turn's cost event reads low, and the retry (which drops the duplicate rows)
+  reports a zero share for that result; the stored rows themselves are right.
+- **Trigger** — The next change to recordUsage, or a report of a turn cost that does not match its
+  rows.
+
+## The stats footer takes a run's summed figures from the first turn's answer
+
+- **What** — The client's stats row (`client/src/features/sessions/logic/live.ts`, the turnEnd
+  handler) attaches the run's summed duration and tokens, and a drain-only error, to the answer the
+  first turn streamed, because the drain's events are not streamed (the transcript holds them). The
+  late turn's own answer shows no figures of its own, and a later error shows beside the first answer.
+- **Why deferred** — The drain's blocks are not sent live, so there is no streamed answer to hang
+  the late turn's figures on; showing them there would need the drain to stream.
+- **Cost later** — A footer that counts more than the answer above it, until a reload shows the
+  transcript's own entries.
+- **Trigger** — The drain streaming its events, or a report that a footer's figures do not match
+  its answer.
+
+## Usage recording across a drained run has untested edges
+
+- **What** — Not tested: a later `record()` throwing in the drain, the first `record()` throwing
+  (the turn fails), Stop during the drain after an errored result (cancelled outranks the error, see
+  the turnEnd contract), and the single-result turn's two rows and its turnEnd as the identity case
+  the drained-run test is read against.
+- **Why deferred** — Each needs a fault injected into the recorder or a precisely timed Stop, and the
+  paths are small; the drained-run and tracker tests cover the arithmetic these edges sit on.
+- **Cost later** — A change to noteResult or the catch in readStream could break an edge unseen.
+- **Trigger** — The next edit to noteResult, runOutcome.ts or readStream's catch.
