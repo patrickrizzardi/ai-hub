@@ -138,7 +138,10 @@ const checkedNoSteps = async (
   const { actor, to, noSteps } = move;
   if (actor.kind !== 'agent' || task.status !== 'inProgress') return null;
   if (to !== 'needsReview' && to !== 'done') return null;
-  const steps = await TaskTodo.count({ where: { taskId: task.id }, transaction: write.transaction });
+  const steps = await TaskTodo.count({
+    where: { taskId: task.id },
+    transaction: write.transaction,
+  });
   if (steps > 0) return null;
   const reason = noSteps?.trim() ?? '';
   if (reason === '') {

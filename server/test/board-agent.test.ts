@@ -202,7 +202,14 @@ const statusOf = async (id: number): Promise<TaskStatus> => {
 };
 
 describe('an agent finishing a card', () => {
-  type Row = [string, TaskStatus, 'agent' | 'owner', number, string | undefined, string | 'refused'];
+  type Row = [
+    string,
+    TaskStatus,
+    'agent' | 'owner',
+    number,
+    string | undefined,
+    string | 'refused',
+  ];
   // High tier (data integrity of the board's history). Bug caught: a worker ending a card with no
   // steps and no stated reason, so the board shows work nobody can see was planned; or noSteps
   // overriding a card that has steps, or binding the owner.
