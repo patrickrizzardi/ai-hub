@@ -7,7 +7,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { Transport } from '@/features/library/api/http';
 import { TransportProvider } from '@/features/library/api/http';
 import { makeLibrary } from '@/features/library/testServer';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 
 import type { OrgChart, OrgLine, OrgOwnerLine, OrgSeat } from '../api/types';
 import { OrgPage } from '../OrgPage';
@@ -227,6 +227,17 @@ const rightDrag = (from: { x: number; y: number }, to: { x: number; y: number })
     fireEvent(canvas, press('pointerup', to.x, to.y));
   });
 };
+
+/*
+ * The first render in a test process pays once for loading and compiling the page's modules and for
+ * the first layout. It is paid here, so it lands on no one test: whichever test ran first carried it
+ * and sat close to the 1 s limit under a loaded machine.
+ */
+beforeAll(async () => {
+  render(<Harness transport={fakeHub('unused').transport} />);
+  await screen.findByRole('button', { name: 'planner seat' });
+  cleanup();
+});
 
 const lineWrites = (requests: Array<Recorded>): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
