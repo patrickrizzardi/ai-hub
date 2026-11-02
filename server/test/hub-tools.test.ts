@@ -741,7 +741,7 @@ describe('which hub tools an agent is served', () => {
     // row's flag unset, so the next run has no folder.
     interface MoveCase {
       name: string;
-      to: 'alpha' | 'gamma' | 'foreign' | 'missing' | 'cloning' | 'none';
+      to: 'alpha' | 'gamma' | 'foreign' | 'missing' | 'cloning' | 'none' | 'omitted';
       // a move made first, to set the scene
       first?: 'none';
       refused: boolean;
@@ -752,6 +752,12 @@ describe('which hub tools an agent is served', () => {
       { name: "another user's project", to: 'foreign', refused: true },
       { name: 'a project that does not exist', to: 'missing', refused: true },
       { name: 'an attached project still cloning', to: 'cloning', refused: true },
+      {
+        name: 'no project named, which lists and moves nothing',
+        to: 'omitted',
+        refused: false,
+        says: 'You are in the project alpha',
+      },
       {
         name: 'the project it is in',
         to: 'alpha',
@@ -795,13 +801,14 @@ describe('which hub tools an agent is served', () => {
         if (to === 'cloning') {
           await AgentProject.create({ agentId: mover, projectId: cloning.id, userId: w.user });
         }
-        const ids: Record<MoveCase['to'], number | null> = {
+        const ids: Record<MoveCase['to'], number | null | undefined> = {
           alpha: w.alpha,
           gamma,
           foreign,
           missing: 2_000_000_000,
           cloning: cloning.id,
           none: null,
+          omitted: undefined,
         };
         const run = await startOwn(w.user, mover, w.alpha, `move to ${to}`);
         const call = toolsOf(run);
@@ -860,6 +867,9 @@ describe('which hub tools an agent is served', () => {
             )
             .map((m) => [m.row.projectId, m.row.noProject]);
 
+        // an agent told only a project's name learns its id by calling with none
+        const listed = await call('change_project', {});
+        expect(textOf(listed)).toContain(`beta (projectId ${w.beta})`);
         const toBeta = await call('change_project', { projectId: w.beta });
         expect(textOf(toBeta)).toContain(`the project beta (projectId ${w.beta})`);
         await until(() => (pushed().at(-1)?.[0] === w.beta ? true : undefined));

@@ -22,7 +22,9 @@ import { ownedSession, publishSessionUpdated } from './sessions';
  * session start and every resume already pass: attached to the agent, the user's, ready, its
  * folder present. A project that fails it is refused with the agent's own usable projects, which
  * the same user's list_agents shows the agent anyway. The user is the bound caller's, never the
- * model's, and an id that is not a whole number never reaches a query.
+ * model's, and an id that is not a whole number never reaches a query. Called with no projectId it
+ * moves nothing and says where the session is and which projects its agent may move it to, with
+ * their ids, which an agent told a project by name has no other way to learn.
  */
 
 const attachedText = ({ ready, notReady }: AgentProjects): string => {
@@ -49,6 +51,18 @@ export const projectOps = (
       ready: [],
       notReady: [],
     };
+    if (projectId === undefined) {
+      // no project named: nothing moves, and the agent is told where it is and where it may go
+      const at = session.projectId;
+      const current =
+        session.noProject || at === null
+          ? null
+          : ([...attached.ready, ...attached.notReady].find((one) => one.projectId === at) ?? {
+              projectId: at,
+              name: `project ${at}`,
+            });
+      return { state: 'listed', current, ready: attached.ready, notReady: attached.notReady };
+    }
     if (projectId === null) {
       if (session.noProject) return { state: 'unchanged', project: null };
     } else if (!session.noProject && session.projectId === projectId) {

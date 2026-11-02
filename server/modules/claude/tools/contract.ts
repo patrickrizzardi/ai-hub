@@ -132,12 +132,22 @@ export interface DispatchTargetEntry {
   backBrief: boolean;
 }
 
-// Where change_project put the caller's session: `unchanged` when it was already there; project is
-// null for no project (a scratch folder).
-export interface ProjectMove {
-  state: 'moved' | 'unchanged';
-  project: { projectId: number; name: string } | null;
+// What change_project did: `moved` the caller's session, or found it `unchanged` because it was
+// already there (project is null for no project, a scratch folder), or only `listed` where the
+// session is and the projects it may move to, when no project was named.
+export interface ProjectRef {
+  projectId: number;
+  name: string;
 }
+
+export type ProjectMove =
+  | { state: 'moved' | 'unchanged'; project: ProjectRef | null }
+  | {
+      state: 'listed';
+      current: ProjectRef | null;
+      ready: Array<ProjectRef>;
+      notReady: Array<ProjectRef>;
+    };
 
 // A session below the one stopped (at any depth) whose run was running and was stopped with it:
 // ended is false when the stop was sent but the run had not ended by the time the call had to answer.
@@ -337,8 +347,9 @@ export interface HubOps {
   // the caller's user's projects, by name then id, read only
   libraryProjects: () => Promise<Array<LibraryProjectEntry>>;
   // moves the caller's own session, for its next run, to a project attached to its agent and ready
-  // to launch in, or to no project with null (sessions/hubProject.ts)
-  changeProject: (projectId: number | null) => Promise<ProjectMove>;
+  // to launch in, or to no project with null; undefined moves nothing and lists where it is and
+  // where it may go (sessions/hubProject.ts)
+  changeProject: (projectId: number | null | undefined) => Promise<ProjectMove>;
   // records a change to the caller's user's library as a request for the owner's approval and
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
