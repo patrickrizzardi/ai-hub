@@ -1401,3 +1401,19 @@
   screenshot, which is the late and expensive place to find it. Roughly half a day to write, with an
   allow-list.
 - **Trigger** — The next UI feature, before its first component is written.
+
+## Inbox approvals: client-clock answered stamp, and approval/change detail panes repeat each other
+
+- **What** — Two notes from the board's re-review. (1) `recordDecision` in
+  `client/src/features/inbox/api/waitingCache.ts` stamps an answered card with the browser's clock
+  (`new Date()`), though the response row already carries `statusChangedAt`, so two windows label the
+  same "Moved on" or answered row at different times. (2) `ApprovalDetail.tsx` repeats about 35 lines
+  of `ChangeDetail.tsx`'s reject, scroll, focus and fresh-banner handling, and its `CardLink` repeats
+  the board's `LinkItem` in `board/components/Properties.tsx`.
+- **Why deferred** — Neither is a defect Patrick hits: the Decided list is window-local by an
+  existing parked entry, so (1) only shows when two windows are compared, and (2) behaves correctly
+  in both places today.
+- **Cost later** — (1) is a one-line swap to the row's stamp. (2) is about an hour to pull the shared
+  reject handling into one piece; until then a fix to one pane can miss the other.
+- **Trigger** — The next edit to the Inbox Decided list (1), or the next change to either detail
+  pane's reject flow (2).
