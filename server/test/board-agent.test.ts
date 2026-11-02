@@ -158,6 +158,19 @@ const cardAt = async (
   });
 };
 
+// A queued card assigned to the worker, written with one insert. The accept tests start from it
+// instead of cardAt: createTask and the owner's move to queued are two whole board writes, each
+// with its own post-commit publish, about 24 queries, and the accept under test is about 34.
+const queuedCard = async (): Promise<{ id: number }> => {
+  const { default: Task } = await import('../database/models/Task');
+  return Task.create({
+    userId: w.user,
+    title: 'card',
+    status: 'queued',
+    assignedAgentId: w.worker.id,
+  });
+};
+
 const attempt = async (promise: Promise<unknown>): Promise<'allowed' | 'refused' | 'notFound'> => {
   try {
     await promise;
@@ -169,7 +182,7 @@ const attempt = async (promise: Promise<unknown>): Promise<'allowed' | 'refused'
   }
 };
 
-const moveBy = async (agent: Seated, card: TaskView, to: TaskStatus) =>
+const moveBy = async (agent: Seated, card: Pick<TaskView, 'id'>, to: TaskStatus) =>
   moves.moveTask(w.user, actorOf(agent), card.id, {
     to,
     ...(to === 'blocked' ? { reason: 'stuck' } : {}),
@@ -368,7 +381,7 @@ describe('accept', () => {
   // card accepted.
   test('two sessions racing to accept: one wins and is recorded, the other is refused', async () => {
     const { sequelize } = await import('../database/models');
-    const card = await cardAt('queued');
+    const card = await queuedCard();
     const locked = Promise.withResolvers<void>();
     const seen = { locking: 0, unlocked: 0 };
     // The pool is three connections: the holder's, which also counts the waiters, and the two accepts'.
@@ -423,7 +436,7 @@ describe('accept', () => {
   // Bug caught: the accepting session still recorded after the card leaves inProgress (the
   // database check would also refuse that).
   test('the accepting session clears when the card leaves inProgress', async () => {
-    const card = await cardAt('queued');
+    const card = await queuedCard();
     await moves.acceptTask(w.user, actorOf(w.worker), card.id);
     const done = await moveBy(w.worker, card, 'done');
     expect(done).toMatchObject({ status: 'done', acceptedSessionId: null });
