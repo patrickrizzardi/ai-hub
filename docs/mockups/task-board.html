@@ -3075,8 +3075,9 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
         for (const d of t.dep || []) {
           const hi = inC.has(t.id) && inC.has(d);
           if (st.links === 'sel' && !hi) continue;
-          const a = pos(d),
-            b = pos(t.id);
+          // from the card that waits to the card it waits on: the arrowhead lands on the blocker
+          const a = pos(t.id),
+            b = pos(d);
           if (!a || !b) continue;
           const ok = BY[d].s === 'done';
           let p;

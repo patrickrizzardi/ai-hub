@@ -401,7 +401,7 @@ export const Properties = ({
   const projectName = projects.find((held) => held.id === task.projectId)?.name ?? null;
   const now = (key: EditKey): string => currentValue(key, task, data.plans, projectName);
   return (
-    <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-3 gap-y-1 border-b border-line pb-3 text-label">
+    <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-1 border-b border-line pb-3 text-label">
       <Row
         label="Assigned"
         editKey="agent"

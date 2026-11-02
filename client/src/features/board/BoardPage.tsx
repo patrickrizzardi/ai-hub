@@ -129,7 +129,8 @@ const composerFor = (model: BoardPageModel): ReactElement | null => {
 };
 
 const DesktopBoard = ({ model }: { readonly model: BoardPageModel }): ReactElement => (
-  <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_400px]">
+  // the panel narrows with the window, from 400px down to 320px, before the columns have to give
+  <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(320px,28vw,400px)]">
     <main className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden px-3.5 py-3">
       <AttentionBanner
         tasks={model.visible}
@@ -158,7 +159,7 @@ const DesktopBoard = ({ model }: { readonly model: BoardPageModel }): ReactEleme
     </main>
     <aside
       aria-label="Card"
-      className="min-h-0 overflow-auto border-l border-line bg-surface px-[18px] py-4"
+      className="min-h-0 min-w-0 overflow-x-hidden overflow-y-auto border-l border-line bg-surface px-[18px] py-4"
     >
       <PanelBody model={model} />
     </aside>

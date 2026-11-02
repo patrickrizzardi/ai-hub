@@ -62,7 +62,7 @@ const chip =
 const StateLine = ({ task }: { readonly task: TaskView }): ReactElement | null => {
   if (isWaiting(task)) {
     return (
-      <div className="grid grid-cols-[auto_1fr] items-center gap-x-[7px] gap-y-0.5 text-small leading-[1.4] text-fg">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-[7px] gap-y-0.5 text-small leading-[1.4] text-fg">
         <BoardIcon name="hand" size={14} className="text-warn" />
         <b className="text-micro font-semibold tracking-[0.06em] text-warn uppercase">
           Waiting on you · {sinceLabel(task.statusChangedAt)}
@@ -98,7 +98,7 @@ const Steps = ({ steps }: { readonly steps: ReadonlyArray<TaskTodoView> }): Reac
   const { done, total, current } = stepsProgress(steps);
   return (
     <>
-      <div className="grid grid-cols-[auto_1fr] items-center gap-2 font-mono text-micro leading-none font-medium text-dim">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 font-mono text-micro leading-none font-medium text-dim">
         <span>
           {done}/{total} steps
         </span>
@@ -271,7 +271,8 @@ export const Card = ({
       }}
       onDragEnd={onDragEnd}
       className={cx(
-        'relative grid gap-[7px] rounded-control px-[11px] py-2.5 text-left',
+        // one column that may shrink below its content, so a long word wraps and a chip row wraps
+        'relative grid min-w-0 grid-cols-[minmax(0,1fr)] gap-[7px] rounded-control px-[11px] py-2.5 text-left [overflow-wrap:anywhere]',
         waiting
           ? 'bg-[linear-gradient(var(--color-warn-soft),var(--color-warn-soft)),var(--color-surface)]'
           : 'bg-surface hover:bg-hover',

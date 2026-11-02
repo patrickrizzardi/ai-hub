@@ -50,8 +50,9 @@ const measure = (box: HTMLElement, tasks: ReadonlyArray<TaskView>): Array<Edge> 
   const done = new Set(tasks.filter((task) => task.status === 'done').map((task) => task.id));
   return tasks.flatMap((task) =>
     task.dependsOn.flatMap((dependsOn) => {
-      const from = find(dependsOn);
-      const to = find(task.id);
+      // from the card that waits to the card it waits on: the arrowhead lands on the blocker
+      const from = find(task.id);
+      const to = find(dependsOn);
       return from === null || to === null
         ? []
         : [
@@ -68,7 +69,7 @@ const measure = (box: HTMLElement, tasks: ReadonlyArray<TaskView>): Array<Edge> 
 };
 
 /**
- * The lines that link a card to the cards it waits on: amber and solid while one is open, green
+ * The lines that link a card to the cards it waits on, the arrowhead on the card waited on: amber and solid while one is open, green
  * and dashed once it is done. With a card open, the lines of its chain stand out and the rest
  * fade; "Selected card" draws only its chain. It is laid over the columns and ignores the pointer.
  */
@@ -97,7 +98,9 @@ export const LinkOverlay = ({
     }
     const draw = (): void => {
       setEdges(measure(box, tasks));
-      setSize({ width: box.scrollWidth, height: box.scrollHeight });
+      // the box's visible width, never its scroll width: the svg sits inside the box, so a scroll
+      // width read from it would include the svg's own last width and could never shrink again
+      setSize({ width: box.clientWidth, height: box.scrollHeight });
     };
     draw();
     const observer = new ResizeObserver(draw);

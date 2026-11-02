@@ -134,7 +134,7 @@ export const CardPanel = ({
   }, []);
 
   return (
-    <div className="grid content-start gap-3.5">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-3.5 [overflow-wrap:anywhere]">
       <div className="flex items-center justify-between gap-2 text-small text-faint">
         <span>Card</span>
         {actions.saves > 0 ? (

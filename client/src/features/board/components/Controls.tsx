@@ -115,7 +115,7 @@ export const Alert = ({
   <div
     role="alert"
     className={cx(
-      'grid grid-cols-[auto_1fr] items-start gap-x-[9px] gap-y-1 rounded-control px-3 py-2.5 text-label leading-[1.4]',
+      'grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-[9px] gap-y-1 rounded-control px-3 py-2.5 text-label leading-[1.4]',
       tones[tone].box,
     )}
   >

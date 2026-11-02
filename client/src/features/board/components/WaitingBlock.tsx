@@ -61,7 +61,7 @@ export const WaitingBlock = ({
       aria-label="Waiting on you"
       className="grid gap-2 rounded-control bg-warn-soft p-3 shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-warn)_50%,transparent)]"
     >
-      <div className="grid grid-cols-[auto_1fr] items-center gap-x-[7px] text-small text-fg">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-[7px] text-small text-fg">
         <BoardIcon name="hand" size={14} className="text-warn" />
         <b className="text-micro font-semibold tracking-[0.06em] text-warn uppercase">
           Waiting on you · {sinceLabel(task.statusChangedAt)}

@@ -137,7 +137,7 @@ export const ClosedList = ({
             <button
               type="button"
               onClick={() => onOpen(task.id)}
-              className="grid w-full grid-cols-[auto_1fr] items-start gap-[9px] rounded-control bg-surface-2 px-2.5 py-[9px] text-left hover:bg-hover"
+              className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-start gap-[9px] rounded-control bg-surface-2 px-2.5 py-[9px] text-left hover:bg-hover"
             >
               <StatusPill status={task.status} />
               <span className="grid min-w-0 gap-[3px]">
