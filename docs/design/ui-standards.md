@@ -21,7 +21,7 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 - Top bar: logo mark, sections left-aligned, the always-on meters, a chat icon, the avatar. No search, alerts or theme buttons.
 - Always visible in the top bar: context fill of the current session, the 5-hour window, weekly usage. The usage meters follow Claude's own limit windows (a rolling 5 hours, and the week), so they show how close you are to being stopped. A meter turns amber from 80%.
 - Selection: one look everywhere. Selected items get a raised fill, plus a cyan edge where they mark location (bottom edge on tabs, left edge on lists).
-- Approvals live on an Inbox page; its nav item carries a pulsing dot while anything waits.
+- Approvals live on an Inbox page; its nav item carries an amber count of what waits.
 - Quick chat: the chat icon opens a chat over the right side of any page. The Sessions page stays the full view, and a quick chat can move there.
 - Quick chat uses the same transcript as the session centre pane: your bubbles, the agent's narration and final answer, dispatch cards. With no agent pane beside it, its own tool calls show inline as collapsed rows you can open.
 
@@ -88,7 +88,10 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 ## Inbox and reviews
 
-- The Inbox holds everything waiting on you (reviews, approvals, plans), filterable by kind. The same review view will later open from a task card in the board's "in review" column.
+- Approved design: `docs/mockups/inbox-library-changes.html`. The Inbox holds everything waiting on you, filterable by kind, with what is decided folded under it. List on the left and the selected item filling the rest; at phone width the list and the item take turns, with a back button and the actions pinned to the bottom. The same review view will later open from a task card in the board's "in review" column.
+- Built today: library changes, an agent's request to create or change an agent, rule or runbook. Reviews, approvals and plans have no data yet, so they have no filter chip and no item.
+- A library change shows the agent's reason, then what it changes. An agent: a table of the fields that differ (tools as chips, added green and removed red), a "Permissions widened" box whenever it gains a tool or a project, then a line diff of its definition. A rule: trigger and globs before and after, then a content diff. A new runbook: its fields, then its content as all added. The diff is side by side, or inline (the default at phone width), and is computed in the browser.
+- Approve applies the change and says so; Reject asks "Why? The agent reads this" and sends the note to the agent. A request whose item changed since it was proposed is marked Stale and cannot be approved, only rejected. A refusal from the hub shows its message in a banner. A decided item shows the decision, your note and no actions; a request the same agent replaced with a newer one reads "Replaced by change N".
 - A review is a pull request scoped by the agent that asks for it: this turn, the session, the last N commits, or the branch against dev, and you can change the scope. It shows the agent's summary, test and lint results, the changed files with a "viewed" tick, and a side-by-side or inline diff with notes on lines.
 - Reviews are read-only. Approve lets the agent carry on; Deny rejects with your reason; Request changes opens the agent's session with your line notes as its message. "Open in editor" jumps to the file in the editor.
 
@@ -103,6 +106,5 @@ Locked decisions for the hub's interface. A line lands here only after Patrick a
 
 - Plan-limit data: the top-bar meters, the usage chart and any per-turn "% of weekly" all need the plan's 5-hour and weekly utilisation. The SDK reports tokens and dollars per turn, not plan share; where the share comes from is unproven, so it needs a spike before those views are built. Until then a turn shows tokens and dollars.
 - Hub globe: the orbit concept is real; its rendering is a placeholder.
-- Inbox page: not designed yet.
 - Roles need their own table, separate from the project tags table: tags are labels, roles change what an agent loads.
 - Server work the agents view depends on: the session socket sends only thinking, answer, context, cost, delivery, turn end and error. It also needs tool calls, command output, and dispatches, and a session needs a link to the session that dispatched it. Pause needs the hub to hold an agent before its next tool call, since the SDK has no pause of its own.

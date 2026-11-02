@@ -1,0 +1,93 @@
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'bun:test';
+
+import {
+  agentUpdate,
+  entryOfDetail,
+  fakeInboxServer,
+  InboxHarness,
+  runbookCreate,
+  staleUpdate,
+} from './testServer';
+
+afterEach(cleanup);
+
+// Bug: a change an agent proposes is applied without the owner seeing what it does (no reason, no
+// diff, no warning that it widens permissions), or approving does not apply and say so, or a refusal
+// from the hub (the name is taken now) is lost so the owner thinks it went through, or a rejection
+// loses the owner's note. Tier: Medium (the Inbox's decision flow over agent-proposed library changes).
+test('the owner reads a change, approves one, is refused on another and rejects it with a note', async () => {
+  const user = userEvent.setup();
+  const server = fakeInboxServer([agentUpdate(), runbookCreate()]);
+  render(<InboxHarness transport={server.transport} />);
+
+  // what waits: the list and the count in the top bar
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  expect(within(waiting).getAllByRole('option')).toHaveLength(2);
+  expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
+
+  // a change shows the agent's reason, what it adds, and the text diff
+  await user.click(within(waiting).getByRole('option', { name: /agent Doc Reviewer/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  expect(await within(detail).findByText(/kept passing docs with dead links/)).toBeDefined();
+  expect(within(detail).getByText('This change adds Bash')).toBeDefined();
+  expect(within(detail).getByText('Run the link checker with Bash.')).toBeDefined();
+
+  // approving applies it, says so, and moves it to Decided
+  await user.click(within(detail).getByRole('button', { name: 'Approve' }));
+  expect(await within(detail).findByText('Agent Doc Reviewer is updated.')).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Inbox, 1 waiting' })).toBeDefined();
+  const decided = screen.getByRole('listbox', { name: 'Decided' });
+  expect(within(decided).getByRole('option', { name: /Doc Reviewer.*Approved/ })).toBeDefined();
+  expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
+
+  // the hub refuses an approval (the name is taken now): its message shows, the request stays
+  // waiting, and the request is read again so the page shows what the hub holds
+  await user.click(within(waiting).getByRole('option', { name: /new runbook Close out a plan/ }));
+  const refusal = 'You already have another runbook named Close out a plan. It stays pending.';
+  server.refuse.set(2, refusal);
+  const readsBefore = server.reads('/library-changes/2');
+  await user.click(await within(detail).findByRole('button', { name: 'Approve' }));
+  expect((await within(detail).findByRole('alert')).textContent).toContain(refusal);
+  await waitFor(() => expect(server.reads('/library-changes/2')).toBeGreaterThan(readsBefore));
+  expect(screen.getByRole('link', { name: 'Inbox, 1 waiting' })).toBeDefined();
+
+  // rejecting asks why, and sends the owner's note
+  await user.click(within(detail).getByRole('button', { name: 'Reject' }));
+  await user.type(within(detail).getByLabelText('Why? The agent reads this'), 'Reuse the old one.');
+  await user.click(within(detail).getByRole('button', { name: 'Send rejection' }));
+  expect(await within(detail).findByText('Rejection sent.')).toBeDefined();
+  expect(server.posted('/library-changes/2/reject')).toEqual({ note: 'Reuse the old one.' });
+  expect(within(detail).getByText('Reuse the old one.')).toBeDefined();
+});
+
+// Bug: a proposal the item has moved on from can still be approved and overwrites the owner's
+// later edit, or a request an agent files while the page is open never shows. Tier: Medium (the
+// Inbox's stale guard and its live updates).
+test('a stale change cannot be approved, and a change an agent proposes meanwhile appears', async () => {
+  const user = userEvent.setup();
+  const server = fakeInboxServer([staleUpdate()]);
+  render(<InboxHarness transport={server.transport} />);
+
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+  expect(
+    await within(waiting).findByRole('option', { name: /Security Reviewer.*Stale/ }),
+  ).toBeDefined();
+  await user.click(within(waiting).getByRole('option', { name: /Security Reviewer/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  const approve = await within(detail).findByRole('button', { name: 'Approve' });
+  expect(approve.hasAttribute('disabled')).toBe(true);
+  expect(within(detail).getByText(/changed after Agent Author proposed this/)).toBeDefined();
+
+  // the frame carries ISO times and no diff, as the hub pushes it; the page reads the request whole
+  const arrived = { ...runbookCreate(), id: 4, createdAt: new Date().toISOString() };
+  server.changes.set(4, arrived);
+  await server.push({ type: 'rowUpdated', kind: 'libraryChange', row: entryOfDetail(arrived) });
+  expect(
+    await within(screen.getByRole('listbox', { name: 'Waiting on you' })).findByRole('option', {
+      name: /new runbook Close out a plan/,
+    }),
+  ).toBeDefined();
+  expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
+});

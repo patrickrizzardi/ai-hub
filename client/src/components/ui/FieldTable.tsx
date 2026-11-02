@@ -88,7 +88,7 @@ export const FieldRow = ({ label, before, after }: FieldRowProps): ReactElement 
   >
     <span
       role="rowheader"
-      className="px-3 py-2.5 text-ui font-medium text-prose max-[760px]:border-b max-[760px]:border-line-solid max-[760px]:pt-2 max-[760px]:pb-1"
+      className="px-3 py-2.5 text-ui leading-normal font-medium text-prose max-[760px]:border-b max-[760px]:border-line-solid max-[760px]:pt-2 max-[760px]:pb-1"
     >
       {label}
     </span>

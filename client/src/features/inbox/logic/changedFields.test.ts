@@ -1,0 +1,173 @@
+import type {
+  AgentChangeFields,
+  LibraryChangeDetail,
+  RuleChangeFields,
+  RunbookChangeFields,
+} from '@shared/validation/LibraryChange';
+import { expect, test } from 'bun:test';
+
+import type { FieldChange } from './changedFields';
+import { changedFields, newItemFields, textChange, widenedBy } from './changedFields';
+
+const agent = (over: Partial<AgentChangeFields> = {}): AgentChangeFields => ({
+  name: 'Doc Reviewer',
+  description: 'Checks docs',
+  definition: 'You review docs.',
+  defaultModel: 'opus',
+  defaultEffort: 'high',
+  tools: ['Read', 'Grep'],
+  roleIds: [],
+  ruleIds: [],
+  runbookIds: [],
+  projectIds: [],
+  excludedRuleIds: [],
+  excludedRunbookIds: [],
+  ...over,
+});
+
+const entry = {
+  id: 1,
+  targetId: 7,
+  targetName: 'Doc Reviewer',
+  proposerAgentId: 2,
+  proposerAgentName: 'Agent Author',
+  proposerSessionId: null,
+  reason: 'why',
+  status: 'pending' as const,
+  changedFields: [],
+  decisionNote: null,
+  applyError: null,
+  createdAt: '2026-10-30T12:00:00.000Z',
+  decidedAt: null,
+  replacedById: null,
+  stale: false,
+};
+
+const agentUpdate = (
+  base: AgentChangeFields,
+  proposed: AgentChangeFields,
+): LibraryChangeDetail => ({
+  ...entry,
+  kind: 'agent',
+  operation: 'update',
+  base,
+  proposed,
+  current: base,
+});
+
+const ruleUpdate = (base: RuleChangeFields, proposed: RuleChangeFields): LibraryChangeDetail => ({
+  ...entry,
+  kind: 'rule',
+  operation: 'update',
+  base,
+  proposed,
+  current: base,
+});
+
+const runbookCreate = (proposed: RunbookChangeFields): LibraryChangeDetail => ({
+  ...entry,
+  kind: 'runbook',
+  operation: 'create',
+  targetId: null,
+  base: null,
+  proposed,
+  current: null,
+});
+
+const labels = (changes: ReadonlyArray<FieldChange>): Array<string> =>
+  changes.map((change) => change.label);
+
+const names = (field: string, id: number): string => `${field}-${id}`;
+
+// Bug: the owner approves an agent that quietly gained a tool or a project, because the change
+// looked like a wording tweak: a tool added is not marked, or the "Permissions widened" box is
+// missing. Tier: High (permissions; a pure function behind the approval).
+test('tools added and removed are marked on the side they belong to, and only the added ones widen', () => {
+  const changes = changedFields(
+    agentUpdate(
+      agent({ tools: ['Read', 'WebSearch'] }),
+      agent({ tools: ['Read', 'Bash', 'Edit'] }),
+    ),
+  );
+  const [tools] = changes;
+  expect(labels(changes)).toEqual(['Tools']);
+  expect(tools?.shape === 'list' && tools.before).toEqual([
+    { label: 'Read', mark: null },
+    { label: 'WebSearch', mark: 'del' },
+  ]);
+  expect(tools?.shape === 'list' && tools.after).toEqual([
+    { label: 'Read', mark: null },
+    { label: 'Bash', mark: 'add' },
+    { label: 'Edit', mark: 'add' },
+  ]);
+  expect(widenedBy(changes)).toEqual(['Bash', 'Edit']);
+});
+
+// Bug: a project handed to an agent (somewhere it can work) is shown as a plain id change, with
+// no warning and no project name. Tier: High (permissions).
+test('a project gained is named and widens, and a role gained does not', () => {
+  const base = agent();
+  const changes = changedFields(agentUpdate(base, agent({ projectIds: [3], roleIds: [9] })), names);
+  expect(labels(changes)).toEqual(['Roles', 'Projects']);
+  expect(widenedBy(changes)).toEqual(['project projectIds-3']);
+});
+
+// Bug: taking permissions away is reported as widening them, which teaches the owner to ignore
+// the warning. Tier: High (permissions).
+test('a tool or project removed widens nothing', () => {
+  const changes = changedFields(
+    agentUpdate(agent({ tools: ['Read', 'Bash'], projectIds: [3] }), agent({ tools: ['Read'] })),
+  );
+  expect(labels(changes)).toEqual(['Tools', 'Projects']);
+  expect(widenedBy(changes)).toEqual([]);
+});
+
+// Bug: the table lists fields the proposal leaves alone, burying the one that changed; or a
+// field changed from set to empty (a description cleared) shows nothing. Tier: High (pure function).
+test('only fields that differ are listed, and a cleared description shows as a change', () => {
+  const changes = changedFields(
+    agentUpdate(agent({ definition: 'one' }), agent({ definition: 'two', description: null })),
+  );
+  expect(labels(changes)).toEqual(['Description']);
+  expect(changes[0]).toMatchObject({ shape: 'text', before: 'Checks docs', after: null });
+});
+
+// Bug: a rule moved from always-on to glob-triggered shows only a trigger word, hiding the globs
+// that decide when it loads. Tier: High (pure function).
+test('a rule trigger change lists the trigger and its globs as two fields', () => {
+  const rule = (trigger: RuleChangeFields['trigger']): RuleChangeFields => ({
+    name: 'Tests',
+    description: 'd',
+    content: 'c',
+    trigger,
+    roleIds: [],
+  });
+  const changes = changedFields(
+    ruleUpdate(rule({ by: 'ALWAYS' }), rule({ by: 'GLOB', globs: ['**/*.test.ts'] })),
+  );
+  expect(labels(changes)).toEqual(['Trigger', 'Globs']);
+  expect(changes[0]).toMatchObject({ before: 'ALWAYS', after: 'GLOB', mono: true });
+  expect(changes[1]).toMatchObject({
+    shape: 'list',
+    after: [{ label: '**/*.test.ts', mark: 'add' }],
+  });
+});
+
+// Bug: a new runbook's table repeats empty fields, or its long text is missing from the diff
+// (a create must show all of its content as added). Tier: High (pure function).
+test('a create lists what the new item has, and its whole text as added', () => {
+  const detail = runbookCreate({
+    name: 'Close out a plan',
+    description: 'Finish a plan.',
+    content: '# Close out\n1. Run the exit tests.',
+    roleIds: [4],
+  });
+  const fields = newItemFields(detail, names);
+  expect(labels(fields)).toEqual(['Name', 'Description', 'Roles']);
+  expect(fields[2]).toMatchObject({ shape: 'list', after: [{ label: 'roleIds-4', mark: 'add' }] });
+  expect(textChange(detail)).toEqual({
+    label: 'Content',
+    before: '',
+    after: '# Close out\n1. Run the exit tests.',
+  });
+});

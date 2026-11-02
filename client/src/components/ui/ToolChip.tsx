@@ -7,6 +7,11 @@ export type ChipMark = 'add' | 'del';
 
 interface ToolChipProps {
   readonly mark?: ChipMark;
+  /**
+   * Show the "+" or "−" and tell a screen reader "Added" or "Removed". Leave it off where every
+   * value is new (a table of what a new item will have), so the tint alone says "this is set".
+   */
+  readonly signed?: boolean;
   /** Globs, models and other code-like values set in the mono face. */
   readonly mono?: boolean;
   readonly children: ReactNode;
@@ -25,7 +30,12 @@ const marks: Record<ChipMark, { chip: string; sign: string; word: string }> = {
  * One value in a list a change edits, such as a tool or a role. A marked chip carries
  * its sign and says "Added" or "Removed" to a screen reader, so colour is never the only signal.
  */
-export const ToolChip = ({ mark, mono = false, children }: ToolChipProps): ReactElement => {
+export const ToolChip = ({
+  mark,
+  signed = true,
+  mono = false,
+  children,
+}: ToolChipProps): ReactElement => {
   const marked = mark === undefined ? null : marks[mark];
   return (
     <span
@@ -35,7 +45,7 @@ export const ToolChip = ({ mark, mono = false, children }: ToolChipProps): React
         marked === null ? 'bg-surface-2 text-prose' : marked.chip,
       )}
     >
-      {marked === null ? null : (
+      {marked === null || !signed ? null : (
         <>
           <span aria-hidden="true">{marked.sign}</span>
           <span className="sr-only">{marked.word}</span>

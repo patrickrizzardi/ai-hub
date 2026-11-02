@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
+import { applyPushedEntry } from '../../inbox/api/cache';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
 
 /** Every key the Library caches under; one place, so a swap and a fetch never disagree. */
@@ -146,12 +147,14 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'project':
       swapProject(client, message.row);
       break;
+    case 'libraryChange':
+      // the Inbox owns the requests agents propose; every socket hands them over so none misses one
+      applyPushedEntry(client, message.row);
+      break;
     case 'session':
     case 'planLimits':
-    case 'libraryChange':
     default:
-      // the sessions page owns session rows and the top bar the plan meters; the library holds
-      // neither, nor the change requests agents propose, which are the Inbox's
+      // the sessions page owns session rows and the top bar the plan meters; the library holds neither
       break;
   }
 };

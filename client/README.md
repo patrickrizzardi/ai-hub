@@ -24,13 +24,14 @@ src/
   app/                what wraps every page
     Providers.tsx       TanStack Query client and the shared tooltip delay
     router.tsx          the route table
-    AppShell.tsx        top bar over the work area; pages render in its <Outlet />
-    TopBar.tsx          logo mark, section nav, meter slot, chat icon, avatar
+    AppShell.tsx        top bar over the work area; pages render in its <Outlet />; holds the plan
+                        meters' and the Inbox's sockets, so their numbers are live on every page
+    TopBar.tsx          logo mark, section nav (a section can carry a count), meter slot, chat icon, avatar
   components/ui/      atoms: one small typed component per file, no feature knowledge
   components/canvas/  the infinite canvas (pan, zoom, minimap, shortcuts) and what every view of it
                       shares: the line router, the line layer and the notice card. The org chart's
                       Design and Running views use it; the Projects page will
-  features/<feature>/ one folder per page or domain (hub, library, sessions, org, dev); its pages,
+  features/<feature>/ one folder per page or domain (hub, inbox, library, sessions, org, dev); its pages,
                       its components and its data hooks
   lib/                plain TypeScript with no React: class-name join, clamp, sort helpers
   styles/index.css    Tailwind import, font faces and every design token
@@ -66,7 +67,12 @@ shown as code, images are not loaded), `CodeBlock` with `CopyButton`, `EventRow`
 (with `ToolOutput`) and `ThinkingEvent`, `DispatchCard`, `AgentTree` (a `ListBox` of `ListItem`s with
 a depth), `ApprovalBox`, `Composer` (a `TextArea` with its grip on the top edge; `variant="pane"` is the narrow box at the foot of the agent pane, with a slot for Pause and Resume; `variant="panel"` fills the column of a form, and `sendLabel`, `sendTip` and `blockedReason` turn its Send into a gated button such as the start panel's "Start session") and `Legend`.
 `SegmentedControl` takes `look="cards"` for choices that carry a description and chips, as the start
-panel's agents do.
+panel's agents do, and `framed` to sit the compact row in its own well, as a switch between two views.
+
+The Inbox's atoms: `KindTag` (what sort of item waits), `ToolChip` (a value in a list a change edits,
+with a "+" or "−" marker when it is added or removed), `FieldTable` with `FieldHeadRow`, `FieldRow` and
+`FieldNone` (the changed-fields table, before and after), `DiffFrame` holding `SideDiffRow` or
+`InlineDiffRow` rows (the text diff in either layout), and `LineNote` (a note under a diff line).
 
 Radix primitives supply the behaviour for dialog, tooltip, checkbox, tabs and select. Menus and
 dialogs sit on a 1px hairline ring rather than a drop shadow.
@@ -77,7 +83,12 @@ dialogs sit on a 1px hairline ring rather than a drop shadow.
 trees (one per project lead, from `features/org/running`), and States is the key to what a node, a
 line and a chevron mean. Running reads every session over GET, keeps it live from the socket's pushed
 session rows (the Sessions page's cache) and `flow` messages, and takes a `projectId` to show one
-project's trees, which is how the Projects page will reuse it. `/library` edits agents, rules and runbooks. `/sessions` is the Sessions page: your sessions on the
+project's trees, which is how the Projects page will reuse it. `/library` edits agents, rules and runbooks. `/inbox` is the Inbox: the library changes agents propose
+with their write tools, newest first, with what is decided folded below. Each is read as a diff
+(`features/inbox/logic` works out the changed fields and the line diff in the browser) and approved,
+which applies it, or rejected with a note the agent reads. A request whose item changed since is
+stale and cannot be approved. The list and the top bar's count are read over GET and kept live by
+`libraryChange` rowUpdated frames on the app shell's socket. `/sessions` is the Sessions page: your sessions on the
 left (top-level only, with search, filter chips and sort), the open one's conversation in the middle,
 and the dispatch tree with the selected agent's stream on the right. New session drafts a row at the top
 of the list and puts the start panel (agent, project, first message) in place of the conversation;

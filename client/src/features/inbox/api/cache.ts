@@ -1,0 +1,66 @@
+import type { QueryClient } from '@tanstack/react-query';
+import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
+
+import { inBackground } from '@/lib/background';
+
+/** Every key the Inbox caches under; one place, so a swap and a fetch never disagree. */
+export const inboxKeys = {
+  all: ['inbox'] as const,
+  /** Every library change request, pending and decided: the list and the top bar's badge. */
+  list: ['inbox', 'list'] as const,
+  detail: (id: number) => ['inbox', 'detail', id] as const,
+};
+
+/** The list shape of a request whole: the entry is the detail without its diff inputs. */
+export const entryOf = (detail: LibraryChangeDetail): LibraryChangeEntry => {
+  const { base: _base, proposed: _proposed, current: _current, stale: _stale, ...entry } = detail;
+  return entry;
+};
+
+/** The order the server lists in: newest first, the later id first among equal times. */
+const newestFirst = (a: LibraryChangeEntry, b: LibraryChangeEntry): number =>
+  Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
+
+/**
+ * Puts `entry` into a cached list in place of the entry with its id, or where it belongs in the
+ * newest-first order when it is new. A list not loaded yet stays unloaded: its first read holds
+ * the entry.
+ */
+export const upsertEntry = (
+  list: ReadonlyArray<LibraryChangeEntry> | undefined,
+  entry: LibraryChangeEntry,
+): Array<LibraryChangeEntry> | undefined => {
+  if (list === undefined) {
+    return undefined;
+  }
+  const rest = list.filter((held) => held.id !== entry.id);
+  return [...rest, entry].sort(newestFirst);
+};
+
+/**
+ * Swaps a request the user's own decision answered with into the list and its own detail, with no
+ * refetch: the answer is the request whole.
+ */
+export const swapChange = (client: QueryClient, detail: LibraryChangeDetail): void => {
+  client.setQueryData<LibraryChangeDetail>(inboxKeys.detail(detail.id), detail);
+  client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
+    upsertEntry(list, entryOf(detail)),
+  );
+};
+
+/**
+ * A request created or decided elsewhere (an agent's tool call, a replacement, a decision from
+ * another window), pushed as a `libraryChange` rowUpdated: the entry goes into the list, and an
+ * open detail reads the request again, since the entry carries neither its diff nor whether it is
+ * stale. A list read still in flight was built before the push and would put the older list back
+ * over it, so that read is started again, after the push.
+ */
+export const applyPushedEntry = (client: QueryClient, entry: LibraryChangeEntry): void => {
+  client.setQueryData<Array<LibraryChangeEntry>>(inboxKeys.list, (list) =>
+    upsertEntry(list, entry),
+  );
+  if (client.isFetching({ queryKey: inboxKeys.list }) > 0) {
+    inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));
+  }
+  inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(entry.id) }));
+};
