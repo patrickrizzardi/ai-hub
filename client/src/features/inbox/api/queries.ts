@@ -1,13 +1,18 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { BoardConflictSchema } from '@shared/validation/Board';
+import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
+import * as v from 'valibot';
 
 import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
+import type { Answered } from '../logic/waiting';
 import { inboxKeys, swapChange } from './cache';
+import { applyPushedTask, recordDecision, settleWaitingRead } from './waitingCache';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
 
@@ -47,10 +52,14 @@ export const useStaleIds = (ids: ReadonlyArray<number>): ReadonlySet<number> => 
   });
 };
 
-/** How many requests wait on the user: the top bar's badge. Zero until the list is read. */
+/**
+ * How many items wait on the user, library changes and cards: the top bar's badge. Zero until the
+ * lists are read.
+ */
 export const usePendingCount = (): number => {
   const { data } = useChanges();
-  return data?.filter((entry) => entry.status === 'pending').length ?? 0;
+  const cards = useWaiting().data;
+  return (data?.filter((entry) => entry.status === 'pending').length ?? 0) + (cards?.length ?? 0);
 };
 
 export interface Decision {
@@ -85,6 +94,88 @@ export const useDecideChange = (): UseMutationResult<LibraryChangeDetail, ApiErr
     onError: (_error, { id }) => {
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(id) }));
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));
+    },
+  });
+};
+
+/** Every card waiting on the owner, newest first; a push keeps it current (useInboxSocket). */
+export const useWaiting = (): UseQueryResult<Array<TaskView>, ApiError> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: inboxKeys.waiting,
+    queryFn: async () =>
+      settleWaitingRead(client, await request<Array<TaskView>>('GET', '/board/waiting')),
+  });
+};
+
+/**
+ * The cards the owner answered, or that were answered elsewhere, since the page opened. Nothing
+ * reads them from the server; the cache holds them, so the query never fetches.
+ */
+export const useAnswered = (): ReadonlyArray<Answered> => {
+  const { data } = useQuery({
+    queryKey: inboxKeys.answered,
+    queryFn: async () => Promise.resolve<Array<Answered>>([]),
+    initialData: [],
+    staleTime: Infinity,
+    enabled: false,
+  });
+  return data;
+};
+
+/** The title of a card's plan, for the card's summary. */
+export const usePlanTitle = (planId: number | null): string | null => {
+  const request = useRequest();
+  const { data } = useQuery({
+    queryKey: inboxKeys.plan(planId ?? 0),
+    queryFn: async () => request<{ title: string }>('GET', `/plans/${planId}`),
+    enabled: planId !== null,
+  });
+  return data?.title ?? null;
+};
+
+export interface Answer {
+  readonly task: TaskView;
+  readonly how: 'approve' | 'reject';
+  /** The owner's note: required to reject. */
+  readonly note?: string;
+}
+
+/** A refused move's body: the message and the card as the server holds it now. */
+const conflictOf = (error: ApiError): TaskView | null => {
+  const parsed = v.safeParse(BoardConflictSchema, error.body);
+  return parsed.success && 'blockedBy' in parsed.output.current ? parsed.output.current : null;
+};
+
+/**
+ * Approves or rejects a waiting card by moving it back to In progress with the owner's decision.
+ * The answer is the card whole and is swapped into the cache; a refusal (the card changed since,
+ * a dependency is open) swaps in the card its 409 carries, and the error carries the message.
+ */
+export const useAnswerCard = (): UseMutationResult<TaskView, ApiError, Answer> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ task, how, note }) =>
+      request<TaskView>('POST', `/tasks/${task.id}/move`, {
+        version: task.version,
+        to: 'inProgress',
+        decision: how === 'approve' ? 'approved' : 'rejected',
+        ...(how === 'reject' ? { reason: note } : {}),
+      }),
+    onSuccess: (current, { task, how, note }) =>
+      recordDecision(client, {
+        asked: task,
+        current,
+        outcome: how === 'approve' ? 'approved' : 'rejected',
+        note: how === 'reject' ? (note ?? null) : null,
+      }),
+    onError: (error) => {
+      const current = error.status === 409 ? conflictOf(error) : null;
+      if (current !== null) {
+        applyPushedTask(client, current);
+      }
     },
   });
 };
