@@ -8,8 +8,8 @@ import type { Harness } from './harness';
 /*
  * The board's hub tools as an agent calls them: the real app, database, dispatch and hub tool path,
  * with the agent runner replaced by a stub (harness.ts, as in hub-tools.test.ts), each tool called
- * through the handler its run was given, bound to the session that run belongs to. Medium tier: one
- * flow of a lead and its worker through all seven tools, with the refusals a caller handles
+ * through the handler its run was given, bound to the session that run belongs to. Medium tier: two
+ * flows of a lead and its worker through the seven tools, with the refusals a caller handles
  * differently along the way. The rules the tools call are tested once, in board-agent.test.ts. Run
  * with the compose stack up: see harness.ts.
  */
@@ -151,30 +151,34 @@ afterAll(async () => {
   await h.stop();
 }, 60_000);
 
+const planAndQueue = async (title: string): Promise<number> => {
+  const { workerId, project, lead } = w;
+  const plan = textOf(await lead('create_plan', { title, projectId: project }));
+  const planId = Number(/Plan (\d+)/.exec(plan)?.[1]);
+  const made = textOf(
+    await lead('create_task', {
+      title: 'Build it',
+      planId,
+      projectId: project,
+      assignedAgentId: workerId,
+      exitTest: 'it runs',
+    }),
+  );
+  const id = Number(/#(\d+)/.exec(made)?.[1]);
+  expect(made).toContain('Status: backlog');
+  expect(textOf(await lead('move_task', { id, to: 'queued' }))).toContain('now queued');
+  return id;
+};
+
 describe('the board tools', () => {
   // Bug caught: a tool wired to the wrong op or identity (a worker acting as its lead, or as nobody),
-  // a refusal that does not say why, an agent write that never reaches the owner's open board, or a
-  // notes edit that overwrites a newer one without sending the current text back.
-  test('a lead plans and assigns, its worker accepts, works and finishes, each as itself', async () => {
-    const { user, workerId, project, lead, worker } = w;
+  // a refusal that does not say why, or an agent write that never reaches the owner's open board.
+  test('a lead plans and assigns, its worker accepts and finishes, each as itself', async () => {
+    const { user, worker, lead } = w;
     const board = h.connect(user);
     await board.opened;
 
-    const plan = textOf(await lead('create_plan', { title: 'Ship it', projectId: project }));
-    const planId = Number(/Plan (\d+)/.exec(plan)?.[1]);
-    const made = textOf(
-      await lead('create_task', {
-        title: 'Build it',
-        planId,
-        projectId: project,
-        assignedAgentId: workerId,
-        exitTest: 'it runs',
-      }),
-    );
-    const id = Number(/#(\d+)/.exec(made)?.[1]);
-    expect(made).toContain('Status: backlog');
-
-    expect(textOf(await lead('move_task', { id, to: 'queued' }))).toContain('now queued');
+    const id = await planAndQueue('Ship it');
     const listed = textOf(await worker('read_board', {}));
     expect(listed).toContain(`#${id} queued "Build it"`);
     expect(listed).toContain('queued: ready to start');
@@ -194,6 +198,21 @@ describe('the board tools', () => {
     );
     expect(frame.row.acceptedSessionId).not.toBeNull();
 
+    expect(textOf(await worker('move_task', { id, to: 'done' }))).toContain('now done');
+    expect(textOf(await worker('read_board', {}))).toContain(
+      '1 done or cancelled cards not listed',
+    );
+    expect(textOf(await worker('read_task', { id }))).toContain('inProgress to done by Worker');
+    await board.close();
+  });
+
+  // Bug caught: a notes edit that overwrites a newer one without sending the current text back, or
+  // a block with no reason accepted.
+  test('a worker edit against a stale version is refused with the owner current notes', async () => {
+    const { user, worker } = w;
+    const id = await planAndQueue('Edit it');
+    await worker('accept_task', { id });
+
     const read = textOf(await worker('read_task', { id }));
     const version = Number(/Version: (\d+)/.exec(read)?.[1]);
     await worker('update_task', { id, addSteps: ['write it', 'test it'] });
@@ -206,13 +225,6 @@ describe('the board tools', () => {
     expect(stale.isError).toBe(true);
     expect(textOf(stale)).toContain('owner was here');
     expect(textOf(stale)).toContain(`version ${ownerEdit.json.version}`);
-
     expect(textOf(await worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
-    expect(textOf(await worker('move_task', { id, to: 'done' }))).toContain('now done');
-    expect(textOf(await worker('read_board', {}))).toContain(
-      '1 done or cancelled cards not listed',
-    );
-    expect(textOf(await worker('read_task', { id }))).toContain('inProgress to done by Worker');
-    await board.close();
   });
 });
