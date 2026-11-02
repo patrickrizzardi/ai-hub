@@ -1288,13 +1288,6 @@
   same transaction as the card or plan.
 - **Trigger** — The first card or plan delete path.
 
-- **What** — The atomic-accept test in `server/test/board-agent.test.ts` races two accepts in one
-  process and does not check the loser's error kind, so it could pass without the row lock.
-- **Why deferred** — The lock is in `moves.ts` and read-reviewed; a test that proves it needs two
-  connections held open at a barrier, which is its own piece of harness work.
-- **Cost later** — A change that drops the lock stays green until two real sessions accept at once.
-- **Trigger** — The next change to accept (`acceptTask` or `assertMoveAllowed`'s accept branch).
-
 - **What** — Plan-scope watches, the `watch` and `unwatch` tools, and a duplicate default watch
   have no tests.
 - **Why deferred** — The card-scope watch flow is covered end to end in `board-watch.test.ts`; these

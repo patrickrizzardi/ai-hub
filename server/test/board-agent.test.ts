@@ -358,18 +358,53 @@ describe('accept', () => {
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.lead), card.id))).toBe('refused');
   });
 
-  // Bug caught: two sessions of one agent both taking a card, or the accepting session not recorded.
-  test('two sessions racing to accept: one wins and is recorded', async () => {
+  // Bug caught: two sessions of one agent both taking a card (the accept's row lock dropped), or the
+  // loser failing with anything but the conflict, or the accepting session not recorded. The test
+  // holds the card's row itself, starts both accepts, and lets go only once both are waiting on that
+  // lock, so the overlap is certain; with no lock in the accept, neither waits and the test fails.
+  test('two sessions racing to accept: one wins and is recorded, the other is refused', async () => {
+    const { sequelize } = await import('../database/models');
     const card = await cardAt('queued');
-    const results = await Promise.allSettled([
+    const locked = Promise.withResolvers<void>();
+    let waiting = 0;
+    // The pool is three connections: the holder's, which also counts the waiters, and the two accepts'.
+    const holder = sequelize.transaction(async (transaction) => {
+      await sequelize.query('SELECT "id" FROM "tasks" WHERE "id" = :id FOR UPDATE', {
+        replacements: { id: card.id },
+        transaction,
+      });
+      locked.resolve();
+      for (let tries = 0; tries < 300 && waiting < 2; tries += 1) {
+        const [row] = (await sequelize.query(
+          `SELECT count(*)::int AS "n" FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'
+             AND query LIKE '%FROM "tasks"%FOR UPDATE%'`,
+          { type: 'SELECT', transaction },
+        )) as Array<{ n: number }>;
+        waiting = row?.n ?? 0;
+        if (waiting < 2) await Bun.sleep(1);
+      }
+    });
+    await locked.promise;
+    const racing = Promise.allSettled([
       moves.acceptTask(w.user, actorOf(w.worker), card.id),
       moves.acceptTask(w.user, actorOf(w.worker, w.worker2), card.id),
     ]);
+    await holder;
+    const results = await racing;
+    expect(waiting).toBe(2);
     expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     const winner = results.find((result) => result.status === 'fulfilled');
+    const loser = results.find((result) => result.status === 'rejected');
     const accepted = winner?.status === 'fulfilled' ? winner.value : undefined;
     expect(accepted?.status).toBe('inProgress');
     expect([w.worker.session, w.worker2]).toContain(accepted?.acceptedSessionId ?? '');
+    const error = loser?.status === 'rejected' ? loser.reason : undefined;
+    expect(error).toBeInstanceOf(BoardError);
+    expect([(error as InstanceType<typeof BoardError>).kind, (error as Error).message]).toEqual([
+      'conflict',
+      expect.stringContaining('already accepted'),
+    ]);
   });
 
   // Bug caught: the accepting session still recorded after the card leaves inProgress (the
