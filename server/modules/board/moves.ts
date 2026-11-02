@@ -127,58 +127,62 @@ const performMove = async (
   userId: number,
   actor: MoveActor,
   taskId: number,
-  request: MoveRequest & { via: MoveVia },
+  request: MoveRequest & { via: MoveVia; committed?: ((moved: TaskView) => Promise<void>) | undefined },
 ): Promise<TaskView> => {
   const { taskDependencyGate: gate } = await hubSettings();
-  return inBoardTransaction(userId, async (write) => {
-    const task = await lockTask(write, taskId);
-    if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
-    await assertVersion(write, task, request.version);
-    await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
-    const from = task.status;
-    if (request.to === from) {
-      throw await taskConflict(write, task, `The card is already ${from}`);
-    }
-    const reason = request.reason?.trim() ?? '';
-    const answering = from === 'blocked' && task.blockedBy === 'patrick';
-    const { decision } = request;
-    const note = checkedNote(request.to, reason, decision, answering);
-    if (request.to === 'inProgress') {
-      const unmet = await unmetDependencies(write, task.id, gate);
-      if (unmet.length > 0) {
-        throw await taskConflict(
-          write,
-          task,
-          `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
-        );
+  return inBoardTransaction(
+    userId,
+    async (write) => {
+      const task = await lockTask(write, taskId);
+      if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
+      await assertVersion(write, task, request.version);
+      await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
+      const from = task.status;
+      if (request.to === from) {
+        throw await taskConflict(write, task, `The card is already ${from}`);
       }
-    }
-    const answered =
-      actor.kind === 'owner' && answering
-        ? await askerOf(write, task, request.to, {
-            decision: decision ?? null,
-            note: decision === 'rejected' ? reason : null,
-          })
-        : null;
-    const acceptedByAgent =
-      actor.kind === 'agent' && task.assignedAgentId === actor.agentId
-        ? actor.sessionId
-        : undefined;
-    const accepting =
-      acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
-    await setStatus(write, task, {
-      to: request.to,
-      actor,
-      note,
-      ...defined({
-        blockedBy: request.blockedBy,
-        acceptedSessionId: accepting,
-        answers: answered ?? undefined,
-      }),
-    });
-    await applySideEffects(write, task, from, gate);
-    return viewOfTask(userId, task, write.transaction);
-  });
+      const reason = request.reason?.trim() ?? '';
+      const answering = from === 'blocked' && task.blockedBy === 'patrick';
+      const { decision } = request;
+      const note = checkedNote(request.to, reason, decision, answering);
+      if (request.to === 'inProgress') {
+        const unmet = await unmetDependencies(write, task.id, gate);
+        if (unmet.length > 0) {
+          throw await taskConflict(
+            write,
+            task,
+            `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
+          );
+        }
+      }
+      const answered =
+        actor.kind === 'owner' && answering
+          ? await askerOf(write, task, request.to, {
+              decision: decision ?? null,
+              note: decision === 'rejected' ? reason : null,
+            })
+          : null;
+      const acceptedByAgent =
+        actor.kind === 'agent' && task.assignedAgentId === actor.agentId
+          ? actor.sessionId
+          : undefined;
+      const accepting =
+        acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
+      await setStatus(write, task, {
+        to: request.to,
+        actor,
+        note,
+        ...defined({
+          blockedBy: request.blockedBy,
+          acceptedSessionId: accepting,
+          answers: answered ?? undefined,
+        }),
+      });
+      await applySideEffects(write, task, from, gate);
+      return viewOfTask(userId, task, write.transaction);
+    },
+    request.committed,
+  );
 };
 
 export const moveTask = async (
@@ -188,12 +192,15 @@ export const moveTask = async (
   request: MoveRequest,
 ): Promise<TaskView> => performMove(userId, actor, taskId, { ...request, via: 'move' });
 
-// accept_task: the assigned agent's session starts a queued card.
+// accept_task: the assigned agent's session starts a queued card. `committed` runs once the accept
+// has committed and before its change is told to the watchers (write.ts inBoardTransaction).
 export const acceptTask = async (
   userId: number,
   actor: Extract<MoveActor, { kind: 'agent' }>,
   taskId: number,
-): Promise<TaskView> => performMove(userId, actor, taskId, { to: 'inProgress', via: 'accept' });
+  committed?: (accepted: TaskView) => Promise<void>,
+): Promise<TaskView> =>
+  performMove(userId, actor, taskId, { to: 'inProgress', via: 'accept', committed });
 
 export const UNFINISHED_REASON = 'ended without setting a status';
 

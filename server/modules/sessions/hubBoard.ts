@@ -26,7 +26,8 @@ import { stillGranted } from './hubGrant';
  * and may do (board/visibility.ts, board/permission.ts). Writes publish rowUpdated frames exactly as
  * the owner's do.
  *
- * The default watch (board/watches.ts) is applied here, after the write it follows has committed:
+ * The default watch (board/watches.ts) is applied here, after the write it follows has committed
+ * (for accept_task, before that write's change is told, so the dispatcher is woken by the accept):
  * accept_task gives it to the accepting session's dispatcher (its parent, the one session that can
  * address it), and dispatch_agent to an existing session gives it to the caller (watchHeld). It
  * never fails the call it follows: the accept or the dispatch stands, and a failure is logged.
@@ -113,17 +114,18 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__read_board', async () => readBoardAs(userId, agentId, filter)),
     taskRead: async (id) =>
       guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
-    taskAccept: async (id) => {
-      const task = await guarded(caller, 'mcp__hub__accept_task', async () =>
-        acceptTask(userId, actor, id),
-      );
-      await defaultWatch(
-        userId,
-        async () => parentOf(userId, sessionId),
-        async () => Promise.resolve([task]),
-      );
-      return task;
-    },
+    taskAccept: async (id) =>
+      // The default watch is added between the accept's commit and the telling of its change, so
+      // the one telling reaches the dispatcher once, as it does a dispatcher that watched already.
+      guarded(caller, 'mcp__hub__accept_task', async () =>
+        acceptTask(userId, actor, id, async (accepted) =>
+          defaultWatch(
+            userId,
+            async () => parentOf(userId, sessionId),
+            async () => Promise.resolve([accepted]),
+          ),
+        ),
+      ),
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {
         const { to, reason, blockedBy } = request;

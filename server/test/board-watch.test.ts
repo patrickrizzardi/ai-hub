@@ -255,6 +255,15 @@ const leadAndWorker = async (
   return { lead, leadCall, worker: await until(() => runsOf(workerId)[0]), workerId };
 };
 
+// The worker accepts the card; the lead's wake for that accept is awaited and taken out of
+// `lead.sent`, so the tests count what comes after it (the accept's own wake is asserted by the
+// "accept wakes its dispatcher once" test).
+const acceptWatched = async (lead: Run, workerCall: Call, card: number): Promise<void> => {
+  await workerCall('accept_task', { id: card });
+  await until(() => (lead.sent.length > 0 ? true : undefined));
+  lead.sent.splice(0);
+};
+
 // A lead and the worker it dispatched, the worker holding a queued card it accepted.
 const workerHolding = async (
   gate: string,
@@ -271,13 +280,18 @@ const workerHolding = async (
   const card = await queuedCard(title, planId);
   const pair = await leadAndWorker(`${gate}-l`, `${gate}-w`);
   const workerCall = toolsOf(pair.worker);
-  await workerCall('accept_task', { id: card });
+  await acceptWatched(pair.lead, workerCall, card);
   return { card, ...pair, workerCall };
 };
 
 // The message a watch wake-up sends the lead when the worker moves its card to needsReview.
 const finish = async (held: { card: number; workerCall: Call }): Promise<void> => {
   await held.workerCall('move_task', { id: held.card, to: 'needsReview', reason: 'ready' });
+};
+
+const newPlan = async (title: string): Promise<number> => {
+  const { default: BoardPlan } = await import('../database/models/BoardPlan');
+  return (await BoardPlan.create({ userId: w.user, projectId: w.project, title })).id;
 };
 
 describe('watching', () => {
@@ -287,6 +301,37 @@ describe('watching', () => {
     const { card, lead } = await workerHolding('wa', 'Build it');
     const watches = await TaskWatch.findAll({ where: { watcherSessionId: lead.sessionId } });
     expect(watches.map((row) => [row.targetKind, Number(row.targetId)])).toEqual([['task', card]]);
+  });
+
+  // Medium tier. Bug caught (live smoke): the default watch added after the accept's change was told,
+  // so the dispatcher missed queued to inProgress; or, once fixed, a dispatcher that watched the card
+  // or its plan already woken twice for it.
+  test('the accept wakes its dispatcher once: a new default watch, a card watch, a plan watch', async () => {
+    const cases: Array<[string, 'none' | 'task' | 'plan']> = [
+      ['ac1', 'none'],
+      ['ac2', 'task'],
+      ['ac3', 'plan'],
+    ];
+    for (const [gate, already] of cases) {
+      const plan = await newPlan(`Accept ${gate}`);
+      const card = await queuedCard(`Accepted ${gate}`, plan);
+      const { lead, worker } = await leadAndWorker(`${gate}-l`, `${gate}-w`);
+      if (already !== 'none') {
+        await TaskWatch.create({
+          userId: w.user,
+          watcherSessionId: lead.sessionId,
+          targetKind: already,
+          targetId: already === 'task' ? card : plan,
+        });
+      }
+      await toolsOf(worker)('accept_task', { id: card });
+      await until(() => (lead.sent.length > 0 ? true : undefined));
+      await h.api(w.user, 'GET', '/api/v1/health');
+      expect(lead.sent).toHaveLength(1);
+      expect(lead.sent[0]).toContain(
+        `Card #${card} "Accepted ${gate}" moved from queued to inProgress, by agent Worker (session ${worker.sessionId}).`,
+      );
+    }
   });
 
   // Medium tier. Bug caught: the worker's mid-task settle waking the dispatcher, or the gate not
@@ -348,11 +393,6 @@ describe('watching', () => {
       `Card #${held.card} "Build it" moved from inProgress to done, by the user`,
     );
   });
-
-  const newPlan = async (title: string): Promise<number> => {
-    const { default: BoardPlan } = await import('../database/models/BoardPlan');
-    return (await BoardPlan.create({ userId: w.user, projectId: w.project, title })).id;
-  };
 
   const watchesOf = async (sessionId: string): Promise<Array<[string, number]>> =>
     (
@@ -512,7 +552,7 @@ describe('the settle report of a watched card', () => {
     const card = await queuedCard('Fail after move');
     const { lead, worker, workerId } = await leadAndWorker('fail-l', 'fail-w');
     const call = toolsOf(worker);
-    await call('accept_task', { id: card });
+    await acceptWatched(lead, call, card);
     await call('move_task', { id: card, to: 'needsReview', reason: 'ready' });
     await until(() => (lead.sent.length > 0 ? true : undefined));
     release('fail-w', 'error');
@@ -528,7 +568,7 @@ describe('the settle report of a watched card', () => {
   test('a cancelled worker holding a card reports to its dispatcher', async () => {
     const card = await queuedCard('Stopped holding');
     const { lead, worker, workerId } = await leadAndWorker('stop-l', 'stop-w');
-    await toolsOf(worker)('accept_task', { id: card });
+    await acceptWatched(lead, toolsOf(worker), card);
     const socket = h.connect(w.user);
     await socket.opened;
     socket.send({ type: 'cancel', sessionId: workerId });
@@ -565,7 +605,7 @@ describe('the end-of-task gate failing', () => {
     )?.[1];
     if (workerSession === undefined) throw new Error('not dispatched');
     const run = await until(() => runsOf(workerSession)[0]);
-    await toolsOf(run)('accept_task', { id: card });
+    await acceptWatched(lead, toolsOf(run), card);
     expect((await h.api(w.user, 'DELETE', `/api/v1/projects/${doomed}`)).status).toBe(204);
     release('ask-w');
     const [report] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));

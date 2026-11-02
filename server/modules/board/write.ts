@@ -88,9 +88,13 @@ const tellChanges = (userId: number, changes: ReadonlyArray<BoardChange>): void 
   }
 };
 
+// `committed` runs after the commit and before the changes are told, with the work's result: what
+// it sets up (the default watch of an accept) is seen by the watchers lookup of that same telling.
+// It never fails the write, which is done.
 export const inBoardTransaction = async <T>(
   userId: number,
   work: (write: Write) => Promise<T>,
+  committed?: (result: T) => Promise<void>,
 ): Promise<T> => {
   const changed = new Set<number>();
   const changes: Array<BoardChange> = [];
@@ -98,6 +102,9 @@ export const inBoardTransaction = async <T>(
     work({ userId, transaction, changed, changes }),
   );
   // committed: nothing below may fail the caller, whose write is done
+  await committed?.(result).catch((error: unknown) => {
+    console.error(`A post-commit step of user ${userId}'s board write failed`, error);
+  });
   tellChanges(userId, changes);
   await publishTasks(userId, [...changed]).catch((error: unknown) => {
     console.error(`Publishing the cards user ${userId} changed failed`, error);
