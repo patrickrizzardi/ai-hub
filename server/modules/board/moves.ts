@@ -117,18 +117,19 @@ const performMove = async (
       actor.kind === 'owner' && from === 'blocked' && task.blockedBy === 'patrick'
         ? await askerOf(write, task, request.to)
         : null;
+    const acceptedByAgent =
+      actor.kind === 'agent' && task.assignedAgentId === actor.agentId
+        ? actor.sessionId
+        : undefined;
+    const accepting =
+      acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
     await setStatus(write, task, {
       to: request.to,
       actor,
       note: reason === '' ? null : reason,
       ...defined({
         blockedBy: request.blockedBy,
-        acceptedSessionId:
-          actor.kind === 'agent' && task.assignedAgentId === actor.agentId
-            ? actor.sessionId
-            : answered?.handedBack === true
-              ? answered.sessionId
-              : undefined,
+        acceptedSessionId: accepting,
         answers: answered ?? undefined,
       }),
     });

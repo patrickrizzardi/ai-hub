@@ -159,8 +159,8 @@ const wake = async (
       text: boardAnswerMessage({
         id: change.taskId,
         title: change.title,
-        to: change.kind === 'moved' ? change.to : '',
-        reason: change.kind === 'moved' ? change.note : null,
+        to: change.to,
+        reason: change.note,
         handedBack,
       }),
       cards: [change.taskId],
