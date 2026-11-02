@@ -8,6 +8,7 @@ import { SortableTableHeader } from '@/components/ui/SortableTableHeader';
 import { TokenSummary } from '@/components/ui/TokenSummary';
 import type { SortState } from '@/lib/sort';
 import { sortRows } from '@/lib/sort';
+import type { TaskStatus } from '@shared/validation/Board';
 import { isAttachedHubTool, isLineGrantedHubTool } from '@shared/validation/Claude';
 import type { Tool, ToolGroup } from '@shared/validation/ToolCatalog';
 
@@ -19,6 +20,8 @@ import {
   ScopeCell,
   TagCell,
 } from '../components/ListParts';
+import { boardLockTip } from '../logic/boardAccess';
+import type { HeldTools } from '../logic/hubTools';
 import { attachedHubToolHint, hubToolLockTip, isToolOn, toolDetail } from '../logic/hubTools';
 import { matchesSearch } from '../logic/libraryLists';
 
@@ -44,13 +47,16 @@ const ToolRow = ({
   group,
   on,
   locked,
+  lockTip,
   onToggle,
 }: {
   readonly tool: Tool;
   readonly group: ToolGroup;
   readonly on: boolean;
-  /** A line-granted hub tool: granted by the org lines, so the box cannot change. */
+  /** A tool the org lines or the board settings grant, so the box cannot change. */
   readonly locked: boolean;
+  /** Why it is locked, naming the holder. */
+  readonly lockTip: string;
   readonly onToggle: () => void;
 }): ReactElement => {
   const [open, setOpen] = useState(false);
@@ -63,7 +69,7 @@ const ToolRow = ({
         onCheckedChange={onToggle}
         checkboxDisabled={locked}
         checkboxLabel={`${on ? 'Detach' : 'Attach'} ${tool.label}`}
-        checkboxTip={locked ? hubToolLockTip : toggleTip(on)}
+        checkboxTip={locked ? lockTip : toggleTip(on)}
         expanded={open}
         onSelect={() => setOpen(!open)}
       >
@@ -95,12 +101,18 @@ export const ToolsTab = ({
   groups,
   tools,
   granted,
+  held,
+  grants,
   onToolsChange,
 }: {
   readonly groups: ReadonlyArray<ToolGroup>;
   readonly tools: ReadonlyArray<string>;
   /** The hub tools the agent is granted, as the server reports them. */
   readonly granted: ReadonlyArray<string>;
+  /** The tools the draft's board settings hold ticked, and which setting holds each. */
+  readonly held: HeldTools;
+  /** The draft's edit grants, which the tooltip of a tool they hold names. */
+  readonly grants: ReadonlyArray<TaskStatus>;
   readonly onToolsChange: (names: ReadonlyArray<string>, attach: boolean) => void;
 }): ReactElement => {
   const [search, setSearch] = useState('');
@@ -108,7 +120,15 @@ export const ToolsTab = ({
   const [sort, setSort] = useState<SortState | null>(null);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   // a line-granted hub tool is on when the lines grant it, any other tool when the list names it
-  const isOn = (name: string): boolean => isToolOn(name, tools, granted);
+  const isOn = (name: string): boolean => isToolOn(name, tools, granted, held);
+  // a tool is locked when the org lines grant it or a board setting holds it
+  const isLocked = (name: string): boolean => isLineGrantedHubTool(name) || held.has(name);
+  const lockTipOf = (name: string): string => {
+    const by = held.get(name);
+    return by === undefined || isLineGrantedHubTool(name)
+      ? hubToolLockTip
+      : boardLockTip(by, grants);
+  };
   const all = groups.flatMap((group) => group.tools.map((tool) => ({ tool, group })));
   const attached = all.filter(({ tool }) => isOn(tool.name)).length;
   const header = (label: string, sortKey: string): ReactElement => (
@@ -183,9 +203,13 @@ export const ToolsTab = ({
               ? shown
               : sortRows(shown, (tool) => cell(tool, sort.key), 'text', sort.direction);
           const on = group.tools.filter((tool) => isOn(tool.name)).length;
-          const free = group.tools.filter((tool) => !isLineGrantedHubTool(tool.name));
+          const free = group.tools.filter((tool) => !isLocked(tool.name));
           const freeOn = free.filter((tool) => isOn(tool.name)).length;
           const lockedGroup = free.length === 0;
+          const heldByBoard = group.tools.some((tool) => held.has(tool.name));
+          const groupLockTip = heldByBoard
+            ? 'The org lines and the Board tab hold every tool in this group ticked, so its box cannot change.'
+            : hubToolLockTip;
           const open = !closed.has(key);
           return (
             <div key={key} role="rowgroup" aria-label={group.label} className="contents">
@@ -205,7 +229,7 @@ export const ToolsTab = ({
                 }
                 checkedTip={
                   lockedGroup
-                    ? hubToolLockTip
+                    ? groupLockTip
                     : 'Attaches every tool in this group, or detaches them all.'
                 }
                 checkedDisabled={lockedGroup}
@@ -230,7 +254,8 @@ export const ToolsTab = ({
                       tool={tool}
                       group={group}
                       on={isOn(tool.name)}
-                      locked={isLineGrantedHubTool(tool.name)}
+                      locked={isLocked(tool.name)}
+                      lockTip={lockTipOf(tool.name)}
                       onToggle={() => onToolsChange([tool.name], !tools.includes(tool.name))}
                     />
                   ))

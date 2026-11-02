@@ -1,9 +1,12 @@
+import type { boardScopes, TaskStatus, watchKinds } from '@shared/validation/Board';
 import { claudeEffort, claudeModel } from '@shared/validation/Claude';
 
 import type { Agent } from '../api/types';
 
 export type Model = (typeof claudeModel)[keyof typeof claudeModel];
 export type Effort = (typeof claudeEffort)[keyof typeof claudeEffort];
+export type Watch = (typeof watchKinds)[number];
+export type Scope = (typeof boardScopes)[number];
 
 /** What the single-agent editor holds while editing: exactly the body of PUT /agents/:id. */
 export interface AgentDraft {
@@ -20,6 +23,12 @@ export interface AgentDraft {
   readonly projectIds: ReadonlyArray<number>;
   readonly excludedRuleIds: ReadonlyArray<number>;
   readonly excludedRunbookIds: ReadonlyArray<number>;
+  /** What the agent hears about after it hands a card off. */
+  readonly defaultWatch: Watch;
+  /** Which cards the agent can see on the task board. */
+  readonly boardScope: Scope;
+  /** The statuses whose cards, anyone's, the agent may move and edit. */
+  readonly boardGrants: ReadonlyArray<TaskStatus>;
 }
 
 export const draftFromAgent = (agent: Agent): AgentDraft => ({
@@ -35,6 +44,9 @@ export const draftFromAgent = (agent: Agent): AgentDraft => ({
   projectIds: agent.projectIds,
   excludedRuleIds: agent.excludedRuleIds,
   excludedRunbookIds: agent.excludedRunbookIds,
+  defaultWatch: agent.defaultWatch,
+  boardScope: agent.boardScope,
+  boardGrants: agent.boardGrants,
 });
 
 /**
@@ -54,6 +66,9 @@ export const newAgentDraft = (): AgentDraft => ({
   projectIds: [],
   excludedRuleIds: [],
   excludedRunbookIds: [],
+  defaultWatch: 'task',
+  boardScope: 'reach',
+  boardGrants: [],
 });
 
 /** The description as the save sends it: trimmed, and null for none. */
@@ -75,7 +90,10 @@ const isSameDraft = (a: AgentDraft, b: AgentDraft): boolean =>
   sameSet(a.runbookIds, b.runbookIds) &&
   sameSet(a.projectIds, b.projectIds) &&
   sameSet(a.excludedRuleIds, b.excludedRuleIds) &&
-  sameSet(a.excludedRunbookIds, b.excludedRunbookIds);
+  sameSet(a.excludedRunbookIds, b.excludedRunbookIds) &&
+  a.defaultWatch === b.defaultWatch &&
+  a.boardScope === b.boardScope &&
+  sameSet(a.boardGrants, b.boardGrants);
 
 /** True when a new agent's draft differs from the blank one. */
 export const isNewAgentDirty = (draft: AgentDraft): boolean => !isSameDraft(draft, newAgentDraft());
@@ -155,6 +173,14 @@ export const rebaseEdit = (edit: AgentEdit, agent: Agent): AgentEdit => {
     projectIds: lists('projectIds'),
     excludedRuleIds: lists('excludedRuleIds'),
     excludedRunbookIds: lists('excludedRunbookIds'),
+    defaultWatch: scalar(
+      'defaultWatch',
+      'default watch',
+      edit.draft.defaultWatch,
+      saved.defaultWatch,
+    ),
+    boardScope: scalar('boardScope', 'read access', edit.draft.boardScope, saved.boardScope),
+    boardGrants: mergeList(edit.base.boardGrants, edit.draft.boardGrants, saved.boardGrants),
   };
   // an item cannot be both attached by hand and excluded: the saved agent's side stays
   const settle = (

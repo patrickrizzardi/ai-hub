@@ -57,6 +57,9 @@ test('editing and saving an agent sends the whole body and shows the saved row',
     projectIds: [1],
     excludedRuleIds: [],
     excludedRunbookIds: [],
+    defaultWatch: 'task',
+    boardScope: 'reach',
+    boardGrants: [],
   });
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
 });
@@ -93,6 +96,38 @@ test('line-granted hub tools show what the org lines grant, locked, and an attac
   expect(lastRequest(server.requests, 'PUT', '/agents/1')).toMatchObject({
     tools: ['mcp__hub__view_org', 'mcp__hub__stop_agent'],
   });
+});
+
+// Bug: a grant, read access or default watch set on the Board tab is not part of the agent's draft, so Save drops it or the saved row is not swapped in. Tier: Medium (user flow).
+test('board settings are edited on the Board tab and saved with the agent', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  // agent 2 has no Org Dispatch, so the Board tab warns that its default watch does nothing
+  render(<LibraryHarness transport={server.transport} entry="/library?section=agents&id=2" />);
+
+  await user.click(await screen.findByRole('tab', { name: /Board/ }));
+  expect(screen.getByText(/is not ticked, so it never hands a card off/)).toBeDefined();
+  await user.click(screen.getByRole('radio', { name: 'plan' }));
+  await user.click(screen.getByRole('radio', { name: 'all' }));
+  await user.click(screen.getByRole('checkbox', { name: 'Needs review' }));
+  await user.click(screen.getByRole('checkbox', { name: 'In review' }));
+  expect(screen.getByRole('tab', { name: /Board/ }).textContent).toContain('2');
+  expect(screen.getByText('2', { selector: 'b' }).parentElement?.textContent).toBe(
+    '2 of 9 statuses granted',
+  );
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/agents/2')).toBeDefined());
+  expect(lastRequest(server.requests, 'PUT', '/agents/2')).toMatchObject({
+    defaultWatch: 'plan',
+    boardScope: 'all',
+    boardGrants: ['needsReview', 'inReview'],
+  });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Save' })).toBeNull());
+  expect(screen.getByRole('radio', { name: 'plan' }).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('checkbox', { name: 'In review' }).getAttribute('aria-checked')).toBe(
+    'true',
+  );
 });
 
 // Bug: after giving an agent a role and saving, its Rules tab keeps the old grouping and the role's rules never show as "Via <role>". Tier: Medium (user flow).
@@ -277,6 +312,8 @@ test('from an empty library, create an agent, then delete it through the confirm
     projectIds: [],
     excludedRuleIds: [],
     excludedRunbookIds: [],
+    defaultWatch: 'task',
+    boardScope: 'reach',
   });
   expect(screen.getByRole('option', { name: /scout/ })).toBeDefined();
 

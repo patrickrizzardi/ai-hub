@@ -23,7 +23,8 @@ import {
 } from '../api/queries';
 import { DeleteDialog } from '../components/DeleteDialog';
 import type { AgentDraft, AgentEdit, GroupKind } from '../logic/agentDraft';
-import { attachedToolCount } from '../logic/hubTools';
+import type { HeldTools } from '../logic/hubTools';
+import { attachedToolCount, isToolOn } from '../logic/hubTools';
 import {
   descriptionBody,
   draftFromAgent,
@@ -35,12 +36,15 @@ import {
 } from '../logic/agentDraft';
 import { useRoleOptions } from '../roles/useRoleOptions';
 import { isLineGrantedHubTool } from '@shared/validation/Claude';
+import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
 import { ProjectsTab } from './ProjectsTab';
 import { RoleItemsTab } from './RoleItemsTab';
 import { ToolsTab } from './ToolsTab';
 
-type Tab = 'identity' | 'tools' | 'rules' | 'runbooks' | 'projects';
+type Tab = 'identity' | 'tools' | 'rules' | 'runbooks' | 'projects' | 'board';
+
+const dispatchTool = 'mcp__hub__dispatch_agent';
 
 const tabContent = 'flex min-h-0 flex-1 flex-col gap-4 data-[state=inactive]:hidden';
 
@@ -137,13 +141,15 @@ const ToolsTabTrigger = ({
   catalog,
   tools,
   granted,
+  held,
 }: {
   readonly catalog: ReturnType<typeof useTools>;
   readonly tools: ReadonlyArray<string>;
   readonly granted: ReadonlyArray<string>;
+  readonly held: HeldTools;
 }): ReactElement =>
   catalog.isSuccess ? (
-    <TabsTrigger value="tools" count={attachedToolCount(catalog.data.groups, tools, granted)}>
+    <TabsTrigger value="tools" count={attachedToolCount(catalog.data.groups, tools, granted, held)}>
       Tools
     </TabsTrigger>
   ) : (
@@ -202,6 +208,10 @@ const LoadedAgentEditor = ({
           draft,
         ),
       );
+  // The tools the draft's board settings hold ticked, from the unsaved draft so a lock appears the
+  // moment a grant is ticked. Empty until the shared boardHeldTools is on main.
+  const held: HeldTools = new Map();
+  const dispatchOn = isToolOn(dispatchTool, draft.tools, agent.grantedHubTools, held);
   const knownRoles = new Set(roles.map((role) => role.id));
   const onSave = (): void =>
     save.mutate(
@@ -239,7 +249,12 @@ const LoadedAgentEditor = ({
         tabs={
           <TabsList aria-label="Agent settings">
             <TabsTrigger value="identity">Identity</TabsTrigger>
-            <ToolsTabTrigger catalog={tools} tools={draft.tools} granted={agent.grantedHubTools} />
+            <ToolsTabTrigger
+              catalog={tools}
+              tools={draft.tools}
+              granted={agent.grantedHubTools}
+              held={held}
+            />
             <TabsTrigger value="rules" count={tickedCount(agent.rules.groups, draft, 'rule')}>
               Rules
             </TabsTrigger>
@@ -251,6 +266,9 @@ const LoadedAgentEditor = ({
             </TabsTrigger>
             <TabsTrigger value="projects" count={draft.projectIds.length}>
               Projects
+            </TabsTrigger>
+            <TabsTrigger value="board" count={draft.boardGrants.length}>
+              Board
             </TabsTrigger>
           </TabsList>
         }
@@ -306,6 +324,8 @@ const LoadedAgentEditor = ({
               groups={tools.data.groups}
               tools={draft.tools}
               granted={agent.grantedHubTools}
+              held={held}
+              grants={draft.boardGrants}
               onToolsChange={(names, attach) =>
                 change({ ...draft, tools: setMembers(draft.tools, names, attach) })
               }
@@ -356,6 +376,14 @@ const LoadedAgentEditor = ({
           ) : (
             <Spinner label="Loading the projects" />
           )}
+        </TabsContent>
+        <TabsContent value="board" className={tabContent}>
+          <BoardTab
+            draft={draft}
+            dispatchOn={dispatchOn}
+            onDraftChange={change}
+            onOpenTools={() => setTab('tools')}
+          />
         </TabsContent>
       </EditorFrame>
     </Tabs>

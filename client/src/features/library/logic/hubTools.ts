@@ -15,6 +15,9 @@ export const attachedHubToolHint = 'Granted by attaching it here, whatever the o
 export const toolDetail = (tool: Tool): string | undefined =>
   tool.label === tool.name ? undefined : tool.name;
 
+/** The hub tools the agent's board settings hold, by tool name, and which setting holds each. */
+export type HeldTools = ReadonlyMap<string, 'scope' | 'grants'>;
+
 /**
  * Whether an agent has the tool: a line-granted hub tool when the org lines grant it, any other
  * (an attach-granted hub tool included) when it is listed.
@@ -23,15 +26,18 @@ export const isToolOn = (
   name: string,
   tools: ReadonlyArray<string>,
   granted: ReadonlyArray<string>,
-): boolean => (isLineGrantedHubTool(name) ? granted : tools).includes(name);
+  held: HeldTools,
+): boolean => held.has(name) || (isLineGrantedHubTool(name) ? granted : tools).includes(name);
 
 /** How many catalog tools the agent has, as the Tools tab and its badge both show. */
 export const attachedToolCount = (
   groups: ReadonlyArray<ToolGroup>,
   tools: ReadonlyArray<string>,
   granted: ReadonlyArray<string>,
+  held: HeldTools,
 ): number =>
   groups.reduce(
-    (sum, group) => sum + group.tools.filter((tool) => isToolOn(tool.name, tools, granted)).length,
+    (sum, group) =>
+      sum + group.tools.filter((tool) => isToolOn(tool.name, tools, granted, held)).length,
     0,
   );

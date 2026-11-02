@@ -38,10 +38,12 @@ export const NewAgentEditor = ({
       isNewAgentDirty(next) ? { base: newAgentDraft(), draft: next, dropped: [] } : null,
     );
   const knownRoles = new Set(roles.map((role) => role.id));
+  // a new agent has no grants to send; they are set on its Board tab once it exists
+  const { boardGrants: _noGrants, ...newAgent } = draft;
   const onCreate = (): void =>
     create.mutate(
       {
-        ...draft,
+        ...newAgent,
         description: descriptionBody(draft.description),
         // a role deleted while this draft was open is dropped rather than sent
         roleIds: draft.roleIds.filter((id) => knownRoles.has(id)),

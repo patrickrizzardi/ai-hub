@@ -141,7 +141,7 @@ test('a changed default watch and board scope are listed as plain values', () =>
   const changes = changedFields(
     agentUpdate(agent(), agent({ defaultWatch: 'plan', boardScope: 'all' })),
   );
-  expect(labels(changes)).toEqual(['Default watch', 'Board scope']);
+  expect(labels(changes)).toEqual(['Default watch', 'Read access']);
   expect(changes[1]).toMatchObject({ shape: 'text', before: 'reach', after: 'all' });
 });
 
