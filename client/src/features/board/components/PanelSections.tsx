@@ -55,7 +55,7 @@ export const WorkerSteps = ({
               <span
                 aria-hidden="true"
                 className={cx(
-                  'mt-px grid size-[15px] place-items-center rounded-box',
+                  'mt-px grid size-[15px] place-items-center rounded-control',
                   step.done
                     ? 'bg-ok text-on-acc'
                     : cx('ring-[1.5px] ring-inset', doing ? 'ring-acc' : 'ring-faint'),

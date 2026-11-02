@@ -529,8 +529,11 @@ export const Properties = ({
               aria-label="Edit links"
               onClick={() => actions.openEdit('links')}
               className={cx(
-                'rounded-control px-1.5 py-0.5 text-meta hover:bg-surface-2',
-                task.links.length === 0 ? 'text-faint' : 'text-dim',
+                'rounded-control hover:bg-surface-2',
+                // an empty row reads as the other empty rows do: the text sits where theirs does
+                task.links.length === 0
+                  ? '-mx-1.5 -my-1 px-1.5 py-1 text-faint'
+                  : 'px-1.5 py-0.5 text-meta text-dim',
               )}
             >
               {task.links.length === 0 ? 'Add links' : 'Edit'}

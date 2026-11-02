@@ -71,6 +71,7 @@
   /* the words that changed inside a removed line: a lighter red than the line's tint, the text at
      about 7:1 */
   --color-crit-mark: rgb(255 120 124 / 0.4);
+  --color-on-crit: #fff; /* text on a solid crit fill */
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);
   /* a task card's status, one colour each (docs/mockups/task-board.html); the board reads them as
@@ -92,6 +93,7 @@
   --radius-*: initial;
   --radius-control: 3px;
   --radius-chip: 2px;
+  --radius-sheet: 16px; /* the top corners of the phone's bottom sheet */
   --radius-round: 9999px;
 
   --font-sans: 'Geist', system-ui, sans-serif;

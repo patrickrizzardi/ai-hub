@@ -118,9 +118,10 @@ const ColumnHeads = ({
       group.key === 'closed' ? (
         <div
           key={group.key}
-          className="sticky top-0 z-[3] grid gap-[3px] bg-bg px-0.5 pt-0.5 pb-1.5"
+          className="sticky top-0 z-[3] grid grid-cols-[1fr_auto] items-center gap-x-1.5 gap-y-[3px] bg-bg px-0.5 pt-0.5 pb-1.5"
         >
           <b className="text-ui font-semibold">Closed</b>
+          <span />
           <small className="col-span-full text-micro text-faint">{group.hint}</small>
         </div>
       ) : (

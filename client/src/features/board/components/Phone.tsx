@@ -142,12 +142,12 @@ export const Sheet = ({
   readonly onDismiss: () => void;
 }): ReactElement => (
   <>
-    <div aria-hidden="true" onClick={onDismiss} className="bg-black/55 absolute inset-0 z-10" />
+    <div aria-hidden="true" onClick={onDismiss} className="absolute inset-0 z-10 bg-scrim" />
     <section
       role="dialog"
       aria-label={label}
       className={cx(
-        'rounded-t-2xl absolute right-0 bottom-0 left-0 z-20 grid content-start gap-3.5 overflow-auto bg-surface px-4 pt-2 pb-[30px] shadow-[0_-10px_30px_rgba(0,0,0,0.5)]',
+        'absolute right-0 bottom-0 left-0 z-20 grid content-start gap-3.5 overflow-auto rounded-t-sheet bg-surface px-4 pt-2 pb-[30px] shadow-[0_-10px_30px_rgba(0,0,0,0.5)]',
         short ? 'max-h-[72%]' : 'top-24',
       )}
     >

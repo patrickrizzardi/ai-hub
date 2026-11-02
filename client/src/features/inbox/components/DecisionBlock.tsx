@@ -31,7 +31,7 @@ export const ApprovalDecision = ({ answered }: { readonly answered: Answered }):
       aria-label="Decision"
       className="grid gap-2.5 rounded-control bg-surface px-3.5 py-3 ring-1 ring-line ring-inset"
     >
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-ui text-dim">
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-ui leading-[1.5] text-dim">
         {outcome === 'approved' ? (
           <>
             <Badge tone="ok">Approved</Badge>

@@ -89,7 +89,8 @@ const CardStatus = ({
       : (projects?.find((one) => one.id === asked.projectId)?.name ?? `Project ${asked.projectId}`);
   const ago = answered === null ? null : <Ago iso={answered.at} />;
   return (
-    <span className="flex items-center gap-2 text-dim">
+    // the row's third line sets line-height 1; two lines of it (a narrow list) need room to breathe
+    <span className="flex items-center gap-2 leading-[1.4] text-dim">
       <span>
         {cardRef(asked)} · {project} · Blocked
       </span>

@@ -1,6 +1,6 @@
 import type { TaskView } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
@@ -67,6 +67,20 @@ export const NotesDoc = ({
   const draft = drafts.notes(task.id);
   const setDraft = (next: NotesDraft | null): void => drafts.setNotes(task.id, next);
   const [showTheirs, setShowTheirs] = useState(true);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const editing = draft !== null;
+  const changedUnder = draft !== null && task.notes !== draft.baseNotes;
+  useEffect(() => {
+    // a draft opens at its first line, not at the caret autofocus left at its end; so does the
+    // draft beside a conflict notice, unless the owner is typing in it
+    const box = editorRef.current;
+    if (box !== null && (!changedUnder || document.activeElement !== box)) {
+      box.scrollTop = 0;
+      if (!changedUnder) {
+        box.setSelectionRange(0, 0);
+      }
+    }
+  }, [editing, changedUnder]);
   const start = (): void => {
     setShowTheirs(true);
     setDraft({ text: task.notes, base: task.version, baseNotes: task.notes });
@@ -168,6 +182,7 @@ export const NotesDoc = ({
         </Alert>
       )}
       <textarea
+        ref={editorRef}
         aria-label="Card notes"
         value={draft.text}
         autoFocus

@@ -67,6 +67,9 @@ test.each<[DependencyGate, TaskStatus, boolean]>([
   expect(isReady(second, cards, gate)).toBe(satisfied);
 });
 
+// Bug: a card waiting on a card another project's board does not hold is shown as blocked by
+// something that is not there, or as Ready when the hub would refuse it. Tier: High (Ready and
+// "Blocked by" decide which card the user starts).
 test('a dependency this board does not hold is left to the hub, and only queued cards are Ready', () => {
   const tasks = [
     makeTask(2, { status: 'queued', dependsOn: [99] }),

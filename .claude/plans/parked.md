@@ -1301,3 +1301,103 @@
   fix is UI only: the backend contract (`.claude/plans/board-contract.md`) already says everything
   the editor sends and shows.
 - **Trigger** — The frontend chat starting trigger editing on the board.
+
+## Task board and Inbox approvals: accessibility should-fixes
+
+- **What** — Nine gaps from the accessibility review of the board and the Inbox's approvals, none of
+  them fixed. (1) The status menu (`PanelHead.tsx`) carries `role="menu"` and `menuitem` but none of
+  the menu keys: no arrow-key movement, no Home and End, no Escape. (2) The phone sheet
+  (`Phone.tsx` `Sheet`) is `role="dialog"` with no focus trap, no Escape and no return of focus to
+  the card that opened it. (3) On desktop, focus does not move to the panel when a card opens.
+  (4) Focus is lost when the status menu, the Blocked or Park forms, the title edit or the composer
+  unmount: it falls back to the page body. (5) The "Saved" mark is not in a live region. (6)
+  Validation messages (a missing reason, a missing note, an empty trigger) are not tied to their
+  fields with `aria-describedby` (the Park form sets `aria-invalid` only). (7) A move the server
+  pushes (an agent moves a card) is never announced. (8) The contrast of `st-cancelled`,
+  `st-backlog` and `faint` text as small text on the dark surfaces is under 4.5:1. (9) Several touch
+  targets are under 24px (the close and plus buttons, the link and dependency chip removers).
+- **Why deferred** — The round was the review's blockers (races, silent overwrite, errors off-screen,
+  lost drafts, undefined classes); each item here is a keyboard or screen-reader gap that needs a
+  design decision of its own (a shared menu and dialog pattern, a focus rule per surface, a colour
+  change that moves the approved palette), and the board is used by one owner with a mouse.
+- **Cost later** — A keyboard-only or screen-reader user cannot work the card panel. The menu and
+  sheet want one shared roving-focus menu and one focus-trapped dialog (Radix already backs
+  `Dialog.tsx`); the rest is a handful of attributes and a live region, and the contrast items are
+  token changes in `styles/index.css` that the mockups need to approve.
+- **Trigger** — The next accessibility pass, a second user on the hub, or the next change to the card
+  panel's menu, sheet or forms.
+
+## Task board and Inbox approvals: UX notes
+
+- **What** — Six small gaps. (1) No confirmation after a board approve: the card leaves Held and the
+  panel shows the next state, with nothing saying it was approved (the Inbox shows a banner). (2)
+  When the board fails to load there is no retry control, only the failure text. (3) Clearing the
+  title and saving reverts it silently. (4) A `?card=` link to a card that does not exist (deleted
+  or in another project's board) shows an empty panel and says nothing. (5) The board and the Inbox
+  derive the session link differently (the board from the card's history, the Inbox from
+  `acceptedSessionId`), so the two can name different sessions for one card. (6) The Inbox's Decided
+  list holds only this session's answers and is empty after a reload.
+- **Why deferred** — None loses data or blocks a task: each is a missing nicety or a rare path, and (5)
+  and (6) need a backend answer (one canonical "asking session" on the card, and a server list of
+  answered cards).
+- **Cost later** — (1) to (4) are an hour each in the page; (5) wants the card to carry the session
+  that blocked it; (6) wants `GET /board/waiting` to have a decided counterpart or a stored answer.
+- **Trigger** — The card's asking session being added to the backend (5), the Inbox's Decided list
+  being asked to survive a reload (6), or any user report of an approve that seemed not to land
+  (1).
+
+## Task board and Inbox approvals: code notes
+
+- **What** — Five loose ends in the client. (1) The plan-conflict branch in `useMoveTask.onError`
+  (`board/api/queries.ts`) cannot run today: a move never answers a plan's 409. (2) A card that moves
+  into a project board through a push arrives without its steps (`applyTodo` drops a step whose card
+  it does not hold, and the push carries only the card), so its checklist is missing until the next
+  read. (3) A push the version rule drops (a stale `task` frame) still invalidates the card's
+  history query (`applyBoardPush`). (4) The Inbox's `usePlanTitle` types its answer by hand
+  (`{ title: string }`) instead of the shared plan schema. (5) The library socket's fan-out
+  (`library/api/cache.ts` `applyRowUpdated`) imports `board/api/cache` and `inbox/api/cache`, so the
+  base feature depends on two features built on it; the shared live cache moved to `lib/` in this
+  round but the socket routing was left where it was.
+- **Why deferred** — None is reachable as a defect today ((1)), or each costs one extra read that
+  corrects itself ((2), (3)), or is a type or layering tidy with no behaviour behind it ((4), (5)).
+- **Cost later** — (2) needs the card's steps read on arrival or carried in the push; (3) is an
+  `if` on whether the push was applied; (4) is a schema import; (5) is a small row-updated router
+  in `lib/` that the board, the Inbox and the library each register with.
+- **Trigger** — A plan-conflict 409 on a move (1), a card seen without its steps after a project
+  change (2), the next change to `applyBoardPush` or the sockets (3 and 5), or the next change to
+  the Inbox's queries (4).
+
+## Task board and Inbox approvals: visual notes
+
+- **What** — Three gaps against the approved mockups. (1) The notes-conflict banner does not name who
+  saved the notes ("These notes changed while you were editing" where the mockup says which agent);
+  the card carries no notes author. (2) The Inbox's "from session" link is missing when no session
+  was recorded on the card, where the mockup always shows one. (3) The Inbox's decision box for a
+  library change (`DecisionBlock.tsx`) sets its sentence in `text-ui`, whose line height is 1, so a
+  wrapped sentence is as cramped as the approvals' box was before it was given the mockup's 1.5
+  leading; it was left alone because the library-change flows were closed to change this round.
+- **Why deferred** — (1) needs a backend field (the actor of the last notes write) and (2) has no
+  data to show; (3) is the library's code, outside this round's scope.
+- **Cost later** — (1) is a `notesBy` on the task view and one clause in the banner; (2) is the same
+  banner without the clause; (3) is one class.
+- **Trigger** — The next change to the task view's shape (1), a card answered with no recorded
+  session (2), or the next edit to `DecisionBlock.tsx` (3).
+
+## Undefined Tailwind utilities pass every check silently (kill, not built)
+
+- **What** — `styles/index.css` clears the colour and radius scales (`--color-*: initial`,
+  `--radius-*: initial`), so a utility class outside the theme (`bg-black/55`, `rounded-t-2xl`,
+  `text-white!`) compiles to nothing, and no check notices: lint, type-check, format and every test
+  pass while the element renders without it. It shipped three times in the board (the phone sheet's
+  scrim and radius, the rejection button's text colour). The kill is a check in `validate` that
+  fails on any class in `client/src/` that the theme does not emit, built on Tailwind's own
+  compiler (`@tailwindcss/node` `compile` over the class tokens in the sources, flagging each token
+  that yields no CSS).
+- **Why deferred** — The round fixed the three instances and swept the board and the Inbox by hand
+  with that compiler; the check itself needs a decision on how to tell a class from a word in a
+  string (the sweep needed an allow-list for ids and test data) and on where it runs (`validate` is
+  the pre-commit lane, with a 15 s budget).
+- **Cost later** — Until it exists the same class recurs in any UI feature and surfaces only in a
+  screenshot, which is the late and expensive place to find it. Roughly half a day to write, with an
+  allow-list.
+- **Trigger** — The next UI feature, before its first component is written.

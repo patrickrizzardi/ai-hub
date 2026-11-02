@@ -106,8 +106,8 @@ export const WaitingBlock = ({
             </Button>
             <Button
               size="sm"
+              variant="danger-solid"
               disabled={actions.busy}
-              className="text-white! bg-crit!"
               onClick={() => void reject()}
             >
               Send rejection

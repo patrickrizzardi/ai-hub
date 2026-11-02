@@ -58,16 +58,20 @@ export const DetailFooter = ({
       <>
         <Field label="Why? The agent reads this">
           {(id) => (
-            <TextArea
-              id={id}
-              autoFocus
-              prose
-              minHeight={78}
-              rows={3}
-              value={note}
-              onChange={(event) => onNoteChange(event.target.value)}
-              placeholder={`What should ${proposer} change or leave alone?`}
-            />
+            // the box and its grip are two elements, so the focus ring is drawn once over both: inset,
+            // so the footer's edge cannot clip it
+            <div className="relative after:pointer-events-none after:absolute after:inset-0 after:rounded-control after:opacity-0 after:ring-2 after:ring-acc after:ring-inset focus-within:after:opacity-100">
+              <TextArea
+                id={id}
+                autoFocus
+                prose
+                minHeight={78}
+                rows={3}
+                value={note}
+                onChange={(event) => onNoteChange(event.target.value)}
+                placeholder={`What should ${proposer} change or leave alone?`}
+              />
+            </div>
           )}
         </Field>
         <div className="flex items-center justify-end gap-2">

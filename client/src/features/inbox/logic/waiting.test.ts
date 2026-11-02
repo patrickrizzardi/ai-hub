@@ -35,6 +35,8 @@ test('a card enters the waiting list newest first, replaces itself, and leaves w
   expect(ids(applyTask(two, left(9, 1)))).toEqual([2, 1]);
 });
 
+// Bug: a late frame puts an older question back over a newer write, or revives a card that was
+// already answered. Tier: High (the version rule that decides what the owner is asked to answer).
 test('a frame older than the card held is dropped, in either direction', () => {
   const held = [card(1, 5, { blockedReason: 'Newest.' })];
   expect(applyTask(held, card(1, 4, { blockedReason: 'Older.' }))[0]?.blockedReason).toBe(

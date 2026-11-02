@@ -62,6 +62,9 @@ test('a project board holds its project only: a card moved out leaves with its s
   expect(arrived.tasks.map((task) => task.id)).toEqual([2, 8]);
 });
 
+// Bug: a scope's cache key does not round-trip, so a push is offered to no board (or the wrong one)
+// and the card never moves on screen; the none board takes a card that has a project. Tier: High
+// (the key every push is routed by).
 test('the global board takes a card from any project and the none board only those with no project', () => {
   expect(scopeHolds(all, 5)).toBe(true);
   expect(scopeHolds({ kind: 'none' }, null)).toBe(true);
@@ -93,6 +96,8 @@ test('steps follow their card, drop an older copy, and go when removed', () => {
   expect(removed.todos.map((todo) => todo.id)).toEqual([11]);
 });
 
+// Bug: an older plan row overwrites a newer one, or a plan moved to another project stays on the
+// old project's board. Tier: High (the same version and scope rules as cards, for the plan strip).
 test('a plan row follows its version and its project', () => {
   const held = board({ plans: [makePlan(1, { version: 2 })] });
   expect(applyPush(held, all, { kind: 'boardPlan', row: makePlan(1, { version: 1 }) })).toBe(held);
