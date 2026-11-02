@@ -16,7 +16,8 @@ import {
 afterEach(cleanup);
 
 // Bug: a change an agent proposes is applied without the owner seeing what it does (no reason, no
-// diff, no warning that it widens permissions), or approving does not apply and say so, or a refusal
+// diff, no warning that it widens permissions, an edited line with nothing inside it marked or an
+// unrelated replacement marked as noise), or approving does not apply and say so, or a refusal
 // from the hub (the name is taken now) is lost so the owner thinks it went through, or a rejection
 // loses the owner's note. Tier: Medium (the Inbox's decision flow over agent-proposed library changes).
 test('the owner reads a change, approves one, is refused on another and rejects it with a note', async () => {
@@ -35,6 +36,11 @@ test('the owner reads a change, approves one, is refused on another and rejects 
   expect(await within(detail).findByText(/kept passing docs with dead links/)).toBeDefined();
   expect(within(detail).getByText('This change adds Bash')).toBeDefined();
   expect(within(detail).getByText('Run the link checker with Bash.')).toBeDefined();
+  // a line edited word by word has its new words marked on both sides' pair, and a line replaced
+  // by an unrelated one has none
+  const diff = within(detail).getByRole('table', { name: 'Side by side diff' });
+  expect(diff.querySelectorAll('mark').length).toBe(1);
+  expect(within(diff).getByText('and links').tagName).toBe('MARK');
 
   // approving applies it, says so, and moves it to Decided
   await user.click(within(detail).getByRole('button', { name: 'Approve' }));

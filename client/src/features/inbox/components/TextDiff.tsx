@@ -62,8 +62,16 @@ export const TextDiff = ({
                 // the rows never reorder: they are a fixed reading of two texts
                 key={index}
                 change={row.change}
-                old={row.old === null ? null : { no: row.old.oldNo, text: row.old.text }}
-                next={row.next === null ? null : { no: row.next.newNo, text: row.next.text }}
+                old={
+                  row.old === null
+                    ? null
+                    : { no: row.old.oldNo, text: row.old.text, words: row.words?.before ?? null }
+                }
+                next={
+                  row.next === null
+                    ? null
+                    : { no: row.next.newNo, text: row.next.text, words: row.words?.after ?? null }
+                }
               />
             ))
           : inlineRows(ops).map((op, index) => (
@@ -73,6 +81,7 @@ export const TextDiff = ({
                 oldNo={op.oldNo}
                 newNo={op.newNo}
                 text={op.text}
+                words={op.words}
               />
             ))}
       </DiffFrame>

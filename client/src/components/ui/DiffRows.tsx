@@ -2,12 +2,16 @@ import type { ReactElement, ReactNode } from 'react';
 
 import { cx } from '@/lib/cx';
 
+import type { MarkedSegment } from './WordMarks';
+import { WordMarks } from './WordMarks';
+
 /*
  * The text diff's rows, as the approved Inbox mockup draws them: two layouts of the same lines. Side
  * by side puts the old text on the left and the new on the right, with a hatched gap where a side
  * has no line; inline stacks them, removed lines red with a "−", added lines green with a "+".
  * Colour is never the only signal: a changed cell also says "Removed:" or "Added:" to a screen
- * reader. Rows go inside a DiffFrame.
+ * reader. A removed line and the line that replaced it can carry the words that changed between
+ * them (`words`), brighter than the line's tint (WordMarks.tsx). Rows go inside a DiffFrame.
  */
 
 export type DiffLayout = 'side' | 'inline';
@@ -47,7 +51,17 @@ export const DiffFrame = ({ label, layout, children }: DiffFrameProps): ReactEle
 interface SideLine {
   readonly no: number | null;
   readonly text: string;
+  /** The line split into changed and kept words; absent or null shows it whole. */
+  readonly words?: ReadonlyArray<MarkedSegment> | null;
 }
+
+/** A line's text: its words, marked, when it has them, else the whole line. */
+const textOf = (
+  text: string,
+  words: ReadonlyArray<MarkedSegment> | null | undefined,
+  side: 'removed' | 'added',
+): ReactNode =>
+  words === null || words === undefined ? shown(text) : <WordMarks segments={words} side={side} />;
 
 interface SideDiffRowProps {
   /** The old side's line; null where the new side added a line. */
@@ -78,7 +92,7 @@ export const SideDiffRow = ({ old, next, change }: SideDiffRowProps): ReactEleme
         )}
       >
         {changed && old !== null ? <span className="sr-only">Removed: </span> : null}
-        {old === null ? null : shown(old.text)}
+        {old === null ? null : textOf(old.text, changed ? old.words : null, 'removed')}
       </span>
       <span aria-hidden="true" className={lineNumber}>
         {next?.no}
@@ -88,7 +102,7 @@ export const SideDiffRow = ({ old, next, change }: SideDiffRowProps): ReactEleme
         className={cx(lineText, changed && (next === null ? hatched : 'bg-ok-soft'))}
       >
         {changed && next !== null ? <span className="sr-only">Added: </span> : null}
-        {next === null ? null : shown(next.text)}
+        {next === null ? null : textOf(next.text, changed ? next.words : null, 'added')}
       </span>
     </div>
   );
@@ -101,6 +115,8 @@ interface InlineDiffRowProps {
   readonly newNo: number | null;
   readonly change: 'same' | 'removed' | 'added';
   readonly text: string;
+  /** A changed line split into changed and kept words; absent or null shows it whole. */
+  readonly words?: ReadonlyArray<MarkedSegment> | null;
 }
 
 const inlineTints = {
@@ -110,7 +126,13 @@ const inlineTints = {
 } as const;
 
 /** One row of the inline layout. */
-export const InlineDiffRow = ({ oldNo, newNo, change, text }: InlineDiffRowProps): ReactElement => {
+export const InlineDiffRow = ({
+  oldNo,
+  newNo,
+  change,
+  text,
+  words,
+}: InlineDiffRowProps): ReactElement => {
   const tint = inlineTints[change];
   return (
     <div role="row" className={cx('grid grid-cols-[44px_44px_18px_minmax(0,1fr)]', tint.row)}>
@@ -125,7 +147,7 @@ export const InlineDiffRow = ({ oldNo, newNo, change, text }: InlineDiffRowProps
       </span>
       <span role="cell" className={lineText}>
         {tint.word === '' ? null : <span className="sr-only">{tint.word}</span>}
-        {shown(text)}
+        {change === 'same' ? shown(text) : textOf(text, words, change)}
       </span>
     </div>
   );

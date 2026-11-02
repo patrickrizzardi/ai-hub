@@ -82,7 +82,7 @@ export const agentUpdate = (
   over: Partial<LibraryChangeEntry> = {},
   change: Partial<AgentChangeFields> = {
     tools: ['Read', 'Bash'],
-    definition: 'You review documentation.\n\nRun the link checker with Bash.',
+    definition: 'You review documentation and links.\n\nRun the link checker with Bash.',
   },
 ): LibraryChangeDetail => ({
   ...entryOf(1, {

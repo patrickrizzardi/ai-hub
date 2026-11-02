@@ -1,5 +1,9 @@
+import type { Segment, WordDiff } from './wordDiff';
+import { wordDiff } from './wordDiff';
+
 /*
- * The text diff of a change: the lines two texts share, and the lines that left and arrived. Pure
+ * The text diff of a change: the lines two texts share, and the lines that left and arrived, with
+ * the words that changed inside a removed line and the line that replaced it (wordDiff.ts). Pure
  * functions, so the view only lays rows out.
  */
 
@@ -121,11 +125,15 @@ export const countChanges = (ops: ReadonlyArray<LineOp>): { added: number; remov
   removed: ops.filter((op) => op.type === 'del').length,
 });
 
-/** A row of the side by side layout: a shared line, or a run of changes paired up left to right. */
+/**
+ * A row of the side by side layout: a shared line, or a run of changes paired up left to right.
+ * `words` marks what changed inside the pair, null when it gets no inline marks.
+ */
 export interface SideRow {
   readonly change: 'same' | 'changed';
   readonly old: LineOp | null;
   readonly next: LineOp | null;
+  readonly words: WordDiff | null;
 }
 
 /** Splits the ops into shared lines and the runs of changes between them. */
@@ -149,6 +157,16 @@ const blocks = (
   return out;
 };
 
+/** The words that changed between the run's removed and added line at one index, if both exist. */
+const pairWords = (
+  run: { removed: Array<LineOp>; added: Array<LineOp> },
+  index: number,
+): WordDiff | null => {
+  const old = run.removed[index];
+  const next = run.added[index];
+  return old === undefined || next === undefined ? null : wordDiff(old.text, next.text);
+};
+
 /**
  * The side by side rows: each run of changes puts its removed lines on the left and its added
  * lines on the right, paired in order, with the shorter side left empty at the end.
@@ -156,16 +174,33 @@ const blocks = (
 export const sideRows = (ops: ReadonlyArray<LineOp>): Array<SideRow> =>
   blocks(ops).flatMap((block): Array<SideRow> => {
     if ('type' in block) {
-      return [{ change: 'same', old: block, next: block }];
+      return [{ change: 'same', old: block, next: block, words: null }];
     }
     const length = Math.max(block.removed.length, block.added.length);
     return Array.from({ length }, (_, index) => ({
       change: 'changed',
       old: block.removed[index] ?? null,
       next: block.added[index] ?? null,
+      words: pairWords(block, index),
     }));
   });
 
-/** The inline rows: each run of changes lists its removed lines, then its added lines. */
-export const inlineRows = (ops: ReadonlyArray<LineOp>): Array<LineOp> =>
-  blocks(ops).flatMap((block) => ('type' in block ? [block] : [...block.removed, ...block.added]));
+/** A row of the inline layout: a line, with what changed inside it when it is one of a pair. */
+export type InlineRow = LineOp & { readonly words: ReadonlyArray<Segment> | null };
+
+/**
+ * The inline rows: each run of changes lists its removed lines, then its added lines. The removed
+ * and added line at the same index of a run are a pair, as side by side pairs them, and carry the
+ * same word marks.
+ */
+export const inlineRows = (ops: ReadonlyArray<LineOp>): Array<InlineRow> =>
+  blocks(ops).flatMap((block): Array<InlineRow> => {
+    if ('type' in block) {
+      return [{ ...block, words: null }];
+    }
+    const pairs = block.removed.map((_, index) => pairWords(block, index));
+    return [
+      ...block.removed.map((op, index) => ({ ...op, words: pairs[index]?.before ?? null })),
+      ...block.added.map((op, index) => ({ ...op, words: pairs[index]?.after ?? null })),
+    ];
+  });
