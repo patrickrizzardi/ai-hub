@@ -206,7 +206,7 @@ export const lineRefusal = (
  * tools, a delegate line in grants ask_agent, a consult line at either end grants consult_agent, and
  * a seat with several kinds of line gets their union. In hubTools order; none for no lines.
  */
-const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
+export const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
   'mcp__hub__dispatch_agent',
   'mcp__hub__list_agents',
   'mcp__hub__wait_for_agents',

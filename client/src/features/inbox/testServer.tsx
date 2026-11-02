@@ -177,6 +177,45 @@ export const roleDelete = (): LibraryChangeDetail => ({
   },
 });
 
+/**
+ * An org chart change over the fake Library's agents (executor 1, recon 2, planner 3): planner
+ * leads recon, and the owner has a line to planner; the change has planner lead executor and turns
+ * planner's line to recon into a consult line.
+ */
+export const orgChange = (): LibraryChangeDetail => {
+  const base = {
+    name: 'Org chart',
+    seats: [1, 2, 3],
+    lines: [{ from: 3, to: 2, kind: 'delegate' as const }],
+    ownerLines: [3],
+  };
+  return {
+    ...entryOf(6, {
+      kind: 'org',
+      targetId: 1,
+      targetName: 'Org chart',
+      changedFields: ['addLine', 'changeLineKind'],
+      reason: 'Executor should take the build work; recon only answers questions.',
+    }),
+    kind: 'org',
+    base,
+    proposed: {
+      ...base,
+      lines: [
+        { from: 3, to: 1, kind: 'delegate' },
+        { from: 3, to: 2, kind: 'consult' },
+      ],
+      edits: [
+        { op: 'addLine', from: 3, to: 1, kind: 'delegate' },
+        { op: 'changeLineKind', from: 3, to: 2, kind: 'delegate', newKind: 'consult' },
+      ],
+    },
+    current: base,
+    stale: false,
+    impact: null,
+  };
+};
+
 export const entryOfDetail = (detail: LibraryChangeDetail): LibraryChangeEntry => {
   const {
     base: _base,

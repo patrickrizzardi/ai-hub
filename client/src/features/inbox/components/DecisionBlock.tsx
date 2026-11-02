@@ -4,7 +4,7 @@ import type { ReactElement } from 'react';
 import { Badge } from '@/components/ui/Badge';
 import { FieldNone } from '@/components/ui/FieldTable';
 
-import { proposerName } from '../logic/present';
+import { kindWord, proposerName } from '../logic/present';
 import { Ago, linkClass, Quote } from './DetailParts';
 
 /** The owner's reason for a rejection, or that there was none. */
@@ -65,7 +65,7 @@ export const DecisionBlock = ({ detail, onOpen }: DecisionBlockProps): ReactElem
                 >
                   Replaced by change {replacedById}
                 </button>
-                . {who} proposed a newer {detail.kind} change {when}.
+                . {who} proposed a newer {kindWord(detail.kind)} change {when}.
               </span>
             )}
           </>

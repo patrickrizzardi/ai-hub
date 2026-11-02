@@ -14,10 +14,17 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useSession } from '../../sessions/api/queries';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
-import { appliedMessage, operationWord, proposerName, staleMessage } from '../logic/present';
+import {
+  appliedMessage,
+  kindWord,
+  operationWord,
+  proposerName,
+  staleMessage,
+} from '../logic/present';
 import { ChangeFields } from './ChangeFields';
 import { DecisionBlock } from './DecisionBlock';
 import { DeleteImpact } from './DeleteImpact';
+import { OrgChange } from './OrgChange';
 import { Ago, Banner, linkClass, Quote, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';
 import { TextDiff } from './TextDiff';
@@ -57,7 +64,7 @@ const Header = ({
       <div className="flex flex-wrap items-center gap-1.5">
         <KindTag kind="change" />
         <Badge tone={operationTone[detail.operation]}>{operationWord(detail.operation)}</Badge>
-        <Badge>{detail.kind}</Badge>
+        <Badge>{kindWord(detail.kind)}</Badge>
         {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
         {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
         {detail.status === 'rejected' ? <Badge tone="crit">Rejected</Badge> : null}
@@ -218,7 +225,10 @@ export const ChangeDetail = ({
           <Quote>{detail.reason}</Quote>
         </Section>
         {detail.operation === 'delete' ? <DeleteImpact detail={detail} /> : null}
-        {detail.operation === 'delete' ? null : <ChangeFields detail={detail} />}
+        {detail.kind === 'org' ? <OrgChange detail={detail} /> : null}
+        {detail.operation === 'delete' || detail.kind === 'org' ? null : (
+          <ChangeFields detail={detail} />
+        )}
         {detail.operation === 'delete' || text.before === text.after ? null : (
           <TextDiff
             label={text.label}

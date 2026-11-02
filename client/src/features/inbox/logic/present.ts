@@ -1,4 +1,8 @@
-import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
+import type {
+  LibraryChangeDetail,
+  LibraryChangeEntry,
+  LibraryChangeKind,
+} from '@shared/validation/LibraryChange';
 
 import { formatAgo } from '@/lib/duration';
 
@@ -14,11 +18,19 @@ const fieldWords: Readonly<Record<string, string>> = {
   excludedRunbookIds: 'excluded runbooks',
 };
 
+/** The kind of item as the Inbox names it: the org chart as "org chart", every other by its kind. */
+export const kindWord = (kind: LibraryChangeKind): string => (kind === 'org' ? 'org chart' : kind);
+
 /**
  * One line for a list row: the item and what the request touches ("agent Doc Reviewer: description,
- * tools, definition"), for a create the new item, for a delete "delete agent Doc Reviewer".
+ * tools, definition"), for a create the new item, for a delete "delete agent Doc Reviewer", for an
+ * org chart change how many edits it carries ("org chart: 4 changes", one changedFields entry each).
  */
 export const changeSummary = (entry: LibraryChangeEntry): string => {
+  if (entry.kind === 'org') {
+    const count = entry.changedFields.length;
+    return `org chart: ${count} ${count === 1 ? 'change' : 'changes'}`;
+  }
   if (entry.operation === 'delete') {
     return `delete ${entry.kind} ${entry.targetName}`;
   }
@@ -52,22 +64,25 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
   const who = proposerName(detail);
   const rest = 'Approving is off; reject it and the agent can propose again.';
   if (detail.operation === 'create') {
-    return { lead: `You already have another ${detail.kind} named ${detail.proposed.name}.`, rest };
+    return {
+      lead: `You already have another ${kindWord(detail.kind)} named ${detail.proposed.name}.`,
+      rest,
+    };
   }
   if (detail.operation === 'delete') {
     return {
       lead:
         detail.current === null
-          ? `The ${detail.kind} ${who} wanted to delete is gone already.`
-          : `This ${detail.kind} changed after ${who} proposed deleting it.`,
+          ? `The ${kindWord(detail.kind)} ${who} wanted to delete is gone already.`
+          : `This ${kindWord(detail.kind)} changed after ${who} proposed deleting it.`,
       rest,
     };
   }
   return {
     lead:
       detail.current === null
-        ? `The ${detail.kind} ${who} wanted to change no longer exists.`
-        : `This ${detail.kind} changed after ${who} proposed this.`,
+        ? `The ${kindWord(detail.kind)} ${who} wanted to change no longer exists.`
+        : `This ${kindWord(detail.kind)} changed after ${who} proposed this.`,
     rest,
   };
 };
@@ -75,17 +90,19 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
 /** The hint beside a disabled Approve. */
 export const staleHint = (detail: LibraryChangeDetail): string => {
   if (detail.operation === 'create') {
-    return `Approving is off until the ${detail.kind} name is free.`;
+    return `Approving is off until the ${kindWord(detail.kind)} name is free.`;
   }
   return detail.operation === 'delete'
-    ? `Deleting is off: the ${detail.kind} is not as it was when this was proposed.`
-    : `Approving is off until the ${detail.kind} matches what was proposed.`;
+    ? `Deleting is off: the ${kindWord(detail.kind)} is not as it was when this was proposed.`
+    : `Approving is off until the ${kindWord(detail.kind)} matches what was proposed.`;
 };
 
 /** What an approval did, for the confirmation: "Agent Doc Reviewer is updated." */
 export const appliedMessage = (detail: LibraryChangeDetail): string =>
-  `${capitalized(detail.kind)} ${detail.proposed.name} ${
-    { create: 'is now in the library.', update: 'is updated.', delete: 'is deleted.' }[
-      detail.operation
-    ]
-  }`;
+  detail.kind === 'org'
+    ? 'The org chart is updated.'
+    : `${capitalized(detail.kind)} ${detail.proposed.name} ${
+        { create: 'is now in the library.', update: 'is updated.', delete: 'is deleted.' }[
+          detail.operation
+        ]
+      }`;

@@ -8,6 +8,7 @@ import {
   entryOfDetail,
   fakeInboxServer,
   InboxHarness,
+  orgChange,
   roleDelete,
   runbookCreate,
   staleUpdate,
@@ -98,6 +99,49 @@ test('a stale change cannot be approved, and a change an agent proposes meanwhil
     }),
   ).toBeDefined();
   expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
+});
+
+// Bug: an org chart change is approved without the owner seeing what it does: the amber box for a
+// dispatch or consult it gains, its edits in order, a seat it leaves with no leader, the hub tools
+// that move with the lines; or its list row does not say it is an org chart change and how big.
+// Tier: High (the owner's last look before an agent's reach widens).
+test('an org chart change shows its edits and what they do, and approves whole', async () => {
+  const user = userEvent.setup();
+  const server = fakeInboxServer([orgChange()]);
+  render(<InboxHarness transport={server.transport} />);
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+
+  await user.click(within(waiting).getByRole('option', { name: /org chart: 2 changes/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  expect(
+    await within(detail).findByText(
+      'This change lets planner dispatch executor and recon and planner consult each other',
+    ),
+  ).toBeDefined();
+  expect(
+    within(detail)
+      .getAllByRole('listitem')
+      .map((item) => item.textContent),
+  ).toEqual([
+    'Add a delegate line: planner → executor.',
+    'Change the line planner → recon from delegate to consult.',
+  ]);
+  expect(
+    within(detail).getByText(
+      'recon is left with no leader and no line from you: it becomes unattached.',
+    ),
+  ).toBeDefined();
+  expect(
+    within(detail).getByText(
+      'Hub tools: executor gains ask_agent. recon loses ask_agent and gains consult_agent. planner gains consult_agent.',
+    ),
+  ).toBeDefined();
+
+  await user.click(within(detail).getByRole('button', { name: 'Approve' }));
+  expect(await within(detail).findByText('The org chart is updated.')).toBeDefined();
+  expect(
+    server.requests.some((r) => r.method === 'POST' && r.path === '/library-changes/6/approve'),
+  ).toBe(true);
 });
 
 // Bug: a delete an agent proposes is approved without the owner seeing what goes with it (a live

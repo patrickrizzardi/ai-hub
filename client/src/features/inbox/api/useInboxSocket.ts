@@ -4,13 +4,17 @@ import { inBackground } from '@/lib/background';
 
 import { readRowUpdated } from '../../library/api/rowUpdated';
 import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
+import { libraryKeys } from '../../library/api/cache';
+import { orgKeys } from '../../org/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
 
 /**
  * Keeps the Inbox live on every page, since the top bar's badge shows on all of them: a
  * `libraryChange` rowUpdated (a request an agent proposed, decided, replaced or failed to apply)
  * goes into the list, and every open that follows a gap re-reads the Inbox over GET, so a push
- * missed while the socket was down never leaves it stale.
+ * missed while the socket was down never leaves it stale. The `orgChart` an approved org chart
+ * change pushes comes in here too, since it comes from the Inbox: the chart is swapped in whole,
+ * and open agent details read again, since their granted hub tools follow the lines.
  */
 export const useInboxSocket = (): void => {
   const client = useQueryClient();
@@ -19,6 +23,10 @@ export const useInboxSocket = (): void => {
       const message = readRowUpdated(data);
       if (message?.kind === 'libraryChange') {
         applyPushedEntry(client, message.row);
+      }
+      if (message?.kind === 'orgChart') {
+        client.setQueryData(orgKeys.chart, message.row);
+        inBackground(client.invalidateQueries({ queryKey: libraryKeys.agentDetails }));
       }
     },
     onOpen: (afterGap) => {

@@ -67,14 +67,17 @@ const valueOf = (change: FieldChange, side: 'before' | 'after', signed: boolean)
   ));
 };
 
-/** The amber box above the table whenever the change gives an agent a tool or a project. */
-const WidenedBox = ({ adds }: { readonly adds: ReadonlyArray<string> }): ReactElement => (
+/**
+ * The amber box above what a change does whenever it widens an agent's permissions: a tool or a
+ * project gained, or (an org chart change) a dispatch or a consult gained. `children` says what.
+ */
+export const WidenedBox = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-control bg-warn-wash px-3 py-[9px] text-ui ring-1 ring-warn-hair ring-inset">
     <Badge tone="warn">
       <Icon name="warn" size={13} />
       Permissions widened
     </Badge>
-    <span>This change adds {joinAnd(adds)}</span>
+    <span className="leading-normal">{children}</span>
   </div>
 );
 
@@ -98,7 +101,7 @@ export const ChangeFields = ({
   const title = create ? `New ${detail.kind}` : 'Changed fields';
   return (
     <Section title={title} label={title}>
-      {adds.length > 0 ? <WidenedBox adds={adds} /> : null}
+      {adds.length > 0 ? <WidenedBox>This change adds {joinAnd(adds)}</WidenedBox> : null}
       <FieldTable aria-label={title}>
         {create ? null : <FieldHeadRow />}
         {changes.map((change) => (
