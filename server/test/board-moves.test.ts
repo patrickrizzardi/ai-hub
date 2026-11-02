@@ -144,33 +144,48 @@ describe('version and refused moves', () => {
     expect(published).toEqual([]);
   });
 
-  // Bug caught: the 409 current row being the stale one, or a successful move not bumping version.
-  test('a refused version carries the current row, and a good move bumps the version', async () => {
+  // Bug caught: the 409 current row being the stale one.
+  test('a refused version carries the current row', async () => {
     const user = await h.newUser();
     const created = await card(user);
     const queued = await put(user, created.id, 'queued', created.version);
-    expect(queued.version).toBe(created.version + 1);
     await expect(put(user, created.id, 'backlog', created.version)).rejects.toMatchObject({
       kind: 'conflict',
       current: { status: 'queued', version: queued.version },
     });
   });
 
-  // Bug caught: blockedBy always 'patrick' (or always 'lead'), or a block leaving its fields behind
-  // when the card moves on.
-  test('blocked is by the lead unless the move says patrick, and clears when it leaves', async () => {
+  // Bug caught: a successful move not bumping the version.
+  test('a good move bumps the version', async () => {
     const user = await h.newUser();
     const created = await card(user);
-    const byLead = await put(user, created.id, 'blocked');
+    const queued = await put(user, created.id, 'queued', created.version);
+    expect(queued.version).toBe(created.version + 1);
+  });
+
+  // Bug caught: blockedBy always 'patrick'.
+  test('blocked is by the lead unless the move says patrick', async () => {
+    const user = await h.newUser();
+    const byLead = await put(user, (await card(user)).id, 'blocked');
     expect([byLead.blockedBy, byLead.blockedReason]).toEqual(['lead', 'waiting']);
-    const other = await card(user);
-    const byPatrick = await board.moveTask(user, owner, other.id, {
+  });
+
+  // Bug caught: blockedBy always 'lead'.
+  test('a move that says patrick blocks the card on patrick', async () => {
+    const user = await h.newUser();
+    const byPatrick = await board.moveTask(user, owner, (await card(user)).id, {
       to: 'blocked',
       reason: 'needs a ruling',
       blockedBy: 'patrick',
     });
     expect(byPatrick.blockedBy).toBe('patrick');
-    const out = await put(user, created.id, 'queued');
+  });
+
+  // Bug caught: a block leaving its fields behind when the card moves on.
+  test('a block clears its fields when the card leaves blocked', async () => {
+    const user = await h.newUser();
+    const blocked = await put(user, (await card(user)).id, 'blocked');
+    const out = await put(user, blocked.id, 'queued');
     expect([out.blockedBy, out.blockedReason]).toEqual([null, null]);
   });
 });
@@ -214,27 +229,33 @@ describe('the owner’s decision on a card waiting on Patrick', () => {
     ).rejects.toMatchObject({ kind: 'invalid' });
   });
 
-  test('approved releases the card and the history note is Approved; rejected keeps the note', async () => {
+  const lastNote = async (user: number, id: number): Promise<string | null | undefined> => {
+    const history = await h.api(user, 'GET', `/api/v1/tasks/${id}/history`);
+    return (history.json as Array<{ note: string | null }>).at(-1)?.note;
+  };
+
+  // Bug caught: an approval that does not release the card, or leaves no Approved note.
+  test('approved releases the card and the history note is Approved', async () => {
     const user = await h.newUser();
-    const [approved, rejected] = [await waiting(user), await waiting(user)];
+    const approved = await waiting(user);
     const out = await board.moveTask(user, owner, approved.id, {
       to: 'inProgress',
       decision: 'approved',
     });
     expect(out.status).toBe('inProgress');
+    expect(await lastNote(user, approved.id)).toBe('Approved');
+  });
+
+  // Bug caught: a rejection dropping the owner's note from the history.
+  test('rejected keeps the note in the history', async () => {
+    const user = await h.newUser();
+    const rejected = await waiting(user);
     await board.moveTask(user, owner, rejected.id, {
       to: 'inProgress',
       decision: 'rejected',
       reason: 'too loud',
     });
-    const note = async (id: number): Promise<string | null | undefined> => {
-      const history = await h.api(user, 'GET', `/api/v1/tasks/${id}/history`);
-      return (history.json as Array<{ note: string | null }>).at(-1)?.note;
-    };
-    expect([await note(approved.id), await note(rejected.id)]).toEqual([
-      'Approved',
-      'Rejected: too loud',
-    ]);
+    expect(await lastNote(user, rejected.id)).toBe('Rejected: too loud');
   });
 });
 
@@ -279,9 +300,8 @@ describe('the parked cardDone trigger', () => {
     });
   };
 
-  // Bug caught: the trigger firing on any status but done, not firing on done, the fired card not
-  // landing in backlog marked fired, or the fired card's change never published or left without a
-  // history line by the hub.
+  // Bug caught: the trigger firing on any status but done, not firing on done, or the fired card
+  // not landing in backlog marked fired.
   test.each<[TaskStatus, boolean]>([
     ['inReview', false],
     ['cancelled', false],
@@ -290,7 +310,6 @@ describe('the parked cardDone trigger', () => {
     const user = await h.newUser();
     const waitedOn = await card(user);
     const parked = await parkedOn(user, waitedOn.id);
-    published = [];
     await put(user, waitedOn.id, to);
     const rows = await h.api(user, 'GET', '/api/v1/board');
     const after = (rows.json.tasks as Array<TaskView>).find((task) => task.id === parked.id);
@@ -300,11 +319,28 @@ describe('the parked cardDone trigger', () => {
     }
     expect(after).toMatchObject({ status: 'backlog', version: parked.version + 1 });
     expect(after?.triggerFiredAt).not.toBeNull();
+  });
+
+  // Bug caught: the fired card's change never published to the clients.
+  test('a fired trigger publishes the waited-on card and the fired card', async () => {
+    const user = await h.newUser();
+    const waitedOn = await card(user);
+    const parked = await parkedOn(user, waitedOn.id);
+    published = [];
+    await put(user, waitedOn.id, 'done');
     expect(
       taskRows('task')
         .map((row) => row.id)
         .sort(),
     ).toEqual([waitedOn.id, parked.id].sort());
+  });
+
+  // Bug caught: the fired card left without a history line by the hub.
+  test('a fired trigger leaves a hub history line on the fired card', async () => {
+    const user = await h.newUser();
+    const waitedOn = await card(user);
+    const parked = await parkedOn(user, waitedOn.id);
+    await put(user, waitedOn.id, 'done');
     const history = await h.api(user, 'GET', `/api/v1/tasks/${parked.id}/history`);
     expect(history.json.at(-1)).toMatchObject({
       fromStatus: 'parked',
@@ -341,13 +377,10 @@ describe('the parked cardDone trigger', () => {
 });
 
 describe('the dependency-drop flag', () => {
-  // Bug caught: a card that already started not flagged when its dependency falls back below the
-  // gate, a card that has not started flagged, the flag moving the card, the flag left on after the
-  // dependency is back at the gate, or the flagged card's change not published.
-  test.each<[TaskStatus, boolean]>([
-    ['inProgress', true],
-    ['queued', false],
-  ])('a dependent at %s is flagged when its dependency falls back: %p', async (status, flagged) => {
+  // A dependent at `status` whose dependency, done, then fell back to inReview.
+  const dropped = async (
+    status: TaskStatus,
+  ): Promise<{ user: number; dependency: TaskView; dependent: TaskView }> => {
     const user = await h.newUser();
     const dependency = await card(user);
     await put(user, dependency.id, 'done');
@@ -355,15 +388,43 @@ describe('the dependency-drop flag', () => {
     if (status === 'inProgress') await put(user, dependent.id, 'inProgress');
     published = [];
     await put(user, dependency.id, 'inReview');
-    const board1 = await h.api(user, 'GET', '/api/v1/board');
-    const now = (board1.json.tasks as Array<TaskView>).find((task) => task.id === dependent.id);
-    expect(now).toMatchObject({ status, dependencyFlag: flagged });
-    expect(taskRows('task').some((row) => row.id === dependent.id)).toBe(flagged);
+    return { user, dependency, dependent };
+  };
+
+  const dependentOf = async (user: number, id: number): Promise<TaskView | undefined> => {
+    const rows = await h.api(user, 'GET', '/api/v1/board');
+    return (rows.json.tasks as Array<TaskView>).find((task) => task.id === id);
+  };
+
+  // Bug caught: a card that already started not flagged when its dependency falls back below the
+  // gate, a card that has not started flagged, or the flag moving the card.
+  test.each<[TaskStatus, boolean]>([
+    ['inProgress', true],
+    ['queued', false],
+  ])('a dependent at %s is flagged when its dependency falls back: %p', async (status, flagged) => {
+    const { user, dependent } = await dropped(status);
+    expect(await dependentOf(user, dependent.id)).toMatchObject({
+      status,
+      dependencyFlag: flagged,
+    });
+  });
+
+  // Bug caught: the flagged card's change not published.
+  test.each<[TaskStatus, boolean]>([
+    ['inProgress', true],
+    ['queued', false],
+  ])(
+    'a dependent at %s is published when its dependency falls back: %p',
+    async (status, flagged) => {
+      const { dependent } = await dropped(status);
+      expect(taskRows('task').some((row) => row.id === dependent.id)).toBe(flagged);
+    },
+  );
+
+  // Bug caught: the flag left on after the dependency is back at the gate.
+  test('the flag clears when the dependency is back at the gate', async () => {
+    const { user, dependency, dependent } = await dropped('inProgress');
     await put(user, dependency.id, 'done');
-    const healed = await h.api(user, 'GET', '/api/v1/board');
-    expect(
-      (healed.json.tasks as Array<TaskView>).find((task) => task.id === dependent.id)
-        ?.dependencyFlag,
-    ).toBe(false);
+    expect((await dependentOf(user, dependent.id))?.dependencyFlag).toBe(false);
   });
 });

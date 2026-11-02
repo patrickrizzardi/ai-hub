@@ -302,20 +302,23 @@ describe('an agent moving a card', () => {
 });
 
 describe('a card waiting on Patrick', () => {
+  const onPatrick = async (): Promise<TaskView> =>
+    moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
+      to: 'blocked',
+      reason: 'needs a call',
+      blockedBy: 'patrick',
+    });
+
   // Bug caught: a grant on blocked letting its holder release a blockedBy patrick card, which only
   // the owner moves.
-  test('the owner releases it where a grant holder on blocked cannot', async () => {
-    const blocked = await moves.moveTask(
-      w.user,
-      actorOf(w.worker),
-      (await cardAt('inProgress')).id,
-      {
-        to: 'blocked',
-        reason: 'needs a call',
-        blockedBy: 'patrick',
-      },
-    );
+  test('a grant holder on blocked cannot release it', async () => {
+    const blocked = await onPatrick();
     expect(await attempt(moveBy(w.blockedGrant, blocked, 'queued'))).toBe('refused');
+  });
+
+  // Bug caught: the owner refused the release of a card waiting on them.
+  test('the owner releases it', async () => {
+    const blocked = await onPatrick();
     const released = await moves.moveTask(w.user, owner, blocked.id, { to: 'queued' });
     expect(released.status).toBe('queued');
   });
@@ -329,22 +332,35 @@ describe('the dependency gate for an agent', () => {
     const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
     expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('refused');
     expect(await statusOf(card.id)).toBe('backlog');
+  });
+
+  // Bug caught: the gate still refusing once the dependency is done.
+  test('a lead can once the dependency is done', async () => {
+    const dependency = await cardAt('backlog');
+    const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
     await moves.moveTask(w.user, owner, dependency.id, { to: 'done' });
     expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('allowed');
   });
 });
 
 describe('accept', () => {
-  // Bug caught: two sessions of one agent both taking a card, a card started while a dependency is
-  // short of the gate or by an agent it is not assigned to, the accepting session not recorded, or
-  // still recorded after the card leaves inProgress (the database check would also refuse that).
-  test('accepts atomically, records the session and clears it when the card leaves inProgress', async () => {
+  // Bug caught: a card started while a dependency is short of the gate.
+  test('accept is refused while a dependency is short', async () => {
     const dependency = await cardAt('inReview');
     const card = await cardAt('queued', w.worker, { dependsOn: [dependency.id] });
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.worker), card.id))).toBe('refused');
-    await moves.moveTask(w.user, owner, dependency.id, { to: 'done' });
+  });
+
+  // Bug caught: a card started by an agent it is not assigned to.
+  test('only the assigned agent accepts: a stranger finds no card, a lead is refused', async () => {
+    const card = await cardAt('queued');
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.stranger), card.id))).toBe('notFound');
     expect(await attempt(moves.acceptTask(w.user, actorOf(w.lead), card.id))).toBe('refused');
+  });
+
+  // Bug caught: two sessions of one agent both taking a card, or the accepting session not recorded.
+  test('two sessions racing to accept: one wins and is recorded', async () => {
+    const card = await cardAt('queued');
     const results = await Promise.allSettled([
       moves.acceptTask(w.user, actorOf(w.worker), card.id),
       moves.acceptTask(w.user, actorOf(w.worker, w.worker2), card.id),
@@ -354,17 +370,28 @@ describe('accept', () => {
     const accepted = winner?.status === 'fulfilled' ? winner.value : undefined;
     expect(accepted?.status).toBe('inProgress');
     expect([w.worker.session, w.worker2]).toContain(accepted?.acceptedSessionId ?? '');
+  });
+
+  // Bug caught: the accepting session still recorded after the card leaves inProgress (the
+  // database check would also refuse that).
+  test('the accepting session clears when the card leaves inProgress', async () => {
+    const card = await cardAt('queued');
+    await moves.acceptTask(w.user, actorOf(w.worker), card.id);
     const done = await moveBy(w.worker, card, 'done');
     expect(done).toMatchObject({ status: 'done', acceptedSessionId: null });
   });
 
-  // Bug caught: an assignee unblocking a card somebody else blocked (the lead, or the hub's
-  // end-of-task gate), or an unblock that leaves no session on the card.
-  test('an assignee unblocks only a card it blocked itself', async () => {
+  // Bug caught: an unblock that leaves no session on the card.
+  test('an assignee unblocks a card it blocked itself and holds it again', async () => {
     const own = await cardAt('inProgress');
     await moveBy(w.worker, own, 'blocked');
     const back = await moveBy(w.worker, own, 'inProgress');
     expect(back).toMatchObject({ status: 'inProgress', acceptedSessionId: w.worker.session });
+  });
+
+  // Bug caught: an assignee unblocking a card somebody else blocked (the lead, or the hub's
+  // end-of-task gate).
+  test('an assignee cannot unblock a card its lead blocked, the lead can', async () => {
     const theirs = await cardAt('inProgress');
     await moves.moveTask(w.user, actorOf(w.lead), theirs.id, { to: 'blocked', reason: 'hold' });
     expect(await attempt(moveBy(w.worker, theirs, 'inProgress'))).toBe('refused');
@@ -403,30 +430,43 @@ describe('an agent editing a card', () => {
     expect(result).toBe(allowed ? 'allowed' : 'refused');
   });
 
-  // Bug caught: an agent's notes edit silently overwriting a newer owner edit, other fields
-  // refused for want of a version, a checklist tick bumping the card's version (and so making the
-  // owner's open edit stale), or an agent's write not published to the clients.
-  test('notes need the version last read; other fields and the checklist do not; every write is published', async () => {
+  // The agent's own edits to a card the owner has since given notes: the version it read, the
+  // owner's notes, and the agent that holds the card.
+  const ownerNoted = async () => {
     const card = await cardAt('inProgress');
-    const actor = actorOf(w.worker);
-    const missing = tasks.updateTaskAsAgent(w.user, actor, card.id, {
-      fields: { notes: 'mine' },
-      todos: {},
-    });
-    await expect(missing).rejects.toMatchObject({ kind: 'invalid' });
     const ownerEdit = await tasks.updateTask(w.user, card.id, {
       version: card.version,
       notes: 'owner notes',
     });
-    const stale = tasks.updateTaskAsAgent(w.user, actor, card.id, {
-      version: card.version,
-      fields: { notes: 'agent notes' },
-      todos: {},
-    });
-    await expect(stale).rejects.toMatchObject({
+    return { card, ownerEdit, actor: actorOf(w.worker) };
+  };
+
+  // Bug caught: an agent's notes edit going through with no version to check.
+  test('a notes edit without the version it read is refused', async () => {
+    const { card, actor } = await ownerNoted();
+    await expect(
+      tasks.updateTaskAsAgent(w.user, actor, card.id, { fields: { notes: 'mine' }, todos: {} }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  // Bug caught: an agent's notes edit silently overwriting a newer owner edit.
+  test('a notes edit against a stale version conflicts and carries the owner notes', async () => {
+    const { card, ownerEdit, actor } = await ownerNoted();
+    await expect(
+      tasks.updateTaskAsAgent(w.user, actor, card.id, {
+        version: card.version,
+        fields: { notes: 'agent notes' },
+        todos: {},
+      }),
+    ).rejects.toMatchObject({
       kind: 'conflict',
       current: { version: ownerEdit.version, notes: 'owner notes' },
     });
+  });
+
+  // Bug caught: other fields refused for want of a version, or an agent's write never published.
+  test('other fields and new steps need no version, bump it, and are published', async () => {
+    const { card, ownerEdit, actor } = await ownerNoted();
     published = [];
     const plain = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
       version: card.version,
@@ -435,26 +475,50 @@ describe('an agent editing a card', () => {
     });
     expect(plain.task).toMatchObject({ exitTest: 'it runs', notes: 'owner notes' });
     expect(plain.task.version).toBe(ownerEdit.version + 1);
-    const [first, second] = plain.todos;
+    expect(published.filter((message) => message.kind === 'task')).toHaveLength(1);
+    expect(published.filter((message) => message.kind === 'taskTodo').length).toBeGreaterThan(0);
+  });
+
+  // Bug caught: a checklist tick bumping the card's version (and so making the owner's open edit
+  // stale).
+  test('a checklist tick and reorder leave the card version alone', async () => {
+    const { card, actor } = await ownerNoted();
+    const added = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
+      fields: {},
+      todos: { add: ['first', 'second'] },
+    });
+    const [first, second] = added.todos;
+    published = [];
     const ticked = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
       fields: {},
       todos: { tick: [{ id: first?.id ?? 0, done: true }], order: [second?.id ?? 0] },
     });
-    expect(ticked.task.version).toBe(plain.task.version);
+    expect(ticked.task.version).toBe(added.task.version);
     expect(ticked.todos.map((todo) => [todo.text, todo.done, todo.position])).toEqual([
       ['first', true, 1],
       ['second', false, 0],
     ]);
-    const saved = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
-      version: plain.task.version,
+    expect(published.filter((message) => message.kind === 'task')).toHaveLength(0);
+  });
+
+  // Bug caught: a notes edit with the current version refused, or saved without bumping it.
+  test('a notes edit with the current version is saved and published', async () => {
+    const card = await cardAt('inProgress');
+    published = [];
+    const saved = await tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
+      version: card.version,
       fields: { notes: 'agent notes' },
       todos: {},
     });
-    expect(saved.task).toMatchObject({ notes: 'agent notes', version: plain.task.version + 1 });
-    expect(published.filter((message) => message.kind === 'task')).toHaveLength(2);
-    expect(published.filter((message) => message.kind === 'taskTodo').length).toBeGreaterThan(0);
+    expect(saved.task).toMatchObject({ notes: 'agent notes', version: card.version + 1 });
+    expect(published.filter((message) => message.kind === 'task')).toHaveLength(1);
+  });
+
+  // Bug caught: a tick of a todo that is not on the card going through.
+  test('a tick of an unknown todo is refused', async () => {
+    const card = await cardAt('inProgress');
     await expect(
-      tasks.updateTaskAsAgent(w.user, actor, card.id, {
+      tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
         fields: {},
         todos: { tick: [{ id: 999_999_999, done: true }] },
       }),
@@ -580,15 +644,16 @@ describe('assigning and depending', () => {
 
   // Bug caught: create_task as a way round update_task's rule, assigning a card to an agent the
   // creator does not lead, itself included.
-  test('an agent cannot create a card assigned outside its reach', async () => {
-    for (const assignee of [w.stranger, w.worker]) {
-      await expect(
-        tasks.createTask(w.user, actorOf(w.stranger), {
-          title: 'new',
-          assignedAgentId: assignee.id,
-        }),
-      ).rejects.toMatchObject({ kind: 'invalid' });
-    }
+  test.each([
+    ['another agent', 'stranger'],
+    ['itself', 'worker'],
+  ] as const)('an agent cannot create a card assigned to %s', async (_name, who) => {
+    await expect(
+      tasks.createTask(w.user, actorOf(w.stranger), {
+        title: 'new',
+        assignedAgentId: w[who].id,
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
   });
 
   // Bug caught: the refusal for an unseen dependency differing from a missing one, so an agent
@@ -613,59 +678,102 @@ describe('what an agent sees', () => {
   // Bug caught: the reach scope leaking a card outside its own, its dependencies, its reports', its
   // grants' and its own creations, `all` hiding one, or a hidden card answering differently from a
   // missing one (which would let an agent probe the board).
-  test('reach sees its own, `all` sees everything, a hidden card is a missing one', async () => {
+  const seen: Record<
+    'dependency' | 'own' | 'reports' | 'unrelated' | 'made' | 'backlogged',
+    number
+  > = { dependency: 0, own: 0, reports: 0, unrelated: 0, made: 0, backlogged: 0 };
+
+  beforeAll(async () => {
     const dependency = await cardAt('inReview', w.stranger);
-    const own = await cardAt('queued', w.worker, { dependsOn: [dependency.id] });
-    const reports = await cardAt('inProgress', w.worker);
-    const unrelated = await cardAt('inProgress', w.stranger);
-    const made = await tasks.createTask(w.user, actorOf(w.lead), { title: 'lead made' });
-    const idsOf = async (agent: Seated) =>
-      (await reads.readBoardAs(w.user, agent.id, {})).tasks.map((task) => task.id);
+    seen.dependency = dependency.id;
+    seen.own = (await cardAt('queued', w.worker, { dependsOn: [dependency.id] })).id;
+    seen.reports = (await cardAt('inProgress', w.worker)).id;
+    seen.unrelated = (await cardAt('inProgress', w.stranger)).id;
+    seen.made = (await tasks.createTask(w.user, actorOf(w.lead), { title: 'lead made' })).id;
+    seen.backlogged = (await cardAt('backlog', w.stranger)).id;
+  });
+
+  const idsOf = async (agent: Seated) =>
+    (await reads.readBoardAs(w.user, agent.id, {})).tasks.map((task) => task.id);
+
+  test('reach shows an agent its own cards and their dependencies, not an unrelated one', async () => {
     const workerSees = await idsOf(w.worker);
-    expect(workerSees).toContain(own.id);
-    expect(workerSees).toContain(dependency.id);
-    expect(workerSees).not.toContain(unrelated.id);
+    expect(workerSees).toContain(seen.own);
+    expect(workerSees).toContain(seen.dependency);
+    expect(workerSees).not.toContain(seen.unrelated);
+  });
+
+  test('reach shows a lead its reports cards and its own creations, not an unrelated one', async () => {
     const leadSees = await idsOf(w.lead);
-    expect(leadSees).toContain(reports.id);
-    expect(leadSees).toContain(made.id);
-    expect(leadSees).not.toContain(unrelated.id);
-    const backlogged = await cardAt('backlog', w.stranger);
-    expect(await idsOf(w.triage)).toContain(backlogged.id);
+    expect(leadSees).toContain(seen.reports);
+    expect(leadSees).toContain(seen.made);
+    expect(leadSees).not.toContain(seen.unrelated);
+  });
+
+  test('reach shows a grant holder the cards at its granted status', async () => {
+    expect(await idsOf(w.triage)).toContain(seen.backlogged);
+  });
+
+  test('the all scope shows an agent everything', async () => {
     await Agent.update({ boardScope: 'all' }, { where: { id: w.stranger.id } });
-    expect(await idsOf(w.stranger)).toEqual(
-      expect.arrayContaining([own.id, reports.id, unrelated.id]),
-    );
+    try {
+      expect(await idsOf(w.stranger)).toEqual(
+        expect.arrayContaining([seen.own, seen.reports, seen.unrelated]),
+      );
+    } finally {
+      await Agent.update({ boardScope: 'reach' }, { where: { id: w.stranger.id } });
+    }
+  });
+
+  test('a hidden card answers as a missing one', async () => {
     const hidden = await reads
-      .readTaskAs(w.user, w.worker.id, unrelated.id)
+      .readTaskAs(w.user, w.worker.id, seen.unrelated)
       .catch((error) => error);
     const missing = await reads
       .readTaskAs(w.user, w.worker.id, 999_999_999)
       .catch((error) => error);
     expect(hidden).toBeInstanceOf(BoardError);
     expect(hidden).toMatchObject({ kind: 'notFound', message: missing.message });
-    const detail = await reads.readTaskAs(w.user, w.worker.id, own.id);
-    expect(detail.dependencies).toEqual([{ id: dependency.id, status: 'inReview', title: 'card' }]);
+  });
+
+  test('a card read carries its dependencies with their status', async () => {
+    const detail = await reads.readTaskAs(w.user, w.worker.id, seen.own);
+    expect(detail.dependencies).toEqual([
+      { id: seen.dependency, status: 'inReview', title: 'card' },
+    ]);
   });
 });
 
 describe('another user', () => {
   // Bug caught: an agent of user A reading, moving or editing a card of user B (an IDOR), even with
   // boardScope all.
-  test("user A's agent cannot touch user B's card", async () => {
+  let theirs: TaskView;
+
+  beforeAll(async () => {
     const other = await h.newUser();
-    const theirs = await tasks.createTask(other, owner, { title: 'theirs', status: 'queued' });
+    theirs = await tasks.createTask(other, owner, { title: 'theirs', status: 'queued' });
     await Agent.update({ boardScope: 'all' }, { where: { id: w.worker.id } });
-    const actor = actorOf(w.worker);
-    expect(await attempt(reads.readTaskAs(w.user, w.worker.id, theirs.id))).toBe('notFound');
-    expect(await attempt(moves.moveTask(w.user, actor, theirs.id, { to: 'cancelled' }))).toBe(
-      'notFound',
-    );
-    expect(
-      await attempt(
-        tasks.updateTaskAsAgent(w.user, actor, theirs.id, { fields: { title: 'mine' }, todos: {} }),
-      ),
-    ).toBe('notFound');
-    expect(await statusOf(theirs.id)).toBe('queued');
+  });
+
+  afterAll(async () => {
     await Agent.update({ boardScope: 'reach' }, { where: { id: w.worker.id } });
+  });
+
+  test("user A's agent cannot read user B's card", async () => {
+    expect(await attempt(reads.readTaskAs(w.user, w.worker.id, theirs.id))).toBe('notFound');
+  });
+
+  test("user A's agent cannot move user B's card", async () => {
+    const moved = moves.moveTask(w.user, actorOf(w.worker), theirs.id, { to: 'cancelled' });
+    expect(await attempt(moved)).toBe('notFound');
+    expect(await statusOf(theirs.id)).toBe('queued');
+  });
+
+  test("user A's agent cannot edit user B's card", async () => {
+    const edited = tasks.updateTaskAsAgent(w.user, actorOf(w.worker), theirs.id, {
+      fields: { title: 'mine' },
+      todos: {},
+    });
+    expect(await attempt(edited)).toBe('notFound');
   });
 });

@@ -145,50 +145,76 @@ beforeAll(async () => {
     lead: await start(leadId, 'lead run'),
     worker: await start(workerId, 'worker run'),
   };
+  await seedQueuedCards();
 }, 120_000);
 
 afterAll(async () => {
   await h.stop();
 }, 60_000);
 
-const planAndQueue = async (title: string): Promise<number> => {
+// One queued card per test that needs one, planned and queued by the lead in beforeAll, so a test
+// starts at the call it proves.
+const POOL = 7;
+const queuedCards: Array<number> = [];
+
+const seedQueuedCards = async (): Promise<void> => {
   const { workerId, project, lead } = w;
-  const plan = textOf(await lead('create_plan', { title, projectId: project }));
+  const plan = textOf(await lead('create_plan', { title: 'Pool', projectId: project }));
   const planId = Number(/Plan (\d+)/.exec(plan)?.[1]);
-  const made = textOf(
-    await lead('create_task', {
-      title: 'Build it',
-      planId,
-      projectId: project,
-      assignedAgentId: workerId,
-      exitTest: 'it runs',
-    }),
-  );
-  const id = Number(/#(\d+)/.exec(made)?.[1]);
-  expect(made).toContain('Status: backlog');
-  expect(textOf(await lead('move_task', { id, to: 'queued' }))).toContain('now queued');
+  for (let index = 0; index < POOL; index += 1) {
+    const made = textOf(
+      await lead('create_task', {
+        title: 'Build it',
+        planId,
+        projectId: project,
+        assignedAgentId: workerId,
+        exitTest: 'it runs',
+      }),
+    );
+    const id = Number(/#(\d+)/.exec(made)?.[1]);
+    await lead('move_task', { id, to: 'queued' });
+    queuedCards.push(id);
+  }
+};
+
+const takeCard = (): number => {
+  const id = queuedCards.pop();
+  if (id === undefined) throw new Error('the queued cards ran out: raise POOL');
   return id;
 };
 
 describe('the board tools', () => {
-  // Bug caught: a tool wired to the wrong op or identity (a worker acting as its lead, or as nobody),
-  // a refusal that does not say why, or an agent write that never reaches the owner's open board.
-  test('a lead plans and assigns, its worker accepts and finishes, each as itself', async () => {
-    const { user, worker, lead } = w;
-    const board = h.connect(user);
-    await board.opened;
-
-    const id = await planAndQueue('Ship it');
-    const listed = textOf(await worker('read_board', {}));
+  // Bug caught: a card the lead planned and queued missing from the worker's board, or listed
+  // without what it waits on.
+  test('a queued card is on the worker board as ready to start', async () => {
+    const id = takeCard();
+    const listed = textOf(await w.worker('read_board', {}));
     expect(listed).toContain(`#${id} queued "Build it"`);
     expect(listed).toContain('queued: ready to start');
     expect(listed).not.toContain('parked:');
+  });
 
-    const refused = await lead('accept_task', { id });
+  // Bug caught: accept wired to the wrong identity, a lead accepting its worker's card, or a refusal
+  // that does not say why.
+  test('the lead cannot accept its worker card, and is told only the agent card can', async () => {
+    const refused = await w.lead('accept_task', { id: takeCard() });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('Only the agent card');
-    expect(textOf(await worker('accept_task', { id }))).toContain('now inProgress');
-    expect(textOf(await worker('accept_task', { id }))).toContain('already accepted');
+  });
+
+  // Bug caught: a second accept by the holder starting the card again instead of saying it is held.
+  test('the worker accepts its card, and a second accept says it is already accepted', async () => {
+    const id = takeCard();
+    expect(textOf(await w.worker('accept_task', { id }))).toContain('now inProgress');
+    expect(textOf(await w.worker('accept_task', { id }))).toContain('already accepted');
+  });
+
+  // Bug caught: an agent write that never reaches the owner's open board.
+  test('an accept reaches the owner board socket with the holding session', async () => {
+    const id = takeCard();
+    const board = h.connect(w.user);
+    await board.opened;
+    await w.worker('accept_task', { id });
     const frame = await board.next(
       (message) =>
         message.type === 'rowUpdated' &&
@@ -197,25 +223,26 @@ describe('the board tools', () => {
         message.row.status === 'inProgress',
     );
     expect(frame.row.acceptedSessionId).not.toBeNull();
-
-    expect(textOf(await worker('move_task', { id, to: 'done' }))).toContain('now done');
-    expect(textOf(await worker('read_board', {}))).toContain(
-      '1 done or cancelled cards not listed',
-    );
-    expect(textOf(await worker('read_task', { id }))).toContain('inProgress to done by Worker');
     await board.close();
   });
 
-  // Bug caught: a notes edit that overwrites a newer one without sending the current text back, or
-  // a block with no reason accepted.
+  // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it.
+  test('the worker finishes its card: the board counts it and the history names the worker', async () => {
+    const id = takeCard();
+    await w.worker('accept_task', { id });
+    expect(textOf(await w.worker('move_task', { id, to: 'done' }))).toContain('now done');
+    expect(textOf(await w.worker('read_board', {}))).toContain(
+      'done or cancelled cards not listed',
+    );
+    expect(textOf(await w.worker('read_task', { id }))).toContain('inProgress to done by Worker');
+  });
+
+  // Bug caught: a notes edit that overwrites a newer one without sending the current text back.
   test('a worker edit against a stale version is refused with the owner current notes', async () => {
     const { user, worker } = w;
-    const id = await planAndQueue('Edit it');
+    const id = takeCard();
     await worker('accept_task', { id });
-
-    const read = textOf(await worker('read_task', { id }));
-    const version = Number(/Version: (\d+)/.exec(read)?.[1]);
-    await worker('update_task', { id, addSteps: ['write it', 'test it'] });
+    const version = Number(/Version: (\d+)/.exec(textOf(await worker('read_task', { id })))?.[1]);
     const ownerEdit = await h.api(user, 'PATCH', `/api/v1/tasks/${id}`, {
       version,
       notes: 'owner was here',
@@ -225,6 +252,12 @@ describe('the board tools', () => {
     expect(stale.isError).toBe(true);
     expect(textOf(stale)).toContain('owner was here');
     expect(textOf(stale)).toContain(`version ${ownerEdit.json.version}`);
-    expect(textOf(await worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
+  });
+
+  // Bug caught: a block with no reason accepted.
+  test('a block with no reason is refused and says a reason is needed', async () => {
+    const id = takeCard();
+    await w.worker('accept_task', { id });
+    expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
   });
 });
