@@ -26,6 +26,8 @@ const domGlobals = [
   'FocusEvent',
   'InputEvent',
   'MutationObserver',
+  // inert here (it never reports a size); a test that needs sizes installs its own
+  'ResizeObserver',
   // Radix's focus trap (every Dialog) walks the tree with a NodeFilter
   'NodeFilter',
   'DocumentFragment',

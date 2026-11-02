@@ -1,5 +1,18 @@
 import type { ReactElement, ReactNode } from 'react';
 
+/** The head of an agent's turn: its name over a cyan ring mark. */
+export const AgentName = ({ name }: { readonly name: string }): ReactElement => (
+  <span className="flex items-center gap-2 text-small leading-none font-semibold text-fg">
+    <span
+      aria-hidden="true"
+      className="grid size-4 place-items-center rounded-round border-[1.5px] border-acc"
+    >
+      <span className="size-[5px] rounded-round bg-acc" />
+    </span>
+    {name}
+  </span>
+);
+
 /**
  * An agent's turn: its name over a cyan ring mark, then what it said, unboxed on the left. The
  * children are its narration (`InterimLine`), dispatch cards and `FinalAnswer`. Place it in a grid
@@ -13,15 +26,7 @@ export const AgentMessage = ({
   readonly children: ReactNode;
 }): ReactElement => (
   <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-1.5">
-    <span className="flex items-center gap-2 text-small leading-none font-semibold text-fg">
-      <span
-        aria-hidden="true"
-        className="grid size-4 place-items-center rounded-round border-[1.5px] border-acc"
-      >
-        <span className="size-[5px] rounded-round bg-acc" />
-      </span>
-      {name}
-    </span>
+    <AgentName name={name} />
     {children}
   </div>
 );

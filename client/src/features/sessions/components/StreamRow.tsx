@@ -1,0 +1,416 @@
+import type { ReactElement, RefCallback } from 'react';
+import { createContext, memo, Profiler, useContext, useMemo, useSyncExternalStore } from 'react';
+
+import { AgentName, InterimLine } from '@/components/ui/AgentMessage';
+import { DispatchCard } from '@/components/ui/DispatchCard';
+import { EventRow } from '@/components/ui/EventRow';
+import { FinalAnswer } from '@/components/ui/FinalAnswer';
+import { Icon } from '@/components/ui/Icon';
+import { InlineNotice } from '@/components/ui/InlineNotice';
+import { NoteTag } from '@/components/ui/NoteTag';
+import { ThinkingEvent } from '@/components/ui/ThinkingEvent';
+import { ToolEvent, ToolOutput, ToolReply } from '@/components/ui/ToolEvent';
+import { UserMessage } from '@/components/ui/UserMessage';
+import { assertNever } from '@/lib/assertNever';
+import { useNow } from '@/lib/clock';
+import { cx } from '@/lib/cx';
+import { formatCallTime, formatUsdMicros } from '@/lib/duration';
+
+import { useTranscript } from '../api/queries';
+import type { SessionTreeEntry } from '../api/types';
+import { awaitsSettle } from '../logic/live';
+import type { LiveStore } from '../logic/liveStore';
+import { useLiveSession } from '../logic/liveStore';
+import type { OpenRows } from '../logic/openRows';
+import {
+  agentStatus,
+  clockOf,
+  contextLabel,
+  contextOf,
+  descendants,
+  previewOf,
+  stepLine,
+} from '../logic/present';
+import type { Lead, Row } from '../logic/rows';
+import { sameRow } from '../logic/rows';
+import type { ToolCall } from '../logic/tools';
+import { isOpen, isReplyTool, openTool, replySections, toolCalls, toolWords } from '../logic/tools';
+import type { Part } from '../logic/transcript';
+
+/** The stream's record of which rows are open; see `OpenRows`. */
+export const OpenRowsContext = createContext<OpenRows | null>(null);
+
+/** Whether the row is open, and the way to change it; the state outlives the row being mounted. */
+const useRowOpen = (key: string): readonly [boolean, (open: boolean) => void] => {
+  const rows = useContext(OpenRowsContext);
+  if (rows === null) {
+    throw new Error('A folding row is drawn outside a session stream');
+  }
+  const open = useSyncExternalStore(rows.subscribe, () => rows.isOpen(key));
+  return [open, (next) => rows.setOpen(key, next)];
+};
+
+/** A dispatch card for one session below this one, kept current by its pushed row. */
+const CardFor = ({
+  child,
+  tree,
+  store,
+  name,
+  selected,
+  onSelect,
+}: {
+  readonly child: SessionTreeEntry;
+  readonly tree: ReadonlyArray<SessionTreeEntry>;
+  readonly store: LiveStore;
+  readonly name: string;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}): ReactElement => {
+  const now = useNow();
+  const live = useLiveSession(store, child.id);
+  // the child's calls are read the way the page reads a selected agent's: transcript plus live
+  const transcript = useTranscript(child.id, awaitsSettle(live));
+  const calls = useMemo(
+    () => toolCalls(transcript.data?.messages ?? [], live),
+    [transcript.data, live],
+  );
+  const below = descendants(tree, child.id);
+  const runningChildren = tree.filter(
+    (other) => other.parentSessionId === child.id && other.state !== 'idle',
+  ).length;
+  const tool = openTool(calls, child.state === 'running');
+  return (
+    <DispatchCard
+      agent={name}
+      task={child.title ?? 'Untitled session'}
+      status={agentStatus(child)}
+      step={tool === null ? stepLine(child, now, live, runningChildren) : `▸ ${tool.label}`}
+      steps={calls.length}
+      elapsed={clockOf(child, now)}
+      {...(below > 0 ? { subAgents: below } : {})}
+      cost={formatUsdMicros(child.subtreeCostMicros)}
+      {...contextProp(contextOf(child, live))}
+      selected={selected}
+      onSelect={onSelect}
+    />
+  );
+};
+
+const contextProp = (fill: ReturnType<typeof contextOf>): { context?: string } =>
+  fill === null ? {} : { context: contextLabel(fill) };
+
+/**
+ * The agent pane's fold: a message, an answer or a line of narration as one collapsed row, its
+ * first line as the preview, opening to the whole thing. The pane is narrow and follows several
+ * agents, so everything starts folded, like the thinking and tool rows beside it.
+ */
+const Folded = ({
+  rowKey,
+  icon,
+  name,
+  text,
+  trailing,
+  children,
+}: {
+  readonly rowKey: string;
+  readonly icon: ReactElement;
+  readonly name: string;
+  readonly text: string;
+  readonly trailing?: string;
+  readonly children: ReactElement;
+}): ReactElement => {
+  const [open, setOpen] = useRowOpen(rowKey);
+  return (
+    <EventRow
+      icon={icon}
+      name={name}
+      detail={<span className="font-sans text-dim">{previewOf(text)}</span>}
+      {...(trailing === undefined
+        ? {}
+        : {
+            trailing: <span className="flex-none font-mono text-small text-faint">{trailing}</span>,
+          })}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {open ? <div className="pt-1 pb-2.5">{children}</div> : null}
+    </EventRow>
+  );
+};
+
+/**
+ * One tool call as a row that opens to its output; a call still waiting shows a spinner. A hub
+ * tool that hands back another agent's words (a report, an answer) opens to them as prose.
+ */
+const ToolPart = ({
+  rowKey,
+  call,
+  active,
+}: {
+  readonly rowKey: string;
+  readonly call: ToolCall;
+  /** The agent is working, so a call with no result yet is still running. */
+  readonly active: boolean;
+}): ReactElement => {
+  const [open, setOpen] = useRowOpen(rowKey);
+  const now = useNow();
+  const { name, detail } = toolWords(call);
+  const { result } = call;
+  const running = isOpen(call, active);
+  let duration = '—';
+  if (result !== null) {
+    duration = formatCallTime(result.durationMs);
+  } else if (running && call.startedAt !== null) {
+    duration = formatCallTime(now - call.startedAt);
+  }
+  let tip = 'The call never answered: the run ended or was stopped first.';
+  if (running) {
+    tip = 'Still running. The time is how long the call has been going.';
+  } else if (result !== null) {
+    tip = result.ok
+      ? `Finished without an error in ${duration}.`
+      : `The call returned an error after ${duration}.`;
+  }
+  let status: 'running' | 'done' | 'failed' = 'failed';
+  if (running) {
+    status = 'running';
+  } else if (result?.ok === true) {
+    status = 'done';
+  }
+  let output: ReactElement | null = null;
+  if (result !== null && result.output !== '') {
+    output = isReplyTool(call) ? (
+      <ToolReply sections={replySections(result.output)} />
+    ) : (
+      <ToolOutput>{result.output}</ToolOutput>
+    );
+  }
+  return (
+    <ToolEvent
+      tool={name}
+      target={detail}
+      duration={duration}
+      status={status}
+      tip={tip}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      {output}
+    </ToolEvent>
+  );
+};
+
+const ThinkingPart = ({
+  rowKey,
+  part,
+}: {
+  readonly rowKey: string;
+  readonly part: Extract<Part, { kind: 'thinking' }>;
+}): ReactElement => {
+  const [open, setOpen] = useRowOpen(rowKey);
+  return (
+    <ThinkingEvent
+      {...(part.seconds === undefined ? {} : { duration: `${part.seconds}s` })}
+      paragraphs={part.text.split(/\n{2,}/).filter((paragraph) => paragraph.trim() !== '')}
+      open={open}
+      onOpenChange={setOpen}
+    />
+  );
+};
+
+export interface StreamRowProps {
+  readonly row: Row;
+  /** The narrow agent pane: your bubbles take the column's width and messages fold. */
+  readonly compact: boolean;
+  /** The agent is working, so a tool call with no result yet is still running. */
+  readonly active: boolean;
+  /** The agent's name, over each of its turns. */
+  readonly name: string;
+  readonly store: LiveStore;
+  /** For a dispatch row: the session it created, that session's name, and the tree it sits in. */
+  readonly child: SessionTreeEntry | undefined;
+  readonly childName: string;
+  readonly tree: ReadonlyArray<SessionTreeEntry> | undefined;
+  readonly selected: boolean;
+  readonly onSelectAgent: (id: string) => void;
+  /** Reports the row's element to the window, which measures it. */
+  readonly measure: RefCallback<HTMLDivElement>;
+  /** Told each time this row renders; for profiling and tests. */
+  readonly onRender: ((key: string) => void) | undefined;
+}
+
+const partBody = (
+  part: Part,
+  { row, compact, active, child, childName, tree, store, selected, onSelectAgent }: StreamRowProps,
+): ReactElement => {
+  switch (part.kind) {
+    case 'interim': {
+      const line = (
+        <InterimLine>
+          <span className="whitespace-pre-line">{part.text}</span>
+        </InterimLine>
+      );
+      return compact ? (
+        <Folded
+          rowKey={row.key}
+          icon={<span aria-hidden="true">↳</span>}
+          name="Said"
+          text={part.text}
+        >
+          {line}
+        </Folded>
+      ) : (
+        line
+      );
+    }
+    case 'final': {
+      const answer = (
+        <FinalAnswer
+          source={part.text}
+          streaming={part.streaming}
+          {...(part.stats === undefined
+            ? {}
+            : { duration: formatCallTime(part.stats.durationMs), tokens: part.stats.tokens })}
+        />
+      );
+      return compact ? (
+        <Folded
+          rowKey={row.key}
+          icon={<Icon name="check" size={14} className="text-ok" />}
+          name={part.streaming ? 'Answering' : 'Answer'}
+          text={part.text}
+          {...(part.stats === undefined ? {} : { trailing: formatCallTime(part.stats.durationMs) })}
+        >
+          {answer}
+        </Folded>
+      ) : (
+        answer
+      );
+    }
+    case 'tool':
+      return <ToolPart rowKey={row.key} call={part.call} active={active} />;
+    case 'cut':
+      return (
+        <InterimLine>
+          <span className="line-through decoration-faint">{part.text}</span>{' '}
+          <NoteTag
+            tone="outline"
+            tip={
+              part.cut === 'discarded'
+                ? 'Written before you stopped the step and sent. The agent never saw it.'
+                : 'The turn ended before this was finished.'
+            }
+          >
+            {part.cut}
+          </NoteTag>
+        </InterimLine>
+      );
+    case 'thinking':
+      return <ThinkingPart rowKey={row.key} part={part} />;
+    case 'notice':
+      return (
+        <div className="pl-6">
+          <InlineNotice tone={part.tone === 'warn' ? 'warn' : 'info'} boxed>
+            {part.text}
+          </InlineNotice>
+        </div>
+      );
+    case 'dispatch': {
+      if (child === undefined || tree === undefined) {
+        // the session is not in the tree (yet): the call stays a plain row
+        return part.call === undefined ? (
+          <span />
+        ) : (
+          <ToolPart rowKey={row.key} call={part.call} active={active} />
+        );
+      }
+      return (
+        <CardFor
+          child={child}
+          tree={tree}
+          store={store}
+          name={childName}
+          selected={selected}
+          onSelect={() => onSelectAgent(child.id)}
+        />
+      );
+    }
+    default:
+      return assertNever(part);
+  }
+};
+
+const bodyOf = (props: StreamRowProps): ReactElement => {
+  const { row, compact, name } = props;
+  if (row.kind === 'head') {
+    return <AgentName name={name} />;
+  }
+  if (row.kind === 'part') {
+    return partBody(row.part, props);
+  }
+  const { entry } = row;
+  const who = entry.undelivered ? `${entry.who} · not delivered` : entry.who;
+  const message = (
+    <UserMessage
+      source={entry.text}
+      who={who}
+      whoTip={entry.whoTip}
+      undelivered={entry.undelivered}
+      fill={compact}
+    />
+  );
+  return compact ? (
+    <Folded rowKey={row.key} icon={<Icon name="user" size={14} />} name={who} text={entry.text}>
+      {message}
+    </Folded>
+  ) : (
+    message
+  );
+};
+
+/** The space above a row, as `gapAbove` counts it. */
+const leadClass = (lead: Lead, compact: boolean): string => {
+  if (lead === 'first') {
+    return '';
+  }
+  if (compact) {
+    return 'pt-0.5';
+  }
+  return lead === 'entry' ? 'pt-3.5' : 'pt-1.5';
+};
+
+const StreamRowView = (props: StreamRowProps): ReactElement => {
+  const { row, compact, measure, onRender } = props;
+  const slot = (
+    <div
+      ref={measure}
+      data-row-key={row.key}
+      className={cx('grid min-w-0 grid-cols-[minmax(0,1fr)]', leadClass(row.lead, compact))}
+    >
+      {bodyOf(props)}
+    </div>
+  );
+  return onRender === undefined ? (
+    slot
+  ) : (
+    <Profiler id={row.key} onRender={() => onRender(row.key)}>
+      {slot}
+    </Profiler>
+  );
+};
+
+/**
+ * Every prop but the row by identity, the row by what it holds: the assembly makes new objects for
+ * every part on each live delta, so a row of the chat is skipped unless its own content changed.
+ */
+const sameProps = (before: StreamRowProps, after: StreamRowProps): boolean => {
+  if (!sameRow(before.row, after.row)) {
+    return false;
+  }
+  return (Object.keys(after) as Array<keyof StreamRowProps>).every(
+    (key) => key === 'row' || Object.is(before[key], after[key]),
+  );
+};
+
+/** One row of the chat: its content, its measured slot, and a render only when its content changed. */
+export const StreamRow = memo(StreamRowView, sameProps);

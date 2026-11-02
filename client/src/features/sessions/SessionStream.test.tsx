@@ -1,0 +1,316 @@
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterAll, afterEach, beforeAll, expect, test } from 'bun:test';
+
+import type { TranscriptEntry } from './api/types';
+import { SessionStream } from './components/SessionStream';
+import { createLiveStore } from './logic/liveStore';
+import type { LiveStore } from './logic/liveStore';
+import { dispatchTool } from './logic/tools';
+import { maxMountedRows } from './logic/window';
+import {
+  fakeSessionsServer,
+  HubHarness,
+  rootId,
+  sessionEntry,
+  stored,
+  toolResultEntry,
+  toolUseEntry,
+} from './testServer';
+
+/*
+ * happy-dom has no layout, so the window gets one here: every row is 40px, the spacers are the
+ * heights the stream gives them, the scroller shows 800px, and a row's top is the heights above it
+ * less the scroll position. The ResizeObserver reports a row's height when it is observed. That is
+ * enough to prove which rows the stream keeps, that it follows the end and leaves a reader who has
+ * scrolled up alone, and that unmounted rows hold nothing; it cannot prove that the view does not
+ * jump when measured rows replace estimated ones, which is checked in a real browser.
+ */
+const rowHeight = 40;
+const viewHeight = 800;
+
+const isScroller = (element: Element): boolean => element.classList.contains('overflow-auto');
+const holdsRows = (element: Element | null): boolean =>
+  [...(element?.children ?? [])].some((child) => child.hasAttribute('data-row-key'));
+const isListed = (element: Element): boolean => holdsRows(element.parentElement);
+const heightOf = (element: Element): number =>
+  element instanceof HTMLElement && element.dataset['rowKey'] !== undefined
+    ? rowHeight
+    : Number.parseFloat((element as HTMLElement).style.height) || 0;
+const scrollerOf = (element: Element): HTMLElement | null => element.closest('.overflow-auto');
+const listHeight = (list: Element): number =>
+  [...list.children].reduce((total, child) => total + heightOf(child), 0);
+
+const rectOf = (element: Element): DOMRect => {
+  let top = 0;
+  let height = 0;
+  if (isScroller(element)) {
+    height = viewHeight;
+  } else if (holdsRows(element)) {
+    top = -(scrollerOf(element)?.scrollTop ?? 0);
+  } else if (isListed(element)) {
+    const scrolled = scrollerOf(element)?.scrollTop ?? 0;
+    const above = [...(element.parentElement?.children ?? [])]
+      .slice(0, [...(element.parentElement?.children ?? [])].indexOf(element))
+      .reduce((total, sibling) => total + heightOf(sibling), 0);
+    top = above - scrolled;
+    height = heightOf(element);
+  }
+  return {
+    top,
+    bottom: top + height,
+    height,
+    left: 0,
+    right: 0,
+    width: 0,
+    x: 0,
+    y: top,
+  } as DOMRect;
+};
+
+class SizedResizeObserver {
+  constructor(private readonly report: (entries: Array<{ target: Element }>) => void) {}
+  observe(target: Element): void {
+    queueMicrotask(() => this.report([{ target }]));
+  }
+  unobserve(): void {
+    // sizes are reported when a target is observed
+  }
+  disconnect(): void {
+    // sizes are reported when a target is observed
+  }
+}
+
+const globals = globalThis as unknown as { ResizeObserver: unknown };
+const originals: Array<() => void> = [];
+const stub = (target: object, name: string, descriptor: PropertyDescriptor): void => {
+  const before = Object.getOwnPropertyDescriptor(target, name);
+  Object.defineProperty(target, name, { configurable: true, ...descriptor });
+  originals.push(() => {
+    if (before === undefined) {
+      Reflect.deleteProperty(target, name);
+    } else {
+      Object.defineProperty(target, name, before);
+    }
+  });
+};
+
+beforeAll(() => {
+  const before = globals.ResizeObserver;
+  globals.ResizeObserver = SizedResizeObserver;
+  originals.push(() => {
+    globals.ResizeObserver = before;
+  });
+  stub(HTMLElement.prototype, 'clientHeight', {
+    get(this: HTMLElement) {
+      return isScroller(this) ? viewHeight : 0;
+    },
+  });
+  stub(HTMLElement.prototype, 'scrollHeight', {
+    get(this: HTMLElement) {
+      const list = this.querySelector('[data-row-key]')?.parentElement;
+      return isScroller(this) && list !== null && list !== undefined ? listHeight(list) : 0;
+    },
+  });
+  stub(HTMLElement.prototype, 'getBoundingClientRect', {
+    value(this: Element) {
+      return rectOf(this);
+    },
+  });
+});
+
+afterAll(() => {
+  originals
+    .splice(0)
+    .reverse()
+    .forEach((restore) => restore());
+});
+
+afterEach(cleanup);
+
+const turns = 2;
+const steps = 90;
+const lastFile = `file-${turns * steps - 1}`;
+/** Four dispatches sit in the middle of the chat (the end of the first turn, the start of the second). */
+const dispatchesIn = (turn: number, step: number): boolean =>
+  (turn === 0 && step >= steps - 2) || (turn === 1 && step < 2);
+const childOf = (n: number): string => `55555555-5555-4555-8555-${String(n).padStart(12, '0')}`;
+
+/**
+ * 2 turns of a question, then 90 steps each: a line of narration, except the first and last steps
+ * (a tool call each) and the dispatches in the middle. 182 rows.
+ */
+const longTranscript = (): Array<TranscriptEntry> => {
+  const entries: Array<TranscriptEntry> = [];
+  let index = 0;
+  for (let turn = 0; turn < turns; turn += 1) {
+    entries.push(stored(index++, 'user', `Question ${turn}`));
+    for (let step = 0; step < steps; step += 1) {
+      const n = turn * steps + step;
+      const dispatch = dispatchesIn(turn, step);
+      if (!dispatch && n !== 0 && n !== turns * steps - 1) {
+        entries.push(stored(index++, 'assistant', `Narration ${n}`));
+        continue;
+      }
+      entries.push(
+        toolUseEntry(
+          index++,
+          `call-${n}`,
+          dispatch ? `dispatch_agent agent ${n}` : `Read file-${n}`,
+          dispatch ? dispatchTool : 'Read',
+        ),
+      );
+      entries.push(
+        toolResultEntry(index++, `call-${n}`, 'ok', dispatch ? { childSessionId: childOf(n) } : {}),
+      );
+    }
+  }
+  return entries;
+};
+
+/** A live store that counts how many listeners are subscribed to it right now. */
+const countedStore = (): { store: LiveStore; subscribers: () => number } => {
+  const store = createLiveStore();
+  let subscribers = 0;
+  return {
+    subscribers: () => subscribers,
+    store: {
+      ...store,
+      subscribe: (listener) => {
+        subscribers += 1;
+        const release = store.subscribe(listener);
+        return () => {
+          subscribers -= 1;
+          release();
+        };
+      },
+    },
+  };
+};
+
+/** The rows of the chat in the page: narration lines, tool rows and dispatch cards. */
+const mounted = (): number => screen.queryAllByText(/^(Narration \d+|file-\d+|Dispatched)$/).length;
+
+const scrollTo = async (scroller: HTMLElement, top: number | 'end'): Promise<void> => {
+  await act(async () => {
+    scroller.scrollTop = top === 'end' ? scroller.scrollHeight : top;
+    fireEvent.scroll(scroller);
+    await Promise.resolve();
+  });
+};
+
+interface OpenChat {
+  readonly scroller: HTMLElement;
+  readonly subscribers: () => number;
+  /** The keys of the rows that rendered since the last call, oldest first. */
+  readonly rendered: () => Array<string>;
+  /** A live word of the agent's answer reaches the stream. */
+  readonly stream: (text: string) => void;
+}
+
+/** The long chat on screen, opened at its end. */
+const openLongChat = async (): Promise<OpenChat> => {
+  const counted = countedStore();
+  const children = Array.from({ length: turns * steps }, (_, n) => n)
+    .filter((n) => dispatchesIn(Math.floor(n / steps), n % steps))
+    .map((n) =>
+      sessionEntry(childOf(n), { agentId: 2, title: `Child ${n}`, parentSessionId: rootId }),
+    );
+  const server = fakeSessionsServer({ [rootId]: longTranscript() }, { pageLimit: 1_000 });
+  const renders: Array<string> = [];
+  render(
+    <HubHarness transport={server.transport} entry="/">
+      <SessionStream
+        session={sessionEntry(rootId)}
+        tree={[sessionEntry(rootId), ...children]}
+        store={counted.store}
+        agentName={() => 'planner'}
+        selectedAgentId=""
+        onSelectAgent={() => undefined}
+        onForceSend={() => undefined}
+        onRowRender={(key) => renders.push(key)}
+      />
+    </HubHarness>,
+  );
+  const scroller = (await screen.findByText(lastFile)).closest<HTMLElement>('.overflow-auto');
+  if (scroller === null) {
+    throw new Error('the chat has no scroller');
+  }
+  return {
+    scroller,
+    subscribers: counted.subscribers,
+    rendered: () => renders.splice(0),
+    stream: (text) => {
+      act(() => {
+        counted.store.dispatch({
+          type: 'event',
+          event: { type: 'answer', sessionId: rootId, block: 1, text },
+          at: Date.now(),
+        });
+      });
+    },
+  };
+};
+
+/** The count holds at the end, the middle (cards in the page, subscribed) and the top (the oldest rows). */
+const scrollAround = async ({ scroller, subscribers }: OpenChat): Promise<number> => {
+  // the newest rows of the 182, not all of them
+  expect(mounted()).toBeGreaterThan(15);
+  expect(mounted()).toBeLessThanOrEqual(maxMountedRows);
+  expect(screen.queryByText('Question 0')).toBeNull();
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+  const atEnd = subscribers();
+  // a row opened here must still be open when it comes back
+  fireEvent.click(screen.getByText(lastFile));
+
+  await scrollTo(scroller, Math.round((scroller.scrollHeight - viewHeight) / 2));
+  await screen.findAllByText('Dispatched');
+  expect(mounted()).toBeLessThanOrEqual(maxMountedRows);
+  expect(subscribers()).toBeGreaterThan(atEnd);
+
+  await scrollTo(scroller, 0);
+  await screen.findByText('Question 0');
+  expect(screen.getByText('file-0')).toBeDefined();
+  expect(screen.queryByText(lastFile)).toBeNull();
+  expect(mounted()).toBeLessThanOrEqual(maxMountedRows);
+  return atEnd;
+};
+
+// Bug: every entry of a long chat is in the DOM, so the page slows with the length of the chat (measured
+// at 12,800 nodes for a 1,700-entry session); or the window drops the end, loses what you opened, or keeps
+// the cards of rows it unloaded subscribed.
+// Tier: Medium (the chat's windowing and follow contract).
+test('a long chat keeps a bounded number of rows wherever you scroll, and what you opened stays open', async () => {
+  const chat = await openLongChat();
+  const atEnd = await scrollAround(chat);
+  await scrollTo(chat.scroller, 'end');
+  const last = (await screen.findByText(lastFile)).closest('button');
+  expect(last?.getAttribute('aria-expanded')).toBe('true');
+  expect(screen.queryAllByText('Dispatched')).toHaveLength(0);
+  expect(chat.subscribers()).toBe(atEnd);
+});
+
+// Bug: every streamed word re-renders every row of the chat (35 ms a word on a 1,700-entry session), or a
+// word scrolls a reader who is up in the chat back to the end, or the end stops following new words.
+// Tier: Medium (the chat's live-update contract).
+test('a streamed word renders only the row that holds it, follows the end, and leaves a reader who scrolled up alone', async () => {
+  const { scroller, stream, rendered } = await openLongChat();
+  const shown = mounted();
+  expect(shown).toBeGreaterThan(15);
+
+  await scrollTo(scroller, 0);
+  stream('Streaming');
+  expect(scroller.scrollTop).toBe(0);
+  expect(screen.getByText('Question 0')).toBeDefined();
+
+  await scrollTo(scroller, 'end');
+  await screen.findByText(/Streaming/);
+  await act(async () => {
+    await Promise.resolve();
+  });
+  rendered();
+  stream(' on');
+  await screen.findByText(/Streaming on/);
+  expect(rendered()).toEqual(['live-0']);
+  expect(mounted()).toBeLessThanOrEqual(maxMountedRows);
+  expect(scroller.scrollTop).toBe(scroller.scrollHeight);
+});

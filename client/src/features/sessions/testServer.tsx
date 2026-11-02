@@ -268,8 +268,15 @@ const defaultEntries: Record<string, ReadonlyArray<TranscriptEntry>> = {
 export const fakeSessionsServer = (
   /** Entries a session's transcript holds instead of its default words. */
   transcripts: Readonly<Record<string, ReadonlyArray<TranscriptEntry>>> = {},
-  /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
-  { refuseHandover = false }: { readonly refuseHandover?: boolean } = {},
+  {
+    refuseHandover = false,
+    pageLimit = pageCap,
+  }: {
+    /** Set to make the hub refuse every hand-over with 409 and `refusedHandoverMessage`. */
+    readonly refuseHandover?: boolean;
+    /** The most entries one page of a transcript holds; a test with a long one raises it. */
+    readonly pageLimit?: number;
+  } = {},
 ): SessionsServer => {
   const library = fakeServer();
   const started = new Map<string, SessionTreeEntry>();
@@ -350,7 +357,7 @@ export const fakeSessionsServer = (
     }
     const entries = transcripts[sessionId] ?? defaultEntries[sessionId] ?? [];
     const after = Number(url.searchParams.get('after') ?? -1);
-    const limit = Math.min(Number(url.searchParams.get('limit') ?? pageCap), pageCap);
+    const limit = Math.min(Number(url.searchParams.get('limit') ?? pageLimit), pageLimit);
     return json({
       messages: entries.filter((entry) => entry.index > after).slice(0, limit),
       total: entries.length,
