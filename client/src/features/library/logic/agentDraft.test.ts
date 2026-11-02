@@ -88,6 +88,20 @@ test.each<[string, Partial<AgentDraft>, Partial<AgentDraft>, Partial<AgentDraft>
     { ruleIds: [5], excludedRuleIds: [] },
     ['rules'],
   ],
+  [
+    'a grant the user ticked survives a grant added elsewhere',
+    { boardGrants: ['needsReview'] },
+    { boardGrants: ['backlog'] },
+    { boardGrants: ['backlog', 'needsReview'] },
+    [],
+  ],
+  [
+    'read access changed here keeps the user’s value beside a watch changed elsewhere',
+    { boardScope: 'all' },
+    { defaultWatch: 'plan' },
+    { boardScope: 'all', defaultWatch: 'plan' },
+    [],
+  ],
 ])('rebasing: %s', (_case, mine, elsewhere, expected, dropped) => {
   const base = draft([], []);
   const rebased = rebaseEdit(

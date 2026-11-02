@@ -1466,3 +1466,17 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   one click away on /board instead of on its project.
 - **Trigger** — The project page's build starting, which Patrick named as the next work after the
   board and Library settings are wrapped up.
+
+## The Library's Tools tab is unreadable at phone width
+
+- **What** — At 400 px the Tools tab's "What it does" column shrinks to about 20 px, so each description
+  shows as one letter and the tool identifiers cut to "mc…". It is the same on main before the Board
+  tab (seen on the live Library, 2 Nov), and the Rules and Runbooks tabs share the row layout. Found by
+  the visual-fidelity review of the Board tab, which graded it a blocker before it was traced to main.
+- **Why deferred** — It predates the Board tab, and the fix is a layout decision for every dense row
+  in the editor (drop the column at phone width and leave the description to the opened row, or stack
+  it under the name), which wants its own look approved, not a choice made inside the Board tab round.
+- **Cost later** — On a phone the owner cannot read what a tool does without opening each row; the
+  names, states and lock tooltips still read.
+- **Trigger** — The next change to the Library editor's row layout (`DenseRow` or the Tools, Rules or
+  Runbooks tab), or Patrick using the Library on a phone.
