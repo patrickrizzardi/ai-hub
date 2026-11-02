@@ -31,10 +31,12 @@ const boardStatus: Record<BoardError['kind'], InternalHttpStatusCode> = {
 
 // A clone that failed is answered as a bad request: the address or the server token's reach is
 // what the caller can change. The library has no 502 or 503 in its status set. A server with no
-// token is the server's own fault, so a 500 whose message says why.
+// token is the server's own fault, so a 500 whose message says why. A workspace that could not be
+// read is the project's state, which the caller can see and fix, so a bad request.
 const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
   cloneFailed: httpStatusCode.badRequest,
   notConfigured: httpStatusCode.internalServerError,
+  readFailed: httpStatusCode.badRequest,
 };
 
 export const toErrorResponse = (error: unknown): ErrorResponse => {

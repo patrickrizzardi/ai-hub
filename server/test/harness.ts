@@ -1,7 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createConnection } from 'node:net';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { mock } from 'bun:test';
 import type { Sequelize } from 'sequelize';
 import type { startTurn } from '../modules/claude/execute';
@@ -261,6 +261,20 @@ const runGit = async (cwd: string, args: Array<string>): Promise<void> => {
   });
   const [stderr, exitCode] = await Promise.all([new Response(child.stderr).text(), child.exited]);
   if (exitCode !== 0) throw new Error(`git ${args.join(' ')} failed: ${stderr}`);
+};
+
+// Writes `files` (path -> content) into a repository and commits them on its current branch, as a
+// test author would; for tests of the hub's own reads of a repository.
+export const commitFiles = async (
+  directory: string,
+  files: Record<string, string>,
+): Promise<void> => {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(directory, path)), { recursive: true });
+    await writeFile(join(directory, path), content);
+  }
+  await runGit(directory, ['add', '--', ...Object.keys(files)]);
+  await runGit(directory, ['commit', '--quiet', '-m', 'change']);
 };
 
 let started = false;
