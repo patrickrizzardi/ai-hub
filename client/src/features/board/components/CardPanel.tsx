@@ -9,7 +9,7 @@ import { isWaiting } from '@/lib/cards';
 
 import { useHistory } from '../api/queries';
 import type { Agent, Project } from '../../library/api/types';
-import { stepsOf, triggerEditable, triggerKindWord, triggerText } from '../logic/model';
+import { stepsOf, triggerKindWord, triggerText } from '../logic/model';
 import type { CardDrafts } from '../useCardDrafts';
 import { useCardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';
@@ -61,20 +61,14 @@ const StateNote = ({
           Trigger · {triggerKindWord(task.triggerKind)}
         </span>
         {triggerText(task)}
-        {triggerEditable(task.triggerKind) ? (
-          <Button
-            size="sm"
-            variant="ghost"
-            className="justify-self-start px-0! py-0.5!"
-            onClick={onEditTrigger}
-          >
-            Edit trigger
-          </Button>
-        ) : (
-          <span className="text-meta text-faint">
-            This kind is set through the API or an agent; the board shows it as it is.
-          </span>
-        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          className="justify-self-start px-0! py-0.5!"
+          onClick={onEditTrigger}
+        >
+          Edit trigger
+        </Button>
       </div>
     );
   }
@@ -195,6 +189,7 @@ export const CardPanel = ({
         <ParkForm
           task={task}
           data={data}
+          projectName={projects.find((held) => held.id === task.projectId)?.name ?? null}
           editing={form.editing}
           actions={actions}
           onClose={() => setForm(null)}

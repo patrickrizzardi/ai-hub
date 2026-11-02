@@ -10,7 +10,7 @@ import { meetsGate } from '@shared/validation/Board';
 
 import { isWaiting } from '@/lib/cards';
 
-import { dateTimeLabel } from './time';
+import { momentLabel } from './time';
 
 /* The board's vocabulary and every derived fact about a set of cards, as pure functions. */
 
@@ -93,7 +93,7 @@ export const triggerText = (task: TaskView): string => {
       : `Fires when ${cardNumber(task.triggerTaskId)} reaches Done`;
   }
   if (task.triggerKind === 'date') {
-    return task.triggerAt === null ? '' : `On ${dateTimeLabel(task.triggerAt)}`;
+    return task.triggerAt === null ? '' : `On ${momentLabel(task.triggerAt)}`;
   }
   if (task.triggerKind === 'fileChange') {
     return task.triggerPath === null ? '' : `When ${task.triggerPath} changes`;
@@ -110,10 +110,6 @@ const triggerKindWords: Readonly<Record<TriggerKind, string>> = {
 
 /** The trigger's kind, for the small heading over its sentence. */
 export const triggerKindWord = (kind: TriggerKind): string => triggerKindWords[kind];
-
-/** The board edits the two trigger kinds it has a form for; a date or a file change is set elsewhere. */
-export const triggerEditable = (kind: TriggerKind): boolean =>
-  kind === 'text' || kind === 'cardDone';
 
 export type CardIndex = ReadonlyMap<number, TaskView>;
 

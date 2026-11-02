@@ -473,9 +473,59 @@ test('a notes draft and a rejection note are still there when the owner comes ba
   expect(within(panel).queryByRole('textbox', { name: 'Why? recon reads this' })).toBeNull();
 });
 
+type User = ReturnType<typeof userEvent.setup>;
+
+/** Clicks Save trigger and waits for the form to close. */
+const saveTrigger = async (user: User, panel: HTMLElement): Promise<void> => {
+  await user.click(within(panel).getByRole('button', { name: 'Save trigger' }));
+  await waitFor(() =>
+    expect(within(panel).queryByRole('button', { name: 'Save trigger' })).toBeNull(),
+  );
+};
+
+/** Edit trigger takes a date (a past one is refused client-side), then a file, on a parked card. */
+const editTriggerToDateThenFile = async (
+  user: User,
+  server: BoardServer,
+  panel: HTMLElement,
+): Promise<void> => {
+  await user.click(within(panel).getByRole('button', { name: 'Edit trigger' }));
+  await user.click(within(panel).getByRole('radio', { name: 'On a date' }));
+  const when = within(panel).getByLabelText('When');
+  fireEvent.change(when, { target: { value: '2020-01-01T09:00' } });
+  await user.click(within(panel).getByRole('button', { name: 'Save trigger' }));
+  expect((await within(panel).findByRole('alert')).textContent).toBe(
+    'That moment has already passed. Pick a later one.',
+  );
+  fireEvent.change(when, { target: { value: '2030-06-15T09:30' } });
+  await saveTrigger(user, panel);
+  const dated = server.sent('PATCH', '/tasks/2') as { trigger: { kind: string; at: string } };
+  expect(dated.trigger.kind).toBe('date');
+  expect(dated.trigger.at).toMatch(/^2030-06-15T09:30:00[+-]\d{2}:\d{2}$/);
+  expect(Date.parse(dated.trigger.at)).toBe(new Date(2030, 5, 15, 9, 30).getTime());
+  expect(within(panel).getByText(/^On Sat, Jun 15, 9:30\sAM$/)).toBeDefined();
+
+  await user.click(within(panel).getByRole('button', { name: 'Edit trigger' }));
+  expect(within(panel).getByLabelText('When')).toHaveProperty('value', '2030-06-15T09:30');
+  await user.click(within(panel).getByRole('radio', { name: 'When a file changes' }));
+  await user.click(
+    within(panel).getByRole('textbox', { name: 'Which file or folder, in the ai-hub repo' }),
+  );
+  await user.paste(' server/modules/board/** ');
+  await saveTrigger(user, panel);
+  expect(server.sent('PATCH', '/tasks/2')).toEqual({
+    version: 4,
+    trigger: { kind: 'fileChange', path: 'server/modules/board/**' },
+  });
+  expect(within(panel).getByText('When server/modules/board/** changes')).toBeDefined();
+  expect(server.requests.filter((r) => r.path === '/tasks/2/move')).toHaveLength(1);
+};
+
 // Bug: parking is two writes (the move, then the trigger); when the second fails the form retries
 // the move too (parked to parked, refused) or reports the card as not parked, and an empty trigger
-// does nothing at all. Tier: Medium (the Park question, a two-write flow).
+// does nothing at all; and a date trigger is sent in UTC or in the past, or a file trigger with no
+// project's path, so the hub parks the card for the wrong moment. Tier: Medium (the Park question,
+// a two-write flow).
 test('park: an empty trigger says so, and a failed trigger leaves the card parked and retries only the trigger', async () => {
   const user = userEvent.setup({ delay: null });
   const server = seeded();
@@ -500,13 +550,12 @@ test('park: an empty trigger says so, and a failed trigger leaves the card parke
   ).toBeDefined();
   expect(server.tasks.get(2)?.status).toBe('parked');
 
-  await user.click(within(panel).getByRole('button', { name: 'Save trigger' }));
-  await waitFor(() =>
-    expect(within(panel).queryByRole('button', { name: 'Save trigger' })).toBeNull(),
-  );
+  await saveTrigger(user, panel);
   expect(server.requests.filter((r) => r.path === '/tasks/2/move')).toHaveLength(1);
   expect(server.sent('PATCH', '/tasks/2')).toEqual({
     version: 2,
     trigger: { kind: 'text', text: 'Next quarter' },
   });
+
+  await editTriggerToDateThenFile(user, server, panel);
 });

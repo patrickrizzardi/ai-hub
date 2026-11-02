@@ -1295,22 +1295,6 @@
 - **Trigger** — The next landing whose only red is a non-owned test timing out near 1 s, or Patrick
   asking for another speed pass.
 
-## The owner cannot set a date or file trigger from the board UI
-
-- **What** — The backend takes `date` and `fileChange` triggers on a parked card (migration 54,
-  `server/modules/board/triggers.ts`), through `PATCH /tasks/:id` and the agents' `update_task`, and
-  task views carry `triggerAt` and `triggerPath`. The board UI has no editor for them: the owner sets
-  one only through the API. A card holding one shows it read-only ("On <date>", "When <path>
-  changes") with no Edit trigger button.
-- **Why deferred** — The frontend chat owns the board UI and is still catching up to the contract;
-  a trigger editor needs its own approved mockup (a time picker, a path field with the folder and
-  glob rules, the 400s it shows), which a backend round cannot make.
-- **Cost later** — Until it lands the owner parks a card on a date or a file change only by hand
-  through the API, or by asking an agent, and reads the trigger only in an agent's `read_task`. The
-  fix is UI only: the backend contract (`.claude/plans/board-contract.md`) already says everything
-  the editor sends and shows.
-- **Trigger** — The frontend chat starting trigger editing on the board.
-
 ## Task board and Inbox approvals: accessibility should-fixes
 
 - **What** — Nine gaps from the accessibility review of the board and the Inbox's approvals, none of

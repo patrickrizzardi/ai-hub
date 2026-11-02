@@ -201,6 +201,5 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
 
 ## Not in this contract
 
-- Mechanical triggers other than `cardDone`, `date` and `fileChange`, the owner's UI for setting
-  date and file triggers (parked), the planning tool, flow templates, and board styles other than
-  kanban.
+- Mechanical triggers other than `cardDone`, `date` and `fileChange`, the planning tool, flow
+  templates, and board styles other than kanban.

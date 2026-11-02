@@ -3,6 +3,7 @@ import type {
   BoardPlanView,
   TaskEventView,
   TaskStatus,
+  TaskTrigger,
   TaskTodoView,
   TaskView,
 } from '@shared/validation/Board';
@@ -202,12 +203,26 @@ export const fakeBoardServer = (initial: {
     );
   };
 
-  const patch = (task: TaskView, body: Partial<TaskView> & { version: number }): Response => {
-    const { version, ...fields } = body;
+  // the view fields a PATCH `trigger` becomes, as the hub's task view carries them
+  const triggerFields = (trigger: TaskTrigger | null): Partial<TaskView> => ({
+    triggerKind: trigger?.kind ?? null,
+    triggerText: trigger !== null && 'text' in trigger ? (trigger.text ?? null) : null,
+    triggerTaskId: trigger?.kind === 'cardDone' ? trigger.taskId : null,
+    triggerAt: trigger?.kind === 'date' ? trigger.at : null,
+    triggerPath: trigger?.kind === 'fileChange' ? trigger.path : null,
+  });
+
+  const patch = (
+    task: TaskView,
+    body: Partial<TaskView> & { version: number; trigger?: TaskTrigger | null },
+  ): Response => {
+    const { version, trigger, ...fields } = body;
     if (version !== task.version) {
       return conflict(`The card changed since version ${version}; your edit was not saved`, task);
     }
-    return json(save({ ...task, ...fields }));
+    return json(
+      save({ ...task, ...fields, ...(trigger === undefined ? {} : triggerFields(trigger)) }),
+    );
   };
 
   const create = (fields: {
@@ -250,7 +265,7 @@ export const fakeBoardServer = (initial: {
     }
     return match[2] === 'move'
       ? move(task, body as MoveBody)
-      : patch(task, body as Partial<TaskView> & { version: number });
+      : patch(task, body as Parameters<typeof patch>[1]);
   };
 
   const answer = (target: string, init?: RequestInit): Response | undefined => {
