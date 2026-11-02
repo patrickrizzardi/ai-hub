@@ -222,6 +222,15 @@ export const TaskViewSchema = v.object({
   statusChangedAt: v.string(),
   assignedAgentId: v.nullable(v.number()),
   assignedAgent: v.nullable(v.object({ id: v.number(), name: v.string() })),
+  // who made the latest move into blocked, while the card is blocked; null otherwise. name is the
+  // agent's, the owner's, or "Hub"
+  blockedByActor: v.nullable(
+    v.object({
+      kind: v.picklist(['owner', 'agent', 'hub']),
+      agentId: v.nullable(v.number()),
+      name: v.nullable(v.string()),
+    }),
+  ),
   acceptedSessionId: v.nullable(v.string()),
   exitTest: v.nullable(v.string()),
   links: v.array(v.string()),

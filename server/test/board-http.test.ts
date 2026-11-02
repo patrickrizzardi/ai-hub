@@ -74,6 +74,40 @@ const blockOn = async (
   });
 };
 
+// The agent that blocked a card assigned to another agent on the owner, set in beforeAll.
+let leadAsker: { agentId: number; name: string };
+
+// A card assigned to a worker, in progress, that the worker's lead blocks on the owner.
+const leadBlocksOnPatrick = async (user: number): Promise<{ agentId: number; name: string }> => {
+  const { default: Session } = await import('../database/models/Session');
+  const moves = await import('../modules/board/moves');
+  const accountId = await h.newAccount(user);
+  const [workerId, leadId] = [await makeAgent(user, 'Worker'), await makeAgent(user, 'Lead')];
+  const seat = async (agentId: number): Promise<number> =>
+    (await h.api(user, 'POST', `${api}/org/seats`, { agentId })).json.id as number;
+  await h.api(user, 'POST', `${api}/org/lines`, {
+    fromSeatId: await seat(leadId),
+    toSeatId: await seat(workerId),
+    kind: 'delegate',
+  });
+  const sessionId = crypto.randomUUID();
+  await Session.create({ id: sessionId, accountId, userId: user, agentId: leadId });
+  const made = await h.api(user, 'POST', `${api}/tasks`, {
+    title: 'lead ask on patrick',
+    assignedAgentId: workerId,
+  });
+  await h.api(user, 'POST', `${api}/tasks/${made.json.id}/move`, {
+    version: made.json.version,
+    to: 'inProgress',
+  });
+  await moves.moveTask(user, { kind: 'agent', agentId: leadId, sessionId }, made.json.id, {
+    to: 'blocked',
+    reason: 'needs a call',
+    blockedBy: 'patrick',
+  });
+  return { agentId: leadId, name: 'Lead' };
+};
+
 beforeAll(async () => {
   h = await startHarness();
   const { default: Project } = await import('../database/models/Project');
@@ -93,6 +127,7 @@ beforeAll(async () => {
   const waitingUser = await h.newUser();
   const other = await h.newUser();
   await blockOn(waitingUser, 'older ask', 'patrick');
+  leadAsker = await leadBlocksOnPatrick(waitingUser);
   await blockOn(waitingUser, 'lead ask', 'lead');
   await blockOn(other, 'not mine', 'patrick');
   await blockOn(waitingUser, 'newer ask', 'patrick');
@@ -161,20 +196,36 @@ describe('GET /board', () => {
 });
 
 describe('GET /board/waiting', () => {
-  const waiting = async (): Promise<Array<string>> => {
+  const waitingCards = async (): Promise<Array<TaskView>> => {
     const response = await h.api(seed.waitingUser, 'GET', `${api}/board/waiting`);
     expect(response.status).toBe(200);
-    return v.parse(v.array(TaskViewSchema), response.json).map((task) => task.title);
+    return v.parse(v.array(TaskViewSchema), response.json);
   };
+  const waiting = async (): Promise<Array<string>> =>
+    (await waitingCards()).map((task) => task.title);
 
   // Bug caught: listing a card blocked on a lead, or another user's card.
   test('lists only the owner cards blocked on the owner', async () => {
-    expect((await waiting()).toSorted()).toEqual(['newer ask', 'older ask']);
+    expect((await waiting()).toSorted()).toEqual(['lead ask on patrick', 'newer ask', 'older ask']);
   });
 
   // Bug caught: answering oldest first.
   test('answers the newest ask first', async () => {
-    expect(await waiting()).toEqual(['newer ask', 'older ask']);
+    expect(await waiting()).toEqual(['newer ask', 'lead ask on patrick', 'older ask']);
+  });
+
+  // Bug caught: a card a lead blocked on the owner naming its assignee (or nobody) as the one
+  // asking, so the Inbox shows the wrong agent.
+  test('names who blocked each card: the lead, not the assignee, or the owner', async () => {
+    const actors = Object.fromEntries(
+      (await waitingCards()).map((task) => [task.title, task.blockedByActor]),
+    );
+    expect(actors['lead ask on patrick']).toEqual({
+      kind: 'agent',
+      agentId: leadAsker.agentId,
+      name: leadAsker.name,
+    });
+    expect(actors['older ask']).toMatchObject({ kind: 'owner', agentId: null });
   });
 });
 
