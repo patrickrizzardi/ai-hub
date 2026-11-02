@@ -1,8 +1,8 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
-// A session watching a card or a plan, woken by its status changes (migration 51). Slice 2 reads
-// and writes it; nothing in the board module does yet.
+// A session watching a card or a plan, woken by its status changes (migration 51; written and read
+// by modules/board/watches.ts).
 export interface TaskWatchAttributes {
   id: number;
   userId: number;
