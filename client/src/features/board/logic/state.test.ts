@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 
 import { makePlan, makeTask, makeTodo } from '../fixtures';
-import type { BoardPush, BoardScope, BoardState } from './state';
-import { applyPush, scopeFromId, scopeHolds, scopeId, settleLoad } from './state';
+import type { BoardScope, BoardState } from './state';
+import { applyPush, scopeFromId, scopeHolds, scopeId } from './state';
 
 const all: BoardScope = { kind: 'all' };
 const project1: BoardScope = { kind: 'project', projectId: 1 };
@@ -101,35 +101,4 @@ test('a plan row follows its version and its project', () => {
     row: makePlan(1, { version: 3, projectId: 2 }),
   });
   expect(moved.plans).toEqual([]);
-});
-
-// Bug (parked ledger, "push-during-load race"): a push that lands while the first GET is out is
-// dropped, or overwritten by the answer that was built before it. Tier: High (the race the board
-// cache exists to close).
-test('pushes that arrived during a read are laid over its answer in order, and stale ones are dropped', () => {
-  const answer = board({
-    tasks: [
-      makeTask(1, { status: 'queued', version: 2 }),
-      makeTask(2, { status: 'backlog', version: 5 }),
-    ],
-    todos: [makeTodo(10, 1)],
-  });
-  const queued: Array<BoardPush> = [
-    // newer than the answer: wins
-    { kind: 'task', row: makeTask(1, { status: 'inProgress', version: 3 }) },
-    // older than the answer: dropped
-    { kind: 'task', row: makeTask(2, { status: 'queued', version: 4 }) },
-    // a step removed after the answer was built: removed again
-    { kind: 'taskTodoRemoved', row: { id: 10, taskId: 1 } },
-    // a card created after the answer was built
-    { kind: 'task', row: makeTask(3) },
-  ];
-  const settled = settleLoad(answer, all, queued);
-  expect(settled.tasks.map((task) => [task.id, task.status])).toEqual([
-    [1, 'inProgress'],
-    [2, 'backlog'],
-    [3, 'backlog'],
-  ]);
-  expect(settled.todos).toEqual([]);
-  expect(settleLoad(answer, all, [])).toBe(answer);
 });

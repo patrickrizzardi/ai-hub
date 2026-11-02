@@ -2,7 +2,7 @@ import type { TaskView } from '@shared/validation/Board';
 import { expect, test } from 'bun:test';
 
 import { waitingCard } from '../testCards';
-import { applyTask, applyToInbox, settleLoad } from './waiting';
+import { applyTask, applyToInbox } from './waiting';
 
 const at = (minutes: number): string =>
   new Date(Date.parse('2026-11-01T12:00:00.000Z') + minutes * 60_000).toISOString();
@@ -42,20 +42,6 @@ test('a frame older than the card held is dropped, in either direction', () => {
   );
   expect(ids(applyTask(held, left(1, 4)))).toEqual([1]);
   expect(ids(applyTask(held, left(1, 6)))).toEqual([]);
-});
-
-// Bug: a card pushed while the first GET is in flight is lost when the GET's older answer lands (the
-// parked "push-during-load race"), so an approval request never shows or a decided one stays.
-// Tier: High (the cache reducer).
-test('pushes that landed during a read are replayed over its answer, and an older push loses to the answer', () => {
-  const fetched = [card(1, 3), card(2, 3)];
-  const settled = settleLoad(fetched, [
-    card(3, 1),
-    left(2, 4),
-    card(1, 2, { blockedReason: 'Stale.' }),
-  ]);
-  expect(ids(settled)).toEqual([3, 1]);
-  expect(settled.find((row) => row.id === 1)?.version).toBe(3);
 });
 
 // Bug: a card answered on the board or in another window silently vanishes from the list while its

@@ -4,9 +4,10 @@ import { Fragment } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
+import { isWaiting } from '@/lib/cards';
 
 import type { GroupKey, Lane } from '../logic/model';
-import { columnsOf, groups, isWaiting, statusLabels } from '../logic/model';
+import { columnsOf, groups, statusLabels } from '../logic/model';
 import { StatusDot, statusStyle } from './Atoms';
 import { BoardCard } from './BoardContext';
 

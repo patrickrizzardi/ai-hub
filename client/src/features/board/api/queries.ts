@@ -11,11 +11,12 @@ import type {
 } from '@shared/validation/Board';
 import type { HubSettingsView } from '@shared/validation/HubSettings';
 
+import { conflictOf } from '@/lib/failure';
+
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { BoardScope } from '../logic/state';
 import { applyBoardPush, boardKeys, loadBoard } from './cache';
-import { conflictOf } from './conflict';
 
 /* Every board read and write. Paths follow shared/validation/Board.ts. */
 

@@ -1,18 +1,17 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BoardConflictSchema } from '@shared/validation/Board';
 import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
-import * as v from 'valibot';
 
 import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
+import { conflictCard } from '@/lib/failure';
 
 import type { ApiError } from '../../library/api/http';
 import { useRequest } from '../../library/api/http';
 import type { Answered } from '../logic/waiting';
 import { inboxKeys, swapChange } from './cache';
-import { applyPushedTask, recordDecision, settleWaitingRead } from './waitingCache';
+import { applyPushedTask, loadWaiting, recordDecision } from './waitingCache';
 
 /* Every Inbox read and write. Paths follow server/transport/http/libraryChanges.ts. */
 
@@ -105,7 +104,7 @@ export const useWaiting = (): UseQueryResult<Array<TaskView>, ApiError> => {
   return useQuery({
     queryKey: inboxKeys.waiting,
     queryFn: async () =>
-      settleWaitingRead(client, await request<Array<TaskView>>('GET', '/board/waiting')),
+      loadWaiting(client, async () => request<Array<TaskView>>('GET', '/board/waiting')),
   });
 };
 
@@ -142,12 +141,6 @@ export interface Answer {
   readonly note?: string;
 }
 
-/** A refused move's body: the message and the card as the server holds it now. */
-const conflictOf = (error: ApiError): TaskView | null => {
-  const parsed = v.safeParse(BoardConflictSchema, error.body);
-  return parsed.success && 'blockedBy' in parsed.output.current ? parsed.output.current : null;
-};
-
 /**
  * Approves or rejects a waiting card by moving it back to In progress with the owner's decision.
  * The answer is the card whole and is swapped into the cache; a refusal (the card changed since,
@@ -172,7 +165,7 @@ export const useAnswerCard = (): UseMutationResult<TaskView, ApiError, Answer> =
         note: how === 'reject' ? (note ?? null) : null,
       }),
     onError: (error) => {
-      const current = error.status === 409 ? conflictOf(error) : null;
+      const current = conflictCard(error);
       if (current !== null) {
         applyPushedTask(client, current);
       }

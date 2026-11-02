@@ -5,10 +5,11 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { inBackground } from '@/lib/background';
+import { isWaiting } from '@/lib/cards';
 
 import { useHistory } from '../api/queries';
 import type { Agent, Project } from '../../library/api/types';
-import { cardNumber, isWaiting, statusLabels, stepsOf, triggerText } from '../logic/model';
+import { cardNumber, statusLabels, stepsOf, triggerText } from '../logic/model';
 import type { PanelError } from '../logic/panel';
 import { useCardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';

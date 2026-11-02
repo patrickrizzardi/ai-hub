@@ -1,7 +1,8 @@
 import type { TaskView } from '@shared/validation/Board';
 
+import { conflictOf } from '@/lib/failure';
+
 import { ApiError } from '../../library/api/http';
-import { conflictOf } from '../api/conflict';
 
 /** The field of the panel that is open for editing. */
 export type EditKey = 'title' | 'agent' | 'project' | 'plan' | 'deps' | 'exit' | 'links';

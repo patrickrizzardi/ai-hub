@@ -3,12 +3,12 @@ import type { DragEvent, KeyboardEvent, ReactElement } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
+import { isWaiting } from '@/lib/cards';
 
 import type { CardIndex } from '../logic/model';
 import {
   cardNumber,
   isReady,
-  isWaiting,
   openDependencies,
   stepsProgress,
   triggerText,

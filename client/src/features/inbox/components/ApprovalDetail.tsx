@@ -6,12 +6,13 @@ import { Link } from 'react-router';
 import { Badge } from '@/components/ui/Badge';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { KindTag } from '@/components/ui/KindTag';
+import { isWebLink } from '@/lib/cards';
 
 import { useProjects } from '../../library/api/queries';
 import { useSession } from '../../sessions/api/queries';
 import { useAnswerCard, usePlanTitle } from '../api/queries';
 import type { Answered } from '../logic/waiting';
-import { askerName, cardRef, isWebLink, statusWord } from '../logic/waiting';
+import { askerName, cardRef, statusWord } from '../logic/waiting';
 import { ApprovalDecision } from './DecisionBlock';
 import { Ago, Banner, DetailHeader, linkClass, Quote, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';

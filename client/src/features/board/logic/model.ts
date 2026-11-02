@@ -7,6 +7,8 @@ import type {
 } from '@shared/validation/Board';
 import { meetsGate } from '@shared/validation/Board';
 
+import { isWaiting } from '@/lib/cards';
+
 /* The board's vocabulary and every derived fact about a set of cards, as pure functions. */
 
 export const statusLabels: Readonly<Record<TaskStatus, string>> = {
@@ -90,10 +92,6 @@ export type CardIndex = ReadonlyMap<number, TaskView>;
 
 export const indexOf = (tasks: ReadonlyArray<TaskView>): CardIndex =>
   new Map(tasks.map((task) => [task.id, task]));
-
-/** A card blocked with Patrick as the one who unblocks it: an approval waiting on him. */
-export const isWaiting = (task: TaskView): boolean =>
-  task.status === 'blocked' && task.blockedBy === 'patrick';
 
 export const isClosed = (task: TaskView): boolean =>
   task.status === 'done' || task.status === 'cancelled';

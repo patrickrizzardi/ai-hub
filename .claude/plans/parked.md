@@ -881,19 +881,23 @@
 
 ## Running view review notes: push-during-load race, long back briefs, motion
 
-- **What** — Three notes from the Running view's review. (1) `swapSession` on the `every` cache
+- **What** — Three notes from the Running view's review. (1) The board and Inbox caches are fixed:
+  both run on one shared live cache (`client/src/lib/liveCache.ts`), where a push that lands during a
+  read is held under that read's own token and laid over its answer, a read that is superseded or
+  fails never clears the live read's queue, and every write response (the Inbox's approve and reject
+  included) goes through the same version rule. Still open: `swapSession` on the `every` cache
   (`client/src/features/sessions/api/cache.ts`) does nothing while the first GET is pending, so a
   `rowUpdated` that lands mid-load can be overwritten by a response built before it; the same race
-  the Sessions list already has. (2) `isActive` in `useRunning.ts` drops a tree 30 minutes after its
+  the Sessions list already has, closed by moving it onto the shared helper. (2) `isActive` in `useRunning.ts` drops a tree 30 minutes after its
   last run, even when a back brief in it is still waiting for the user, so its "needs you" goes with
   it. (3) Seat arrivals and line draw-in (`styles/index.css`, `node-in` and `line-draw`) animate
   under `prefers-reduced-motion`; only flows honour it.
 - **Why deferred** — None is a defect a user hits in normal use: (1) needs a push inside a GET's
   window and the next push corrects it, (2) is the 30-minute rule Patrick set, applied as written,
   and (3) is a short decorative animation.
-- **Cost later** — Small each: queue pushes until the list resolves, keep `briefReady` trees
+- **Cost later** — Small each: move the sessions cache onto the shared live cache, keep `briefReady` trees
   active, and wrap the two animations in a motion-safe media query.
-- **Trigger** — A session seen stale on the Running view after a reconnect (1), a back brief Patrick
+- **Trigger** — A session seen stale on the Running view after a reconnect or the next change to the sessions cache (1), a back brief Patrick
   misses because its tree left the chart (2), or any accessibility pass over the org page (3).
 
 ## Loose ends from Pause

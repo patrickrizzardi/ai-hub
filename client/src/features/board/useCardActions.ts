@@ -7,8 +7,9 @@ import type {
 } from '@shared/validation/Board';
 import { useState } from 'react';
 
+import { conflictOf } from '@/lib/failure';
+
 import { useMoveTask, usePatchTask } from './api/queries';
-import { conflictOf } from './api/conflict';
 import type { Edit, PanelError } from './logic/panel';
 import { classifyFailure } from './logic/panel';
 

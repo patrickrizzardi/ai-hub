@@ -9,9 +9,11 @@ import { useBoardSocket } from './api/useBoardSocket';
 import type { BoardData, BoardUi } from './components/BoardContext';
 import type { PanelIntent } from './components/CardPanel';
 import type { Chain, GroupKey, Lane } from './logic/model';
-import { chainOf, groupOf, indexOf, isWaiting, lanesOf } from './logic/model';
+import { chainOf, groupOf, indexOf, lanesOf } from './logic/model';
 import type { BoardScope } from './logic/state';
 import { useIsPhone } from './useIsPhone';
+
+import { isWaiting } from '@/lib/cards';
 
 export interface LaneView {
   readonly lane: Lane;

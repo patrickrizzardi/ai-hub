@@ -1,5 +1,8 @@
 import type { TaskStatus, TaskView } from '@shared/validation/Board';
 
+import { isWaiting } from '@/lib/cards';
+import { applyVersioned } from '@/lib/liveCache';
+
 import { askedByName } from '../../board/logic/askedBy';
 
 /*
@@ -7,36 +10,24 @@ import { askedByName } from '../../board/logic/askedBy';
  * functions over a list, so the cache code around them stays thin.
  */
 
-/** A card the owner must answer. */
-export const isWaiting = (task: TaskView): boolean =>
-  task.status === 'blocked' && task.blockedBy === 'patrick';
-
 /** The order GET /board/waiting lists in: newest status change first, the later id first among equals. */
 const newestFirst = (a: TaskView, b: TaskView): number =>
   Date.parse(b.statusChangedAt) - Date.parse(a.statusChangedAt) || b.id - a.id;
 
+/** The waiting list as the hub lists it. */
+export const sortWaiting = (list: ReadonlyArray<TaskView>): Array<TaskView> =>
+  [...list].sort(newestFirst);
+
 /**
  * A card written by anyone (a push, a move's answer, a 409's `current`) applied to the waiting
  * list: it enters when it is waiting, replaces its older self, and leaves when it is not. A row
- * older than the one held is dropped, so a late frame never undoes a newer write.
+ * older than the one held is dropped (the shared version rule), so a late frame or a slow answer
+ * never undoes a newer write.
  */
 export const applyTask = (list: ReadonlyArray<TaskView>, task: TaskView): Array<TaskView> => {
-  const held = list.find((row) => row.id === task.id);
-  if (held !== undefined && held.version > task.version) {
-    return [...list];
-  }
-  const rest = list.filter((row) => row.id !== task.id);
-  return isWaiting(task) ? [...rest, task].sort(newestFirst) : rest;
+  const next = applyVersioned(list, task, isWaiting(task));
+  return next === null ? [...list] : sortWaiting(next);
 };
-
-/**
- * The list a GET answered with, plus the pushes that landed while it was in flight, replayed in
- * arrival order. The answer was built before those pushes, so each one goes over it.
- */
-export const settleLoad = (
-  fetched: ReadonlyArray<TaskView>,
-  queued: ReadonlyArray<TaskView>,
-): Array<TaskView> => queued.reduce(applyTask, [...fetched].sort(newestFirst));
 
 /** How a card the owner had in front of them was answered. */
 export type Outcome = 'approved' | 'rejected' | 'moved';
@@ -111,6 +102,3 @@ export const cardRef = (task: TaskView): string => `#${task.id}`;
 
 /** Who asked: the one that blocked the card, which the board names for the block it shows too. */
 export const askerName = askedByName;
-
-/** A link on a card that opens in the browser, as opposed to a repo path the hub has no viewer for. */
-export const isWebLink = (link: string): boolean => /^https:\/\//i.test(link);

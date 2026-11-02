@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { Icon } from '@/components/ui/Icon';
 import { inBackground } from '@/lib/background';
+import { isWebLink } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
 import type { Agent, Project } from '../../library/api/types';
@@ -232,8 +233,6 @@ const DependencyEditor = ({
 
 const statusWord = (card: TaskView | undefined): string =>
   card === undefined ? '' : statusLabels[card.status];
-
-const isWebLink = (link: string): boolean => /^https?:\/\//.test(link);
 
 /** A link on a card: a web address opens in a new tab; a repo path has no viewer here, so it is text with a copy button. */
 const LinkItem = ({ link }: { readonly link: string }): ReactElement =>

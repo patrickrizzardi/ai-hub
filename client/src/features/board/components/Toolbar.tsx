@@ -5,8 +5,9 @@ import type { ReactElement } from 'react';
 import { Button } from '@/components/ui/Button';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cx } from '@/lib/cx';
+import { isWaiting } from '@/lib/cards';
 
-import { cardNumber, isWaiting, planProgress } from '../logic/model';
+import { cardNumber, planProgress } from '../logic/model';
 import type { BoardData } from './BoardContext';
 import { AgentMark, statusStyle } from './Atoms';
 import { BoardIcon } from './BoardIcon';

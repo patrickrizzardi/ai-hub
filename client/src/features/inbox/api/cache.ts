@@ -11,8 +11,6 @@ export const inboxKeys = {
   detail: (id: number) => ['inbox', 'detail', id] as const,
   /** The cards waiting on the owner (GET /board/waiting). */
   waiting: ['inbox', 'waiting'] as const,
-  /** Card pushes that landed while the waiting list's read was in flight, replayed over its answer. */
-  waitingQueue: ['inbox', 'waitingQueue'] as const,
   /** Cards that left the waiting list this session, for the Decided group. */
   answered: ['inbox', 'answered'] as const,
   /** The title of the plan a card belongs to. */
