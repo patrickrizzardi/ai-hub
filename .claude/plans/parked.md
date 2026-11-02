@@ -1485,21 +1485,34 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   the record from the `prompt_snapshot` entry the CLI stored in the session's transcript
   (`sessionMessages`, an attachment whose `systemPrompt` is the text it started with).
 
-## A leader cannot move a running session into another project
+## A session that moved itself waits for the next message instead of carrying on
 
-- **What** — A session's project is fixed when it starts: it runs in that project's folder, or in a
-  scratch folder emptied after every run when it started with no project. An agent started in
-  scratch that is then attached to a project cannot enter it, and a session cannot leave one for
-  another. The idea: a `change_project` hub tool, attach-granted so only the leaders Patrick ticks
-  get it, limited to projects that agent is attached to, taking effect on the session's next turn
-  (the CLI is confined to one folder at spawn, so the agent ends its turn first). Every other agent
-  stays pinned and is started in its project.
-- **Why deferred** — Patrick has not said build it. The mechanism exists: the folder is chosen at
-  the start of every turn from the session, and a resume does not depend on it
-  (`server/modules/claude/execute.ts`, `sessions/dispatch.ts` sessionCwd).
-- **Cost later** — About a day: the tool and its description, the session's project written on the
-  tool's call, the session list and header showing the new project, and tests including the refusal
-  for a project the agent is not attached to. Until then a research crew that must share files has
-  to be dispatched into one project (the dispatch tool says so).
-- **Trigger** — Patrick says build it, or a second report of an agent unable to see a project it was
-  attached to after its session started.
+- **What** — After a run in which an agent called `change_project` ends, nothing wakes the session
+  in its new folder: it waits for the next message from the owner or from the agent that dispatched
+  it. The tool's description tells the agent to end its turn after a move and says the move applies
+  from its next message.
+- **Why deferred** — The end of a run is observable (`sessions/reports.ts` onSettledHolding says
+  whether a session settled normally, stopped or paused), but a wake sent there loses the worker's
+  real result: the settle that ends the moving run reports to the session's dispatcher and clears
+  it (`reports.ts` hand), so the run the wake starts settles with nobody to report to. A correct
+  wake keeps the dispatcher across the move (and a wait the dispatcher is in), which changes how
+  reports are owed.
+- **Cost later** — A leader dispatched to work in another project stops after the move and its
+  dispatcher, or Patrick, sends it a continue message. About a day with tests: carry the dispatcher
+  over, wake once per move, never wake a stopped or paused session.
+- **Trigger** — A dispatcher or Patrick found a worker that moved and then sat idle, or the next
+  change to how a session's report is owed (`reports.ts` dispatchers).
+
+## A session that moves keeps the Claude account it started on
+
+- **What** — `change_project` changes a session's project, not its account. A session's account is
+  the one assigned to its project when it started (`sessions/account.ts`), stored on the session
+  (`accountId`), and a move to a project with a different account assigned does not switch it: the
+  session keeps running, and being billed, on the account it began with.
+- **Why deferred** — Switching the account mid-conversation changes whose usage and plan limits the
+  session counts against and where its prompt cache lives, which is a decision about accounts and
+  limits, not about folders, and Patrick has one account today (`accounts` has one row).
+- **Cost later** — With several accounts, a project's assigned account is ignored for a session that
+  moved into it. Fix: read the account from the destination project in the move and write it on the
+  session row with the project, and say so in the tool's answer.
+- **Trigger** — A second Claude account, or any project given an account of its own.

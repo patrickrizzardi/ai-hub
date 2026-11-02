@@ -33,7 +33,14 @@ const HUB_TOOL_PREFIX = 'mcp__hub__';
 
 // The input fields a label is made from, each cut to LABEL_FIELD_MAX characters before use, so the
 // stored transcript can hand over these fields alone, already cut, and give the same label.
-export const LABEL_FIELDS = ['command', 'file_path', 'pattern', 'sessionId', 'agentId'] as const;
+export const LABEL_FIELDS = [
+  'command',
+  'file_path',
+  'pattern',
+  'sessionId',
+  'agentId',
+  'projectId',
+] as const;
 export const LABEL_FIELD_MAX = 4096;
 
 // The first `max` characters (code points, as Postgres's left() counts them).
@@ -67,7 +74,10 @@ const hubLabel = (name: string, input: Record<string, unknown>): string => {
   const sessionId = field(input, 'sessionId');
   if (sessionId !== '') return `${short} session ${sessionId}`;
   const agentId = field(input, 'agentId');
-  return agentId === '' ? short : `${short} agent ${agentId}`;
+  if (agentId !== '') return `${short} agent ${agentId}`;
+  // change_project's destination; a move to no project names none
+  const projectId = short === 'change_project' ? field(input, 'projectId') : '';
+  return projectId === '' ? short : `${short} project ${projectId}`;
 };
 
 const fullLabel = (name: string, input: Record<string, unknown>, cwd: string | null): string => {

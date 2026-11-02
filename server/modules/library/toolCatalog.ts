@@ -152,6 +152,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Org Consult',
     description: 'Asks another agent a read-only question',
   },
+  mcp__hub__change_project: {
+    category: 'hub',
+    label: 'Hub Change Project',
+    description:
+      "Moves this agent's own session to another project attached to it, or to no project, from its next message",
+  },
   mcp__hub__view_org: {
     category: 'library',
     label: 'Org View',

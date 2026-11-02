@@ -591,6 +591,7 @@ describe('which hub tools an agent is served', () => {
       ];
       const attached = [
         'mcp__hub__accept_task',
+        'mcp__hub__change_project',
         'mcp__hub__create_plan',
         'mcp__hub__create_task',
         'mcp__hub__delete_agent',
@@ -654,6 +655,7 @@ describe('which hub tools an agent is served', () => {
       const w = await setUp();
       const viewer = await extraAgent(w, 'Viewer', [
         'Read',
+        'mcp__hub__change_project',
         'mcp__hub__list_projects',
         'mcp__hub__read_rule',
         'mcp__hub__view_org',
@@ -672,6 +674,7 @@ describe('which hub tools an agent is served', () => {
       expect((await call('read_rule', {})).isError).toBeUndefined();
       expect((await call('list_projects', {})).isError).toBeUndefined();
       expect((await call('write_rule', proposal)).isError).toBeUndefined();
+      expect((await call('change_project', { projectId: w.beta })).isError).toBeUndefined();
 
       const updated = await h.api(
         w.user,
@@ -697,6 +700,11 @@ describe('which hub tools an agent is served', () => {
         true,
         'Read refused: list_projects is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
       ]);
+      const moveRefused = await call('change_project', { projectId: w.alpha });
+      expect([moveRefused.isError, textOf(moveRefused)]).toEqual([
+        true,
+        'Move refused: change_project is no longer attached to your agent, so it moves nothing. The owner can attach it again on your Tools tab.',
+      ]);
       const writeRefused = await call('write_rule', { ...proposal, name: 'House two' });
       expect([writeRefused.isError, textOf(writeRefused)]).toEqual([
         true,
@@ -711,6 +719,168 @@ describe('which hub tools an agent is served', () => {
     },
     LIVENESS,
   );
+
+  /*
+   * change_project (claude/tools/changeProject.ts, sessions/hubProject.ts). The destination rules are
+   * High tier (authorization: which folders an agent may enter), one row for each way the answer
+   * differs; the move through the real app is one Medium-tier flow.
+   */
+  describe('change_project', () => {
+    // The row a session holds, as [projectId, noProject].
+    const rowOf = async (sessionId: string): Promise<[number | null, boolean]> => {
+      const { default: Session } = await import('../database/models/Session');
+      const row = await Session.findByPk(sessionId);
+      return [row?.projectId ?? null, row?.noProject ?? false];
+    };
+
+    // High tier (authorization). Bug caught: a session moved into a project its agent is not
+    // attached to, another user's, a missing one, or one still cloning, so an agent reads or writes
+    // a folder the owner never gave it; a refusal that does not list the agent's own projects (it
+    // cannot act on it) or that tells a missing project from another user's; moving to the project
+    // it is in, or to no project twice, reported as a move; a move to no project that leaves the
+    // row's flag unset, so the next run has no folder.
+    interface MoveCase {
+      name: string;
+      to: 'alpha' | 'gamma' | 'foreign' | 'missing' | 'cloning' | 'none';
+      // a move made first, to set the scene
+      first?: 'none';
+      refused: boolean;
+      says?: string;
+    }
+    const moveCases: Array<MoveCase> = [
+      { name: 'a project the agent is not attached to', to: 'gamma', refused: true },
+      { name: "another user's project", to: 'foreign', refused: true },
+      { name: 'a project that does not exist', to: 'missing', refused: true },
+      { name: 'an attached project still cloning', to: 'cloning', refused: true },
+      {
+        name: 'the project it is in',
+        to: 'alpha',
+        refused: false,
+        says: 'already in the project alpha',
+      },
+      {
+        name: 'no project',
+        to: 'none',
+        refused: false,
+        says: 'Your next message starts in the empty scratch folder',
+      },
+      {
+        name: 'no project when it is already there',
+        to: 'none',
+        first: 'none',
+        refused: false,
+        says: 'already in no project',
+      },
+    ];
+    test.each(moveCases)(
+      'answers $name',
+      async ({ to, first: before, refused, says }) => {
+        const w = await setUp();
+        const mover = await h.newAgent(w.user, {
+          name: 'Mover',
+          tools: ['Read', 'mcp__hub__change_project'],
+          projectIds: [w.alpha],
+        });
+        const gamma = await h.newProject(w.user, 'gamma');
+        const foreign = await h.newProject(await h.newUser(), 'foreign');
+        const { default: Project } = await import('../database/models/Project');
+        const { default: AgentProject } = await import('../database/models/AgentProject');
+        const cloning = await Project.create({
+          userId: w.user,
+          name: 'clone',
+          githubUrl: 'https://github.com/owner/repo',
+          workspacePath: null,
+          status: 'cloning',
+        });
+        if (to === 'cloning') {
+          await AgentProject.create({ agentId: mover, projectId: cloning.id, userId: w.user });
+        }
+        const ids: Record<MoveCase['to'], number | null> = {
+          alpha: w.alpha,
+          gamma,
+          foreign,
+          missing: 2_000_000_000,
+          cloning: cloning.id,
+          none: null,
+        };
+        const run = await startOwn(w.user, mover, w.alpha, `move to ${to}`);
+        const call = toolsOf(run);
+        if (before !== undefined) await call('change_project', { projectId: ids[before] });
+        const answer = await call('change_project', { projectId: ids[to] });
+        expect(answer.isError === true).toBe(refused);
+        const text = textOf(answer);
+        if (refused) {
+          expect(text).toContain(
+            `Project ${ids[to]} is not one of your projects that can be worked in.`,
+          );
+          expect(text).toContain(`alpha (projectId ${w.alpha})`);
+          expect(text).not.toContain('foreign');
+          expect(text.includes('Attached but not ready to work in: clone')).toBe(to === 'cloning');
+          expect(await rowOf(run.sessionId)).toEqual([w.alpha, false]);
+        } else {
+          expect(text).toContain(says ?? '');
+          expect(await rowOf(run.sessionId)).toEqual(
+            to === 'none' ? [null, true] : [w.alpha, false],
+          );
+        }
+      },
+      LIVENESS,
+    );
+
+    // Medium tier (the move through the real app). Bug caught: the row not written or not pushed to
+    // the owner's open client (the header keeps the old project until a reload); the next run still
+    // working in the old folder; a move into no project that leaves a scratch folder behind or
+    // loses it for the next run; moving out of scratch again failing; the run that made the move
+    // given another folder than the one it started in.
+    test(
+      'a session moves between projects and no project, and its next run starts in the new folder',
+      async () => {
+        const w = await setUp();
+        const mover = await extraAgent(w, 'Mover', ['Read', 'mcp__hub__change_project']);
+        const { default: Project } = await import('../database/models/Project');
+        const { scratchPath } = await import('../modules/projects/workspace');
+        const folder = async (id: number): Promise<string> =>
+          (await Project.findByPk(id))?.workspacePath ?? '';
+        const [alphaDir, betaDir] = [await folder(w.alpha), await folder(w.beta)];
+
+        const first = await startOwn(w.user, mover, w.alpha, 'work in alpha');
+        expect(first.options.cwd).toBe(alphaDir);
+        const { sessionId } = first;
+        const call = toolsOf(first);
+        const socket = ownerSockets.get(w.user);
+        if (socket === undefined) throw new Error('no socket');
+        const next = async (text: string): Promise<Run> => {
+          socket.send({ type: 'send', sessionId, text });
+          return until(() => runs.find((candidate) => candidate.prompt === text));
+        };
+        const pushed = (): Array<[number | null, boolean]> =>
+          socket.received
+            .filter(
+              (m) => m.type === 'rowUpdated' && m.kind === 'session' && m.row.id === sessionId,
+            )
+            .map((m) => [m.row.projectId, m.row.noProject]);
+
+        const toBeta = await call('change_project', { projectId: w.beta });
+        expect(textOf(toBeta)).toContain(`the project beta (projectId ${w.beta})`);
+        await until(() => (pushed().at(-1)?.[0] === w.beta ? true : undefined));
+        expect((await next('now in beta')).options.cwd).toBe(betaDir);
+
+        const toScratch = await call('change_project', { projectId: null });
+        expect(textOf(toScratch)).toContain('no project');
+        await until(() => (pushed().at(-1)?.[1] === true ? true : undefined));
+        const scratchRun = await next('now in scratch');
+        expect(scratchRun.options.cwd).toBe(scratchPath(sessionId));
+        // the run's folder goes when the run closes, so the move out leaves nothing behind
+        await until(() => (scratchRun.finished ? true : undefined));
+        await call('change_project', { projectId: w.alpha });
+        expect((await next('back in alpha')).options.cwd).toBe(alphaDir);
+        expect(existsSync(scratchPath(sessionId))).toBe(false);
+        // the first run kept the folder it started in
+        expect(first.options.cwd).toBe(alphaDir);
+      },
+      LIVENESS,
+    );
+  });
 
   // Medium tier (view_org's read of the chart), with its cross-user negative. Bug caught: the whole
   // chart leaving out a seat, a line, a set switch or an owner line, or showing another user's; an

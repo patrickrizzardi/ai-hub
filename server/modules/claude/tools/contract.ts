@@ -132,6 +132,13 @@ export interface DispatchTargetEntry {
   backBrief: boolean;
 }
 
+// Where change_project put the caller's session: `unchanged` when it was already there; project is
+// null for no project (a scratch folder).
+export interface ProjectMove {
+  state: 'moved' | 'unchanged';
+  project: { projectId: number; name: string } | null;
+}
+
 // A session below the one stopped (at any depth) whose run was running and was stopped with it:
 // ended is false when the stop was sent but the run had not ended by the time the call had to answer.
 export interface StoppedBelow {
@@ -329,6 +336,9 @@ export interface HubOps {
   libraryRole: (roleId: number) => Promise<LibraryRoleEntry>;
   // the caller's user's projects, by name then id, read only
   libraryProjects: () => Promise<Array<LibraryProjectEntry>>;
+  // moves the caller's own session, for its next run, to a project attached to its agent and ready
+  // to launch in, or to no project with null (sessions/hubProject.ts)
+  changeProject: (projectId: number | null) => Promise<ProjectMove>;
   // records a change to the caller's user's library as a request for the owner's approval and
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
@@ -375,8 +385,8 @@ export interface HubOps {
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
-// roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts) and the
-// task board (hubBoard.ts).
+// roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
+// board (hubBoard.ts) and the session's own project (hubProject.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -393,6 +403,7 @@ export type OpsMadeElsewhere =
   | 'libraryRoles'
   | 'libraryRole'
   | 'libraryProjects'
+  | 'changeProject'
   | 'proposeLibraryChange'
   | 'proposeLibraryDelete'
   | 'boardRead'

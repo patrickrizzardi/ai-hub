@@ -29,7 +29,8 @@ export const claudeTools = [
  * served by the hub process itself (server/modules/claude/tools/), not by the SDK. They let an agent
  * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
  * along a delegate line, read the org chart, read the owner's agents, roles, rules and runbooks,
- * list the owner's projects (list_projects), and
+ * list the owner's projects (list_projects), move their own session to another of the projects
+ * attached to them or to no project (change_project), and
  * propose changes to them, or deleting them, that apply only once the owner approves (write_agent,
  * write_rule, write_runbook, write_role, write_project for a project's description only, write_org
  * for the org chart's seats and lines,
@@ -48,6 +49,7 @@ export const hubTools = [
   'mcp__hub__agent_status',
   'mcp__hub__answer_agent',
   'mcp__hub__ask_agent',
+  'mcp__hub__change_project',
   'mcp__hub__consult_agent',
   'mcp__hub__create_plan',
   'mcp__hub__create_task',
@@ -94,6 +96,7 @@ export const isHubTool = (name: string): name is HubToolName =>
  */
 export const attachedHubTools = [
   'mcp__hub__accept_task',
+  'mcp__hub__change_project',
   'mcp__hub__create_plan',
   'mcp__hub__create_task',
   'mcp__hub__delete_agent',

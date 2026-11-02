@@ -38,7 +38,9 @@ export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
   accountId: v.number(),
   // Who the session belongs to, the agent it runs and the one project it runs in (migration 17).
-  // Null on sessions from before them, and agentId or projectId once that agent or project is
+  // The project is the one the session started in until its own agent, given the change_project
+  // hub tool, moves it to another project attached to that agent or to no project; the next turn
+  // starts in the project named here. Null on sessions from before them, and agentId or projectId once that agent or project is
   // deleted; a session missing any of the three cannot be resumed, unless it is a noProject one.
   userId: v.nullable(v.number()),
   agentId: v.nullable(v.number()),
@@ -72,9 +74,9 @@ export const SessionSchema = v.object({
   // server/modules/sessions/handover.ts). Never sent to a client as it is: a view carries
   // `handedTo`, read from it (SessionViewSchema below).
   handedOver: v.boolean(),
-  // True for a session its owner started with no project (migration 45): its projectId is null and
-  // it runs in a scratch folder of its own, emptied for every run (server/modules/projects/
-  // workspace.ts). False for every other session, an orphan included: a session whose projectId is
+  // True for a session with no project (migration 45), started that way or moved there by its agent
+  // (change_project): its projectId is null and it runs in a scratch folder of its own, emptied for
+  // every run (server/modules/projects/workspace.ts). False for every other session, an orphan included: a session whose projectId is
   // null because its project was deleted, which cannot be resumed.
   noProject: v.boolean(),
   createdAt: v.date(),

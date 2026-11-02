@@ -32,7 +32,8 @@ const SendSchema = v.variant('interrupt', [
  *            then) in projectId, or, with no projectId, a session with no project: it runs in an
  *            empty scratch folder of its own that is removed after each run, its view has projectId
  *            null and noProject true (Session.ts), and it cannot consult an agent. With a sessionId
- *            it continues that session, in the agent and project the session was started with
+ *            it continues that session, with the agent it was started with and in the project its
+ *            row names: the one it started in, unless its agent has moved it with change_project
  *            (agentId and projectId are ignored).
  *            The connection follows the session from then on. skipRelevance true sends the
  *            message without asking the relevance picker for rules (sessions/relevance.ts), for a

@@ -7,6 +7,7 @@ import type {
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
+import { changeProjectTool } from './changeProject';
 import { consultAgentTool } from './consultAgent';
 import { acceptTaskTool, moveTaskTool } from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
@@ -79,6 +80,7 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
+  mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
   mcp__hub__create_plan: (ops) => asMember(createPlanTool(ops)),
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
@@ -172,6 +174,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       libraryRoles: notForUse,
       libraryRole: notForUse,
       libraryProjects: notForUse,
+      changeProject: notForUse,
       proposeLibraryChange: notForUse,
       proposeLibraryDelete: notForUse,
       boardRead: notForUse,
