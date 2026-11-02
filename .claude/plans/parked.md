@@ -1329,3 +1329,19 @@
 - **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
   rows only; nobody can read a plan beside its live cards in one view.
 - **Trigger** — The task board landing on main, or the planning tool's work starting.
+
+## Main's suite runs near the 1 s limit, so a loaded host fails a random test
+
+- **What** — In a full green-check at load average 11 (69 containers up), about six tests outside the
+  board ran between 960 and 1011 ms, and whichever crosses 1000 ms fails the run: the org chart REST
+  test, then the rehearsal's "the rollback entry refuses to run under the rehearsal marker" (1011 ms),
+  with "a refused hand-over shows the server reason", "editing and saving an agent" and "a session is
+  stale once the text its prompt was built from is edited" just under. Several older tests pass at 2
+  to 7 s on timeouts that predate the 1 s rule. The board's tests now run under 130 ms each, and the
+  org chart REST test was split (commit 2ca21f4).
+- **Why deferred** — Speeding up main's suite is its own sweep across files other work owns; the
+  board was asked to stay in scope.
+- **Cost later** — Every branch's landing gate goes red at random on a busy host, which invites
+  reruns until green, the habit the testing rule forbids, or an override per landing.
+- **Trigger** — The next landing whose only red is a non-owned test timing out near 1 s, or Patrick
+  asking for a suite speed pass.
