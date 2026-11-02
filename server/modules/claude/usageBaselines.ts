@@ -52,7 +52,8 @@ const LOAD_AFTER_MS = 500;
 // The states after a row that are looked at: its process's own, and the next few.
 const STATES_AFTER = 4;
 
-const stateOf = (state: State, model: ClaudeModel): Counts => state.totals.get(model) ?? zero();
+export const stateOf = (state: State, model: ClaudeModel): Counts =>
+  state.totals.get(model) ?? zero();
 
 export type Verdict = { keep: true } | { keep: false; share: Counts } | { skip: string };
 

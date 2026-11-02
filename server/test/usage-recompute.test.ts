@@ -108,6 +108,37 @@ const addRow = async (
   return row.id;
 };
 
+const addCall = async (
+  sessionId: string,
+  time: string,
+  id: string,
+  u: { i: number; cc: number; cr: number; o: number },
+  subpath = '',
+) => {
+  const { default: SessionMessage } = await import('../database/models/SessionMessage');
+  await SessionMessage.create({
+    sessionId,
+    subpath,
+    uuid: crypto.randomUUID(),
+    type: 'assistant',
+    payload: {
+      timestamp: at(time).toISOString(),
+      message: {
+        id,
+        model: 'claude-sonnet-5-5',
+        usage: {
+          input_tokens: u.i,
+          cache_creation_input_tokens: u.cc,
+          cache_read_input_tokens: u.cr,
+          output_tokens: u.o,
+          cache_creation: { ephemeral_1h_input_tokens: u.cc, ephemeral_5m_input_tokens: 0 },
+        },
+      },
+    },
+    createdAt: at(time),
+  });
+};
+
 const stored = async (sessionId: string): Promise<Array<Totals>> => {
   const { default: Usage } = await import('../database/models/Usage');
   const rows = await Usage.findAll({ where: { sessionId }, order: [['id', 'ASC']] });
@@ -235,36 +266,14 @@ describe('the usage recompute', () => {
   // the turn counted in, a share priced wrongly, and a transcript-priced row that does not stay put
   // on a second run.
   test('prices a row from its deduplicated calls, subagent included, and leaves it alone after', async () => {
-    const { default: SessionMessage } = await import('../database/models/SessionMessage');
     const { recomputeUsage } = await import('../modules/claude/usageRecompute');
     const sessionId = await newSession();
-    const call = async (
+    const call = (
       time: string,
       id: string,
       u: { i: number; cc: number; cr: number; o: number },
       subpath = '',
-    ) =>
-      SessionMessage.create({
-        sessionId,
-        subpath,
-        uuid: crypto.randomUUID(),
-        type: 'assistant',
-        payload: {
-          timestamp: at(time).toISOString(),
-          message: {
-            id,
-            model: 'claude-sonnet-5-5',
-            usage: {
-              input_tokens: u.i,
-              cache_creation_input_tokens: u.cc,
-              cache_read_input_tokens: u.cr,
-              output_tokens: u.o,
-              cache_creation: { ephemeral_1h_input_tokens: u.cc, ephemeral_5m_input_tokens: 0 },
-            },
-          },
-        },
-        createdAt: at(time),
-      });
+    ) => addCall(sessionId, time, id, u, subpath);
     // the first process: one call, whose price (19020 micros) the cost-state after it carries
     const first = { inputTokens: 10, cacheCreationTokens: 1000 };
     await call('00:07.000', 'msg_first', { i: 10, cc: 1000, cr: 100_000, o: 500 });
@@ -303,5 +312,99 @@ describe('the usage recompute', () => {
     const again = await recomputeUsage({ sessionIds: [sessionId] });
     expect(again.sessions[0]?.changed).toEqual([]);
     expect(again.sessions[0]?.skipped).toEqual([]);
+  });
+
+  // One session in the shape of the test above: a first process, then a second turn whose row holds
+  // the process's whole running total and whose transcript says the share is 5 input, 300 cache
+  // write, 80000 cache read, 300 output, 12210 micros. `states` are the cost-states stored.
+  const seedTurn = async (states: Array<[string, Totals, Extra]>): Promise<string> => {
+    const sessionId = await newSession();
+    const first = { inputTokens: 10, cacheCreationTokens: 1000 };
+    await addCall(sessionId, '00:07.000', 'msg_first', { i: 10, cc: 1000, cr: 100_000, o: 500 });
+    await addRow(sessionId, '00:10.000', [19_020, 100_000, 500], 5000, first);
+    await addCall(sessionId, '04:52.000', 'msg_main', { i: 5, cc: 300, cr: 80_000, o: 300 });
+    const whole = { inputTokens: 15, cacheCreationTokens: 1300 };
+    await addRow(sessionId, '05:10.000', [31_230, 180_000, 800], 20_000, whole);
+    for (const [time, totals, extra] of states) await addState(sessionId, time, totals, extra);
+    return sessionId;
+  };
+
+  // High tier (money). Bug caught: a change the cost-states contradict made on the transcript's
+  // word, a transcript-only change made with nothing independent behind it, and a change the
+  // baseline it implies corroborates (a stored cost-state, exactly) refused.
+  test.each<[string, Array<[string, Totals, Extra]>, string, string | null]>([
+    [
+      'the cost-states give another share: left alone',
+      [
+        ['00:12.000', [19_020, 100_000, 500], { inputTokens: 10, cacheCreationTokens: 900 }],
+        ['05:12.000', [31_230, 180_000, 800], { inputTokens: 15, cacheCreationTokens: 1300 }],
+      ],
+      'the transcript and the cost-states disagree',
+      null,
+    ],
+    [
+      'the cost-states cannot judge it and its implied baseline is a stored state: changed',
+      [
+        ['00:12.000', [19_020, 100_000, 500], { inputTokens: 10, cacheCreationTokens: 1000 }],
+        ['04:49.000', [25_000, 150_000, 650], { inputTokens: 12, cacheCreationTokens: 1100 }],
+        ['05:12.000', [31_230, 180_000, 800], { inputTokens: 15, cacheCreationTokens: 1300 }],
+      ],
+      '',
+      'transcript and implied baseline',
+    ],
+    [
+      'the cost-states cannot judge it and no stored state is its implied baseline: left alone',
+      [
+        ['00:12.000', [19_020, 100_000, 500], { inputTokens: 10, cacheCreationTokens: 999 }],
+        ['04:49.000', [25_000, 150_000, 650], { inputTokens: 12, cacheCreationTokens: 1100 }],
+        ['05:12.000', [31_230, 180_000, 800], { inputTokens: 15, cacheCreationTokens: 1300 }],
+      ],
+      'the transcript alone says so: no stored cost-state is the baseline it implies',
+      null,
+    ],
+  ])('cross-check: %s', async (_name, states, skipReason, basis) => {
+    const { recomputeUsage } = await import('../modules/claude/usageRecompute');
+    const sessionId = await seedTurn(states);
+    const [session] = (await recomputeUsage({ sessionIds: [sessionId] })).sessions;
+    const bases: Array<string> = session?.changed.map((c) => c.basis) ?? [];
+    expect(bases).toEqual(basis === null ? [] : [basis]);
+    expect(session?.skipped.map((k) => k.reason)).toEqual(skipReason === '' ? [] : [skipReason]);
+  });
+
+  // High tier (money). Bug caught: a call in two rows' windows credited to both, or to whichever
+  // is judged first, so the same spend is subtracted twice from the two inflated rows.
+  test('a call in two turns credits neither, and a call in none is listed', async () => {
+    const { recomputeUsage } = await import('../modules/claude/usageRecompute');
+    const sessionId = await newSession();
+    await addCall(sessionId, '00:02.000', 'msg_a', { i: 2, cc: 0, cr: 1000, o: 10 });
+    await addCall(sessionId, '00:08.000', 'msg_both', { i: 2, cc: 0, cr: 1000, o: 10 });
+    await addCall(sessionId, '00:15.000', 'msg_b', { i: 2, cc: 0, cr: 1000, o: 10 });
+    await addCall(sessionId, '01:00.000', 'msg_none', { i: 2, cc: 0, cr: 1000, o: 10 });
+    await addRow(sessionId, '00:10.000', [900_000, 900_000, 900], 15_000);
+    await addRow(sessionId, '00:20.000', [900_000, 900_000, 900], 15_000);
+    const [session] = (await recomputeUsage({ sessionIds: [sessionId] })).sessions;
+    expect(session?.changed).toEqual([]);
+    expect(session?.skipped.map((k) => k.reason)).toEqual(
+      Array(2).fill("a call in its turn is also in another row's turn"),
+    );
+    expect(session?.contested).toBe(1);
+    expect(session?.unclaimed.map((c) => c.messageId)).toEqual(['msg_none']);
+  });
+
+  // High tier (money). Bug caught: an update that overwrites a row changed since the plan read it,
+  // or one that writes the session's other rows before it finds out.
+  test('apply refuses a row changed since it was read and writes nothing of its session', async () => {
+    const { default: Usage } = await import('../database/models/Usage');
+    const { applyPlan, planRecompute } = await import('../modules/claude/usageRecompute');
+    const sessionId = await seedIncident();
+    const before = await stored(sessionId);
+    const plan = await planRecompute([sessionId]);
+    const last = plan.sessions[0]?.changed.at(-1);
+    expect(plan.sessions[0]?.changed).toHaveLength(4);
+    await Usage.update({ costMicros: 1 }, { where: { id: last?.id ?? 0 } });
+    const backupPath = join(await mkdtemp(join(tmpdir(), 'usage-')), 'race.jsonl');
+    await expect(applyPlan(plan, backupPath)).rejects.toThrow('changed since it was read');
+    const after = await stored(sessionId);
+    expect(after.slice(0, 6)).toEqual(before.slice(0, 6));
   });
 });

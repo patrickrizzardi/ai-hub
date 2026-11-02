@@ -14,6 +14,7 @@ import type { ClaudeModel, Counts } from './usage';
 
 export interface Call {
   subpath: string;
+  messageId: string;
   modelId: string;
   family: ClaudeModel;
   // the first and last block's time, ms
@@ -63,12 +64,14 @@ export const loadCalls = async (
 ): Promise<Array<Call>> => {
   const rows = await sequelize.query<{
     subpath: string;
+    messageId: string;
     modelId: string | null;
     first: Date;
     last: Date;
     usage: unknown;
   }>(
-    `SELECT "subpath", "payload"->'message'->>'model' AS "modelId",
+    `SELECT "subpath", "payload"->'message'->>'id' AS "messageId",
+            "payload"->'message'->>'model' AS "modelId",
             MIN(("payload"->>'timestamp')::timestamptz) AS "first",
             MAX(("payload"->>'timestamp')::timestamptz) AS "last",
             (ARRAY_AGG("payload"->'message'->'usage' ORDER BY "id"))[1] AS "usage"
@@ -86,6 +89,7 @@ export const loadCalls = async (
     const cache = record(usage['cache_creation']);
     calls.push({
       subpath: row.subpath,
+      messageId: row.messageId,
       modelId: row.modelId ?? '',
       family,
       start: new Date(row.first).getTime(),
@@ -114,6 +118,35 @@ export const callsInTurn = (
   calls.filter(
     (c) => c.family === family && c.end <= storedAt + 50 && c.start >= storedAt - durationMs,
   );
+
+export interface Turn {
+  model: ClaudeModel;
+  storedAt: number;
+  durationMs: number;
+}
+
+export interface Assignment {
+  // the calls of each turn, in the order the turns were given
+  windows: Array<Array<Call>>;
+  // calls that lie in more than one turn's window: nothing says which of them made the call, so no
+  // turn is credited with it
+  contested: Set<Call>;
+  // calls in no turn's window: spend that no row holds
+  unclaimed: Array<Call>;
+}
+
+// Which turn each call belongs to. A call credits at most one row: one in two windows is contested,
+// and one in none is unclaimed.
+export const assignCalls = (calls: Array<Call>, turns: Array<Turn>): Assignment => {
+  const windows = turns.map((t) => callsInTurn(calls, t.model, t.storedAt, t.durationMs));
+  const seen = new Set<Call>();
+  const contested = new Set<Call>();
+  for (const call of windows.flat()) {
+    if (seen.has(call)) contested.add(call);
+    seen.add(call);
+  }
+  return { windows, contested, unclaimed: calls.filter((c) => !seen.has(c)) };
+};
 
 export type Priced = { counts: Counts } | { unpriced: string };
 
