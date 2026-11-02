@@ -23,6 +23,7 @@ keys, as in migration 50.
 statuses above), `planFile` (text, null), `version` (int, starts 1), `createdAt`, `updatedAt`.
 
 **tasks**
+
 - `id`, `userId`, `projectId` (null means no project), `planId` (null, SET NULL)
 - `title`, `notes` (markdown, default '')
 - `status`, `statusChangedAt`
@@ -56,6 +57,7 @@ cards out of that status even when the card is not its own (backlog triage, star
 handling parked cards).
 
 **Columns on existing tables**
+
 - `agents.defaultWatch` (`task` | `plan`, default `task`)
 - `agents.boardScope` (`reach` | `all`, default `reach`)
 - `hubSettings.taskDependencyGate` (`done` | `inReview` | `needsReview`, default `done`)
@@ -93,6 +95,7 @@ whose trigger fired, or a dependent card flagged.
 The owner may make any move, except that the dependency gate binds every move into inProgress,
 the owner's included; the owner clears it by editing `dependsOn`. Otherwise, a move is allowed when
 one of these holds:
+
 - **Accept:** queued → inProgress, through `accept_task` only, by a session whose agent is the
   assignee, when every dependency is at or past the gate. It is atomic: the row is locked, and a
   second accept gets 409.
@@ -101,8 +104,13 @@ one of these holds:
 - **Lead:** an agent whose delegate reach includes the assignee may move that card between any two
   statuses except accept.
 - **Grant:** a boardGrants row for the card's current status allows moving it out.
+- **Waiting on Patrick:** a card blocked with `blockedBy: patrick` leaves blocked only by the
+  owner's move; no agent rule above applies to it.
+- **Start is accept only:** for every agent, queued → inProgress happens only through
+  `accept_task`; a lead or grant holder cannot start work on another agent's behalf.
 
 **Side effects**
+
 - **Dependency drop:** a dependency falling below the gate sets `dependencyFlag` on accepted
   dependents and wakes their watchers. Nothing moves.
 - **Parked trigger:** a `cardDone` trigger fires when its card reaches done. The parked card moves
@@ -111,23 +119,23 @@ one of these holds:
 
 ## Hub tools (attach-granted: Patrick ticks them per agent in the Library)
 
-| tool | does |
-|---|---|
-| `read_board` | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
-| `read_task` | One card in full: deps with their status, todos, notes, history |
-| `accept_task` | The accept move above |
-| `move_task` | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles) |
-| `update_task` | Fields, plus todo add, tick and reorder |
-| `create_task` | A new card (backlog by default) |
-| `create_plan` | A light plan row |
-| `watch` / `unwatch` | `{ kind: task\|plan, id }` |
+| tool                | does                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
+| `read_task`         | One card in full: deps with their status, todos, notes, history                                                  |
+| `accept_task`       | The accept move above                                                                                            |
+| `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles)                              |
+| `update_task`       | Fields, plus todo add, tick and reorder                                                                          |
+| `create_task`       | A new card (backlog by default)                                                                                  |
+| `create_plan`       | A light plan row                                                                                                 |
+| `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                       |
 
 Tools act as the caller (`HubContext`). A version is not required from agents, and the tool reads
 the latest row inside the locked write, with one exception: `update_task` with `notes` requires the
 version the agent last read, and a mismatch is refused with the current row, so neither writer
 silently overwrites the other's notes.
 
-**Visibility.** With `boardScope: reach`, the caller sees cards assigned to it, their dependencies,
+**Visibility.** With `boardScope: reach`, the caller sees cards it created, cards assigned to it, their dependencies,
 cards assigned to agents in its delegate reach, and cards in statuses it holds grants on. With
 `all`, it sees everything.
 
