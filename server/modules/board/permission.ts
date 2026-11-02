@@ -1,19 +1,131 @@
+import { Op } from 'sequelize';
+import BoardGrant from '../../database/models/BoardGrant';
+import TaskEvent from '../../database/models/TaskEvent';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import type Task from '../../database/models/Task';
+import { delegateReach } from '../org/reach';
+import { taskConflict } from './write';
+import type { Write } from './write';
 
 /*
- * Who may make a move. The one place the answer is decided, so the hub tools of slice 2 and the
- * REST route ask the same function.
+ * Who may make a move, and who may edit a card. The one place the answer is decided, so the hub
+ * tools and the REST route ask the same functions. Both run inside the board's write transaction,
+ * on the locked card, so the answer is about the card as it is when the write happens.
  *
- * The owner may make any move. An agent's moves (accept, the assignee's moves, a lead's, a grant's:
- * .claude/plans/board-contract.md, "Moves") are slice 2: the Actor type already carries an agent
- * with its session, and the branch below is where those rules go. Until they are written an agent
- * actor is refused loudly, so no caller can reach a move by passing one.
+ * The owner may make any move. An agent may make one when one of these holds
+ * (.claude/plans/board-contract.md, "Moves"):
+ *  - accept: via 'accept' (accept_task), the card is queued and assigned to the agent;
+ *  - assignee: the card is the agent's own, and goes inProgress to needsReview, blocked or done, or
+ *    blocked to inProgress when the agent was the one who blocked it;
+ *  - lead: the card's assignee is in the agent's delegate reach (org/reach.ts), and the move is any
+ *    pair of statuses but queued to inProgress;
+ *  - grant: the agent holds a boardGrants row on the card's current status, and the move is out of
+ *    it to any status but inProgress from queued.
+ * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
+ * another agent's behalf. A refused move answers 409 with the card as it is.
+ *
+ * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee, its
+ * lead, the agent that created it, or an agent holding a grant on its current status. Seeing a card
+ * (visibility.ts) is wider than either: a dependency of your card is visible and not yours to edit.
  */
 
 export type MoveActor = { kind: 'owner' } | { kind: 'agent'; agentId: number; sessionId: string };
 
-export const assertMoveAllowed = (actor: MoveActor, _task: Task, _to: TaskStatus): void => {
+export type MoveVia = 'move' | 'accept';
+
+// The assignee's moves out of inProgress.
+const FINISHING: ReadonlyArray<TaskStatus> = ['needsReview', 'blocked', 'done'];
+
+const isLead = async (userId: number, agentId: number, task: Task): Promise<boolean> => {
+  if (task.assignedAgentId === null) return false;
+  const { targets } = await delegateReach(userId, agentId);
+  return targets.some((target) => target.agentId === task.assignedAgentId);
+};
+
+const holdsGrant = async (write: Write, agentId: number, status: TaskStatus): Promise<boolean> =>
+  (await BoardGrant.count({
+    where: { userId: write.userId, agentId, status },
+    transaction: write.transaction,
+  })) > 0;
+
+// Whether the card's latest move into blocked was this agent's own.
+const blockedItself = async (write: Write, agentId: number, task: Task): Promise<boolean> => {
+  const latest = await TaskEvent.findOne({
+    where: { taskId: task.id, userId: write.userId, toStatus: 'blocked' },
+    order: [
+      ['at', 'DESC'],
+      ['id', 'DESC'],
+    ],
+    transaction: write.transaction,
+  });
+  return latest?.actorKind === 'agent' && latest.actorAgentId === agentId;
+};
+
+const refusal = async (write: Write, task: Task, message: string): Promise<never> => {
+  throw await taskConflict(write, task, message);
+};
+
+export const assertMoveAllowed = async (
+  write: Write,
+  actor: MoveActor,
+  task: Task,
+  move: { to: TaskStatus; via: MoveVia },
+): Promise<void> => {
   if (actor.kind === 'owner') return;
-  throw new Error('Agent move rules are not built yet (board slice 2)');
+  const { to, via } = move;
+  const { agentId } = actor;
+  const from = task.status;
+  const label = `card #${task.id}`;
+  if (via === 'accept') {
+    if (task.assignedAgentId !== agentId) {
+      return refusal(write, task, `Only the agent ${label} is assigned to can accept it`);
+    }
+    if (from !== 'queued') {
+      return refusal(
+        write,
+        task,
+        from === 'inProgress'
+          ? `${label} is already accepted`
+          : `${label} is ${from}; only a queued card can be accepted`,
+      );
+    }
+    return;
+  }
+  if (from === 'queued' && to === 'inProgress') {
+    return refusal(
+      write,
+      task,
+      `${label} is started with accept_task by the agent it is assigned to`,
+    );
+  }
+  if (task.assignedAgentId === agentId) {
+    if (from === 'inProgress' && FINISHING.includes(to)) return;
+    if (from === 'blocked' && to === 'inProgress' && (await blockedItself(write, agentId, task))) {
+      return;
+    }
+  }
+  if (await isLead(write.userId, agentId, task)) return;
+  if (await holdsGrant(write, agentId, from)) return;
+  return refusal(write, task, `You cannot move ${label} from ${from} to ${to}`);
+};
+
+// Whether an agent that sees the card may change it: its assignee, its lead, its creator, or a
+// holder of a grant on its current status.
+export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task): Promise<void> => {
+  if (actor.kind === 'owner') return;
+  const { agentId } = actor;
+  if (task.assignedAgentId === agentId) return;
+  if (await isLead(write.userId, agentId, task)) return;
+  if (await holdsGrant(write, agentId, task.status)) return;
+  const created = await TaskEvent.count({
+    where: {
+      taskId: task.id,
+      userId: write.userId,
+      actorAgentId: agentId,
+      fromStatus: { [Op.is]: null },
+    },
+    transaction: write.transaction,
+  });
+  if (created > 0) return;
+  return refusal(write, task, `You cannot change card #${task.id}`);
 };

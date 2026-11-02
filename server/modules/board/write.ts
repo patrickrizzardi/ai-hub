@@ -117,6 +117,8 @@ export interface StatusChange {
   actor: MoveActor | { kind: 'hub' };
   note: string | null;
   blockedBy?: BlockedBy;
+  // the session an agent's move into inProgress records on the card
+  acceptedSessionId?: string;
   // the parked card's trigger just fired
   fired?: boolean;
 }
@@ -138,7 +140,8 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       statusChangedAt: now,
       version: task.version + 1,
       // leaving inProgress clears the accepting session (a check holds it to inProgress)
-      acceptedSessionId: to === 'inProgress' ? task.acceptedSessionId : null,
+      acceptedSessionId:
+        to === 'inProgress' ? (change.acceptedSessionId ?? task.acceptedSessionId) : null,
       blockedBy: to === 'blocked' ? (change.blockedBy ?? 'lead') : null,
       blockedReason: to === 'blocked' ? note : null,
       triggerFiredAt: triggerFiredAtAfter(task, change, now),

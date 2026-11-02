@@ -2,7 +2,7 @@ import type { BlockedBy, TaskStatus, TaskView } from '../../../shared/validation
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
-import type { MoveActor } from './permission';
+import type { MoveActor, MoveVia } from './permission';
 import {
   applySideEffects,
   assertVersion,
@@ -14,18 +14,25 @@ import {
   unmetDependencies,
 } from './write';
 import { viewOfTask } from './views';
+import { assertSees } from './visibility';
 
 /*
  * The move engine: one status change of one card, by one actor. REST's POST /tasks/:id/move calls
- * it as the owner, and the hub tools of slice 2 call it as an agent with its session.
+ * it as the owner, and the hub tools (move_task, accept_task) call it as an agent with its session.
  *
- * In one transaction it locks the card, refuses a stale `version` (409 with the current card;
+ * In one transaction it locks the card, answers "not found" to an agent that does not see the card
+ * (visibility.ts), refuses a stale `version` (409 with the current card;
  * `version` is optional so an agent, which reads the latest row inside the lock, may omit it),
  * asks assertMoveAllowed (permission.ts) whether the actor may make the move, refuses a move to the
  * status the card is in and, for queued to inProgress, one while a dependency is not at the gate
  * (hubSettings.taskDependencyGate), then moves the card, bumps its version, writes its history
  * line and applies the side effects (write.ts applySideEffects). Every card it changed is
  * published as a rowUpdated after the commit.
+ *
+ * acceptTask is the one way an agent starts a queued card. Accepting and an assignee's unblocking
+ * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
+ * inProgress clears it (write.ts setStatus). Two sessions of one agent accepting at once queue on
+ * the card's row lock, and the second finds it inProgress and is refused with 409.
  */
 
 export interface MoveRequest {
@@ -37,17 +44,18 @@ export interface MoveRequest {
   blockedBy?: BlockedBy | undefined;
 }
 
-export const moveTask = async (
+const performMove = async (
   userId: number,
   actor: MoveActor,
   taskId: number,
-  request: MoveRequest,
+  request: MoveRequest & { via: MoveVia },
 ): Promise<TaskView> => {
   const { taskDependencyGate: gate } = await hubSettings();
   return inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
+    if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
     await assertVersion(write, task, request.version);
-    assertMoveAllowed(actor, task, request.to);
+    await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
     const from = task.status;
     if (request.to === from) {
       throw await taskConflict(write, task, `The card is already ${from}`);
@@ -70,9 +78,29 @@ export const moveTask = async (
       to: request.to,
       actor,
       note: reason === '' ? null : reason,
-      ...defined({ blockedBy: request.blockedBy }),
+      ...defined({
+        blockedBy: request.blockedBy,
+        acceptedSessionId:
+          actor.kind === 'agent' && task.assignedAgentId === actor.agentId
+            ? actor.sessionId
+            : undefined,
+      }),
     });
     await applySideEffects(write, task, from, gate);
     return viewOfTask(userId, task, write.transaction);
   });
 };
+
+export const moveTask = async (
+  userId: number,
+  actor: MoveActor,
+  taskId: number,
+  request: MoveRequest,
+): Promise<TaskView> => performMove(userId, actor, taskId, { ...request, via: 'move' });
+
+// accept_task: the assigned agent's session starts a queued card.
+export const acceptTask = async (
+  userId: number,
+  actor: Extract<MoveActor, { kind: 'agent' }>,
+  taskId: number,
+): Promise<TaskView> => performMove(userId, actor, taskId, { to: 'inProgress', via: 'accept' });

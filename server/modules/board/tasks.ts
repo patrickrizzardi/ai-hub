@@ -8,10 +8,20 @@ import Task from '../../database/models/Task';
 import type { TaskAttributes } from '../../database/models/Task';
 import TaskDependency from '../../database/models/TaskDependency';
 import TaskEvent from '../../database/models/TaskEvent';
-import type { TaskCreate, TaskUpdate, TaskView } from '../../../shared/validation/Board';
+import type {
+  TaskCreate,
+  TaskFields,
+  TaskTodoView,
+  TaskUpdate,
+  TaskView,
+} from '../../../shared/validation/Board';
 import { BoardError } from './errors';
+import { assertMayEdit } from './permission';
 import type { MoveActor } from './permission';
+import { applyTodoChanges, publishTodos } from './todos';
+import type { TodoChanges } from './todos';
 import { viewOfTask } from './views';
+import { assertSees } from './visibility';
 import { assertVersion, defined, inBoardTransaction, lockTask, taskConflict } from './write';
 import type { Write } from './write';
 
@@ -166,6 +176,42 @@ export const createTask = async (
     return viewOfTask(userId, task, write.transaction);
   });
 
+// Writes `fields` onto the locked card after the checks of the file header, and bumps its version.
+const applyFields = async (write: Write, task: Task, input: TaskFields): Promise<void> => {
+  await assertRefs(write, input);
+  const { dependsOn, trigger, ...fields } = input;
+  const values: Partial<TaskAttributes> = defined(fields);
+  if (trigger !== undefined) {
+    if (trigger === null) {
+      Object.assign(values, {
+        triggerKind: null,
+        triggerText: null,
+        triggerTaskId: null,
+        triggerFiredAt: null,
+      });
+    } else {
+      if (task.status !== 'parked') {
+        throw new BoardError('Only a parked card has a trigger', 'invalid');
+      }
+      if (trigger.kind === 'cardDone') {
+        if (trigger.taskId === task.id) {
+          throw new BoardError('A card cannot wait on itself', 'invalid');
+        }
+        await ownedBy(write, async (o) => Task.count(o), trigger.taskId, 'Card');
+      }
+      Object.assign(values, {
+        triggerKind: trigger.kind,
+        triggerText: trigger.text ?? null,
+        triggerTaskId: trigger.kind === 'cardDone' ? trigger.taskId : null,
+        triggerFiredAt: null,
+      } satisfies Partial<TaskAttributes>);
+    }
+  }
+  if (dependsOn !== undefined) await setDependencies(write, task, dependsOn);
+  await task.update({ ...values, version: task.version + 1 }, { transaction: write.transaction });
+  write.changed.add(task.id);
+};
+
 export const updateTask = async (
   userId: number,
   taskId: number,
@@ -174,37 +220,57 @@ export const updateTask = async (
   inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
     await assertVersion(write, task, input.version);
-    await assertRefs(write, input);
-    const { version: _version, dependsOn, trigger, ...fields } = input;
-    const values: Partial<TaskAttributes> = defined(fields);
-    if (trigger !== undefined) {
-      if (trigger === null) {
-        Object.assign(values, {
-          triggerKind: null,
-          triggerText: null,
-          triggerTaskId: null,
-          triggerFiredAt: null,
-        });
-      } else {
-        if (task.status !== 'parked') {
-          throw new BoardError('Only a parked card has a trigger', 'invalid');
-        }
-        if (trigger.kind === 'cardDone') {
-          if (trigger.taskId === task.id) {
-            throw new BoardError('A card cannot wait on itself', 'invalid');
-          }
-          await ownedBy(write, async (o) => Task.count(o), trigger.taskId, 'Card');
-        }
-        Object.assign(values, {
-          triggerKind: trigger.kind,
-          triggerText: trigger.text ?? null,
-          triggerTaskId: trigger.kind === 'cardDone' ? trigger.taskId : null,
-          triggerFiredAt: null,
-        } satisfies Partial<TaskAttributes>);
-      }
-    }
-    if (dependsOn !== undefined) await setDependencies(write, task, dependsOn);
-    await task.update({ ...values, version: task.version + 1 }, { transaction: write.transaction });
-    write.changed.add(task.id);
+    const { version: _version, ...fields } = input;
+    await applyFields(write, task, fields);
     return viewOfTask(userId, task, write.transaction);
   });
+
+export interface AgentTaskChanges {
+  // the version the agent last read; required with `notes`, ignored without
+  version?: number | undefined;
+  fields: TaskFields;
+  todos: TodoChanges;
+}
+
+/*
+ * update_task: an agent's change to a card it may edit (permission.ts assertMayEdit): its fields
+ * and its checklist in one write. A card the agent does not see is "not found". Fields other than
+ * notes are written onto the latest row inside the lock, with no version. `notes` needs the version
+ * the agent last read, and a card that has been written since refuses it with 409 and the card as
+ * it is now, so neither the agent nor the owner overwrites the other's notes unseen. The checklist
+ * never touches the card's row, so ticking a step never makes that notes version stale.
+ */
+export const updateTaskAsAgent = async (
+  userId: number,
+  actor: Extract<MoveActor, { kind: 'agent' }>,
+  taskId: number,
+  changes: AgentTaskChanges,
+): Promise<{ task: TaskView; todos: Array<TaskTodoView> }> => {
+  const result = await inBoardTransaction(userId, async (write) => {
+    const task = await lockTask(write, taskId);
+    await assertSees(userId, actor.agentId, taskId);
+    await assertMayEdit(write, actor, task);
+    if (changes.fields.notes !== undefined) {
+      if (changes.version === undefined) {
+        throw new BoardError(
+          'Editing notes needs the version you last read: call read_task and pass its version',
+          'invalid',
+        );
+      }
+      if (changes.version !== task.version) {
+        throw await taskConflict(
+          write,
+          task,
+          `The card changed since version ${changes.version}; your notes edit was not saved`,
+        );
+      }
+    }
+    if (Object.keys(defined(changes.fields)).length > 0) {
+      await applyFields(write, task, changes.fields);
+    }
+    const todos = await applyTodoChanges(write, task.id, changes.todos);
+    return { task: await viewOfTask(userId, task, write.transaction), todos };
+  });
+  publishTodos(userId, result.todos);
+  return result;
+};

@@ -1,0 +1,129 @@
+import { Op } from 'sequelize';
+import type { WhereOptions } from 'sequelize';
+import BoardPlan from '../../database/models/BoardPlan';
+import Task from '../../database/models/Task';
+import type {
+  BoardPlanView,
+  TaskEventView,
+  TaskStatus,
+  TaskTodoView,
+  TaskView,
+} from '../../../shared/validation/Board';
+import { BoardError } from './errors';
+import { findHistory } from './reads';
+import { findTodos } from './todos';
+import { viewOfPlan, viewOfTask, viewsOfTasks } from './views';
+import { assertSees, sightOf } from './visibility';
+
+/*
+ * What an agent reads of the board (read_board, read_task): only the cards it sees
+ * (visibility.ts). A card it does not see is "not found", exactly as a missing one.
+ */
+
+export interface BoardFilter {
+  projectId?: number | 'none' | undefined;
+  planId?: number | undefined;
+  status?: TaskStatus | undefined;
+}
+
+export interface AgentBoard {
+  plans: Array<BoardPlanView>;
+  // the visible cards matching the filter, by id; without a `status` filter the closed ones (done,
+  // cancelled) are left out and counted
+  tasks: Array<TaskView>;
+  closed: number;
+  // the statuses the agent holds a grant on
+  granted: Array<TaskStatus>;
+}
+
+const CLOSED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
+
+export const readBoardAs = async (
+  userId: number,
+  agentId: number,
+  filter: BoardFilter,
+): Promise<AgentBoard> => {
+  const sight = await sightOf(userId, agentId);
+  const scope: WhereOptions = {
+    userId,
+    ...(filter.projectId === undefined
+      ? {}
+      : { projectId: filter.projectId === 'none' ? { [Op.is]: null } : filter.projectId }),
+  };
+  const visible = { id: { [Op.in]: [...sight.ids] } };
+  const [plans, tasks, closed] = await Promise.all([
+    BoardPlan.findAll({
+      where: filter.planId === undefined ? scope : { ...scope, id: filter.planId },
+      order: [['id', 'ASC']],
+    }),
+    Task.findAll({
+      where: {
+        ...scope,
+        ...visible,
+        ...(filter.planId === undefined ? {} : { planId: filter.planId }),
+        ...(filter.status === undefined
+          ? { status: { [Op.notIn]: [...CLOSED] } }
+          : { status: filter.status }),
+      },
+      order: [['id', 'ASC']],
+    }),
+    filter.status === undefined
+      ? Task.count({
+          where: {
+            ...scope,
+            ...visible,
+            ...(filter.planId === undefined ? {} : { planId: filter.planId }),
+            status: { [Op.in]: [...CLOSED] },
+          },
+        })
+      : 0,
+  ]);
+  return {
+    plans: plans.map(viewOfPlan),
+    tasks: await viewsOfTasks(userId, tasks),
+    closed,
+    granted: [...sight.granted],
+  };
+};
+
+export interface AgentTaskDetail {
+  task: TaskView;
+  // the cards it waits on; the title is left out for a card the agent does not itself see
+  dependencies: Array<{ id: number; status: TaskStatus; title: string | null }>;
+  todos: Array<TaskTodoView>;
+  history: Array<TaskEventView>;
+  granted: Array<TaskStatus>;
+}
+
+export const readTaskAs = async (
+  userId: number,
+  agentId: number,
+  taskId: number,
+): Promise<AgentTaskDetail> => {
+  const sight = await assertSees(userId, agentId, taskId);
+  const row = await Task.findOne({ where: { id: taskId, userId } });
+  if (row === null) throw new BoardError('Card not found', 'notFound');
+  const task = await viewOfTask(userId, row);
+  const [needed, todos, history] = await Promise.all([
+    task.dependsOn.length === 0
+      ? []
+      : Task.findAll({
+          attributes: ['id', 'status', 'title'],
+          where: { userId, id: { [Op.in]: task.dependsOn } },
+          order: [['id', 'ASC']],
+        }),
+    findTodos(userId, taskId),
+    findHistory(userId, taskId),
+  ]);
+  return {
+    task,
+    dependencies: needed.map(({ id, status, title }) => ({
+      id,
+      status,
+      title: sight.ids.has(id) ? title : null,
+    })),
+    todos,
+    history,
+    granted: [...sight.granted],
+  };
+};
