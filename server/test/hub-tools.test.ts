@@ -1317,9 +1317,9 @@ describe('library changes wait for the owner', () => {
       expect(approved.json.proposed).toEqual(expected);
       expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
       if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
-      expect(
-        await toldOf(run.sessionId, `Your change ${id} to ${c.kind}`),
-      ).toContain(`was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`);
+      expect(await toldOf(run.sessionId, `Your change ${id} to ${c.kind}`)).toContain(
+        `was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`,
+      );
 
       const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
       expect(again.map((answer) => answer.status)).toEqual([409, 409]);
@@ -1344,7 +1344,9 @@ describe('library changes wait for the owner', () => {
       {
         stage: async (w, call) => {
           const role = await created(w.user, 'role', { name: 'qa' });
-          const id = changeId(await call('write_role', { roleId: role, reason: 'r', name: 'Testers' }));
+          const id = changeId(
+            await call('write_role', { roleId: role, reason: 'r', name: 'Testers' }),
+          );
           await h.api(w.user, 'PUT', `/api/v1/roles/${role}`, { name: 'Quality' });
           return { id, item: async () => itemFields(w.user, 'role', role) };
         },
@@ -1600,7 +1602,11 @@ describe('library changes wait for the owner', () => {
       ],
       ['write_role', { reason: 'r', name: 'A' }, 'name: you already have a role named A'],
       ['write_role', { reason: 'r' }, 'name'],
-      ['write_role', { roleId: theirRole, reason: 'r', name: 'mine' }, `No such role: ${theirRole}`],
+      [
+        'write_role',
+        { roleId: theirRole, reason: 'r', name: 'mine' },
+        `No such role: ${theirRole}`,
+      ],
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);
@@ -1819,7 +1825,10 @@ describe('library changes wait for the owner', () => {
       'Write plainly.',
     );
     expect(
-      await toldOf(run.sessionId, `Your change ${id} to rule Tone was approved and applied; it is now rule ${rule}.`),
+      await toldOf(
+        run.sessionId,
+        `Your change ${id} to rule Tone was approved and applied; it is now rule ${rule}.`,
+      ),
     ).toStartWith('<hub-message>');
     const pushed = await until(() => {
       const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');

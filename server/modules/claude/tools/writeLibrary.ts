@@ -178,6 +178,10 @@ export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof run
   );
 
 export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>
-  tool('write_role', WRITE_ROLE_DESCRIPTION, roleInput, async ({ roleId, reason: why, ...fields }) =>
-    submit(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
+  tool(
+    'write_role',
+    WRITE_ROLE_DESCRIPTION,
+    roleInput,
+    async ({ roleId, reason: why, ...fields }) =>
+      submit(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
   );

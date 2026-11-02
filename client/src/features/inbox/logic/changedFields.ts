@@ -102,15 +102,13 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
 };
 
 /** The long text each kind keeps beside its other fields, shown as a diff; a role has none. */
-const textKeys: Record<
-  LibraryChangeKind,
-  { key: 'definition' | 'content'; label: string } | null
-> = {
-  agent: { key: 'definition', label: 'Definition' },
-  rule: { key: 'content', label: 'Content' },
-  runbook: { key: 'content', label: 'Content' },
-  role: null,
-};
+const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label: string } | null> =
+  {
+    agent: { key: 'definition', label: 'Definition' },
+    rule: { key: 'content', label: 'Content' },
+    runbook: { key: 'content', label: 'Content' },
+    role: null,
+  };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */
 const flat = (fields: LibraryChangeFields): Record<string, unknown> => {

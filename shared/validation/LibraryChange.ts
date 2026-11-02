@@ -85,10 +85,7 @@ export const RoleChangeFieldsSchema = v.object({
 export type RunbookChangeFields = v.InferOutput<typeof RunbookChangeFieldsSchema>;
 export type RoleChangeFields = v.InferOutput<typeof RoleChangeFieldsSchema>;
 export type LibraryChangeFields =
-  | AgentChangeFields
-  | RuleChangeFields
-  | RunbookChangeFields
-  | RoleChangeFields;
+  AgentChangeFields | RuleChangeFields | RunbookChangeFields | RoleChangeFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is

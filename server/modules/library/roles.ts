@@ -52,7 +52,10 @@ export const saveRole = async (
 ): Promise<Role> => {
   const fields = v.parse(RoleInputSchema, input);
   try {
-    return await Role.create({ ...fields, userId }, transaction === undefined ? {} : { transaction });
+    return await Role.create(
+      { ...fields, userId },
+      transaction === undefined ? {} : { transaction },
+    );
   } catch (error) {
     throw nameTaken('role', error);
   }

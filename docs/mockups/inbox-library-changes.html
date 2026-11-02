@@ -1628,7 +1628,9 @@
             parts.push(s);
           });
           if (it.text) parts.push(it.text.label.toLowerCase() + ' ' + pmText(counts(it)));
-          return it.target.kind + ' ' + it.target.name + (parts.length ? ': ' + parts.join(', ') : '');
+          return (
+            it.target.kind + ' ' + it.target.name + (parts.length ? ': ' + parts.join(', ') : '')
+          );
         }
 
         /* a little highlighting for the code in the review diff */
