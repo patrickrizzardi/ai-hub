@@ -1,4 +1,6 @@
 import * as v from 'valibot';
+import { dependencyGates } from './Board';
+import type { DependencyGate } from './Board';
 
 /*
  * The hub's own settings: one value each for the whole hub, every agent and every user, stored in
@@ -20,6 +22,11 @@ import * as v from 'valibot';
  *                      nothing to explain it, before the hub tells the session once per run
  *                      (claude/cacheMiss.ts); 0 turns the notice off, and every request's numbers
  *                      are still recorded
+ *
+ * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
+ *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
+ *                      choice, not a number, so it sits beside the numeric settings
+ *                      (hubChoiceSpecs) and follows the same order: stored, environment, default
  *
  * A run is one message to the agent's closing reply (the code calls it a turn).
  *
@@ -84,6 +91,23 @@ export const hubSettingSpecs = {
   },
 } as const satisfies Record<string, SettingSpec>;
 
+// The settings that pick one of a list instead of a number. Same sources and order as the numeric
+// ones; a stored or environment value outside the list is ignored with a warning.
+export const hubChoiceSpecs = {
+  taskDependencyGate: {
+    env: 'HUB_TASK_DEPENDENCY_GATE',
+    fallback: 'done',
+    options: dependencyGates,
+  },
+} as const satisfies Record<
+  string,
+  { env: string; fallback: DependencyGate; options: ReadonlyArray<DependencyGate> }
+>;
+
+export type HubChoiceName = keyof typeof hubChoiceSpecs;
+
+export const hubChoiceNames = Object.keys(hubChoiceSpecs) as Array<HubChoiceName>;
+
 export type HubSettingName = keyof typeof hubSettingSpecs;
 
 export const hubSettingNames = Object.keys(hubSettingSpecs) as Array<HubSettingName>;
@@ -118,6 +142,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   contextNudgeTokens: v.optional(v.nullable(settingValue('contextNudgeTokens'))),
   stallSeconds: v.optional(v.nullable(settingValue('stallSeconds'))),
   cacheMissTokens: v.optional(v.nullable(settingValue('cacheMissTokens'))),
+  taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
 });
 
 export type HubSettingsPatch = v.InferOutput<typeof HubSettingsPatchSchema>;
@@ -134,6 +159,14 @@ export const HubSettingSchema = v.object({
   fallback: v.number(),
 });
 
+// A choice setting as GET and PATCH return it, in the numeric settings' shape with a text value.
+export const HubChoiceSettingSchema = v.object({
+  value: v.picklist(dependencyGates),
+  source: v.picklist(['stored', 'environment', 'default']),
+  stored: v.nullable(v.picklist(dependencyGates)),
+  fallback: v.picklist(dependencyGates),
+});
+
 // GET /api/v1/settings and the answer to a PATCH: every setting, and when the row last changed.
 export const HubSettingsSchema = v.object({
   maxRunningSessions: HubSettingSchema,
@@ -142,11 +175,14 @@ export const HubSettingsSchema = v.object({
   contextNudgeTokens: HubSettingSchema,
   stallSeconds: HubSettingSchema,
   cacheMissTokens: HubSettingSchema,
+  taskDependencyGate: HubChoiceSettingSchema,
   updatedAt: v.string(),
 });
 
 export type HubSetting = v.InferOutput<typeof HubSettingSchema>;
+export type HubChoiceSetting = v.InferOutput<typeof HubChoiceSettingSchema>;
 export type HubSettingsView = v.InferOutput<typeof HubSettingsSchema>;
 
 // The values in force, the shape everything in the hub that needs a setting reads.
-export type HubSettingValues = Record<HubSettingName, number>;
+export type HubSettingValues = Record<HubSettingName, number> &
+  Record<HubChoiceName, DependencyGate>;
