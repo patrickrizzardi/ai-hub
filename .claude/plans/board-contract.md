@@ -75,9 +75,12 @@ handling parked cards).
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
   projectId, planId, assignedAgentId, exitTest, links, dependsOn, trigger. It returns the task.
-- `POST /tasks/:id/move` takes `{ version, to, reason?, blockedBy? }` and returns the task. Reason
-  is required for blocked; `blockedBy` defaults to `lead` and is `patrick` only when the mover
-  asks for it.
+- `POST /tasks/:id/move` takes `{ version, to, reason?, blockedBy?, decision? }` and returns the
+  task. Reason is required for blocked; `blockedBy` defaults to `lead` and is `patrick` only when
+  the mover asks for it. `decision` (`approved` | `rejected`) is the owner's answer to a
+  `blockedBy: patrick` card: required when such a card moves to inProgress, refused anywhere
+  else, and `rejected` requires `reason` as the owner's note. The history note reads `Approved` or
+  `Rejected: <note>`.
 - `POST /tasks/:id/todos`, `PATCH /todos/:id`, `DELETE /todos/:id` manage the checklist and return
   the todo (the delete returns `{ id, taskId }`).
 - `GET /plans/:id` returns one plan with its body. `POST /plans`, `PATCH /plans/:id`
@@ -124,7 +127,8 @@ one of these holds:
 - **Answering a wait:** when the owner moves a `blockedBy: patrick` card out of blocked, the session
   that moved it into blocked gets it back (`acceptedSessionId`, when that session still exists
   and runs the assignee's agent and the card goes to inProgress) and is woken with the owner's
-  reason as the answer, whether or not it watches the card. Watchers are woken as usual.
+  decision as the answer ("Patrick approved #6 …", or "Patrick rejected #6 …: <note>"), whether or
+  not it watches the card. Watchers are woken as usual.
 
 ## Hub tools (attach-granted: Patrick ticks them per agent in the Library)
 

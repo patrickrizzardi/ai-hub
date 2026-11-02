@@ -65,7 +65,13 @@ backlog, queued, in progress, needs review, in review, blocked, parked, done, ca
   card is highlighted on the board and also shows in the Inbox (Patrick, 1 Nov). The Inbox reads
   those cards live (status blocked, blockedBy patrick); nothing is added to the library changes
   table or its kinds, so the Inbox already in prod is untouched. He answers on the card or in the
-  Inbox, and either sends the same move. Anything that an existing plan or fact can
+  Inbox, and either sends the same move.
+- Answering a waiting card works like approving an author's change in the Inbox (Patrick, 1 Nov):
+  Approve sends an approval back with no text; Reject opens a box for his note, and the note goes
+  back with the rejection. Either returns the card to in progress and wakes the agent that asked.
+  So an agent blocking on Patrick asks for an approve-or-reject decision phrased so that Approve
+  alone is a complete answer ("Order the Noctua fan, $34", not "which fan?"). In the Inbox these
+  are the Approvals kind. Anything that an existing plan or fact can
   settle never goes to Patrick.
 - Parked holds a trigger (text, plus a kind). The planning tool reviews parked items that fall in
   a plan's scope. A parked card whose trigger fires returns to backlog, marked fired.
