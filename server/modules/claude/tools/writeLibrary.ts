@@ -9,8 +9,11 @@ import type { HubOps, ToolText } from './contract';
 
 /*
  * write_agent, write_rule, write_runbook and write_role: propose a new agent, rule, runbook or role
- * of the caller's user's, or a change to one (for a role, a new name: a role has nothing else, and
- * no tool deletes one). None of them changes the library. Each call records a change request
+ * of the caller's user's, or a change to one (for a role, a new name: a role has nothing else; the
+ * delete tools are deleteLibrary.ts). write_project proposes one thing only, a new one-line
+ * description for an existing project: no new project, no new name, nothing about where it lives
+ * or what account it runs on, since those decide what code an agent runs and stay the owner's.
+ * None of them changes the library. Each call records a change request
  * for the owner (sessions/hubLibraryWrite.ts, library/changes.ts) and returns at once with its
  * number; the owner approves or rejects it from the Inbox, the hub applies an approved one, and the
  * proposing session is sent a hub message with the decision (sessions/changeDecisions.ts). A field
@@ -41,6 +44,8 @@ export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's librar
 export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role shows the roles and their ids). ${APPROVAL} ${ROLE_MEANING} A role has only a name: who holds it and what it carries are set from the other side, with roleIds on write_agent, write_rule and write_runbook. A new role needs a name. Roles are narrow groups with strict boundaries; check read_role first so you don't duplicate one (two names that differ only in case are one role). A role you propose has no id until the owner approves it; the approval message tells you its id, then use it in roleIds on write_agent, write_rule or write_runbook. To delete a role, use delete_role.`;
 
 export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook shows the runbooks and their ids). ${APPROVAL} A new runbook needs name, description and content. ${ROLES} ${EXCLUDE}`;
+
+export const WRITE_PROJECT_DESCRIPTION = `Propose a new one-line description for one of the owner's projects (give its projectId; list_projects shows the projects, their ids and their descriptions now). It changes the description and nothing else: it cannot create, rename or delete a project, or change where it lives or the account it runs on. An empty description clears it. Nothing changes when you call it: the change is submitted to the owner, who approves or rejects it, and only an approved change is applied. The call returns at once, saying "Submitted as change N for the owner's approval", and you will get a message with the decision later, so carry on with your work meanwhile. Proposing again for the same project while your earlier change to it still waits replaces that earlier change, so the owner has one inbox item for it, your newest version.`;
 
 const targetId = (what: string): z.ZodOptional<z.ZodNumber> =>
   z
@@ -146,6 +151,14 @@ const roleInput = {
   name: z.string().optional().describe("The role's name; for a new role, required"),
 };
 
+const projectInput = {
+  projectId: z.number().int().positive().describe('The project whose description to change'),
+  reason,
+  description: z
+    .string()
+    .describe("The project's new description: one line, at most 255 characters; empty clears it"),
+};
+
 const submit = async (ops: HubOps, proposal: LibraryChangeProposal): Promise<ToolText> => {
   try {
     const { changeId, replacedChangeId } = await ops.proposeLibraryChange(proposal);
@@ -195,4 +208,13 @@ export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleIn
     roleInput,
     async ({ roleId, reason: why, ...fields }) =>
       submit(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
+  );
+
+export const writeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof projectInput>> =>
+  tool(
+    'write_project',
+    WRITE_PROJECT_DESCRIPTION,
+    projectInput,
+    async ({ projectId, reason: why, description }) =>
+      submit(ops, { kind: 'project', targetId: projectId, reason: why, fields: { description } }),
   );

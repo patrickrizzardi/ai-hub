@@ -31,7 +31,8 @@ export const claudeTools = [
  * along a delegate line, read the org chart, read the owner's agents, roles, rules and runbooks,
  * list the owner's projects (list_projects), and
  * propose changes to them, or deleting them, that apply only once the owner approves (write_agent,
- * write_rule, write_runbook, write_role, delete_agent, delete_rule, delete_runbook, delete_role;
+ * write_rule, write_runbook, write_role, write_project for a project's description only,
+ * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan, watch,
  * unwatch;
@@ -71,6 +72,7 @@ export const hubTools = [
   'mcp__hub__wait_for_agents',
   'mcp__hub__watch',
   'mcp__hub__write_agent',
+  'mcp__hub__write_project',
   'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
@@ -107,6 +109,7 @@ export const attachedHubTools = [
   'mcp__hub__view_org',
   'mcp__hub__watch',
   'mcp__hub__write_agent',
+  'mcp__hub__write_project',
   'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',

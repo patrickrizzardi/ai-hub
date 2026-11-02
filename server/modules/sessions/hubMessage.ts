@@ -127,7 +127,7 @@ export const handoverMessage = (
 
 /*
  * The owner's decision on a library change the agent proposed (write_agent, write_rule,
- * write_runbook, write_role; changeDecisions.ts): approved and applied, naming the item's id (for a
+ * write_runbook, write_role, write_project; changeDecisions.ts): approved and applied, naming the item's id (for a
  * create, the id it was just given, which the agent then uses: a new role's id in roleIds), or
  * rejected, with the owner's note when they wrote one. `name` is the item's name once applied, or
  * for a rejection the name it had; `itemId` the item's id once applied, null for a rejection.

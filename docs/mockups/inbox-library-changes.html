@@ -1557,6 +1557,52 @@
             },
           },
           {
+            id: 'c10',
+            kind: 'change',
+            proposer: 'Planner',
+            age: '9h',
+            ago: '9h ago',
+            unread: true,
+            status: 'open',
+            stale: false,
+            op: 'update',
+            target: { kind: 'project', name: 'ai-hub' },
+            session: 'Project notes',
+            reason:
+              'The task board landed in this project, and agents picking a project read this line first.',
+            fields: [
+              {
+                label: 'Description',
+                kind: 'text',
+                before: 'The agent hub: sessions, the library and the inbox',
+                after: 'The agent hub: sessions, the library, the inbox and the task board',
+              },
+            ],
+          },
+          {
+            id: 'c11',
+            kind: 'change',
+            proposer: 'Planner',
+            age: '10h',
+            ago: '10h ago',
+            unread: false,
+            status: 'open',
+            stale: false,
+            op: 'update',
+            target: { kind: 'project', name: 'site' },
+            session: 'Project notes',
+            reason:
+              'This project has no description, so agents cannot tell it from the hub when they pick one.',
+            fields: [
+              {
+                label: 'Description',
+                kind: 'text',
+                before: '',
+                after: 'The marketing site: the landing page, pricing and the docs',
+              },
+            ],
+          },
+          {
             id: 'd1',
             kind: 'change',
             proposer: 'Agent Author',
@@ -2070,8 +2116,9 @@
             a = '<span class="tchip m">' + esc(f.after) + '</span>';
           } else {
             var ws = wordSegs(f.before, f.after);
-            b = ws ? marked(ws[0], 'wd') : esc(f.before);
-            a = ws ? marked(ws[1], 'wa') : esc(f.after);
+            var none = '<span class="none">None</span>';
+            b = ws ? marked(ws[0], 'wd') : f.before === '' ? none : esc(f.before);
+            a = ws ? marked(ws[1], 'wa') : f.after === '' ? none : esc(f.after);
           }
           return (
             '<div class="frow" role="row"><span class="fk" role="rowheader">' +

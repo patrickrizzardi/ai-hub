@@ -5,13 +5,17 @@ import { RoleDeleteImpactSchema } from './RoleImpact';
 import { RuleTriggerSchema } from './Rule';
 
 /*
- * A library change request (libraryChanges, migrations 50, 51 and 53; server/modules/library/
+ * A library change request (libraryChanges, migrations 50, 51, 53 and 56; server/modules/library/
  * changes.ts): an agent holding write_agent, write_rule, write_runbook or write_role proposes a new
  * agent, rule, runbook or role, or a change to one, and an agent holding delete_agent, delete_rule,
  * delete_runbook or delete_role proposes deleting one; nothing is applied until the owner approves
  * it. A role has only a name, so its change is a create or a rename; who holds a role is set from
- * the other side (roleIds on an agent, a rule or a runbook). The owner decides from the
- * Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
+ * the other side (roleIds on an agent, a rule or a runbook). An agent holding write_project proposes
+ * a new one-line description for one of the owner's projects and nothing else: a project request is
+ * only ever an update (libraryChanges_project_update_only), its name rides along unchanged so the
+ * owner sees which project it is, and where a project lives stays the owner's alone. A rename of
+ * the project since makes the request stale, as any change to the item does. The owner decides
+ * from the Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
  * against `proposed` (every field the item will have once applied). An approval re-reads the item
  * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
  * longer what the item would become; the request then stays pending and the owner can reject it.
@@ -41,11 +45,13 @@ import { RuleTriggerSchema } from './Rule';
  * are ISO text, as they arrive in JSON.
  */
 
-export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role'] as const;
+export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role', 'project'] as const;
 export const libraryChangeOperations = ['create', 'update', 'delete'] as const;
 export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
+// The kinds a delete tool may propose removing; a project is never deleted by request.
+export type LibraryDeletableKind = Exclude<LibraryChangeKind, 'project'>;
 export type LibraryChangeOperation = (typeof libraryChangeOperations)[number];
 export type LibraryChangeStatus = (typeof libraryChangeStatuses)[number];
 
@@ -89,10 +95,25 @@ export const RoleChangeFieldsSchema = v.object({
   name: v.string(),
 });
 
+/*
+ * A project as a change shows it: its name, which a request never changes and which tells the owner
+ * which project it is, and its one-line description, the one field write_project sets. Checked with
+ * the project's own REST update schema (Project.ts ProjectUpdateSchema).
+ */
+export const ProjectChangeFieldsSchema = v.object({
+  name: v.string(),
+  description: v.string(),
+});
+
 export type RunbookChangeFields = v.InferOutput<typeof RunbookChangeFieldsSchema>;
 export type RoleChangeFields = v.InferOutput<typeof RoleChangeFieldsSchema>;
+export type ProjectChangeFields = v.InferOutput<typeof ProjectChangeFieldsSchema>;
 export type LibraryChangeFields =
-  AgentChangeFields | RuleChangeFields | RunbookChangeFields | RoleChangeFields;
+  | AgentChangeFields
+  | RuleChangeFields
+  | RunbookChangeFields
+  | RoleChangeFields
+  | ProjectChangeFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is
@@ -186,6 +207,15 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     stale: v.boolean(),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
+  v.object({
+    ...LibraryChangeEntrySchema.entries,
+    kind: v.literal('project'),
+    base: v.nullable(ProjectChangeFieldsSchema),
+    proposed: ProjectChangeFieldsSchema,
+    current: v.nullable(ProjectChangeFieldsSchema),
+    stale: v.boolean(),
+    impact: v.nullable(LibraryDeleteImpactSchema),
+  }),
 ]);
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
@@ -225,8 +255,9 @@ type Given<T> = { [K in keyof T]?: T[K] | undefined };
 /*
  * What a write tool hands the hub (server/modules/claude/tools/writeLibrary.ts): the item, by id
  * for an update and null for a create, why, and the fields it sets. A rule's trigger arrives as its
- * kind with the globs beside it. roleIds, on every kind, is the whole list of the owner's roles the
- * item has after the change; left out it keeps the item's roles, or for a create gives it none.
+ * kind with the globs beside it. roleIds, on every kind but a role or a project, is the whole list of
+ * the owner's roles the item has after the change; left out it keeps the item's roles, or for a
+ * create gives it none. A project is always an update by id, and its description is all it gives.
  */
 export type LibraryChangeProposal = { targetId: number | null; reason: string } & (
   | { kind: 'agent'; fields: Given<AgentChangeFields> }
@@ -239,6 +270,7 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
     }
   | { kind: 'runbook'; fields: Given<RunbookChangeFields> }
   | { kind: 'role'; fields: Given<RoleChangeFields> }
+  | { kind: 'project'; targetId: number; fields: Pick<ProjectChangeFields, 'description'> }
 );
 
 /*
@@ -246,7 +278,7 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
  * and why. Nothing is deleted until the owner approves.
  */
 export interface LibraryDeleteProposal {
-  kind: LibraryChangeKind;
+  kind: LibraryDeletableKind;
   targetId: number;
   reason: string;
 }

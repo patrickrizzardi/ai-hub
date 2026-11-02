@@ -9,11 +9,12 @@ import type { HubOps, LibraryRef, LibraryRoleEntry, LibraryRoleListEntry } from 
  * the library's own role data (sessions/hubLibrary.ts). An agent proposing to put an agent, a rule
  * or a runbook on a role (write_agent, write_rule, write_runbook) reads it here first. Granted by
  * attaching it to the agent (shared/validation/Claude.ts attachedHubTools). Changes nothing; a new
- * role or a new name for one is proposed with write_role (writeLibrary.ts), and no tool deletes one.
+ * role or a new name for one is proposed with write_role (writeLibrary.ts), and deleting one with
+ * delete_role (deleteLibrary.ts).
  */
 
 export const READ_ROLE_DESCRIPTION =
-  "Read the roles in the owner's library. A role groups agents, rules and runbooks that belong together: every agent holding a role gets every rule and runbook the role carries, automatically, unless that agent excludes one. With no roleId it lists every role: its roleId, its name, how many agents hold it and how many rules and runbooks it carries. With a roleId it names the agents that hold it and the rules and runbooks it carries. Check a role here before you propose putting an agent, a rule or a runbook on it, so you know who it would reach. Read-only: it changes nothing. To propose a new role or a new name for one, use write_role, which waits for the owner's approval; no tool deletes a role.";
+  "Read the roles in the owner's library. A role groups agents, rules and runbooks that belong together: every agent holding a role gets every rule and runbook the role carries, automatically, unless that agent excludes one. With no roleId it lists every role: its roleId, its name, how many agents hold it and how many rules and runbooks it carries. With a roleId it names the agents that hold it and the rules and runbooks it carries. Check a role here before you propose putting an agent, a rule or a runbook on it, so you know who it would reach. Read-only: it changes nothing. To propose a new role or a new name for one, use write_role, which waits for the owner's approval; to propose deleting one, use delete_role.";
 
 const inputSchema = {
   roleId: z

@@ -620,6 +620,7 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__view_org',
         'mcp__hub__watch',
         'mcp__hub__write_agent',
+        'mcp__hub__write_project',
         'mcp__hub__write_role',
         'mcp__hub__write_rule',
         'mcp__hub__write_runbook',
@@ -1058,6 +1059,7 @@ describe('library changes wait for the owner', () => {
     'mcp__hub__delete_rule',
     'mcp__hub__delete_runbook',
     'mcp__hub__write_agent',
+    'mcp__hub__write_project',
     'mcp__hub__write_role',
     'mcp__hub__write_rule',
     'mcp__hub__write_runbook',
@@ -1083,6 +1085,7 @@ describe('library changes wait for the owner', () => {
     rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
     runbook: ['name', 'description', 'content', 'roleIds'],
     role: ['name'],
+    project: ['name', 'description'],
   } as const;
 
   type Kind = keyof typeof FIELDS;
@@ -1092,6 +1095,7 @@ describe('library changes wait for the owner', () => {
     rule: 'rules',
     runbook: 'runbooks',
     role: 'roles',
+    project: 'projects',
   };
 
   // The item's fields a change shows and sets, read over its own REST GET.
@@ -1105,7 +1109,7 @@ describe('library changes wait for the owner', () => {
     return Object.fromEntries(FIELDS[kind].map((field) => [field, read.json[field]]));
   };
 
-  // A session of a further agent of the user's holding the four write tools and the four delete tools.
+  // A session of a further agent of the user's holding the five write tools and the four delete tools.
   const writer = async (w: World, name = 'Writer'): Promise<{ run: Run; call: Call }> => {
     const agentId = await extraAgent(w, name, ['Read', ...WRITE_TOOLS]);
     const run = await startOwn(w.user, agentId, w.alpha, `write as ${name} ${crypto.randomUUID()}`);
@@ -1178,6 +1182,33 @@ describe('library changes wait for the owner', () => {
     created(w.user, 'role', { name });
 
   const applyCases: Array<[string, ApplyCase]> = [
+    [
+      "a project's description, trimmed, its name kept",
+      {
+        kind: 'project',
+        tool: 'write_project',
+        existing: async (w) => Promise.resolve(w.alpha),
+        input: (id) => ({ projectId: id, reason: 'agents pick by it', description: '  Billing  ' }),
+        expected: (before) => ({ ...before, description: 'Billing' }),
+      },
+    ],
+    [
+      "a project's description cleared",
+      {
+        kind: 'project',
+        tool: 'write_project',
+        existing: async (w) => {
+          const put = await h.api(w.user, 'PUT', `/api/v1/projects/${w.beta}`, {
+            name: 'beta',
+            description: 'Old',
+          });
+          expect(put.status).toBe(200);
+          return w.beta;
+        },
+        input: (id) => ({ projectId: id, reason: 'it was wrong', description: '' }),
+        expected: (before) => ({ ...before, description: '' }),
+      },
+    ],
     [
       'a new role',
       {
@@ -1345,7 +1376,9 @@ describe('library changes wait for the owner', () => {
   // an approval writing other fields than the request's `proposed`, or losing a field the tool left
   // out (a rule's roles, an agent's projects); a rule's or runbook's roleIds not applied, or added
   // to instead of replacing the list; a role created without the name rules its REST create
-  // applies, or a rename (in another case) refused as its own name taken; the proposer not told the
+  // applies, or a rename (in another case) refused as its own name taken; a project's description
+  // not trimmed as its REST update trims it, an empty one not clearing it, or its name changed with
+  // it; the proposer not told the
   // id the item has once applied, so a new role cannot be used in roleIds; a create not given the
   // defaults the REST create gives; the request not marked approved with what it made, or approved twice, or rejected after
   // its approval applied.
@@ -1399,6 +1432,23 @@ describe('library changes wait for the owner', () => {
   }
 
   const refusalCases: Array<[string, RefusalCase]> = [
+    [
+      'a project the owner described since',
+      {
+        stage: async (w, call) => {
+          const id = changeId(
+            await call('write_project', { projectId: w.alpha, reason: 'r', description: 'Mine' }),
+          );
+          await h.api(w.user, 'PUT', `/api/v1/projects/${w.alpha}`, {
+            name: 'alpha',
+            description: 'Owner',
+          });
+          return { id, item: async () => itemFields(w.user, 'project', w.alpha) };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
     [
       'a rule the owner edited since its delete was proposed',
       {
@@ -1675,7 +1725,8 @@ describe('library changes wait for the owner', () => {
   // item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that
   // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
   // change, a name the owner already uses (for a role, in any case), another user's role on a
-  // rule or runbook, or as the role to rename) reaching the
+  // rule or runbook, or as the role to rename, or as the project to describe, or a project
+  // description on two lines) reaching the
   // Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in
   // another order included) filed for a decision; the refusal not naming what it refused.
   test('a proposal the library would refuse is refused at once and files nothing', async () => {
@@ -1735,6 +1786,22 @@ describe('library changes wait for the owner', () => {
       ['delete_rule', { ruleId: theirs, reason: 'r' }, `No such rule: ${theirs}`],
       ['delete_agent', { agentId: 999_999_999, reason: 'r' }, 'No such agent: 999999999'],
       ['delete_role', { roleId: theirRole, reason: '  ' }, 'reason'],
+      [
+        'write_project',
+        { projectId: other.alpha, reason: 'r', description: 'Mine now' },
+        `No such project: ${other.alpha}`,
+      ],
+      [
+        'write_project',
+        { projectId: 999_999_999, reason: 'r', description: 'd' },
+        'No such project: 999999999',
+      ],
+      [
+        'write_project',
+        { projectId: w.alpha, reason: 'r', description: 'two\nlines' },
+        'description',
+      ],
+      ['write_project', { projectId: w.alpha, reason: 'r', description: '  ' }, 'changes nothing'],
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);

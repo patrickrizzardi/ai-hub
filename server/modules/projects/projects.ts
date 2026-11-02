@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises';
+import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
@@ -178,10 +179,13 @@ export const failInterruptedClones = async (): Promise<number> => {
   return failed;
 };
 
+// The REST update, and an approved write_project request inside the approval's transaction
+// (library/changeKinds.ts).
 export const updateProject = async (
   userId: number,
   id: number,
   input: unknown,
+  transaction?: Transaction,
 ): Promise<Project> => {
   const { name, description } = v.parse(ProjectUpdateSchema, input);
   // a description left out of the body stays as stored
@@ -189,6 +193,7 @@ export const updateProject = async (
   const [count, [updated]] = await Project.update(fields, {
     where: { id, userId },
     returning: true,
+    ...(transaction === undefined ? {} : { transaction }),
   });
   if (count === 0 || updated === undefined) throw new LibraryError('No such project', 'notFound');
   return updated;
