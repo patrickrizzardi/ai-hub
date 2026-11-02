@@ -1,0 +1,92 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
+
+// A card on the task board (migration 51; shared/validation/Board.ts).
+export interface TaskAttributes {
+  id: number;
+  userId: number;
+  projectId: number | null;
+  planId: number | null;
+  title: string;
+  notes: string;
+  status: TaskStatus;
+  statusChangedAt: Date;
+  assignedAgentId: number | null;
+  acceptedSessionId: string | null;
+  exitTest: string | null;
+  links: Array<string>;
+  blockedBy: BlockedBy | null;
+  blockedReason: string | null;
+  triggerKind: TriggerKind | null;
+  triggerText: string | null;
+  triggerTaskId: number | null;
+  triggerFiredAt: Date | null;
+  dependencyFlag: boolean;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export default class Task
+  extends Model<TaskAttributes, Partial<TaskAttributes> & Pick<TaskAttributes, 'userId' | 'title'>>
+  implements TaskAttributes
+{
+  declare readonly id: number;
+  declare readonly userId: number;
+  declare readonly projectId: number | null;
+  declare readonly planId: number | null;
+  declare readonly title: string;
+  declare readonly notes: string;
+  declare readonly status: TaskStatus;
+  declare readonly statusChangedAt: Date;
+  declare readonly assignedAgentId: number | null;
+  declare readonly acceptedSessionId: string | null;
+  declare readonly exitTest: string | null;
+  declare readonly links: Array<string>;
+  declare readonly blockedBy: BlockedBy | null;
+  declare readonly blockedReason: string | null;
+  declare readonly triggerKind: TriggerKind | null;
+  declare readonly triggerText: string | null;
+  declare readonly triggerTaskId: number | null;
+  declare readonly triggerFiredAt: Date | null;
+  declare readonly dependencyFlag: boolean;
+  declare readonly version: number;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
+}
+
+Task.init(
+  {
+    id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
+    userId: { type: DataTypes.BIGINT, allowNull: false },
+    // projectId, planId, assignedAgentId, acceptedSessionId and triggerTaskId each pair with userId
+    // in a composite key, so they are the user's own
+    projectId: { type: DataTypes.BIGINT, allowNull: true },
+    planId: { type: DataTypes.BIGINT, allowNull: true },
+    title: { type: DataTypes.TEXT, allowNull: false },
+    notes: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'backlog' },
+    statusChangedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    assignedAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    acceptedSessionId: { type: DataTypes.UUID, allowNull: true },
+    exitTest: { type: DataTypes.TEXT, allowNull: true },
+    links: { type: DataTypes.ARRAY(DataTypes.TEXT), allowNull: false, defaultValue: [] },
+    blockedBy: { type: DataTypes.TEXT, allowNull: true },
+    blockedReason: { type: DataTypes.TEXT, allowNull: true },
+    triggerKind: { type: DataTypes.TEXT, allowNull: true },
+    triggerText: { type: DataTypes.TEXT, allowNull: true },
+    triggerTaskId: { type: DataTypes.BIGINT, allowNull: true },
+    triggerFiredAt: { type: DataTypes.DATE, allowNull: true },
+    dependencyFlag: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+    createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  {
+    modelName: 'Task', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'tasks',
+    timestamps: true,
+    sequelize,
+  },
+);

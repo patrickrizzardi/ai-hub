@@ -1,0 +1,297 @@
+import * as v from 'valibot';
+
+/*
+ * The task board (migration 51; server/modules/board/). Cards (tasks) move through one fixed
+ * status vocabulary; plans group them; todos are a worker's own steps on a card. Every row belongs
+ * to the signed-in user, and another user's row answers 404 like a missing one. Dates are ISO text
+ * on the wire. Every write answers with the whole row, which the client swaps into its state
+ * (.claude/rules/transport-and-state.md).
+ *
+ * Routes, under /api/v1:
+ *   GET    /board?project=<id>|none     BoardView; no param is the global board, `none` only cards
+ *                                       with no project
+ *   GET    /tasks/:id/history           TaskEventView[], oldest first
+ *   POST   /tasks                       TaskView; TaskCreateSchema
+ *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`)
+ *   POST   /tasks/:id/move              TaskView; TaskMoveSchema (carries `version`)
+ *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
+ *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
+ *   DELETE /todos/:id                   TaskTodoRemoved
+ *   POST   /plans                       BoardPlanView; BoardPlanCreateSchema
+ *   PATCH  /plans/:id                   BoardPlanView; BoardPlanUpdateSchema (carries `version`)
+ *   GET    /board/grants                BoardGrantView[]
+ *   PUT    /board/grants                BoardGrantView[]; the body is the whole list and replaces it
+ *
+ * Errors follow ErrorResponse.ts: 400 invalid input (a card, plan, agent or project the body
+ * names that is not the user's included), 404 a missing card, todo or plan, and 409 with
+ * `{ error, current }` for a stale `version`, a refused move or a dependency cycle, `current`
+ * being the fresh row (BoardConflictSchema), for the client to swap in.
+ *
+ * Moves: the owner may make any move, with two refusals that hold for every mover: a card does not
+ * move to the status it is in, and queued to inProgress is refused (409) while a dependsOn card is
+ * not at or past the gate (hubSettings.taskDependencyGate). A move to blocked needs a `reason`,
+ * and `blockedBy` is 'lead' unless the body says 'patrick'. Moving to parked needs no trigger; the
+ * trigger is set with PATCH while the card is parked. A parked card whose cardDone trigger card
+ * reaches done moves to backlog with triggerFiredAt set.
+ *
+ * Socket: rowUpdated kinds task (TaskView), taskTodo (TaskTodoView), taskTodoRemoved
+ * (TaskTodoRemoved) and boardPlan (BoardPlanView), for every row a write changed, including the
+ * rows a move changed as a side effect (RowUpdated.ts).
+ */
+
+export const taskStatuses = [
+  'backlog',
+  'queued',
+  'inProgress',
+  'needsReview',
+  'inReview',
+  'blocked',
+  'parked',
+  'done',
+  'cancelled',
+] as const;
+
+export type TaskStatus = (typeof taskStatuses)[number];
+
+// The order of the flow the dependency gate reads. Blocked, parked and cancelled sit outside it.
+const flowOrder: ReadonlyArray<TaskStatus> = [
+  'backlog',
+  'queued',
+  'inProgress',
+  'needsReview',
+  'inReview',
+  'done',
+];
+
+export const dependencyGates = ['done', 'inReview', 'needsReview'] as const;
+
+export type DependencyGate = (typeof dependencyGates)[number];
+
+// Whether a card in `status` satisfies a dependency under `gate`: at the gate or later in the flow.
+// A status outside the flow never does.
+export const meetsGate = (status: TaskStatus, gate: DependencyGate): boolean => {
+  const rank = flowOrder.indexOf(status);
+  return rank !== -1 && rank >= flowOrder.indexOf(gate);
+};
+
+export const blockedByValues = ['lead', 'patrick'] as const;
+export const triggerKinds = ['text', 'cardDone'] as const;
+export const actorKinds = ['owner', 'agent', 'hub'] as const;
+export const watchKinds = ['task', 'plan'] as const;
+export const boardScopes = ['reach', 'all'] as const;
+
+export type BlockedBy = (typeof blockedByValues)[number];
+export type TriggerKind = (typeof triggerKinds)[number];
+export type ActorKind = (typeof actorKinds)[number];
+
+const StatusSchema = v.picklist(taskStatuses);
+const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const VersionSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
+const TitleSchema = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(300));
+const NotesSchema = v.pipe(v.string(), v.maxLength(200_000));
+const ShortTextSchema = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(2000));
+const LinksSchema = v.pipe(v.array(ShortTextSchema), v.maxLength(100));
+const DependsOnSchema = v.pipe(v.array(IdSchema), v.maxLength(200));
+
+// A parked card's trigger: free text for a person to judge, or "this card reached done".
+export const TaskTriggerSchema = v.variant('kind', [
+  v.object({ kind: v.literal('text'), text: ShortTextSchema }),
+  v.object({
+    kind: v.literal('cardDone'),
+    taskId: IdSchema,
+    text: v.optional(ShortTextSchema),
+  }),
+]);
+
+export type TaskTrigger = v.InferOutput<typeof TaskTriggerSchema>;
+
+export const TaskCreateSchema = v.strictObject({
+  title: TitleSchema,
+  notes: v.optional(NotesSchema),
+  // backlog (the default) or queued
+  status: v.optional(v.picklist(['backlog', 'queued'])),
+  projectId: v.optional(v.nullable(IdSchema)),
+  planId: v.optional(v.nullable(IdSchema)),
+  assignedAgentId: v.optional(v.nullable(IdSchema)),
+  exitTest: v.optional(v.nullable(NotesSchema)),
+  links: v.optional(LinksSchema),
+  dependsOn: v.optional(DependsOnSchema),
+});
+
+export type TaskCreate = v.InferOutput<typeof TaskCreateSchema>;
+
+// The fields a PATCH may set; the body also carries the `version` the card was edited from.
+export const TaskFieldsSchema = v.partial(
+  v.object({
+    title: TitleSchema,
+    notes: NotesSchema,
+    projectId: v.nullable(IdSchema),
+    planId: v.nullable(IdSchema),
+    assignedAgentId: v.nullable(IdSchema),
+    exitTest: v.nullable(NotesSchema),
+    links: LinksSchema,
+    dependsOn: DependsOnSchema,
+    // null clears it; only a parked card has one set
+    trigger: v.nullable(TaskTriggerSchema),
+  }),
+);
+
+export type TaskFields = v.InferOutput<typeof TaskFieldsSchema>;
+
+export const TaskUpdateSchema = v.pipe(
+  v.strictObject({ version: VersionSchema, ...TaskFieldsSchema.entries }),
+  v.check((body) => Object.keys(body).length > 1, 'Name at least one field to change'),
+);
+
+export type TaskUpdate = v.InferOutput<typeof TaskUpdateSchema>;
+
+export const TaskMoveSchema = v.strictObject({
+  version: VersionSchema,
+  to: StatusSchema,
+  reason: v.optional(ShortTextSchema),
+  // read only when `to` is blocked; defaults to 'lead'
+  blockedBy: v.optional(v.picklist(blockedByValues)),
+});
+
+export type TaskMove = v.InferOutput<typeof TaskMoveSchema>;
+
+export const TaskTodoCreateSchema = v.strictObject({
+  text: ShortTextSchema,
+  done: v.optional(v.boolean()),
+  // defaults to the end of the list
+  position: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
+});
+
+export const TaskTodoUpdateSchema = v.pipe(
+  v.strictObject({
+    text: v.optional(ShortTextSchema),
+    done: v.optional(v.boolean()),
+    position: v.optional(v.pipe(v.number(), v.safeInteger(), v.minValue(0))),
+  }),
+  v.check((body) => Object.keys(body).length > 0, 'Name at least one field to change'),
+);
+
+export const BoardPlanCreateSchema = v.strictObject({
+  title: TitleSchema,
+  status: v.optional(StatusSchema),
+  projectId: v.optional(v.nullable(IdSchema)),
+  planFile: v.optional(v.nullable(ShortTextSchema)),
+});
+
+export const BoardPlanUpdateSchema = v.pipe(
+  v.strictObject({
+    version: VersionSchema,
+    title: v.optional(TitleSchema),
+    status: v.optional(StatusSchema),
+    projectId: v.optional(v.nullable(IdSchema)),
+    planFile: v.optional(v.nullable(ShortTextSchema)),
+  }),
+  v.check((body) => Object.keys(body).length > 1, 'Name at least one field to change'),
+);
+
+export const BoardGrantSchema = v.strictObject({ agentId: IdSchema, status: StatusSchema });
+
+// PUT /board/grants: the whole list; a repeated pair is refused.
+export const BoardGrantsPutSchema = v.pipe(
+  v.array(BoardGrantSchema),
+  v.check(
+    (grants) =>
+      new Set(grants.map((grant) => `${grant.agentId}:${grant.status}`)).size === grants.length,
+    'A grant is listed twice',
+  ),
+);
+
+export type BoardGrantView = v.InferOutput<typeof BoardGrantSchema>;
+
+export const TaskViewSchema = v.object({
+  id: v.number(),
+  userId: v.number(),
+  projectId: v.nullable(v.number()),
+  planId: v.nullable(v.number()),
+  title: v.string(),
+  notes: v.string(),
+  status: StatusSchema,
+  statusChangedAt: v.string(),
+  assignedAgentId: v.nullable(v.number()),
+  assignedAgent: v.nullable(v.object({ id: v.number(), name: v.string() })),
+  acceptedSessionId: v.nullable(v.string()),
+  exitTest: v.nullable(v.string()),
+  links: v.array(v.string()),
+  blockedBy: v.nullable(v.picklist(blockedByValues)),
+  blockedReason: v.nullable(v.string()),
+  triggerKind: v.nullable(v.picklist(triggerKinds)),
+  triggerText: v.nullable(v.string()),
+  triggerTaskId: v.nullable(v.number()),
+  triggerFiredAt: v.nullable(v.string()),
+  dependencyFlag: v.boolean(),
+  dependsOn: v.array(v.number()),
+  version: v.number(),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type TaskView = v.InferOutput<typeof TaskViewSchema>;
+
+export const TaskTodoViewSchema = v.object({
+  id: v.number(),
+  taskId: v.number(),
+  userId: v.number(),
+  text: v.string(),
+  done: v.boolean(),
+  position: v.number(),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type TaskTodoView = v.InferOutput<typeof TaskTodoViewSchema>;
+
+export const TaskTodoRemovedSchema = v.object({ id: v.number(), taskId: v.number() });
+
+export type TaskTodoRemoved = v.InferOutput<typeof TaskTodoRemovedSchema>;
+
+export const BoardPlanViewSchema = v.object({
+  id: v.number(),
+  userId: v.number(),
+  projectId: v.nullable(v.number()),
+  title: v.string(),
+  status: StatusSchema,
+  planFile: v.nullable(v.string()),
+  version: v.number(),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+
+export type BoardPlanView = v.InferOutput<typeof BoardPlanViewSchema>;
+
+export const BoardViewSchema = v.object({
+  plans: v.array(BoardPlanViewSchema),
+  tasks: v.array(TaskViewSchema),
+  todos: v.array(TaskTodoViewSchema),
+});
+
+export type BoardView = v.InferOutput<typeof BoardViewSchema>;
+
+// One line of a card's history. actorName is the owner's name, the agent's name (null when the
+// agent has since been deleted) or 'Hub' for a change the hub made itself.
+export const TaskEventViewSchema = v.object({
+  id: v.number(),
+  taskId: v.number(),
+  fromStatus: v.nullable(StatusSchema),
+  toStatus: StatusSchema,
+  actorKind: v.picklist(actorKinds),
+  actorAgentId: v.nullable(v.number()),
+  actorSessionId: v.nullable(v.string()),
+  actorName: v.nullable(v.string()),
+  note: v.nullable(v.string()),
+  at: v.string(),
+});
+
+export type TaskEventView = v.InferOutput<typeof TaskEventViewSchema>;
+
+// A 409 from the board: the message, and the fresh row the client swaps in.
+export const BoardConflictSchema = v.object({
+  error: v.string(),
+  current: v.union([TaskViewSchema, BoardPlanViewSchema]),
+});
+
+export type BoardConflict = v.InferOutput<typeof BoardConflictSchema>;

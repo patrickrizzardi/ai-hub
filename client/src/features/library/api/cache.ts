@@ -153,8 +153,13 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       break;
     case 'session':
     case 'planLimits':
+    case 'task':
+    case 'taskTodo':
+    case 'taskTodoRemoved':
+    case 'boardPlan':
     default:
-      // the sessions page owns session rows and the top bar the plan meters; the library holds neither
+      // the sessions page owns session rows, the top bar the plan meters and the board its cards;
+      // the library holds none of them
       break;
   }
 };
