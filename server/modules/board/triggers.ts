@@ -1,9 +1,10 @@
-import { QueryTypes } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Project from '../../database/models/Project';
-import type Task from '../../database/models/Task';
+import Task from '../../database/models/Task';
 import { GitError } from '../git/errors';
 import { EMPTY_TREE_SHA, git, isSha } from '../git/git';
+import type { ChangedPaths } from '../git/git';
 import { launchCwd } from '../projects/launch';
 import { BoardError } from './errors';
 import { fireTrigger, inBoardTransaction, lockTask } from './write';
@@ -44,29 +45,95 @@ import type { Write } from './write';
  * in src; `**\/*.md` matches a markdown file anywhere; `docs/*` matches everything under any
  * folder or file directly in docs. Glob characters in a real file name are read as glob syntax.
  *
+ * Setting a file trigger reads main's tip before the board's write transaction opens
+ * (prepareFileTrigger), so no git process runs while a card's row lock and a pool connection are
+ * held; the write then checks the card is still in the project that was read. A project holds at
+ * most MAX_FILE_TRIGGERS waiting file triggers, and one more is refused as it is set.
+ *
+ * Bounds on a pass: each card's glob is compiled once per pass, and a diff is capped (git.ts
+ * changedPaths: 4 MiB, 20,000 paths). A diff past the cap still fires every card a listed path
+ * matches (those paths did change); the cards it matches none of are skipped, with one log line,
+ * until the next pass, since an unlisted path cannot be ruled in or out.
+ *
  * A workspace that cannot be read (gone, not a repository, a since-sha that no longer exists, a
- * timeout) is logged and tried again on the next pass; nothing a pass meets throws out of the timer.
+ * timeout) is tried again on the next pass and logged once per distinct failure (keyed by project,
+ * and by since-sha for a diff), not on every pass; a success clears it, so a failure that comes
+ * back is logged again. Each card fires in its own transaction, and one that fails (deleted
+ * mid-pass) is logged without stopping the others. Nothing a pass meets throws out of the timer.
  * A pass never overlaps the one before it: the next is scheduled only when one has finished. A card
  * whose project was deleted, or whose workspace is not ready, waits without a read.
  */
 
 const SWEEP_INTERVAL_MS = 30_000;
 
-export const pathMatches = (pattern: string, path: string): boolean => {
+// The most waiting file triggers one project may hold: each is matched against every changed path
+// on every pass that finds a new commit.
+export const MAX_FILE_TRIGGERS = 200;
+
+// The longest file name a history line repeats.
+const NOTE_PATH_MAX = 200;
+
+// A matcher for a trigger's path (the rules in the header), compiled once.
+export const pathMatcher = (pattern: string): ((path: string) => boolean) => {
   const glob = new Bun.Glob(pattern.replace(/\/+$/, ''));
-  const parts = path.split('/');
-  for (let { length } = parts; length > 0; length -= 1) {
-    if (glob.match(parts.slice(0, length).join('/'))) return true;
-  }
-  return false;
+  return (path) => {
+    const parts = path.split('/');
+    for (let { length } = parts; length > 0; length -= 1) {
+      if (glob.match(parts.slice(0, length).join('/'))) return true;
+    }
+    return false;
+  };
 };
 
+export const pathMatches = (pattern: string, path: string): boolean => pathMatcher(pattern)(path);
+
+// A changed file's name as a history line shows it: control characters removed, at most 200
+// characters. A file name is anything a commit put there.
+export const notePath = (path: string): string => {
+  // oxlint-disable-next-line no-control-regex -- removing control characters is the point
+  const clean = path.replace(/[\u0000-\u001f\u007f]/g, '');
+  return clean.length > NOTE_PATH_MAX ? `${clean.slice(0, NOTE_PATH_MAX)}…` : clean;
+};
+
+// Failures already logged, by key, so a workspace that stays broken is logged once, not every pass.
+const logged = new Set<string>();
+
+const logOnce = (key: string, message: string, error?: unknown): void => {
+  if (logged.has(key)) return;
+  logged.add(key);
+  console.error(message, ...(error === undefined ? [] : [error]));
+};
+
+const cleared = (key: string): void => {
+  logged.delete(key);
+};
+
+// A file trigger's workspace read, made before the write that sets it: the project it read and the
+// sha main pointed at.
+export interface PreparedFileTrigger {
+  projectId: number;
+  since: string;
+}
+
 /*
- * For setting a file trigger: the since-sha of the project's workspace main. 400 when the card has
- * no project, the project is not the user's, its workspace is not ready, or the workspace cannot
- * be read.
+ * For setting a file trigger, outside any transaction: the since-sha of the workspace main of the
+ * project the card will be in (`projectId` from the write, or the card's own when the write leaves
+ * it). Null when the write sets no file trigger, or the card is not the user's (the write answers
+ * that). 400 when there is no project, the project is not the user's, its workspace is not ready,
+ * or the workspace cannot be read.
  */
-export const fileTriggerSince = async (write: Write, projectId: number | null): Promise<string> => {
+export const prepareFileTrigger = async (
+  userId: number,
+  taskId: number,
+  fields: { trigger?: { kind: string } | null | undefined; projectId?: number | null | undefined },
+): Promise<PreparedFileTrigger | null> => {
+  if (fields.trigger?.kind !== 'fileChange') return null;
+  let { projectId } = fields;
+  if (projectId === undefined) {
+    const card = await Task.findOne({ attributes: ['projectId'], where: { id: taskId, userId } });
+    if (card === null) return null;
+    ({ projectId } = card);
+  }
   const refused = new BoardError(
     'A file trigger needs the card to be in a project whose workspace is ready',
     'invalid',
@@ -74,18 +141,43 @@ export const fileTriggerSince = async (write: Write, projectId: number | null): 
   if (projectId === null) throw refused;
   const project = await Project.findOne({
     attributes: ['status', 'workspacePath'],
-    where: { id: projectId, userId: write.userId },
-    transaction: write.transaction,
+    where: { id: projectId, userId },
   });
   const directory = project === null ? null : await launchCwd(project);
   if (directory === null) throw refused;
   try {
-    return (await git.mainTip(directory)) ?? EMPTY_TREE_SHA;
+    return { projectId, since: (await git.mainTip(directory)) ?? EMPTY_TREE_SHA };
   } catch (error) {
     if (error instanceof GitError) {
       throw new BoardError("The project's workspace could not be read", 'invalid');
     }
     throw error;
+  }
+};
+
+// Inside the write: refuses a file trigger past the project's cap. `taskId` is the card being set,
+// which does not count against it.
+export const assertFileTriggerRoom = async (
+  write: Write,
+  projectId: number,
+  taskId: number,
+): Promise<void> => {
+  const waiting = await Task.count({
+    where: {
+      userId: write.userId,
+      projectId,
+      status: 'parked',
+      triggerKind: 'fileChange',
+      triggerFiredAt: null,
+      id: { [Op.ne]: taskId },
+    },
+    transaction: write.transaction,
+  });
+  if (waiting >= MAX_FILE_TRIGGERS) {
+    throw new BoardError(
+      `This project already has ${MAX_FILE_TRIGGERS} cards waiting on file triggers`,
+      'invalid',
+    );
   }
 };
 
@@ -142,34 +234,61 @@ const fireProjectFiles = async (cards: ReadonlyArray<WaitingFile>): Promise<void
   if (first === undefined) return;
   const directory = await launchCwd(first);
   if (directory === null) return;
-  const tip = await git.mainTip(directory);
+  const projectKey = `project ${first.projectId}`;
+  const tip = await git.mainTip(directory).catch((error: unknown) => {
+    logOnce(
+      projectKey,
+      `The file triggers of project ${first.projectId} could not be checked`,
+      error,
+    );
+    return undefined;
+  });
+  if (tip === undefined) return;
+  cleared(projectKey);
   if (tip === null) return;
-  const changedSince = new Map<string, Array<string>>();
+  const changedSince = new Map<string, ChangedPaths>();
   for (const since of new Set(cards.map((card) => card.triggerSinceSha))) {
     if (!isSha(since) || since === tip) continue;
+    const sinceKey = `${projectKey} since ${since}`;
     try {
       changedSince.set(since, await git.changedPaths(directory, since, tip));
+      cleared(sinceKey);
     } catch (error) {
       // a since-sha the workspace no longer has fails alone; the other cards still get read
-      console.error(
+      logOnce(
+        sinceKey,
         `Reading the changes since ${since} in project ${first.projectId} failed`,
         error,
       );
     }
   }
   for (const card of cards) {
-    const changed = changedSince.get(card.triggerSinceSha) ?? [];
-    const hit = changed.find((path) => pathMatches(card.triggerPath, path));
-    if (hit === undefined) continue;
-    await fireIf(
-      card,
-      (task) =>
-        task.triggerKind === 'fileChange' &&
-        task.triggerSinceSha === card.triggerSinceSha &&
-        task.triggerPath === card.triggerPath &&
-        task.projectId === card.projectId,
-      () => `A commit on main changed ${hit}`,
-    );
+    const changed = changedSince.get(card.triggerSinceSha);
+    if (changed === undefined) continue;
+    const matches = pathMatcher(card.triggerPath);
+    const hit = changed.paths.find(matches);
+    if (hit === undefined) {
+      if (!changed.complete) {
+        logOnce(
+          `${projectKey} since ${card.triggerSinceSha} cut`,
+          `The changes since ${card.triggerSinceSha} in project ${first.projectId} passed the diff cap; cards it lists no match for wait`,
+        );
+      }
+      continue;
+    }
+    try {
+      await fireIf(
+        card,
+        (task) =>
+          task.triggerKind === 'fileChange' &&
+          task.triggerSinceSha === card.triggerSinceSha &&
+          task.triggerPath === card.triggerPath &&
+          task.projectId === card.projectId,
+        () => `A commit on main changed ${notePath(hit)}`,
+      );
+    } catch (error) {
+      console.error(`Firing the file trigger of card ${card.id} failed`, error);
+    }
   }
 };
 
@@ -192,8 +311,13 @@ const fireFiles = async (): Promise<void> => {
   for (const [projectId, cards] of byProject) {
     try {
       await fireProjectFiles(cards);
+      cleared(`project ${projectId} pass`);
     } catch (error) {
-      console.error(`The file triggers of project ${projectId} could not be checked`, error);
+      logOnce(
+        `project ${projectId} pass`,
+        `The file triggers of project ${projectId} failed`,
+        error,
+      );
     }
   }
 };

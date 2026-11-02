@@ -543,6 +543,33 @@ describe('date and file-change triggers', () => {
     expect((await statusOf(good.user, good.task.id))?.status).toBe('backlog');
   });
 
+  // Bug caught: one card that fails to fire (here a database trigger refuses its write, as a card
+  // deleted mid-pass would fail) stopping the sweep before the project's other matching cards.
+  test("a card that fails to fire does not starve its project's other cards", async () => {
+    const { sequelize } = await import('../database/models');
+    const made = await inWorkspace();
+    const failing = await arm(made.user, made.task, { kind: 'fileChange', path: 'src' });
+    const other = await arm(made.user, await parkedCard(made.user, failing.projectId ?? 0), {
+      kind: 'fileChange',
+      path: 'src',
+    });
+    await commitFiles(made.directory, { 'src/z.ts': 'z' });
+    const name = `refuse_card_${failing.id}`;
+    await sequelize.query(
+      `CREATE FUNCTION ${name}() RETURNS trigger AS $$
+         BEGIN RAISE EXCEPTION 'refused'; END $$ LANGUAGE plpgsql;
+       CREATE TRIGGER ${name} BEFORE UPDATE ON "tasks"
+         FOR EACH ROW WHEN (OLD."id" = ${failing.id}) EXECUTE FUNCTION ${name}();`,
+    );
+    try {
+      await triggers.runTriggerSweep();
+    } finally {
+      await sequelize.query(`DROP TRIGGER ${name} ON "tasks"; DROP FUNCTION ${name}();`);
+    }
+    expect((await statusOf(made.user, failing.id))?.status).toBe('parked');
+    expect((await statusOf(made.user, other.id))?.status).toBe('backlog');
+  });
+
   // Bug caught: a file trigger set on a card with no project or a workspace that is not ready
   // (which no sweep could ever read), or a project change leaving the trigger on the old
   // workspace's sha.
@@ -576,6 +603,19 @@ describe('date and file-change triggers', () => {
       ).rejects.toMatchObject({ kind: 'invalid' });
     },
   );
+});
+
+describe('notePath', () => {
+  // Bug caught: a file name from a commit reaching a history line (and the watchers' wake message)
+  // with control characters that rewrite a terminal or a log, or at any length.
+  test.each<[string, string, string]>([
+    ['a plain name', 'src/a.ts', 'src/a.ts'],
+    ['control characters', 'src/\u001b[2Ja\r\nb\u0000.ts', 'src/[2Jab.ts'],
+    ['a long name', `${'x'.repeat(250)}`, `${'x'.repeat(200)}…`],
+  ])('%s', async (_name, path, shown) => {
+    const { notePath } = await import('../modules/board/triggers');
+    expect(notePath(path)).toBe(shown);
+  });
 });
 
 describe('pathMatches', () => {

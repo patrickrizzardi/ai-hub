@@ -84,8 +84,9 @@ agentId, name } | null`: who made the latest move into blocked, set only while t
 text? }`, `{ kind: 'date', at, text? }` (`at` an ISO time with its zone) and
   `{ kind: 'fileChange', path, text? }` (`path` relative to the repository root: a file, a folder,
   or a glob). A fileChange trigger needs the card in a project whose workspace is ready (400
-  otherwise), and a card holding an unfired one refuses a `projectId` change that does not also
-  set or clear `trigger` (400). Task views carry `triggerAt` and `triggerPath`.
+  otherwise, and when the project already has 200 cards waiting on file triggers), and a card
+  holding an unfired one refuses a `projectId` change that does not also set or clear `trigger`
+  (400). A date the calendar lacks (`2026-02-31T…`) is a 400. Task views carry `triggerAt` and `triggerPath`.
 - `POST /tasks/:id/move` takes `{ version, to, reason?, blockedBy?, decision? }` and returns the
   task. Reason is required for blocked; `blockedBy` defaults to `lead` and is `patrick` only when
   the mover asks for it. `decision` (`approved` | `rejected`) is the owner's answer to a

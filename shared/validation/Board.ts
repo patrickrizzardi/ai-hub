@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /*
- * The task board (migrations 52 and 53; server/modules/board/). Cards (tasks) move through one fixed
+ * The task board (migrations 52 and 54; server/modules/board/). Cards (tasks) move through one fixed
  * status vocabulary; plans group them; todos are a worker's own steps on a card. Every row belongs
  * to the signed-in user, and another user's row answers 404 like a missing one. Dates are ISO text
  * on the wire. Every write answers with the whole row, which the client swaps into its state
@@ -123,6 +123,28 @@ export const TriggerPathSchema = v.pipe(
   ),
 );
 
+// Whether an ISO time's date and clock fields name a real moment: 2026-02-31 or 24:30 parse in
+// JavaScript by rolling over into the next month or day, so the fields are checked to come back
+// unchanged.
+const isCalendarTime = (text: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(text);
+  if (match === null) return false;
+  const [year, month, day, hour, minute, second] = match
+    .slice(1)
+    .map((field) => Number.parseInt(field, 10) || 0);
+  const moment = new Date(
+    Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 0, hour ?? 0, minute ?? 0, second ?? 0),
+  );
+  return (
+    moment.getUTCFullYear() === year &&
+    moment.getUTCMonth() === (month ?? 1) - 1 &&
+    moment.getUTCDate() === day &&
+    moment.getUTCHours() === hour &&
+    moment.getUTCMinutes() === minute &&
+    moment.getUTCSeconds() === second
+  );
+};
+
 // A parked card's trigger: free text for a person to judge, "this card reached done", "this time
 // has come", or "a commit touching this path landed on the project's main branch".
 export const TaskTriggerSchema = v.variant('kind', [
@@ -134,7 +156,11 @@ export const TaskTriggerSchema = v.variant('kind', [
   }),
   v.object({
     kind: v.literal('date'),
-    at: v.pipe(v.string(), v.isoTimestamp('An ISO time, such as 2026-11-02T09:00:00Z')),
+    at: v.pipe(
+      v.string(),
+      v.isoTimestamp('An ISO time, such as 2026-11-02T09:00:00Z'),
+      v.check(isCalendarTime, 'That date does not exist'),
+    ),
     text: v.optional(ShortTextSchema),
   }),
   v.object({
