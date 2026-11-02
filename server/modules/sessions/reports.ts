@@ -7,7 +7,7 @@ import type { AgentReport } from '../claude/tools/contract';
 import type { TurnTokens } from '../claude/usage';
 import { publishFlow } from '../library/rowUpdated';
 import { endingOf } from './runLog';
-import { onSettled, onTurnEnd } from './turns';
+import { isBusy, isPaused, onSettled, onTurnEnd } from './turns';
 import type { TurnEnded } from './turns';
 
 /*
@@ -28,8 +28,14 @@ import type { TurnEnded } from './turns';
  *  3. otherwise, for a session no agent dispatched, it is dropped: the user watches it live.
  * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
  *
+ * A dispatcher is also not sent the report when a watch already woke it, during the runs since the
+ * session last settled, for a status change of a card the session held (noteWatchWake, from
+ * boardWake.ts): it has heard how the card went, so the report would be a second wake-up for the
+ * same news. The report is spent as if sent, and the dispatcher cleared. Waits take it regardless.
+ *
  * Every settle that made a report also tells the onSettledHolding listeners which cards the session
- * holds as it settles, none included (boardWake.ts's end-of-task gate), whoever took the report.
+ * holds as it settles, none included (boardWake.ts's end-of-task gate), whoever took the report,
+ * and how it settled: stopped (its last run cancelled or interrupted), paused, or normal.
  * The cards are read after the settle, so the dispatcher is the one the session had when it settled
  * and is cleared only if no new message replaced it meanwhile; when the read fails the dispatcher
  * is sent the report, so a report is never lost to the board.
@@ -144,13 +150,28 @@ const flowOf = (report: AgentReport): void => {
   });
 };
 
-type HoldingListener = (sessionId: string, cards: ReadonlyArray<Task>) => void;
+export type SettledHow = 'normal' | 'stopped' | 'paused';
+
+type HoldingListener = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow) => void;
 
 const holdingListeners = new Set<HoldingListener>();
 
 export const onSettledHolding = (listener: HoldingListener): void => {
   holdingListeners.add(listener);
 };
+
+// Per session, whether each watch wake-up for a card it held reached its dispatcher, noted at the
+// commit of the change during its runs and settled by the next settle.
+const watchWakes = new Map<string, Array<Promise<boolean>>>();
+
+export const noteWatchWake = (heldBy: string, reachedDispatcher: Promise<boolean>): void => {
+  // a change made while the session is idle (the gate's own block) is no part of a run's report
+  if (!isBusy(heldBy)) return;
+  watchWakes.set(heldBy, [...(watchWakes.get(heldBy) ?? []), reachedDispatcher]);
+};
+
+const wokenByWatch = async (wakes: ReadonlyArray<Promise<boolean>>): Promise<boolean> =>
+  (await Promise.all(wakes.map(async (wake) => wake.catch(() => false)))).some(Boolean);
 
 // Hands the report to every wait on the session; false when nobody waits.
 const handToWaiters = (report: AgentReport): boolean => {
@@ -171,8 +192,22 @@ const wakeDispatcher = (report: AgentReport, dispatcher: Dispatcher | undefined)
   flowOf(report);
 };
 
-// Past the waits: the cards the session holds decide whether its dispatcher is sent the report.
-const handOn = async (report: AgentReport, dispatcher: Dispatcher | undefined): Promise<void> => {
+// The report spent without a wake-up: the dispatcher heard through its watch.
+const spend = (report: AgentReport, dispatcher: Dispatcher | undefined): void => {
+  if (dispatcher !== undefined && dispatchers.get(report.sessionId) === dispatcher) {
+    dispatchers.delete(report.sessionId);
+  }
+};
+
+interface Settling {
+  dispatcher: Dispatcher | undefined;
+  how: SettledHow;
+  wakes: ReadonlyArray<Promise<boolean>>;
+}
+
+// Past the waits: the cards the session holds, and the watch wake-ups since its last settle, decide
+// whether its dispatcher is sent the report.
+const handOn = async (report: AgentReport, { dispatcher, how, wakes }: Settling): Promise<void> => {
   const held = await heldCards(report.sessionId).catch((error: unknown) => {
     console.error(`Reading the cards session ${report.sessionId} holds failed`, error);
     return null;
@@ -183,19 +218,32 @@ const handOn = async (report: AgentReport, dispatcher: Dispatcher | undefined): 
   }
   for (const listener of holdingListeners) {
     try {
-      listener(report.sessionId, held);
+      listener(report.sessionId, held, how);
     } catch (error) {
       console.error(`A settle listener failed for session ${report.sessionId}`, error);
     }
   }
-  if (held.length === 0) wakeDispatcher(report, dispatcher);
+  if (held.length > 0) return;
+  if (await wokenByWatch(wakes)) spend(report, dispatcher);
+  else wakeDispatcher(report, dispatcher);
+};
+
+const howSettled = (report: AgentReport): SettledHow => {
+  if (report.ended === 'stopped' || report.ended === 'interrupted') return 'stopped';
+  return isPaused(report.sessionId) ? 'paused' : 'normal';
 };
 
 const hand = (report: AgentReport): void => {
   // the dispatcher as the session settled; a wait that takes the report clears it
   const dispatcher = dispatchers.get(report.sessionId);
+  const wakes = watchWakes.get(report.sessionId) ?? [];
+  watchWakes.delete(report.sessionId);
   const waited = handToWaiters(report);
-  handOn(report, waited ? undefined : dispatcher).catch((error: unknown) => {
+  handOn(report, {
+    dispatcher: waited ? undefined : dispatcher,
+    how: howSettled(report),
+    wakes,
+  }).catch((error: unknown) => {
     console.error(`Handing on the report of session ${report.sessionId} failed`, error);
   });
 };
@@ -214,7 +262,8 @@ onSettled((sessionId, busyMs) => {
   lastActive.delete(sessionId);
   const report = done === undefined ? null : reportOf(sessionId, done, busyMs);
   briefing.delete(sessionId);
-  if (report !== null) hand(report);
+  if (report === null) watchWakes.delete(sessionId);
+  else hand(report);
 });
 
 // The session's latest message came from this dispatcher; its next report is owed to it.

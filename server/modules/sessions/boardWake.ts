@@ -1,5 +1,6 @@
 import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
+import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import { blockUnfinished } from '../board/moves';
 import { sightsOf, watchersOf } from '../board/watches';
@@ -9,7 +10,8 @@ import type { BoardChange } from '../board/write';
 import { sendHubMessage } from './dispatch';
 import { boardWakeMessage, endOfTaskMessage } from './hubMessage';
 import type { BoardWakeLine } from './hubMessage';
-import { onSettledHolding } from './reports';
+import { noteWatchWake, onSettledHolding } from './reports';
+import type { SettledHow } from './reports';
 
 /*
  * What the task board sends into sessions (.claude/plans/board-contract.md, "Watches and the
@@ -21,14 +23,18 @@ import { onSettledHolding } from './reports';
  * watching a card it changed, through the card or its plan (board/watches.ts), and whose agent sees
  * the card then, gets one message for the write, a line per change: a status change from any actor
  * (the owner, an agent, the hub), or a card flagged by a dependency's drop. The session that made
- * the change is not woken by it.
+ * the change is not woken by it. When the session that held a changed card is busy, whether the
+ * wake-up reached that session's dispatcher (its parent) is noted for its next settle
+ * (reports.ts noteWatchWake), which then spares the dispatcher the report.
  *
  * The end-of-task gate: when a session settles still holding cards (reports.ts onSettledHolding),
  * the hub asks it once to set a status. If it settles again with a card it was asked about still
  * inProgress and untouched since the ask, the hub moves that card to blocked (blockedBy lead,
  * board/moves.ts blockUnfinished), which wakes the card's watchers like any move. A settle holding
- * nothing forgets the session's asks. A settle counts however its run ended, a stop or a cancel
- * included, exactly as reports.ts counts it; one that ran nothing is no settle here either.
+ * nothing forgets the session's asks. A stop beats the gate, and so does a pause: a settle whose last
+ * run was stopped (the owner's cancel, stop_agent, an interrupt that ended it) or of a paused session
+ * asks nothing and blocks nothing, and forgets the session's asks, so the gate starts over at the
+ * next normal settle. A settle that ran nothing is no settle here either.
  *
  * Which cards were asked about is process memory, keyed by session, each card with the time it
  * last changed status: a card that left inProgress and came back is a new tenure and asked afresh.
@@ -47,7 +53,11 @@ const failed =
     console.error(what, error);
   };
 
-const gate = (sessionId: string, cards: ReadonlyArray<Task>): void => {
+const gate = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow): void => {
+  if (how !== 'normal') {
+    asked.delete(sessionId);
+    return;
+  }
   const before = asked.get(sessionId);
   const toBlock = cards.filter((card) => before?.get(card.id) === tenure(card));
   const toAsk = cards.filter((card) => !toBlock.includes(card));
@@ -103,10 +113,14 @@ const agentNames = async (
   return new Map(agents.map((agent) => [agent.id, agent.name]));
 };
 
-const wake = async (userId: number, changes: ReadonlyArray<BoardChange>): Promise<void> => {
+// Wakes the watchers; answers the cards each woken session was sent, by session.
+const wake = async (
+  userId: number,
+  changes: ReadonlyArray<BoardChange>,
+): Promise<Map<string, Set<number>>> => {
   const byCard = await watchersOf(userId, changes);
   const all = [...byCard.values()].flat();
-  if (all.length === 0) return;
+  if (all.length === 0) return new Map();
   const [sights, names] = await Promise.all([
     sightsOf(
       userId,
@@ -130,6 +144,41 @@ const wake = async (userId: number, changes: ReadonlyArray<BoardChange>): Promis
       failed(`Waking session ${sessionId} with a board change failed`),
     );
   }
+  return new Map([...lines].map(([sessionId, own]) => [sessionId, new Set(own.map((l) => l.id))]));
+};
+
+// Whether the wake-ups reached the dispatcher of the session that held a changed card.
+const reachedDispatcher = async (
+  userId: number,
+  heldBy: string,
+  cards: ReadonlyArray<number>,
+  woken: Promise<Map<string, Set<number>>>,
+): Promise<boolean> => {
+  const [sent, holder] = await Promise.all([
+    woken,
+    Session.findOne({ attributes: ['parentSessionId'], where: { id: heldBy, userId } }),
+  ]);
+  const parent = holder?.parentSessionId ?? null;
+  if (parent === null) return false;
+  return cards.some((id) => sent.get(parent)?.has(id) === true);
+};
+
+const noteHolders = (
+  userId: number,
+  changes: ReadonlyArray<BoardChange>,
+  woken: Promise<Map<string, Set<number>>>,
+): void => {
+  const held = new Map<string, Array<number>>();
+  for (const change of changes) {
+    if (change.kind !== 'moved' || change.heldBy === null) continue;
+    held.set(change.heldBy, [...(held.get(change.heldBy) ?? []), change.taskId]);
+  }
+  for (const [heldBy, cards] of held) {
+    noteWatchWake(
+      heldBy,
+      reachedDispatcher(userId, heldBy, cards, woken).catch(() => false),
+    );
+  }
 };
 
 let watching = false;
@@ -139,7 +188,9 @@ export const watchTaskBoard = (): void => {
   if (watching) return;
   watching = true;
   onBoardChanges((userId, changes) => {
-    wake(userId, changes).catch(failed(`Waking the watchers of user ${userId} failed`));
+    const woken = wake(userId, changes);
+    woken.catch(failed(`Waking the watchers of user ${userId} failed`));
+    noteHolders(userId, changes, woken);
   });
   onSettledHolding(gate);
 };

@@ -11,10 +11,11 @@ import type { Harness } from './harness';
  * the agent runner replaced by a stub (harness.ts, as in hub-tools.test.ts), each hub tool called
  * through the handler its run was given. Run with the compose stack up: see harness.ts.
  *
- * The gate is a state machine on a session's settles, High tier: two tests of its edges (asked once
- * then blocked by the hub; never asked when the status was set). The watch flow is Medium tier: one
- * flow of a lead and the worker it dispatched, through the default watch, the narrowed report and
- * the wake-ups, with the moves that must wake nobody. A dispatch with no card keeping its settle
+ * The gate is a state machine on a session's settles, High tier: four tests of its edges (asked once
+ * then blocked by the hub; never asked when the status was set; a stop asks and blocks nothing and
+ * starts the asks over; a pause asks and blocks nothing). The watch flow is Medium tier: one flow of
+ * a lead and the worker it dispatched, through the default watch, the narrowed report, the wake-ups
+ * and the report a watch wake-up spares, with the moves that must wake nobody. A dispatch with no card keeping its settle
  * report, and wait_for_agents and stop_agent taking theirs, are hub-tools.test.ts's "getting the
  * results back" flows, which run through the same narrowed path. The setup hook carries the timeout
  * every harness file's does; running-checks.md says those wait on Patrick's review.
@@ -249,7 +250,8 @@ describe('watching', () => {
   // report narrowed it hears nothing), the worker's mid-task settle still waking the dispatcher, a
   // status change not reaching the watcher or missing the card, statuses, reason or mover, the
   // first settle after the card left inProgress not reporting, a session woken by its own move, or
-  // a card nobody watches waking somebody.
+  // a card nobody watches waking somebody, or the dispatcher woken twice for one finished card, by
+  // the watch and again by the settle report of the run that moved it.
   test('a lead watches its worker’s card and is woken by its status changes, not its settles', async () => {
     const card = await queuedCard('Build it');
     const other = await queuedCard('Not watched');
@@ -286,19 +288,20 @@ describe('watching', () => {
     );
     expect(lead.sent).toHaveLength(1);
 
-    // the card has left inProgress, so the next settle reports as before
+    // the run that moved the card ends: the watch already told the lead, so no report wakes it
     release('watch-ask');
-    await until(() => (lead.sent.length > 1 ? true : undefined));
-    expect(lead.sent[1]).toContain(`Session ${workerId}: finished.`);
+    await settled(workerId, 2);
+    await h.api(w.user, 'GET', '/api/v1/health');
+    expect(lead.sent).toHaveLength(1);
 
     // the lead's own move, and a card nobody watches, wake nobody; the owner's move does
     await leadCall('move_task', { id: card, to: 'inReview' });
     await ownerMove(other, 'cancelled');
     await ownerMove(card, 'done');
-    await until(() => (lead.sent.length > 2 ? true : undefined));
+    await until(() => (lead.sent.length > 1 ? true : undefined));
     await h.api(w.user, 'GET', '/api/v1/health');
-    expect(lead.sent).toHaveLength(3);
-    expect(lead.sent[2]).toContain(
+    expect(lead.sent).toHaveLength(2);
+    expect(lead.sent[1]).toContain(
       `Card #${card} "Build it" moved from inReview to done, by the user`,
     );
     expect(runsOf(workerId)).toHaveLength(2);
@@ -351,5 +354,64 @@ describe('the end-of-task gate', () => {
     await h.api(w.user, 'GET', '/api/v1/health');
     expect(runsOf(worker.sessionId)).toHaveLength(1);
     expect((await Task.findByPk(card))?.status).toBe('needsReview');
+  });
+
+  // High tier. Bug caught: the hub undoing a stop by starting the stopped session again with its
+  // ask, blocking a card whose session was stopped mid-task, or keeping the ask across the stop so
+  // the next normal settle blocks without asking again.
+  test('a stop asks and blocks nothing, and the next normal settle asks afresh', async () => {
+    const card = await queuedCard('Stop me');
+    const worker = await startOwn(w.workerId, 'GATE gate-3 work');
+    await toolsOf(worker)('accept_task', { id: card });
+    holdNext(worker.sessionId, 'gate-3-ask');
+    release('gate-3');
+    await until(() => runsOf(worker.sessionId)[1]);
+    const socket = h.connect(w.user);
+    await socket.opened;
+    socket.send({ type: 'cancel', sessionId: worker.sessionId });
+    await settled(worker.sessionId, 2);
+    await h.api(w.user, 'GET', '/api/v1/health');
+    expect(runsOf(worker.sessionId)).toHaveLength(2);
+    expect((await Task.findByPk(card))?.status).toBe('inProgress');
+
+    socket.send({ type: 'send', sessionId: worker.sessionId, text: 'carry on' });
+    const again = await until(() => runsOf(worker.sessionId)[3]);
+    expect(again.prompt).toContain(`still hold card #${card} "Stop me"`);
+    await socket.close();
+    await until(async () => ((await Task.findByPk(card))?.status === 'blocked' ? true : undefined));
+  });
+
+  // High tier. Bug caught: the hub asking a paused session, whose ask would sit held until a resume,
+  // or blocking the card of a session the owner paused on purpose.
+  test('a paused session is neither asked nor blocked', async () => {
+    const card = await queuedCard('Pause me');
+    const worker = await startOwn(w.workerId, 'GATE gate-4 work');
+    await toolsOf(worker)('accept_task', { id: card });
+    const socket = h.connect(w.user);
+    await socket.opened;
+    socket.send({ type: 'pause', sessionId: worker.sessionId });
+    await until(async () =>
+      (await h.api(w.user, 'GET', `/api/v1/sessions/${worker.sessionId}`)).json.pause === 'pausing'
+        ? true
+        : undefined,
+    );
+    release('gate-4');
+    await settled(worker.sessionId, 1);
+    await h.api(w.user, 'GET', '/api/v1/health');
+    expect(runsOf(worker.sessionId)).toHaveLength(1);
+    expect((await Task.findByPk(card))?.status).toBe('inProgress');
+
+    // nothing was held for it either: after the resume its next run is the owner's message alone
+    socket.send({ type: 'resume', sessionId: worker.sessionId });
+    await until(async () =>
+      (await h.api(w.user, 'GET', `/api/v1/sessions/${worker.sessionId}`)).json.pause === 'none'
+        ? true
+        : undefined,
+    );
+    socket.send({ type: 'send', sessionId: worker.sessionId, text: 'carry on' });
+    const next = await until(() => runsOf(worker.sessionId)[1]);
+    expect(next.prompt).toBe('carry on');
+    await socket.close();
+    await until(async () => ((await Task.findByPk(card))?.status === 'blocked' ? true : undefined));
   });
 });

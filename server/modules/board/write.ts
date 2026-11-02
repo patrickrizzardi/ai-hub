@@ -29,10 +29,17 @@ import { viewOfTask, viewsOfTasks } from './views';
 
 type Actor = MoveActor | { kind: 'hub' };
 
-// What a watcher of a card is woken by: a status change, as made, who made it and why; or the card
-// flagged because a card it depends on fell back below the gate, by that card's mover.
+// What a watcher of a card is woken by: a status change, as made, who made it and why, and the
+// session that held the card before it (its acceptedSessionId); or the card flagged because a card
+// it depends on fell back below the gate, by that card's mover.
 export type BoardChange = { taskId: number; title: string; planId: number | null; actor: Actor } & (
-  | { kind: 'moved'; from: TaskStatus; to: TaskStatus; note: string | null }
+  | {
+      kind: 'moved';
+      from: TaskStatus;
+      to: TaskStatus;
+      note: string | null;
+      heldBy: string | null;
+    }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: TaskStatus }
 );
 
@@ -169,6 +176,7 @@ const triggerFiredAtAfter = (task: Task, change: StatusChange, now: Date): Date 
 export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
   const { to, actor, note } = change;
   const from = task.status;
+  const heldBy = task.acceptedSessionId;
   const now = new Date();
   await task.update(
     {
@@ -209,6 +217,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     from,
     to,
     note,
+    heldBy,
   });
 };
 
