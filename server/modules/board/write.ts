@@ -1,0 +1,244 @@
+import type { Transaction } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
+import { sequelize } from '../../database/models';
+import Task from '../../database/models/Task';
+import TaskEvent from '../../database/models/TaskEvent';
+import { meetsGate } from '../../../shared/validation/Board';
+import type { BlockedBy, DependencyGate, TaskStatus } from '../../../shared/validation/Board';
+import { publishRowUpdated } from '../library/rowUpdated';
+import { BoardError } from './errors';
+import type { MoveActor } from './permission';
+import { viewOfTask, viewsOfTasks } from './views';
+
+/*
+ * What every card write shares: locking the row, refusing a stale version with the fresh row, one
+ * status change with its history line, the side effects a status change has on other cards, and
+ * the publishing of every card a write touched once its transaction has committed.
+ *
+ * A write is `inBoardTransaction(userId, work)`: `work` gets a Write holding the transaction and
+ * the ids of the cards it changed (`changed`), and whatever it returns is the answer. After the
+ * commit every changed card is read again and sent as a `task` rowUpdated, so a client sees the
+ * committed row and never one a rollback undid. Cards are locked FOR UPDATE by id, the card the
+ * request names first, then the cards its side effects touch in id order.
+ */
+
+export interface Write {
+  userId: number;
+  transaction: Transaction;
+  changed: Set<number>;
+}
+
+export const inBoardTransaction = async <T>(
+  userId: number,
+  work: (write: Write) => Promise<T>,
+): Promise<T> => {
+  const changed = new Set<number>();
+  const result = await sequelize.transaction(async (transaction) =>
+    work({ userId, transaction, changed }),
+  );
+  await publishTasks(userId, [...changed]);
+  return result;
+};
+
+// Reads the cards fresh and tells the user's open clients; a publish never throws (rowUpdated.ts).
+export const publishTasks = async (userId: number, ids: ReadonlyArray<number>): Promise<void> => {
+  if (ids.length === 0) return;
+  const tasks = await Task.findAll({
+    where: { userId, id: { [Op.in]: [...ids] } },
+    order: [['id', 'ASC']],
+  });
+  for (const row of await viewsOfTasks(userId, tasks)) {
+    publishRowUpdated(userId, { type: 'rowUpdated', kind: 'task', row });
+  }
+};
+
+// The fields of `fields` that are set. With exactOptionalPropertyTypes an optional field that
+// holds undefined is not the same as one left out, and a model update must get the latter.
+export const defined = <T extends object>(
+  fields: T,
+): { [K in keyof T]?: Exclude<T[K], undefined> } =>
+  Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as {
+    [K in keyof T]?: Exclude<T[K], undefined>;
+  };
+
+export const lockTask = async (write: Write, id: number): Promise<Task> => {
+  const task = await Task.findOne({
+    where: { id, userId: write.userId },
+    transaction: write.transaction,
+    lock: write.transaction.LOCK.UPDATE,
+  });
+  if (task === null) throw new BoardError('Card not found', 'notFound');
+  return task;
+};
+
+// 409 with the card as it is now.
+export const taskConflict = async (
+  write: Write,
+  task: Task,
+  message: string,
+): Promise<BoardError> =>
+  new BoardError(message, 'conflict', await viewOfTask(write.userId, task, write.transaction));
+
+export const assertVersion = async (
+  write: Write,
+  task: Task,
+  version: number | undefined,
+): Promise<void> => {
+  if (version !== undefined && version !== task.version) {
+    throw await taskConflict(write, task, 'This card changed since you loaded it');
+  }
+};
+
+// Ids of the cards `taskId` depends on that are not at the gate, ascending.
+export const unmetDependencies = async (
+  write: Write,
+  taskId: number,
+  gate: DependencyGate,
+): Promise<Array<number>> => {
+  const rows = await sequelize.query<{ id: number; status: TaskStatus }>(
+    `SELECT t."id", t."status" FROM "taskDependencies" d
+       JOIN "tasks" t ON t."id" = d."dependsOnId" AND t."userId" = d."userId"
+      WHERE d."taskId" = :taskId AND d."userId" = :userId
+      ORDER BY t."id"`,
+    {
+      replacements: { taskId, userId: write.userId },
+      type: QueryTypes.SELECT,
+      transaction: write.transaction,
+    },
+  );
+  return rows.filter((row) => !meetsGate(row.status, gate)).map((row) => row.id);
+};
+
+// A card that was accepted and not finished: a dependency falling back below the gate flags it.
+const WORKING: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'blocked'];
+
+export interface StatusChange {
+  to: TaskStatus;
+  actor: MoveActor | { kind: 'hub' };
+  note: string | null;
+  blockedBy?: BlockedBy;
+  // the parked card's trigger just fired
+  fired?: boolean;
+}
+
+// Parking again starts the trigger afresh; a fired trigger keeps its mark on the backlog card.
+const triggerFiredAtAfter = (task: Task, change: StatusChange, now: Date): Date | null => {
+  if (change.fired === true) return now;
+  return change.to === 'parked' ? null : task.triggerFiredAt;
+};
+
+// Moves a locked card to a status, writing its history line; bumps the version.
+export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
+  const { to, actor, note } = change;
+  const from = task.status;
+  const now = new Date();
+  await task.update(
+    {
+      status: to,
+      statusChangedAt: now,
+      version: task.version + 1,
+      // leaving inProgress clears the accepting session (a check holds it to inProgress)
+      acceptedSessionId: to === 'inProgress' ? task.acceptedSessionId : null,
+      blockedBy: to === 'blocked' ? (change.blockedBy ?? 'lead') : null,
+      blockedReason: to === 'blocked' ? note : null,
+      triggerFiredAt: triggerFiredAtAfter(task, change, now),
+      dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
+    },
+    { transaction: write.transaction },
+  );
+  await TaskEvent.create(
+    {
+      taskId: task.id,
+      userId: write.userId,
+      fromStatus: from,
+      toStatus: to,
+      actorKind: actor.kind,
+      actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
+      actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
+      note,
+      at: now,
+    },
+    { transaction: write.transaction },
+  );
+  write.changed.add(task.id);
+};
+
+const dependentsOf = async (write: Write, taskId: number): Promise<Array<Task>> => {
+  const rows = await sequelize.query<{ taskId: number }>(
+    `SELECT "taskId" FROM "taskDependencies" WHERE "dependsOnId" = :taskId AND "userId" = :userId`,
+    {
+      replacements: { taskId, userId: write.userId },
+      type: QueryTypes.SELECT,
+      transaction: write.transaction,
+    },
+  );
+  if (rows.length === 0) return [];
+  return Task.findAll({
+    where: { userId: write.userId, id: { [Op.in]: rows.map((row) => row.taskId) } },
+    order: [['id', 'ASC']],
+    transaction: write.transaction,
+    lock: write.transaction.LOCK.UPDATE,
+  });
+};
+
+/*
+ * What a card's new status does to other cards:
+ *  - reaching done fires the cardDone trigger of every parked card waiting on it: each moves to
+ *    backlog with triggerFiredAt set, a history line by the hub;
+ *  - a card falling from at-the-gate to below it flags each dependent that is working
+ *    (dependencyFlag), and a card rising to the gate clears the flag of each dependent whose
+ *    dependencies are all at the gate again. Nothing moves; watchers are slice 2's.
+ */
+export const applySideEffects = async (
+  write: Write,
+  task: Task,
+  from: TaskStatus,
+  gate: DependencyGate,
+): Promise<void> => {
+  const { status: to } = task;
+  if (to === 'done' && from !== 'done') {
+    const waiting = await Task.findAll({
+      where: {
+        userId: write.userId,
+        status: 'parked',
+        triggerKind: 'cardDone',
+        triggerTaskId: task.id,
+        triggerFiredAt: null,
+      },
+      order: [['id', 'ASC']],
+      transaction: write.transaction,
+      lock: write.transaction.LOCK.UPDATE,
+    });
+    for (const parked of waiting) {
+      await setStatus(write, parked, {
+        to: 'backlog',
+        actor: { kind: 'hub' },
+        note: `Card #${task.id} reached done`,
+        fired: true,
+      });
+    }
+  }
+  const was = meetsGate(from, gate);
+  const is = meetsGate(to, gate);
+  if (was === is) return;
+  for (const dependent of await dependentsOf(write, task.id)) {
+    if (was && !is) {
+      if (WORKING.includes(dependent.status) && !dependent.dependencyFlag) {
+        await bumpFlag(write, dependent, true);
+      }
+    } else if (
+      dependent.dependencyFlag &&
+      (await unmetDependencies(write, dependent.id, gate)).length === 0
+    ) {
+      await bumpFlag(write, dependent, false);
+    }
+  }
+};
+
+const bumpFlag = async (write: Write, task: Task, flag: boolean): Promise<void> => {
+  await task.update(
+    { dependencyFlag: flag, version: task.version + 1 },
+    { transaction: write.transaction },
+  );
+  write.changed.add(task.id);
+};

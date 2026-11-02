@@ -2,13 +2,14 @@ import { httpStatusCode } from 'yinzerflow';
 import type { InternalHttpStatusCode } from 'yinzerflow';
 import * as v from 'valibot';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
+import { BoardError } from '../modules/board/errors';
 import { LibraryError } from '../modules/library/errors';
 import { GitError } from '../modules/git/errors';
 
 /*
  * What a failed request answers with, registered through the library's onError (app.ts). A handler
  * just throws; this decides the status and the body. Only messages written to be shown (ValiError
- * issues, LibraryError, GitError) reach the client: anything else is logged by onError and
+ * issues, LibraryError, BoardError, GitError) reach the client: anything else is logged by onError and
  * answered with a fixed text, so a stack trace, a SQL error or a file path never leaves the server.
  */
 
@@ -19,6 +20,12 @@ export interface ErrorResponse {
 
 const libraryStatus: Record<LibraryError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
+  conflict: httpStatusCode.conflict,
+};
+
+const boardStatus: Record<BoardError['kind'], InternalHttpStatusCode> = {
+  notFound: httpStatusCode.notFound,
+  invalid: httpStatusCode.badRequest,
   conflict: httpStatusCode.conflict,
 };
 
@@ -47,6 +54,15 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
   if (error instanceof LibraryError) {
     return { status: libraryStatus[error.kind], body: { error: error.message } };
   }
+  if (error instanceof BoardError) {
+    return {
+      status: boardStatus[error.kind],
+      body: {
+        error: error.message,
+        ...(error.current === undefined ? {} : { current: error.current }),
+      },
+    };
+  }
   if (error instanceof GitError) {
     return { status: gitStatus[error.kind], body: { error: error.message } };
   }
@@ -55,4 +71,7 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
 
 // True for the errors toErrorResponse answers with something specific; the rest are bugs to log.
 export const isExpectedError = (error: unknown): boolean =>
-  error instanceof v.ValiError || error instanceof LibraryError || error instanceof GitError;
+  error instanceof v.ValiError ||
+  error instanceof LibraryError ||
+  error instanceof BoardError ||
+  error instanceof GitError;
