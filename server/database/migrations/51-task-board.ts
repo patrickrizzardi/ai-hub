@@ -126,10 +126,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
   await run(transaction, `CREATE INDEX "tasks_projectId" ON "tasks" ("projectId")`);
   await run(transaction, `CREATE INDEX "tasks_planId" ON "tasks" ("planId")`);
   await run(transaction, `CREATE INDEX "tasks_assignedAgentId" ON "tasks" ("assignedAgentId")`);
-  await run(
-    transaction,
-    `CREATE INDEX "tasks_acceptedSessionId" ON "tasks" ("acceptedSessionId")`,
-  );
+  await run(transaction, `CREATE INDEX "tasks_acceptedSessionId" ON "tasks" ("acceptedSessionId")`);
   await run(
     transaction,
     `CREATE INDEX "tasks_triggerTaskId" ON "tasks" ("triggerTaskId") WHERE "triggerTaskId" IS NOT NULL`,
@@ -260,11 +257,11 @@ export const up = async (transaction: Transaction): Promise<void> => {
 };
 
 export const down = async (transaction: Transaction): Promise<void> => {
+  await run(transaction, `ALTER TABLE "hubSettings" DROP COLUMN "taskDependencyGate"`);
   await run(
     transaction,
-    `ALTER TABLE "hubSettings" DROP COLUMN "taskDependencyGate"`,
+    `ALTER TABLE "agents" DROP COLUMN "defaultWatch", DROP COLUMN "boardScope"`,
   );
-  await run(transaction, `ALTER TABLE "agents" DROP COLUMN "defaultWatch", DROP COLUMN "boardScope"`);
   for (const table of [
     'boardGrants',
     'taskWatches',

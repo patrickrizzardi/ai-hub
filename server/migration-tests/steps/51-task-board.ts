@@ -41,11 +41,8 @@ const insert = async (
   row: Record<string, unknown>,
 ): Promise<string | null> => q.refusal(insertSql(table, row), Object.values(row));
 
-const insertId = async (
-  q: Queries,
-  table: string,
-  row: Record<string, unknown>,
-): Promise<number> => q.id(insertSql(table, row), Object.values(row));
+const insertId = async (q: Queries, table: string, row: Record<string, unknown>): Promise<number> =>
+  q.id(insertSql(table, row), Object.values(row));
 
 const task = (columns: Record<string, unknown> = {}): Record<string, unknown> => ({
   userId: fixture.owner.user,
@@ -86,25 +83,45 @@ const step: Step = {
       expect([
         await insert(q, 'tasks', task({ assignedAgentId: owner.agent })),
         await insert(q, 'tasks', task({ status: 'inProgress', acceptedSessionId: owner.session })),
-        await insert(q, 'tasks', task({ status: 'blocked', blockedBy: 'lead', blockedReason: 'x' })),
+        await insert(
+          q,
+          'tasks',
+          task({ status: 'blocked', blockedBy: 'lead', blockedReason: 'x' }),
+        ),
         await insert(q, 'tasks', task({ status: 'parked', triggerKind: 'text', triggerText: 't' })),
-        await insert(q, 'taskDependencies', { taskId: mine, dependsOnId: other, userId: owner.user }),
+        await insert(q, 'taskDependencies', {
+          taskId: mine,
+          dependsOnId: other,
+          userId: owner.user,
+        }),
       ]).toEqual([null, null, null, null, null]);
       const refused = [
         await insert(q, 'tasks', task({ assignedAgentId: stranger.agent })),
         await insert(q, 'tasks', task({ planId: theirPlan })),
-        await insert(q, 'tasks', task({ status: 'inProgress', acceptedSessionId: stranger.session })),
+        await insert(
+          q,
+          'tasks',
+          task({ status: 'inProgress', acceptedSessionId: stranger.session }),
+        ),
         await insert(q, 'tasks', task({ triggerKind: 'cardDone', triggerTaskId: theirTask })),
         await insert(q, 'tasks', task({ status: 'nonsense' })),
         await insert(q, 'tasks', task({ status: 'blocked' })),
         await insert(q, 'tasks', task({ status: 'blocked', blockedBy: 'lead' })),
         await insert(q, 'tasks', task({ blockedReason: 'why' })),
-        await insert(q, 'tasks', task({ status: 'blocked', blockedBy: 'boss', blockedReason: 'x' })),
+        await insert(
+          q,
+          'tasks',
+          task({ status: 'blocked', blockedBy: 'boss', blockedReason: 'x' }),
+        ),
         await insert(q, 'tasks', task({ status: 'queued', acceptedSessionId: owner.session })),
         await insert(q, 'tasks', task({ triggerText: 'orphan' })),
         await insert(q, 'tasks', task({ triggerKind: 'text', triggerTaskId: mine })),
         await insert(q, 'tasks', task({ triggerKind: 'time' })),
-        await insert(q, 'taskDependencies', { taskId: mine, dependsOnId: mine, userId: owner.user }),
+        await insert(q, 'taskDependencies', {
+          taskId: mine,
+          dependsOnId: mine,
+          userId: owner.user,
+        }),
         await insert(q, 'taskDependencies', {
           taskId: mine,
           dependsOnId: theirTask,
@@ -122,8 +139,16 @@ const step: Step = {
           targetKind: 'task',
           targetId: mine,
         }),
-        await insert(q, 'boardGrants', { userId: owner.user, agentId: stranger.agent, status: 'backlog' }),
-        await insert(q, 'boardGrants', { userId: owner.user, agentId: owner.agent, status: 'nope' }),
+        await insert(q, 'boardGrants', {
+          userId: owner.user,
+          agentId: stranger.agent,
+          status: 'backlog',
+        }),
+        await insert(q, 'boardGrants', {
+          userId: owner.user,
+          agentId: owner.agent,
+          status: 'nope',
+        }),
       ];
       expect(refused).toEqual([
         'tasks_agent_fkey',
@@ -147,14 +172,18 @@ const step: Step = {
         'boardGrants_status_check',
       ]);
       expect(
-        await q.rows(`SELECT "defaultWatch", "boardScope" FROM "agents" WHERE "id" = $1`, [owner.agent]),
+        await q.rows(`SELECT "defaultWatch", "boardScope" FROM "agents" WHERE "id" = $1`, [
+          owner.agent,
+        ]),
       ).toEqual([{ defaultWatch: 'task', boardScope: 'reach' }]);
       expect(
-        await q.refusal(`UPDATE "agents" SET "boardScope" = 'everyone' WHERE "id" = $1`, [owner.agent]),
+        await q.refusal(`UPDATE "agents" SET "boardScope" = 'everyone' WHERE "id" = $1`, [
+          owner.agent,
+        ]),
       ).toBe('agents_boardScope_check');
-      expect(
-        await q.refusal(`UPDATE "hubSettings" SET "taskDependencyGate" = 'never'`),
-      ).toBe('hubSettings_taskDependencyGate_check');
+      expect(await q.refusal(`UPDATE "hubSettings" SET "taskDependencyGate" = 'never'`)).toBe(
+        'hubSettings_taskDependencyGate_check',
+      );
     });
   },
 
@@ -183,8 +212,17 @@ const step: Step = {
         task({ status: 'inProgress', acceptedSessionId: owner.session }),
       );
       await insert(q, 'taskTodos', { taskId: waited, userId: owner.user, text: 't' });
-      await insert(q, 'taskEvents', { taskId: waited, userId: owner.user, toStatus: 'backlog', actorKind: 'owner' });
-      await insert(q, 'taskDependencies', { taskId: parked, dependsOnId: waited, userId: owner.user });
+      await insert(q, 'taskEvents', {
+        taskId: waited,
+        userId: owner.user,
+        toStatus: 'backlog',
+        actorKind: 'owner',
+      });
+      await insert(q, 'taskDependencies', {
+        taskId: parked,
+        dependsOnId: waited,
+        userId: owner.user,
+      });
       await q.rows(`DELETE FROM "boardPlans" WHERE "id" = $1`, [plan]);
       await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [owner.agent]);
       await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [owner.session]);
