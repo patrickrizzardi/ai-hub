@@ -1,6 +1,6 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
-import { LibraryNameSchema } from './LibraryItem';
+import { LibraryNameSchema, OptionalDescriptionSchema } from './LibraryItem';
 
 // Where a project's workspace is: 'cloning' while a clone from GitHub runs (it runs after the
 // request that created the project answers), then 'ready', or 'failed' with `failure` set. A
@@ -10,12 +10,14 @@ export const projectStatus = ['cloning', 'ready', 'failed'] as const;
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
 // null if that account is deleted. `failure` is fixed text a user may be shown, set exactly when
-// the status is 'failed'; the clone's own output never reaches it.
+// the status is 'failed'; the clone's own output never reaches it. `description` is one line
+// saying what the project is, '' for none (migration 52); agents read it in list_projects.
 export const ProjectSchema = v.object({
   id: v.number(),
   userId: v.number(),
   accountId: v.nullable(v.number()),
   name: v.string(),
+  description: v.string(),
   githubUrl: v.nullable(v.pipe(v.string(), v.url())),
   workspacePath: v.nullable(v.string()),
   status: v.picklist(projectStatus),
@@ -30,6 +32,7 @@ export type ProjectCreationAttributes = Optional<
   ProjectAttributes,
   | 'id'
   | 'accountId'
+  | 'description'
   | 'githubUrl'
   | 'workspacePath'
   | 'status'
@@ -71,12 +74,15 @@ export const GithubUrlSchema = v.pipe(
  */
 export const ProjectInputSchema = v.object({
   name: LibraryNameSchema,
+  description: v.optional(OptionalDescriptionSchema, ''),
   githubUrl: v.optional(GithubUrlSchema),
 });
 
-// Renaming is the only edit: where a project lives is fixed when it is created.
+// A name and a description are the only edits: where a project lives is fixed when it is created.
+// A description left out keeps the stored one; '' clears it.
 export const ProjectUpdateSchema = v.object({
   name: LibraryNameSchema,
+  description: v.optional(OptionalDescriptionSchema),
 });
 
 export type ProjectInput = v.InferOutput<typeof ProjectInputSchema>;

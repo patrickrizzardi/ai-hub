@@ -85,9 +85,12 @@ const ProjectRow = ({
       </DenseRow>
       {open ? (
         <RowDetails>
-          {project.status === 'failed'
-            ? `The clone failed: ${project.failure ?? 'no reason given'}. Agents cannot run in it.`
-            : 'The agent may only run inside linked projects.'}
+          {project.description === '' ? null : <span>{project.description}</span>}
+          <span>
+            {project.status === 'failed'
+              ? `The clone failed: ${project.failure ?? 'no reason given'}. Agents cannot run in it.`
+              : 'The agent may only run inside linked projects.'}
+          </span>
         </RowDetails>
       ) : null}
     </>
@@ -110,7 +113,7 @@ export const ProjectsTab = ({
   const shown = projects.filter(
     (project) =>
       (chip === 'all' || projectIds.includes(project.id)) &&
-      matchesSearch(search, project.name, projectPlace(project)),
+      matchesSearch(search, project.name, projectPlace(project), project.description),
   );
   const cell = (project: Project, key: string): string => {
     if (key === 'state') {

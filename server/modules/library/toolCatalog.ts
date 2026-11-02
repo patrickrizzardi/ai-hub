@@ -117,6 +117,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Library Read Agent',
     description: "Reads the owner's agents: the list, or one agent's whole definition and settings",
   },
+  mcp__hub__list_projects: {
+    category: 'library',
+    label: 'Library List Projects',
+    description:
+      "Lists the owner's projects: each one's id, description, whether it is ready and where it lives",
+  },
   mcp__hub__read_role: {
     category: 'library',
     label: 'Library Read Role',

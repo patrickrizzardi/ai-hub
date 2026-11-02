@@ -28,7 +28,10 @@ const exists = (path: string): Promise<boolean> =>
     () => false,
   );
 
-const createProject = async (userId: number, body: { name: string; githubUrl?: string }) => {
+const createProject = async (
+  userId: number,
+  body: { name: string; description?: string; githubUrl?: string },
+) => {
   const res = await h.api(userId, 'POST', '/api/v1/projects', body);
   expect(res.status).toBe(201);
   return res.json as {
@@ -36,6 +39,7 @@ const createProject = async (userId: number, body: { name: string; githubUrl?: s
     workspacePath: string;
     githubUrl: string | null;
     name: string;
+    description: string;
     status: string;
   };
 };
@@ -56,12 +60,15 @@ const agentBody = (name: string, projectIds?: Array<number>) => ({
 
 describe('creating a project', () => {
   // High tier (data integrity). Bug caught: an "empty" project that is not a git repository, or
-  // that already has a remote, hands an agent a workspace that cannot commit or pushes elsewhere.
+  // that already has a remote, hands an agent a workspace that cannot commit or pushes elsewhere;
+  // a description dropped on save (ignored on create, cleared by a rename that leaves it out, or
+  // not changed by an update that gives it), so agents read a wrong one in list_projects.
   test(
-    'with no address makes a local-only git repository inside PROJECTS_ROOT',
+    'with no address makes a local-only git repository inside PROJECTS_ROOT, and keeps its description',
     async () => {
       const user = await h.newUser();
-      const created = await createProject(user, { name: 'Scratch' });
+      const created = await createProject(user, { name: 'Scratch', description: '  Try things  ' });
+      expect(created.description).toBe('Try things');
 
       expect(created.githubUrl).toBeNull();
       expect(dirname(created.workspacePath)).toBe(h.workspaceRoot);
@@ -71,6 +78,15 @@ describe('creating a project', () => {
       );
       const read = await h.api(user, 'GET', `/api/v1/projects/${created.id}`);
       expect(read.json).toEqual(created);
+
+      const path = `/api/v1/projects/${created.id}`;
+      const renamed = await h.api(user, 'PUT', path, { name: 'Sandbox' });
+      const described = await h.api(user, 'PUT', path, { name: 'Sandbox', description: 'Spikes' });
+      expect([renamed.json.description, described.json.description]).toEqual([
+        'Try things',
+        'Spikes',
+      ]);
+      expect((await h.api(user, 'GET', path)).json.description).toBe('Spikes');
     },
     LIVENESS,
   );

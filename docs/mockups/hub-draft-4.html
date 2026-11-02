@@ -6087,10 +6087,16 @@
       ],
       ['onboarding', 'Set up a new machine for this repo', '90 / 2.1k', 0, ['engineering']],
     ];
+    // name, where it lives, linked, one-line description ('' for none)
     var PROJECTS = [
-      ['ai-hub', 'github.com/patrick/ai-hub · local clone', 1],
-      ['yinzerflow', 'github.com/patrick/yinzerflow', 0],
-      ['claude-v3', '~/development/claude-v3', 0],
+      [
+        'ai-hub',
+        'github.com/patrick/ai-hub · local clone',
+        1,
+        'The hub itself: the server, the client and the agents that run in it.',
+      ],
+      ['yinzerflow', 'github.com/patrick/yinzerflow', 0, 'A small HTTP framework for Bun.'],
+      ['claude-v3', '~/development/claude-v3', 0, ''],
     ];
     // one list for every attach-many relation: search, filter chips, a header, dense rows, click a row for details
     function sortVal(v) {
@@ -6681,7 +6687,9 @@
             scope: p[1],
             tok: '',
             on: !!p[2],
-            detail: '<div>The agent may only run inside linked projects.</div>',
+            detail:
+              (p[3] ? '<div>' + p[3] + '</div>' : '') +
+              '<div>The agent may only run inside linked projects.</div>',
           };
         }),
         [

@@ -114,6 +114,7 @@ export const makeLibrary = (): {
       id: 1,
       accountId: 1,
       name: 'ai-hub',
+      description: 'The hub itself',
       githubUrl: 'https://github.com/patrick/ai-hub',
       workspacePath: '/workspaces/ai-hub',
       status: 'ready',

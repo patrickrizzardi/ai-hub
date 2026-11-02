@@ -5,6 +5,7 @@ import type {
   HubOps,
   LibraryAgentEntry,
   LibraryListEntry,
+  LibraryProjectEntry,
   LibraryRef,
   LibraryRoleEntry,
   LibraryRoleListEntry,
@@ -23,10 +24,10 @@ import { findAllProjects } from '../projects/projects';
 import { stillGranted } from './hubGrant';
 
 /*
- * The hub operations behind read_agent, read_role, read_rule and read_runbook (claude/tools/
- * readAgent.ts, readRole.ts, readRule.ts, readRunbook.ts), bound to the calling session's user and agent, and reading that
- * user's library only, through the library module's own reads (library/agents.ts, rules.ts,
- * runbooks.ts). Each tool is granted by attaching it to the agent (org/reach.ts grantedHubTools),
+ * The hub operations behind read_agent, read_role, read_rule, read_runbook and list_projects
+ * (claude/tools/readAgent.ts, readRole.ts, readRule.ts, readRunbook.ts, listProjects.ts), bound to
+ * the calling session's user and agent, and reading that user's library only, through the library
+ * and projects modules' own reads (library/agents.ts, rules.ts, runbooks.ts, projects/projects.ts). Each tool is granted by attaching it to the agent (org/reach.ts grantedHubTools),
  * and every call checks the grant again (hubGrant.ts), so taking it off the agent refuses the next
  * call of a session already running. They change nothing.
  *
@@ -152,6 +153,7 @@ type LibraryHubOps = Pick<
   | 'libraryRunbook'
   | 'libraryRoles'
   | 'libraryRole'
+  | 'libraryProjects'
 >;
 
 export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
@@ -192,5 +194,19 @@ export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
   libraryRole: async (roleId) => {
     await stillGranted(caller, 'mcp__hub__read_role');
     return roleOf(caller.userId, roleId);
+  },
+  libraryProjects: async (): Promise<Array<LibraryProjectEntry>> => {
+    await stillGranted(caller, 'mcp__hub__list_projects');
+    return sortedByName(await findAllProjects(caller.userId)).map(
+      ({ id, name, description, status, failure, githubUrl, workspacePath }) => ({
+        id,
+        name,
+        description,
+        status,
+        failure,
+        githubUrl,
+        workspacePath,
+      }),
+    );
   },
 });

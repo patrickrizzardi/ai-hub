@@ -234,6 +234,17 @@ export interface LibraryRoleListEntry extends LibraryRef {
   runbooks: number;
 }
 
+// A project of the caller's user's as list_projects shows it. status is the project's own: only a
+// 'ready' one can be launched in, and `failure` says why a 'failed' one is. githubUrl and
+// workspacePath are where it lives, either or both.
+export interface LibraryProjectEntry extends LibraryRef {
+  description: string;
+  status: 'cloning' | 'ready' | 'failed';
+  failure: string | null;
+  githubUrl: string | null;
+  workspacePath: string | null;
+}
+
 // One role whole: the agents that hold it and the rules and runbooks it carries, each by name.
 export interface LibraryRoleEntry extends LibraryRef {
   agents: Array<LibraryRef>;
@@ -280,6 +291,8 @@ export interface HubOps {
   libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
   libraryRoles: () => Promise<Array<LibraryRoleListEntry>>;
   libraryRole: (roleId: number) => Promise<LibraryRoleEntry>;
+  // the caller's user's projects, by name then id, read only
+  libraryProjects: () => Promise<Array<LibraryProjectEntry>>;
   // records a change to the caller's user's library as a request for the owner's approval and
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
@@ -290,7 +303,7 @@ export interface HubOps {
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts), the library reads
-// and roles (hubLibrary.ts) and the library change proposals (hubLibraryWrite.ts).
+// roles and projects (hubLibrary.ts) and the library change proposals (hubLibraryWrite.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -305,6 +318,7 @@ export type OpsMadeElsewhere =
   | 'libraryRunbook'
   | 'libraryRoles'
   | 'libraryRole'
+  | 'libraryProjects'
   | 'proposeLibraryChange';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,

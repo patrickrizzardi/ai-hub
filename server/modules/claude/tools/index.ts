@@ -12,6 +12,7 @@ import { HubToolError } from './contract';
 import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
+import { listProjectsTool } from './listProjects';
 import { pauseAgentTool, resumeAgentTool } from './pauseAgent';
 import { readAgentTool } from './readAgent';
 import { readRoleTool } from './readRole';
@@ -63,6 +64,7 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
+  mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
@@ -137,6 +139,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       libraryRunbook: notForUse,
       libraryRoles: notForUse,
       libraryRole: notForUse,
+      libraryProjects: notForUse,
       proposeLibraryChange: notForUse,
     },
     limits,

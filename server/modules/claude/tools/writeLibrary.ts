@@ -96,7 +96,7 @@ const agentInput = {
   roleIds: agentRoles,
   ruleIds: ids('rule attached by hand'),
   runbookIds: ids('runbook attached by hand'),
-  projectIds: ids('project it may be started in'),
+  projectIds: ids('project it may be started in (list_projects shows the projects and their ids)'),
   excludedRuleIds: ids('rule it must not get although one of its roles brings it in'),
   excludedRunbookIds: ids('runbook it must not get although one of its roles brings it in'),
 };

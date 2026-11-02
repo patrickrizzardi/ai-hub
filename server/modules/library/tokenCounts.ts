@@ -115,7 +115,15 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
     needHeader && (await storeHeaderTokens(table, id, row, header)),
     needContent && (await storeContentTokens(table, id, row, content)),
   ];
-  if (stored.includes(true)) await pushRow(table, row.userId, id);
+  if (stored.includes(true)) {
+    // the counts are stored: a failed push must not mark the row unmeasured and rest it, and the
+    // client's next reload reads the counts anyway
+    try {
+      await pushRow(table, row.userId, id);
+    } catch (error) {
+      console.error(`Pushing ${table} ${id} after its count landed failed`, error);
+    }
+  }
 };
 
 // A rule's or runbook's count is part of the prompt total of every agent that gets it, so those

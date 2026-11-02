@@ -596,6 +596,7 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__wait_for_agents',
       ];
       const attached = [
+        'mcp__hub__list_projects',
         'mcp__hub__read_agent',
         'mcp__hub__read_role',
         'mcp__hub__read_rule',
@@ -634,7 +635,8 @@ describe('which hub tools an agent is served', () => {
   );
 
   // High tier (authorization). Bug caught: an attach-granted tool (view_org, read_rule as one of the
-  // library read tools, and write_rule as one of the write tools, which share the check) still
+  // library read tools, list_projects, and write_rule as one of the write tools, which share the
+  // check) still
   // answering once its name is taken off the agent, because the grant was fixed when the session
   // started, so a proposal still reaches the Inbox; or the agent read still listing it.
   test(
@@ -643,6 +645,7 @@ describe('which hub tools an agent is served', () => {
       const w = await setUp();
       const viewer = await extraAgent(w, 'Viewer', [
         'Read',
+        'mcp__hub__list_projects',
         'mcp__hub__read_rule',
         'mcp__hub__view_org',
         'mcp__hub__write_rule',
@@ -658,6 +661,7 @@ describe('which hub tools an agent is served', () => {
       };
       expect((await call('view_org', {})).isError).toBeUndefined();
       expect((await call('read_rule', {})).isError).toBeUndefined();
+      expect((await call('list_projects', {})).isError).toBeUndefined();
       expect((await call('write_rule', proposal)).isError).toBeUndefined();
 
       const updated = await h.api(
@@ -678,6 +682,11 @@ describe('which hub tools an agent is served', () => {
       expect([readRefused.isError, textOf(readRefused)]).toEqual([
         true,
         'Read refused: read_rule is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
+      ]);
+      const listRefused = await call('list_projects', {});
+      expect([listRefused.isError, textOf(listRefused)]).toEqual([
+        true,
+        'Read refused: list_projects is no longer attached to your agent, so it shows nothing. The owner can attach it again on your Tools tab.',
       ]);
       const writeRefused = await call('write_rule', { ...proposal, name: 'House two' });
       expect([writeRefused.isError, textOf(writeRefused)]).toEqual([
@@ -761,7 +770,9 @@ describe('which hub tools an agent is served', () => {
   // item that cuts its text, or names the agents that get a rule (or the rules an agent gets)
   // differently from the role and exclusion rules the Library pages use; an agent, rule or runbook
   // shown without its roles, or a role without who holds it and what it carries, so an agent
-  // proposing roles cannot see what they reach; another user's item told apart from a missing one.
+  // proposing roles cannot see what they reach; list_projects without a project's description
+  // (or making one up for a project with none), its status or where it lives, or listing another
+  // user's project; another user's item told apart from a missing one.
   test("the library read tools list the owner's items and show one whole, as the Library resolves it", async () => {
     const w = await setUp();
     const other = await setUp();
@@ -808,6 +819,7 @@ describe('which hub tools an agent is served', () => {
         name,
         [
           'Read',
+          'mcp__hub__list_projects',
           'mcp__hub__read_agent',
           'mcp__hub__read_role',
           'mcp__hub__read_rule',
@@ -864,6 +876,23 @@ describe('which hub tools an agent is served', () => {
       `- Zeta rule (ruleId ${zeta.id}): About Zeta rule [ALWAYS]`,
     ]);
     expect(await rows('read_runbook')).toEqual([`- Deploy (runbookId ${deploy.id}): How to ship`]);
+    const described = await h.api(w.user, 'PUT', `/api/v1/projects/${w.alpha}`, {
+      name: 'alpha',
+      description: 'The main app',
+    });
+    expect(described.status).toBe(200);
+    const places = new Map<number, string>(
+      (await h.api(w.user, 'GET', '/api/v1/projects')).json.map(
+        (project: { id: number; workspacePath: string }) => [project.id, project.workspacePath],
+      ),
+    );
+    expect(textOf(await call('list_projects', {}))).toBe(
+      [
+        'Projects:',
+        `- alpha (projectId ${w.alpha}; ready; at workspace ${places.get(w.alpha)}): The main app`,
+        `- beta (projectId ${w.beta}; ready; at workspace ${places.get(w.beta)}): no description`,
+      ].join('\n'),
+    );
     expect(await rows('read_role')).toEqual([
       `- Design (roleId ${design}): 0 agents, 0 rules, 0 runbooks`,
       `- engineering (roleId ${role}): 3 agents, 1 rule, 0 runbooks`,
@@ -892,7 +921,7 @@ describe('which hub tools an agent is served', () => {
         'Model: haiku',
         'Effort: low',
         'Tools: Read',
-        'Hub tools: mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
+        'Hub tools: mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
         'Projects: alpha',
         `Roles: engineering (roleId ${role})`,
         '',

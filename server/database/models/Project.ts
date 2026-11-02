@@ -13,6 +13,7 @@ export default class Project
   declare readonly userId: number;
   declare readonly accountId: number | null;
   declare readonly name: string;
+  declare readonly description: string;
   declare readonly githubUrl: string | null;
   declare readonly workspacePath: string | null;
   declare readonly status: ProjectAttributes['status'];
@@ -43,6 +44,12 @@ Project.init(
     name: {
       type: DataTypes.STRING,
       allowNull: false,
+    },
+    // one line, '' for none (migration 52)
+    description: {
+      type: DataTypes.TEXT,
+      allowNull: false,
+      defaultValue: '',
     },
     // At least one of githubUrl and workspacePath is set; the database enforces it.
     githubUrl: {

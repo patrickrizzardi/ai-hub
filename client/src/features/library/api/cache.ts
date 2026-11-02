@@ -56,6 +56,8 @@ export const removeRow = <Row extends { id: number }>(
  * stale and re-read: the row alone cannot say how the agent's tabs regroup.
  */
 export const swapAgent = async (client: QueryClient, agent: Agent): Promise<void> => {
+  // a list fetch that began before the save would land after the swap and put the older row back
+  await client.cancelQueries({ queryKey: libraryKeys.agents });
   client.setQueryData<Array<Agent>>(libraryKeys.agents, (list) => upsertRow(list, agent));
   client.setQueryData<AgentDetailView>(libraryKeys.agent(agent.id), (detail) =>
     detail === undefined ? undefined : { ...detail, ...agent },

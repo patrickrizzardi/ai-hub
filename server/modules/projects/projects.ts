@@ -24,7 +24,8 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * and when it ends the row becomes 'ready', or 'failed' with fixed text, and the finished row is
  * pushed to the owner as a "row updated" message (library/rowUpdated.ts), as
  * .claude/rules/transport-and-state.md has it. A project is launched in only once it is 'ready'
- * (launch.ts). A clone that fails removes the directory it made, clears the row's path and leaves the failed row for the
+ * (launch.ts). A clone that fails removes the directory it made, clears the row's path (or keeps
+ * it, when the directory cannot be removed, so a delete retries) and leaves the failed row for the
  * user to see and delete; a server that stops mid-clone leaves a 'cloning' row, which
  * failInterruptedClones turns into 'failed' at the next start, one project at a time, so one
  * that cannot be cleaned up never stops the server starting. Running git, and the server's
@@ -35,7 +36,8 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * hold a database connection open for as long as the clone takes. A local project that fails
  * leaves no directory and no row.
  *
- * Where a project lives is fixed at creation; an update only renames it. A delete removes the row
+ * Where a project lives is fixed at creation; an update renames it or changes its one-line
+ * description (left out of the body, the description stays as stored). A delete removes the row
  * and the workspace directory in one transaction, so a directory that cannot be removed keeps the
  * row and the delete can be retried. Deleting a project also detaches it from every agent (the
  * agentProjects link cascades).
@@ -53,15 +55,36 @@ export const findProject = async (userId: number, id: number): Promise<Project> 
 const failureText = (error: unknown): string =>
   error instanceof GitError ? error.message : 'The clone failed';
 
+// A failed clone's half-made directory, removed; false when it could not be, and the row then keeps
+// its path, so deleting the project retries the removal (as failInterruptedClones does).
+const clearFailedClone = async (
+  projectId: number,
+  workspacePath: string | null,
+): Promise<boolean> => {
+  if (workspacePath === null) return true;
+  try {
+    await removeWorkspace(workspacePath);
+    return true;
+  } catch (error) {
+    console.error(`Removing the directory of failed clone ${projectId} failed`, error);
+    return false;
+  }
+};
+
 // Ends a clone: records the outcome on the row, if it is still there and still cloning (a delete
 // during the clone removed it, and the directory is cleaned up either way), then pushes the row.
+// A directory that cannot be removed never keeps the row on 'cloning': the row is marked failed.
 const finishClone = async (project: Project, error: unknown): Promise<void> => {
   const failed = error !== undefined;
   const { id, userId, workspacePath } = project;
-  if (failed && workspacePath !== null) await removeWorkspace(workspacePath);
+  const cleared = failed && (await clearFailedClone(id, workspacePath));
   const [count, [updated]] = await Project.update(
     failed
-      ? { status: 'failed', failure: failureText(error), workspacePath: null }
+      ? {
+          status: 'failed',
+          failure: failureText(error),
+          ...(cleared ? { workspacePath: null } : {}),
+        }
       : { status: 'ready' },
     { where: { id, userId, status: 'cloning' }, returning: true },
   );
@@ -91,12 +114,13 @@ const runClone = async (project: Project, githubUrl: string): Promise<void> => {
 };
 
 export const saveProject = async (userId: number, input: unknown): Promise<Project> => {
-  const { name, githubUrl } = v.parse(ProjectInputSchema, input);
+  const { name, description, githubUrl } = v.parse(ProjectInputSchema, input);
   const workspacePath = newWorkspacePath();
   if (githubUrl !== undefined) {
     const project = await Project.create({
       userId,
       name,
+      description,
       githubUrl,
       workspacePath,
       status: 'cloning',
@@ -112,7 +136,7 @@ export const saveProject = async (userId: number, input: unknown): Promise<Proje
     // not recursive: it fails rather than reuse a directory that already exists
     await mkdir(workspacePath);
     await git.init(workspacePath);
-    return await Project.create({ userId, name, githubUrl: null, workspacePath });
+    return await Project.create({ userId, name, description, githubUrl: null, workspacePath });
   } catch (error) {
     await removeWorkspace(workspacePath);
     throw error;
@@ -159,7 +183,9 @@ export const updateProject = async (
   id: number,
   input: unknown,
 ): Promise<Project> => {
-  const fields = v.parse(ProjectUpdateSchema, input);
+  const { name, description } = v.parse(ProjectUpdateSchema, input);
+  // a description left out of the body stays as stored
+  const fields = { name, ...(description === undefined ? {} : { description }) };
   const [count, [updated]] = await Project.update(fields, {
     where: { id, userId },
     returning: true,

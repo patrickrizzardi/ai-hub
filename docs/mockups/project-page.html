@@ -1318,6 +1318,11 @@
       .phead .sp {
         flex: 1;
       }
+      .phead .pdesc {
+        margin: 0;
+        font: 13px/1.4 var(--f-body);
+        color: var(--dim);
+      }
       .phead .repo {
         font: 12px/1.3 var(--f-mono);
         color: var(--dim);
@@ -3815,6 +3820,7 @@
         var PROJECTS = [
           {
             id: 'ai-hub',
+            desc: 'The hub itself: the server, the client and the agents that run in it.',
             repo: 'patrick/ai-hub',
             branch: 'library',
             root: 'a1',
@@ -3823,6 +3829,7 @@
           },
           {
             id: 'billing-api',
+            desc: 'Invoices and payments for the shop, behind the public API.',
             repo: 'patrick/billing-api',
             branch: 'invoice-split',
             root: 'b1',
@@ -3831,6 +3838,7 @@
           },
           {
             id: 'docs-site',
+            desc: '',
             repo: 'patrick/docs-site',
             branch: 'readme-refresh',
             root: 'c1',
@@ -3839,6 +3847,7 @@
           },
           {
             id: 'infra',
+            desc: 'Terraform and deploy scripts for every service.',
             repo: 'patrick/infra',
             branch: 'main',
             root: null,
@@ -3847,6 +3856,7 @@
           },
           {
             id: 'mobile-app',
+            desc: '',
             repo: 'patrick/mobile-app',
             branch: 'login-keyboard-fix',
             root: null,
@@ -5495,6 +5505,8 @@
             ) +
             '">' +
             '<svg class="ic" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Talk to lead</button></div>' +
+            // the project's one-line description, which agents also read (list_projects); none when empty
+            (p.desc ? '<p class="pdesc">' + esc(p.desc) + '</p>' : '') +
             '<div class="strip"><div class="ti" data-tip="Cost of every session in this project since midnight"><small>Spend today</small><b>' +
             fmtCost(st.cost) +
             '</b></div>' +

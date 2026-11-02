@@ -17,13 +17,10 @@ export const LibraryNameSchema = v.pipe(
   singleLine,
 );
 
-export const LibraryDescriptionSchema = v.pipe(
-  v.string(),
-  v.trim(),
-  v.minLength(1),
-  v.maxLength(255),
-  singleLine,
-);
+// A one-line description that may be left empty: a project's, where '' is no description.
+export const OptionalDescriptionSchema = v.pipe(v.string(), v.trim(), v.maxLength(255), singleLine);
+
+export const LibraryDescriptionSchema = v.pipe(OptionalDescriptionSchema, v.minLength(1));
 
 // Normalized before the length check, so content that is only whitespace is rejected as empty.
 export const LibraryContentSchema = v.pipe(

@@ -582,33 +582,15 @@
   atoms on /dev/ui, ported from the draft-4 classes named above, before any screen of that page.
 - **Trigger** — Work starting on the Hub page: the atoms come first, as that work's opening step.
 
-## Library review notes left for later
+## A project's save response can land after its clone's 'failed' push
 
-- **What** — Five review notes, none of them a blocker. (1) `finishClone` (`projects.ts:60`) removes
-  the directory of a failed clone before it updates the row, so a throw from the removal leaves a
-  row stuck on 'cloning' until the next start. (2) `deleteProject` (`projects.ts:160`) removes the
-  directory inside its transaction, so a delete that lands while a clone is writing races it: the
-  clone can recreate files after the removal, and `finishClone` cleans up only once it ends. (3)
-  `pushRow` (`tokenCounts.ts:128`) can throw after a count is stored, which leaves the client on
-  "counting" until its next reload or reconnect. (4) `saveProject`'s response (`projects.ts:49,107`)
-  can land at the client after the 'failed' push for the same project, which then shows 'cloning'
-  again. (5) `swapAgent` (`client/src/features/library/api/cache.ts`) does not cancel an
-  in-flight list fetch, so a fetch that began before a save can land after the swap and put the
-  older row back.
-- **Why deferred** — None ships wrong in the first Library deliverable: each needs a second event to
-  land inside a window of seconds (a delete during a clone, a throw after a write, a response slower
-  than a push), and the client re-reads over GET on load and after a reconnect, so each heals at
-  the next reload. Fixing them touches the clone and count paths at the same time as the first
-  client that creates projects, which is the work that settles how a clone's end should be ordered.
-- **Cost later** — Rare, visible and self-healing today: a project that shows 'cloning' or a
-  count that shows "counting" until a reload, and a stale agent row after a fast save. Once a
-  client creates projects, (1), (2) and (4) become routine instead of rare. The fixes are small:
-  update the row first and remove the directory after, hold the delete's directory removal until
-  after commit and refuse it while the row is 'cloning', catch the push in `pushRow` and retry or
-  log, order the save response against the push by `updatedAt`, and `cancelQueries` on the agents
-  key at the top of `swapAgent`.
-- **Trigger** — The next change to `projects.ts` or `tokenCounts.ts`, or the first client that
-  creates projects, whichever comes first.
+- **What** — `saveProject`'s response (`server/modules/projects/projects.ts`) can reach the client
+  after the 'failed' rowUpdated push for the same project, which then shows 'cloning' again.
+- **Why deferred** — No client creates projects yet, so no client receives both; the client re-reads
+  over GET on load and after a reconnect, so it heals at the next reload.
+- **Cost later** — A project shown 'cloning' until a reload, routine once a client creates projects.
+  The fix is to keep whichever of the response and the push has the later `updatedAt`.
+- **Trigger** — The first client that creates projects.
 
 ## A zombie bwrap process is left behind by each agent turn
 
