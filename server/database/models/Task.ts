@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migration 52; shared/validation/Board.ts).
+// A card on the task board (migrations 52 and 53; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
@@ -21,6 +21,9 @@ export interface TaskAttributes {
   triggerKind: TriggerKind | null;
   triggerText: string | null;
   triggerTaskId: number | null;
+  triggerAt: Date | null;
+  triggerPath: string | null;
+  triggerSinceSha: string | null;
   triggerFiredAt: Date | null;
   dependencyFlag: boolean;
   version: number;
@@ -49,6 +52,9 @@ export default class Task
   declare readonly triggerKind: TriggerKind | null;
   declare readonly triggerText: string | null;
   declare readonly triggerTaskId: number | null;
+  declare readonly triggerAt: Date | null;
+  declare readonly triggerPath: string | null;
+  declare readonly triggerSinceSha: string | null;
   declare readonly triggerFiredAt: Date | null;
   declare readonly dependencyFlag: boolean;
   declare readonly version: number;
@@ -77,6 +83,9 @@ Task.init(
     triggerKind: { type: DataTypes.TEXT, allowNull: true },
     triggerText: { type: DataTypes.TEXT, allowNull: true },
     triggerTaskId: { type: DataTypes.BIGINT, allowNull: true },
+    triggerAt: { type: DataTypes.DATE, allowNull: true },
+    triggerPath: { type: DataTypes.TEXT, allowNull: true },
+    triggerSinceSha: { type: DataTypes.TEXT, allowNull: true },
     triggerFiredAt: { type: DataTypes.DATE, allowNull: true },
     dependencyFlag: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
