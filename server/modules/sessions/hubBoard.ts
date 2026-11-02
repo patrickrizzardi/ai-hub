@@ -75,14 +75,15 @@ const guarded = async <T>(
 // The default watch, logged rather than thrown (see the header).
 const defaultWatch = async (
   userId: number,
-  dispatcherId: string | null,
+  dispatcher: () => Promise<string | null>,
   cards: () => Promise<ReadonlyArray<{ id: number; planId: number | null }>>,
 ): Promise<void> => {
-  if (dispatcherId === null) return;
   try {
+    const dispatcherId = await dispatcher();
+    if (dispatcherId === null) return;
     await applyDefaultWatch(userId, dispatcherId, await cards());
   } catch (error) {
-    console.error(`The default watch of session ${dispatcherId} failed`, error);
+    console.error('The default watch failed', error);
   }
 };
 
@@ -116,8 +117,10 @@ export const boardOps = (
       const task = await guarded(caller, 'mcp__hub__accept_task', async () =>
         acceptTask(userId, actor, id),
       );
-      await defaultWatch(userId, await parentOf(userId, sessionId), async () =>
-        Promise.resolve([task]),
+      await defaultWatch(
+        userId,
+        async () => parentOf(userId, sessionId),
+        async () => Promise.resolve([task]),
       );
       return task;
     },
@@ -154,6 +157,11 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__watch', async () => watchAs(userId, agentId, sessionId, target)),
     taskUnwatch: async (target) =>
       guarded(caller, 'mcp__hub__unwatch', async () => unwatchAs(userId, sessionId, target)),
-    watchHeld: async (heldBy) => defaultWatch(userId, sessionId, async () => heldCards(heldBy)),
+    watchHeld: async (heldBy) =>
+      defaultWatch(
+        userId,
+        async () => Promise.resolve(sessionId),
+        async () => heldCards(heldBy),
+      ),
   };
 };

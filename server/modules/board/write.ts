@@ -78,12 +78,16 @@ export const inBoardTransaction = async <T>(
   const result = await sequelize.transaction(async (transaction) =>
     work({ userId, transaction, changed, changes }),
   );
-  await publishTasks(userId, [...changed]);
+  // committed: nothing below may fail the caller, whose write is done
   tellChanges(userId, changes);
+  await publishTasks(userId, [...changed]).catch((error: unknown) => {
+    console.error(`Publishing the cards user ${userId} changed failed`, error);
+  });
   return result;
 };
 
-// Reads the cards fresh and tells the user's open clients; a publish never throws (rowUpdated.ts).
+// Reads the cards fresh and tells the user's open clients; the publish itself never throws
+// (rowUpdated.ts), the read can.
 export const publishTasks = async (userId: number, ids: ReadonlyArray<number>): Promise<void> => {
   if (ids.length === 0) return;
   const tasks = await Task.findAll({
