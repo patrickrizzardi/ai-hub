@@ -1,4 +1,15 @@
+import type {
+  BlockedBy,
+  BoardPlanPageView,
+  TaskCreate,
+  TaskFields,
+  TaskStatus,
+  TaskTodoView,
+  TaskView,
+} from '../../../../shared/validation/Board';
 import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
+import type { TodoChanges } from '../../board/todos';
 import type { LibraryChangeProposal } from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
@@ -286,11 +297,41 @@ export interface HubOps {
   proposeLibraryChange: (
     proposal: LibraryChangeProposal,
   ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
+  // the task board as the caller sees it (board/visibility.ts): a card it does not see answers as
+  // a missing one. Every write acts as the caller's agent and session.
+  boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
+  taskRead: (id: number) => Promise<AgentTaskDetail>;
+  taskAccept: (id: number) => Promise<TaskView>;
+  taskMove: (request: {
+    id: number;
+    to: TaskStatus;
+    reason?: string | undefined;
+    blockedBy?: BlockedBy | undefined;
+  }) => Promise<TaskView>;
+  taskUpdate: (request: {
+    id: number;
+    version?: number | undefined;
+    fields: TaskFields;
+    todos: TodoChanges;
+  }) => Promise<{ task: TaskView; todos: Array<TaskTodoView> }>;
+  taskCreate: (input: TaskCreate) => Promise<TaskView>;
+  planCreate: (input: {
+    title: string;
+    projectId?: number | null | undefined;
+    body?: string | undefined;
+  }) => Promise<BoardPlanPageView>;
+  // the caller's session's watches; true when the watch was added or removed, false when it
+  // already was or was not there
+  taskWatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
+  taskUnwatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
+  // the caller's default watch on the cards a session it sent work to holds; never rejects
+  watchHeld: (sessionId: string) => Promise<void>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts), the library reads
-// and roles (hubLibrary.ts) and the library change proposals (hubLibraryWrite.ts).
+// and roles (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts) and the task board
+// (hubBoard.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -305,7 +346,17 @@ export type OpsMadeElsewhere =
   | 'libraryRunbook'
   | 'libraryRoles'
   | 'libraryRole'
-  | 'proposeLibraryChange';
+  | 'proposeLibraryChange'
+  | 'boardRead'
+  | 'taskRead'
+  | 'taskAccept'
+  | 'taskMove'
+  | 'taskUpdate'
+  | 'taskCreate'
+  | 'planCreate'
+  | 'taskWatch'
+  | 'taskUnwatch'
+  | 'watchHeld';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.

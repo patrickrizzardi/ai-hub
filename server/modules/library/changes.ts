@@ -143,7 +143,11 @@ const lockOf = (
     : { transaction, ...(lock ? { lock: transaction.LOCK.UPDATE } : {}) };
 
 const agentFields = (
-  agent: Omit<AgentChangeFields, 'description'> & { description?: string | null | undefined },
+  agent: Omit<AgentChangeFields, 'description' | 'defaultWatch' | 'boardScope'> & {
+    description?: string | null | undefined;
+    defaultWatch?: AgentChangeFields['defaultWatch'] | undefined;
+    boardScope?: AgentChangeFields['boardScope'] | undefined;
+  },
 ): AgentChangeFields => ({
   name: agent.name,
   description: agent.description ?? null,
@@ -157,6 +161,9 @@ const agentFields = (
   projectIds: agent.projectIds,
   excludedRuleIds: agent.excludedRuleIds,
   excludedRunbookIds: agent.excludedRunbookIds,
+  // a merged update always carries both; the defaults are the schema's, for the type
+  defaultWatch: agent.defaultWatch ?? 'task',
+  boardScope: agent.boardScope ?? 'reach',
 });
 
 const ruleFields = (rule: RuleChangeFields): RuleChangeFields => ({
@@ -318,6 +325,12 @@ const specs: Record<LibraryChangeKind, KindSpec> = {
 
 const same = (a: unknown, b: unknown): boolean => Bun.deepEquals(a, b);
 
+// Whether the item still matches the snapshot a request was proposed against, over the fields that
+// snapshot holds: a field added to the library after the request was made (defaultWatch and
+// boardScope, migration 52) is not a change to the item, so it never makes a pending request stale.
+const unchangedSince = (current: object, base: object): boolean =>
+  same(Object.fromEntries(Object.keys(base).map((key) => [key, Reflect.get(current, key)])), base);
+
 // The fields `proposed` sets differently from `base`, in its own field order; for a create, all.
 const changedFieldsOf = (
   base: LibraryChangeFields | null,
@@ -472,7 +485,7 @@ const refusalOf = async (
   const spec = specs[change.kind];
   if (change.operation === 'update') {
     if (current === null) return `The ${change.kind} it changes no longer exists.`;
-    if (!same(current, change.base)) {
+    if (change.base === null || !unchangedSince(current, change.base)) {
       return `The ${change.kind} has changed since this change was proposed.`;
     }
   }

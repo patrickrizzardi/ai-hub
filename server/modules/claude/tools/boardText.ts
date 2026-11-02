@@ -1,0 +1,94 @@
+import type { TaskStatus, TaskView } from '../../../../shared/validation/Board';
+
+/*
+ * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
+ * of each status, and one line per card. Short and exact, since a model reads every word.
+ */
+
+const MEANING: Record<TaskStatus, string> = {
+  backlog:
+    'not scheduled. Only a lead or an agent holding a backlog grant moves it on, to queued or cancelled',
+  queued: 'ready to start. The agent it is assigned to starts it with accept_task',
+  inProgress: 'being worked on by the agent that accepted it',
+  needsReview: 'finished and waiting for a reviewer',
+  inReview: 'being reviewed',
+  blocked:
+    'stopped. blockedBy lead: a lead agent unblocks it. blockedBy patrick: it waits on the owner',
+  parked: 'held until its trigger fires, then it returns to backlog',
+  done: 'finished',
+  cancelled: 'dropped on purpose',
+};
+
+const ORDER: ReadonlyArray<TaskStatus> = [
+  'backlog',
+  'queued',
+  'inProgress',
+  'needsReview',
+  'inReview',
+  'blocked',
+  'parked',
+  'done',
+  'cancelled',
+];
+
+// The statuses in `shown`, each with its meaning, and a note on the ones the caller may move out of.
+export const statusLegend = (
+  shown: ReadonlyArray<TaskStatus>,
+  granted: ReadonlyArray<TaskStatus>,
+): string => {
+  const wanted = ORDER.filter((status) => shown.includes(status) || granted.includes(status));
+  return [
+    'Statuses:',
+    ...wanted.map(
+      (status) =>
+        `- ${status}: ${MEANING[status]}${granted.includes(status) ? ' (you may move cards out of it)' : ''}`,
+    ),
+  ].join('\n');
+};
+
+// "#4 (done)": a card by number and status.
+export const refText = ({ id, status }: { id: number; status: TaskStatus }): string =>
+  `#${id} (${status})`;
+
+// One card on one line, for the board's list.
+export const cardLine = (task: TaskView, statusOf: ReadonlyMap<number, TaskStatus>): string => {
+  const parts = [
+    `#${task.id} ${task.status} "${task.title}"`,
+    task.assignedAgent === null ? 'unassigned' : `agent ${task.assignedAgent.name}`,
+    ...(task.planId === null ? [] : [`plan ${task.planId}`]),
+    ...(task.projectId === null ? [] : [`project ${task.projectId}`]),
+    ...(task.dependsOn.length === 0
+      ? []
+      : [
+          `waits on ${task.dependsOn
+            .map((id) => {
+              const status = statusOf.get(id);
+              return status === undefined ? `#${id}` : refText({ id, status });
+            })
+            .join(', ')}`,
+        ]),
+    ...(task.status === 'blocked' ? [`blocked on ${task.blockedBy ?? 'lead'}`] : []),
+    ...(task.dependencyFlag ? ['a dependency was reopened'] : []),
+    `version ${task.version}`,
+  ];
+  return `- ${parts.join(' | ')}`;
+};
+
+// A card in full, without its notes, checklist or history (read_task adds those).
+export const cardHeader = (task: TaskView): Array<string> => [
+  `#${task.id} "${task.title}"`,
+  `Status: ${task.status}${task.status === 'blocked' ? ` (blocked on ${task.blockedBy ?? 'lead'}: ${task.blockedReason ?? 'no reason given'})` : ''}`,
+  `Version: ${task.version}`,
+  `Assigned to: ${task.assignedAgent === null ? 'nobody' : `${task.assignedAgent.name} (agentId ${task.assignedAgent.id})`}`,
+  `Project: ${task.projectId ?? 'none'}   Plan: ${task.planId ?? 'none'}`,
+  ...(task.exitTest === null ? [] : [`Exit test: ${task.exitTest}`]),
+  ...(task.links.length === 0 ? [] : [`Links: ${task.links.join(', ')}`]),
+  ...(task.triggerKind === null
+    ? []
+    : [
+        `Trigger: ${task.triggerKind === 'cardDone' ? `card #${task.triggerTaskId ?? '?'} reaches done` : (task.triggerText ?? '')}${task.triggerFiredAt === null ? '' : ' (fired)'}`,
+      ]),
+  ...(task.dependencyFlag
+    ? ['A dependency fell back below the gate after this card was accepted.']
+    : []),
+];

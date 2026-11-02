@@ -8,6 +8,10 @@ import type { HubToolName } from '../../../../shared/validation/Claude';
 import { agentStatusTool } from './agentStatus';
 import { answerAgentTool, askAgentTool } from './askAgent';
 import { consultAgentTool } from './consultAgent';
+import { acceptTaskTool, moveTaskTool } from './boardMoves';
+import { readBoardTool, readTaskTool } from './boardRead';
+import { unwatchTool, watchTool } from './boardWatch';
+import { createPlanTool, createTaskTool, updateTaskTool } from './boardWrite';
 import { HubToolError } from './contract';
 import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
@@ -57,21 +61,30 @@ const asMember = <Schema extends AnyZodRawShape>(
 ): HubToolDefinition => definition as unknown as HubToolDefinition;
 
 const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubToolDefinition> = {
+  mcp__hub__accept_task: (ops) => asMember(acceptTaskTool(ops)),
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
+  mcp__hub__create_plan: (ops) => asMember(createPlanTool(ops)),
+  mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
+  mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
+  mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
   mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
   mcp__hub__read_runbook: (ops) => asMember(readRunbookTool(ops)),
+  mcp__hub__read_task: (ops) => asMember(readTaskTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__unwatch: (ops) => asMember(unwatchTool(ops)),
+  mcp__hub__update_task: (ops) => asMember(updateTaskTool(ops)),
   mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
+  mcp__hub__watch: (ops) => asMember(watchTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
   mcp__hub__write_role: (ops) => asMember(writeRoleTool(ops)),
   mcp__hub__write_rule: (ops) => asMember(writeRuleTool(ops)),
@@ -138,6 +151,16 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       libraryRoles: notForUse,
       libraryRole: notForUse,
       proposeLibraryChange: notForUse,
+      boardRead: notForUse,
+      taskRead: notForUse,
+      taskAccept: notForUse,
+      taskMove: notForUse,
+      taskUpdate: notForUse,
+      taskCreate: notForUse,
+      planCreate: notForUse,
+      taskWatch: notForUse,
+      taskUnwatch: notForUse,
+      watchHeld: notForUse,
     },
     limits,
   );

@@ -21,6 +21,7 @@ afterAll(async () => {
 }, 60_000);
 
 afterEach(() => {
+  delete Bun.env['HUB_TASK_DEPENDENCY_GATE'];
   delete Bun.env['HUB_STALL_SECONDS'];
   delete Bun.env['HUB_RUN_NUDGE_SECONDS'];
   delete Bun.env['HUB_CACHE_MISS_TOKENS'];
@@ -56,6 +57,12 @@ describe('the bounds of each setting', () => {
     ['cacheMissTokens', -1, false],
     ['cacheMissTokens', 1_000_000, true],
     ['cacheMissTokens', 1_000_001, false],
+    ['taskDependencyGate', 'needsReview', true],
+    ['taskDependencyGate', 'inReview', true],
+    ['taskDependencyGate', 'done', true],
+    ['taskDependencyGate', 'queued', false],
+    ['taskDependencyGate', 3, false],
+    ['taskDependencyGate', null, true],
     ['stallSeconds', 5.5, false],
     ['stallSeconds', '600', false],
     ['stallSeconds', null, true],
@@ -93,6 +100,14 @@ describe('reading and changing the settings', () => {
         fallback: 128,
       });
 
+      expect(fresh.json.taskDependencyGate).toEqual({
+        value: 'done',
+        source: 'default',
+        stored: null,
+        fallback: 'done',
+      });
+
+      Bun.env['HUB_TASK_DEPENDENCY_GATE'] = 'inReview';
       Bun.env['HUB_STALL_SECONDS'] = '120';
       // out of bounds, so ignored with a warning
       Bun.env['HUB_RUN_NUDGE_SECONDS'] = '3';
@@ -107,13 +122,22 @@ describe('reading and changing the settings', () => {
         fallback: 120,
       });
       expect(fromEnv.runNudgeSeconds.source).toBe('default');
+      expect(fromEnv.taskDependencyGate.source).toBe('environment');
+      expect(fromEnv.taskDependencyGate.value).toBe('inReview');
 
       const patched = await h.api(user, 'PATCH', '/api/v1/settings', {
         stallSeconds: 0,
         contextNudgeTokens: 50_000,
         cacheMissTokens: 512,
+        taskDependencyGate: 'needsReview',
       });
       expect(patched.status).toBe(200);
+      expect(patched.json.taskDependencyGate).toEqual({
+        value: 'needsReview',
+        source: 'stored',
+        stored: 'needsReview',
+        fallback: 'inReview',
+      });
       expect(patched.json.stallSeconds).toEqual({
         value: 0,
         source: 'stored',

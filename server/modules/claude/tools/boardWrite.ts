@@ -1,0 +1,127 @@
+import { tool } from '@anthropic-ai/claude-agent-sdk';
+import { z } from 'zod';
+import { cardHeader } from './boardText';
+import { failure, toolText } from './contract';
+import type { HubOps } from './contract';
+
+/*
+ * update_task, create_task and create_plan: an agent's edits to the task board. update_task works
+ * on the latest row, except that an edit of the notes carries the version the agent last read, so
+ * neither it nor the owner overwrites the other's notes unseen (board/tasks.ts updateTaskAsAgent).
+ * create_task always makes a backlog card, and create_plan a plan row that groups cards. Granted by
+ * attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
+ */
+
+export const UPDATE_TASK_DESCRIPTION =
+  'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn (replaces the list), assignedAgentId, projectId, planId, and its checklist. Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
+
+export const CREATE_TASK_DESCRIPTION =
+  'Add a card to the task board backlog. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created.';
+
+export const CREATE_PLAN_DESCRIPTION =
+  'Add a plan to the task board: a titled row, optionally in a project and with the plan written out in markdown as its body, that cards are grouped under by their planId.';
+
+const id = z.number().int().positive();
+
+const updateInput = {
+  id: id.describe('The card number'),
+  version: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('The version you last read; required when you change notes'),
+  title: z.string().optional(),
+  notes: z.string().optional().describe('The notes, whole; markdown. Needs version'),
+  exitTest: z.string().nullable().optional().describe('What proves the card done; null clears it'),
+  links: z
+    .array(z.string())
+    .optional()
+    .describe('Contract and schema paths or urls; replaces the list'),
+  dependsOn: z.array(id).optional().describe('Card numbers this card waits on; replaces the list'),
+  assignedAgentId: id
+    .nullable()
+    .optional()
+    .describe('The agent that does the card; null unassigns'),
+  projectId: id.nullable().optional(),
+  planId: id.nullable().optional(),
+  addSteps: z.array(z.string()).optional().describe('Checklist steps to append'),
+  tickSteps: z
+    .array(z.object({ stepId: id, done: z.boolean() }))
+    .optional()
+    .describe('Steps to tick or untick'),
+  orderSteps: z
+    .array(id)
+    .optional()
+    .describe('stepIds to put first, in this order; the other steps follow'),
+};
+
+const createInput = {
+  title: z.string(),
+  notes: z.string().optional(),
+  exitTest: z.string().optional(),
+  links: z.array(z.string()).optional(),
+  dependsOn: z.array(id).optional(),
+  assignedAgentId: id.optional(),
+  projectId: id.optional(),
+  planId: id.optional(),
+};
+
+const planInput = {
+  title: z.string(),
+  projectId: id.optional(),
+  body: z.string().optional().describe('The plan, in markdown'),
+};
+
+export const updateTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof updateInput>> =>
+  tool(
+    'update_task',
+    UPDATE_TASK_DESCRIPTION,
+    updateInput,
+    async ({ id: taskId, version, addSteps, tickSteps, orderSteps, ...fields }) => {
+      try {
+        const { task, todos } = await ops.taskUpdate({
+          id: taskId,
+          version,
+          fields,
+          todos: {
+            add: addSteps,
+            tick: tickSteps?.map(({ stepId, done }) => ({ id: stepId, done })),
+            order: orderSteps,
+          },
+        });
+        return toolText(
+          [
+            `Card #${task.id} saved: ${task.status}, version ${task.version}.`,
+            ...(todos.length === 0
+              ? []
+              : [
+                  `Checklist changed: ${todos.map((todo) => `${todo.text} (stepId ${todo.id}, ${todo.done ? 'done' : 'open'})`).join('; ')}`,
+                ]),
+          ].join('\n'),
+        );
+      } catch (error) {
+        return failure('Update refused', error);
+      }
+    },
+  );
+
+export const createTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof createInput>> =>
+  tool('create_task', CREATE_TASK_DESCRIPTION, createInput, async (input) => {
+    try {
+      const task = await ops.taskCreate(input);
+      return toolText(`Card created.\n${cardHeader(task).join('\n')}`);
+    } catch (error) {
+      return failure('Create refused', error);
+    }
+  });
+
+export const createPlanTool = (ops: HubOps): ReturnType<typeof tool<typeof planInput>> =>
+  tool('create_plan', CREATE_PLAN_DESCRIPTION, planInput, async (input) => {
+    try {
+      const plan = await ops.planCreate(input);
+      return toolText(`Plan ${plan.id} "${plan.title}" created.`);
+    } catch (error) {
+      return failure('Create refused', error);
+    }
+  });

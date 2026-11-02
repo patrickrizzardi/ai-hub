@@ -596,11 +596,20 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__wait_for_agents',
       ];
       const attached = [
+        'mcp__hub__accept_task',
+        'mcp__hub__create_plan',
+        'mcp__hub__create_task',
+        'mcp__hub__move_task',
         'mcp__hub__read_agent',
+        'mcp__hub__read_board',
         'mcp__hub__read_role',
         'mcp__hub__read_rule',
         'mcp__hub__read_runbook',
+        'mcp__hub__read_task',
+        'mcp__hub__unwatch',
+        'mcp__hub__update_task',
         'mcp__hub__view_org',
+        'mcp__hub__watch',
         'mcp__hub__write_agent',
         'mcp__hub__write_role',
         'mcp__hub__write_rule',
@@ -1027,6 +1036,8 @@ describe('library changes wait for the owner', () => {
       'projectIds',
       'excludedRuleIds',
       'excludedRunbookIds',
+      'defaultWatch',
+      'boardScope',
     ],
     rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
     runbook: ['name', 'description', 'content', 'roleIds'],
@@ -1256,11 +1267,13 @@ describe('library changes wait for the owner', () => {
           projectIds: [],
           excludedRuleIds: [],
           excludedRunbookIds: [],
+          defaultWatch: 'task',
+          boardScope: 'reach',
         }),
       },
     ],
     [
-      "an agent's definition and tools, its projects kept",
+      "an agent's definition, tools and board scope, its projects kept",
       {
         kind: 'agent',
         tool: 'write_agent',
@@ -1270,11 +1283,17 @@ describe('library changes wait for the owner', () => {
           reason: 'sharper',
           definition: 'You are a careful worker.',
           tools: ['Read', 'Grep'],
+          boardScope: 'all',
+          defaultWatch: 'plan',
         }),
+        // Bug caught: a proposal's boardScope or defaultWatch dropped on approval, which would
+        // leave the owner approving a widening that never applies.
         expected: (before) => ({
           ...before,
           definition: 'You are a careful worker.',
           tools: ['Grep', 'Read'],
+          boardScope: 'all',
+          defaultWatch: 'plan',
         }),
       },
     ],
@@ -1486,6 +1505,37 @@ describe('library changes wait for the owner', () => {
       c.applyError,
     ]);
     expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
+  });
+
+  // High tier (data integrity). Bug caught: pending requests made before a library field was added
+  // (defaultWatch and boardScope) all turn stale, because the item now has fields their stored base
+  // lacks, so the owner can neither approve them nor trust the stale flag.
+  test('a pending request whose base predates a library field is not stale, and approves', async () => {
+    const { sequelize } = await import('../database/models');
+    const w = await setUp();
+    const { call } = await writer(w);
+    const id = changeId(
+      await call('write_agent', {
+        agentId: w.worker,
+        reason: 'sharper',
+        definition: 'Be careful.',
+      }),
+    );
+    const stored = await itemFields(w.user, 'agent', w.worker);
+    await sequelize.query(
+      `UPDATE "libraryChanges"
+          SET "base" = "base" - 'defaultWatch' - 'boardScope',
+              "proposed" = "proposed" - 'defaultWatch' - 'boardScope'
+        WHERE "id" = :id`,
+      { replacements: { id } },
+    );
+    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    expect([detail.stale, 'defaultWatch' in detail.base]).toEqual([false, false]);
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    expect(await itemFields(w.user, 'agent', w.worker)).toEqual({
+      ...(stored as object),
+      definition: 'Be careful.',
+    });
   });
 
   // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's

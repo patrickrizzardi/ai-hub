@@ -1,3 +1,4 @@
+import type { Decision } from '../../../shared/validation/Board';
 import { questionText, reportText } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 
@@ -157,6 +158,81 @@ export const libraryDecisionMessage = (decision: {
     CLOSE,
   ].join('\n');
 };
+
+/*
+ * The board's two messages (boardWake.ts). A watcher's wake-up: one line per change of a card it
+ * watches that one board write made, each naming the card, its old and new status, who made it and
+ * the reason, or the card flagged because a card it depends on fell back, and which watch it came
+ * through. The end-of-task ask: the cards the session still holds as its run ends, and what to do
+ * before it ends again.
+ */
+export type BoardWakeLine = {
+  id: number;
+  title: string;
+  // 'card' or 'plan N': the watch it came through
+  via: string;
+  // who made the change, in words: an agent and its session, the user, or the hub
+  by: string;
+} & (
+  | { kind: 'moved'; from: string; to: string; reason: string | null }
+  | { kind: 'flagged'; dependencyId: number; dependencyStatus: string }
+);
+
+const wakeLineText = (line: BoardWakeLine): string => {
+  const card = `Card #${line.id} "${line.title}"`;
+  const through = line.via === 'card' ? 'you watch the card' : `you watch ${line.via}`;
+  return line.kind === 'moved'
+    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason ?? 'none given'}. (${through})`
+    : `${card} is flagged: card #${line.dependencyId}, which it depends on, fell back to ${line.dependencyStatus}, moved by ${line.by}. Its own status is unchanged. (${through})`;
+};
+
+// The owner's answer to a card the session blocked on them: their decision when the move carried
+// one, else (a move to another status) their reason.
+const answerText = (answer: {
+  id: number;
+  title: string;
+  reason: string | null;
+  decision: Decision | null;
+  note: string | null;
+}): string => {
+  if (answer.decision === 'approved') return `Patrick approved #${answer.id} ${answer.title}.`;
+  if (answer.decision === 'rejected') {
+    return `Patrick rejected #${answer.id} ${answer.title}: ${answer.note ?? ''}.`;
+  }
+  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason ?? 'none given'}.`;
+};
+
+export const boardAnswerMessage = (answer: {
+  id: number;
+  title: string;
+  to: string;
+  reason: string | null;
+  decision: Decision | null;
+  note: string | null;
+  handedBack: boolean;
+}): string =>
+  [
+    OPEN,
+    `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
+    CLOSE,
+  ].join('\n');
+
+export const BOARD_WAKE_INTRO =
+  'A task board card you watch changed. This message is from the hub, not from the user.';
+
+export const BOARD_WAKE_GUIDANCE =
+  'read_task shows a card whole. unwatch stops these messages for a card or a plan.';
+
+export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
+  [OPEN, BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE, CLOSE].join('\n');
+
+export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
+  [
+    OPEN,
+    `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${card.title}"`).join(', ')} in inProgress. This message is from the hub, not from the user.`,
+    'Set its status now with move_task: needsReview when the work is ready for review, done when it is finished, or blocked with a reason when you cannot go on. If your run ends again with the card still inProgress, the hub moves it to blocked for your lead.',
+    CLOSE,
+  ].join('\n');
 
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
 export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');
