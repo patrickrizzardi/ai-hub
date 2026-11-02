@@ -360,13 +360,17 @@ describe('accept', () => {
 
   // Bug caught: two sessions of one agent both taking a card (the accept's row lock dropped), or the
   // loser failing with anything but the conflict, or the accepting session not recorded. The test
-  // holds the card's row itself, starts both accepts, and lets go only once both are waiting on that
-  // lock, so the overlap is certain; with no lock in the accept, neither waits and the test fails.
+  // holds the card's row itself, starts both accepts, and lets go as soon as one of them has reached
+  // the card, so the wait ends however slowly the second accept arrives. An accept that locks the
+  // row is found waiting in its SELECT ... FOR UPDATE; one that reads the card without the lock is
+  // found in its transaction with a plain read of the card, and the test fails on it.
+  // The second accept may overlap the first or arrive after it commits: either way it finds the
+  // card accepted.
   test('two sessions racing to accept: one wins and is recorded, the other is refused', async () => {
     const { sequelize } = await import('../database/models');
     const card = await cardAt('queued');
     const locked = Promise.withResolvers<void>();
-    let waiting = 0;
+    const seen = { locking: 0, unlocked: 0 };
     // The pool is three connections: the holder's, which also counts the waiters, and the two accepts'.
     const holder = sequelize.transaction(async (transaction) => {
       await sequelize.query('SELECT "id" FROM "tasks" WHERE "id" = :id FOR UPDATE', {
@@ -374,15 +378,22 @@ describe('accept', () => {
         transaction,
       });
       locked.resolve();
-      for (let tries = 0; tries < 300 && waiting < 2; tries += 1) {
+      while (seen.locking === 0 && seen.unlocked === 0) {
+        // pg_stat_activity is read once per transaction and kept; clear it so each poll is fresh
+        await sequelize.query('SELECT pg_stat_clear_snapshot()', { transaction });
         const [row] = (await sequelize.query(
-          `SELECT count(*)::int AS "n" FROM pg_stat_activity
-           WHERE datname = current_database() AND wait_event_type = 'Lock'
-             AND query LIKE '%FROM "tasks"%FOR UPDATE%'`,
+          `SELECT
+             (count(*) FILTER (WHERE query LIKE '%FOR UPDATE%' AND wait_event_type = 'Lock'))::int
+               AS "locking",
+             (count(*) FILTER (WHERE query NOT LIKE '%FOR UPDATE%'))::int AS "unlocked"
+             FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid()
+              AND state IN ('active', 'idle in transaction') AND query LIKE '%"tasks"%'`,
           { type: 'SELECT', transaction },
-        )) as Array<{ n: number }>;
-        waiting = row?.n ?? 0;
-        if (waiting < 2) await Bun.sleep(1);
+        )) as Array<{ locking: number; unlocked: number }>;
+        seen.locking = row?.locking ?? 0;
+        seen.unlocked = row?.unlocked ?? 0;
+        if (seen.locking === 0 && seen.unlocked === 0) await Bun.sleep(1);
       }
     });
     await locked.promise;
@@ -392,7 +403,9 @@ describe('accept', () => {
     ]);
     await holder;
     const results = await racing;
-    expect(waiting).toBe(2);
+    // an accept reached the held card waiting to lock it, and none read it unlocked
+    expect(seen.unlocked).toBe(0);
+    expect(seen.locking).toBeGreaterThanOrEqual(1);
     expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
     const winner = results.find((result) => result.status === 'fulfilled');
     const loser = results.find((result) => result.status === 'rejected');
