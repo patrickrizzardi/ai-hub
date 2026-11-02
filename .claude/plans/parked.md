@@ -1410,3 +1410,43 @@
   reject handling into one piece; until then a fix to one pane can miss the other.
 - **Trigger** — The next edit to the Inbox Decided list (1), or the next change to either detail
   pane's reject flow (2).
+
+## The two board grant writers race each other
+
+- **What** — PUT /board/grants (`server/modules/board/grants.ts` replaceGrants) and PUT /agents/:id
+  (`server/modules/library/agents.ts` updateAgentWithGrants) both delete an agent's boardGrants rows
+  and insert new ones, in separate READ COMMITTED transactions. replaceGrants takes no agent-row
+  lock, so two writes landing together end in a unique violation (500) on the second; the first is
+  saved intact. PUT /board/grants already races itself the same way. Fix: in replaceGrants, replace
+  the `Agent.count` with `Agent.findAll({ attributes: ['id'], where: { userId }, order: [['id','ASC']],
+  lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that set; never
+  `ignoreDuplicates`, which turns last-write-wins into a union.
+- **Why deferred** — No client calls PUT /board/grants (the Library Board tab saves through the
+  agent PUT), so it takes two hand-made REST writes in the same moment; it can't widen access or
+  corrupt rows. Not a blocker under the delivery rule.
+- **Cost later** — A 500 on a save with nothing lost, and one lock added in one function.
+- **Trigger** — Anything starting to call PUT /board/grants, or the next edit to `grants.ts`.
+
+## Nothing tests that an approved write_agent request can't set board grants
+
+- **What** — `AgentUpdateSchema` accepts `boardGrants` since the Library Board tab backend, and the
+  change-request path validates with it. The only thing keeping an agent's approved proposal from
+  setting its own board edit access is the named field list in `agentFields`
+  (`server/modules/library/changeKinds.ts`). An edit that spreads the whole object would open it
+  silently. Fix: one High-tier negative test (propose with `boardGrants`, approve, assert the rows
+  unchanged), or validate proposals with a schema that has no `boardGrants` at all.
+- **Why deferred** — The guard works today; reviewers graded it should-fix, not blocker.
+- **Cost later** — An authz hole that opens with no failing test the day `agentFields` changes.
+- **Trigger** — The next edit to `agentFields`, `applyOf` or `AgentUpdateSchema`.
+
+## Doc nits from the Library Board tab backend
+
+- **What** — `readAgent.ts` description says "each with its ids" over a list that now includes
+  boardScope and boardGrants, which have none; "which only the owner sets" names no surface; and
+  "Board read access (boardScope): reach" reads as access although reach alone grants no board tool.
+  The `shared/validation/Claude.ts` hubTools comment says board settings grant all three tools,
+  where move_task needs a grant. The `boardHeldTools` comment says "in hubTools order" but returns
+  move_task first (the caller sorts).
+- **Why deferred** — Wording only; every claim can be recovered from the code it points at.
+- **Cost later** — An agent misreading reach as read access; minutes to fix.
+- **Trigger** — The next edit to readAgent.ts or boardHeldTools.
