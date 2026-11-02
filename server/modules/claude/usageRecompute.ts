@@ -2,8 +2,14 @@ import { appendFile, writeFile } from 'node:fs/promises';
 import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
-import { baselineFrom, counters } from './usage';
+import { counters } from './usage';
 import type { ClaudeModel, Counts } from './usage';
+import { judgeByStates, loadStates } from './usageBaselines';
+import type { State, UsageRow, Verdict } from './usageBaselines';
+import { callsInTurn, loadCalls, priceCalls } from './usageCalls';
+import type { Call } from './usageCalls';
+import { atMost, pick, plus, sameCounts, sameTokens, totalsOf, zero } from './usageCounts';
+import type { Totals } from './usageCounts';
 
 /*
  * Recomputes the usage rows that the recorder wrote before it counted from the totals its CLI
@@ -13,53 +19,38 @@ import type { ClaudeModel, Counts } from './usage';
  * at one database by whoever runs it, and judges rows against transcripts a fresh database does not
  * have.
  *
- * How a row is judged, per session and model family, in the order the rows were written:
- *  - The old recorder stored a result's cumulative total minus the sum of the rows before it, or,
- *    when any counter read lower than that sum, the cumulative total whole. Replaying the sum
- *    (`before`) gives the total each row would have reported if it was a share (`asShare`).
- *  - The CLI writes a cost-state entry to the main transcript after every process, with the same
- *    per-model totals a result carries. A share's total is real when some cost-state written
- *    before the row is at or below it and some written after is at or above it. Then the row is
- *    already a share and stays as it is. The recorder wrote those before the fix too, and they
- *    include a little spend the new tracker would leave out, so they are not recomputed.
- *  - Otherwise the row is a whole running total, unless it is below the state its process loaded
- *    (a running total holds that state), which makes it a share too. Its share is the total minus
- *    the baseline the process was handed: the latest cost-state written before its turn began,
- *    which is the one the tracker takes. The turn began `durationMs` before the row was stored.
- *  - A row that cannot be judged (no cost-state, none at or above its total, a state written in the
- *    instant before the turn began, which the process may or may not have loaded) is left as it is
- *    and listed with the reason. Running the tool twice changes nothing: a recomputed row is a
- *    share, and a share is left alone.
+ * The primary method is the session's own transcript (usageCalls.ts). Every API call is stored with
+ * the usage the API reported, so a result's exact share is the calls of its turn, the `durationMs`
+ * before its row was stored, added up and priced. Where that equals the row, the row is right and
+ * stays. Where it is smaller, the row holds a running total and becomes the sum. The cost-state
+ * method (usageBaselines.ts) is the cross-check: a change both methods give the same share is made
+ * ("transcript and cost-state"); one only the transcript can give, because the cost-states are
+ * ambiguous about the row, is made too and counted apart ("transcript only"); one the two give
+ * differently is left alone and listed.
+ *
+ * A row is left alone and listed when it cannot be judged: a model or cache write without a
+ * verified price, a turn with no call in its window, a window that holds more than the row, a cost
+ * that is not the price of its tokens, or a disagreement between the methods. A family with no
+ * calls in the session's transcript (the relevance picker's haiku runs) is judged by the
+ * cost-states alone. Calls in no row's window are spend that was never recorded (a turn the CLI
+ * ran after the result the hub stopped at); they are counted in the report and not turned into rows.
  *
  * A dry run (the default) reads inside a read-only transaction and writes nothing. With apply, the
  * rows to change are written to a backup file first, then each session is updated in one
- * transaction, each row only if it still holds the counters this run read.
+ * transaction, each row only if it still holds the counters this run read. Running the tool twice
+ * changes nothing: a recomputed row equals its window.
  */
 
-export type Totals = Pick<
-  Counts,
-  'inputTokens' | 'outputTokens' | 'cacheReadTokens' | 'cacheCreationTokens' | 'costMicros'
->;
+export type { Totals } from './usageCounts';
 
-interface UsageRow extends Counts {
-  id: number;
-  sessionId: string;
-  model: ClaudeModel;
-  resultUuid: string;
-  createdAt: Date;
-  durationMs: number;
-}
-
-interface State {
-  createdAt: Date;
-  totals: Map<ClaudeModel, Counts>;
-}
+export type Basis = 'transcript and cost-state' | 'transcript only' | 'cost-state only';
 
 export interface RowChange {
   id: number;
   model: ClaudeModel;
   old: Counts;
   new: Counts;
+  basis: Basis;
 }
 
 export interface RowSkip {
@@ -75,6 +66,8 @@ export interface SessionReport {
   new: Totals;
   changed: Array<RowChange>;
   skipped: Array<RowSkip>;
+  // calls in no row's window: spend no row holds; costMicros is null when a call cannot be priced
+  unrecorded: { calls: number; costMicros: number | null };
 }
 
 export interface Report {
@@ -91,103 +84,69 @@ export interface RecomputeOptions {
   sessionIds?: Array<string>;
 }
 
-const zero = (): Counts => Object.fromEntries(counters.map((c) => [c, 0])) as Counts;
+type Decision = { keep: true } | { keep: false; share: Counts; basis: Basis } | { skip: string };
 
-const plus = (a: Counts, b: Counts): Counts => {
-  const sum = zero();
-  for (const c of counters) sum[c] = a[c] + b[c];
-  return sum;
+interface Context {
+  calls: Array<Call>;
+  states: Array<State>;
+  previousAt: number | null;
+  before: Counts;
+}
+
+// The transcript's verdict on a row; null when the transcript holds no call of the row's family.
+const judgeByCalls = (row: UsageRow, calls: Array<Call>): Verdict | null => {
+  if (!calls.some((c) => c.family === row.model)) return null;
+  const window = callsInTurn(calls, row.model, row.createdAt.getTime(), row.durationMs);
+  const priced = priceCalls(window);
+  if ('unpriced' in priced) return { skip: priced.unpriced };
+  const stored = pick(row);
+  if (sameCounts(priced.counts, stored)) return { keep: true };
+  if (window.length === 0) return { skip: 'no transcript call in its turn' };
+  if (sameTokens(priced.counts, stored)) return { skip: 'its cost is not the price of its tokens' };
+  if (!atMost(priced.counts, stored)) return { skip: 'its turn holds more than the row' };
+  return { keep: false, share: priced.counts };
 };
 
-const minus = (a: Counts, b: Counts): Counts => {
-  const diff = zero();
-  for (const c of counters) diff[c] = a[c] - b[c];
-  return diff;
-};
-
-const atMost = (a: Counts, b: Counts): boolean => counters.every((c) => a[c] <= b[c]);
-
-const pick = (row: Counts): Counts =>
-  Object.fromEntries(counters.map((c) => [c, row[c]])) as Counts;
-
-const totalsOf = (rows: Iterable<Totals>): Totals => {
-  const sum = {
-    inputTokens: 0,
-    outputTokens: 0,
-    cacheReadTokens: 0,
-    cacheCreationTokens: 0,
-    costMicros: 0,
-  };
-  for (const row of rows) {
-    for (const c of Object.keys(sum) as Array<keyof Totals>) sum[c] += row[c];
+const decide = (row: UsageRow, context: Context): Decision => {
+  const { calls, states, previousAt, before } = context;
+  const byStates = judgeByStates(row, before, { states, previousAt });
+  const byCalls = judgeByCalls(row, calls);
+  if (byCalls === null) {
+    if ('skip' in byStates) return byStates;
+    return byStates.keep ? { keep: true } : { ...byStates, basis: 'cost-state only' };
   }
-  return sum;
+  if ('skip' in byCalls || byCalls.keep) return byCalls;
+  if ('skip' in byStates) return { ...byCalls, basis: 'transcript only' };
+  if (!byStates.keep && sameCounts(byStates.share, byCalls.share)) {
+    return { ...byCalls, basis: 'transcript and cost-state' };
+  }
+  return { skip: 'the transcript and the cost-states disagree' };
 };
 
-// A process writes its own cost-state a moment after its result, and the row is stored at the same
-// time, so the two can be written in either order: a state up to this long before a row counts as
-// written after it.
-const SAME_TIME_MS = 5_000;
-
-// The hub starts a session's next turn when the previous result is stored, so a process that
-// follows a result by less than this loaded its transcript within LOAD_AFTER_MS of that result; one
-// that started later loaded it within this long before its turn.
-const LEAD_MS = 3_000;
-const LOAD_AFTER_MS = 500;
-
-// The states after a row that are looked at: its process's own, and the next few.
-const STATES_AFTER = 4;
-
-const stateOf = (state: State, model: ClaudeModel): Counts => state.totals.get(model) ?? zero();
-
-type Verdict = { keep: true } | { keep: false; share: Counts } | { skip: string };
-
-const judge = (
-  row: UsageRow,
-  before: Counts,
-  context: { states: Array<State>; previousAt: number | null },
-): Verdict => {
-  const { states, previousAt } = context;
-  if (states.length === 0) return { skip: 'the session has no cost-state entry' };
-  const written = row.createdAt.getTime();
-  const earlier = states.filter((s) => s.createdAt.getTime() <= written);
-  const later = states
-    .filter((s) => s.createdAt.getTime() > written - SAME_TIME_MS)
-    .slice(0, STATES_AFTER + 1);
-  const reaches = (total: Counts): boolean =>
-    later.some((s) => atMost(total, stateOf(s, row.model)));
-
-  const asShare = plus(before, pick(row));
-  // a session's first process counts from zero: nothing was written before it and no row precedes it
-  const fresh = earlier.length === 0 && counters.every((c) => before[c] === 0);
-  const based = fresh || earlier.some((s) => atMost(stateOf(s, row.model), asShare));
-  if (based && reaches(asShare)) return { keep: true };
-
-  // The process loaded the latest state written before it started. Within [loadFrom, loadTo] it is
-  // unknown whether a state was loaded, and one that fits under the total could be the baseline.
-  const whole = pick(row);
-  const turnStart = written - row.durationMs;
-  const backToBack = previousAt !== null && turnStart - previousAt <= LEAD_MS;
-  const loadFrom = backToBack ? previousAt : turnStart - LEAD_MS;
-  const loadTo = backToBack ? previousAt + LOAD_AFTER_MS : turnStart;
-  const possible = earlier.filter((s) => {
-    const at = s.createdAt.getTime();
-    return at > loadFrom && at <= loadTo && atMost(stateOf(s, row.model), whole);
-  });
-  if (possible.length > 0) return { skip: 'a cost-state landed as its process started' };
-  const loaded = earlier.filter((s) => s.createdAt.getTime() <= loadFrom).at(-1);
-  if (loaded === undefined) return { keep: true };
-  const base = stateOf(loaded, row.model);
-  // a running total holds the state its process loaded, so one below it is a share
-  if (!atMost(base, whole)) return { keep: true };
-  if (!reaches(whole)) return { skip: 'no later cost-state is at or above its total' };
-  return { keep: false, share: minus(whole, base) };
+// The calls that no row of the session counts: not in the window of any row of their family.
+const unrecordedCalls = (
+  calls: Array<Call>,
+  rows: Array<UsageRow>,
+): SessionReport['unrecorded'] => {
+  const orphans = calls.filter(
+    (c) =>
+      !rows.some(
+        (r) =>
+          r.model === c.family &&
+          callsInTurn([c], r.model, r.createdAt.getTime(), r.durationMs).length > 0,
+      ),
+  );
+  const priced = priceCalls(orphans);
+  return {
+    calls: orphans.length,
+    costMicros: 'unpriced' in priced ? null : priced.counts.costMicros,
+  };
 };
 
 const judgeSession = (
   sessionId: string,
   rows: Array<UsageRow>,
-  states: Array<State>,
+  evidence: { calls: Array<Call>; states: Array<State> },
 ): SessionReport => {
   const sums = new Map<ClaudeModel, Counts>();
   const changed: Array<RowChange> = [];
@@ -205,26 +164,33 @@ const judgeSession = (
       seen.uuid = row.resultUuid;
       seen.at = row.createdAt.getTime();
     }
-    const { previousAt } = seen;
     const before = sums.get(row.model) ?? zero();
     sums.set(row.model, plus(before, pick(row)));
-    const verdict = judge(row, before, { states, previousAt });
-    if ('skip' in verdict) {
+    const decision = decide(row, { ...evidence, previousAt: seen.previousAt, before });
+    if ('skip' in decision) {
       skipped.push({
         id: row.id,
         model: row.model,
-        reason: verdict.skip,
+        reason: decision.skip,
         costMicros: row.costMicros,
       });
       next.push(pick(row));
-    } else if (verdict.keep) {
+    } else if (decision.keep) {
       next.push(pick(row));
     } else {
-      changed.push({ id: row.id, model: row.model, old: pick(row), new: verdict.share });
-      next.push(verdict.share);
+      const { share, basis } = decision;
+      changed.push({ id: row.id, model: row.model, old: pick(row), new: share, basis });
+      next.push(share);
     }
   }
-  return { sessionId, old: totalsOf(rows), new: totalsOf(next), changed, skipped };
+  return {
+    sessionId,
+    old: totalsOf(rows),
+    new: totalsOf(next),
+    changed,
+    skipped,
+    unrecorded: unrecordedCalls(evidence.calls, rows),
+  };
 };
 
 const NUMBERS = counters.map((c) => `"${c}"`).join(', ');
@@ -244,19 +210,6 @@ const loadRows = async (
     bySession.set(row.sessionId, [...(bySession.get(row.sessionId) ?? []), row]);
   }
   return bySession;
-};
-
-const loadStates = async (sessionId: string, transaction: Transaction): Promise<Array<State>> => {
-  const rows = await sequelize.query<{ createdAt: Date; modelUsage: unknown }>(
-    `SELECT "createdAt", "payload"->'modelUsage' AS "modelUsage" FROM "sessionMessages"
-     WHERE "sessionId" = :sessionId AND "subpath" = '' AND "type" = 'cost-state'
-     ORDER BY "id"`,
-    { replacements: { sessionId }, type: QueryTypes.SELECT, transaction },
-  );
-  return rows.map(({ createdAt, modelUsage }) => ({
-    createdAt,
-    totals: baselineFrom([{ type: 'cost-state', modelUsage }]),
-  }));
 };
 
 const writeBackup = async (path: string, sessions: Array<SessionReport>): Promise<void> => {
@@ -299,7 +252,11 @@ export const recomputeUsage = async (options: RecomputeOptions = {}): Promise<Re
     const bySession = await loadRows(sessionIds, transaction);
     const reports: Array<SessionReport> = [];
     for (const [sessionId, rows] of bySession) {
-      reports.push(judgeSession(sessionId, rows, await loadStates(sessionId, transaction)));
+      const evidence = {
+        calls: await loadCalls(sessionId, transaction),
+        states: await loadStates(sessionId, transaction),
+      };
+      reports.push(judgeSession(sessionId, rows, evidence));
     }
     return reports;
   });
@@ -317,6 +274,12 @@ const usd = (micros: number): string => `$${(micros / 1_000_000).toFixed(2)}`;
 const line = (t: Totals): string =>
   `${usd(t.costMicros)}  in ${t.inputTokens}  out ${t.outputTokens}  cacheRead ${t.cacheReadTokens}  cacheWrite ${t.cacheCreationTokens}`;
 
+const count = <T>(items: Array<T>, key: (item: T) => string): Map<string, number> => {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(key(item), (counts.get(key(item)) ?? 0) + 1);
+  return counts;
+};
+
 export const renderReport = (report: Report): string => {
   const out: Array<string> = [report.applied ? 'APPLIED' : 'DRY RUN (nothing written)', ''];
   for (const s of report.sessions) {
@@ -332,17 +295,23 @@ export const renderReport = (report: Report): string => {
   }
   const all = report.sessions;
   const affected = all.filter((s) => s.changed.length > 0);
-  const skippedRows = all.flatMap((s) => s.skipped);
+  const changed = all.flatMap((s) => s.changed);
+  const skipped = all.flatMap((s) => s.skipped);
   out.push('', 'summary');
   out.push(`  sessions with usage ${all.length}, with rows changed ${affected.length}`);
-  out.push(`  rows changed ${affected.reduce((n, s) => n + s.changed.length, 0)}`);
-  const heldMicros = skippedRows.reduce((n, k) => n + k.costMicros, 0);
-  out.push(`  rows left alone and listed ${skippedRows.length}, holding ${usd(heldMicros)}`);
+  out.push(`  rows changed ${changed.length}`);
+  for (const [basis, n] of count(changed, (c) => c.basis)) out.push(`    ${n} by ${basis}`);
+  const heldMicros = skipped.reduce((n, k) => n + k.costMicros, 0);
+  out.push(`  rows left alone and listed ${skipped.length}, holding ${usd(heldMicros)}`);
+  for (const [reason, n] of count(skipped, (k) => k.reason)) out.push(`    ${n}: ${reason}`);
   out.push(`  table old  ${line(totalsOf(all.map((s) => s.old)))}`);
   out.push(`  table new  ${line(totalsOf(all.map((s) => s.new)))}`);
-  const skips = new Map<string, number>();
-  for (const k of skippedRows) skips.set(k.reason, (skips.get(k.reason) ?? 0) + 1);
-  for (const [reason, count] of skips) out.push(`  left alone, ${reason}: ${count}`);
+  const orphanCalls = all.reduce((n, s) => n + s.unrecorded.calls, 0);
+  const orphanMicros = all.reduce((n, s) => n + (s.unrecorded.costMicros ?? 0), 0);
+  const unpriced = all.filter((s) => s.unrecorded.costMicros === null).length;
+  out.push(
+    `  calls in no row's window (spend no row holds) ${orphanCalls}, ${usd(orphanMicros)}${unpriced > 0 ? ` (${unpriced} sessions hold calls with no verified price)` : ''}`,
+  );
   if (report.backupPath !== null) out.push(`  backup ${report.backupPath}`);
   return out.join('\n');
 };

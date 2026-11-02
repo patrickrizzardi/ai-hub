@@ -3,8 +3,11 @@ import * as v from 'valibot';
 import { claudeModel } from './Claude';
 
 /*
- * usage: one append-only row per finished response per model. Weekly and all-time numbers are
- * SUMs over this table, so rows are never updated and there is no reset job.
+ * usage: one row per finished response per model, written once by the recorder
+ * (modules/claude/usage.ts) and never updated by the app. Weekly and all-time numbers are SUMs over
+ * this table, so there is no reset job. The one exception is a hand-run data fix:
+ * scripts/recompute-usage.ts rewrites the counters of rows that an older recorder stored as a
+ * process's whole running total, after saving the old rows to a file.
  *
  * model         the model family from claudeModel, not the full model id
  * resultUuid    the SDK's own id for the result message, so a retried write of the same response

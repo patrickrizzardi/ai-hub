@@ -44,7 +44,18 @@ const newSession = async (): Promise<string> => {
   return id;
 };
 
-const addState = async (sessionId: string, time: string, [cost, cacheRead, output]: Totals) => {
+// input and cache-write tokens, which the incident's figures leave at zero
+interface Extra {
+  inputTokens?: number;
+  cacheCreationTokens?: number;
+}
+
+const addState = async (
+  sessionId: string,
+  time: string,
+  [cost, cacheRead, output]: Totals,
+  extra: Extra = {},
+) => {
   const { default: SessionMessage } = await import('../database/models/SessionMessage');
   await SessionMessage.create({
     sessionId,
@@ -55,10 +66,10 @@ const addState = async (sessionId: string, time: string, [cost, cacheRead, outpu
       type: 'cost-state',
       modelUsage: {
         'claude-sonnet-5-5': {
-          inputTokens: 0,
+          inputTokens: extra.inputTokens ?? 0,
           outputTokens: output,
           cacheReadInputTokens: cacheRead,
-          cacheCreationInputTokens: 0,
+          cacheCreationInputTokens: extra.cacheCreationTokens ?? 0,
           webSearchRequests: 0,
           costUSD: cost / 1_000_000,
         },
@@ -73,6 +84,7 @@ const addRow = async (
   time: string,
   [cost, cacheRead, output]: Totals,
   durationMs = 1500,
+  extra: Extra = {},
 ): Promise<number> => {
   const { default: Usage } = await import('../database/models/Usage');
   const row = await Usage.create({
@@ -80,10 +92,10 @@ const addRow = async (
     sessionId,
     model: 'sonnet',
     resultUuid: crypto.randomUUID(),
-    inputTokens: 0,
+    inputTokens: extra.inputTokens ?? 0,
     outputTokens: output,
     cacheReadTokens: cacheRead,
-    cacheCreationTokens: 0,
+    cacheCreationTokens: extra.cacheCreationTokens ?? 0,
     costMicros: cost,
     thinkingTokens: 0,
     webSearchRequests: 0,
@@ -213,6 +225,81 @@ describe('the usage recompute', () => {
       whole.map(([, total]) => total),
     );
 
+    const again = await recomputeUsage({ sessionIds: [sessionId] });
+    expect(again.sessions[0]?.changed).toEqual([]);
+    expect(again.sessions[0]?.skipped).toEqual([]);
+  });
+
+  // High tier (money). Bug caught: a call stored as several content-block entries counted once per
+  // entry, a subagent's call left out of its turn (the CLI's totals include it), a call from outside
+  // the turn counted in, a share priced wrongly, and a transcript-priced row that does not stay put
+  // on a second run.
+  test('prices a row from its deduplicated calls, subagent included, and leaves it alone after', async () => {
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const { recomputeUsage } = await import('../modules/claude/usageRecompute');
+    const sessionId = await newSession();
+    const call = async (
+      time: string,
+      id: string,
+      u: { i: number; cc: number; cr: number; o: number },
+      subpath = '',
+    ) =>
+      SessionMessage.create({
+        sessionId,
+        subpath,
+        uuid: crypto.randomUUID(),
+        type: 'assistant',
+        payload: {
+          timestamp: at(time).toISOString(),
+          message: {
+            id,
+            model: 'claude-sonnet-5-5',
+            usage: {
+              input_tokens: u.i,
+              cache_creation_input_tokens: u.cc,
+              cache_read_input_tokens: u.cr,
+              output_tokens: u.o,
+              cache_creation: { ephemeral_1h_input_tokens: u.cc, ephemeral_5m_input_tokens: 0 },
+            },
+          },
+        },
+        createdAt: at(time),
+      });
+    // the first process: one call, whose price (19020 micros) the cost-state after it carries
+    const first = { inputTokens: 10, cacheCreationTokens: 1000 };
+    await call('00:07.000', 'msg_first', { i: 10, cc: 1000, cr: 100_000, o: 500 });
+    await addRow(sessionId, '00:10.000', [19_020, 100_000, 500], 5000, first);
+    await addState(sessionId, '00:12.000', [19_020, 100_000, 500], first);
+    // the second turn, 20 s long: one call stored as three content blocks, a subagent's call, and a
+    // call from before the turn that no row counts. Its row holds the process's whole running total.
+    await call('04:40.000', 'msg_late', { i: 2, cc: 100, cr: 90_000, o: 50 });
+    for (const time of ['04:52.000', '04:58.000', '05:03.000']) {
+      await call(time, 'msg_main', { i: 2, cc: 300, cr: 50_000, o: 200 });
+    }
+    await call('04:55.000', 'msg_side', { i: 3, cc: 0, cr: 30_000, o: 100 }, 'subagents/a');
+    const whole = { inputTokens: 15, cacheCreationTokens: 1300 };
+    await addRow(sessionId, '05:10.000', [31_230, 180_000, 800], 20_000, whole);
+    await addState(sessionId, '05:12.000', [31_230, 180_000, 800], whole);
+
+    const report = await recomputeUsage({ sessionIds: [sessionId] });
+    const [session] = report.sessions;
+    expect(session?.skipped).toEqual([]);
+    expect(
+      session?.changed.map((c) => [
+        c.basis,
+        c.new.inputTokens,
+        c.new.cacheCreationTokens,
+        c.new.cacheReadTokens,
+        c.new.outputTokens,
+        c.new.costMicros,
+      ]),
+    ).toEqual([['transcript and cost-state', 5, 300, 80_000, 300, 12_210]]);
+    // the call before the turn is spend no row holds: 2*2 + 100*4 + 90000*0.1 + 50*10 micros
+    expect(session?.unrecorded).toEqual({ calls: 1, costMicros: 9_904 });
+
+    const backupPath = join(await mkdtemp(join(tmpdir(), 'usage-')), 'b.jsonl');
+    await recomputeUsage({ apply: true, backupPath, sessionIds: [sessionId] });
+    expect((await stored(sessionId)).map(([cost]) => cost)).toEqual([19_020, 12_210]);
     const again = await recomputeUsage({ sessionIds: [sessionId] });
     expect(again.sessions[0]?.changed).toEqual([]);
     expect(again.sessions[0]?.skipped).toEqual([]);
