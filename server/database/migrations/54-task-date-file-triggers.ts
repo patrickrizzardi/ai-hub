@@ -64,7 +64,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   const n = Number(rows[0]?.n ?? 0);
   if (n > 0) {
     throw new Error(
-      `Migration 53 down: ${n} card(s) hold a date or file trigger, which the narrow trigger check cannot take. Clear those triggers first.`,
+      `Migration 54 down: ${n} card(s) hold a date or file trigger, which the narrow trigger check cannot take. Clear those triggers first.`,
     );
   }
   await run(transaction, `DROP INDEX "tasks_pending_timed_triggers"`);

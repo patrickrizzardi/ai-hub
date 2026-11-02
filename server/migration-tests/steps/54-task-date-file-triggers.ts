@@ -4,13 +4,13 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 53 (date and file-change triggers on parked cards), over a user with a parked card on
+ * Migration 54 (date and file-change triggers on parked cards), over a user with a parked card on
  * a text trigger and one on a cardDone trigger. High tier (migration; data integrity). The up
  * redefines the trigger kind check and adds columns; the down refuses while a new-kind trigger
  * exists, which the reverse pass shows below.
  */
 
-const MIGRATION = '53-task-date-file-triggers';
+const MIGRATION = '54-task-date-file-triggers';
 const SHA = 'a'.repeat(40);
 
 const fixture = { user: 0, waited: 0 };
@@ -96,7 +96,7 @@ const step: Step = {
   beforeDown: async (db) => {
     const held = await triggers(db);
     expect(await errorOf(db.migrate(MIGRATION, 'down'))).toBe(
-      'Migration 53 down: 1 card(s) hold a date or file trigger, which the narrow trigger check cannot take. Clear those triggers first.',
+      'Migration 54 down: 1 card(s) hold a date or file trigger, which the narrow trigger check cannot take. Clear those triggers first.',
     );
     expect(await triggers(db)).toEqual(held);
     // the owner clears the trigger, as the refusal asks, so the down can run

@@ -1303,7 +1303,7 @@
 
 ## The owner cannot set a date or file trigger from the board UI
 
-- **What** — The backend takes `date` and `fileChange` triggers on a parked card (migration 53,
+- **What** — The backend takes `date` and `fileChange` triggers on a parked card (migration 54,
   `server/modules/board/triggers.ts`), through `PATCH /tasks/:id` and the agents' `update_task`, and
   task views carry `triggerAt` and `triggerPath`. The board UI has no editor for them: the owner sets
   one only through the API, and a card holding one shows no time or path on its face.
