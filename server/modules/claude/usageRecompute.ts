@@ -1,4 +1,6 @@
-import { appendFile, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { open, readFile, realpath } from 'node:fs/promises';
+import { dirname, resolve } from 'node:path';
 import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
@@ -41,13 +43,17 @@ import type { Totals } from './usageCounts';
  * up to more than its latest cost-state is flagged: that state is the last writer's running total,
  * and processes that forked from one stale state each continue their own, so it can undercount.
  *
- * A dry run (the default) reads in one repeatable-read, read-only transaction and writes nothing.
- * With apply, the rows to change are written to a backup file first, which is read back and its
- * rows counted before the first update; then each session is updated in one transaction, each row
- * only if it still holds the counters this run read, and each session is reported as it commits, so
- * a run that stops part way can be resumed (a second run skips what is done). The backup must be on
- * a path that outlives the process: a bind-mounted folder when run in a container. Running the
- * tool twice changes nothing: a recomputed row equals its window.
+ * A dry run (the default) reads in one repeatable-read, read-only transaction, writes nothing, and
+ * prints a digest of the changes it would make. Apply takes that digest (`--plan`), plans again,
+ * and refuses when its own plan hashes differently, so what is written is what was read. Before it
+ * plans, apply refuses a backup path that is not on a mount from the host: a container's own disk
+ * (an overlay), memory (tmpfs) or Docker's storage is gone with the container. It then writes the
+ * rows to change to the backup file, syncs the file and its folder, and reads the file back,
+ * comparing every row's id and old values with the rows about to change, before the first update.
+ * Each session is then updated in one transaction, each row only if it still holds the counters this
+ * run read, and each session is reported as it commits, so a run that stops part way can be resumed
+ * (a second run skips what is done). Running the tool twice changes nothing: a recomputed row
+ * equals its window.
  */
 
 export type { Totals } from './usageCounts';
@@ -90,16 +96,6 @@ export interface Report {
   applied: boolean;
   backupPath: string | null;
   sessions: Array<SessionReport>;
-}
-
-export interface RecomputeOptions {
-  apply?: boolean;
-  // required with apply: the file the old rows are written to, one JSON object per line
-  backupPath?: string;
-  // limits the run to these sessions
-  sessionIds?: Array<string>;
-  // told of each session as its transaction commits
-  onSessionApplied?: (session: SessionReport) => void;
 }
 
 type Decision = { keep: true } | { keep: false; share: Counts; basis: Basis } | { skip: string };
@@ -273,23 +269,110 @@ const loadRows = async (
   return bySession;
 };
 
-// Writes the rows about to change, one JSON object per line, then reads the file back and counts
-// them: an apply that cannot read its own backup writes nothing.
-const writeBackup = async (path: string, sessions: Array<SessionReport>): Promise<void> => {
-  await writeFile(path, '', { flag: 'wx', mode: 0o600 });
-  let expected = 0;
-  for (const { sessionId, changed } of sessions) {
-    for (const change of changed) {
-      await appendFile(path, `${JSON.stringify({ sessionId, id: change.id, ...change.old })}\n`);
-      expected += 1;
+// Filesystems whose contents go with the process or the container.
+const EPHEMERAL = new Set([
+  'overlay',
+  'aufs',
+  'tmpfs',
+  'ramfs',
+  'proc',
+  'sysfs',
+  'devtmpfs',
+  'devpts',
+  'mqueue',
+  'cgroup',
+  'cgroup2',
+]);
+
+// What is wrong with keeping a backup in `directory`, from the text of /proc/self/mountinfo; null
+// when it is on a mount from the host. The mount holding the folder is the one with the longest
+// mount point above it. A folder on the container's overlay, on memory, or on Docker's own
+// storage (a volume `docker run --rm` removes) is refused; a bind mount shows the host's
+// filesystem and the host path it was cut from.
+export const backupLocationProblem = (mountInfo: string, directory: string): string | null => {
+  let best: { mountPoint: string; type: string; root: string } | null = null;
+  for (const line of mountInfo.split('\n')) {
+    const [before, after] = line.split(' - ');
+    const [, , , root, rawMountPoint] = before?.split(' ') ?? [];
+    const [type] = after?.split(' ') ?? [];
+    const mountPoint = rawMountPoint?.replaceAll('\\040', ' ');
+    if (mountPoint === undefined || type === undefined || root === undefined) continue;
+    const holds =
+      directory === mountPoint || directory.startsWith(mountPoint === '/' ? '/' : `${mountPoint}/`);
+    if (holds && (best === null || mountPoint.length >= best.mountPoint.length)) {
+      best = { mountPoint, type, root };
     }
   }
-  const written = (await readFile(path, 'utf8')).split('\n').filter((l) => l !== '').length;
-  if (written !== expected) {
+  if (best === null) return `no mount holds ${directory}`;
+  if (EPHEMERAL.has(best.type)) {
+    return `${directory} is on ${best.type}, which goes with the container`;
+  }
+  if (/^\/var\/lib\/(docker|containerd)\b/.test(best.root)) {
+    return `${directory} is on Docker's own storage, which goes with the container`;
+  }
+  return null;
+};
+
+// Refuses a backup path that would not outlive the process (see backupLocationProblem).
+export const checkBackupLocation = async (path: string): Promise<void> => {
+  const directory = await realpath(dirname(resolve(path)));
+  const mountInfo = await readFile('/proc/self/mountinfo', 'utf8').catch(() => null);
+  if (mountInfo === null) {
+    throw new Error('Cannot tell whether the backup folder is on a mount from the host');
+  }
+  const problem = backupLocationProblem(mountInfo, directory);
+  if (problem !== null) {
     throw new Error(
-      `The backup ${path} holds ${written} rows, not ${expected}; nothing was written`,
+      `Refusing --apply: ${problem}. Put the backup on a bind-mounted folder such as backups/.`,
     );
   }
+};
+
+// What the backup holds for the changes: one JSON object per line, in plan order.
+const backupLines = (sessions: Array<SessionReport>): Array<string> =>
+  sessions.flatMap(({ sessionId, changed }) =>
+    changed.map((change) => JSON.stringify({ sessionId, id: change.id, ...change.old })),
+  );
+
+// Writes the rows about to change to a file that is not overwritten, syncs the file and its
+// folder, then reads it back and compares every row with the one about to change. An apply that
+// cannot read back exactly what it will overwrite writes nothing.
+const writeBackup = async (path: string, sessions: Array<SessionReport>): Promise<void> => {
+  const lines = backupLines(sessions);
+  const file = await open(path, 'wx', 0o600);
+  try {
+    await file.writeFile(lines.map((l) => `${l}\n`).join(''));
+    await file.sync();
+  } finally {
+    await file.close();
+  }
+  const folder = await open(dirname(resolve(path)), 'r');
+  try {
+    await folder.sync();
+  } finally {
+    await folder.close();
+  }
+  const back = (await readFile(path, 'utf8')).split('\n').filter((l) => l !== '');
+  const same =
+    back.length === lines.length &&
+    back.every((l, i) => JSON.stringify(JSON.parse(l)) === lines[i]);
+  if (!same) {
+    throw new Error(
+      `The backup ${path} does not hold the rows about to change; nothing was written`,
+    );
+  }
+};
+
+// A hash over every change a plan would make: session, row id, old and new counters, in sorted
+// order. The dry run prints it and apply must be given it, so apply writes what a person read.
+export const planDigest = (plan: Report): string => {
+  const entries = plan.sessions.flatMap(({ sessionId, changed }) =>
+    changed.map(
+      (c) =>
+        `${sessionId}|${c.id}|${counters.map((k) => c.old[k]).join(',')}|${counters.map((k) => c.new[k]).join(',')}`,
+    ),
+  );
+  return createHash('sha256').update(entries.sort().join('\n')).digest('hex');
 };
 
 // Updates a session's rows in one transaction, each only if it still holds the counters that were
@@ -359,12 +442,33 @@ export const applyPlan = async (
   return { ...plan, applied: true, backupPath };
 };
 
-export const recomputeUsage = async (options: RecomputeOptions = {}): Promise<Report> => {
-  const { apply = false, backupPath, sessionIds, onSessionApplied } = options;
-  if (apply && backupPath === undefined) throw new Error('--apply needs --backup <file>');
-  if (!apply && backupPath !== undefined) throw new Error('--backup is for --apply');
+export interface ApplyOptions {
+  backupPath?: string;
+  // the digest the dry run printed
+  digest?: string;
+  sessionIds?: Array<string>;
+  // told of each session as its transaction commits
+  onSessionApplied?: (session: SessionReport) => void;
+}
+
+// The apply run: refuses a backup that would not outlive the process before it plans, and a plan
+// that is not the one the digest names before it writes. `check` is the location test.
+export const applyRecompute = async (
+  options: ApplyOptions,
+  check: (path: string) => Promise<void> = checkBackupLocation,
+): Promise<Report> => {
+  const { backupPath, digest, sessionIds, onSessionApplied } = options;
+  if (backupPath === undefined) throw new Error('--apply needs --backup <file>');
+  if (digest === undefined) throw new Error('--apply needs --plan <digest> from a dry run');
+  await check(backupPath);
   const plan = await planRecompute(sessionIds);
-  return apply && backupPath !== undefined ? applyPlan(plan, backupPath, onSessionApplied) : plan;
+  const own = planDigest(plan);
+  if (own !== digest) {
+    throw new Error(
+      `The plan now hashes to ${own}, not ${digest}; read the dry run again. Nothing was written.`,
+    );
+  }
+  return applyPlan(plan, backupPath, onSessionApplied);
 };
 
 const usd = (micros: number): string => `$${(micros / 1_000_000).toFixed(2)}`;
@@ -388,7 +492,7 @@ const renderSession = (s: SessionReport): Array<string> => {
   }
   if (s.contested > 0) out.push(`  calls in more than one row's turn ${s.contested}`);
   if (s.unrecorded.calls > 0) {
-    const ids = s.unclaimed.map((c) => c.messageId.slice(-8)).join(', ');
+    const ids = s.unclaimed.map((c) => c.messageId).join(', ');
     out.push(`  calls no row gets ${s.unrecorded.calls}: ${ids}`);
   }
   for (const f of s.aboveCostState) {
@@ -406,7 +510,8 @@ export const renderReport = (report: Report): string => {
     '',
   ];
   for (const s of report.sessions) {
-    if (s.changed.length === 0 && s.skipped.length === 0 && s.contested === 0) continue;
+    const quiet = s.changed.length === 0 && s.skipped.length === 0 && s.contested === 0;
+    if (quiet && s.unrecorded.calls === 0) continue;
     out.push(...renderSession(s));
   }
   const all = report.sessions;
@@ -416,6 +521,7 @@ export const renderReport = (report: Report): string => {
   const affected = all.filter((s) => s.changed.length > 0).length;
   out.push(`  sessions with usage ${all.length}, with rows changed ${affected}`);
   out.push(`  rows changed ${changed.length}`);
+  out.push(`  plan digest ${planDigest(report)}`);
   for (const [basis, n] of count(changed, (c) => c.basis)) out.push(`    ${n} by ${basis}`);
   const heldMicros = skipped.reduce((n, k) => n + k.costMicros, 0);
   out.push(`  rows left alone and listed ${skipped.length}, holding ${usd(heldMicros)}`);
@@ -433,5 +539,8 @@ export const renderReport = (report: Report): string => {
   out.push(`  sessions whose new rows are above their latest cost-state ${above.length}`);
   for (const s of above) out.push(`    ${s.sessionId}`);
   if (report.backupPath !== null) out.push(`  backup ${report.backupPath}`);
+  if (!report.applied && changed.length > 0) {
+    out.push('  to apply what is printed above: --apply --backup <file> --plan <the digest above>');
+  }
   return out.join('\n');
 };

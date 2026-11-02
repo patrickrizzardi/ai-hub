@@ -1581,3 +1581,32 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   paths are small; the drained-run and tracker tests cover the arithmetic these edges sit on.
 - **Cost later** — A change to noteResult or the catch in readStream could break an edge unseen.
 - **Trigger** — The next edit to noteResult, runOutcome.ts or readStream's catch.
+
+## The recompute tool's witness accepts any earlier cost-state
+
+- **What** — When the cost-states cannot judge a row, `usageRecompute.ts` (`impliesAStoredState`)
+  changes it if the baseline the transcript's share implies, the row's total minus the share, is
+  exactly some cost-state the session stored before the turn began. It does not ask which one. A
+  window that wrongly holds the calls of one unrecorded turn (a late turn of the process before)
+  gives a share that is too large, and its implied baseline can still equal an older state of the
+  session, so the row is cut below the truth and passes.
+- **Why deferred** — Telling which process made a call needs an identity the stored calls do not
+  carry; the exact match across every counter makes a false pass unlikely, and none has been seen
+  (28 of 28 live matches, and the overlap guard refuses a call in two windows).
+- **Cost later** — One call's price (cents) taken off a row, and the session's total short by it,
+  with the row looking corroborated.
+- **Trigger** — The next edit to `impliesAStoredState`, or a session whose changed rows add up to
+  less than the price of its calls.
+
+## The recompute tool's isolation level and per-session print have no test
+
+- **What** — `planRecompute` reads in one repeatable-read, read-only transaction, and `applyPlan`
+  reports each session as it commits (`onSessionApplied`, printed by `scripts/recompute-usage.ts`).
+  No test checks either: that a write to the table mid-plan does not reach the plan, or that a
+  session is reported after its commit and not before.
+- **Why deferred** — The first needs a second connection changing a row between two of the plan's
+  reads, and the second a hook at the commit; each is two statements in the code, and the
+  compare-and-set test covers what a drifting row does at write time.
+- **Cost later** — A regression to read committed lets a plan mix two moments of the table; a
+  progress line printed before its commit hides where a failed run stopped.
+- **Trigger** — The next edit to `planRecompute` or `applyPlan`, or the first real `--apply`.

@@ -26,6 +26,13 @@
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
+    "aufs", // Linux filesystem type names in /proc/self/mountinfo (usageRecompute.ts backup location check)
+    "devpts",
+    "devtmpfs",
+    "mqueue",
+    "ramfs",
+    "sysfs",
+    "tmpfs",
     "bytea", // Postgres's binary column type (migration 22)
     "conrelid", // Postgres catalog columns the migration chain test and the rehearsal read (pg_constraint, pg_index, pg_trigger, pg_enum)
     "enumtypid",
