@@ -414,7 +414,7 @@ svg.links{position:absolute;left:0;top:0;pointer-events:none;z-index:1;overflow:
       <li><span><b>Blocked and Parked ask first.</b> Blocked needs a reason and who it waits on, a lead or you. Parked needs a trigger, either a sentence or "when this card is done".</span></li>
       <li><span><b>Every field edits in place.</b> Click a value in the panel to change it, Enter to save. Dependencies are chips you add and remove, and a loop is refused on the spot.</span></li>
       <li><span><b>Nothing is lost when two writers collide.</b> If an agent saved the notes while you were editing, your draft stays put beside theirs, and you choose which wins.</span></li>
-      <li><span><b>Waiting on you is something to answer, right on the card.</b> It holds the question, who asked, the links, and an answer box. Answer and unblock sends your answer to the agent and returns the card to In progress. The banner's Answer button walks through each card waiting on you.</span></li>
+      <li><span><b>Waiting on you is an approval, the same as in the Inbox.</b> The card holds the request, who asked, and the links. Approve sends an approval straight back. Reject opens a box for your note. Either way the card returns to In progress with your decision in its history.</span></li>
       <li><span><b>A refusal says why and how to fix it.</b> Starting a card whose dependency is not done shows which card it waits on, with a button to edit its dependencies.</span></li>
     </ul>
   </header>
@@ -443,7 +443,7 @@ svg.links{position:absolute;left:0;top:0;pointer-events:none;z-index:1;overflow:
         <tr><td>Open the board</td><td><code>GET /board?project=&lt;id&gt;|none</code>. No parameter is the global board. Read again after every socket reconnect.</td><td>None</td></tr>
         <tr><td>New card</td><td><code>POST /tasks</code> with title, status (backlog or queued), and optional agent and project</td><td>None</td></tr>
         <tr><td>Drag, next step, status menu</td><td><code>POST /tasks/:id/move</code> with version and to. Blocked adds reason and blockedBy, lead or patrick.</td><td>Any move into In progress, a drag or an Unblock included, is refused while a dependency is not done. The refusal shows the cards it waits on, plus Edit dependencies. A stale version swaps in the fresh card and says it changed.</td></tr>
-        <tr><td>Answer and unblock</td><td><code>POST /tasks/:id/move</code> to inProgress, with your answer as the reason. It lands in the card history and reaches the agent that asked.</td><td>A dependency that is not done refuses it like any other start.</td></tr>
+        <tr><td>Approve, Reject</td><td><code>POST /tasks/:id/move</code> to inProgress with decision approved, or decision rejected and your note as the reason (the note is required). It lands in the card history and reaches the agent that asked.</td><td>A dependency that is not done refuses it like any other start.</td></tr>
         <tr><td>Parked trigger</td><td>The move to parked, then <code>PATCH /tasks/:id</code> with the trigger</td><td>As for a field</td></tr>
         <tr><td>A field, title, dependencies</td><td><code>PATCH /tasks/:id</code> with version and the field. Dependencies send the whole list.</td><td>A loop names the card that closes it. A stale version keeps your value in the open control and swaps in the fresh card underneath it.</td></tr>
         <tr><td>Notes</td><td><code>PATCH /tasks/:id</code> with version and notes</td><td>The conflict state: your draft kept, theirs shown, you choose which wins</td></tr>
@@ -489,7 +489,7 @@ const T0=()=>[
  {id:'CV-10',t:'Seat derivation from the diff',s:'progress',p:'claude-v3',pl:'rs',a:'bc',dep:['CV-9'],reo:'CV-9'},
  {id:'X-4',t:'Renew the hub TLS certificate',s:'queued',a:'cos'},
  {id:'X-5',t:'Clear scratch space on the workstation',s:'done',a:'cos',at:'2026-10-31 09:10'},
- {id:'X-6',t:'Replace the GPU fan',s:'blocked',a:'cos',wp:'Two quotes for the fan: Noctua at $34, arriving Thursday, or Arctic at $19, arriving next week. Which one?',since:'1d',links:['quotes/noctua-nf-a12.pdf','quotes/arctic-p12.pdf']},
+ {id:'X-6',t:'Replace the GPU fan',s:'blocked',a:'cos',wp:'Order the Noctua fan: $34, arriving Thursday. The Arctic quote is $19 but arrives next week; reject with a note to take it instead.',since:'1d',links:['quotes/noctua-nf-a12.pdf','quotes/arctic-p12.pdf']},
 ];
 let T,BY;
 const NOTES0=`## Approach
@@ -552,8 +552,9 @@ function create(title,s,a,p){
 function stateBox(t,panel){
   if(t.wp&&panel)return `<div class="ask"><div class="wpbox">${ic('hand')}<b>Waiting on you · ${t.since}</b></div><p class="q">${escH(t.wp)}</p>
     <small class="md-hint">Asked by ${t.a?AG[t.a].n:'the hub'}${(t.links||[]).length?' · its links are under Links below':''} · <a class="lnk" href="#">Open the session</a></small>
-    <textarea class="inp" id="ans-${panel}" rows="3" aria-label="Your answer"></textarea>${st.err&&st.err.k==='answer'?`<span class="md-hint" style="color:var(--crit)">Write the answer first. It is what ${t.a?AG[t.a].n:'the agent'} reads when it picks the card back up.</span>`:''}
-    <div class="row-end"><span class="md-hint">Goes to ${t.a?AG[t.a].n:'the agent'}, and the card returns to In progress.</span><button class="nbtn pri" data-act="answer" data-v="${panel}">Answer and unblock</button></div></div>`;
+    ${st.rejecting?`<label class="md-hint" style="display:grid;gap:5px">Why? ${t.a?AG[t.a].n:'The agent'} reads this<textarea class="inp" id="ans-${panel}" rows="3"></textarea></label>${st.err&&st.err.k==='answer'?`<span class="md-hint" style="color:var(--crit)">Say what to change. A rejection with no note leaves ${t.a?AG[t.a].n:'the agent'} guessing.</span>`:''}
+    <div class="row-end"><button class="nbtn gh" data-act="rej-x">Cancel</button><button class="nbtn" style="background:var(--crit);color:#fff" data-act="rej-send" data-v="${panel}">Send rejection</button></div>`
+    :`<div class="row-end"><span class="md-hint">Either way the card returns to In progress for ${t.a?AG[t.a].n:'the agent'}.</span><button class="nbtn" style="color:var(--crit)" data-act="rej">Reject</button><button class="nbtn pri" data-act="approve">Approve</button></div>`}</div>`;
   if(t.wp)return `<div class="wpbox">${ic('hand')}<b>Waiting on you · ${t.since}</b><span>${escH(t.wp)}</span></div>`;
   if(t.blk)return `<div class="blk"><b>${AG[t.blk.who].n}</b> unblocks · ${escH(t.blk.why)}</div>`;
   if(t.trig)return `<div class="trig"><span class="tk">Trigger · ${t.trig.k==='card'?'when a card is done':'a sentence'}</span>${escH(trigTxt(t.trig))}${panel?`<button class="nbtn gh" style="justify-self:start;padding:2px 0" data-act="trig-edit">Edit trigger</button>`:''}</div>`;
@@ -753,7 +754,7 @@ function agentFilter(){
 }
 function attn(compact){
   const w=vis().filter(t=>t.wp);if(!w.length)return '';
-  return `<div class="attn">${ic('hand')}<span><b>${w.length} waiting on you.</b> ${compact?w[0].id+' '+escH(w[0].wp):w.map(t=>`${t.id} ${escH(t.t)}: ${escH(t.wp)}`).join(' · ')}</span><button class="go" data-act="open" data-v="${(w.find(x=>x.id!==st.sel)||w[0]).id}">${w.length>1&&w.some(x=>x.id===st.sel)?'Next':'Answer'}</button></div>`;
+  return `<div class="attn">${ic('hand')}<span><b>${w.length} waiting on you.</b> ${compact?w[0].id+' '+escH(w[0].wp):w.map(t=>`${t.id} ${escH(t.t)}: ${escH(t.wp)}`).join(' · ')}</span><button class="go" data-act="open" data-v="${(w.find(x=>x.id!==st.sel)||w[0]).id}">${w.length>1&&w.some(x=>x.id===st.sel)?'Next':'Review'}</button></div>`;
 }
 function segbar(ts){return `<div class="segbar">${ORDER.map(s=>{const c=ts.filter(t=>t.s===s).length;return c?`<i class="s-${s}" style="flex:${c}"></i>`:''}).join('')}</div>`}
 const doneTxt=ts=>`${ts.filter(t=>t.s==='done').length}/${ts.filter(t=>t.s!=='cancelled').length} done`;
@@ -854,7 +855,7 @@ function act(a,v){
    case 'g':st.g=v;break;
    case 'ag':st.ag=(st.ag===v||!v)?null:v;break;
    case 'links':st.links=v;break;
-   case 'open':if(st.sel!==v){st.edit=null;st.move=null;st.menu=false;st.note=false;st.draft=null;st.conflict=null}if(st.err&&st.err.id!==v)st.err=null;st.sel=v;st.panel='card';{const c=G.find(g=>g.s.includes(BY[v].s));if(c)st.g=c.k}break;
+   case 'open':if(st.sel!==v){st.rejecting=false;st.edit=null;st.move=null;st.menu=false;st.note=false;st.draft=null;st.conflict=null}if(st.err&&st.err.id!==v)st.err=null;st.sel=v;st.panel='card';{const c=G.find(g=>g.s.includes(BY[v].s));if(c)st.g=c.k}break;
    case 'closed':st.panel='closed';break;
    case 'menu':st.menu=!st.menu;st.move=null;break;
    case 'to':if(v==='blocked'||v==='parked'){st.move={to:v,by:'lead',kind:'text'};st.menu=false;focus=v==='blocked'?'mv-reason-desk':'mv-trig-desk'}else move(t.id,v);break;
@@ -868,8 +869,11 @@ function act(a,v){
        if(tr.k==='text'&&!tr.x){focus='mv-trig-'+v;break}
        if(m.edit){t.trig=tr;st.move=null;saved()}else move(t.id,'parked',{trig:tr})}
      break}
-   case 'answer':{const r=val('ans-'+v).trim();if(!r){st.err={k:'answer'};focus='ans-'+v;break}
-     move(t.id,'progress',{reason:`answered "${r}"`});break}
+   case 'approve':st.rejecting=false;move(t.id,'progress',{reason:'Approved'});break;
+   case 'rej':st.rejecting=true;focus='ans-desk';break;
+   case 'rej-x':st.rejecting=false;if(st.err&&st.err.k==='answer')st.err=null;break;
+   case 'rej-send':{const r=val('ans-'+v).trim();if(!r){st.err={k:'answer'};focus='ans-'+v;break}
+     st.rejecting=false;move(t.id,'progress',{reason:`Rejected: ${r}`});break}
    case 'trig-edit':st.move={to:'parked',edit:true,kind:t.trig.k,x:t.trig.x,card:t.trig.card};break;
    case 'err-x':st.err=null;break;
    case 'edit':st.edit=v;if(st.err&&st.err.k==='start'&&v==='dep')st.err=null;focus=v==='dep'?'dep-add-desk':'ed-desk';break;

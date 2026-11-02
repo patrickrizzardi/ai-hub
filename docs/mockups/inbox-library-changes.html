@@ -447,7 +447,7 @@
         color: var(--acc);
         background: var(--acc-soft);
       }
-      .kind.question {
+      .kind.approval {
         color: var(--warn);
         background: var(--warn-soft);
       }
@@ -1220,7 +1220,7 @@
         var ITEMS = [
           {
             id: 'q1',
-            kind: 'question',
+            kind: 'approval',
             proposer: 'Chief of Staff',
             age: '1d',
             unread: true,
@@ -1229,7 +1229,7 @@
             title: 'Replace the GPU fan',
             meta: 'X-6 · No project · Blocked',
             question:
-              'Two quotes for the fan: Noctua at $34, arriving Thursday, or Arctic at $19, arriving next week. Which one?',
+              'Order the Noctua fan: $34, arriving Thursday. The Arctic quote is $19 but arrives next week; reject with a note to take it instead.',
             links: ['quotes/noctua-nf-a12.pdf', 'quotes/arctic-p12.pdf'],
             session: 'b7c1',
             plan: null,
@@ -1237,7 +1237,7 @@
           },
           {
             id: 'q2',
-            kind: 'question',
+            kind: 'approval',
             proposer: 'Frontend Coder',
             age: '2h',
             unread: false,
@@ -2181,10 +2181,9 @@
             review: open.filter(function (i) {
               return i.kind === 'review';
             }).length,
-            question: open.filter(function (i) {
-              return i.kind === 'question';
+            approval: open.filter(function (i) {
+              return i.kind === 'approval';
             }).length,
-            approval: 0,
             plan: 0,
           };
         }
@@ -2212,8 +2211,11 @@
               '<span>' +
               esc(it.meta) +
               '</span>' +
-              (it.status === 'answered'
-                ? '<span class="ok">Answered ' + esc(decidedWhen(it)) + '</span>'
+              (it.status === 'approved'
+                ? '<span class="ok">Approved ' + esc(decidedWhen(it)) + '</span>'
+                : '') +
+              (it.status === 'rejected'
+                ? '<span class="bad">Rejected ' + esc(decidedWhen(it)) + '</span>'
                 : '');
           }
           top =
@@ -2262,7 +2264,6 @@
             ['all', 'All'],
             ['change', 'Changes'],
             ['review', 'Reviews'],
-            ['question', 'Questions'],
             ['approval', 'Approvals'],
             ['plan', 'Plans'],
           ];
@@ -2342,7 +2343,7 @@
               ' · <a href="#" class="link" data-act="session">from session ' +
               esc(it.session) +
               '</a>';
-          } else if (it.kind === 'question') {
+          } else if (it.kind === 'approval') {
             chipsHtml +=
               '<span class="chip">' +
               esc(it.card) +
@@ -2372,7 +2373,6 @@
           }
           if (it.stale && isOpen(it)) chipsHtml += '<span class="chip w">Stale</span>';
           if (it.status === 'approved') chipsHtml += '<span class="chip ok">Approved</span>';
-          if (it.status === 'answered') chipsHtml += '<span class="chip ok">Answered</span>';
           if (it.status === 'rejected') chipsHtml += '<span class="chip bad">Rejected</span>';
           return (
             '<header class="dhead"><button type="button" class="back" data-act="back">' +
@@ -2387,17 +2387,29 @@
           );
         }
         function decisionBlock(it) {
-          if (it.kind === 'question') {
+          if (it.kind === 'approval') {
+            var yes = it.status === 'approved';
             return (
-              '<section class="decision" aria-label="Decision"><div class="dl1"><span class="chip ok">Answered</span><span>You answered ' +
+              '<section class="decision" aria-label="Decision"><div class="dl1"><span class="chip ' +
+              (yes ? 'ok' : 'bad') +
+              '">' +
+              (yes ? 'Approved' : 'Rejected') +
+              '</span><span>You ' +
+              (yes ? 'approved' : 'rejected') +
+              ' this ' +
               esc(it.decision.when) +
               '. ' +
-              esc(it.proposer) +
-              ' has your answer, and ' +
               esc(it.card) +
-              ' is back in progress.</span></div><div><span class="nlabel">Your answer</span><blockquote class="reason">' +
-              esc(it.decision.note) +
-              '</blockquote></div></section>'
+              ' is back in progress, and ' +
+              esc(it.proposer) +
+              (yes ? ' has your approval.' : ' has your note.') +
+              '</span></div>' +
+              (it.decision.note
+                ? '<div><span class="nlabel">Your note</span><blockquote class="reason">' +
+                  esc(it.decision.note) +
+                  '</blockquote></div>'
+                : '') +
+              '</section>'
             );
           }
           var ok = it.status === 'approved';
@@ -2424,16 +2436,22 @@
         }
         function freshBanner(it) {
           if (state.fresh !== it.id) return '';
-          if (it.kind === 'question') {
-            return (
-              '<div class="banner applied">' +
-              icon(IC.check, 16) +
-              '<span><b>Answer sent.</b> ' +
-              esc(it.proposer) +
-              ' picks ' +
-              esc(it.card) +
-              ' back up with your answer.</span></div>'
-            );
+          if (it.kind === 'approval') {
+            return it.status === 'approved'
+              ? '<div class="banner applied">' +
+                  icon(IC.check, 16) +
+                  '<span><b>Approved.</b> ' +
+                  esc(it.proposer) +
+                  ' picks ' +
+                  esc(it.card) +
+                  ' back up with your approval.</span></div>'
+              : '<div class="banner sent">' +
+                  icon(IC.sent, 16) +
+                  '<span><b>Rejection sent.</b> ' +
+                  esc(it.proposer) +
+                  ' picks ' +
+                  esc(it.card) +
+                  ' back up and reads your note.</span></div>';
           }
           if (it.status === 'approved') {
             var line =
@@ -2469,19 +2487,6 @@
         }
         function footer(it) {
           if (!isOpen(it)) return '';
-          if (it.kind === 'question') {
-            return (
-              '<footer class="dfoot"><div class="note"><label for="note">Your answer. ' +
-              esc(it.proposer) +
-              ' reads this</label><textarea id="note" rows="3">' +
-              esc(state.note) +
-              '</textarea></div><div class="acts"><span class="hint" id="hint">' +
-              (state.needText
-                ? 'Write the answer first.'
-                : 'Sends your answer and returns ' + esc(it.card) + ' to In progress.') +
-              '</span><button type="button" class="btn" data-act="answer">Answer and unblock</button></div></footer>'
-            );
-          }
           var word = it.kind === 'review' ? 'Deny' : 'Reject';
           var sendWord = it.kind === 'review' ? 'Send denial' : 'Send rejection';
           if (state.rejecting) {
@@ -2505,9 +2510,11 @@
               ? 'Approving is off until the ' + esc(it.target.kind) + ' matches what was proposed.'
               : it.kind === 'review'
                 ? 'Approve lets the agent carry on.'
-                : it.op === 'delete'
-                  ? 'Nothing is deleted until you approve. It cannot be undone.'
-                  : 'Nothing applies until you approve.') +
+                : it.kind === 'approval'
+                  ? 'Approve sends your approval and returns ' + esc(it.card) + ' to In progress.'
+                  : it.op === 'delete'
+                    ? 'Nothing is deleted until you approve. It cannot be undone.'
+                    : 'Nothing applies until you approve.') +
             '</span><button type="button" class="btn stop" data-act="reject" aria-expanded="false">' +
             word +
             '</button><button type="button" class="btn' +
@@ -2581,11 +2588,11 @@
           h += textDiff(it, false);
           return h;
         }
-        function bodyQuestion(it) {
+        function bodyApproval(it) {
           var h = freshBanner(it);
           if (!isOpen(it)) h += decisionBlock(it);
           h +=
-            '<section class="sec" aria-label="Question"><div class="sh"><h2>Question from ' +
+            '<section class="sec" aria-label="Request"><div class="sh"><h2>Request from ' +
             esc(it.proposer) +
             '</h2></div><blockquote class="reason">' +
             esc(it.question) +
@@ -2652,8 +2659,8 @@
             '<div class="dbody">' +
             (it.kind === 'change'
               ? bodyChange(it)
-              : it.kind === 'question'
-                ? bodyQuestion(it)
+              : it.kind === 'approval'
+                ? bodyApproval(it)
                 : bodyReview(it)) +
             '</div>' +
             footer(it);
@@ -2693,7 +2700,9 @@
           render(false);
           liveEl.textContent =
             status === 'approved'
-              ? 'Applied. ' + (it.target ? it.target.name : it.title) + ' is approved.'
+              ? it.kind === 'approval'
+                ? 'Approved. ' + it.card + ' is back in progress.'
+                : 'Applied. ' + (it.target ? it.target.name : it.title) + ' is approved.'
               : 'Rejection sent.';
           var b = detailEl.querySelector('.banner');
           if (b) {
@@ -2743,23 +2752,6 @@
             state.note = '';
             renderDetail(true);
             focusSel('[data-act="reject"]');
-          } else if (act === 'answer') {
-            var q = byId(state.sel);
-            if (!state.note.trim()) {
-              state.needText = true;
-              renderDetail(true);
-              focusSel('#note');
-              return;
-            }
-            q.status = 'answered';
-            q.decision = { when: 'just now', note: state.note.trim() };
-            state.fresh = q.id;
-            state.note = '';
-            state.needText = false;
-            state.decidedOpen = true;
-            render(false);
-            liveEl.textContent = 'Answer sent. ' + q.card + ' is back in progress.';
-            focusSel('.irow[data-id="' + q.id + '"]');
           } else if (act === 'send') decide('rejected');
           else if (act === 'approve') decide('approved');
         });
