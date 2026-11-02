@@ -53,6 +53,19 @@ const card = async (
   fields: Partial<Parameters<Board['createTask']>[2]> = {},
 ): Promise<TaskView> => board.createTask(user, owner, { title: 'card', ...fields });
 
+// A card written at any status with one insert, for the tests whose subject is not the move into
+// that status. Blocked is not seedable this way: the database requires the fields a move to it sets.
+const seeded = async (
+  user: number,
+  status: Exclude<TaskStatus, 'blocked'>,
+  fields: { projectId?: number } = {},
+): Promise<TaskView> => {
+  const { default: Task } = await import('../database/models/Task');
+  const row = await Task.create({ userId: user, title: 'card', status, ...fields });
+  const { viewOfTask } = await import('../modules/board/views');
+  return viewOfTask(user, row);
+};
+
 // An owner move; a move to blocked carries the reason it needs.
 const put = async (user: number, id: number, to: TaskStatus, version?: number): Promise<TaskView> =>
   board.moveTask(user, owner, id, {
@@ -83,8 +96,10 @@ describe('the dependency gate on queued to inProgress', () => {
   ])('gate %s with the dependency at %s: starts is %p', async (gate, dependencyStatus, starts) => {
     const user = await h.newUser();
     await setGate(gate);
-    const dependency = await card(user);
-    await put(user, dependency.id, dependencyStatus);
+    const dependency =
+      dependencyStatus === 'blocked'
+        ? await put(user, (await card(user)).id, dependencyStatus)
+        : await seeded(user, dependencyStatus);
     const dependent = await card(user, { status: 'queued', dependsOn: [dependency.id] });
     const start = put(user, dependent.id, 'inProgress');
     if (starts) {
@@ -448,8 +463,9 @@ describe('date and file-change triggers', () => {
     ({ default: Project } = await import('../database/models/Project'));
   });
 
+  // created parked: the owner's move to parked is not what these tests are about
   const parkedCard = async (user: number, projectId?: number): Promise<TaskView> =>
-    put(user, (await card(user, projectId === undefined ? {} : { projectId })).id, 'parked');
+    seeded(user, 'parked', projectId === undefined ? {} : { projectId });
 
   const arm = async (user: number, task: TaskView, trigger: TaskTrigger): Promise<TaskView> =>
     board.updateTask(user, task.id, { version: task.version, trigger });
