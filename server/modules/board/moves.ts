@@ -132,11 +132,10 @@ const checkedNote = (
 // line the stated reason becomes, or null when the rule does not apply or the card has steps.
 const checkedNoSteps = async (
   write: Write,
-  actor: MoveActor,
   task: Task,
-  to: TaskStatus,
-  noSteps: string | undefined,
+  move: { actor: MoveActor; to: TaskStatus; noSteps: string | undefined },
 ): Promise<string | null> => {
+  const { actor, to, noSteps } = move;
   if (actor.kind !== 'agent' || task.status !== 'inProgress') return null;
   if (to !== 'needsReview' && to !== 'done') return null;
   const steps = await TaskTodo.count({ where: { taskId: task.id }, transaction: write.transaction });
@@ -176,7 +175,11 @@ const performMove = async (
       const reason = request.reason?.trim() ?? '';
       const answering = from === 'blocked' && task.blockedBy === 'patrick';
       const { decision } = request;
-      const noStepsNote = await checkedNoSteps(write, actor, task, request.to, request.noSteps);
+      const noStepsNote = await checkedNoSteps(write, task, {
+        actor,
+        to: request.to,
+        noSteps: request.noSteps,
+      });
       const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
       if (request.to === 'inProgress') {
         const unmet = await unmetDependencies(write, task.id, gate);
