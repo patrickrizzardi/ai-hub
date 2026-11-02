@@ -234,6 +234,7 @@ describe('the board tools', () => {
   test('the worker finishes its card: the board counts it and the history names the worker', async () => {
     const id = takeCard();
     await w.worker('accept_task', { id });
+    await w.worker('update_task', { id, addSteps: ['do it'] });
     expect(textOf(await w.worker('move_task', { id, to: 'done' }))).toContain('now done');
     expect(textOf(await w.worker('read_board', {}))).toContain(
       'done or cancelled cards not listed',

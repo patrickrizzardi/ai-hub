@@ -207,17 +207,20 @@ const startOwn = async (agentId: number, text: string): Promise<Run> => {
 
 // A queued card assigned to the worker, written with one insert: the tests start from it rather than
 // from the owner's create and move to queued, two whole board writes that are not what they test.
-const queuedCard = async (title: string, planId?: number): Promise<number> =>
-  (
-    await Task.create({
-      userId: w.user,
-      title,
-      projectId: w.project,
-      assignedAgentId: w.workerId,
-      status: 'queued',
-      ...(planId === undefined ? {} : { planId }),
-    })
-  ).id;
+// It carries one step, as a worker finishing a card must have one (board/moves.ts).
+const queuedCard = async (title: string, planId?: number): Promise<number> => {
+  const { id } = await Task.create({
+    userId: w.user,
+    title,
+    projectId: w.project,
+    assignedAgentId: w.workerId,
+    status: 'queued',
+    ...(planId === undefined ? {} : { planId }),
+  });
+  const { default: TaskTodo } = await import('../database/models/TaskTodo');
+  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step' });
+  return id;
+};
 
 const ownerMove = async (id: number, to: string): Promise<void> => {
   const card = await Task.findByPk(id);

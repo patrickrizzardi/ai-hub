@@ -188,12 +188,55 @@ const moveBy = async (agent: Seated, card: Pick<TaskView, 'id'>, to: TaskStatus)
     ...(to === 'blocked' ? { reason: 'stuck' } : {}),
   });
 
+// One step on the card, so an agent's finishing move is not the stepless one.
+const addStep = async (id: number): Promise<void> => {
+  const { default: TaskTodo } = await import('../database/models/TaskTodo');
+  await TaskTodo.create({ taskId: id, userId: w.user, text: 'step' });
+};
+
 const statusOf = async (id: number): Promise<TaskStatus> => {
   const { default: Task } = await import('../database/models/Task');
   const row = await Task.findByPk(id);
   if (row === null) throw new Error('no card');
   return row.status;
 };
+
+describe('an agent finishing a card', () => {
+  type Row = [string, TaskStatus, 'agent' | 'owner', number, string | undefined, string | 'refused'];
+  // High tier (data integrity of the board's history). Bug caught: a worker ending a card with no
+  // steps and no stated reason, so the board shows work nobody can see was planned; or noSteps
+  // overriding a card that has steps, or binding the owner.
+  test.each<Row>([
+    ['zero steps, no reason: to needsReview', 'needsReview', 'agent', 0, undefined, 'refused'],
+    ['zero steps, no reason: to done', 'done', 'agent', 0, undefined, 'refused'],
+    ['zero steps, blank reason', 'done', 'agent', 0, '  ', 'refused'],
+    ['zero steps with noSteps: to needsReview', 'needsReview', 'agent', 0, 'a typo', 'a typo'],
+    ['zero steps with noSteps: to done', 'done', 'agent', 0, 'a typo', 'a typo'],
+    ['one step, no reason', 'needsReview', 'agent', 1, undefined, 'allowed'],
+    ['one step: noSteps is ignored', 'done', 'agent', 1, 'unused', 'allowed'],
+    ['the owner with zero steps', 'done', 'owner', 0, undefined, 'allowed'],
+  ])('%s', async (...[_name, to, who, steps, noSteps, expected]) => {
+    const card = await cardAt('inProgress');
+    if (steps > 0) await addStep(card.id);
+    const request = { to, ...(noSteps === undefined ? {} : { noSteps }) };
+    const move = moves.moveTask(
+      w.user,
+      who === 'owner' ? owner : actorOf(w.worker),
+      card.id,
+      request,
+    );
+    if (expected === 'refused') {
+      expect(await attempt(move)).toBe('refused');
+      expect(await statusOf(card.id)).toBe('inProgress');
+      return;
+    }
+    await move;
+    expect(await statusOf(card.id)).toBe(to);
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    const event = await TaskEvent.findOne({ where: { taskId: card.id }, order: [['id', 'DESC']] });
+    expect(event?.note ?? null).toBe(expected === 'allowed' ? null : expected);
+  });
+});
 
 describe('an agent moving a card', () => {
   type Who = keyof Pick<
@@ -324,6 +367,8 @@ describe('an agent moving a card', () => {
             reason: 'needs a call',
             blockedBy: 'patrick',
           });
+    // this table is about who may move, not about steps (the table below)
+    await addStep(card.id);
     const agent = w[who];
     expect(await attempt(moveBy(agent, card, to))).toBe(expected);
     expect(await statusOf(card.id)).toBe(expected === 'allowed' ? to : from);
@@ -454,6 +499,7 @@ describe('accept', () => {
   test('the accepting session clears when the card leaves inProgress', async () => {
     const card = await queuedCard();
     await moves.acceptTask(w.user, actorOf(w.worker), card.id);
+    await addStep(card.id);
     const done = await moveBy(w.worker, card, 'done');
     expect(done).toMatchObject({ status: 'done', acceptedSessionId: null });
   });
