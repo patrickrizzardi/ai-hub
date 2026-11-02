@@ -25,6 +25,8 @@ import type { Write } from './write';
  *    it to any status but inProgress from queued.
  * A card blocked with blockedBy patrick waits on the owner: no agent rule moves it out of blocked,
  * the assignee's own unblock and a lead's move included.
+ * An agent's move to done starts from inProgress, needsReview or inReview; done is finished work,
+ * and dropping a card is cancelled.
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
  * another agent's behalf. A refused move answers 409 with the card as it is.
  *
@@ -42,6 +44,9 @@ export type MoveVia = 'move' | 'accept';
 
 // The assignee's moves out of inProgress.
 const FINISHING: ReadonlyArray<TaskStatus> = ['needsReview', 'blocked', 'done'];
+
+// Where an agent's move to done may start: finished work. Dropping work is cancelled.
+const DONE_FROM: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview'];
 
 const isLead = async (userId: number, agentId: number, task: Task): Promise<boolean> => {
   if (task.assignedAgentId === null) return false;
@@ -97,6 +102,13 @@ export const assertMoveAllowed = async (
       );
     }
     return;
+  }
+  if (to === 'done' && !DONE_FROM.includes(from)) {
+    return refusal(
+      write,
+      task,
+      `${label} is ${from}, so it has no finished work to be done; move it to cancelled to drop it`,
+    );
   }
   if (from === 'queued' && to === 'inProgress') {
     return refusal(

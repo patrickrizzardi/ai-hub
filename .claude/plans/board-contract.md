@@ -121,6 +121,9 @@ one of these holds:
   second accept gets 409.
 - **Assignee:** inProgress → needsReview | blocked | done, and blocked → inProgress when it
   blocked itself.
+- **Done is finished work:** for an agent, a move to done starts from inProgress, needsReview or
+  inReview, whoever the mover is. Backlog, queued, blocked and parked cards are dropped with
+  cancelled. The owner is unaffected.
 - **Lead:** an agent whose delegate reach includes the assignee may move that card between any two
   statuses except accept.
 - **Grant:** a boardGrants row for the card's current status allows moving it out.
