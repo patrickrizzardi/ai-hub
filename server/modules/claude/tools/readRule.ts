@@ -12,7 +12,7 @@ import type { HubOps, LibraryRuleEntry, LibraryRuleListEntry } from './contract'
  */
 
 export const READ_RULE_DESCRIPTION =
-  "Read the rules in the owner's library. With no ruleId it lists every rule: its ruleId, name, one-line description and when it applies (always, on files matching globs, or when relevant). With a ruleId it shows that rule whole: its description, its trigger, its roles, its text word for word, and the agents that get it. Use it to see what a rule tells an agent and whom it reaches. Read-only: it changes nothing.";
+  "Read the rules in the owner's library. With no ruleId it lists every rule: its ruleId, name, one-line description and when it applies (always, on files matching globs, or when relevant). With a ruleId it shows that rule whole: its description, its trigger, its roles, its text word for word, and the agents that get it. Use it to see what a rule tells an agent and whom it reaches. Read-only: it changes nothing; write_rule proposes changes and delete_rule a delete.";
 
 const inputSchema = {
   ruleId: z

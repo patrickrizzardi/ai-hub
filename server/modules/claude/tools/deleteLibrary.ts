@@ -16,7 +16,7 @@ import type { HubOps, ToolText } from './contract';
  */
 
 const APPROVAL =
-  'Nothing is deleted when you call it: the delete is submitted to the owner, who sees what it takes away before approving or rejecting it, and only an approved delete is carried out. Once approved it is permanent; nothing brings the item back. The call returns at once, saying "Submitted as change N for the owner\'s approval", and you will get a message with the decision later, so carry on with your work meanwhile. Proposing again to delete the same item while your earlier delete of it still waits replaces that earlier one; a pending change to the item and a pending delete of it are separate requests. If the item changes or is deleted before the owner decides, the owner cannot approve your delete; propose it again if it still should go.';
+  'Nothing is deleted now: the call files the delete for the owner, who sees what it takes away, and returns at once ("Submitted as change N for the owner\'s approval"); the decision reaches you later as a hub message. An approved delete is permanent. Proposing again to delete the same item while your delete still waits replaces it; a waiting change to the item stays a separate request. Refused at once for an id that is not the owner\'s, or with 25 of your changes already waiting. If the item changes or goes before the owner decides, the delete can only be rejected.';
 
 export const DELETE_AGENT_DESCRIPTION = `Propose deleting one of the owner's agents (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} The agent's roles, attachments and exclusions go with it; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.`;
 
@@ -29,7 +29,7 @@ export const DELETE_ROLE_DESCRIPTION = `Propose deleting one of the owner's role
 const reason = z
   .string()
   .min(1)
-  .describe('Why the item should go; the owner reads it beside what the delete takes away');
+  .describe('Why the item should go, up to 2000 characters; the owner reads it beside the delete');
 
 const idOf = (what: string): z.ZodNumber =>
   z.number().int().positive().describe(`The ${what} to delete`);

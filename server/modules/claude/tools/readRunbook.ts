@@ -11,7 +11,7 @@ import type { HubOps, LibraryListEntry, LibraryRunbookEntry } from './contract';
  */
 
 export const READ_RUNBOOK_DESCRIPTION =
-  "Read the runbooks in the owner's library. With no runbookId it lists every runbook: its runbookId, name and one-line description. With a runbookId it shows that runbook whole: its description, its roles, its text word for word, and the agents that get it. Use it to see the procedure a runbook describes and whom it reaches. Read-only: it changes nothing.";
+  "Read the runbooks in the owner's library. With no runbookId it lists every runbook: its runbookId, name and one-line description. With a runbookId it shows that runbook whole: its description, its roles, its text word for word, and the agents that get it. Use it to see the procedure a runbook describes and whom it reaches. Read-only: it changes nothing; write_runbook proposes changes and delete_runbook a delete.";
 
 const inputSchema = {
   runbookId: z

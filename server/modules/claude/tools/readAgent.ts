@@ -12,7 +12,7 @@ import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './
  */
 
 export const READ_AGENT_DESCRIPTION =
-  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its default model and effort, its tools and hub tools, its roles, the rules and runbooks it gets, and the projects it may be started in. Use it to see how an agent is set up or what it has been told. Read-only: it changes nothing.";
+  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its default model and effort, its tools and hub tools, its roles, the rules and runbooks it gets, and the projects it may be started in. Use it to see how an agent is set up or what it has been told. Read-only: it changes nothing; write_agent proposes changes and delete_agent a delete.";
 
 const inputSchema = {
   agentId: z

@@ -23,29 +23,32 @@ import type { HubOps, ToolText } from './contract';
  * sees it. Granted by attaching each to the agent (shared/validation/Claude.ts attachedHubTools).
  */
 
-const APPROVAL =
-  'Nothing changes when you call it: the change is submitted to the owner, who approves or rejects it, and only an approved change is applied. The call returns at once, saying "Submitted as change N for the owner\'s approval", and you will get a message with the decision later, so carry on with your work meanwhile. A field you leave out keeps its current value (for a new item, its default); a list you give replaces the whole list. Proposing again for the same item (for a new one, the same name) while your earlier change to it still waits replaces that earlier change: the owner has one inbox item for it, your newest version, compared with the item as it is now, so give every field you want changed again. Only a change that still waits is replaced. One the owner already approved or rejected is never touched, and proposing again then makes a new inbox item. If the owner asks whether you updated it, the reply you got says which happened.';
+// How every proposal is filed and decided (library/changes.ts proposeChange), for every write tool.
+const SUBMITTED =
+  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. Proposing again for the same item while your change to it still waits replaces that change; a decided one is never touched. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of your changes already waiting. If the item changes before the owner decides, the change can only be rejected.";
+
+const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a repeated proposal repeats every field you want changed (a new item is matched by its name). A new item's id comes in the approval message.`;
 
 // How roles work (library/agentLibrary.ts), told to every write tool before it proposes one.
 const ROLE_MEANING =
-  'Roles: a role groups agents, rules and runbooks that belong together, and an agent gets every rule and runbook that shares a role with it, automatically. So a rule or runbook put on a broad role reaches every agent holding that role, and an agent put on a broad role gets everything that role carries.';
+  'An agent gets every rule and runbook that shares a role with it, so whatever sits on a broad role reaches every agent holding it.';
 
 // What to check before putting something on a role, for the tools that do.
-const ROLES = `${ROLE_MEANING} Use roles only to group things that belong together, and keep them narrow, with strict boundaries. Before you attach anything to a role, check with read_role who holds it and what it carries. A rule or runbook with no role belongs to no agent until it is given a role or attached to an agent directly (that agent's ruleIds or runbookIds).`;
+const ROLES = `${ROLE_MEANING} Keep roles narrow, and check with read_role who holds a role and what it carries before using it. A rule or runbook with no role reaches no agent until it gets one or is attached to an agent (its ruleIds or runbookIds).`;
 
 // What to do when one agent must not get what a broad role would hand it.
 const EXCLUDE =
-  'If an agent must not get a rule or runbook it would receive through a role it holds, propose the exclusion on that agent with write_agent: excludedRuleIds or excludedRunbookIds, each of which replaces the whole list, so send the full list.';
+  'To keep one agent from a rule or runbook its roles give it, propose excludedRuleIds or excludedRunbookIds on that agent with write_agent.';
 
-export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. defaultWatch (task or plan) and boardScope (reach or all) set its task board defaults; like everything else they apply only when the owner approves. ${ROLES} ${EXCLUDE}`;
+export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. To delete an agent, use delete_agent. ${ROLES}`;
 
-export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule shows the rules and their ids). ${APPROVAL} A new rule needs name, description, content and trigger; a GLOB trigger needs globs. ${ROLES} ${EXCLUDE}`;
+export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. To delete a rule, use delete_rule. ${ROLES} ${EXCLUDE}`;
 
-export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role shows the roles and their ids). ${APPROVAL} ${ROLE_MEANING} A role has only a name: who holds it and what it carries are set from the other side, with roleIds on write_agent, write_rule and write_runbook. A new role needs a name. Roles are narrow groups with strict boundaries; check read_role first so you don't duplicate one (two names that differ only in case are one role). A role you propose has no id until the owner approves it; the approval message tells you its id, then use it in roleIds on write_agent, write_rule or write_runbook. To delete a role, use delete_role.`;
+export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role lists them). ${APPROVAL} A role has only a name, unique ignoring case; who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known. ${ROLE_MEANING} To delete a role, use delete_role.`;
 
-export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook shows the runbooks and their ids). ${APPROVAL} A new runbook needs name, description and content. ${ROLES} ${EXCLUDE}`;
+export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook lists them). ${APPROVAL} A new runbook needs name, description and content. Runbook names are unique. To delete a runbook, use delete_runbook. ${ROLES} ${EXCLUDE}`;
 
-export const WRITE_PROJECT_DESCRIPTION = `Propose a new one-line description for one of the owner's projects (give its projectId; list_projects shows the projects, their ids and their descriptions now). It changes the description and nothing else: it cannot create, rename or delete a project, or change where it lives or the account it runs on. An empty description clears it. Nothing changes when you call it: the change is submitted to the owner, who approves or rejects it, and only an approved change is applied. The call returns at once, saying "Submitted as change N for the owner's approval", and you will get a message with the decision later, so carry on with your work meanwhile. Proposing again for the same project while your earlier change to it still waits replaces that earlier change, so the owner has one inbox item for it, your newest version.`;
+export const WRITE_PROJECT_DESCRIPTION = `Propose a new one-line description for one of the owner's projects (give its projectId; list_projects lists them with their descriptions). Nothing else about a project can be proposed: creating, renaming or deleting one, and where it lives, stay the owner's. ${SUBMITTED}`;
 
 const targetId = (what: string): z.ZodOptional<z.ZodNumber> =>
   z
@@ -53,12 +56,12 @@ const targetId = (what: string): z.ZodOptional<z.ZodNumber> =>
     .int()
     .positive()
     .optional()
-    .describe(`The ${what} to change; leave out to propose a new ${what}`);
+    .describe(`The ${what} to change; leave out to propose a new one`);
 
 const reason = z
   .string()
   .min(1)
-  .describe('Why you propose this change; the owner reads it beside the change');
+  .describe('Why you propose this change, up to 2000 characters; the owner reads it beside it');
 
 const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
@@ -66,13 +69,17 @@ const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
     .optional()
     .describe(`Every ${what} id the agent has after the change; replaces the list`);
 
+// A library item's name: one line, unique where `unique` says.
+const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
+  z.string().optional().describe(`One line, 1 to 120 characters${unique}`);
+
 // A rule's or runbook's roles: every agent holding one of them gets the item.
 const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
     .array(z.number().int().positive())
     .optional()
     .describe(
-      `Every id of the owner's roles the ${what} has after the change; replaces the list. Every agent holding one of them gets the ${what}, so use narrow roles only, checked first with read_role. Left out of a new ${what}, it has no role and reaches no agent until it is given one or attached to an agent directly`,
+      `Every id of the owner's roles the ${what} has after the change; replaces the list, and an empty list removes them all. Every agent holding one gets the ${what}`,
     );
 
 // An agent's roles: it gets every rule and runbook they carry.
@@ -80,31 +87,35 @@ const agentRoles = z
   .array(z.number().int().positive())
   .optional()
   .describe(
-    "Every id of the owner's roles the agent holds after the change; replaces the list. The agent gets every rule and runbook those roles carry, so use narrow roles only, checked first with read_role, and exclude what it must not get with excludedRuleIds or excludedRunbookIds",
+    "Every id of the owner's roles the agent holds after the change; replaces the list. The agent gets every rule and runbook they carry, less its exclusions",
   );
 
 const agentInput = {
   agentId: targetId('agent'),
   reason,
-  name: z.string().optional(),
+  name: nameOf('; agent names may repeat'),
   description: z
     .string()
     .nullable()
     .optional()
-    .describe('One line saying what the agent is for; null clears it'),
-  definition: z.string().optional().describe("The agent's own system prompt, whole"),
+    .describe('What the agent is for: one line, 1 to 255 characters; null clears it'),
+  definition: z.string().optional().describe("The agent's own system prompt, whole; may be empty"),
   defaultModel: z.enum(claudeModel).optional(),
   defaultEffort: z.enum(claudeEffort).optional(),
   tools: z
     .array(z.string())
     .optional()
-    .describe('Every tool the agent has after the change, built-in and hub tools by name'),
+    .describe(
+      'Every tool the agent has after the change, by name; replaces the list. Dispatch, consult and ask tools come from org lines, not from this list',
+    ),
   roleIds: agentRoles,
-  ruleIds: ids('rule attached by hand'),
-  runbookIds: ids('runbook attached by hand'),
+  ruleIds: ids('rule attached by hand (read_rule lists them)'),
+  runbookIds: ids('runbook attached by hand (read_runbook lists them)'),
   projectIds: ids('project it may be started in (list_projects shows the projects and their ids)'),
-  excludedRuleIds: ids('rule it must not get although one of its roles brings it in'),
-  excludedRunbookIds: ids('runbook it must not get although one of its roles brings it in'),
+  excludedRuleIds: ids('rule it must not get although a role brings it in, never one in ruleIds'),
+  excludedRunbookIds: ids(
+    'runbook it must not get although a role brings it in, never one in runbookIds',
+  ),
   defaultWatch: z
     .enum(watchKinds)
     .optional()
@@ -120,35 +131,44 @@ const agentInput = {
 const ruleInput = {
   ruleId: targetId('rule'),
   reason,
-  name: z.string().optional(),
+  name: nameOf(', unique among rules'),
   description: z
     .string()
     .optional()
-    .describe('One line; for a RELEVANCE rule it says when the rule applies'),
+    .describe('One line, 1 to 255 characters; for a RELEVANCE rule it says when the rule applies'),
   trigger: z
     .enum(Object.values(triggerBy))
     .optional()
     .describe(
       'When the rule reaches an agent: ALWAYS, on files matching globs (GLOB), or RELEVANCE',
     ),
-  globs: z.array(z.string()).optional().describe("A GLOB rule's file patterns; replaces the list"),
-  content: z.string().optional().describe("The rule's text, whole"),
+  globs: z
+    .array(z.string())
+    .optional()
+    .describe("A GLOB rule's file patterns; replaces the list. Only a GLOB rule has globs"),
+  content: z.string().optional().describe("The rule's text, whole; not empty"),
   roleIds: itemRoles('rule'),
 };
 
 const runbookInput = {
   runbookId: targetId('runbook'),
   reason,
-  name: z.string().optional(),
-  description: z.string().optional().describe('One line saying what the runbook is for'),
-  content: z.string().optional().describe("The runbook's text, whole"),
+  name: nameOf(', unique among runbooks'),
+  description: z
+    .string()
+    .optional()
+    .describe('What the runbook is for: one line, 1 to 255 characters'),
+  content: z.string().optional().describe("The runbook's text, whole; not empty"),
   roleIds: itemRoles('runbook'),
 };
 
 const roleInput = {
   roleId: targetId('role'),
   reason,
-  name: z.string().optional().describe("The role's name; for a new role, required"),
+  name: z
+    .string()
+    .optional()
+    .describe('One line, 1 to 120 characters, unique ignoring case; required for a new role'),
 };
 
 const projectInput = {
