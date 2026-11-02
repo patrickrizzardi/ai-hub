@@ -90,7 +90,9 @@ whose trigger fired, or a dependent card flagged.
 
 ## Moves
 
-The owner may make any move. Otherwise, a move is allowed when one of these holds:
+The owner may make any move, except that the dependency gate binds every move into inProgress,
+the owner's included; the owner clears it by editing `dependsOn`. Otherwise, a move is allowed when
+one of these holds:
 - **Accept:** queued → inProgress, through `accept_task` only, by a session whose agent is the
   assignee, when every dependency is at or past the gate. It is atomic: the row is locked, and a
   second accept gets 409.
