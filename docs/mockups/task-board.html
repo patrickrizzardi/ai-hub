@@ -2112,7 +2112,8 @@
       <li>
         <span
           ><b>Blocked and Parked ask first.</b> Blocked needs a reason and who it waits on, a lead
-          or you. Parked needs a trigger, either a sentence or "when this card is done".</span
+          or you. Parked needs a trigger: a sentence, "when this card is done", a date and time, or
+          a file, folder or glob in the card's project that brings it back when it changes.</span
         >
       </li>
       <li>
@@ -2233,8 +2234,15 @@
           </tr>
           <tr>
             <td>Parked trigger</td>
-            <td>The move to parked, then <code>PATCH /tasks/:id</code> with the trigger</td>
-            <td>As for a field</td>
+            <td>
+              The move to parked, then <code>PATCH /tasks/:id</code> with the trigger: text,
+              cardDone, <code>{ kind: 'date', at }</code> (local time sent with its offset) or
+              <code>{ kind: 'fileChange', path }</code>
+            </td>
+            <td>
+              As for a field. A 400 for a date that does not exist, a project with no ready
+              workspace, or too many file triggers shows its message under the trigger.
+            </td>
           </tr>
           <tr>
             <td>A field, title, dependencies</td>
@@ -2323,7 +2331,7 @@
     };
     const NOW = '22:14',
       TODAY = '2026-11-01';
-    const SEQ0 = { 'ai-hub': ['AH', 33], 'claude-v3': ['CV', 10], '': ['X', 6] };
+    const SEQ0 = { 'ai-hub': ['AH', 34], 'claude-v3': ['CV', 10], '': ['X', 6] };
     let SEQ;
     const h = (...l) => l.map(([at, x]) => ({ at, x }));
     const T0 = () => [
@@ -2469,6 +2477,20 @@
         p: 'ai-hub',
         trig: { k: 'card', card: 'TF-2' },
       },
+      {
+        id: 'AH-33',
+        t: 'Renew the TLS certificate before it lapses',
+        s: 'parked',
+        p: 'ai-hub',
+        trig: { k: 'date', at: '2026-11-23T09:00' },
+      },
+      {
+        id: 'AH-34',
+        t: 'Recheck the board docs when the contract changes',
+        s: 'parked',
+        p: 'ai-hub',
+        trig: { k: 'file', path: '.claude/plans/board-contract.md' },
+      },
       { id: 'CV-8', t: 'Effort ceiling gate', s: 'progress', p: 'claude-v3', pl: 'rs', a: 'bl' },
       {
         id: 'CV-9',
@@ -2597,7 +2619,32 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
       wd(id);
       return { up, down };
     }
-    const trigTxt = (tr) => (tr.k === 'card' ? `Fires when ${tr.card} reaches Done` : tr.x);
+    const fmtAt = (s) => {
+      const d = new Date(s);
+      return isNaN(d)
+        ? s
+        : d.toLocaleString('en-US', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+          });
+    };
+    const trigTxt = (tr) =>
+      tr.k === 'card'
+        ? `Fires when ${tr.card} reaches Done`
+        : tr.k === 'date'
+          ? `On ${fmtAt(tr.at)}`
+          : tr.k === 'file'
+            ? `When ${tr.path} changes`
+            : tr.x;
+    const TRIG_LABEL = {
+      text: 'a sentence',
+      card: 'when a card is done',
+      date: 'a date',
+      file: 'a file change',
+    };
 
     /* ---------- writes: each one is a request in the build ---------- */
     function saved() {
@@ -2690,7 +2737,7 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
       if (t.blk)
         return `<div class="blk"><b>${AG[t.blk.who].n}</b> unblocks · ${escH(t.blk.why)}</div>`;
       if (t.trig)
-        return `<div class="trig"><span class="tk">Trigger · ${t.trig.k === 'card' ? 'when a card is done' : 'a sentence'}</span>${escH(trigTxt(t.trig))}${panel ? `<button class="nbtn gh" style="justify-self:start;padding:2px 0" data-act="trig-edit">Edit trigger</button>` : ''}</div>`;
+        return `<div class="trig"><span class="tk">Trigger · ${TRIG_LABEL[t.trig.k]}</span>${escH(trigTxt(t.trig))}${panel ? `<button class="nbtn gh" style="justify-self:start;padding:2px 0" data-act="trig-edit">Edit trigger</button>` : ''}</div>`;
       return '';
     }
     const doneN = () => Math.min(LIVE.k, BY['TB-2'].todos.length);
@@ -2855,12 +2902,19 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
       const kind = m.kind || 'text';
       const opts = T.filter((x) => x.id !== t.id && !['done', 'cancelled'].includes(x.s));
       return `<div class="mform"><h4>${pill('parked')}${m.edit ? `Edit the trigger on ${t.id}` : `Park ${t.id}`}</h4>
-    <label>It comes back to Backlog<span class="seg" style="justify-self:start"><button data-act="mv-kind" data-v="text" aria-pressed="${kind === 'text'}">When something happens</button><button data-act="mv-kind" data-v="card" aria-pressed="${kind === 'card'}">When a card is done</button></span></label>
+    <label>It comes back to Backlog<span class="seg" style="justify-self:start;flex-wrap:wrap"><button data-act="mv-kind" data-v="text" aria-pressed="${kind === 'text'}">When something happens</button><button data-act="mv-kind" data-v="card" aria-pressed="${kind === 'card'}">When a card is done</button><button data-act="mv-kind" data-v="date" aria-pressed="${kind === 'date'}">On a date</button><button data-act="mv-kind" data-v="file" aria-pressed="${kind === 'file'}">When a file changes</button></span></label>
     ${
       kind === 'text'
         ? `<label>What should bring it back<input class="inp" id="mv-trig-${slot}" value="${escH(m.x || '')}"></label><span class="md-hint">The planning tool reads written triggers when a plan covers this area.</span>`
-        : `<label>Which card<select class="inp" id="mv-card-${slot}">${opts.map((x) => `<option value="${x.id}"${m.card === x.id ? ' selected' : ''}>${x.id} · ${escH(x.t)}</option>`).join('')}</select></label><span class="md-hint">The hub moves it back by itself when that card reaches Done.</span>`
+        : kind === 'card'
+          ? `<label>Which card<select class="inp" id="mv-card-${slot}">${opts.map((x) => `<option value="${x.id}"${m.card === x.id ? ' selected' : ''}>${x.id} · ${escH(x.t)}</option>`).join('')}</select></label><span class="md-hint">The hub moves it back by itself when that card reaches Done.</span>`
+          : kind === 'date'
+            ? `<label>When<input class="inp" type="datetime-local" id="mv-at-${slot}" value="${escH(m.at || '')}"></label><span class="md-hint">Your local time. The hub moves it back by itself at that moment.</span>`
+            : t.p
+              ? `<label>Which file or folder, in the ${t.p} repo<input class="inp" id="mv-path-${slot}" value="${escH(m.path || '')}" style="font-family:var(--f-mono)"></label><span class="md-hint">A path or a glob, like <span class="mono">server/modules/board/**</span>. The hub moves it back by itself on the next change to a matching file.</span>`
+              : `<div class="warnbox">${ic('alert')}<span>A file trigger watches a project's repo, and this card has no project. Give it a project first, or pick another trigger.</span></div>`
     }
+    ${st.err && st.err.k === 'trig' ? `<span class="md-hint" style="color:var(--crit)" role="alert">${escH(st.err.msg)}</span>` : ''}
     <div class="row-end"><button class="nbtn gh" data-act="mv-cancel">Cancel</button><button class="nbtn pri" data-act="mv-go" data-v="${slot}">${m.edit ? 'Save trigger' : 'Park it'}</button></div></div>`;
     }
     function errBox(t) {
@@ -3075,7 +3129,6 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
         for (const d of t.dep || []) {
           const hi = inC.has(t.id) && inC.has(d);
           if (st.links === 'sel' && !hi) continue;
-          // from the card that waits to the card it waits on: the arrowhead lands on the blocker
           const a = pos(t.id),
             b = pos(d);
           if (!a || !b) continue;
@@ -3236,6 +3289,8 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
       ['new', 'New card'],
       ['block', 'Moving to Blocked'],
       ['park', 'Parking'],
+      ['park-date', 'Parking on a date'],
+      ['park-file', 'Parking on a file'],
       ['edit', 'Editing dependencies'],
       ['refused', 'Start refused'],
       ['conflict', 'Notes conflict'],
@@ -3285,6 +3340,16 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
         st.sel = 'TF-2';
         st.g = 'backlog';
         st.move = { to: 'parked', kind: 'card', card: 'TF-1' };
+      }
+      if (k === 'park-date') {
+        st.sel = 'TF-2';
+        st.g = 'backlog';
+        st.move = { to: 'parked', kind: 'date', at: '2026-11-09T09:00' };
+      }
+      if (k === 'park-file') {
+        st.sel = 'TF-2';
+        st.g = 'backlog';
+        st.move = { to: 'parked', kind: 'file', path: 'server/modules/board/**' };
       }
       if (k === 'edit') {
         st.sel = 'TB-3';
@@ -3430,7 +3495,10 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           break;
         case 'mv-kind':
           st.move.x = val('mv-trig-desk') || st.move.x;
+          st.move.at = val('mv-at-desk') || st.move.at;
+          st.move.path = val('mv-path-desk') || st.move.path;
           st.move.kind = v;
+          if (st.err && st.err.k === 'trig') st.err = null;
           break;
         case 'mv-cancel':
           st.move = null;
@@ -3448,14 +3516,41 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
             }
             move(t.id, 'blocked', { reason: r, by: m.by });
           } else {
-            const tr =
-              m.kind === 'card'
-                ? { k: 'card', card: val('mv-card-' + v) }
-                : { k: 'text', x: val('mv-trig-' + v).trim() };
-            if (tr.k === 'text' && !tr.x) {
-              focus = 'mv-trig-' + v;
-              break;
+            const k = m.kind || 'text';
+            let tr;
+            if (k === 'card') tr = { k: 'card', card: val('mv-card-' + v) };
+            else if (k === 'date') {
+              const at = val('mv-at-' + v);
+              if (!at) {
+                st.err = { k: 'trig', msg: 'Pick a date and time.' };
+                focus = 'mv-at-' + v;
+                break;
+              }
+              if (new Date(at) < new Date()) {
+                st.err = { k: 'trig', msg: 'That moment has already passed. Pick a later one.' };
+                m.at = at;
+                focus = 'mv-at-' + v;
+                break;
+              }
+              tr = { k: 'date', at };
+            } else if (k === 'file') {
+              if (!t.p) break;
+              const p = val('mv-path-' + v).trim();
+              if (!p) {
+                st.err = { k: 'trig', msg: 'Name a file, folder or glob to watch.' };
+                focus = 'mv-path-' + v;
+                break;
+              }
+              tr = { k: 'file', path: p };
+            } else {
+              tr = { k: 'text', x: val('mv-trig-' + v).trim() };
+              if (!tr.x) {
+                st.err = { k: 'trig', msg: 'Write what should bring it back.' };
+                focus = 'mv-trig-' + v;
+                break;
+              }
             }
+            if (st.err && st.err.k === 'trig') st.err = null;
             if (m.edit) {
               t.trig = tr;
               st.move = null;
@@ -3488,7 +3583,15 @@ Routes follow the **tasks contract**. A save returns the full row, so the client
           break;
         }
         case 'trig-edit':
-          st.move = { to: 'parked', edit: true, kind: t.trig.k, x: t.trig.x, card: t.trig.card };
+          st.move = {
+            to: 'parked',
+            edit: true,
+            kind: t.trig.k,
+            x: t.trig.x,
+            card: t.trig.card,
+            at: t.trig.at,
+            path: t.trig.path,
+          };
           break;
         case 'err-x':
           st.err = null;
