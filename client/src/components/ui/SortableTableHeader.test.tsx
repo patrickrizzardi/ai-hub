@@ -37,7 +37,7 @@ const sortOf = (name: string): string | null =>
 
 // Bug: clicking a header leaves the wrong column marked or the wrong direction (numbers must start high to low). Tier: Medium (every list sorts through it).
 test('a click sorts the column, a second reverses it, another column takes over', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<Harness />);
   expect(sortOf('Tokens')).toBe('none');
 
