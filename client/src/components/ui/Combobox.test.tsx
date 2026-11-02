@@ -13,7 +13,7 @@ const options = [
 
 // Bug: a typed name that already exists (in another letter case) offers "Create" and mints a second spelling of a role. Tier: High (data integrity: roles change what an agent loads).
 test('a new name can be created, an existing one only picked', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const picked: Array<string> = [];
   const created: Array<string> = [];
   render(

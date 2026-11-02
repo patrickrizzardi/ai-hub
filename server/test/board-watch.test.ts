@@ -172,32 +172,11 @@ beforeAll(async () => {
   });
   const user = await h.newUser();
   await h.newAccount(user);
-  const project = (await h.api(user, 'POST', '/api/v1/projects', { name: 'alpha' })).json
-    .id as number;
+  const project = await h.newProject(user, 'alpha');
   const agent = async (name: string): Promise<number> =>
-    (
-      await h.api(user, 'POST', '/api/v1/agents', {
-        name,
-        definition: name,
-        defaultModel: 'haiku',
-        defaultEffort: 'low',
-        tools: ['Read', ...BOARD_TOOLS],
-        ruleIds: [],
-        runbookIds: [],
-        roleIds: [],
-        excludedRuleIds: [],
-        excludedRunbookIds: [],
-        projectIds: [project],
-      })
-    ).json.id as number;
+    h.newAgent(user, { name, tools: ['Read', ...BOARD_TOOLS], projectIds: [project] });
   const [leadId, workerId] = [await agent('Lead'), await agent('Worker')];
-  const seat = async (agentId: number): Promise<number> =>
-    (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number;
-  await h.api(user, 'POST', '/api/v1/org/lines', {
-    fromSeatId: await seat(leadId),
-    toSeatId: await seat(workerId),
-    kind: 'delegate',
-  });
+  await h.newLine(user, await h.newSeat(user, leadId), await h.newSeat(user, workerId));
   w = { user, project, leadId, workerId };
 }, 120_000);
 
@@ -210,35 +189,35 @@ afterEach(() => {
 
 afterAll(async () => {
   for (const open of gates.values()) open('ok');
+  await ownerSocket?.close();
   await h.stop();
 }, 60_000);
 
+// One socket for the owner, opened by the first start and closed with the file: a session started
+// over a socket outlives it, and the handshake and close are not what a start test is about.
+let ownerSocket: ReturnType<Harness['connect']> | undefined;
+
 // Starts a session of the agent over the socket with this text and returns its first run.
 const startOwn = async (agentId: number, text: string): Promise<Run> => {
-  const socket = h.connect(w.user);
-  await socket.opened;
-  socket.send({ type: 'send', agentId, projectId: w.project, text });
-  const run = await until(() => runs.find((candidate) => candidate.prompt === text));
-  await socket.close();
-  return run;
+  ownerSocket ??= h.connect(w.user);
+  await ownerSocket.opened;
+  ownerSocket.send({ type: 'send', agentId, projectId: w.project, text });
+  return until(() => runs.find((candidate) => candidate.prompt === text));
 };
 
-// A queued card assigned to the worker, made by the owner.
-const queuedCard = async (title: string, planId?: number): Promise<number> => {
-  const made = await h.api(w.user, 'POST', '/api/v1/tasks', {
-    title,
-    projectId: w.project,
-    assignedAgentId: w.workerId,
-    ...(planId === undefined ? {} : { planId }),
-  });
-  const id = made.json.id as number;
-  const queued = await h.api(w.user, 'POST', `/api/v1/tasks/${id}/move`, {
-    version: made.json.version as number,
-    to: 'queued',
-  });
-  expect(queued.status).toBe(200);
-  return id;
-};
+// A queued card assigned to the worker, written with one insert: the tests start from it rather than
+// from the owner's create and move to queued, two whole board writes that are not what they test.
+const queuedCard = async (title: string, planId?: number): Promise<number> =>
+  (
+    await Task.create({
+      userId: w.user,
+      title,
+      projectId: w.project,
+      assignedAgentId: w.workerId,
+      status: 'queued',
+      ...(planId === undefined ? {} : { planId }),
+    })
+  ).id;
 
 const ownerMove = async (id: number, to: string): Promise<void> => {
   const card = await Task.findByPk(id);
@@ -371,9 +350,8 @@ describe('watching', () => {
   });
 
   const newPlan = async (title: string): Promise<number> => {
-    const made = await h.api(w.user, 'POST', '/api/v1/plans', { title, projectId: w.project });
-    expect(made.status).toBe(200);
-    return made.json.id as number;
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    return (await BoardPlan.create({ userId: w.user, projectId: w.project, title })).id;
   };
 
   const watchesOf = async (sessionId: string): Promise<Array<[string, number]>> =>

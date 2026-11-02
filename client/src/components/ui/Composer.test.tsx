@@ -25,7 +25,7 @@ const Harness = ({ sent }: { readonly sent: Array<string> }): ReactElement => {
 
 // Bug: Enter sends a half-written message. Tier: Medium (the one box every session writes through).
 test('Enter adds a new line and only Ctrl+Enter or Cmd+Enter sends, and never an empty message', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const sent: Array<string> = [];
   render(<Harness sent={sent} />);
   const box = screen.getByRole('textbox', { name: 'Message conductor' });

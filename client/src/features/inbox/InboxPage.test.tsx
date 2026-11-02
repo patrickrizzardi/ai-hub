@@ -22,7 +22,7 @@ afterEach(cleanup);
 // from the hub (the name is taken now) is lost so the owner thinks it went through, or a rejection
 // loses the owner's note. Tier: Medium (the Inbox's decision flow over agent-proposed library changes).
 test('the owner reads a change, approves one, is refused on another and rejects it with a note', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentUpdate(), runbookCreate()]);
   render(<InboxHarness transport={server.transport} />);
 
@@ -75,7 +75,7 @@ test('the owner reads a change, approves one, is refused on another and rejects 
 // later edit, or a request an agent files while the page is open never shows. Tier: Medium (the
 // Inbox's stale guard and its live updates).
 test('a stale change cannot be approved, and a change an agent proposes meanwhile appears', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([staleUpdate()]);
   render(<InboxHarness transport={server.transport} />);
 
@@ -149,7 +149,7 @@ test('an org chart change shows its edits and what they do, and approves whole',
 // update's and the list row hides that it deletes. Tier: High (the owner's last look before data is
 // destroyed).
 test('a delete shows what it takes away, and approving it is a Delete', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentDelete(), roleDelete()]);
   render(<InboxHarness transport={server.transport} />);
   const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });

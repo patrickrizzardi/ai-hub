@@ -1274,19 +1274,26 @@
 
 ## Main's suite runs near the 1 s limit, so a loaded host fails a random test
 
-- **What** — In a full green-check at load average 11 (69 containers up), about six tests outside the
-  board ran between 960 and 1011 ms, and whichever crosses 1000 ms fails the run: the org chart REST
-  test, then the rehearsal's "the rollback entry refuses to run under the rehearsal marker" (1011 ms),
-  with "a refused hand-over shows the server reason", "editing and saving an agent" and "a session is
-  stale once the text its prompt was built from is edited" just under. Several older tests pass at 2
-  to 7 s on timeouts that predate the 1 s rule. The board's tests now run under 130 ms each, and the
-  org chart REST test was split (commit 2ca21f4).
-- **Why deferred** — Speeding up main's suite is its own sweep across files other work owns; the
-  board was asked to stay in scope.
-- **Cost later** — Every branch's landing gate goes red at random on a busy host, which invites
-  reruns until green, the habit the testing rule forbids, or an override per landing.
+- **What** — Under 28 CPU burners (load 30 to 40) the full suite still has about 90 tests over 400
+  ms that carry no timeout of their own (132 before the speed pass); a landing went red at 1000.67
+  ms on one at load 38. What is left, by producer: the client page tests (LibraryPage, SessionsPage,
+  BoardPage, DesignView, RunningView: about 55) cost 100 to 200 ms alone and 1 to 3 s in the full
+  parallel run, because a React page render plus user-event steps is CPU-bound, and cutting a round
+  trip does not touch it; hub-tools "library changes wait for the owner" (about 30 tests, 250 to 750
+  ms) and board-watch (13), where the production dispatch, accept and approve calls are the
+  contract; rehearsal-guards, which spawns bun per case. The speed pass cut the seeded worlds
+  (harness `newProject`, `newAgent`, `newSeat`, `newLine`), the owner socket per test, queued and
+  parked cards, and split one 5 s client test. Tests on explicit pre-rule timeouts (`LIVENESS`, 30
+  s; the picker folder's 30 s) pass at 2 to 18 s under that load and wait on Patrick.
+- **Why deferred** — The rest is not setup done by production writes that can become an insert: it
+  is render cost or the contract itself, and a faster suite there means a lighter page test
+  harness (a client test that renders less, or a shared rendered page per file), which changes what
+  those tests prove.
+- **Cost later** — Every branch's landing gate can still go red at random on a very busy host
+  (load 30 and up), which invites reruns until green, the habit the testing rule forbids, or an
+  override per landing.
 - **Trigger** — The next landing whose only red is a non-owned test timing out near 1 s, or Patrick
-  asking for a suite speed pass.
+  asking for another speed pass.
 
 ## The owner cannot set a date or file trigger from the board UI
 

@@ -16,7 +16,7 @@ const Harness = (): ReactElement => {
 
 // Bug: a half-ticked group box that detaches everything when clicked, or reads as ticked to a screen reader. Tier: Medium (bulk edit relies on it).
 test('a half-ticked box is announced as mixed and a click ticks it', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   render(<Harness />);
   const box = screen.getByRole('checkbox', { name: 'Attach all' });
   expect(box.getAttribute('aria-checked')).toBe('mixed');

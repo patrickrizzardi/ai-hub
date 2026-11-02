@@ -198,9 +198,12 @@ afterAll(async () => {
   await h.stop();
 }, 60_000);
 
-afterEach(() => {
+afterEach(async () => {
   delete Bun.env['HUB_MAX_RUNNING_SESSIONS'];
   delete Bun.env['HUB_TOOL_TIMEOUT_SECONDS'];
+  const open = [...ownerSockets.values()];
+  ownerSockets.clear();
+  await Promise.all(open.map(async (socket) => socket.close()));
 });
 
 const LIVENESS = 30_000;
@@ -246,54 +249,42 @@ interface World {
 }
 
 // Places the agent in the user's org chart and returns the seat's id.
-const seat = async (user: number, agentId: number, maxRunning: number | null = null) => {
-  const placed = await h.api(user, 'POST', '/api/v1/org/seats', { agentId, maxRunning });
-  expect(placed.status).toBe(201);
-  return placed.json.id as number;
-};
+const seat = async (user: number, agentId: number, maxRunning: number | null = null) =>
+  h.newSeat(user, agentId, maxRunning);
 
 // Draws a line in the user's org chart and returns its id.
-const line = async (user: number, fromSeatId: number, toSeatId: number, kind = 'delegate') => {
-  const drawn = await h.api(user, 'POST', '/api/v1/org/lines', { fromSeatId, toSeatId, kind });
-  expect(drawn.status).toBe(201);
-  return drawn.json.id as number;
-};
+const line = async (user: number, fromSeatId: number, toSeatId: number, kind = 'delegate') =>
+  h.newLine(user, fromSeatId, toSeatId, kind === 'consult' ? 'consult' : 'delegate');
 
 /*
  * A user with an account, two projects, a worker on both and a manager with the hub tools on alpha,
- * and an org chart where the manager's seat delegates to the worker's.
+ * and an org chart where the manager's seat delegates to the worker's. Seeded by inserts: the
+ * endpoints behind them are not what these tests are about.
  */
 const setUp = async (): Promise<World> => {
   const user = await h.newUser();
   await h.newAccount(user);
-  const project = async (name: string): Promise<number> =>
-    (await h.api(user, 'POST', '/api/v1/projects', { name })).json.id as number;
-  const alpha = await project('alpha');
-  const beta = await project('beta');
-  const agent = async (name: string, tools: Array<string>, projects: Array<number>) => {
-    const created = await h.api(user, 'POST', '/api/v1/agents', agentBody(name, tools, projects));
-    expect(created.status).toBe(201);
-    return created.json.id as number;
-  };
-  const worker = await agent('Worker', ['Read'], [alpha, beta]);
-  const manager = await agent('Manager', ['Read', ...HUB_TOOLS], [alpha]);
-  const workerSeat = await seat(user, worker);
-  const managerSeat = await seat(user, manager);
+  const [alpha, beta] = await Promise.all([
+    h.newProject(user, 'alpha'),
+    h.newProject(user, 'beta'),
+  ]);
+  const [worker, manager] = await Promise.all([
+    h.newAgent(user, { name: 'Worker', tools: ['Read'], projectIds: [alpha, beta] }),
+    h.newAgent(user, { name: 'Manager', tools: ['Read', ...HUB_TOOLS], projectIds: [alpha] }),
+  ]);
+  const [workerSeat, managerSeat] = await Promise.all([seat(user, worker), seat(user, manager)]);
   await line(user, managerSeat, workerSeat);
   return { user, alpha, beta, worker, manager, workerSeat, managerSeat };
 };
 
 // A further agent of the user's, on both projects.
-const extraAgent = async (w: World, name: string, tools: Array<string>): Promise<number> => {
-  const created = await h.api(
-    w.user,
-    'POST',
-    '/api/v1/agents',
-    agentBody(name, tools, [w.alpha, w.beta]),
-  );
-  expect(created.status).toBe(201);
-  return created.json.id as number;
-};
+const extraAgent = async (w: World, name: string, tools: Array<string>): Promise<number> =>
+  h.newAgent(w.user, { name, tools, projectIds: [w.alpha, w.beta] });
+
+// One socket per user, opened by the test's first start and closed after the test: a session started
+// over a socket outlives it, and a handshake and close for each start are not what a start is about.
+// Not kept for the file: the hub refuses a socket past its per-address limit (429).
+const ownerSockets = new Map<number, SocketClient>();
 
 // Starts a session of the agent over the socket with this text and returns its first run.
 const startOwn = async (
@@ -302,12 +293,11 @@ const startOwn = async (
   projectId: number,
   text: string,
 ): Promise<Run> => {
-  const socket = h.connect(user);
+  const socket = ownerSockets.get(user) ?? h.connect(user);
+  ownerSockets.set(user, socket);
   await socket.opened;
   socket.send({ type: 'send', agentId, projectId, text });
-  const run = await until(() => runs.find((candidate) => candidate.prompt === text));
-  await socket.close();
-  return run;
+  return until(() => runs.find((candidate) => candidate.prompt === text));
 };
 
 type Call = (
@@ -794,7 +784,9 @@ describe('which hub tools an agent is served', () => {
   // user's project; another user's item told apart from a missing one.
   test("the library read tools list the owner's items and show one whole, as the Library resolves it", async () => {
     const w = await setUp();
-    const other = await setUp();
+    // the other user needs only an agent to be told apart from a missing one
+    const otherUser = await h.newUser();
+    const otherAgent = h.newAgent(otherUser, { name: 'Worker' });
     const create = async (
       user: number,
       path: string,
@@ -811,8 +803,18 @@ describe('which hub tools an agent is served', () => {
       trigger,
       roleIds,
     });
-    const role = (await create(w.user, 'roles', { name: 'engineering' })).id;
-    const design = (await create(w.user, 'roles', { name: 'Design' })).id;
+    // the owner's items are independent of each other, so they are made together
+    const [roleRow, designRow, zeta, deploy] = await Promise.all([
+      create(w.user, 'roles', { name: 'engineering' }),
+      create(w.user, 'roles', { name: 'Design' }),
+      create(w.user, 'rules', rule('Zeta rule', 'Run the tests.', { by: 'ALWAYS' })),
+      create(w.user, 'runbooks', {
+        name: 'Deploy',
+        description: 'How to ship',
+        content: '1. Build\n2. Ship\n\n```sh\nmake ship\n```',
+      }),
+    ]);
+    const [role, design] = [roleRow.id, designRow.id];
     const alpha = await create(
       w.user,
       'rules',
@@ -823,16 +825,6 @@ describe('which hub tools an agent is served', () => {
         [role],
       ),
     );
-    const zeta = await create(
-      w.user,
-      'rules',
-      rule('Zeta rule', 'Run the tests.', { by: 'ALWAYS' }),
-    );
-    const deploy = await create(w.user, 'runbooks', {
-      name: 'Deploy',
-      description: 'How to ship',
-      content: '1. Build\n2. Ship\n\n```sh\nmake ship\n```',
-    });
     const body = (name: string, extra: object) => ({
       ...agentBody(
         name,
@@ -848,34 +840,30 @@ describe('which hub tools an agent is served', () => {
       ),
       ...extra,
     });
-    const reader = await create(
-      w.user,
-      'agents',
-      body('Reader', {
-        description: 'Reads the library',
-        ruleIds: [zeta.id],
-        runbookIds: [deploy.id],
-        roleIds: [role],
-      }),
-    );
-    const roled = await create(w.user, 'agents', body('Roled', { roleIds: [role] }));
-    const excluder = await create(
-      w.user,
-      'agents',
-      body('Excluder', { roleIds: [role], excludedRuleIds: [alpha.id] }),
-    );
+    const [reader, roled, excluder] = await Promise.all([
+      create(
+        w.user,
+        'agents',
+        body('Reader', {
+          description: 'Reads the library',
+          ruleIds: [zeta.id],
+          runbookIds: [deploy.id],
+          roleIds: [role],
+        }),
+      ),
+      create(w.user, 'agents', body('Roled', { roleIds: [role] })),
+      create(w.user, 'agents', body('Excluder', { roleIds: [role], excludedRuleIds: [alpha.id] })),
+    ]);
+    const [foreignRule, foreignRunbook, foreignRole] = await Promise.all([
+      create(otherUser, 'rules', rule('Other rule', 'Not yours.', { by: 'ALWAYS' })),
+      create(otherUser, 'runbooks', { name: 'Other book', description: 'No', content: 'x' }),
+      create(otherUser, 'roles', { name: 'theirs' }),
+    ]);
     const foreign = {
-      agent: other.worker,
-      rule: (await create(other.user, 'rules', rule('Other rule', 'Not yours.', { by: 'ALWAYS' })))
-        .id,
-      runbook: (
-        await create(other.user, 'runbooks', {
-          name: 'Other book',
-          description: 'No',
-          content: 'x',
-        })
-      ).id,
-      role: (await create(other.user, 'roles', { name: 'theirs' })).id,
+      agent: await otherAgent,
+      rule: foreignRule.id,
+      runbook: foreignRunbook.id,
+      role: foreignRole.id,
     };
 
     const call = toolsOf(await startOwn(w.user, reader.id, w.alpha, 'read the library'));

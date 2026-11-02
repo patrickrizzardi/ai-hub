@@ -63,7 +63,7 @@ const dragTo = (card: Element | null, status: string): void => {
 // move it, or moves it without the hub's say. Tier: Medium (the board's create and drag, through
 // the real component tree with the network mocked at the HTTP boundary).
 test('create a card in Backlog and drag it to Queued', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
 
@@ -101,7 +101,7 @@ test('create a card in Backlog and drag it to Queued', async () => {
 // it; Enter pressed twice creates two cards. Tier: Medium (the composer's failure and
 // double-submit, split from the create flow so each stays well inside the 1 s limit).
 test('a create that never reached the hub says so, and Enter twice makes one card', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await screen.findByRole('region', { name: 'Doing' });
@@ -129,7 +129,7 @@ test('a create that never reached the hub says so, and Enter twice makes one car
 // Bug: a start is let through while a dependency is open, or refused with no reason and no way to
 // fix it. Tier: Medium (the refused start, which every agent's accept also meets).
 test('a start is refused while a dependency is open, and the refusal says which card and how to fix it', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await user.click(
@@ -151,7 +151,7 @@ test('a start is refused while a dependency is open, and the refusal says which 
 // Bug: a card cannot be blocked on Patrick, or is blocked with no reason, or the wait does not show
 // in the count. Tier: Medium (the Blocked question, the entry to every approval).
 test('block a card on me: a reason is required, then it waits on me', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded([makeTask(4, { title: 'Write the docs', status: 'queued' })]);
   render(<BoardHarness transport={server.transport} />);
   await screen.findByRole('region', { name: 'Doing' });
@@ -179,7 +179,7 @@ test('block a card on me: a reason is required, then it waits on me', async () =
 // Bug: a rejection goes out with no note, or the note does not reach the asking agent. Tier: Medium
 // (the reject half of a waiting card's answer, the part an agent's work depends on).
 test('reject a waiting card: the note is required, and the card returns to In progress with it', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await screen.findByRole('region', { name: 'Doing' });
@@ -206,7 +206,7 @@ test('reject a waiting card: the note is required, and the card returns to In pr
 // Bug: an approval sends the wrong decision or needs a note, or a worker's tick does not show live.
 // Tier: Medium (the approve half of a waiting card's answer, and the live steps over the socket).
 test('approve a waiting card with no note, and watch a worker’s step tick', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await screen.findByRole('region', { name: 'Doing' });
@@ -237,7 +237,7 @@ test('approve a waiting card with no note, and watch a worker’s step tick', as
 // global board shows no No project lane. Tier: Medium (the panel's in-place editing and the
 // board's scope switch).
 test('edit a field, a dependency and the links in place, and read the global board', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await user.click(
@@ -290,7 +290,7 @@ test('edit a field, a dependency and the links in place, and read the global boa
 // draft is lost when the hub refuses it. Tier: Medium (the notes conflict, the one place two
 // writers collide on text).
 test('a save over notes an agent changed keeps the draft, shows theirs, and saves over them only when asked', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await user.click(
@@ -340,7 +340,7 @@ const openCard = async (
 // card's new value, so a second Save overwrites the agent's change unseen. Tier: Medium (an inline editor on
 // the card; the owner's write over an agent's).
 test('the exit test editor reopens on what the card holds now, and a save from a stale view is refused beside it', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   const panel = await openCard(user, 'Doing', 'Board schema');
@@ -385,7 +385,7 @@ test('the exit test editor reopens on what the card holds now, and a save from a
 // held, or says nothing about it, so the person thinks their drag happened. Tier: Medium (the drag's
 // optimistic move against the hub's 409 and its current row).
 test('a drag refused as stale leaves the card where the hub holds it, and says the move did not happen', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   await user.click(
@@ -409,7 +409,7 @@ test('a drag refused as stale leaves the card where the hub holds it, and says t
 // it, and a fresh editor opened later still shows the old message. Tier: Medium (where and how a failed write
 // is reported, for the one editor with a long text).
 test('a notes save that never reached the hub says so beside the notes and keeps the draft', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   const panel = await openCard(user, 'Doing', 'Board schema');
@@ -437,7 +437,7 @@ test('a notes save that never reached the hub says so beside the notes and keeps
 // because the panel is keyed by card; the owner loses a long draft for a misclick. Tier: Medium
 // (drafts across the board's card switching).
 test('a notes draft and a rejection note are still there when the owner comes back to the card', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   const panel = await openCard(user, 'Doing', 'Board schema');
@@ -477,7 +477,7 @@ test('a notes draft and a rejection note are still there when the owner comes ba
 // the move too (parked to parked, refused) or reports the card as not parked, and an empty trigger
 // does nothing at all. Tier: Medium (the Park question, a two-write flow).
 test('park: an empty trigger says so, and a failed trigger leaves the card parked and retries only the trigger', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
   const panel = await openCard(user, 'Queued', 'REST routes');

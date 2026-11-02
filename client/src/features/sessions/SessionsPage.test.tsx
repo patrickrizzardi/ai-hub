@@ -246,8 +246,8 @@ const reloadedServer = (): ReturnType<typeof fakeSessionsServer> =>
     [childId]: [toolUseEntry(0, 'c1', 'Read shared/x.ts', 'Read')],
   });
 
-// Bug: a tool call stays "running" (or keeps offering Force send) after its result, a dispatch result leaves a plain row or a second card instead of the child's card, or a reload (a call and its result on different pages) shows other rows than the live view; a call shown only once the model has finished writing its input, or twice. Tier: Medium (tool rows, dispatch card and reload of one stream).
-test('tool calls stream in, a dispatch result becomes the child card, and a reload shows the same rows', async () => {
+// Bug: a tool call stays "running" (or keeps offering Force send) after its result, or a call is shown only once the model has finished writing its input. Tier: Medium (a tool row of the session stream).
+test('a tool call runs, a message waiting on it can be forced, and its result ends both', async () => {
   const user = userEvent.setup();
   const server = fakeSessionsServer();
   render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
@@ -275,6 +275,14 @@ test('tool calls stream in, a dispatch result becomes the child card, and a relo
   );
   await user.click(row);
   expect(screen.getByText('14 pass')).toBeDefined();
+});
+
+// Bug: a dispatch result leaves a plain row or a second card instead of the child's card, or a dispatch announced twice shows twice. Tier: Medium (the dispatch card of the session stream).
+test('a dispatch is one row from the moment the model begins writing it, then the child card', async () => {
+  const server = fakeSessionsServer();
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  await screen.findByRole('textbox', { name: 'Message planner' });
+  await server.socket.open();
 
   // a dispatch is a row from the moment the model begins writing it, one row however often it is
   // announced, until its result names the session, then the card of that session
@@ -288,17 +296,17 @@ test('tool calls stream in, a dispatch result becomes the child card, and a relo
   expect(card.textContent).toContain('1 steps');
   expect(screen.getAllByRole('button', { name: /Dispatched/ })).toHaveLength(1);
   expect(screen.queryByRole('button', { name: /dispatch_agent agent 2/ })).toBeNull();
-  const liveOrder = rowOrder();
-  expect(liveOrder).toEqual(['Bash', 'Dispatched']);
+});
 
-  // the same calls reloaded from the transcript: the result is on a later entry than its call
-  cleanup();
+// Bug: a reload (a call and its result on different pages) shows other rows than the live view. Tier: Medium (a stream reloaded from its transcript).
+test('a reload shows the rows the live view showed: the call, its result and the child card', async () => {
+  const user = userEvent.setup();
   render(
     <SessionsHarness transport={reloadedServer().transport} entry={`/sessions?id=${rootId}`} />,
   );
   const again = await screen.findByRole('button', { name: /Bash.*bun test server/ });
   const reloadedCard = await screen.findByRole('button', { name: /Dispatched/ });
-  expect(rowOrder()).toEqual(liveOrder);
+  expect(rowOrder()).toEqual(['Bash', 'Dispatched']);
   expect(within(again).getByText('done')).toBeDefined();
   await user.click(again);
   expect(screen.getByText('14 pass')).toBeDefined();
