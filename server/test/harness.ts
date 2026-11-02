@@ -4,6 +4,7 @@ import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
 import { mock } from 'bun:test';
 import type { Sequelize } from 'sequelize';
+import * as v from 'valibot';
 import type { startTurn } from '../modules/claude/execute';
 import type {
   measureHubToolTokens,
@@ -99,6 +100,25 @@ export interface Harness {
   fixtureRepo: (owner: string, repo: string) => Promise<void>;
   // makes a Claude account row for the user and returns its id
   newAccount: (userId: number) => Promise<number>;
+  // Seeds for a test's world, each one insert: a test whose subject is not the write itself starts
+  // from these, since the endpoint behind each costs a dozen queries (a project's also a git init).
+  // They skip the endpoint's checks, so a seed must be a valid row.
+  // a ready project with an empty workspace directory (no git repository)
+  newProject: (userId: number, name: string) => Promise<number>;
+  // an agent of the user with these tools, linked to these projects, with no rules or runbooks
+  newAgent: (
+    userId: number,
+    fields: { name: string; tools?: Array<string>; projectIds?: Array<number> },
+  ) => Promise<number>;
+  // a seat in the user's org chart for the agent
+  newSeat: (userId: number, agentId: number, maxRunning?: number | null) => Promise<number>;
+  // a line between two seats of the user's chart
+  newLine: (
+    userId: number,
+    fromSeatId: number,
+    toSeatId: number,
+    kind?: 'delegate' | 'consult',
+  ) => Promise<number>;
   // opens the session socket; null is a caller with no user, origin null sends no Origin header
   connect: (userId: number | null, options?: { origin?: string | null }) => SocketClient;
   // the status an upgrade to the session socket is answered with, as connect would ask for it
@@ -471,6 +491,46 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     return account.id;
   };
 
+  const newProject: Harness['newProject'] = async (userId, name) => {
+    const { default: Project } = await import('../database/models/Project');
+    const { newWorkspacePath } = await import('../modules/projects/workspace');
+    const workspacePath = newWorkspacePath();
+    await mkdir(workspacePath, { recursive: true });
+    const project = await Project.create({ userId, name, githubUrl: null, workspacePath });
+    return project.id;
+  };
+
+  const newAgent: Harness['newAgent'] = async (userId, { name, tools = [], projectIds = [] }) => {
+    const { default: Agent } = await import('../database/models/Agent');
+    const { default: AgentProject } = await import('../database/models/AgentProject');
+    const { AgentToolsSchema } = await import('../../shared/validation/Agent');
+    const agent = await Agent.create({
+      userId,
+      name,
+      definition: `You are ${name}.`,
+      defaultModel: 'haiku',
+      defaultEffort: 'low',
+      // stored as the endpoint stores them: one canonical list
+      tools: v.parse(AgentToolsSchema, tools),
+    });
+    if (projectIds.length > 0) {
+      await AgentProject.bulkCreate(
+        projectIds.map((projectId) => ({ agentId: agent.id, projectId, userId })),
+      );
+    }
+    return agent.id;
+  };
+
+  const newSeat: Harness['newSeat'] = async (userId, agentId, maxRunning = null) => {
+    const { default: OrgSeat } = await import('../database/models/OrgSeat');
+    return (await OrgSeat.create({ userId, agentId, maxRunning })).id;
+  };
+
+  const newLine: Harness['newLine'] = async (userId, fromSeatId, toSeatId, kind = 'delegate') => {
+    const { default: OrgLine } = await import('../database/models/OrgLine');
+    return (await OrgLine.create({ userId, fromSeatId, toSeatId, kind })).id;
+  };
+
   const wsUrl = `ws://127.0.0.1:${port}/api/v1/ws`;
   const socketHeaders = (
     userId: number | null,
@@ -499,6 +559,10 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     api,
     fixtureRepo,
     newAccount,
+    newProject,
+    newAgent,
+    newSeat,
+    newLine,
     connect,
     upgradeStatus: upgradeStatusOf,
     stop,
