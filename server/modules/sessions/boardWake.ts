@@ -37,7 +37,9 @@ import type { SettledHow } from './reports';
  * nothing forgets the session's asks. A stop beats the gate, and so does a pause: a settle whose last
  * run was stopped (the owner's cancel, stop_agent, an interrupt that ended it) or of a paused session
  * asks nothing and blocks nothing, and forgets the session's asks, so the gate starts over at the
- * next normal settle. A settle that ran nothing is no settle here either.
+ * next normal settle. A settle that ran nothing is no settle here either. When the ask or the block
+ * fails, the settle's report, spared until then, goes to the dispatcher after all (reports.ts), so it
+ * is not lost with the failure.
  *
  * Which cards were asked about is process memory, keyed by session, each card with the time it
  * last changed status: a card that left inProgress and came back is a new tenure and asked afresh.
@@ -56,7 +58,20 @@ const failed =
     console.error(what, error);
   };
 
-const gate = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow): void => {
+const gate = (
+  sessionId: string,
+  cards: ReadonlyArray<Task>,
+  how: SettledHow,
+  spared: (() => void) | null,
+): void => {
+  // A gate step that failed leaves the dispatcher unwoken by the block that would have reached its
+  // watch, so the report spared for the held card goes to it instead.
+  const lost =
+    (what: string) =>
+    (error: unknown): void => {
+      failed(what)(error);
+      spared?.();
+    };
   if (how !== 'normal') {
     asked.delete(sessionId);
     return;
@@ -68,13 +83,13 @@ const gate = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow): v
   else asked.set(sessionId, new Map(toAsk.map((card) => [card.id, tenure(card)])));
   for (const card of toBlock) {
     blockUnfinished(card.userId, card.id, sessionId).catch(
-      failed(`Blocking card ${card.id} that session ${sessionId} left unfinished failed`),
+      lost(`Blocking card ${card.id} that session ${sessionId} left unfinished failed`),
     );
   }
   const [first] = toAsk;
   if (first === undefined) return;
   sendHubMessage(first.userId, sessionId, endOfTaskMessage(toAsk), null).catch(
-    failed(`Asking session ${sessionId} to set its card's status failed`),
+    lost(`Asking session ${sessionId} to set its card's status failed`),
   );
 };
 

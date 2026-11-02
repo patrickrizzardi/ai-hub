@@ -484,6 +484,41 @@ describe('the settle report of a watched card', () => {
   });
 });
 
+describe('the end-of-task gate failing', () => {
+  // Medium tier. Bug caught: a worker whose normal run ended holding a card is spared its report
+  // for the block that would wake the lead; when the gate's ask fails (here the session's project
+  // was deleted, so the hub message is refused) no block comes and the lead hears nothing.
+  test('a failed ask sends the spared report to the dispatcher', async () => {
+    const doomed = (await h.api(w.user, 'POST', '/api/v1/projects', { name: 'doomed' })).json
+      .id as number;
+    const worker = (await h.api(w.user, 'GET', `/api/v1/agents/${w.workerId}`)).json;
+    const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.workerId}`, {
+      ...worker,
+      projectIds: [w.project, doomed],
+    });
+    expect(put.status).toBe(200);
+    const card = await queuedCard('Ask fails');
+    const lead = await startOwn(w.leadId, 'GATE ask-l lead');
+    const workerSession = /^sessionId: (\S+)$/.exec(
+      await toolsOf(lead)('dispatch_agent', {
+        agentId: w.workerId,
+        projectId: doomed,
+        text: 'GATE ask-w build it',
+      }),
+    )?.[1];
+    if (workerSession === undefined) throw new Error('not dispatched');
+    const run = await until(() => runsOf(workerSession)[0]);
+    await toolsOf(run)('accept_task', { id: card });
+    expect((await h.api(w.user, 'DELETE', `/api/v1/projects/${doomed}`)).status).toBe(204);
+    release('ask-w');
+    const [report] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
+    expect(report).toContain(workerSession);
+    expect(report).not.toContain('moved from');
+    expect((await Task.findByPk(card))?.status).toBe('inProgress');
+    release('ask-l');
+  });
+});
+
 describe('the end-of-task gate', () => {
   // A worker session that accepted a card and is running under `gate`.
   const holding = async (

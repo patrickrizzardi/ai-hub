@@ -43,7 +43,8 @@ import type { TurnEnded } from './turns';
  * and how it settled: stopped (its last run cancelled or interrupted), paused, or normal.
  * The cards are read after the settle, so the dispatcher is the one the session had when it settled
  * and is cleared only if no new message replaced it meanwhile; when the read fails the dispatcher
- * is sent the report, so a report is never lost to the board.
+ * is sent the report, so a report is never lost to the board. A report spared for a held card is
+ * handed to the listeners too, and the gate sends it after all when its ask or its block fails.
  *
  * A report handed to a wait, a stop or the dispatcher is one flow (shared/validation/Socket.ts)
  * from the session up to the session that dispatched it, the only session that can address it
@@ -159,7 +160,15 @@ const flowOf = (report: AgentReport): void => {
 
 export type SettledHow = 'normal' | 'stopped' | 'paused';
 
-type HoldingListener = (sessionId: string, cards: ReadonlyArray<Task>, how: SettledHow) => void;
+// `spared` is set when the settle's report is held back because the session holds a card: calling
+// it sends that report to the dispatcher after all (once), for a listener whose wait for the card to
+// move on failed.
+type HoldingListener = (
+  sessionId: string,
+  cards: ReadonlyArray<Task>,
+  how: SettledHow,
+  spared: (() => void) | null,
+) => void;
 
 const holdingListeners = new Set<HoldingListener>();
 
@@ -233,17 +242,26 @@ const handOn = async (report: AgentReport, { dispatcher, how, wakes }: Settling)
     wakeDispatcher(report, dispatcher);
     return;
   }
+  // Sparing needs a run that finished on its own. A failed run, a stop, an interrupt or a pause
+  // reports, so a card held by a dead session never sits unheard.
+  const sparable = how === 'normal' && report.ended === 'finished';
+  let restored = false;
+  const spared =
+    sparable && held.length > 0
+      ? (): void => {
+          if (restored) return;
+          restored = true;
+          wakeDispatcher(report, dispatcher);
+        }
+      : null;
   for (const listener of holdingListeners) {
     try {
-      listener(report.sessionId, held, how);
+      listener(report.sessionId, held, how, spared);
     } catch (error) {
       console.error(`A settle listener failed for session ${report.sessionId}`, error);
     }
   }
-  // Sparing needs a run that finished on its own. A failed run, a stop, an interrupt or a pause
-  // reports, so a card held by a dead session never sits unheard.
-  const sparable = how === 'normal' && report.ended === 'finished';
-  if (sparable && held.length > 0) return;
+  if (spared !== null) return;
   if (sparable && (await wokenByWatch(wakes, dispatcher))) spend(report, dispatcher);
   else wakeDispatcher(report, dispatcher);
 };
