@@ -366,8 +366,8 @@ interface TurnRun {
   stalled: () => boolean;
   // ends the CLI's input; the CLI then finishes what it already holds and exits
   closeInput: () => void;
-  // how long the stream may stay silent while the CLI finishes that, 0 for no limit
-  drainIdleMs: number;
+  // whether the turn's abort controller has fired (the cancel backstop or a stall kill)
+  aborted: () => boolean;
 }
 
 /*
@@ -455,41 +455,44 @@ const finishTurn = async (
 };
 
 /*
- * Reads the agent's stream until its result. The turn is marked finished before the first await, so
- * a send() that races the result gets null instead of a message nobody will read.
- *
- * A message pushed in the turn's last moments is already in the CLI's hands when the result
- * arrives, and the CLI runs it as its own turn right after, in the process the hub is about to
- * close. Calling it undelivered then sends it again, and the model answers it twice. So a result
- * with messages still pending (not cancelled: a stop is not read past) ends the CLI's input and the
- * stream is read on, taking only the delivery frames: a message the CLI starts is delivered, and
- * what it never starts by the time the stream ends, or goes quiet for the stall limit, is the
- * undelivered list. The extra turn's own events are not streamed; the transcript holds it.
+ * Reads the agent's stream until its result. A message pushed in the turn's last moments is already
+ * in the CLI's hands at the result, and the CLI runs it as its own turn right after; calling it
+ * undelivered then sends it again and the model answers it twice. So a result with messages
+ * pending (not cancelled) ends the CLI's input and the turn goes on as a live one, the drain: Stop
+ * interrupts it, the run watchdog sees its frames, the session stays running, and a send() meanwhile
+ * is kept pending (the input is closed) to be carried to the next turn. A message the CLI starts
+ * in the drain is delivered; one it never starts is undelivered. The drain's events are not
+ * streamed (the transcript holds it) and only the first result is the turn's.
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
   let ended: SDKResultMessage | null = null;
-  // Once the result has come with messages pending, the stream going quiet for the stall limit
-  // closes the CLI, which ends the loop below.
-  const quiet: { timer: ReturnType<typeof setTimeout> | undefined } = { timer: undefined };
-  const listen = (): void => {
-    clearTimeout(quiet.timer);
-    if (run.drainIdleMs > 0) quiet.timer = setTimeout(() => response.close(), run.drainIdleMs);
+  const taken: { list: TurnResult['undelivered'] | null } = { list: null };
+  // The turn is over: finished and its pending taken with no await between, so a send() that races
+  // gets null. Called before a break, whose iterator return() awaits.
+  const settle = (): void => {
+    run.control.finish();
+    taken.list ??= [...run.pending].map(([id, text]) => ({ id, text }));
+    run.pending.clear();
   };
   try {
     for await (const m of response) {
+      run.watch.note(m);
       if (ended !== null) {
-        listen();
-        if (isCommandLifecycle(m)) trackDelivery(m, run);
-        else if (m.type === 'result' && run.pending.size === 0) break;
+        if (isCommandLifecycle(m)) {
+          trackDelivery(m, run);
+        } else if (m.type === 'result' && (run.pending.size === 0 || isCancelledResult(m))) {
+          settle();
+          break;
+        }
         continue;
       }
-      run.watch.note(m);
       if (m.type === 'result') {
-        run.control.finish();
         ended = m;
-        if (run.pending.size === 0 || isCancelledResult(m)) break;
+        if (run.pending.size === 0 || isCancelledResult(m)) {
+          settle();
+          break;
+        }
         run.closeInput();
-        listen();
         continue;
       }
       if (isCommandLifecycle(m)) {
@@ -513,15 +516,13 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
       run.stream.handle(m.event);
     }
   } catch (error) {
-    // a CLI closed while it finished the messages it held ends the read; the turn's result is in hand
+    // past the result only an abort is expected to end the read; any other error is logged
     if (ended === null) throw error;
-  } finally {
-    clearTimeout(quiet.timer);
+    if (!run.aborted()) console.error(`Session ${run.session.id}: read after result failed`, error);
   }
   if (ended === null) throw new TurnError('The query ended without a result message');
-  const undelivered = [...run.pending].map(([id, text]) => ({ id, text }));
-  run.pending.clear();
-  return finishTurn(ended, run, undelivered);
+  settle();
+  return finishTurn(ended, run, taken.list ?? []);
 };
 
 // The caller mints the id, so an existing row may belong to another account. Refused before the
@@ -637,11 +638,17 @@ export const startTurn = (
 
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
   const hubSent = new Map<string, HubNudge>();
+  // the CLI's input ended at a result with messages pending (readStream): nothing reaches it now
+  let inputClosed = false;
+  const closeInput = (): void => {
+    inputClosed = true;
+    input.close();
+  };
   let stalled = false;
   const watchActions: RunWatchActions = {
     nudge: (kind) => {
       const message = kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE;
-      if (control.isFinished() || holdNudge?.(message) === true) return;
+      if (control.isFinished() || inputClosed || holdNudge?.(message) === true) return;
       const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
       hubSent.set(input.push(message, 'next'), { kind, text });
       console.log(`Session ${session.id}: ${kind} nudge sent`);
@@ -695,8 +702,8 @@ export const startTurn = (
         tools: createToolTracker(emit),
         hubSent,
         stalled: () => stalled,
-        closeInput: input.close,
-        drainIdleMs: limits.stallSeconds * 1000,
+        closeInput,
+        aborted: () => abort.signal.aborted,
       });
       emit({
         type: 'turnEnd',

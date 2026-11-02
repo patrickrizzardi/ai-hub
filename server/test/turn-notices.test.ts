@@ -520,6 +520,84 @@ describe('the messages a turn reports delivered', () => {
     }
   });
 
+  // High tier (the drain after a result is a live turn). Bug caught: Stop dead while the CLI runs a
+  // late message after the turn's result (the hub treated the turn as over, so cancel did nothing
+  // and the interrupt waited for the model to finish on its own), and a message sent meanwhile
+  // reported nowhere, or pushed to a CLI whose input has ended, or handed to a second CLI on the
+  // same session.
+  describe('while the CLI runs a message pushed as the turn ended', () => {
+    let released = false;
+    const release = (): void => {
+      released = true;
+    };
+    let draining: () => void = () => undefined;
+    const pushed: Array<string> = [];
+
+    const startDraining = (): { turn: Turn; began: Promise<void> } => {
+      seen.length = 0;
+      pushed.length = 0;
+      let lateId = '';
+      let turn: Turn | null = null;
+      const began = new Promise<void>((resolve) => {
+        draining = resolve;
+      });
+      released = false;
+      scripted = async function* (prompt) {
+        const first = await prompt.next();
+        if (first.done === true) return;
+        yield init(SONNET_5_5);
+        yield lifecycle(first.value.uuid ?? '', 'started');
+        lateId = turn?.send('late notice') ?? '';
+        yield lifecycle(lateId, 'queued');
+        yield result({ modelUsage: { [SONNET_5_5]: used() } });
+        yield lifecycle(lateId, 'started');
+        draining();
+        // the late message's turn runs until it finishes or is interrupted
+        while (!released && !seen.includes('interrupt')) await Bun.sleep(5);
+        yield result({ terminal_reason: 'aborted_tools', modelUsage: { [SONNET_5_5]: used() } });
+        for (let next = await prompt.next(); next.done !== true; next = await prompt.next()) {
+          pushed.push(JSON.stringify(next.value.message.content));
+        }
+      };
+      turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+        emit: () => undefined,
+      });
+      return { turn, began };
+    };
+
+    test('Stop interrupts the drained turn and the turn settles', async () => {
+      try {
+        const { turn, began } = startDraining();
+        await began;
+        turn.cancel();
+        const ended = await turn.done;
+        expect(seen).toContain('interrupt');
+        expect(ended.undelivered).toEqual([]);
+      } finally {
+        release();
+        scripted = null;
+      }
+    });
+
+    test('a message sent meanwhile is kept for the next turn and never reaches the closed input', async () => {
+      try {
+        const { turn, began } = startDraining();
+        await began;
+        const id = turn.send('sent during the drain');
+        expect(id).not.toBeNull();
+        release();
+        const ended = await turn.done;
+        expect(ended.undelivered).toEqual([{ id: id ?? '', text: 'sent during the drain' }]);
+        expect(pushed).toEqual([]);
+        // the turn is over: a send now is refused, and the caller starts the next turn
+        expect(turn.send('too late')).toBeNull();
+      } finally {
+        release();
+        scripted = null;
+      }
+    });
+  });
+
   // Medium tier (a bug seen live). Bug caught: a cancel made while the CLI was still starting (an
   // interrupt arriving a second after the turn it stops began) sent before the CLI had taken the
   // turn's first message, where it is lost and the turn runs to its end, instead of being held
