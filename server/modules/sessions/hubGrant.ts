@@ -13,6 +13,7 @@ type AttachedTool = (typeof attachedHubTools)[number];
 
 const WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__write_agent',
+  'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
 ];

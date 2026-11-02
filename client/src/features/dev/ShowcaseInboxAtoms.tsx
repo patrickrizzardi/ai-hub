@@ -150,6 +150,9 @@ export const InboxAtomsSections = (): ReactElement => (
           }
         />
       </FieldTable>
+      <FieldTable aria-label="New role">
+        <FieldRow label="Name" after="Code reviewers" />
+      </FieldTable>
     </Section>
     <DiffSection />
   </>

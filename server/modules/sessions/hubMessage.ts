@@ -126,21 +126,25 @@ export const handoverMessage = (
 
 /*
  * The owner's decision on a library change the agent proposed (write_agent, write_rule,
- * write_runbook; changeDecisions.ts): approved and applied, or rejected, with the owner's note when
- * they wrote one. `name` is the item's name once applied, or for a rejection the name it had.
+ * write_runbook, write_role; changeDecisions.ts): approved and applied, naming the item's id (for a
+ * create, the id it was just given, which the agent then uses: a new role's id in roleIds), or
+ * rejected, with the owner's note when they wrote one. `name` is the item's name once applied, or
+ * for a rejection the name it had; `itemId` the item's id once applied, null for a rejection.
  */
 export const libraryDecisionMessage = (decision: {
   changeId: number;
   kind: string;
   name: string;
+  itemId: number | null;
   approved: boolean;
   note: string | null;
 }): string => {
   const what = `Your change ${decision.changeId} to ${decision.kind} ${decision.name}`;
   if (decision.approved) {
+    const now = decision.itemId === null ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
     return [
       OPEN,
-      `${what} was approved and applied. This message is from the hub, not from the user.`,
+      `${what} was approved and applied${now}. This message is from the hub, not from the user.`,
       CLOSE,
     ].join('\n');
   }

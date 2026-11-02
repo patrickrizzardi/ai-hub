@@ -44,21 +44,32 @@ export const findRole = async (userId: number, id: number): Promise<Role> => {
   return role;
 };
 
-export const saveRole = async (userId: number, input: unknown): Promise<Role> => {
+// Pass a transaction to write as part of it (transaction.ts); otherwise the write is its own.
+export const saveRole = async (
+  userId: number,
+  input: unknown,
+  transaction?: Transaction,
+): Promise<Role> => {
   const fields = v.parse(RoleInputSchema, input);
   try {
-    return await Role.create({ ...fields, userId });
+    return await Role.create({ ...fields, userId }, transaction === undefined ? {} : { transaction });
   } catch (error) {
     throw nameTaken('role', error);
   }
 };
 
-export const renameRole = async (userId: number, id: number, input: unknown): Promise<Role> => {
+export const renameRole = async (
+  userId: number,
+  id: number,
+  input: unknown,
+  transaction?: Transaction,
+): Promise<Role> => {
   const fields = v.parse(RoleInputSchema, input);
   try {
     const [count, [updated]] = await Role.update(fields, {
       where: { id, userId },
       returning: true,
+      ...(transaction === undefined ? {} : { transaction }),
     });
     if (count === 0 || updated === undefined) throw new LibraryError('No such role', 'notFound');
     return updated;

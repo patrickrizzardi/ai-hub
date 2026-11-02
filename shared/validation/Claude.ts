@@ -30,7 +30,7 @@ export const claudeTools = [
  * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
  * along a delegate line, read the org chart, read the owner's agents, roles, rules and runbooks, and
  * propose changes to them that apply only once the owner approves (write_agent, write_rule,
- * write_runbook; server/modules/library/changes.ts). Each
+ * write_runbook, write_role; server/modules/library/changes.ts). Each
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing.
@@ -52,6 +52,7 @@ export const hubTools = [
   'mcp__hub__view_org',
   'mcp__hub__wait_for_agents',
   'mcp__hub__write_agent',
+  'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
 ] as const;
@@ -73,6 +74,7 @@ export const attachedHubTools = [
   'mcp__hub__read_runbook',
   'mcp__hub__view_org',
   'mcp__hub__write_agent',
+  'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
 ] as const satisfies ReadonlyArray<HubToolName>;

@@ -25,12 +25,14 @@ import type {
   RunbookChangeFields,
 } from '../../../shared/validation/LibraryChange';
 import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
+import { RoleInputSchema } from '../../../shared/validation/Role';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import { pushAgents } from './agentStatus';
 import { assertOwned, saveAgent, updateAgent, viewsOf } from './agents';
 import { issuesText, LibraryError } from './errors';
 import { publishRowUpdated } from './rowUpdated';
 import { findRule, saveRule, updateRule, viewOfRule } from './rules';
+import { findRole, renameRole, saveRole } from './roles';
 import { findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runbooks';
 
 /*
@@ -44,8 +46,8 @@ import { findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runboo
  * after the change and the diff against `base` shows exactly what changes, and checks the result
  * with the schema and ownership checks the item's own REST save uses (the shared schemas, the
  * library's assertOwned, and rolesOwned below, which tests roles as assertRolesOwned does and names
- * the ids it refuses). A proposal they refuse, a rule or runbook name the
- * owner already uses, a change that changes nothing, or one past MAX_PENDING_PER_AGENT pending from
+ * the ids it refuses). A proposal they refuse, a rule, runbook or role name the
+ * owner already uses (a role's ignoring case, as its unique index does), a change that changes nothing, or one past MAX_PENDING_PER_AGENT pending from
  * one agent, throws (ValiError or LibraryError) and writes no row. A proposal for an item the same
  * agent already has a pending request for (same kind and targetId; for a create, same kind and
  * name) replaces that request in the same transaction: the earlier one is marked replaced, with
@@ -190,13 +192,17 @@ const triggerOf = (
   return { by: next };
 };
 
-// The table is one of two literals, never input; an id of 0 excepts nothing (ids start at 1).
+// The table is one of three literals, never input; an id of 0 excepts nothing (ids start at 1).
+// Role names are unique ignoring case (the index on (userId, lower(name)), roles.ts), so a role's
+// name is taken by another one that differs only in case.
 const nameTakenIn =
-  (table: 'rules' | 'runbooks'): KindSpec['nameTaken'] =>
+  (table: 'rules' | 'runbooks' | 'roles'): KindSpec['nameTaken'] =>
   async (userId, name, exceptId, transaction) =>
     (
       await sequelize.query(
-        `SELECT 1 FROM "${table}" WHERE "userId" = :userId AND "name" = :name AND "id" <> :exceptId LIMIT 1`,
+        `SELECT 1 FROM "${table}" WHERE "userId" = :userId AND ${
+          table === 'roles' ? 'lower("name") = lower(:name)' : '"name" = :name'
+        } AND "id" <> :exceptId LIMIT 1`,
         {
           replacements: { userId, name, exceptId: exceptId ?? 0 },
           type: QueryTypes.SELECT,
@@ -281,6 +287,30 @@ const specs: Record<LibraryChangeKind, KindSpec> = {
         type: 'rowUpdated',
         kind: 'runbook',
         row: await findRunbook(userId, id),
+      });
+    },
+  },
+  role: {
+    current: async (userId, id, transaction, lock) => {
+      const row = await Role.findOne({ where: { id, userId }, ...lockOf(transaction, lock) });
+      return row === null ? null : { name: row.name };
+    },
+    merge: (base, given) => ({ ...base, ...defined(given) }),
+    // a create and a rename take the same body
+    validate: (_operation, input) => ({ name: v.parse(RoleInputSchema, input).name }),
+    // a role links to nothing
+    owned: async () => Promise.resolve(),
+    nameTaken: nameTakenIn('roles'),
+    apply: async (userId, targetId, fields, transaction) =>
+      (targetId === null
+        ? await saveRole(userId, fields, transaction)
+        : await renameRole(userId, targetId, fields, transaction)
+      ).id,
+    push: async (userId, id) => {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'role',
+        row: (await findRole(userId, id)).get({ plain: true }),
       });
     },
   },

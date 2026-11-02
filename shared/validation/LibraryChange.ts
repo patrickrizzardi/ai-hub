@@ -3,9 +3,11 @@ import { claudeEffort, claudeModel } from './Claude';
 import { RuleTriggerSchema } from './Rule';
 
 /*
- * A library change request (libraryChanges, migration 50; server/modules/library/changes.ts): an
- * agent holding write_agent, write_rule or write_runbook proposes a new agent, rule or runbook, or a
- * change to one, and nothing is applied until the owner approves it. The owner decides from the
+ * A library change request (libraryChanges, migrations 50 and 51; server/modules/library/
+ * changes.ts): an agent holding write_agent, write_rule, write_runbook or write_role proposes a new
+ * agent, rule, runbook or role, or a change to one, and nothing is applied until the owner approves
+ * it. A role has only a name, so its change is a create or a rename; who holds a role is set from
+ * the other side (roleIds on an agent, a rule or a runbook), and no request deletes anything. The owner decides from the
  * Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
  * against `proposed` (every field the item will have once applied). An approval re-reads the item
  * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
@@ -34,7 +36,7 @@ import { RuleTriggerSchema } from './Rule';
  * are ISO text, as they arrive in JSON.
  */
 
-export const libraryChangeKinds = ['agent', 'rule', 'runbook'] as const;
+export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role'] as const;
 export const libraryChangeOperations = ['create', 'update'] as const;
 export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
 
@@ -75,8 +77,18 @@ export const RunbookChangeFieldsSchema = v.object({
 
 export type AgentChangeFields = v.InferOutput<typeof AgentChangeFieldsSchema>;
 export type RuleChangeFields = v.InferOutput<typeof RuleChangeFieldsSchema>;
+// A role's one field; it is checked with the role's own REST schema (Role.ts RoleInputSchema).
+export const RoleChangeFieldsSchema = v.object({
+  name: v.string(),
+});
+
 export type RunbookChangeFields = v.InferOutput<typeof RunbookChangeFieldsSchema>;
-export type LibraryChangeFields = AgentChangeFields | RuleChangeFields | RunbookChangeFields;
+export type RoleChangeFields = v.InferOutput<typeof RoleChangeFieldsSchema>;
+export type LibraryChangeFields =
+  | AgentChangeFields
+  | RuleChangeFields
+  | RunbookChangeFields
+  | RoleChangeFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is
@@ -139,6 +151,14 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     current: v.nullable(RunbookChangeFieldsSchema),
     stale: v.boolean(),
   }),
+  v.object({
+    ...LibraryChangeEntrySchema.entries,
+    kind: v.literal('role'),
+    base: v.nullable(RoleChangeFieldsSchema),
+    proposed: RoleChangeFieldsSchema,
+    current: v.nullable(RoleChangeFieldsSchema),
+    stale: v.boolean(),
+  }),
 ]);
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
@@ -191,6 +211,7 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
       };
     }
   | { kind: 'runbook'; fields: Given<RunbookChangeFields> }
+  | { kind: 'role'; fields: Given<RoleChangeFields> }
 );
 
 export interface LibraryChangeAttributes {

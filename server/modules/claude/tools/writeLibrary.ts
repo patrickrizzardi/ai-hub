@@ -7,8 +7,9 @@ import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
 /*
- * write_agent, write_rule and write_runbook: propose a new agent, rule or runbook of the caller's
- * user's, or a change to one. None of them changes the library. Each call records a change request
+ * write_agent, write_rule, write_runbook and write_role: propose a new agent, rule, runbook or role
+ * of the caller's user's, or a change to one (for a role, a new name: a role has nothing else, and
+ * no tool deletes one). None of them changes the library. Each call records a change request
  * for the owner (sessions/hubLibraryWrite.ts, library/changes.ts) and returns at once with its
  * number; the owner approves or rejects it from the Inbox, the hub applies an approved one, and the
  * proposing session is sent a hub message with the decision (sessions/changeDecisions.ts). A field
@@ -22,8 +23,11 @@ const APPROVAL =
   'Nothing changes when you call it: the change is submitted to the owner, who approves or rejects it, and only an approved change is applied. The call returns at once, saying "Submitted as change N for the owner\'s approval", and you will get a message with the decision later, so carry on with your work meanwhile. A field you leave out keeps its current value (for a new item, its default); a list you give replaces the whole list. Proposing again for the same item (for a new one, the same name) while your earlier change to it still waits replaces that earlier change: the owner has one inbox item for it, your newest version, compared with the item as it is now, so give every field you want changed again. Only a change that still waits is replaced. One the owner already approved or rejected is never touched, and proposing again then makes a new inbox item. If the owner asks whether you updated it, the reply you got says which happened.';
 
 // How roles work (library/agentLibrary.ts), told to every write tool before it proposes one.
-const ROLES =
-  "Roles: a role groups agents, rules and runbooks that belong together, and an agent gets every rule and runbook that shares a role with it, automatically. So a rule or runbook put on a broad role reaches every agent holding that role, and an agent put on a broad role gets everything that role carries. Use roles only to group things that belong together, and keep them narrow, with strict boundaries. Before you attach anything to a role, check with read_role who holds it and what it carries. A rule or runbook with no role belongs to no agent until it is given a role or attached to an agent directly (that agent's ruleIds or runbookIds).";
+const ROLE_MEANING =
+  'Roles: a role groups agents, rules and runbooks that belong together, and an agent gets every rule and runbook that shares a role with it, automatically. So a rule or runbook put on a broad role reaches every agent holding that role, and an agent put on a broad role gets everything that role carries.';
+
+// What to check before putting something on a role, for the tools that do.
+const ROLES = `${ROLE_MEANING} Use roles only to group things that belong together, and keep them narrow, with strict boundaries. Before you attach anything to a role, check with read_role who holds it and what it carries. A rule or runbook with no role belongs to no agent until it is given a role or attached to an agent directly (that agent's ruleIds or runbookIds).`;
 
 // What to do when one agent must not get what a broad role would hand it.
 const EXCLUDE =
@@ -32,6 +36,8 @@ const EXCLUDE =
 export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. ${ROLES} ${EXCLUDE}`;
 
 export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule shows the rules and their ids). ${APPROVAL} A new rule needs name, description, content and trigger; a GLOB trigger needs globs. ${ROLES} ${EXCLUDE}`;
+
+export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role shows the roles and their ids). ${APPROVAL} ${ROLE_MEANING} A role has only a name: who holds it and what it carries are set from the other side, with roleIds on write_agent, write_rule and write_runbook. A new role needs a name. Roles are narrow groups with strict boundaries; check read_role first so you don't duplicate one (two names that differ only in case are one role). A role you propose has no id until the owner approves it; the approval message tells you its id, then use it in roleIds on write_agent, write_rule or write_runbook. There is no tool to delete a role.`;
 
 export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook shows the runbooks and their ids). ${APPROVAL} A new runbook needs name, description and content. ${ROLES} ${EXCLUDE}`;
 
@@ -123,6 +129,12 @@ const runbookInput = {
   roleIds: itemRoles('runbook'),
 };
 
+const roleInput = {
+  roleId: targetId('role'),
+  reason,
+  name: z.string().optional().describe("The role's name; for a new role, required"),
+};
+
 const submit = async (ops: HubOps, proposal: LibraryChangeProposal): Promise<ToolText> => {
   try {
     const { changeId, replacedChangeId } = await ops.proposeLibraryChange(proposal);
@@ -163,4 +175,9 @@ export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof run
     runbookInput,
     async ({ runbookId, reason: why, ...fields }) =>
       submit(ops, { kind: 'runbook', targetId: runbookId ?? null, reason: why, fields }),
+  );
+
+export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>
+  tool('write_role', WRITE_ROLE_DESCRIPTION, roleInput, async ({ roleId, reason: why, ...fields }) =>
+    submit(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
   );

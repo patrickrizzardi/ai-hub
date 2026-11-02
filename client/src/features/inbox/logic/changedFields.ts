@@ -97,13 +97,19 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
     { key: 'description', label: 'Description', shape: 'text' },
     idList('roleIds', 'Roles'),
   ],
+  // a role has only its name: who holds it is set on the agents, rules and runbooks
+  role: [{ key: 'name', label: 'Name', shape: 'text' }],
 };
 
-/** The long text each kind keeps beside its other fields, shown as a diff. */
-const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label: string }> = {
+/** The long text each kind keeps beside its other fields, shown as a diff; a role has none. */
+const textKeys: Record<
+  LibraryChangeKind,
+  { key: 'definition' | 'content'; label: string } | null
+> = {
   agent: { key: 'definition', label: 'Definition' },
   rule: { key: 'content', label: 'Content' },
   runbook: { key: 'content', label: 'Content' },
+  role: null,
 };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */
@@ -195,11 +201,15 @@ export const newItemFields = (
       : change.after !== null && change.after !== '',
   );
 
-/** The long text of a request, before and after, with what to call it. */
+/** The long text of a request, before and after, with what to call it; both empty for a role. */
 export const textChange = (
   detail: LibraryChangeDetail,
 ): { label: string; before: string; after: string } => {
-  const { key, label } = textKeys[detail.kind];
+  const text = textKeys[detail.kind];
+  if (text === null) {
+    return { label: '', before: '', after: '' };
+  }
+  const { key, label } = text;
   const read = (fields: LibraryChangeFields | null): string => {
     const value = fields === null ? null : textValue((fields as Record<string, unknown>)[key]);
     return value ?? '';

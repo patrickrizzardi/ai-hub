@@ -24,6 +24,7 @@ const TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
   agent: 'mcp__hub__write_agent',
   rule: 'mcp__hub__write_rule',
   runbook: 'mcp__hub__write_runbook',
+  role: 'mcp__hub__write_role',
 };
 
 // A refusal from the library in the words the agent reads; anything else is not the agent's to see.

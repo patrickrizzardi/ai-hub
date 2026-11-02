@@ -1368,6 +1368,38 @@
             },
           },
           {
+            id: 'c6',
+            kind: 'change',
+            proposer: 'Planner',
+            age: '5h',
+            ago: '5h ago',
+            unread: true,
+            status: 'open',
+            stale: false,
+            op: 'create',
+            target: { kind: 'role', name: 'Code reviewers' },
+            session: 'Review setup',
+            reason:
+              'The three review agents need the same two rules and nothing the planners get. A role of their own keeps those rules off every other agent.',
+            meta: [{ label: 'Name', value: 'Code reviewers' }],
+          },
+          {
+            id: 'c7',
+            kind: 'change',
+            proposer: 'Agent Author',
+            age: '6h',
+            ago: '6h ago',
+            unread: false,
+            status: 'open',
+            stale: false,
+            op: 'update',
+            target: { kind: 'role', name: 'qa' },
+            session: 'Role tidy-up',
+            reason:
+              'The other roles are written as teams. Renaming qa to Testers makes the list read the same way.',
+            fields: [{ label: 'Name', kind: 'text', before: 'qa', after: 'Testers' }],
+          },
+          {
             id: 'd1',
             kind: 'change',
             proposer: 'Agent Author',
@@ -1595,8 +1627,8 @@
             }
             parts.push(s);
           });
-          parts.push(it.text.label.toLowerCase() + ' ' + pmText(counts(it)));
-          return it.target.kind + ' ' + it.target.name + ': ' + parts.join(', ');
+          if (it.text) parts.push(it.text.label.toLowerCase() + ' ' + pmText(counts(it)));
+          return it.target.kind + ' ' + it.target.name + (parts.length ? ': ' + parts.join(', ') : '');
         }
 
         /* a little highlighting for the code in the review diff */
@@ -1720,6 +1752,8 @@
           );
         }
         function textDiff(it, code) {
+          // a role has only its name, so no text to compare
+          if (!it.text) return '';
           var c = counts(it);
           var side = state.mode === 'side';
           return (

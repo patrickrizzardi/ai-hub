@@ -21,7 +21,7 @@ import type { HubToolLimits } from './settings';
 import { stopAgentTool } from './stopAgent';
 import { viewOrgTool } from './viewOrg';
 import { waitForAgentsTool } from './waitForAgents';
-import { writeAgentTool, writeRuleTool, writeRunbookTool } from './writeLibrary';
+import { writeAgentTool, writeRoleTool, writeRuleTool, writeRunbookTool } from './writeLibrary';
 
 /*
  * Every tool the hub itself serves to agents, in one place: each tool's file holds its description
@@ -73,6 +73,7 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
+  mcp__hub__write_role: (ops) => asMember(writeRoleTool(ops)),
   mcp__hub__write_rule: (ops) => asMember(writeRuleTool(ops)),
   mcp__hub__write_runbook: (ops) => asMember(writeRunbookTool(ops)),
 };

@@ -36,9 +36,9 @@ import type { Harness, SocketClient } from './harness';
  * is one High-tier table and one test of an attached tool taken off; view_org's read of the chart is
  * one Medium-tier flow with its cross-user negative, and so is the read of the library by
  * read_agent, read_role, read_rule and read_runbook (all four in one). The library write tools (write_agent,
- * write_rule, write_runbook) are their rows in the grant tests, seven High-tier tests of the change
+ * write_rule, write_runbook, write_role) are their rows in the grant tests, seven High-tier tests of the change
  * requests they file (what an approval applies, per kind and operation; the approvals refused for
- * what changed since; a rejection; the cross-user negative; the proposals refused at once; the cap
+ * what changed since, a role's included; a rejection; the cross-user negative; the proposals refused at once; the cap
  * on pending requests from one agent; which second proposal replaces the first), and one
  * Medium-tier flow of write_rule through to the proposer's message: eight, the most a High-tier
  * unit gets. Their migration is its step in the migration lane
@@ -602,6 +602,7 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__read_runbook',
         'mcp__hub__view_org',
         'mcp__hub__write_agent',
+        'mcp__hub__write_role',
         'mcp__hub__write_rule',
         'mcp__hub__write_runbook',
       ];
@@ -1005,7 +1006,12 @@ describe('which hub tools an agent is served', () => {
 });
 
 describe('library changes wait for the owner', () => {
-  const WRITE_TOOLS = ['mcp__hub__write_agent', 'mcp__hub__write_rule', 'mcp__hub__write_runbook'];
+  const WRITE_TOOLS = [
+    'mcp__hub__write_agent',
+    'mcp__hub__write_role',
+    'mcp__hub__write_rule',
+    'mcp__hub__write_runbook',
+  ];
 
   const FIELDS = {
     agent: [
@@ -1024,11 +1030,12 @@ describe('library changes wait for the owner', () => {
     ],
     rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
     runbook: ['name', 'description', 'content', 'roleIds'],
+    role: ['name'],
   } as const;
 
   type Kind = keyof typeof FIELDS;
 
-  const PATHS: Record<Kind | 'role', string> = {
+  const PATHS: Record<Kind, string> = {
     agent: 'agents',
     rule: 'rules',
     runbook: 'runbooks',
@@ -1046,7 +1053,7 @@ describe('library changes wait for the owner', () => {
     return Object.fromEntries(FIELDS[kind].map((field) => [field, read.json[field]]));
   };
 
-  // A session of a further agent of the user's holding the three write tools.
+  // A session of a further agent of the user's holding the four write tools.
   const writer = async (w: World, name = 'Writer'): Promise<{ run: Run; call: Call }> => {
     const agentId = await extraAgent(w, name, ['Read', ...WRITE_TOOLS]);
     const run = await startOwn(w.user, agentId, w.alpha, `write as ${name} ${crypto.randomUUID()}`);
@@ -1077,7 +1084,7 @@ describe('library changes wait for the owner', () => {
   const decide = async (user: number, id: number, how: 'approve' | 'reject', body?: object) =>
     h.api(user, 'POST', `/api/v1/library-changes/${id}/${how}`, body);
 
-  const created = async (user: number, kind: Kind | 'role', body: object): Promise<number> => {
+  const created = async (user: number, kind: Kind, body: object): Promise<number> => {
     const made = await h.api(user, 'POST', `/api/v1/${PATHS[kind]}`, body);
     expect(made.status).toBe(201);
     return made.json.id as number;
@@ -1119,6 +1126,26 @@ describe('library changes wait for the owner', () => {
     created(w.user, 'role', { name });
 
   const applyCases: Array<[string, ApplyCase]> = [
+    [
+      'a new role',
+      {
+        kind: 'role',
+        tool: 'write_role',
+        existing: null,
+        input: () => ({ reason: 'reviewers share rules', name: '  Code   reviewers ' }),
+        expected: () => ({ name: 'Code reviewers' }),
+      },
+    ],
+    [
+      "a role's new name",
+      {
+        kind: 'role',
+        tool: 'write_role',
+        existing: async (w) => created(w.user, 'role', { name: 'qa' }),
+        input: (id) => ({ roleId: id, reason: 'clearer', name: 'QA' }),
+        expected: () => ({ name: 'QA' }),
+      },
+    ],
     [
       'a new rule',
       {
@@ -1257,13 +1284,16 @@ describe('library changes wait for the owner', () => {
   // kind and operation: a proposal applied when the tool is called (before the owner decides);
   // an approval writing other fields than the request's `proposed`, or losing a field the tool left
   // out (a rule's roles, an agent's projects); a rule's or runbook's roleIds not applied, or added
-  // to instead of replacing the list; a create not given the defaults the REST create gives; the request not marked approved with what it made, or approved twice, or rejected after
+  // to instead of replacing the list; a role created without the name rules its REST create
+  // applies, or a rename (in another case) refused as its own name taken; the proposer not told the
+  // id the item has once applied, so a new role cannot be used in roleIds; a create not given the
+  // defaults the REST create gives; the request not marked approved with what it made, or approved twice, or rejected after
   // its approval applied.
   test.each(applyCases)(
     'approving %s applies exactly the proposed fields, once',
     async (_what, c) => {
       const w = await setUp();
-      const { call } = await writer(w);
+      const { run, call } = await writer(w);
       const targetId = c.existing === null ? null : await c.existing(w);
       const roles = c.roles === undefined ? [] : await c.roles(w);
       const before = targetId === null ? null : await itemFields(w.user, c.kind, targetId);
@@ -1287,6 +1317,9 @@ describe('library changes wait for the owner', () => {
       expect(approved.json.proposed).toEqual(expected);
       expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
       if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
+      expect(
+        await toldOf(run.sessionId, `Your change ${id} to ${c.kind}`),
+      ).toContain(`was approved and applied; it is now ${c.kind} ${approved.json.targetId}.`);
 
       const again = [await decide(w.user, id, 'approve'), await decide(w.user, id, 'reject')];
       expect(again.map((answer) => answer.status)).toEqual([409, 409]);
@@ -1306,6 +1339,37 @@ describe('library changes wait for the owner', () => {
   }
 
   const refusalCases: Array<[string, RefusalCase]> = [
+    [
+      'a role the owner renamed since',
+      {
+        stage: async (w, call) => {
+          const role = await created(w.user, 'role', { name: 'qa' });
+          const id = changeId(await call('write_role', { roleId: role, reason: 'r', name: 'Testers' }));
+          await h.api(w.user, 'PUT', `/api/v1/roles/${role}`, { name: 'Quality' });
+          return { id, item: async () => itemFields(w.user, 'role', role) };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
+    [
+      'a new role whose name the owner took since, in another case',
+      {
+        stage: async (w, call) => {
+          const id = changeId(await call('write_role', { reason: 'r', name: 'Reviewers' }));
+          await created(w.user, 'role', { name: 'reviewers' });
+          return {
+            id,
+            item: async () =>
+              (await h.api(w.user, 'GET', '/api/v1/roles')).json.map(
+                (role: { name: string }) => role.name,
+              ),
+          };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
     [
       'a rule the owner edited since',
       {
@@ -1483,7 +1547,8 @@ describe('library changes wait for the owner', () => {
   // High tier (untrusted input: what an agent submits). Bug caught, one row each: a proposal the
   // item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that
   // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
-  // change, a name the owner already uses, another user's role on a rule or runbook) reaching the
+  // change, a name the owner already uses (for a role, in any case), another user's role on a
+  // rule or runbook, or as the role to rename) reaching the
   // Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in
   // another order included) filed for a decision; the refusal not naming what it refused.
   test('a proposal the library would refuse is refused at once and files nothing', async () => {
@@ -1533,6 +1598,9 @@ describe('library changes wait for the owner', () => {
         { ruleId: roled, reason: 'r', roleIds: roles.toReversed() },
         'changes nothing',
       ],
+      ['write_role', { reason: 'r', name: 'A' }, 'name: you already have a role named A'],
+      ['write_role', { reason: 'r' }, 'name'],
+      ['write_role', { roleId: theirRole, reason: 'r', name: 'mine' }, `No such role: ${theirRole}`],
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);
@@ -1751,7 +1819,7 @@ describe('library changes wait for the owner', () => {
       'Write plainly.',
     );
     expect(
-      await toldOf(run.sessionId, `Your change ${id} to rule Tone was approved and applied.`),
+      await toldOf(run.sessionId, `Your change ${id} to rule Tone was approved and applied; it is now rule ${rule}.`),
     ).toStartWith('<hub-message>');
     const pushed = await until(() => {
       const rows = socket.received.filter((m: { type: string }) => m.type === 'rowUpdated');

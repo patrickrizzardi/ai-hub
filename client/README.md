@@ -84,7 +84,8 @@ trees (one per project lead, from `features/org/running`), and States is the key
 line and a chevron mean. Running reads every session over GET, keeps it live from the socket's pushed
 session rows (the Sessions page's cache) and `flow` messages, and takes a `projectId` to show one
 project's trees, which is how the Projects page will reuse it. `/library` edits agents, rules and runbooks. `/inbox` is the Inbox: the library changes agents propose
-with their write tools, newest first, with what is decided folded below. Each is read as a diff
+with their write tools (a new or changed agent, rule or runbook, or a new role or a role's new name),
+newest first, with what is decided folded below. Each is read as a diff
 (`features/inbox/logic` works out the changed fields and the line diff in the browser) and approved,
 which applies it, or rejected with a note the agent reads. A request whose item changed since is
 stale and cannot be approved. The list and the top bar's count are read over GET and kept live by

@@ -176,7 +176,8 @@ test('a rule trigger change lists the trigger and its globs as two fields, and r
 });
 
 // Bug: a new runbook's table repeats empty fields, or its long text is missing from the diff
-// (a create must show all of its content as added). Tier: High (pure function).
+// (a create must show all of its content as added); a role, which has no text, shown with an empty
+// diff or without its name. Tier: High (pure function).
 test('a create lists what the new item has, and its whole text as added', () => {
   const detail = runbookCreate({
     name: 'Close out a plan',
@@ -192,4 +193,15 @@ test('a create lists what the new item has, and its whole text as added', () => 
     before: '',
     after: '# Close out\n1. Run the exit tests.',
   });
+  // A role has only its name: a rename is one Name row and no text diff.
+  const rename: LibraryChangeDetail = {
+    ...entry,
+    kind: 'role',
+    operation: 'update',
+    base: { name: 'qa' },
+    proposed: { name: 'Testers' },
+    current: { name: 'qa' },
+  };
+  expect(changedFields(rename)).toMatchObject([{ label: 'Name', before: 'qa', after: 'Testers' }]);
+  expect(textChange(rename)).toEqual({ label: '', before: '', after: '' });
 });
