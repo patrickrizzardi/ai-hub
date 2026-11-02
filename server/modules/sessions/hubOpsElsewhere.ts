@@ -1,18 +1,22 @@
 import type { HubCaller, HubOps, OpsMadeElsewhere } from '../claude/tools/contract';
+import type { HubToolLimits } from '../claude/tools/settings';
 import { agentsOps } from './hubAgents';
 import { boardOps } from './hubBoard';
 import { libraryOps } from './hubLibrary';
 import { libraryWriteOps } from './hubLibraryWrite';
 import { orgOps } from './hubOrg';
 import { pauseOps } from './pause';
+import { stopOps } from './stop';
 
 // Every hub op hubOps.ts leaves to the files that make them (claude/tools/contract.ts
 // OpsMadeElsewhere), bound to the calling session; the type fails the build when one is missing.
 export const opsMadeElsewhere = (
   caller: HubCaller & { agentId: number },
+  limits: HubToolLimits,
 ): Pick<HubOps, OpsMadeElsewhere> => ({
   ...agentsOps(caller),
   ...pauseOps(caller),
+  ...stopOps(caller, limits),
   ...orgOps(caller),
   ...libraryOps(caller),
   ...libraryWriteOps(caller),

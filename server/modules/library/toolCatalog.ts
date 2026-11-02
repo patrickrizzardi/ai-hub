@@ -125,7 +125,7 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   mcp__hub__stop_agent: {
     category: 'hub',
     label: 'Org Stop',
-    description: 'Stops a dispatched agent',
+    description: 'Stops a dispatched agent and every agent below it',
   },
   mcp__hub__pause_agent: {
     category: 'hub',

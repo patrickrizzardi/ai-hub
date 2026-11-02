@@ -14,7 +14,6 @@ import type {
   HubOps,
   OpsMadeElsewhere,
   StatusEntry,
-  StopOutcome,
   WaitEntry,
 } from '../claude/tools/contract';
 import type { HubToolLimits } from '../claude/tools/settings';
@@ -55,7 +54,8 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto
  * existing session may be addressed (sent to, waited on, looked at, stopped, paused and resumed,
  * pause.ts) only when the caller's own session dispatched it and the caller's seat still has a
  * delegate line to its definition: mayAddress. Reach is direct, so a grandchild is its own
- * dispatcher's to address, not the caller's; a session the user started, a sibling's and another
+ * dispatcher's to address, not the caller's, with one exception: a stop aimed at a session also
+ * stops every session below it, at any depth (stop.ts). A session the user started, a sibling's and another
  * user's are never reachable. An agent whose definition has no seat reaches nothing. Removing a
  * line cuts the dispatcher off from the sessions it dispatched along it; their results still reach
  * it when they finish.
@@ -293,7 +293,7 @@ const reserveSeat = async (userId: number, seat: DelegateTarget): Promise<() => 
 };
 
 // Resolves after ms, or when one of the signals fires, whichever is first.
-const timeOrAbort = async (
+export const timeOrAbort = async (
   ms: number,
   ...signals: Array<AbortSignal | undefined>
 ): Promise<void> => {
@@ -704,34 +704,6 @@ const createAnswer =
     return Promise.resolve();
   };
 
-// The user's own cancel (dispatch.ts cancelTurn) with the report taken here, not sent as a hub
-// message. A message still being handed over when the stop comes (its relevance pick running) is
-// not stopped, exactly as for the user's cancel; its run starts after.
-const createStop =
-  (caller: OrgCaller, { waitMs }: HubToolLimits): HubOps['stop'] =>
-  async (sessionId, signal): Promise<StopOutcome> => {
-    const id = sessionId.toLowerCase();
-    if (!(await mayAddress(caller, id))) throw notFound();
-    const turn = runningTurn(id);
-    if (turn === undefined) return { sessionId: id, state: 'notRunning' };
-    const waiter = awaitReport(id);
-    turn.cancel();
-    const ended = new AbortController();
-    const report = await Promise.race([
-      waiter.report.then((taken) => {
-        ended.abort();
-        return taken;
-      }),
-      timeOrAbort(waitMs, ended.signal, signal).then(() => null),
-    ]);
-    const taken = report ?? waiter.taken();
-    if (taken === null) {
-      waiter.cancel();
-      return { sessionId: id, state: 'stopping' };
-    }
-    return { sessionId: id, state: 'stopped', report: taken };
-  };
-
 export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> => {
   const caller: OrgCaller = { userId: ctx.userId, sessionId: ctx.sessionId, agentId: ctx.agentId };
   setInbox(ctx.sessionId, async (text, fromSessionId) => {
@@ -742,7 +714,6 @@ export const createHubOps = (ctx: HubContext): Omit<HubOps, OpsMadeElsewhere> =>
     consult: createConsult(ctx, caller),
     wait: createWait(caller, ctx.limits),
     status: createStatus(caller),
-    stop: createStop(caller, ctx.limits),
     ask: createAsk(ctx, caller),
     answer: createAnswer(caller),
     questions: async () => Promise.resolve(questionsFor(caller.sessionId).map(askedOf)),

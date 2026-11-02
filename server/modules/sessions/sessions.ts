@@ -154,6 +154,26 @@ export const ownedSession = async (userId: number, id: string): Promise<Session>
   return session;
 };
 
+/*
+ * Every session below the session, at any depth, the session itself left out: the ones its agent
+ * dispatched or consulted, the ones those dispatched in turn, and so on down the parent links. The
+ * walk is UNION, not UNION ALL, so a cycle someone wrote into the table by hand ends it instead of
+ * looping, as in TREE_SQL.
+ */
+export const sessionsBelow = async (userId: number, rootId: string): Promise<Array<string>> => {
+  const rows = await sequelize.query<{ id: string }>(
+    `WITH RECURSIVE "down" AS (
+       SELECT "id" FROM "sessions" WHERE "parentSessionId" = :rootId AND "userId" = :userId
+       UNION
+       SELECT "s"."id" FROM "sessions" AS "s"
+       JOIN "down" ON "s"."parentSessionId" = "down"."id" AND "s"."userId" = :userId
+     )
+     SELECT "id" FROM "down" WHERE "id" <> :rootId`,
+    { replacements: { rootId, userId }, type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => row.id);
+};
+
 // Newest activity first; updatedAt is bumped by every finished turn. topLevel=true keeps only the
 // sessions no agent dispatched: no parent, or one the owner handed it to (handover.ts); an invalid
 // query throws ValiError (400).

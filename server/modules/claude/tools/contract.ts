@@ -132,11 +132,18 @@ export interface DispatchTargetEntry {
   backBrief: boolean;
 }
 
+// A session below the one stopped (at any depth) whose run was running and was stopped with it:
+// ended is false when the stop was sent but the run had not ended by the time the call had to answer.
+export interface StoppedBelow {
+  sessionId: string;
+  ended: boolean;
+}
+
 export type StopOutcome =
-  | { sessionId: string; state: 'notRunning' }
-  | { sessionId: string; state: 'stopped'; report: AgentReport }
+  | { sessionId: string; state: 'notRunning'; below: Array<StoppedBelow> }
+  | { sessionId: string; state: 'stopped'; report: AgentReport; below: Array<StoppedBelow> }
   // the stop was sent but the run had not ended by the time the call had to answer
-  | { sessionId: string; state: 'stopping' };
+  | { sessionId: string; state: 'stopping'; below: Array<StoppedBelow> };
 
 // A pause: whether the session was paused already, and whether its run is still going (pausing).
 export interface PauseOutcome {
@@ -367,13 +374,14 @@ export interface HubOps {
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
-// (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts), the library reads
+// (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
 // roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts) and the
 // task board (hubBoard.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
   | 'resume'
+  | 'stop'
   | 'orgChart'
   | 'orgAgent'
   | 'libraryAgents'

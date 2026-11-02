@@ -2606,6 +2606,76 @@ describe('getting the results back', () => {
     },
     LIVENESS,
   );
+
+  // A manager that dispatched a lead, which dispatched a worker; the three runs are open on the gates
+  // `<tag>-m`, `<tag>-l` and `<tag>-w`.
+  const threeLevels = async (tag: string) => {
+    const w = await setUp();
+    const leadAgent = await extraAgent(w, 'Lead', ['Read', ...HUB_TOOLS]);
+    const leadSeat = await seat(w.user, leadAgent);
+    const gruntAgent = await extraAgent(w, 'Grunt', ['Read']);
+    await line(w.user, leadSeat, await seat(w.user, gruntAgent));
+    await line(w.user, w.managerSeat, leadSeat);
+    const manager = await startOwn(w.user, w.manager, w.alpha, `GATE ${tag}-m manage`);
+    const leadId = dispatched(
+      await toolsOf(manager)('dispatch_agent', {
+        agentId: leadAgent,
+        projectId: w.alpha,
+        text: `GATE ${tag}-l lead`,
+      }),
+    );
+    const lead = await until(() => runs.find((run) => run.sessionId === leadId));
+    const workerId = dispatched(
+      await toolsOf(lead)('dispatch_agent', {
+        agentId: gruntAgent,
+        projectId: w.alpha,
+        text: `GATE ${tag}-w work`,
+      }),
+    );
+    const worker = await until(() => runs.find((run) => run.sessionId === workerId));
+    return { w, manager, lead, leadId, worker, workerId };
+  };
+
+  // Medium tier. Bug caught: a stop aimed at a lead that has finished its own run while its worker
+  // still works: it answered "not running" and left the worker, whose result then woke the stopped
+  // lead, which started over from nothing.
+  test(
+    'stopping an idle lead stops the worker still running below it, and wakes no one',
+    async () => {
+      const { w, manager, lead, leadId, worker, workerId } = await threeLevels('scA');
+      release('scA-l');
+      await until(() => (lead.finished ? true : undefined));
+      const answer = textOf(await toolsOf(manager)('stop_agent', { sessionId: leadId }));
+      expect(answer).toContain(`Session ${leadId}: not running, nothing to stop.`);
+      expect(answer).toContain(`Also stopped below it: ${workerId}.`);
+      expect(worker.cancelled).toBe(true);
+      await h.api(w.user, 'GET', '/api/v1/health');
+      // the lead was not started again by the worker's stopped result
+      expect(runs.filter((run) => run.sessionId === leadId)).toHaveLength(1);
+      expect(lead.sent).toEqual([]);
+      release('scA-m');
+    },
+    LIVENESS,
+  );
+
+  // Medium tier. Bug caught: a stop aimed at a lead that is running leaving its worker running, or
+  // the worker's stopped result reaching the lead it was stopped under, or the lead's own result
+  // sent to the manager on top of the stop's answer.
+  test(
+    'stopping a running lead stops the worker below it too, and only the stop hears of either',
+    async () => {
+      const { w, manager, lead, leadId, worker, workerId } = await threeLevels('scB');
+      const answer = textOf(await toolsOf(manager)('stop_agent', { sessionId: leadId }));
+      expect(answer).toContain(`Session ${leadId}: stopped before it finished.`);
+      expect(answer).toContain(`Also stopped below it: ${workerId}.`);
+      expect([lead.cancelled, worker.cancelled]).toEqual([true, true]);
+      await h.api(w.user, 'GET', '/api/v1/health');
+      expect(runs.filter((run) => run.sessionId === leadId)).toHaveLength(1);
+      expect([lead.sent, manager.sent]).toEqual([[], []]);
+      release('scB-m');
+    },
+    LIVENESS,
+  );
 });
 
 const CONSULTING = ['Read', 'mcp__hub__consult_agent', ...HUB_TOOLS];

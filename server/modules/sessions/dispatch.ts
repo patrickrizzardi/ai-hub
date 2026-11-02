@@ -492,7 +492,7 @@ const hubToolsOf = async (
   });
   return hubToolsFor(
     granted,
-    { ...ops, ...opsMadeElsewhere({ userId, sessionId, agentId }) },
+    { ...ops, ...opsMadeElsewhere({ userId, sessionId, agentId }, limits) },
     limits,
   );
 };
