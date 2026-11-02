@@ -56,14 +56,18 @@ import type { Sender } from './Transcript';
  *                   Sent after that turn's turnEnd (cancelled true) and before any event of the
  *                   turn the message starts. Text the stopped turn streamed is discarded: the model
  *                   never sees an answer it did not finish. A plain cancel sends no turnInterrupted
- * turnEnd           the turn's result is persisted; resultUuid matches its usage rows.
- *                   `cancelled` is true when the turn was stopped by cancel() (isError is then
+ * turnEnd           the run's results are persisted, each with its own usage rows. A run is the
+ *                   turn's own result and, when a message was pushed as it ended and the CLI ran
+ *                   it as a turn of its own, that turn's result after it. resultUuid is the last
+ *                   result's, the one `isError` and `terminalReason` are read from, except that
+ *                   any errored result makes the turn an error and gives its terminalReason (a
+ *                   later clean one does not hide it). `cancelled` is true when the turn was stopped by cancel() (isError is then
  *                   false) and `terminalReason` is the SDK's reason for the stop, null when it
  *                   reports none. `undelivered` lists the ids of send() messages the model never
  *                   received, for the caller to start a new turn with. `durationMs` is the
- *                   turn's wall-clock time as the SDK measured it; `inputTokens` and `outputTokens`
- *                   are what the model read and wrote in the turn, all its API calls and models
- *                   together: input counts uncached, cache-read and cache-written tokens alike. The
+ *                   run's wall-clock time as the SDK measured it, its results' added up;
+ *                   `inputTokens` and `outputTokens` are what the model read and wrote in the run,
+ *                   all its results, API calls and models together: input counts uncached, cache-read and cache-written tokens alike. The
  *                   turn's cost is on its own `cost` event
  * toolUse, toolResult  a tool call of the main conversation and its answer (ToolEvent.ts, which
  *                   documents the fields). toolUse goes out twice: as the model begins writing the

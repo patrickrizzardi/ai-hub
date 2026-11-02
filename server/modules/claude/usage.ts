@@ -126,6 +126,13 @@ export const baselineFrom = (entries: ReadonlyArray<SessionStoreEntry> | null): 
 const reportedTotals = (result: SDKResultMessage): Baseline =>
   totalsByFamily(Object.entries(result.modelUsage), false);
 
+// What recording a result found: its cost, the session's running total, and the tokens it spent.
+export interface RecordedUsage {
+  turnMicros: number;
+  totalMicros: number;
+  turnTokens: TurnTokens;
+}
+
 export interface UsageTracker {
   // the store to give the CLI process, which notes the transcript it is handed
   store: SessionStore;
@@ -237,7 +244,7 @@ export const recordUsage = async (
   result: SDKResultMessage,
   session: { id: string; accountId: number },
   baseline: Baseline,
-): Promise<{ turnMicros: number; totalMicros: number; turnTokens: TurnTokens }> => {
+): Promise<RecordedUsage> => {
   const reported = reportedTotals(result);
   const rows: Array<UsageCreationAttributes> = [];
   let turnMicros = 0;

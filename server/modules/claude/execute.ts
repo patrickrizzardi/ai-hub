@@ -40,7 +40,9 @@ import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
 import { isCommandLifecycle } from './commandLifecycle';
 import type { CommandLifecycle } from './commandLifecycle';
-import { isCancelledResult, isErrorResult, modelFamily, trackUsage } from './usage';
+import { modelFamily, trackUsage } from './usage';
+import { addResult } from './runOutcome';
+import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
 
 /*
@@ -108,18 +110,19 @@ const blockKind = (type: string): TurnBlock['kind'] | null => {
 
 export interface TurnResult {
   blocks: Array<TurnBlock>;
+  // the run's last result; each result of the run has usage rows under its own uuid
   resultUuid: string;
-  // a cancelled turn is not an error
+  // a cancelled turn is not an error; any errored result of the run makes it one
   isError: boolean;
   // true when the turn was stopped by cancel() (or by a client that went away)
   cancelled: boolean;
-  // the SDK's reason for ending the turn; null when it reports none
+  // the SDK's reason for ending the turn (the errored result's, else the last's); null when none
   terminalReason: string | null;
   turnUsd: number;
   totalUsd: number;
-  // what the turn spent, as its usage rows record it (zero when the SDK reported no usage)
+  // what the run spent, its results together, as their usage rows record it (zero: no usage)
   tokens: TurnTokens;
-  // the turn's wall-clock time as the SDK measured it (its result's duration_ms)
+  // the run's wall-clock time: its results' duration_ms added up, so it pairs with the tokens
   durationMs: number;
   // null when the turn ended before any API call, so there is no reading
   contextUsed: number | null;
@@ -384,24 +387,14 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   }
 };
 
-// What a run's results add up to, taken in by noteResult (readStream) for every result alike: the
-// last decides the outcome, any cancelled one (or an abort in the drain) cancels the turn. `first`
-// is the turn's own result, the one its usage is recorded from.
-interface Outcome {
-  first: SDKResultMessage;
-  last: SDKResultMessage;
-  cancelled: boolean;
-}
-
-// Stores the turn's usage and context, then emits the final context and cost. turnEnd is the
-// caller's to emit, after this returns, so the turn's terminal event stays in one place.
+// Stores the turn's context, then emits the final context and cost (the usage is recorded already,
+// by noteResult). turnEnd is the caller's to emit, so the turn's terminal event stays in one place.
 const finishTurn = async (
-  { first: m, last, cancelled }: Outcome,
+  { first: m, last, errored, cancelled, turnMicros, totalMicros, tokens, durationMs }: Outcome,
   run: TurnRun,
   undelivered: TurnResult['undelivered'],
 ): Promise<TurnResult> => {
   const { session, max, emit } = run;
-  const { turnMicros, totalMicros, turnTokens } = await run.record(m, session);
   const used = run.context.used();
   if (used === null) {
     // An error before any API call leaves no reading; the session keeps its previous one.
@@ -435,13 +428,13 @@ const finishTurn = async (
   return {
     blocks: run.stream.blocks,
     resultUuid: last.uuid,
-    isError: !cancelled && isErrorResult(last),
+    isError: !cancelled && errored !== null,
     cancelled,
-    terminalReason: last.terminal_reason ?? null,
+    terminalReason: (cancelled ? last : (errored ?? last)).terminal_reason ?? null,
     turnUsd: usd(turnMicros),
     totalUsd: usd(totalMicros),
-    tokens: turnTokens,
-    durationMs: last.duration_ms,
+    tokens,
+    durationMs,
     contextUsed: used,
     contextMax: max,
     undelivered,
@@ -458,15 +451,15 @@ const finishTurn = async (
  * interrupts it, the run watchdog sees its frames, the session stays running, and a send() meanwhile
  * is kept pending (the input is closed) to be carried to the next turn. A message the CLI starts
  * in the drain is delivered; one it never starts is undelivered. The drain's events are not
- * streamed (the transcript holds it) and only the first result is the turn's.
+ * streamed (the transcript holds it). Every result of the run, the drain's too, is recorded as usage
+ * in order (noteResult) and counts toward the outcome (runOutcome.ts).
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
-  const results: Partial<Outcome> = {};
-  // the one place a result is taken in, the turn's own and the drain's alike
-  const noteResult = (m: SDKResultMessage): void => {
-    results.first ??= m;
-    results.last = m;
-    results.cancelled = (results.cancelled ?? false) || isCancelledResult(m);
+  const results: { outcome: Outcome | null } = { outcome: null };
+  // the one place a result is taken in, the drain's too: recorded as usage, then added up
+  const noteResult = async (m: SDKResultMessage): Promise<void> => {
+    const spent = await run.record(m, run.session);
+    results.outcome = addResult(results.outcome, m, spent);
   };
   const taken: { list: TurnResult['undelivered'] | null } = { list: null };
   // The turn is over: finished and its pending taken with no await between, so a send() that races
@@ -485,8 +478,8 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
         continue;
       }
       if (m.type === 'result') {
-        noteResult(m);
-        if (run.pending.size === 0 || results.cancelled === true) {
+        await noteResult(m);
+        if (run.pending.size === 0 || results.outcome?.cancelled === true) {
           settle();
           break;
         }
@@ -514,17 +507,17 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     }
   } catch (error) {
     // past the result only an abort is expected to end the read; any other error is logged
-    if (results.first === undefined) throw error;
+    if (results.outcome === null) throw error;
     if (!run.aborted()) console.error(`Session ${run.session.id}: read after result failed`, error);
   }
-  const { first, last } = results;
-  if (first === undefined || last === undefined) {
+  const { outcome } = results;
+  if (outcome === null) {
     throw new TurnError('The query ended without a result message');
   }
   settle();
   // a drain the abort cut off ends with no result of its own, and was still stopped
-  const cancelled = (results.cancelled ?? false) || (draining && run.aborted());
-  return finishTurn({ first, last, cancelled }, run, taken.list ?? []);
+  const cancelled = outcome.cancelled || (draining && run.aborted());
+  return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
 };
 
 // The caller mints the id, so an existing row may belong to another account. Refused before the
@@ -600,9 +593,10 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * the turn ends once the CLI has finished it, see readStream),
  * then context, cost, a turnNotice when the CLI stopped a request with its safety classifier or
  * the turn ran on another model than asked for (turnNotice.ts), one when a request missed the
- * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the turn's result is
- * stored. Every API request of the turn is recorded as it ends (requestLog.ts). The session row is
- * created first (the transcript, usage and request rows reference it).
+ * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the run's results (the
+ * turn's own and a late turn the CLI ran after it) are stored, each as its own usage rows, with
+ * cost and tokens their sum. Every API request of the turn is recorded as it ends (requestLog.ts).
+ * The session row is created first (the transcript, usage and request rows reference it).
  *
  * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
  * push a nudge into it, which is the hub's message and never reported as a delivered one (the

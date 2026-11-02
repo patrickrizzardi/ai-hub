@@ -937,4 +937,88 @@ describe("a turn's usage row", () => {
     const rows = await Usage.findAll({ where: { sessionId: id } });
     expect(rows.map((r) => [r.costMicros, r.cacheReadTokens])).toEqual([[8_000, 56_000]]);
   });
+
+  // High tier (money, and the turn's outcome). Bug caught: the late turn the CLI runs after a
+  // turn's result going unrecorded (its spend in no usage row), turnEnd reporting one result's
+  // duration beside another's tokens, and a clean late turn hiding the first turn's error.
+  test('a drained run records a row per result and reports the worst outcome of them all', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Usage } = await import('../database/models/Usage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const id = crypto.randomUUID();
+    await Session.create({ id, accountId, userId, parentSessionId: null });
+    const cumulative = (cost: number, cacheRead: number): Record<string, unknown> => ({
+      ...used(),
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: cacheRead,
+      costUSD: cost,
+    });
+    await sessionStore.append({ projectKey: 'unused', sessionId: id }, [
+      { type: 'cost-state', modelUsage: { [SONNET_5_5]: cumulative(0.5, 700_000) } },
+    ]);
+    onStartup = async (startOptions) => {
+      await (startOptions['sessionStore'] as typeof sessionStore).load({
+        projectKey: 'unused',
+        sessionId: id,
+      });
+    };
+    const [errored, clean] = [crypto.randomUUID(), crypto.randomUUID()];
+    const lifecycle = (uuid: string, state: string): Record<string, unknown> => ({
+      type: 'command_lifecycle',
+      command_uuid: uuid,
+      state,
+    });
+    let turn: Turn | null = null;
+    scripted = async function* (prompt) {
+      const first = await prompt.next();
+      if (first.done === true) return;
+      yield init(SONNET_5_5);
+      yield lifecycle(first.value.uuid ?? '', 'started');
+      const late = turn?.send('late notice') ?? '';
+      yield lifecycle(late, 'queued');
+      yield result({
+        uuid: errored,
+        subtype: 'error_during_execution',
+        is_error: true,
+        terminal_reason: 'max_turns',
+        duration_ms: 100,
+        modelUsage: { [SONNET_5_5]: cumulative(0.508, 756_000) },
+      });
+      yield lifecycle(late, 'started');
+      yield lifecycle(late, 'completed');
+      yield result({
+        uuid: clean,
+        duration_ms: 250,
+        modelUsage: { [SONNET_5_5]: cumulative(0.516, 812_000) },
+      });
+      while ((await prompt.next()).done !== true) {
+        // drains the channel to its end
+      }
+    };
+    try {
+      const events: Array<SessionEvent> = [];
+      turn = run('hello', { accountId, id, resume: true }, options, {
+        emit: (event) => events.push(event),
+      });
+      await turn.done;
+      expect(events.at(-1)).toMatchObject({
+        type: 'turnEnd',
+        resultUuid: clean,
+        isError: true,
+        cancelled: false,
+        terminalReason: 'max_turns',
+        durationMs: 350,
+        inputTokens: 112_000,
+      });
+    } finally {
+      scripted = null;
+      onStartup = null;
+    }
+    const rows = await Usage.findAll({ where: { sessionId: id }, order: [['id', 'ASC']] });
+    expect(rows.map((r) => [r.resultUuid, r.costMicros, r.cacheReadTokens])).toEqual([
+      [errored, 8_000, 56_000],
+      [clean, 8_000, 56_000],
+    ]);
+  });
 });
