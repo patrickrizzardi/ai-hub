@@ -14,6 +14,7 @@ let h: Harness;
 beforeAll(async () => {
   // a token count stand-in: the real meter boots the CLI on the first agent created, over a second
   h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
+  await seedWorlds();
 }, 120_000);
 
 afterAll(async () => {
@@ -36,66 +37,107 @@ const newAgents = async (user: number, names: Array<string>): Promise<Array<numb
   return made.map((agent) => Number(agent.id));
 };
 
+interface World {
+  user: number;
+  chief: number;
+  lead: number;
+  worker: number;
+  peer: number;
+  sub: number;
+  fresh: number;
+}
+
+// One chart per test that edits lines, its six seats placed in beforeAll so a test starts at the
+// call it proves. Each is a user of its own, so no test sees another's lines.
+const WORLDS = 5;
+const worlds: Array<World> = [];
+
+const take = (): World => {
+  const world = worlds.pop();
+  if (world === undefined) throw new Error('the charts ran out: raise WORLDS');
+  return world;
+};
+
+const seedWorlds = async (): Promise<void> => {
+  for (let index = 0; index < WORLDS; index += 1) {
+    const user = await h.newUser();
+    const agents = await newAgents(user, ['Chief', 'Lead', 'Worker', 'Peer', 'Sub', 'Fresh']);
+    const seats: Array<number> = [];
+    for (const agentId of agents) {
+      seats.push((await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number);
+    }
+    const [chief = 0, lead = 0, worker = 0, peer = 0, sub = 0, fresh = 0] = seats;
+    worlds.push({ user, chief, lead, worker, peer, sub, fresh });
+  }
+};
+
 const nameOf = async (user: number): Promise<string> => {
   const { default: User } = await import('../database/models/User');
   return (await User.findByPk(user, { attributes: ['name'] }))?.name ?? '';
 };
 
 describe('the org chart over REST', () => {
-  // Medium tier (the chart's endpoints). Bug caught: a write that does not answer with the full
-  // row (the client swaps it in with no refetch), a chart rule the routes do not apply or apply to
-  // a line's own old self on a PATCH, a refusal without the reason the editor shows, a PATCH that
-  // clears the fields it did not name, a line's closing checklist switch not defaulting to on, not
-  // saved or not returned, a second delegate line onto a seat refused or replacing the first (its
-  // line deleted or its settings lost), a line up the levels let through or refused without the
-  // reason, a PATCH judged against its own old line, a switch flipped on a line under a led seat
-  // refused by the level rule, a loop or upward line let through, or a deleted seat's lines left in
-  // the chart. Owner lines: a draw that does not answer with the full row, a second owner
-  // line to one seat let in or refused without the reason, an owner line refused on a seat that
-  // also has a delegate line in, a chart read missing the owner lines or the owner's name, or an
-  // owner line that cannot be removed.
-  test('places seats, draws and redraws lines, refuses with the reason, and removes', async () => {
+  const line = (
+    user: number,
+    fromSeatId: number,
+    toSeatId: number,
+    extra: Record<string, unknown> = {},
+  ) =>
+    h.api(user, 'POST', '/api/v1/org/lines', { fromSeatId, toSeatId, kind: 'delegate', ...extra });
+
+  // The chain Chief, Lead, Worker. The lower line is drawn first: a seat with a leader cannot take
+  // on a seat with none. The lower line carries a back brief and no closing checklist.
+  const chain = async (
+    world: World,
+  ): Promise<{
+    down: Awaited<ReturnType<typeof line>>;
+    drawn: Awaited<ReturnType<typeof line>>;
+  }> => {
+    const down = await line(world.user, world.lead, world.worker, {
+      backBrief: true,
+      closingChecklist: false,
+    });
+    return { down, drawn: await line(world.user, world.chief, world.lead) };
+  };
+
+  // Medium tier. Bug caught: a seat write that does not answer with the full row (the client swaps
+  // it in with no refetch), a second seat for a placed agent let in or refused without the reason,
+  // or a PATCH that clears the fields it did not name.
+  test('places seats, refuses a second seat for an agent, and edits one field', async () => {
     const user = await h.newUser();
-    const [chief, lead, worker] = await newAgents(user, ['Chief', 'Lead', 'Worker']);
-    const [placed, leadPlaced, workerPlaced] = await Promise.all([
+    const [chief, worker] = await newAgents(user, ['Chief', 'Worker']);
+    const [placed, workerPlaced] = await Promise.all([
       h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief, x: 10, y: 20 }),
-      h.api(user, 'POST', '/api/v1/org/seats', { agentId: lead }),
       h.api(user, 'POST', '/api/v1/org/seats', { agentId: worker, maxRunning: 2 }),
     ]);
     expect(placed.status).toBe(201);
     expect(placed.json).toMatchObject({ agentId: chief, maxRunning: null, x: 10, y: 20 });
-    const chiefSeat = placed.json.id as number;
-    const leadSeat = leadPlaced.json.id as number;
-    const workerSeat = workerPlaced.json.id as number;
-
-    // none of these depends on another: a second seat for a placed agent, a partial edit, and the
-    // lower line of the chain Chief, Lead, Worker (drawn first: a seat with a leader cannot take
-    // on a seat with none)
-    const [again, moved, down] = await Promise.all([
+    const [again, moved] = await Promise.all([
       h.api(user, 'POST', '/api/v1/org/seats', { agentId: chief }),
-      h.api(user, 'PATCH', `/api/v1/org/seats/${workerSeat}`, { x: 5 }),
-      h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: leadSeat,
-        toSeatId: workerSeat,
-        kind: 'delegate',
-        backBrief: true,
-        closingChecklist: false,
-      }),
+      h.api(user, 'PATCH', `/api/v1/org/seats/${workerPlaced.json.id}`, { x: 5 }),
     ]);
-    const drawn = await h.api(user, 'POST', '/api/v1/org/lines', {
-      fromSeatId: chiefSeat,
-      toSeatId: leadSeat,
-      kind: 'delegate',
-    });
     expect([again.status, again.json.error]).toEqual([
       409,
       'That agent already has a seat in the chart',
     ]);
-    expect(moved.json).toMatchObject({ id: workerSeat, maxRunning: 2, x: 5, y: null });
-    expect(drawn.status).toBe(201);
+    expect(moved.json).toMatchObject({
+      id: workerPlaced.json.id,
+      maxRunning: 2,
+      x: 5,
+      y: null,
+    });
+  });
 
+  // Medium tier. Bug caught: an owner line draw that does not answer with the full row, a second
+  // owner line to one seat let in or refused without the reason, an owner line refused on a seat that
+  // also has a delegate line in, a chart read missing the owner lines or the owner's name, or an
+  // owner line that cannot be removed.
+  test('draws one owner line to a seat, refuses a second, reads it and removes it', async () => {
+    const world = take();
+    const { user } = world;
     // the lead has a delegate line in from the chief and may report to the owner as well, once
-    const reports = await h.api(user, 'POST', '/api/v1/org/owner-lines', { seatId: leadSeat });
+    await line(user, world.chief, world.lead);
+    const reports = await h.api(user, 'POST', '/api/v1/org/owner-lines', { seatId: world.lead });
     expect(reports.status).toBe(201);
     expect(Object.keys(reports.json).toSorted()).toEqual([
       'createdAt',
@@ -103,8 +145,8 @@ describe('the org chart over REST', () => {
       'seatId',
       'updatedAt',
     ]);
-    expect(reports.json.seatId).toBe(leadSeat);
-    const twice = await h.api(user, 'POST', '/api/v1/org/owner-lines', { seatId: leadSeat });
+    expect(reports.json.seatId).toBe(world.lead);
+    const twice = await h.api(user, 'POST', '/api/v1/org/owner-lines', { seatId: world.lead });
     expect([twice.status, twice.json.error]).toEqual([409, 'That seat already reports to you.']);
     const withOwner = (await h.api(user, 'GET', '/api/v1/org')).json;
     expect(withOwner.ownerLines).toEqual([reports.json]);
@@ -112,108 +154,61 @@ describe('the org chart over REST', () => {
     const removed = await h.api(user, 'DELETE', `/api/v1/org/owner-lines/${reports.json.id}`);
     expect(removed.status).toBe(204);
     expect((await h.api(user, 'GET', '/api/v1/org')).json.ownerLines).toEqual([]);
+  });
 
+  // Medium tier. Bug caught: a line draw that does not answer with the full row, a closing checklist
+  // switch not defaulting to on, a loop let through or refused without the reason, a consult line up
+  // the chain refused, or a second delegate line onto a seat refused or replacing the first (its
+  // line deleted or its settings lost).
+  test('draws delegate and consult lines, refuses a loop with the reason, keeps a first leader', async () => {
+    const world = take();
+    const { user } = world;
+    const { down, drawn } = await chain(world);
+    expect(drawn.status).toBe(201);
     expect(drawn.json).toMatchObject({
-      fromSeatId: chiefSeat,
-      toSeatId: leadSeat,
+      fromSeatId: world.chief,
+      toSeatId: world.lead,
       kind: 'delegate',
       backBrief: false,
       closingChecklist: true,
     });
-    const downId = down.json.id as number;
-
     const [loop, consultUp] = await Promise.all([
-      h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: workerSeat,
-        toSeatId: chiefSeat,
-        kind: 'delegate',
-      }),
-      h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: workerSeat,
-        toSeatId: chiefSeat,
-        kind: 'consult',
-      }),
+      line(user, world.worker, world.chief),
+      line(user, world.worker, world.chief, { kind: 'consult' }),
     ]);
     expect([loop.status, loop.json.error]).toEqual([
       409,
       'Chief already delegates down to Worker, through Lead. A line back would make a loop.',
     ]);
     expect(consultUp.status).toBe(201);
-
-    // a switch flipped on the line under the lead, whose source has a leader: the ends stay, so no
-    // rule is read (judged without itself, the worker would count as a seat with no leader)
-    const [briefOnConsult, checklistOn] = await Promise.all([
-      h.api(user, 'PATCH', `/api/v1/org/lines/${consultUp.json.id}`, { backBrief: true }),
-      h.api(user, 'PATCH', `/api/v1/org/lines/${downId}`, { closingChecklist: true }),
-    ]);
-    expect([briefOnConsult.status, briefOnConsult.json.issues[0].message]).toEqual([
-      400,
-      'A back brief can only be switched on for a delegate line',
-    ]);
-    expect(checklistOn.json).toMatchObject({
-      id: downId,
-      fromSeatId: leadSeat,
-      toSeatId: workerSeat,
-      backBrief: true,
-      closingChecklist: true,
-    });
-
     // the chief becomes the worker's second leader: the lead's line stays, settings and all
-    const second = await h.api(user, 'POST', '/api/v1/org/lines', {
-      fromSeatId: chiefSeat,
-      toSeatId: workerSeat,
-      kind: 'delegate',
-    });
+    const second = await line(user, world.chief, world.worker);
     expect(second.status).toBe(201);
     const leaders = (await h.api(user, 'GET', '/api/v1/org')).json.lines.filter(
-      (line: { kind: string; toSeatId: number }) =>
-        line.kind === 'delegate' && line.toSeatId === workerSeat,
+      (row: { kind: string; toSeatId: number }) =>
+        row.kind === 'delegate' && row.toSeatId === world.worker,
     );
     expect(leaders).toMatchObject([
-      { id: downId, fromSeatId: leadSeat, backBrief: true, closingChecklist: true },
-      { id: second.json.id, fromSeatId: chiefSeat, backBrief: false, closingChecklist: true },
+      { id: down.json.id, fromSeatId: world.lead, backBrief: true, closingChecklist: false },
+      { id: second.json.id, fromSeatId: world.chief, backBrief: false, closingChecklist: true },
     ]);
+  });
 
+  // Medium tier. Bug caught: a seat on its own refused under the lead, a line up the levels let
+  // through or refused without the reason, or, with two leaders on the worker, a line back to either
+  // let through.
+  test('refuses a line up the levels with the reason and lets a seat on its own go under a lead', async () => {
+    const world = take();
+    const { user } = world;
+    await chain(world);
+    await line(user, world.chief, world.worker);
     // a seat on its own can go under the lead (a new seat is placed with no lines); a seat that
-    // heads a tree of its own sits at level 1, above the lead at level 2, and is refused; and with
-    // two leaders on the worker, a line back to either is still refused
-    const [peer, sub, fresh] = await newAgents(user, ['Peer', 'Sub', 'Fresh']);
-    const seatOf = async (agentId: number | undefined): Promise<number> =>
-      (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number;
-    const [peerSeat, subSeat, freshSeat] = [
-      await seatOf(peer),
-      await seatOf(sub),
-      await seatOf(fresh),
-    ];
-    expect(
-      (
-        await h.api(user, 'POST', '/api/v1/org/lines', {
-          fromSeatId: peerSeat,
-          toSeatId: subSeat,
-          kind: 'delegate',
-        })
-      ).status,
-    ).toBe(201);
-    expect(
-      (
-        await h.api(user, 'POST', '/api/v1/org/lines', {
-          fromSeatId: leadSeat,
-          toSeatId: freshSeat,
-          kind: 'delegate',
-        })
-      ).status,
-    ).toBe(201);
+    // heads a tree of its own sits at level 1, above the lead at level 2, and is refused
+    expect((await line(user, world.peer, world.sub)).status).toBe(201);
+    expect((await line(user, world.lead, world.fresh)).status).toBe(201);
     const [level, upward] = await Promise.all([
-      h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: leadSeat,
-        toSeatId: peerSeat,
-        kind: 'delegate',
-      }),
-      h.api(user, 'POST', '/api/v1/org/lines', {
-        fromSeatId: workerSeat,
-        toSeatId: chiefSeat,
-        kind: 'delegate',
-      }),
+      line(user, world.lead, world.peer),
+      line(user, world.worker, world.chief),
     ]);
     expect([level.status, level.json.error]).toEqual([
       409,
@@ -223,27 +218,65 @@ describe('the org chart over REST', () => {
       409,
       'Chief already delegates to Worker. A line back would point up the chain.',
     ]);
+  });
 
+  // Medium tier. Bug caught: a PATCH that clears the fields it did not name, a switch flipped on a
+  // line under a led seat refused by the level rule (judged against its own old line), a back brief
+  // let on for a consult line or refused without the reason, or a line turned round judged against
+  // its own old self.
+  test('edits a line: a switch, the refusal with its reason, and turning it round', async () => {
+    const world = take();
+    const { user } = world;
+    const { down, drawn } = await chain(world);
+    const consultUp = await line(user, world.worker, world.chief, { kind: 'consult' });
+    // a switch flipped on the line under the lead, whose source has a leader: the ends stay, so no
+    // rule is read (judged without itself, the worker would count as a seat with no leader)
+    const [briefOnConsult, checklistOn] = await Promise.all([
+      h.api(user, 'PATCH', `/api/v1/org/lines/${consultUp.json.id}`, { backBrief: true }),
+      h.api(user, 'PATCH', `/api/v1/org/lines/${down.json.id}`, { closingChecklist: true }),
+    ]);
+    expect([briefOnConsult.status, briefOnConsult.json.issues[0].message]).toEqual([
+      400,
+      'A back brief can only be switched on for a delegate line',
+    ]);
+    expect(checklistOn.json).toMatchObject({
+      id: down.json.id,
+      fromSeatId: world.lead,
+      toSeatId: world.worker,
+      backBrief: true,
+      closingChecklist: true,
+    });
     // the chief's line to the lead turned round: judged without its old self, both are level 1
     const turned = await h.api(user, 'PATCH', `/api/v1/org/lines/${drawn.json.id}`, {
-      fromSeatId: leadSeat,
-      toSeatId: chiefSeat,
+      fromSeatId: world.lead,
+      toSeatId: world.chief,
     });
     expect(turned.json).toMatchObject({
       id: drawn.json.id,
-      fromSeatId: leadSeat,
-      toSeatId: chiefSeat,
+      fromSeatId: world.lead,
+      toSeatId: world.chief,
     });
+  });
 
-    expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${chiefSeat}`)).status).toBe(204);
+  // Medium tier. Bug caught: a deleted seat's lines left in the chart, or another seat's lines
+  // taken with it.
+  test('removes a seat and the lines on it, and no others', async () => {
+    const world = take();
+    const { user } = world;
+    const { down } = await chain(world);
+    await line(user, world.worker, world.chief, { kind: 'consult' });
+    await line(user, world.chief, world.worker);
+    await line(user, world.peer, world.sub);
+    await line(user, world.lead, world.fresh);
+    expect((await h.api(user, 'DELETE', `/api/v1/org/seats/${world.chief}`)).status).toBe(204);
     const chart = await h.api(user, 'GET', '/api/v1/org');
     expect(chart.json.seats.map((seat: { id: number }) => seat.id).toSorted()).toEqual(
-      [leadSeat, workerSeat, peerSeat, subSeat, freshSeat].toSorted(),
+      [world.lead, world.worker, world.peer, world.sub, world.fresh].toSorted(),
     );
     expect(chart.json.lines).toMatchObject([
-      { id: downId, kind: 'delegate' },
-      { fromSeatId: peerSeat, toSeatId: subSeat },
-      { fromSeatId: leadSeat, toSeatId: freshSeat },
+      { id: down.json.id, kind: 'delegate' },
+      { fromSeatId: world.peer, toSeatId: world.sub },
+      { fromSeatId: world.lead, toSeatId: world.fresh },
     ]);
   });
 
