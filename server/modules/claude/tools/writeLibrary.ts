@@ -103,7 +103,9 @@ const agentInput = {
   defaultWatch: z
     .enum(watchKinds)
     .optional()
-    .describe('What a dispatcher agent watches by default: the card it dispatches or its whole plan'),
+    .describe(
+      'What a dispatcher agent watches by default: the card it dispatches or its whole plan',
+    ),
   boardScope: z
     .enum(boardScopes)
     .optional()

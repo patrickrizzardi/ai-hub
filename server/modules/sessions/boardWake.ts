@@ -64,7 +64,7 @@ const gate = (
   how: SettledHow,
   spared: (() => void) | null,
 ): void => {
-  // A gate step that failed leaves the dispatcher unwoken by the block that would have reached its
+  // A gate step that failed leaves the dispatcher unreached by the block that would have reached its
   // watch, so the report spared for the held card goes to it instead.
   const lost =
     (what: string) =>

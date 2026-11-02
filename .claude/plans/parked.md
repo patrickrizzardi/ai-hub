@@ -1288,13 +1288,6 @@
   same transaction as the card or plan.
 - **Trigger** — The first card or plan delete path.
 
-- **What** — Plan-scope watches, the `watch` and `unwatch` tools, and a duplicate default watch
-  have no tests.
-- **Why deferred** — The card-scope watch flow is covered end to end in `board-watch.test.ts`; these
-  paths share its code and were not the review's blockers.
-- **Cost later** — A break in plan-scope matching or in the unique-row handling ships unseen.
-- **Trigger** — The next change to `server/modules/board/watches.ts`.
-
 ## The plan page: plans, artifacts and notes as linked pages in the hub
 
 - **What** — Patrick wants a plan page in the hub, "kind of like your artifact builder", where plans,

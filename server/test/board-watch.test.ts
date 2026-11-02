@@ -224,11 +224,12 @@ const startOwn = async (agentId: number, text: string): Promise<Run> => {
 };
 
 // A queued card assigned to the worker, made by the owner.
-const queuedCard = async (title: string): Promise<number> => {
+const queuedCard = async (title: string, planId?: number): Promise<number> => {
   const made = await h.api(w.user, 'POST', '/api/v1/tasks', {
     title,
     projectId: w.project,
     assignedAgentId: w.workerId,
+    ...(planId === undefined ? {} : { planId }),
   });
   const id = made.json.id as number;
   const queued = await h.api(w.user, 'POST', `/api/v1/tasks/${id}/move`, {
@@ -279,6 +280,7 @@ const leadAndWorker = async (
 const workerHolding = async (
   gate: string,
   title: string,
+  planId?: number,
 ): Promise<{
   card: number;
   lead: Run;
@@ -287,7 +289,7 @@ const workerHolding = async (
   workerCall: Call;
   workerId: string;
 }> => {
-  const card = await queuedCard(title);
+  const card = await queuedCard(title, planId);
   const pair = await leadAndWorker(`${gate}-l`, `${gate}-w`);
   const workerCall = toolsOf(pair.worker);
   await workerCall('accept_task', { id: card });
@@ -366,6 +368,83 @@ describe('watching', () => {
     expect(woken).toContain(
       `Card #${held.card} "Build it" moved from inProgress to done, by the user`,
     );
+  });
+
+  const newPlan = async (title: string): Promise<number> => {
+    const made = await h.api(w.user, 'POST', '/api/v1/plans', { title, projectId: w.project });
+    expect(made.status).toBe(200);
+    return made.json.id as number;
+  };
+
+  const watchesOf = async (sessionId: string): Promise<Array<[string, number]>> =>
+    (
+      await TaskWatch.findAll({ where: { watcherSessionId: sessionId }, order: [['id', 'ASC']] })
+    ).map((row) => [row.targetKind, Number(row.targetId)]);
+
+  // Medium tier. Bug caught: a plan-scope watch matching nothing, so a lead watching a whole plan
+  // hears none of its cards.
+  test('a plan watch from the watch tool wakes the lead for a card in that plan', async () => {
+    const plan = await newPlan('Watched plan');
+    const card = await queuedCard('In the plan', plan);
+    const lead = await startOwn(w.leadId, 'GATE pw-l lead');
+    expect(await toolsOf(lead)('watch', { kind: 'plan', id: plan })).toContain(`${plan}`);
+    await ownerMove(card, 'cancelled');
+    const [woken] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
+    expect(woken).toContain(
+      `Card #${card} "In the plan" moved from queued to cancelled, by the user. Reason: none given. (you watch plan ${plan})`,
+    );
+  });
+
+  // Medium tier. Bug caught: unwatch dropping the wrong watch or none, so a lead keeps hearing a
+  // card it let go of (or loses the one it kept).
+  test('unwatch stops the wake-ups of that card alone', async () => {
+    const [gone, kept] = [await queuedCard('Let go'), await queuedCard('Kept')];
+    const lead = await startOwn(w.leadId, 'GATE uw-l lead');
+    const call = toolsOf(lead);
+    await call('watch', { kind: 'task', id: gone });
+    await call('watch', { kind: 'task', id: kept });
+    await call('unwatch', { kind: 'task', id: gone });
+    expect(await watchesOf(lead.sessionId)).toEqual([['task', kept]]);
+    await ownerMove(gone, 'cancelled');
+    await ownerMove(kept, 'cancelled');
+    const [woken] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
+    expect(woken).toContain(`Card #${kept} "Kept"`);
+    await h.api(w.user, 'GET', '/api/v1/health');
+    expect(lead.sent).toHaveLength(1);
+    expect(woken).not.toContain(`#${gone} `);
+  });
+
+  // Medium tier. Bug caught: a dispatcher whose agent defaults to plan watches the card instead, or
+  // watches nothing, when its worker accepts a card that has a plan.
+  test('a dispatcher whose defaultWatch is plan gets a plan watch when its worker accepts', async () => {
+    const agent = (await h.api(w.user, 'GET', `/api/v1/agents/${w.leadId}`)).json;
+    const set = async (defaultWatch: string): Promise<void> => {
+      const put = await h.api(w.user, 'PUT', `/api/v1/agents/${w.leadId}`, {
+        ...agent,
+        defaultWatch,
+      });
+      expect(put.status).toBe(200);
+    };
+    await set('plan');
+    try {
+      const plan = await newPlan('Default plan');
+      const held = await workerHolding('dp', 'Planned', plan);
+      expect(await watchesOf(held.lead.sessionId)).toEqual([['plan', plan]]);
+    } finally {
+      await set('task');
+    }
+  });
+
+  // Medium tier. Bug caught: dispatching to a worker that already holds its card adding the default
+  // watch again (a duplicate row, or a failed insert that logs and drops the dispatch).
+  test('dispatching again to a worker holding a card leaves one default watch', async () => {
+    const held = await workerHolding('dd', 'Dispatched twice');
+    const again = await held.leadCall('dispatch_agent', {
+      sessionId: held.workerId,
+      text: 'carry on',
+    });
+    expect(again).not.toContain('refused');
+    expect(await watchesOf(held.lead.sessionId)).toEqual([['task', held.card]]);
   });
 });
 
