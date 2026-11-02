@@ -5,6 +5,8 @@ import { Badge } from '@/components/ui/Badge';
 import { FieldNone } from '@/components/ui/FieldTable';
 
 import { proposerName } from '../logic/present';
+import type { Answered } from '../logic/waiting';
+import { askerName, cardRef, statusWord } from '../logic/waiting';
 import { Ago, linkClass, Quote } from './DetailParts';
 
 /** The owner's reason for a rejection, or that there was none. */
@@ -17,6 +19,49 @@ const OwnerNote = ({ note }: { readonly note: string | null }): ReactElement =>
       <Quote className="mt-1">{note}</Quote>
     </div>
   );
+
+/** What became of a card the owner was asked about: how it was answered, and the note on a rejection. */
+export const ApprovalDecision = ({ answered }: { readonly answered: Answered }): ReactElement => {
+  const { asked, current, outcome, note } = answered;
+  const who = askerName(asked);
+  const ref = cardRef(asked);
+  const when = <Ago iso={answered.at} />;
+  return (
+    <section
+      aria-label="Decision"
+      className="grid gap-2.5 rounded-control bg-surface px-3.5 py-3 ring-1 ring-line ring-inset"
+    >
+      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-ui text-dim">
+        {outcome === 'approved' ? (
+          <>
+            <Badge tone="ok">Approved</Badge>
+            <span>
+              You approved this {when}. {ref} is back in progress, and {who} has your approval.
+            </span>
+          </>
+        ) : null}
+        {outcome === 'rejected' ? (
+          <>
+            <Badge tone="crit">Rejected</Badge>
+            <span>
+              You rejected this {when}. {ref} is back in progress, and {who} has your note.
+            </span>
+          </>
+        ) : null}
+        {outcome === 'moved' ? (
+          <>
+            <Badge>Moved on</Badge>
+            <span>
+              {ref} is {statusWord(current.status).toLowerCase()} now. It was answered elsewhere{' '}
+              {when}.
+            </span>
+          </>
+        ) : null}
+      </div>
+      {outcome === 'rejected' && note !== null ? <OwnerNote note={note} /> : null}
+    </section>
+  );
+};
 
 interface DecisionBlockProps {
   readonly detail: LibraryChangeDetail;

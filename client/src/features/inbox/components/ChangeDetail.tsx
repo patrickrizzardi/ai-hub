@@ -7,18 +7,23 @@ import { Badge } from '@/components/ui/Badge';
 import type { BadgeTone } from '@/components/ui/Badge';
 import type { DiffLayout } from '@/components/ui/DiffRows';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { Icon } from '@/components/ui/Icon';
 import { KindTag } from '@/components/ui/KindTag';
 import { Spinner } from '@/components/ui/Spinner';
 
 import { useSession } from '../../sessions/api/queries';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
-import { appliedMessage, operationWord, proposerName, staleMessage } from '../logic/present';
+import {
+  appliedMessage,
+  operationWord,
+  proposerName,
+  staleHint,
+  staleMessage,
+} from '../logic/present';
 import { ChangeFields } from './ChangeFields';
 import { DecisionBlock } from './DecisionBlock';
 import { DeleteImpact } from './DeleteImpact';
-import { Ago, Banner, linkClass, Quote, Section } from './DetailParts';
+import { Ago, Banner, DetailHeader, linkClass, Quote, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';
 import { TextDiff } from './TextDiff';
 
@@ -28,6 +33,11 @@ const operationTone: Record<LibraryChangeDetail['operation'], BadgeTone> = {
   update: 'accent',
   delete: 'crit',
 };
+
+const idleHint = (detail: LibraryChangeDetail): string =>
+  detail.operation === 'delete'
+    ? 'Nothing is deleted until you approve. It cannot be undone.'
+    : 'Nothing applies until you approve.';
 
 /** What the owner just did to the request open on screen, confirmed above its body. */
 type Fresh = 'applied' | 'sent' | null;
@@ -45,44 +55,36 @@ const Header = ({
   const session = useSession(detail.proposerSessionId);
   const waiting = detail.status === 'pending';
   return (
-    <header className="grid flex-none gap-2.5 border-b border-line-solid px-5 pt-4 pb-3.5 max-[760px]:px-4 max-[760px]:pt-3">
-      <button
-        type="button"
-        onClick={onBack}
-        className="-mt-1 -ml-2 hidden items-center gap-1 justify-self-start rounded-control border-0 bg-transparent py-2 pr-2.5 pl-1.5 text-ui leading-none font-medium text-dim hover:bg-surface-2 hover:text-fg max-[760px]:inline-flex"
-      >
-        <Icon name="chevron" size={16} className="rotate-180" />
-        Inbox
-      </button>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <KindTag kind="change" />
-        <Badge tone={operationTone[detail.operation]}>{operationWord(detail.operation)}</Badge>
-        <Badge>{detail.kind}</Badge>
-        {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
-        {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
-        {detail.status === 'rejected' ? <Badge tone="crit">Rejected</Badge> : null}
-        {detail.status === 'replaced' ? <Badge>Replaced</Badge> : null}
-      </div>
-      <h1
-        ref={titleRef}
-        tabIndex={-1}
-        className="m-0 text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere] focus-visible:outline-offset-4"
-      >
-        {detail.targetName}
-      </h1>
-      <div className="text-ui leading-normal text-dim">
-        <b className="font-semibold text-fg">{proposerName(detail)}</b> proposed{' '}
-        <Ago iso={detail.createdAt} />
-        {detail.proposerSessionId === null ? null : (
-          <>
-            {' · '}
-            <Link to={`/sessions?id=${detail.proposerSessionId}`} className={linkClass}>
-              from session{session.data?.title ? ` ${session.data.title}` : ''}
-            </Link>
-          </>
-        )}
-      </div>
-    </header>
+    <DetailHeader
+      titleRef={titleRef}
+      onBack={onBack}
+      title={detail.targetName}
+      tags={
+        <>
+          <KindTag kind="change" />
+          <Badge tone={operationTone[detail.operation]}>{operationWord(detail.operation)}</Badge>
+          <Badge>{detail.kind}</Badge>
+          {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
+          {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
+          {detail.status === 'rejected' ? <Badge tone="crit">Rejected</Badge> : null}
+          {detail.status === 'replaced' ? <Badge>Replaced</Badge> : null}
+        </>
+      }
+      meta={
+        <>
+          <b className="font-semibold text-fg">{proposerName(detail)}</b> proposed{' '}
+          <Ago iso={detail.createdAt} />
+          {detail.proposerSessionId === null ? null : (
+            <>
+              {' · '}
+              <Link to={`/sessions?id=${detail.proposerSessionId}`} className={linkClass}>
+                from session{session.data?.title ? ` ${session.data.title}` : ''}
+              </Link>
+            </>
+          )}
+        </>
+      }
+    />
   );
 };
 
@@ -231,7 +233,11 @@ export const ChangeDetail = ({
       </div>
       {waiting ? (
         <DetailFooter
-          detail={detail}
+          proposer={who}
+          approveOff={detail.stale}
+          approveWord={detail.operation === 'delete' ? 'Delete' : 'Approve'}
+          destructive={detail.operation === 'delete'}
+          hint={detail.stale ? staleHint(detail) : idleHint(detail)}
           busy={decide.isPending}
           rejecting={rejecting}
           note={note}

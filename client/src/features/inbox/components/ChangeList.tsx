@@ -1,3 +1,4 @@
+import type { TaskView } from '@shared/validation/Board';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import type { ReactElement, ReactNode, Ref } from 'react';
 
@@ -9,15 +10,21 @@ import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { PanelHeader } from '@/components/ui/Panel';
 import { cx } from '@/lib/cx';
 
+import { useProjects } from '../../library/api/queries';
+import type { InboxItem, Selected } from '../logic/items';
+import { isSelected, mergeItems } from '../logic/items';
 import { changeSummary, operationWord, proposerName } from '../logic/present';
+import type { Answered } from '../logic/waiting';
+import { askerName, cardRef } from '../logic/waiting';
 import { Ago } from './DetailParts';
 
 /** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change';
+export type InboxFilter = 'all' | 'change' | 'approval';
 
 const filters: ReadonlyArray<{ readonly value: InboxFilter; readonly label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'change', label: 'Changes' },
+  { value: 'approval', label: 'Approvals' },
 ];
 
 const Mark = ({
@@ -67,12 +74,43 @@ const RowStatus = ({
   );
 };
 
+/** The third line of a card's row: where it sits, then how it was answered. */
+const CardStatus = ({
+  asked,
+  answered,
+}: {
+  readonly asked: TaskView;
+  readonly answered: Answered | null;
+}): ReactElement => {
+  const projects = useProjects().data;
+  const project =
+    asked.projectId === null
+      ? 'No project'
+      : (projects?.find((one) => one.id === asked.projectId)?.name ?? `Project ${asked.projectId}`);
+  const ago = answered === null ? null : <Ago iso={answered.at} />;
+  return (
+    <span className="flex items-center gap-2 text-dim">
+      <span>
+        {cardRef(asked)} · {project} · Blocked
+      </span>
+      {answered?.outcome === 'approved' ? <Mark tone="ok">Approved {ago}</Mark> : null}
+      {answered?.outcome === 'rejected' ? <Mark tone="crit">Rejected {ago}</Mark> : null}
+      {answered?.outcome === 'moved' ? <Mark tone="dim">Moved on {ago}</Mark> : null}
+    </span>
+  );
+};
+
 interface ChangeListProps {
   readonly entries: ReadonlyArray<LibraryChangeEntry>;
+  /** The cards waiting on the owner, and the ones answered since the page opened. */
+  readonly cards: ReadonlyArray<TaskView>;
+  readonly answered: ReadonlyArray<Answered>;
+  /** Why the waiting cards could not be read, when they could not. */
+  readonly cardsProblem: string | null;
   /** The waiting requests an approval would refuse. */
   readonly staleIds: ReadonlySet<number>;
-  readonly selectedId: number | null;
-  readonly onSelect: (id: number) => void;
+  readonly selected: Selected | null;
+  readonly onSelect: (selected: Selected) => void;
   readonly filter: InboxFilter;
   readonly onFilterChange: (filter: InboxFilter) => void;
   readonly decidedOpen: boolean;
@@ -81,13 +119,17 @@ interface ChangeListProps {
 }
 
 /**
- * The left list: what waits on the user, then a folded "Decided" group holding what was approved,
- * rejected or replaced. Filter chips narrow both.
+ * The left list: what waits on the user (library changes and cards together, newest first), then
+ * a folded "Decided" group holding what was approved, rejected, replaced or answered elsewhere.
+ * Filter chips narrow both.
  */
 export const ChangeList = ({
   entries,
+  cards,
+  answered,
+  cardsProblem,
   staleIds,
-  selectedId,
+  selected,
   onSelect,
   filter,
   onFilterChange,
@@ -95,27 +137,47 @@ export const ChangeList = ({
   onDecidedOpenChange,
   scrollRef,
 }: ChangeListProps): ReactElement => {
-  // a library change is the only kind of item that exists, so each filter keeps every entry
-  const waiting = entries.filter((entry) => entry.status === 'pending');
-  const decided = entries.filter((entry) => entry.status !== 'pending');
-  const waitingAll = waiting.length;
+  const all = mergeItems(entries, cards, answered);
+  const waitingAll = all.open.length;
+  const count = (kind: InboxFilter): number =>
+    all.open.filter((item) => kind === 'all' || item.kind === kind).length;
+  const waiting = all.open.filter((item) => filter === 'all' || item.kind === filter);
+  const decided = all.decided.filter((item) => filter === 'all' || item.kind === filter);
 
-  const row = (entry: LibraryChangeEntry): ReactElement => (
-    <ListItem
-      key={entry.id}
-      title={
-        <span className="flex items-center gap-2">
-          <KindTag kind="change" />
-          <span className="truncate text-row font-semibold">{proposerName(entry)}</span>
-        </span>
-      }
-      trailing={<Ago iso={entry.createdAt} short />}
-      meta={<span className="text-ui leading-[1.35] text-prose">{changeSummary(entry)}</span>}
-      footer={<RowStatus entry={entry} stale={staleIds.has(entry.id)} />}
-      selected={entry.id === selectedId}
-      onSelect={() => onSelect(entry.id)}
-    />
-  );
+  const row = (item: InboxItem): ReactElement =>
+    item.kind === 'change' ? (
+      <ListItem
+        key={`change-${item.id}`}
+        title={
+          <span className="flex items-center gap-2">
+            <KindTag kind="change" />
+            <span className="truncate text-row font-semibold">{proposerName(item.entry)}</span>
+          </span>
+        }
+        trailing={<Ago iso={item.entry.createdAt} short />}
+        meta={
+          <span className="text-ui leading-[1.35] text-prose">{changeSummary(item.entry)}</span>
+        }
+        footer={<RowStatus entry={item.entry} stale={staleIds.has(item.id)} />}
+        selected={isSelected(item, selected)}
+        onSelect={() => onSelect({ kind: 'change', id: item.id })}
+      />
+    ) : (
+      <ListItem
+        key={`approval-${item.id}`}
+        title={
+          <span className="flex items-center gap-2">
+            <KindTag kind="approval" />
+            <span className="truncate text-row font-semibold">{askerName(item.asked)}</span>
+          </span>
+        }
+        trailing={<Ago iso={item.asked.statusChangedAt} short />}
+        meta={<span className="text-ui leading-[1.35] text-prose">{item.asked.title}</span>}
+        footer={<CardStatus asked={item.asked} answered={item.answered} />}
+        selected={isSelected(item, selected)}
+        onSelect={() => onSelect({ kind: 'approval', id: item.id })}
+      />
+    );
 
   return (
     <>
@@ -139,19 +201,26 @@ export const ChangeList = ({
             key={value}
             pressed={filter === value}
             onPressedChange={() => onFilterChange(value)}
-            {...(waitingAll > 0 ? { count: waitingAll } : {})}
+            {...(count(value) > 0 ? { count: count(value) } : {})}
           >
             {label}
           </FilterChip>
         ))}
       </div>
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto pb-2">
+        {cardsProblem === null ? null : (
+          <p role="alert" className="m-0 px-4 py-2.5 text-ui text-warn">
+            {cardsProblem}
+          </p>
+        )}
         {waiting.length > 0 ? (
           <ListBox aria-label="Waiting on you" className="gap-px">
             {waiting.map(row)}
           </ListBox>
         ) : (
-          <p className="m-0 px-4 py-5 text-ui text-dim">Nothing is waiting on you.</p>
+          <p className="m-0 px-4 py-5 text-ui text-dim">
+            {filter === 'all' ? 'Nothing is waiting on you.' : 'Nothing waiting in this kind.'}
+          </p>
         )}
         {decided.length > 0 ? (
           <>

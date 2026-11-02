@@ -1,4 +1,3 @@
-import type { LibraryChangeDetail } from '@shared/validation/LibraryChange';
 import type { ReactElement, Ref } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -6,10 +5,17 @@ import { Field } from '@/components/ui/Field';
 import { TextArea } from '@/components/ui/TextArea';
 import { cx } from '@/lib/cx';
 
-import { proposerName, staleHint } from '../logic/present';
-
 interface DetailFooterProps {
-  readonly detail: LibraryChangeDetail;
+  /** Who reads the note: named in its placeholder. */
+  readonly proposer: string;
+  /** What the actions do, beside them. */
+  readonly hint: string;
+  /** Approve is off, with the reason in `hint`. */
+  readonly approveOff: boolean;
+  /** What the approving button says; a delete says Delete. */
+  readonly approveWord?: string;
+  /** Approving a delete deletes: the button takes the danger look. */
+  readonly destructive?: boolean;
   /** A decision is on its way to the server. */
   readonly busy: boolean;
   /** The note field is open: the owner is writing why the request is rejected. */
@@ -25,11 +31,6 @@ interface DetailFooterProps {
 
 const actionButton = 'max-[760px]:flex-1 max-[760px]:py-[13px]';
 
-const idleHint = (detail: LibraryChangeDetail): string =>
-  detail.operation === 'delete'
-    ? 'Nothing is deleted until you approve. It cannot be undone.'
-    : 'Nothing applies until you approve.';
-
 /**
  * The actions of a waiting request, pinned under the detail: Reject and Approve (Delete, in the
  * danger look, for a delete request), or while
@@ -37,7 +38,11 @@ const idleHint = (detail: LibraryChangeDetail): string =>
  * stale request, with the reason beside it.
  */
 export const DetailFooter = ({
-  detail,
+  proposer,
+  hint,
+  approveOff,
+  approveWord = 'Approve',
+  destructive = false,
   busy,
   rejecting,
   note,
@@ -61,7 +66,7 @@ export const DetailFooter = ({
               rows={3}
               value={note}
               onChange={(event) => onNoteChange(event.target.value)}
-              placeholder={`What should ${proposerName(detail)} change or leave alone?`}
+              placeholder={`What should ${proposer} change or leave alone?`}
             />
           )}
         </Field>
@@ -82,7 +87,7 @@ export const DetailFooter = ({
     ) : (
       <div className="flex items-center justify-end gap-2">
         <span id="approve-hint" className="flex-1 text-label text-dim max-[760px]:hidden">
-          {detail.stale ? staleHint(detail) : idleHint(detail)}
+          {hint}
         </span>
         <Button
           ref={rejectRef}
@@ -99,13 +104,12 @@ export const DetailFooter = ({
             actionButton,
             'disabled:bg-surface-2 disabled:text-dim disabled:opacity-100! disabled:ring-1 disabled:ring-line disabled:ring-inset',
           )}
-          // approving a delete deletes: it looks and reads like the danger it is
-          variant={detail.operation === 'delete' ? 'danger' : 'primary'}
-          disabled={busy || detail.stale}
-          aria-describedby={detail.stale ? 'approve-hint' : undefined}
+          variant={destructive ? 'danger' : 'primary'}
+          disabled={busy || approveOff}
+          aria-describedby={approveOff ? 'approve-hint' : undefined}
           onClick={onApprove}
         >
-          {detail.operation === 'delete' ? 'Delete' : 'Approve'}
+          {approveWord}
         </Button>
       </div>
     )}

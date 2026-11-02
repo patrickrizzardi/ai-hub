@@ -7,10 +7,13 @@ import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 
-import { useChanges, useStaleIds } from './api/queries';
+import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
+import { ApprovalDetail } from './components/ApprovalDetail';
 import { ChangeDetail } from './components/ChangeDetail';
 import type { InboxFilter } from './components/ChangeList';
 import { ChangeList } from './components/ChangeList';
+import type { Selected } from './logic/items';
+import { findApproval, mergeItems } from './logic/items';
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -29,11 +32,16 @@ const onPhone = (): boolean =>
  */
 export const InboxPage = (): ReactElement => {
   const changes = useChanges();
+  const cards = useWaiting();
+  const answered = useAnswered();
   const entries = changes.data ?? [];
-  const waiting = entries.filter((entry) => entry.status === 'pending');
-  const staleIds = useStaleIds(waiting.map((entry) => entry.id));
+  const waitingCards = cards.data ?? [];
+  const items = mergeItems(entries, waitingCards, answered);
+  const staleIds = useStaleIds(
+    entries.filter((entry) => entry.status === 'pending').map((entry) => entry.id),
+  );
 
-  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selected, setSelected] = useState<Selected | null>(null);
   const [view, setView] = useState<'list' | 'detail'>('list');
   const [filter, setFilter] = useState<InboxFilter>('all');
   const [decidedOpen, setDecidedOpen] = useState(false);
@@ -43,10 +51,15 @@ export const InboxPage = (): ReactElement => {
   const listRef = useRef<HTMLDivElement>(null);
   const cameBack = useRef(false);
 
-  const firstWaiting = waiting[0]?.id ?? null;
+  const [first] = items.open;
+  const firstKind = first?.kind ?? null;
+  const firstId = first?.id ?? null;
   useEffect(() => {
-    setSelectedId((held) => held ?? firstWaiting);
-  }, [firstWaiting]);
+    setSelected(
+      (held) =>
+        held ?? (firstKind === null || firstId === null ? null : { kind: firstKind, id: firstId }),
+    );
+  }, [firstKind, firstId]);
 
   useEffect(() => {
     if (view === 'list' && cameBack.current) {
@@ -55,10 +68,61 @@ export const InboxPage = (): ReactElement => {
     }
   }, [view]);
 
-  const open = (id: number): void => {
-    setSelectedId(id);
+  const open = (next: Selected): void => {
+    setSelected(next);
     setView('detail');
     setFocusTitle(onPhone());
+  };
+
+  const goBack = (): void => {
+    cameBack.current = true;
+    setView('list');
+  };
+  const card = findApproval([...items.open, ...items.decided], selected);
+
+  const renderDetail = (): ReactElement => {
+    if (selected === null) {
+      return (
+        <EmptyState
+          className="m-auto"
+          title="Nothing is waiting on you"
+          description="A change an agent proposes to an agent, rule or runbook, or a card waiting on your answer, shows up here."
+        />
+      );
+    }
+    if (selected.kind === 'change') {
+      return (
+        <ChangeDetail
+          key={`change-${selected.id}`}
+          id={selected.id}
+          layout={layout}
+          onLayoutChange={setLayout}
+          focusTitle={focusTitle}
+          onBack={goBack}
+          onOpen={(id) => open({ kind: 'change', id })}
+          onDecided={() => setDecidedOpen(true)}
+        />
+      );
+    }
+    if (card === undefined) {
+      return (
+        <EmptyState
+          className="m-auto"
+          title="This card is not waiting on you"
+          description="It was answered, or it is not in the Inbox any more."
+        />
+      );
+    }
+    return (
+      <ApprovalDetail
+        key={`approval-${selected.id}`}
+        task={card.asked}
+        answered={card.answered}
+        focusTitle={focusTitle}
+        onBack={goBack}
+        onDecided={() => setDecidedOpen(true)}
+      />
+    );
   };
 
   return (
@@ -75,8 +139,11 @@ export const InboxPage = (): ReactElement => {
         {changes.isSuccess ? (
           <ChangeList
             entries={entries}
+            cards={waitingCards}
+            answered={answered}
+            cardsProblem={cards.isError ? 'The cards waiting on you did not load.' : null}
             staleIds={staleIds}
-            selectedId={selectedId}
+            selected={selected}
             onSelect={open}
             filter={filter}
             onFilterChange={setFilter}
@@ -87,27 +154,7 @@ export const InboxPage = (): ReactElement => {
         ) : null}
       </Panel>
       <Panel aria-label="Selected item" className={cx(view === 'list' && 'max-[760px]:hidden')}>
-        {selectedId === null ? (
-          <EmptyState
-            className="m-auto"
-            title="Nothing is waiting on you"
-            description="A change an agent proposes to an agent, rule or runbook shows up here for your approval."
-          />
-        ) : (
-          <ChangeDetail
-            key={selectedId}
-            id={selectedId}
-            layout={layout}
-            onLayoutChange={setLayout}
-            focusTitle={focusTitle}
-            onBack={() => {
-              cameBack.current = true;
-              setView('list');
-            }}
-            onOpen={open}
-            onDecided={() => setDecidedOpen(true)}
-          />
-        )}
+        {renderDetail()}
       </Panel>
     </Regions>
   );
