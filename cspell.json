@@ -58,6 +58,8 @@
     "dragonflydb", // the Dragonfly image's registry path
     "fkey", // Postgres's default name suffix for a foreign key constraint
     "openvscode", // openvscode-server, the in-browser editor (docs/design/ui-standards.md)
+    "fsmonitor", // git's core.fsmonitor and diff's --no-textconv, which the workspace reads switch off (git.ts)
+    "textconv",
     "fsecret", // what `%2fsecret` leaves once the encoded slash is cut (a hook-matching example)
     "plpgsql", // Postgres's procedural language
     "timestamptz", // Postgres's timestamp-with-time-zone type, as a cast (modelCalls.ts)

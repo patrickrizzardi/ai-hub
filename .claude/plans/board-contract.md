@@ -14,7 +14,7 @@ The order of the flow, used by the dependency gate: backlog < queued < inProgres
 inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
 dependency.
 
-## Tables (migration 52)
+## Tables (migrations 52 and 54)
 
 All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
 keys, as in migration 50.
@@ -35,8 +35,11 @@ their body, and `GET /plans/:id` returns the body.
   inProgress
 - `exitTest` (text, null), `links` (text[], contract and schema paths or urls)
 - `blockedBy` (`lead` | `patrick`, null unless blocked), `blockedReason` (text, null)
-- `trigger` (parked only): `triggerKind` (`text` | `cardDone`), `triggerText`, `triggerTaskId`
-  (for cardDone), `triggerFiredAt`
+- `trigger` (parked only): `triggerKind` (`text` | `cardDone` | `date` | `fileChange`),
+  `triggerText` (the text trigger's text, an optional note on the others), `triggerTaskId` (for
+  cardDone), `triggerAt` (for date), `triggerPath` (for fileChange), `triggerSinceSha` (for
+  fileChange: main's sha in the project workspace when the trigger was set; server-only, never on
+  the wire), `triggerFiredAt`
 - `dependencyFlag` (bool): true when a dependency fell back below the gate after this card was
   accepted; shown as a "dependency reopened" chip
 - `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
@@ -77,6 +80,13 @@ agentId, name } | null`: who made the latest move into blocked, set only while t
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
   projectId, planId, assignedAgentId, exitTest, links, dependsOn, trigger. It returns the task.
+  `trigger` is null (clears it) or one of `{ kind: 'text', text }`, `{ kind: 'cardDone', taskId,
+text? }`, `{ kind: 'date', at, text? }` (`at` an ISO time with its zone) and
+  `{ kind: 'fileChange', path, text? }` (`path` relative to the repository root: a file, a folder,
+  or a glob). A fileChange trigger needs the card in a project whose workspace is ready (400
+  otherwise, and when the project already has 200 cards waiting on file triggers), and a card
+  holding an unfired one refuses a `projectId` change that does not also set or clear `trigger`
+  (400). A date the calendar lacks (`2026-02-31T…`) is a 400. Task views carry `triggerAt` and `triggerPath`.
 - `POST /tasks/:id/move` takes `{ version, to, reason?, blockedBy?, decision? }` and returns the
   task. Reason is required for blocked; `blockedBy` defaults to `lead` and is `patrick` only when
   the mover asks for it. `decision` (`approved` | `rejected`) is the owner's answer to a
@@ -123,8 +133,15 @@ one of these holds:
 
 - **Dependency drop:** a dependency falling below the gate sets `dependencyFlag` on accepted
   dependents and wakes their watchers. Nothing moves.
-- **Parked trigger:** a `cardDone` trigger fires when its card reaches done. The parked card moves
-  to backlog with `triggerFiredAt` set.
+- **Parked trigger:** a `cardDone` trigger fires when its card reaches done (at once if it is done
+  when set). A `date` trigger fires once `at` has come (at once if it is past when set). A
+  `fileChange` trigger fires when a commit touching its path is on the main branch of the card's
+  project workspace and was not when the trigger was set: main is the branch origin/HEAD names,
+  else main, else master, else HEAD's branch; a folder path matches everything under it, and a glob
+  is Bun.Glob's. The hub never fetches, so a commit on GitHub counts once it is in the workspace's
+  main. Date and file triggers are found by a hub sweep every 30 seconds. Whatever the kind, the
+  parked card moves to backlog with `triggerFiredAt` set, a hub history line, a `task` frame and
+  its watchers woken. Parking again a card whose date or file trigger fired clears that trigger.
 - **History:** every status change writes one taskEvents row; a move's reason is its note.
 - **Answering a wait:** when the owner moves a `blockedBy: patrick` card out of blocked, the session
   that moved it into blocked gets it back (`acceptedSessionId`, when that session still exists
@@ -140,7 +157,7 @@ one of these holds:
 | `read_task`         | One card in full: deps with their status, todos, notes, history                                                  |
 | `accept_task`       | The accept move above                                                                                            |
 | `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles)                              |
-| `update_task`       | Fields, plus todo add, tick and reorder                                                                          |
+| `update_task`       | Fields (trigger included, all four kinds), plus todo add, tick and reorder                                       |
 | `create_task`       | A new card (backlog by default)                                                                                  |
 | `create_plan`       | A light plan row                                                                                                 |
 | `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                       |
@@ -154,7 +171,8 @@ silently overwrites the other's notes.
 changes them only as a lead: `assignedAgentId` only when its delegate reach covers both the current
 assignee (if any) and the new one, and `dependsOn` only when its delegate reach covers the card's
 assignee (or it created the still-unassigned card), naming only cards it already sees. An
-assignee never edits its own card's `dependsOn`. The same rules bind `create_task`.
+assignee never edits its own card's `dependsOn`. The same rules bind `create_task`. A `cardDone`
+trigger set by an agent names only a card it sees; the other trigger kinds name no card.
 
 **Visibility.** With `boardScope: reach`, the caller sees cards it created, cards assigned to it, their dependencies,
 cards assigned to agents in its delegate reach, and cards in statuses it holds grants on. With
@@ -177,5 +195,6 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
 
 ## Not in this contract
 
-- Mechanical triggers other than `cardDone`, the planning tool, flow templates, and board styles
-  other than kanban.
+- Mechanical triggers other than `cardDone`, `date` and `fileChange`, the owner's UI for setting
+  date and file triggers (parked), the planning tool, flow templates, and board styles other than
+  kanban.

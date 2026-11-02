@@ -41,8 +41,9 @@ const isDirectory = async (path: string): Promise<boolean> => {
 };
 
 // The folder a launch in this project runs in, or null while it has none to launch in: a clone
-// still running or failed, a path outside PROJECTS_ROOT, or a directory that is gone.
-const launchCwd = async (project: {
+// still running or failed, a path outside PROJECTS_ROOT, or a directory that is gone. The board's
+// file triggers (board/triggers.ts) read a workspace only where this answers a folder.
+export const launchCwd = async (project: {
   status: string;
   workspacePath: string | null;
 }): Promise<string | null> => {

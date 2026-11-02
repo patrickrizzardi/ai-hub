@@ -1,3 +1,4 @@
+import { startTriggerSweep } from './modules/board/triggers';
 import { startCountWorker } from './modules/library/countWorker';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
@@ -20,3 +21,5 @@ await restoreHandovers();
 const app = await createApp();
 await app.listen();
 startCountWorker();
+// parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
+startTriggerSweep();

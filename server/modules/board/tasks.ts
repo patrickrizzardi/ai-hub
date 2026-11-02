@@ -12,6 +12,7 @@ import type {
   TaskCreate,
   TaskFields,
   TaskTodoView,
+  TaskTrigger,
   TaskUpdate,
   TaskView,
 } from '../../../shared/validation/Board';
@@ -20,14 +21,16 @@ import { assertMayAssign, assertMayDepend, assertMayEdit } from './permission';
 import type { MoveActor } from './permission';
 import { applyTodoChanges, publishTodos } from './todos';
 import type { TodoChanges } from './todos';
+import { assertFileTriggerRoom, prepareFileTrigger } from './triggers';
+import type { PreparedFileTrigger } from './triggers';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
 import {
   assertVersion,
   defined,
+  fireTrigger,
   inBoardTransaction,
   lockTask,
-  setStatus,
   taskConflict,
 } from './write';
 import type { Write } from './write';
@@ -44,7 +47,15 @@ import type { Write } from './write';
  * make a cycle.
  *
  * A trigger can be set only while the card is parked; null clears it. A cardDone trigger names
- * another of the user's cards.
+ * another of the user's cards. A date trigger holds its time; a fileChange trigger holds its path
+ * and the sha the project workspace's main pointed at as it was set, and needs the card in a project
+ * whose workspace is ready, the project this same write sets included. That sha is read before the
+ * write's transaction opens (triggers.ts prepareFileTrigger), so no git process runs under the
+ * card's lock; the write refuses with 409 when the card's project changed in between, and with 400
+ * when the project already holds its cap of waiting file triggers. A cardDone trigger whose card is done, or a date trigger whose time has
+ * passed, fires as it is set (write.ts fireTrigger). A card holding an unfired fileChange trigger refuses a
+ * projectId change that does not also set or clear the trigger, since the since-sha belongs to the
+ * old project's workspace.
  */
 
 type Count = (options: {
@@ -188,69 +199,115 @@ export const createTask = async (
     return viewOfTask(userId, task, write.transaction);
   });
 
+const NO_TRIGGER = {
+  triggerKind: null,
+  triggerText: null,
+  triggerTaskId: null,
+  triggerAt: null,
+  triggerPath: null,
+  triggerSinceSha: null,
+  triggerFiredAt: null,
+} satisfies Partial<TaskAttributes>;
+
+/*
+ * The trigger columns for `trigger` on the parked card, after its checks, and the history line it
+ * fires with at once when it is met already (null when it waits). `projectId` is the card's project
+ * as this write leaves it, and `prepared` the workspace read made for a file trigger.
+ */
+const triggerValues = async (
+  write: Write,
+  task: Task,
+  trigger: TaskTrigger,
+  { projectId, prepared }: { projectId: number | null; prepared: PreparedFileTrigger | null },
+): Promise<{ values: Partial<TaskAttributes>; firesNow: string | null }> => {
+  if (task.status !== 'parked') {
+    throw new BoardError('Only a parked card has a trigger', 'invalid');
+  }
+  const base = { ...NO_TRIGGER, triggerKind: trigger.kind, triggerText: trigger.text ?? null };
+  if (trigger.kind === 'text') return { values: base, firesNow: null };
+  if (trigger.kind === 'cardDone') {
+    if (trigger.taskId === task.id) {
+      throw new BoardError('A card cannot wait on itself', 'invalid');
+    }
+    await ownedBy(write, async (o) => Task.count(o), trigger.taskId, 'Card');
+    const target = await Task.findByPk(trigger.taskId, {
+      attributes: ['status'],
+      transaction: write.transaction,
+    });
+    return {
+      values: { ...base, triggerTaskId: trigger.taskId },
+      firesNow: target?.status === 'done' ? `Card #${trigger.taskId} reached done` : null,
+    };
+  }
+  if (trigger.kind === 'date') {
+    const at = new Date(trigger.at);
+    if (Number.isNaN(at.getTime())) throw new BoardError('That time is not valid', 'invalid');
+    return {
+      values: { ...base, triggerAt: at },
+      firesNow: at <= new Date() ? `The trigger time ${at.toISOString()} came` : null,
+    };
+  }
+  if (prepared === null || prepared.projectId !== projectId) {
+    throw await taskConflict(write, task, "The card's project changed while its trigger was set");
+  }
+  await assertFileTriggerRoom(write, prepared.projectId, task.id);
+  return {
+    values: { ...base, triggerPath: trigger.path, triggerSinceSha: prepared.since },
+    firesNow: null,
+  };
+};
+
 // Writes `fields` onto the locked card after the checks of the file header, and bumps its version.
-const applyFields = async (write: Write, task: Task, input: TaskFields): Promise<void> => {
+// `prepared` is the workspace read for a file trigger in `input`, made before the transaction.
+const applyFields = async (
+  write: Write,
+  task: Task,
+  input: TaskFields,
+  prepared: PreparedFileTrigger | null,
+): Promise<void> => {
   await assertRefs(write, input);
   const { dependsOn, trigger, ...fields } = input;
   const values: Partial<TaskAttributes> = defined(fields);
-  let alreadyDone: number | null = null;
-  if (trigger !== undefined) {
-    if (trigger === null) {
-      Object.assign(values, {
-        triggerKind: null,
-        triggerText: null,
-        triggerTaskId: null,
-        triggerFiredAt: null,
-      });
-    } else {
-      if (task.status !== 'parked') {
-        throw new BoardError('Only a parked card has a trigger', 'invalid');
-      }
-      if (trigger.kind === 'cardDone') {
-        if (trigger.taskId === task.id) {
-          throw new BoardError('A card cannot wait on itself', 'invalid');
-        }
-        await ownedBy(write, async (o) => Task.count(o), trigger.taskId, 'Card');
-        const target = await Task.findByPk(trigger.taskId, {
-          attributes: ['status'],
-          transaction: write.transaction,
-        });
-        if (target?.status === 'done') alreadyDone = trigger.taskId;
-      }
-      Object.assign(values, {
-        triggerKind: trigger.kind,
-        triggerText: trigger.text ?? null,
-        triggerTaskId: trigger.kind === 'cardDone' ? trigger.taskId : null,
-        triggerFiredAt: null,
-      } satisfies Partial<TaskAttributes>);
-    }
+  const projectId = fields.projectId === undefined ? task.projectId : fields.projectId;
+  if (
+    task.triggerKind === 'fileChange' &&
+    task.triggerFiredAt === null &&
+    projectId !== task.projectId &&
+    trigger === undefined
+  ) {
+    throw new BoardError(
+      "This card's file trigger watches its current project's workspace: set a new trigger or clear it along with the project change",
+      'invalid',
+    );
+  }
+  let firesNow: string | null = null;
+  if (trigger === null) Object.assign(values, NO_TRIGGER);
+  if (trigger !== undefined && trigger !== null) {
+    const set = await triggerValues(write, task, trigger, { projectId, prepared });
+    Object.assign(values, set.values);
+    ({ firesNow } = set);
   }
   if (dependsOn !== undefined) await setDependencies(write, task, dependsOn);
   await task.update({ ...values, version: task.version + 1 }, { transaction: write.transaction });
   write.changed.add(task.id);
-  // the card it waits on is done already, so its trigger fires as it is set
-  if (alreadyDone !== null) {
-    await setStatus(write, task, {
-      to: 'backlog',
-      actor: { kind: 'hub' },
-      note: `Card #${alreadyDone} reached done`,
-      fired: true,
-    });
-  }
+  // the trigger is met already (its card done, its time past), so it fires as it is set
+  if (firesNow !== null) await fireTrigger(write, task, firesNow);
 };
 
 export const updateTask = async (
   userId: number,
   taskId: number,
   input: TaskUpdate,
-): Promise<TaskView> =>
-  inBoardTransaction(userId, async (write) => {
+): Promise<TaskView> => {
+  const { version, ...fields } = input;
+  const prepared = await prepareFileTrigger(userId, taskId, fields);
+  return inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
-    await assertVersion(write, task, input.version);
-    const { version: _version, ...fields } = input;
-    await applyFields(write, task, fields);
+    await assertVersion(write, task, version);
+    await applyFields(write, task, fields, prepared);
     return viewOfTask(userId, task, write.transaction);
   });
+};
 
 export interface AgentTaskChanges {
   // the version the agent last read; required with `notes`, ignored without
@@ -273,6 +330,13 @@ export const updateTaskAsAgent = async (
   taskId: number,
   changes: AgentTaskChanges,
 ): Promise<{ task: TaskView; todos: Array<TaskTodoView> }> => {
+  // the workspace read comes after the visibility check, so an unseen card says nothing about its
+  // project
+  let prepared: PreparedFileTrigger | null = null;
+  if (changes.fields.trigger?.kind === 'fileChange') {
+    await assertSees(userId, actor.agentId, taskId);
+    prepared = await prepareFileTrigger(userId, taskId, changes.fields);
+  }
   const result = await inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
     await assertSees(userId, actor.agentId, taskId);
@@ -283,8 +347,8 @@ export const updateTaskAsAgent = async (
       const assignee = assignedAgentId === undefined ? task.assignedAgentId : assignedAgentId;
       await assertMayDepend(write, actor, { task, assignee }, dependsOn);
     }
-    // A trigger may wait only on a card the agent sees, or its firing would say whether an unseen
-    // card is done.
+    // A cardDone trigger may wait only on a card the agent sees, or its firing would say whether an
+    // unseen card is done. The other kinds name no card.
     const { trigger } = changes.fields;
     if (trigger?.kind === 'cardDone') await assertSees(userId, actor.agentId, trigger.taskId);
     if (changes.fields.notes !== undefined) {
@@ -303,7 +367,7 @@ export const updateTaskAsAgent = async (
       }
     }
     if (Object.keys(defined(changes.fields)).length > 0) {
-      await applyFields(write, task, changes.fields);
+      await applyFields(write, task, changes.fields, prepared);
     }
     const todos = await applyTodoChanges(write, task.id, changes.todos);
     return { task: await viewOfTask(userId, task, write.transaction), todos };

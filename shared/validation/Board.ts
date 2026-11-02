@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /*
- * The task board (migration 52; server/modules/board/). Cards (tasks) move through one fixed
+ * The task board (migrations 52 and 54; server/modules/board/). Cards (tasks) move through one fixed
  * status vocabulary; plans group them; todos are a worker's own steps on a card. Every row belongs
  * to the signed-in user, and another user's row answers 404 like a missing one. Dates are ISO text
  * on the wire. Every write answers with the whole row, which the client swaps into its state
@@ -13,7 +13,8 @@ import * as v from 'valibot';
  *   GET    /board/waiting               TaskView[]: cards blocked on Patrick, newest statusChangedAt first
  *   GET    /tasks/:id/history           TaskEventView[], oldest first
  *   POST   /tasks                       TaskView; TaskCreateSchema
- *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`)
+ *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`); `trigger`
+ *                                       is text, cardDone, date or fileChange (TaskTriggerSchema)
  *   POST   /tasks/:id/move              TaskView; TaskMoveSchema (carries `version`)
  *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
@@ -35,8 +36,13 @@ import * as v from 'valibot';
  * and `blockedBy` is 'lead' unless the body says 'patrick'. The owner moving a blockedBy 'patrick'
  * card to inProgress must send `decision` ('approved' | 'rejected'; rejected needs `reason`, the
  * note), and `decision` on any other move is a 400. Moving to parked needs no trigger; the
- * trigger is set with PATCH while the card is parked. A parked card whose cardDone trigger card
- * reaches done moves to backlog with triggerFiredAt set.
+ * trigger is set with PATCH while the card is parked. A parked card whose trigger fires moves to
+ * backlog with triggerFiredAt set: a cardDone trigger when its card reaches done (at once if it
+ * is done already), a date trigger once `at` has come (at once if it is past when set, else on the
+ * hub's sweep, every 30 seconds), and a fileChange trigger when a commit touching `path` lands on
+ * the main branch of the card's project workspace after the trigger was set (on the sweep). A
+ * fileChange trigger needs the card to be in a project whose workspace is ready (400 otherwise),
+ * and a card holding one refuses a projectId change that does not also set or clear the trigger.
  *
  * Socket: rowUpdated kinds task (TaskView), taskTodo (TaskTodoView), taskTodoRemoved
  * (TaskTodoRemoved) and boardPlan (BoardPlanView, without the body), for every row a write changed, including the
@@ -80,7 +86,7 @@ export const meetsGate = (status: TaskStatus, gate: DependencyGate): boolean => 
 
 export const blockedByValues = ['lead', 'patrick'] as const;
 export const decisions = ['approved', 'rejected'] as const;
-export const triggerKinds = ['text', 'cardDone'] as const;
+export const triggerKinds = ['text', 'cardDone', 'date', 'fileChange'] as const;
 export const actorKinds = ['owner', 'agent', 'hub'] as const;
 export const watchKinds = ['task', 'plan'] as const;
 export const boardScopes = ['reach', 'all'] as const;
@@ -99,12 +105,67 @@ const ShortTextSchema = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'),
 const LinksSchema = v.pipe(v.array(ShortTextSchema), v.maxLength(100));
 const DependsOnSchema = v.pipe(v.array(IdSchema), v.maxLength(200));
 
-// A parked card's trigger: free text for a person to judge, or "this card reached done".
+/*
+ * What a fileChange trigger watches: a path relative to the repository root, or a Bun.Glob pattern
+ * (`*` stays inside one folder, `**` crosses folders). A path names a file or a folder, and a folder
+ * matches everything under it. No leading slash, no backslash, no `.` or `..` segment.
+ */
+export const TriggerPathSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'Required'),
+  v.maxLength(1000),
+  v.check((path) => !path.startsWith('/'), 'A path is relative to the repository root'),
+  v.check(
+    (path) =>
+      !/[\\\0]/.test(path) && !path.split('/').some((part) => part === '.' || part === '..'),
+    'A path may not hold a backslash or a . or .. segment',
+  ),
+);
+
+// Whether an ISO time's date and clock fields name a real moment: 2026-02-31 or 24:30 parse in
+// JavaScript by rolling over into the next month or day, so the fields are checked to come back
+// unchanged.
+const isCalendarTime = (text: string): boolean => {
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(text);
+  if (match === null) return false;
+  const [year, month, day, hour, minute, second] = match
+    .slice(1)
+    .map((field) => Number.parseInt(field, 10) || 0);
+  const moment = new Date(
+    Date.UTC(year ?? 0, (month ?? 1) - 1, day ?? 0, hour ?? 0, minute ?? 0, second ?? 0),
+  );
+  return (
+    moment.getUTCFullYear() === year &&
+    moment.getUTCMonth() === (month ?? 1) - 1 &&
+    moment.getUTCDate() === day &&
+    moment.getUTCHours() === hour &&
+    moment.getUTCMinutes() === minute &&
+    moment.getUTCSeconds() === second
+  );
+};
+
+// A parked card's trigger: free text for a person to judge, "this card reached done", "this time
+// has come", or "a commit touching this path landed on the project's main branch".
 export const TaskTriggerSchema = v.variant('kind', [
   v.object({ kind: v.literal('text'), text: ShortTextSchema }),
   v.object({
     kind: v.literal('cardDone'),
     taskId: IdSchema,
+    text: v.optional(ShortTextSchema),
+  }),
+  v.object({
+    kind: v.literal('date'),
+    at: v.pipe(
+      v.string(),
+      v.isoTimestamp('An ISO time, such as 2026-11-02T09:00:00Z'),
+      v.check(isCalendarTime, 'That date does not exist'),
+    ),
+    text: v.optional(ShortTextSchema),
+  }),
+  v.object({
+    kind: v.literal('fileChange'),
+    path: TriggerPathSchema,
     text: v.optional(ShortTextSchema),
   }),
 ]);
@@ -239,6 +300,10 @@ export const TaskViewSchema = v.object({
   triggerKind: v.nullable(v.picklist(triggerKinds)),
   triggerText: v.nullable(v.string()),
   triggerTaskId: v.nullable(v.number()),
+  // a date trigger's time, ISO
+  triggerAt: v.nullable(v.string()),
+  // a fileChange trigger's path or glob
+  triggerPath: v.nullable(v.string()),
   triggerFiredAt: v.nullable(v.string()),
   dependencyFlag: v.boolean(),
   dependsOn: v.array(v.number()),

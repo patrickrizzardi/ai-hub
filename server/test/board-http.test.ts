@@ -278,15 +278,30 @@ describe('POST /tasks and PATCH /tasks/:id', () => {
     expect(body.current).toMatchObject({ id: task.id, title: 'write it', version: 2 });
   });
 
-  // Bug caught: a trigger accepted on a card that is not parked.
-  test('a trigger on a card that is not parked answers 400', async () => {
+  // Bug caught: a trigger accepted on a card that is not parked, a file trigger on a card with no
+  // project (no workspace to read) or with a path that climbs out of the repository, or a date
+  // that is not an ISO time with its zone or names a day the calendar lacks (which JavaScript
+  // would roll into March).
+  test.each<[string, boolean, unknown]>([
+    ['text on a card that is not parked', false, { kind: 'text', text: 'someday' }],
+    ['fileChange on a card with no project', true, { kind: 'fileChange', path: 'src' }],
+    ['fileChange with a path out of the repository', true, { kind: 'fileChange', path: '../x' }],
+    ['fileChange with an absolute path', true, { kind: 'fileChange', path: '/etc' }],
+    ['date with no zone', true, { kind: 'date', at: '2026-11-02T09:00:00' }],
+    ['date that does not exist', true, { kind: 'date', at: '2026-02-31T09:00:00Z' }],
+  ])('a trigger of %s answers 400', async (_name, parked, trigger) => {
     const user = await h.newUser();
-    const task = await newCard(user);
-    const notParked = await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, {
-      version: 1,
-      trigger: { kind: 'text', text: 'someday' },
+    let task = await newCard(user);
+    if (parked) {
+      task = (
+        await h.api(user, 'POST', `${api}/tasks/${task.id}/move`, { version: 1, to: 'parked' })
+      ).json;
+    }
+    const refused = await h.api(user, 'PATCH', `${api}/tasks/${task.id}`, {
+      version: task.version,
+      trigger,
     });
-    expect(notParked.status).toBe(400);
+    expect(refused.status).toBe(400);
   });
 
   // Bug caught: a PATCH with nothing to change bumping the version.

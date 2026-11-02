@@ -149,6 +149,8 @@ export const viewsOfTasks = async (
       triggerKind: task.triggerKind,
       triggerText: task.triggerText,
       triggerTaskId: task.triggerTaskId,
+      triggerAt: task.triggerAt === null ? null : task.triggerAt.toISOString(),
+      triggerPath: task.triggerPath,
       triggerFiredAt: task.triggerFiredAt === null ? null : task.triggerFiredAt.toISOString(),
       dependencyFlag: task.dependencyFlag,
       dependsOn: dependsOn.get(task.id) ?? [],
