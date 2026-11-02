@@ -11,6 +11,7 @@ import {
   isReady,
   openDependencies,
   stepsProgress,
+  triggerKindWord,
   triggerText,
   unlockCount,
 } from '../logic/model';
@@ -82,7 +83,7 @@ const StateLine = ({ task }: { readonly task: TaskView }): ReactElement | null =
     return (
       <div className="grid gap-[3px] rounded-[2px] bg-surface-2 px-2 py-1.5 text-small leading-[1.4] text-dim">
         <span className="font-mono text-[10px] leading-none font-medium tracking-[0.06em] text-st-parked uppercase">
-          Trigger · {task.triggerKind === 'cardDone' ? 'when a card is done' : 'a sentence'}
+          Trigger · {triggerKindWord(task.triggerKind)}
         </span>
         {triggerText(task)}
       </div>

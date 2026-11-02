@@ -12,6 +12,9 @@ import {
   loopPath,
   openDependencies,
   runsInParallel,
+  triggerEditable,
+  triggerKindWord,
+  triggerText,
   unlockCount,
 } from './model';
 
@@ -147,4 +150,26 @@ test('closed cards list newest first, and lanes end with the cards that have no 
     [2, 1],
     [null, 1],
   ]);
+});
+
+// Bug: a parked card whose trigger is a date or a file change shows an empty trigger box (the board
+// only knew a sentence and a card), and offers an editor that cannot edit it. Tier: Medium (what a
+// parked card says brings it back).
+test('a date and a file-change trigger read as sentences, and only a sentence or a card is editable', () => {
+  const date = makeTask(1, {
+    status: 'parked',
+    triggerKind: 'date',
+    triggerAt: '2026-12-01T09:00:00.000Z',
+  });
+  const file = makeTask(2, {
+    status: 'parked',
+    triggerKind: 'fileChange',
+    triggerPath: 'docs/contracts/*.md',
+  });
+  expect(triggerText(date)).toMatch(/^On .*2026|^On .*Dec/);
+  expect(triggerText(file)).toBe('When docs/contracts/*.md changes');
+  expect(triggerKindWord('date')).toBe('a date');
+  expect(
+    ['text', 'cardDone', 'date', 'fileChange'].map((kind) => triggerEditable(kind as never)),
+  ).toEqual([true, true, false, false]);
 });

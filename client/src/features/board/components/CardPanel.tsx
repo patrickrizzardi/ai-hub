@@ -9,7 +9,7 @@ import { isWaiting } from '@/lib/cards';
 
 import { useHistory } from '../api/queries';
 import type { Agent, Project } from '../../library/api/types';
-import { stepsOf, triggerText } from '../logic/model';
+import { stepsOf, triggerEditable, triggerKindWord, triggerText } from '../logic/model';
 import type { CardDrafts } from '../useCardDrafts';
 import { useCardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';
@@ -58,17 +58,23 @@ const StateNote = ({
     return (
       <div className="grid gap-[3px] rounded-[2px] bg-surface-2 px-2 py-1.5 text-small leading-[1.4] text-dim">
         <span className="font-mono text-[10px] leading-none font-medium tracking-[0.06em] text-st-parked uppercase">
-          Trigger · {task.triggerKind === 'cardDone' ? 'when a card is done' : 'a sentence'}
+          Trigger · {triggerKindWord(task.triggerKind)}
         </span>
         {triggerText(task)}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="justify-self-start px-0! py-0.5!"
-          onClick={onEditTrigger}
-        >
-          Edit trigger
-        </Button>
+        {triggerEditable(task.triggerKind) ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="justify-self-start px-0! py-0.5!"
+            onClick={onEditTrigger}
+          >
+            Edit trigger
+          </Button>
+        ) : (
+          <span className="text-meta text-faint">
+            This kind is set through the API or an agent; the board shows it as it is.
+          </span>
+        )}
       </div>
     );
   }

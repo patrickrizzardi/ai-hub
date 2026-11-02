@@ -1292,7 +1292,8 @@
 - **What** — The backend takes `date` and `fileChange` triggers on a parked card (migration 54,
   `server/modules/board/triggers.ts`), through `PATCH /tasks/:id` and the agents' `update_task`, and
   task views carry `triggerAt` and `triggerPath`. The board UI has no editor for them: the owner sets
-  one only through the API, and a card holding one shows no time or path on its face.
+  one only through the API. A card holding one shows it read-only ("On <date>", "When <path>
+  changes") with no Edit trigger button.
 - **Why deferred** — The frontend chat owns the board UI and is still catching up to the contract;
   a trigger editor needs its own approved mockup (a time picker, a path field with the folder and
   glob rules, the 400s it shows), which a backend round cannot make.

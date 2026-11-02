@@ -24,6 +24,8 @@ export const makeTask = (id: number, over: Partial<TaskView> = {}): TaskView => 
   triggerKind: null,
   triggerText: null,
   triggerTaskId: null,
+  triggerAt: null,
+  triggerPath: null,
   triggerFiredAt: null,
   dependencyFlag: false,
   dependsOn: [],

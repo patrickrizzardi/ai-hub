@@ -4,10 +4,13 @@ import type {
   TaskStatus,
   TaskTodoView,
   TaskView,
+  TriggerKind,
 } from '@shared/validation/Board';
 import { meetsGate } from '@shared/validation/Board';
 
 import { isWaiting } from '@/lib/cards';
+
+import { dateTimeLabel } from './time';
 
 /* The board's vocabulary and every derived fact about a set of cards, as pure functions. */
 
@@ -83,10 +86,34 @@ export const nextStep: Readonly<Record<TaskStatus, { to: TaskStatus; label: stri
 export const cardNumber = (id: number): string => `#${id}`;
 
 /** What brings a parked card back, as a sentence. */
-export const triggerText = (task: TaskView): string =>
-  task.triggerKind === 'cardDone' && task.triggerTaskId !== null
-    ? `Fires when ${cardNumber(task.triggerTaskId)} reaches Done`
-    : (task.triggerText ?? '');
+export const triggerText = (task: TaskView): string => {
+  if (task.triggerKind === 'cardDone') {
+    return task.triggerTaskId === null
+      ? ''
+      : `Fires when ${cardNumber(task.triggerTaskId)} reaches Done`;
+  }
+  if (task.triggerKind === 'date') {
+    return task.triggerAt === null ? '' : `On ${dateTimeLabel(task.triggerAt)}`;
+  }
+  if (task.triggerKind === 'fileChange') {
+    return task.triggerPath === null ? '' : `When ${task.triggerPath} changes`;
+  }
+  return task.triggerText ?? '';
+};
+
+const triggerKindWords: Readonly<Record<TriggerKind, string>> = {
+  text: 'a sentence',
+  cardDone: 'when a card is done',
+  date: 'a date',
+  fileChange: 'a file change',
+};
+
+/** The trigger's kind, for the small heading over its sentence. */
+export const triggerKindWord = (kind: TriggerKind): string => triggerKindWords[kind];
+
+/** The board edits the two trigger kinds it has a form for; a date or a file change is set elsewhere. */
+export const triggerEditable = (kind: TriggerKind): boolean =>
+  kind === 'text' || kind === 'cardDone';
 
 export type CardIndex = ReadonlyMap<number, TaskView>;
 
