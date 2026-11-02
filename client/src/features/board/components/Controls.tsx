@@ -7,7 +7,7 @@ import { cx } from '@/lib/cx';
 /* The panel's small form controls: the mockup's `.inp` field, native select and boxed form. */
 
 const inputBase =
-  'w-full border-0 px-[9px] py-[7px] text-label leading-normal outline-none placeholder:text-faint';
+  'w-full border-0 px-[9px] py-[7px] text-label leading-normal text-fg outline-none placeholder:text-faint';
 
 export const TextField = ({ className, ...rest }: ComponentProps<'input'>): ReactElement => (
   <input

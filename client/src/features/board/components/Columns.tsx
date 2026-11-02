@@ -1,6 +1,6 @@
 import type { TaskStatus, TaskView } from '@shared/validation/Board';
 import type { ReactElement, ReactNode } from 'react';
-import { Fragment, useRef, useState } from 'react';
+import { Fragment, useState } from 'react';
 
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
@@ -163,13 +163,11 @@ export const Columns = ({
   onDropTo,
 }: ColumnsProps): ReactElement => {
   const ui = useBoardUi();
-  const box = useRef<HTMLDivElement>(null);
   const draggingStatus =
     ui.draggingId === null ? null : (ui.data.cards.get(ui.draggingId)?.status ?? null);
   const heads = columnsOf(allTasks);
   return (
     <div
-      ref={box}
       data-testid="columns"
       className="relative grid min-h-0 flex-1 auto-rows-min grid-cols-[repeat(5,minmax(0,1fr))_72px] content-start gap-2.5 overflow-auto"
     >
@@ -202,12 +200,7 @@ export const Columns = ({
           ))}
         </Fragment>
       ))}
-      <LinkOverlay
-        containerRef={box}
-        tasks={allTasks}
-        selectedId={ui.selectedId}
-        mode={linksMode}
-      />
+      <LinkOverlay tasks={allTasks} selectedId={ui.selectedId} mode={linksMode} />
     </div>
   );
 };

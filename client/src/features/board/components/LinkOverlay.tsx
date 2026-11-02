@@ -1,6 +1,6 @@
 import type { TaskView } from '@shared/validation/Board';
-import type { ReactElement, RefObject } from 'react';
-import { useLayoutEffect, useState } from 'react';
+import type { ReactElement } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -73,16 +73,15 @@ const measure = (box: HTMLElement, tasks: ReadonlyArray<TaskView>): Array<Edge> 
  * fade; "Selected card" draws only its chain. It is laid over the columns and ignores the pointer.
  */
 export const LinkOverlay = ({
-  containerRef,
   tasks,
   selectedId,
   mode,
 }: {
-  readonly containerRef: RefObject<HTMLElement | null>;
   readonly tasks: ReadonlyArray<TaskView>;
   readonly selectedId: number | null;
   readonly mode: 'all' | 'sel';
 }): ReactElement | null => {
+  const anchor = useRef<SVGSVGElement>(null);
   const [edges, setEdges] = useState<ReadonlyArray<Edge>>([]);
   const [size, setSize] = useState({ width: 0, height: 0 });
   // what a layout depends on, so a card moving column redraws the lines
@@ -91,8 +90,9 @@ export const LinkOverlay = ({
     .join('|');
 
   useLayoutEffect(() => {
-    const box = containerRef.current;
-    if (box === null) {
+    // the lines are drawn over the element they sit in: the columns' scrolling box
+    const box = anchor.current?.parentElement;
+    if (box === null || box === undefined) {
       return undefined;
     }
     const draw = (): void => {
@@ -104,7 +104,7 @@ export const LinkOverlay = ({
     observer.observe(box);
     return (): void => observer.disconnect();
     // `layoutKey` stands for the parts of `tasks` that change where a card sits
-  }, [containerRef, layoutKey]);
+  }, [layoutKey]);
 
   const chain = selectedId === null ? null : chainOf(selectedId, tasks);
   const inChain = new Set(chain === null ? [] : [selectedId, ...chain.up, ...chain.down]);
@@ -113,11 +113,9 @@ export const LinkOverlay = ({
     const highlighted = inChain.has(edge.taskId) && inChain.has(edge.dependsOn);
     return mode === 'all' || highlighted;
   });
-  if (shown.length === 0) {
-    return null;
-  }
   return (
     <svg
+      ref={anchor}
       aria-hidden="true"
       width={size.width}
       height={size.height}

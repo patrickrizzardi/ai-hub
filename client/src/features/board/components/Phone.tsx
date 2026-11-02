@@ -21,6 +21,7 @@ interface PhoneListProps {
   readonly onGroup: (key: GroupKey) => void;
   readonly banner: ReactNode;
   readonly onNewCard: () => void;
+  readonly onOpenClosed: () => void;
 }
 
 /** One group's cards at a time on a phone, chosen from a row of tabs, with a New card button over the list. */
@@ -31,11 +32,12 @@ export const PhoneList = ({
   onGroup,
   banner,
   onNewCard,
+  onOpenClosed,
 }: PhoneListProps): ReactElement => {
   const heads = columnsOf(allTasks);
   return (
     <div className="relative min-h-0 flex-1">
-      <div className="grid h-full content-start gap-2 overflow-auto px-3 pt-2.5 pb-24">
+      <div className="flex h-full flex-col gap-2 overflow-auto px-3 pt-2.5 pb-24 [&>*]:shrink-0">
         {banner}
         <div
           className="flex gap-1.5 overflow-x-auto pb-0.5"
@@ -67,6 +69,15 @@ export const PhoneList = ({
             );
           })}
         </div>
+        {groupKey === 'closed' ? (
+          <button
+            type="button"
+            onClick={onOpenClosed}
+            className="rounded-control bg-surface px-3 py-2 text-left text-label text-acc ring-1 ring-line ring-inset"
+          >
+            Closed list: search, filter and open
+          </button>
+        ) : null}
         {lanes.map(({ lane, title, noProject }) => {
           const column = columnsOf(lane.cards).find((held) => held.group.key === groupKey);
           const shown = (column?.byStatus ?? []).filter((part) => part.cards.length > 0);

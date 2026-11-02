@@ -73,7 +73,7 @@ const Header = ({ model }: { readonly model: BoardPageModel }): ReactElement => 
           <b className="font-medium text-fg">All projects</b>
         )}
       </span>
-      {model.waitingCount > 0 ? (
+      {model.waitingCount > 0 && !model.phone ? (
         <span className="rounded-[2px] bg-warn-soft px-[5px] py-[3px] font-mono text-micro leading-none font-medium text-warn">
           {model.waitingCount} waiting
         </span>
@@ -84,8 +84,8 @@ const Header = ({ model }: { readonly model: BoardPageModel }): ReactElement => 
         value={scope?.kind === 'all' ? 'all' : 'project'}
         onValueChange={(next) => model.setScope(next)}
         segments={[
-          { value: 'project', label: 'This project' },
-          { value: 'all', label: 'All projects' },
+          { value: 'project', label: model.phone ? 'Project' : 'This project' },
+          { value: 'all', label: model.phone ? 'All' : 'All projects' },
         ]}
       />
       <button
@@ -199,6 +199,7 @@ const PhoneBoard = ({ model }: { readonly model: BoardPageModel }): ReactElement
         groupKey={model.groupKey}
         onGroup={model.setGroupKey}
         onNewCard={() => model.setNewCardOpen(true)}
+        onOpenClosed={model.openClosed}
         banner={
           <>
             {model.filterOpen ? (

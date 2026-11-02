@@ -19,7 +19,7 @@ import { BoardIcon } from './BoardIcon';
 import { SelectField, TextField } from './Controls';
 
 const valueButton =
-  '-ml-1.5 flex min-h-7 w-full flex-wrap items-center gap-[5px] rounded-control px-1.5 py-1 text-left hover:bg-surface-2';
+  '-ml-1.5 flex min-h-7 w-full flex-wrap items-center gap-[5px] rounded-control px-1.5 py-1 text-left leading-[1.4] hover:bg-surface-2';
 
 /** One row of the property list: the label, and its value or the editor that replaced it. */
 const Row = ({
@@ -473,7 +473,7 @@ export const Properties = ({
             <LinkEditor task={task} actions={actions} />
           </div>
         ) : (
-          <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 py-1">
+          <div className="-ml-1.5 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 px-1.5 py-1">
             {task.links.map((link) => (
               <LinkItem key={link} link={link} />
             ))}

@@ -59,11 +59,10 @@ const dragTo = (card: Element | null, status: string): void => {
   fireEvent.drop(zone, { dataTransfer });
 };
 
-// Bug: a card is created in the wrong place, a drag does not move it (or moves it without the
-// hub's say), or a start is let through while a dependency is open or refused with no reason.
-// Tier: Medium (the board's create, drag and start, through the real component tree with the
-// network mocked at the HTTP boundary).
-test('create a card, drag it to Queued and be refused a start while a dependency is open', async () => {
+// Bug: a card is created in the wrong place (the wrong column, or no project), or a drag does not
+// move it, or moves it without the hub's say. Tier: Medium (the board's create and drag, through
+// the real component tree with the network mocked at the HTTP boundary).
+test('create a card in Backlog and drag it to Queued', async () => {
   const user = userEvent.setup();
   const server = seeded();
   render(<BoardHarness transport={server.transport} />);
@@ -95,9 +94,19 @@ test('create a card, drag it to Queued and be refused a start while a dependency
   dragTo(within(column('Backlog')).getByText('Write the docs').closest('[data-card]'), 'queued');
   expect(await within(column('Queued')).findByText('Write the docs')).toBeDefined();
   expect(server.sent('POST', '/tasks/4/move')).toEqual({ version: 1, to: 'queued' });
+});
 
-  // a start is refused while a dependency is open, and says which card and how to fix it
-  await user.click(within(column('Queued')).getByText('REST routes'));
+// Bug: a start is let through while a dependency is open, or refused with no reason and no way to
+// fix it. Tier: Medium (the refused start, which every agent's accept also meets).
+test('a start is refused while a dependency is open, and the refusal says which card and how to fix it', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  await user.click(
+    await within(await screen.findByRole('region', { name: 'Queued' })).findByText('REST routes'),
+  );
+  const panel = screen.getByRole('complementary', { name: 'Card' });
+
   await user.click(await within(panel).findByRole('button', { name: 'Start' }));
   const refusal = await within(panel).findByRole('alert');
   expect(refusal.textContent).toContain("#2 can't go to In progress yet.");

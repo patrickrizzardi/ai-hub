@@ -124,7 +124,7 @@ const Title = ({
           setDraft(task.title);
           actions.openEdit('title');
         }}
-        className="-mx-1.5 cursor-text rounded-control px-1.5 py-0.5 text-left text-title leading-[1.3] font-semibold hover:bg-surface-2"
+        className="-mx-1.5 cursor-text rounded-control px-1.5 py-0.5 text-left text-[17px] leading-[1.3] font-semibold hover:bg-surface-2"
       >
         {task.title}
       </button>

@@ -81,7 +81,7 @@ export const ClosedList = ({
           <Icon name="close" size={14} />
         </button>
       </div>
-      <h3 className="m-0 text-title font-semibold">Done and cancelled</h3>
+      <h3 className="m-0 text-[17px] font-semibold">Done and cancelled</h3>
       <div className="relative">
         <Icon
           name="search"

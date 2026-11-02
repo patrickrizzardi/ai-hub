@@ -3,12 +3,12 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
 import { Markdown } from '@/components/ui/Markdown';
 
 import { addedLines } from '../logic/model';
 import type { CardActions } from '../useCardActions';
 import { SectionLabel } from './Atoms';
-import { BoardIcon } from './BoardIcon';
 import { Alert } from './Controls';
 
 interface Draft {
@@ -125,7 +125,7 @@ export const NotesDoc = ({
               start();
             }
           }}
-          className="-mx-3 cursor-text rounded-control px-3 py-2.5 text-ui leading-[1.55] hover:bg-surface-2"
+          className="-mx-3 cursor-text rounded-control px-3 py-2.5 hover:bg-surface-2 [&_div]:gap-2 [&_div]:text-[13px] [&_div]:leading-[1.55] [&_h1]:text-[13.5px] [&_h2]:text-[13.5px] [&_h3]:text-[13.5px]"
         >
           <Markdown source={task.notes} size="bubble" />
         </div>
@@ -141,7 +141,7 @@ export const NotesDoc = ({
       {conflict === null ? null : (
         <Alert
           tone="warn"
-          icon={<BoardIcon name="hand" size={15} />}
+          icon={<Icon name="warn" size={15} />}
           actions={
             <>
               <Button size="sm" variant="secondary" onClick={() => setShowTheirs(!showTheirs)}>

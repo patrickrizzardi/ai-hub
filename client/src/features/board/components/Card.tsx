@@ -38,10 +38,21 @@ export interface CardProps {
   readonly onDragEnd?: () => void;
 }
 
-const chainRing: Readonly<Record<'self' | 'up' | 'down', string>> = {
-  self: 'shadow-[inset_0_0_0_1.5px_var(--color-acc)]',
-  up: 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-acc)_45%,transparent)]',
-  down: 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-acc)_45%,transparent)]',
+const edgeSelf = 'shadow-[inset_0_0_0_1.5px_var(--color-acc)]';
+const edgeChain = 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-acc)_45%,transparent)]';
+const edgeWaiting =
+  'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-warn)_55%,transparent),0_0_0_3px_color-mix(in_srgb,var(--color-warn)_12%,transparent)]';
+const edgeQuiet = 'shadow-[inset_0_0_0_1px_var(--color-line)]';
+
+/** The card's edge: the open card's cyan ring wins, then its chain's, then a wait's amber glow. */
+const ringOf = (selected: boolean, chain: ChainRole, waiting: boolean): string => {
+  if (selected || chain === 'self') {
+    return edgeSelf;
+  }
+  if (chain === 'up' || chain === 'down') {
+    return edgeChain;
+  }
+  return waiting ? edgeWaiting : edgeQuiet;
 };
 
 const chip =
@@ -166,7 +177,7 @@ const CardChips = ({
       </span>
     ) : null}
     {planTitle === null ? null : (
-      <span className="ml-auto font-mono text-micro leading-none font-medium text-faint">
+      <span className="ml-auto min-w-0 truncate font-mono text-micro leading-none font-medium text-faint">
         {planTitle}
       </span>
     )}
@@ -262,11 +273,10 @@ export const Card = ({
       className={cx(
         'relative grid gap-[7px] rounded-control px-[11px] py-2.5 text-left',
         waiting
-          ? 'bg-[linear-gradient(var(--color-warn-soft),var(--color-warn-soft)),var(--color-surface)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-warn)_55%,transparent),0_0_0_3px_color-mix(in_srgb,var(--color-warn)_12%,transparent)]'
-          : 'bg-surface shadow-[inset_0_0_0_1px_var(--color-line)] hover:bg-hover',
+          ? 'bg-[linear-gradient(var(--color-warn-soft),var(--color-warn-soft)),var(--color-surface)]'
+          : 'bg-surface hover:bg-hover',
+        ringOf(selected, chain, waiting),
         draggable ? 'cursor-grab' : 'cursor-pointer',
-        selected && 'shadow-[inset_0_0_0_1.5px_var(--color-acc)]',
-        !selected && chain !== null && chain !== 'dim' && chainRing[chain],
         chain === 'dim' && (waiting ? 'opacity-75' : 'opacity-40'),
         fresh && 'animate-card-fresh',
       )}
