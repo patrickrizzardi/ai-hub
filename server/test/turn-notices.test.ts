@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, mock, spyOn, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from 'bun:test';
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
@@ -533,7 +533,7 @@ describe('the messages a turn reports delivered', () => {
     let draining: () => void = () => undefined;
     const pushed: Array<string> = [];
 
-    const startDraining = (): { turn: Turn; began: Promise<void> } => {
+    const startDraining = (events: Array<SessionEvent>): { turn: Turn; began: Promise<void> } => {
       seen.length = 0;
       pushed.length = 0;
       let lateId = '';
@@ -560,28 +560,64 @@ describe('the messages a turn reports delivered', () => {
         }
       };
       turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
-        emit: () => undefined,
+        emit: (event) => events.push(event),
       });
       return { turn, began };
     };
 
-    test('Stop interrupts the drained turn and the turn settles', async () => {
+    // Bug caught (also): the drain's cancelled result ignored, so the turn ended as a normal finish
+    // and what was pending was sent again after the user pressed Stop.
+    test('Stop interrupts the drained turn, which ends cancelled so nothing is sent again', async () => {
+      const events: Array<SessionEvent> = [];
       try {
-        const { turn, began } = startDraining();
+        const { turn, began } = startDraining(events);
         await began;
+        const id = turn.send('sent before Stop');
         turn.cancel();
         const ended = await turn.done;
         expect(seen).toContain('interrupt');
-        expect(ended.undelivered).toEqual([]);
+        // cancelled is what keeps turns.ts from re-delivering the pending message
+        expect([ended.cancelled, ended.terminalReason, ended.stalled]).toEqual([
+          true,
+          'aborted_tools',
+          false,
+        ]);
+        expect(ended.undelivered).toEqual([{ id: id ?? '', text: 'sent before Stop' }]);
+        expect(events.at(-1)).toMatchObject({ type: 'turnEnd', cancelled: true });
       } finally {
         release();
         scripted = null;
       }
     });
 
+    // Bug caught: a stall in the drain ended as a normal finish with no notice, and what was pending
+    // was sent again instead of dropped.
+    test('a stall in the drained turn ends it stalled, with the notice', async () => {
+      const { updateHubSettings } = await import('../modules/settings/hubSettings');
+      await updateHubSettings({ stallSeconds: 600 });
+      const events: Array<SessionEvent> = [];
+      try {
+        jest.useFakeTimers();
+        const { turn, began } = startDraining(events);
+        await began;
+        jest.advanceTimersByTime(600_000);
+        const ended = await turn.done;
+        expect(seen).toContain('interrupt');
+        expect([ended.cancelled, ended.stalled]).toEqual([true, true]);
+        expect(events.filter((event) => event.type === 'turnNotice')).toMatchObject([
+          { kind: 'stalled' },
+        ]);
+      } finally {
+        jest.useRealTimers();
+        release();
+        scripted = null;
+        await updateHubSettings({ stallSeconds: null });
+      }
+    });
+
     test('a message sent meanwhile is kept for the next turn and never reaches the closed input', async () => {
       try {
-        const { turn, began } = startDraining();
+        const { turn, began } = startDraining([]);
         await began;
         const id = turn.send('sent during the drain');
         expect(id).not.toBeNull();

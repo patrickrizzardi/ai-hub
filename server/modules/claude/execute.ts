@@ -37,6 +37,8 @@ import { createToolTracker } from './toolEvents';
 import type { ToolTracker } from './toolEvents';
 import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
+import { isCommandLifecycle } from './commandLifecycle';
+import type { CommandLifecycle } from './commandLifecycle';
 import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
 import type { TurnTokens } from './usage';
 
@@ -313,24 +315,6 @@ const createTurnControl = (abort: AbortController): TurnControl => {
   return { cancel, attach, arm, finish, isFinished: () => finished };
 };
 
-// Not in the SDK's SDKMessage union, though the stream carries it: the delivery state of a message
-// we pushed, keyed by the uuid we stamped on it. state goes queued, started, completed.
-interface CommandLifecycle {
-  type: 'command_lifecycle';
-  command_uuid: string;
-  state: string;
-}
-
-const isCommandLifecycle = (m: unknown): m is CommandLifecycle =>
-  typeof m === 'object' &&
-  m !== null &&
-  'type' in m &&
-  m.type === 'command_lifecycle' &&
-  'command_uuid' in m &&
-  typeof m.command_uuid === 'string' &&
-  'state' in m &&
-  typeof m.state === 'string';
-
 // A nudge the hub pushed into a turn: its kind and its text as the client shows it.
 interface HubNudge {
   kind: 'run' | 'context';
@@ -397,10 +381,19 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   }
 };
 
+// What a run's results add up to, taken in by noteResult (readStream) for every result alike: the
+// last decides the outcome, any cancelled one (or an abort in the drain) cancels the turn. `first`
+// is the turn's own result, the one its usage is recorded from.
+interface Outcome {
+  first: SDKResultMessage;
+  last: SDKResultMessage;
+  cancelled: boolean;
+}
+
 // Stores the turn's usage and context, then emits the final context and cost. turnEnd is the
 // caller's to emit, after this returns, so the turn's terminal event stays in one place.
 const finishTurn = async (
-  m: SDKResultMessage,
+  { first: m, last, cancelled }: Outcome,
   run: TurnRun,
   undelivered: TurnResult['undelivered'],
 ): Promise<TurnResult> => {
@@ -434,18 +427,18 @@ const finishTurn = async (
     emit(missNotice);
   }
   // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
-  const stalled = run.stalled() && isCancelledResult(m);
+  const stalled = run.stalled() && cancelled;
   if (stalled) emit(stallNotice());
   return {
     blocks: run.stream.blocks,
-    resultUuid: m.uuid,
-    isError: isErrorResult(m),
-    cancelled: isCancelledResult(m),
-    terminalReason: m.terminal_reason ?? null,
+    resultUuid: last.uuid,
+    isError: !cancelled && isErrorResult(last),
+    cancelled,
+    terminalReason: last.terminal_reason ?? null,
     turnUsd: usd(turnMicros),
     totalUsd: usd(totalMicros),
     tokens: turnTokens,
-    durationMs: m.duration_ms,
+    durationMs: last.duration_ms,
     contextUsed: used,
     contextMax: max,
     undelivered,
@@ -465,7 +458,13 @@ const finishTurn = async (
  * streamed (the transcript holds it) and only the first result is the turn's.
  */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
-  let ended: SDKResultMessage | null = null;
+  const results: Partial<Outcome> = {};
+  // the one place a result is taken in, the turn's own and the drain's alike
+  const noteResult = (m: SDKResultMessage): void => {
+    results.first ??= m;
+    results.last = m;
+    results.cancelled = (results.cancelled ?? false) || isCancelledResult(m);
+  };
   const taken: { list: TurnResult['undelivered'] | null } = { list: null };
   // The turn is over: finished and its pending taken with no await between, so a send() that races
   // gets null. Called before a break, whose iterator return() awaits.
@@ -474,31 +473,26 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     taken.list ??= [...run.pending].map(([id, text]) => ({ id, text }));
     run.pending.clear();
   };
+  let draining = false;
   try {
     for await (const m of response) {
       run.watch.note(m);
-      if (ended !== null) {
-        if (isCommandLifecycle(m)) {
-          trackDelivery(m, run);
-        } else if (m.type === 'result' && (run.pending.size === 0 || isCancelledResult(m))) {
-          settle();
-          break;
-        }
-        continue;
-      }
-      if (m.type === 'result') {
-        ended = m;
-        if (run.pending.size === 0 || isCancelledResult(m)) {
-          settle();
-          break;
-        }
-        run.closeInput();
-        continue;
-      }
       if (isCommandLifecycle(m)) {
         trackDelivery(m, run);
         continue;
       }
+      if (m.type === 'result') {
+        noteResult(m);
+        if (run.pending.size === 0 || results.cancelled === true) {
+          settle();
+          break;
+        }
+        draining = true;
+        run.closeInput();
+        continue;
+      }
+      // the drain's other frames are the transcript's
+      if (draining) continue;
       // the plan's usage windows, reported on every request of a subscription run (planLimits.ts)
       if (m.type === 'rate_limit_event') {
         notePlanLimits(run.session.accountId, m.rate_limit_info);
@@ -517,12 +511,17 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
     }
   } catch (error) {
     // past the result only an abort is expected to end the read; any other error is logged
-    if (ended === null) throw error;
+    if (results.first === undefined) throw error;
     if (!run.aborted()) console.error(`Session ${run.session.id}: read after result failed`, error);
   }
-  if (ended === null) throw new TurnError('The query ended without a result message');
+  const { first, last } = results;
+  if (first === undefined || last === undefined) {
+    throw new TurnError('The query ended without a result message');
+  }
   settle();
-  return finishTurn(ended, run, taken.list ?? []);
+  // a drain the abort cut off ends with no result of its own, and was still stopped
+  const cancelled = (results.cancelled ?? false) || (draining && run.aborted());
+  return finishTurn({ first, last, cancelled }, run, taken.list ?? []);
 };
 
 // The caller mints the id, so an existing row may belong to another account. Refused before the
