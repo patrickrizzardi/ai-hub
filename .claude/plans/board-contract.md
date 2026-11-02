@@ -69,6 +69,8 @@ handling parked cards).
 - `GET /board?project=<id>|none` returns `{ plans, tasks, todos }`. With no param, the global
   board. `none` means only cards with no project. Each task carries `dependsOn: number[]` and
   `assignedAgent: { id, name } | null`.
+- `GET /board/waiting` returns `TaskView[]` for every card blocked with `blockedBy: patrick`, for
+  the Inbox and its count; the `task` frames keep it live.
 - `GET /tasks/:id/history` returns `TaskEvent[]`, oldest first, with the actor's name resolved.
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
@@ -169,7 +171,5 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
 
 ## Not in this contract
 
-- An Inbox item for cards blocked on Patrick: the Inbox is fixed to library changes by a database
-  check, and adding a kind waits on his ruling.
 - Mechanical triggers other than `cardDone`, the planning tool, flow templates, and board styles
   other than kanban.

@@ -61,8 +61,11 @@ backlog, queued, in progress, needs review, in review, blocked, parked, done, ca
 - Backlog: only agents given that permission can move cards out of it, to queued or to cancelled.
 - Queued: the assigned agent starts it with the accept tool, which moves it to in progress.
 - Needs review and in review: the review agent assigned to those columns starts reviews.
-- Blocked leaves two ways: a lead agent unblocks it, or it waits on Patrick. With no inbox yet, a
-  waiting-on-Patrick card is highlighted on the board. Anything that an existing plan or fact can
+- Blocked leaves two ways: a lead agent unblocks it, or it waits on Patrick. A waiting-on-Patrick
+  card is highlighted on the board and also shows in the Inbox (Patrick, 1 Nov). The Inbox reads
+  those cards live (status blocked, blockedBy patrick); nothing is added to the library changes
+  table or its kinds, so the Inbox already in prod is untouched. He answers on the card or in the
+  Inbox, and either sends the same move. Anything that an existing plan or fact can
   settle never goes to Patrick.
 - Parked holds a trigger (text, plus a kind). The planning tool reviews parked items that fall in
   a plan's scope. A parked card whose trigger fires returns to backlog, marked fired.
@@ -109,7 +112,6 @@ backlog, queued, in progress, needs review, in review, blocked, parked, done, ca
 
 - Server-checked mechanical parked triggers beyond "card X reached done". Dates and file changes
   wait for a trigger vocabulary.
-- Inbox. The board marks waiting-on-Patrick until it exists.
 - Planning tool and execute-plan tool. The board's fields already carry what execution needs.
 - Board styles other than the kanban view.
 
