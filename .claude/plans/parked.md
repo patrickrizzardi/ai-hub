@@ -1236,7 +1236,9 @@
   (1) No unread dot: a request you have not opened looks like one you have. (2) A row's summary line
   names the fields a request touches ("agent Doc Reviewer: description, tools, definition"), where the
   mockup also gives the tools added and removed and the line counts ("tools +Bash −WebSearch,
-  definition +3 −2"). (3) A row's "Stale" tag comes from reading every waiting request whole
+  definition +3 −2"). This costs most on a request that widens permissions (adds tools or
+  projects): in the list it reads like any other, and the "Permissions widened" box shows only once
+  the request is opened, where every approval is made. (3) A row's "Stale" tag comes from reading every waiting request whole
   (`useStaleIds`, `client/src/features/inbox/api/queries.ts`), one GET each, because the list entry
   carries neither `stale` nor the diff.
 - **Why deferred** — The list endpoint carries none of the three: there is no read state on the
@@ -1249,5 +1251,6 @@
   (1); a short summary written with `changedFields` when the row is stored for (2); `stale` on the
   waiting entries for (3), after which `useStaleIds` goes. Until then a long waiting list means a
   long burst of reads on page load.
-- **Trigger** — A new request missed among the waiting ones, the waiting list passing about 50
+- **Trigger** — A new request missed among the waiting ones, a request that widens permissions
+  approved without the owner having noticed the widening, the waiting list passing about 50
   requests, or the next change to the library change entry's shape.
