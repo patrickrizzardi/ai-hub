@@ -1,9 +1,9 @@
 <title>Running chart motion</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <style>
-  /* Layout: one band per motion idea, each showing the same six session nodes in their states,
-     so the eye compares the motion and nothing else. Colours are the app's own tokens
-     (client/src/styles/index.css). The app is dark only, so this page is too. */
+  /* Layout: the same six session nodes twice, today and with motion, so the eye compares the
+     motion and nothing else. Colours are the app's own tokens (client/src/styles/index.css). The
+     app is dark only, so this page is too. */
   :root {
     color-scheme: dark;
     --bg: #0a0b0d;
@@ -49,8 +49,6 @@
   .band header { display: grid; gap: 4px; }
   .tag { font: 11px/1 var(--font-mono); color: var(--faint); text-transform: uppercase; letter-spacing: 0.08em; }
   .nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
-  .cost-line { font-size: 13px; }
-  .cost-line b { color: var(--fg); font-weight: 600; }
 
   /* ---- the node, as the app draws it today ---- */
   .node {
@@ -68,12 +66,15 @@
   .row3 { display: flex; justify-content: space-between; gap: 8px; font: 10.5px/1 var(--font-mono); color: var(--faint); white-space: nowrap; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
 
+  /* Running: steady cyan. Waiting on another agent: the same orbit, slower and dim.
+     Needs you: amber, fast. Stalled: red, slower than needs-you; its dashed amber edge stays. */
   .node[data-state='run'] { --c: var(--acc); --t: 2.4s; }
   .node[data-state='run'] .dot { color: var(--acc); animation: pulse-dot 2s ease-in-out infinite; }
   .node[data-state='need'] { --c: var(--warn); --t: 1.3s; --fill: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
   .node[data-state='need'] .dot { color: var(--warn); animation: pulse-dot 2s ease-in-out infinite; }
   .node[data-state='wait'] { --c: var(--acc-deep); --t: 4.4s; }
   .node[data-state='wait'] .dot { color: var(--acc-deep); }
+  .node[data-state='stall'] { --c: var(--crit); --t: 2.6s; }
   .node[data-state='stall'] .dot { color: var(--warn); }
   .node[data-state='stall']::after {
     content: ''; position: absolute; inset: 0; border-radius: 6px; border: 1px dashed var(--warn); pointer-events: none;
@@ -84,25 +85,7 @@
   .node[data-state='done'] .dot { color: var(--ok); }
   @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 
-  /* ---- A. breathing ring: opacity only ---- */
-  .a .node.live::before {
-    content: ''; position: absolute; inset: -1px; border-radius: 7px; pointer-events: none; z-index: 1;
-    border: 1px solid var(--c);
-    box-shadow: 0 0 14px 1px color-mix(in srgb, var(--c) 50%, transparent);
-    opacity: 0.12; animation: breathe var(--t) ease-in-out infinite;
-  }
-  @keyframes breathe { 0%, 100% { opacity: 0.12; } 50% { opacity: 1; } }
-
-  /* ---- B. marching dashes: an SVG outline whose dashes travel ---- */
-  .ants { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; z-index: 1; }
-  .ants rect {
-    x: 0.75px; y: 0.75px; width: calc(100% - 1.5px); height: calc(100% - 1.5px); rx: 6px;
-    fill: none; stroke: var(--c); stroke-width: 1.5; stroke-dasharray: 6 5;
-    animation: march calc(var(--t) / 2.4) linear infinite;
-  }
-  @keyframes march { to { stroke-dashoffset: -11; } }
-
-  /* ---- C. orbiting light: a bright arc travels the edge, drawn by a rotating gradient ---- */
+  /* ---- working: orbiting light, a bright arc circles the edge, drawn by a rotating gradient ---- */
   .orbit {
     position: absolute; inset: 0; border-radius: 6px; overflow: hidden; pointer-events: none; z-index: 1;
     background: color-mix(in srgb, var(--c) 28%, transparent);
@@ -115,10 +98,21 @@
   .orbit::after { content: ''; position: absolute; inset: 1.5px; border-radius: 4.5px; background: var(--fill); }
   @keyframes spin { to { rotate: 360deg; } }
 
+  /* ---- wants you: breathing ring, opacity only ---- */
+  .breath {
+    position: absolute; inset: -1px; border-radius: 7px; pointer-events: none; z-index: 1;
+    border: 1px solid var(--c);
+    box-shadow: 0 0 14px 1px color-mix(in srgb, var(--c) 50%, transparent);
+    opacity: 0.12; animation: breathe var(--t) ease-in-out infinite;
+  }
+  @keyframes breathe { 0%, 100% { opacity: 0.12; } 50% { opacity: 1; } }
+
   /* the motion switch: the same state the browser's reduced-motion setting produces */
   .still *, .still *::before, .still *::after { animation: none !important; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
 
+  .key { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; font-size: 13px; color: var(--dim); }
+  .key b { color: var(--fg); font-weight: 600; }
   .notes { display: grid; gap: 6px; font-size: 13px; color: var(--dim); }
   .notes b { color: var(--fg); font-weight: 600; }
 </style>
@@ -127,54 +121,46 @@
   <div class="head">
     <div>
       <h1>Running chart motion</h1>
-      <p>Today only a dot pulses, so a working agent and a waiting one look the same from across the chart. Each band below adds motion around the whole node. Speed carries the state: needs-you is fast and amber, running is steady cyan, waiting on another agent is slow and dim. Stalled, failed and done stay still.</p>
+      <p>Today only a dot pulses, so a working agent and a waiting one look the same from across the chart. Below, motion sits around the whole node and the kind of motion tells you the kind of state. A circling light means it is working. A breathing ring means it wants you. Done, failed and stopped stay still.</p>
     </div>
     <button id="motion" type="button" aria-pressed="false">Pause motion</button>
   </div>
 
   <section class="band" id="today"></section>
-  <section class="band a" id="a"></section>
-  <section class="band b" id="b"></section>
-  <section class="band c" id="c"></section>
+  <section class="band" id="chosen"></section>
+
+  <div class="key">
+    <span><b>Running.</b> Orbiting light, steady cyan.</span>
+    <span><b>Waiting on agent.</b> Orbiting light, slower and dim cyan.</span>
+    <span><b>Needs you.</b> Breathing ring, fast, amber.</span>
+    <span><b>Stalled.</b> Breathing ring, slower, red. The dashed amber edge stays.</span>
+    <span><b>Failed, done, idle, stopped.</b> No motion.</span>
+  </div>
 
   <div class="notes">
-    <p><b>Collision to know about.</b> The app already uses a dashed edge twice: a stalled node (dashed amber) and a queued message (dashed cyan). Band B puts moving dashes on running nodes, so it leans on a look that already means "stuck" or "waiting to send".</p>
-    <p><b>Reduced motion.</b> With the browser's reduced-motion setting on, every band falls back to today's static look, which is what the app already does for the pulsing dot.</p>
+    <p><b>Red twice.</b> A failed node already has a still red ring, and the stalled node now breathes red. Failed is still and stalled moves, but the colour is shared. If that reads as the same thing, the alternative is a separate orange for stalled.</p>
+    <p><b>Reduced motion.</b> With the browser's reduced-motion setting on, every node falls back to today's static look, which is what the app already does for the pulsing dot.</p>
   </div>
 </main>
 
 <script>
   const SESSIONS = [
-    { name: 'executor', title: 'Window the chat list and memoize rows', state: 'run', age: '14m', cost: '$0.41', label: 'Running', live: true },
-    { name: 'planner', title: 'Waiting on your answer: which layout for the board?', state: 'need', age: '6m', cost: '$0.12', label: 'Needs you', live: true, lead: true },
-    { name: 'recon', title: 'Reading the transcript module for the brief', state: 'wait', age: '3m', cost: '$0.03', label: 'Waiting on agent', live: true },
-    { name: 'executor', title: 'Run the migration lane against the chain test', state: 'stall', age: '41m', cost: '$0.88', label: 'Stalled' },
-    { name: 'code-reviewer', title: 'Grade the diff for correctness and races', state: 'fail', age: '9m', cost: '$0.27', label: 'Failed' },
-    { name: 'author', title: 'Rewrite the handover notes in the house voice', state: 'done', age: '1h 2m', cost: '$0.19', label: 'Done' },
+    { name: 'executor', title: 'Window the chat list and memoize rows', state: 'run', age: '14m', cost: '$0.41', label: 'Running', ring: 'orbit' },
+    { name: 'planner', title: 'Waiting on your answer: which layout for the board?', state: 'need', age: '6m', cost: '$0.12', label: 'Needs you', ring: 'breath', lead: true },
+    { name: 'recon', title: 'Reading the transcript module for the brief', state: 'wait', age: '3m', cost: '$0.03', label: 'Waiting on agent', ring: 'orbit' },
+    { name: 'executor', title: 'Run the migration lane against the chain test', state: 'stall', age: '41m', cost: '$0.88', label: 'Stalled', ring: 'breath' },
+    { name: 'code-reviewer', title: 'Grade the diff for correctness and races', state: 'fail', age: '9m', cost: '$0.27', label: 'Failed', ring: null },
+    { name: 'author', title: 'Rewrite the handover notes in the house voice', state: 'done', age: '1h 2m', cost: '$0.19', label: 'Done', ring: null },
   ];
 
   const BANDS = {
-    today: { tag: 'Today', head: 'Static node, pulsing dot', cost: 'No motion around the node. The dot is the only sign of life.', extra: () => '' },
-    a: {
-      tag: 'Variant A', head: 'Breathing ring',
-      cost: '<b>Cheapest.</b> Only opacity changes, which the browser does on the graphics card. Soft, reads as a heartbeat. Least distinctive from a distance.',
-      extra: () => '',
-    },
-    b: {
-      tag: 'Variant B', head: 'Marching dashes',
-      cost: '<b>Most obviously "working".</b> Dashes travel around the edge. Redraws a small outline each frame, fine for a few dozen nodes. See the dashed-edge collision below.',
-      extra: () => '<svg class="ants" aria-hidden="true"><rect></rect></svg>',
-    },
-    c: {
-      tag: 'Variant C', head: 'Orbiting light',
-      cost: '<b>Most distinctive.</b> A bright arc circles the node edge, faster when it needs you. Rotation is done by the graphics card, so it stays cheap with many nodes.',
-      extra: () => '<span class="orbit" aria-hidden="true"></span>',
-    },
+    today: { tag: 'Today', head: 'Static node, pulsing dot', moving: false },
+    chosen: { tag: 'With motion', head: 'Circling light for working, breathing ring for wants-you', moving: true },
   };
 
-  const nodeHtml = (s, band) => `
-    <div class="node${band !== 'today' && s.live ? ' live' : ''}" data-state="${s.state}">
-      ${band !== 'today' && s.live ? BANDS[band].extra() : ''}
+  const nodeHtml = (s, moving) => `
+    <div class="node" data-state="${s.state}">
+      ${moving && s.ring ? `<span class="${s.ring}" aria-hidden="true"></span>` : ''}
       <div class="row1"><span class="dot"></span><b>${s.name}</b>${s.lead ? '<span class="lead">Lead</span>' : ''}<span class="age">${s.age}</span></div>
       <div class="title">${s.title}</div>
       <div class="row3"><span>${s.cost}</span><span>${s.label}</span></div>
@@ -182,8 +168,8 @@
 
   for (const [id, band] of Object.entries(BANDS)) {
     document.getElementById(id).innerHTML = `
-      <header><span class="tag">${band.tag}</span><h2>${band.head}</h2><p class="cost-line">${band.cost}</p></header>
-      <div class="nodes">${SESSIONS.map((s) => nodeHtml(s, id)).join('')}</div>`;
+      <header><span class="tag">${band.tag}</span><h2>${band.head}</h2></header>
+      <div class="nodes">${SESSIONS.map((s) => nodeHtml(s, band.moving)).join('')}</div>`;
   }
 
   const button = document.getElementById('motion');
