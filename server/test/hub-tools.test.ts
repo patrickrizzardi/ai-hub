@@ -35,7 +35,7 @@ import type { Harness, SocketClient } from './harness';
  * a result in their own way. Which hub tools an agent is granted, by its seat's lines or by attaching,
  * is one High-tier table and one test of an attached tool taken off; view_org's read of the chart is
  * one Medium-tier flow with its cross-user negative, and so is the read of the library by
- * read_agent, read_rule and read_runbook (all three in one). The library write tools (write_agent,
+ * read_agent, read_role, read_rule and read_runbook (all four in one). The library write tools (write_agent,
  * write_rule, write_runbook) are their rows in the grant tests, seven High-tier tests of the change
  * requests they file (what an approval applies, per kind and operation; the approvals refused for
  * what changed since; a rejection; the cross-user negative; the proposals refused at once; the cap
@@ -597,6 +597,7 @@ describe('which hub tools an agent is served', () => {
       ];
       const attached = [
         'mcp__hub__read_agent',
+        'mcp__hub__read_role',
         'mcp__hub__read_rule',
         'mcp__hub__read_runbook',
         'mcp__hub__view_org',
@@ -754,10 +755,12 @@ describe('which hub tools an agent is served', () => {
     expect(missing.isError).toBe(true);
   });
 
-  // Medium tier (read_agent, read_rule, read_runbook), with their cross-user negative. Bug caught: a
-  // list that leaves out an item, shows another user's, or is not by name; a whole item that cuts
-  // its text, or names the agents that get a rule (or the rules an agent gets) differently from the
-  // role and exclusion rules the Library pages use; another user's item told apart from a missing one.
+  // Medium tier (read_agent, read_role, read_rule, read_runbook), with their cross-user negative.
+  // Bug caught: a list that leaves out an item, shows another user's, or is not by name; a whole
+  // item that cuts its text, or names the agents that get a rule (or the rules an agent gets)
+  // differently from the role and exclusion rules the Library pages use; an agent, rule or runbook
+  // shown without its roles, or a role without who holds it and what it carries, so an agent
+  // proposing roles cannot see what they reach; another user's item told apart from a missing one.
   test("the library read tools list the owner's items and show one whole, as the Library resolves it", async () => {
     const w = await setUp();
     const other = await setUp();
@@ -778,6 +781,7 @@ describe('which hub tools an agent is served', () => {
       roleIds,
     });
     const role = (await create(w.user, 'roles', { name: 'engineering' })).id;
+    const design = (await create(w.user, 'roles', { name: 'Design' })).id;
     const alpha = await create(
       w.user,
       'rules',
@@ -801,7 +805,13 @@ describe('which hub tools an agent is served', () => {
     const body = (name: string, extra: object) => ({
       ...agentBody(
         name,
-        ['Read', 'mcp__hub__read_agent', 'mcp__hub__read_rule', 'mcp__hub__read_runbook'],
+        [
+          'Read',
+          'mcp__hub__read_agent',
+          'mcp__hub__read_role',
+          'mcp__hub__read_rule',
+          'mcp__hub__read_runbook',
+        ],
         [w.alpha],
       ),
       ...extra,
@@ -833,6 +843,7 @@ describe('which hub tools an agent is served', () => {
           content: 'x',
         })
       ).id,
+      role: (await create(other.user, 'roles', { name: 'theirs' })).id,
     };
 
     const call = toolsOf(await startOwn(w.user, reader.id, w.alpha, 'read the library'));
@@ -852,6 +863,26 @@ describe('which hub tools an agent is served', () => {
       `- Zeta rule (ruleId ${zeta.id}): About Zeta rule [ALWAYS]`,
     ]);
     expect(await rows('read_runbook')).toEqual([`- Deploy (runbookId ${deploy.id}): How to ship`]);
+    expect(await rows('read_role')).toEqual([
+      `- Design (roleId ${design}): 0 agents, 0 rules, 0 runbooks`,
+      `- engineering (roleId ${role}): 3 agents, 1 rule, 0 runbooks`,
+    ]);
+    expect(textOf(await call('read_role', { roleId: role }))).toBe(
+      [
+        `engineering (roleId ${role})`,
+        '',
+        'Agents that hold it:',
+        `- Excluder (agentId ${excluder.id})`,
+        `- Reader (agentId ${reader.id})`,
+        `- Roled (agentId ${roled.id})`,
+        '',
+        'Rules it carries:',
+        `- alpha rule (ruleId ${alpha.id})`,
+        '',
+        'Runbooks it carries:',
+        '- none',
+      ].join('\n'),
+    );
 
     expect(textOf(await call('read_agent', { agentId: reader.id }))).toBe(
       [
@@ -860,8 +891,9 @@ describe('which hub tools an agent is served', () => {
         'Model: haiku',
         'Effort: low',
         'Tools: Read',
-        'Hub tools: mcp__hub__read_agent, mcp__hub__read_rule, mcp__hub__read_runbook',
+        'Hub tools: mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
         'Projects: alpha',
+        `Roles: engineering (roleId ${role})`,
         '',
         'Rules it gets:',
         `- alpha rule (ruleId ${alpha.id})`,
@@ -880,6 +912,7 @@ describe('which hub tools an agent is served', () => {
         `alpha rule (ruleId ${alpha.id})`,
         'Description: About alpha rule',
         'Trigger: GLOB src/**, *.md',
+        `Roles: engineering (roleId ${role})`,
         '',
         'Agents that get it:',
         `- Reader (agentId ${reader.id})`,
@@ -894,6 +927,7 @@ describe('which hub tools an agent is served', () => {
       [
         `Deploy (runbookId ${deploy.id})`,
         'Description: How to ship',
+        'Roles: none',
         '',
         'Agents that get it:',
         `- Reader (agentId ${reader.id})`,
@@ -908,6 +942,7 @@ describe('which hub tools an agent is served', () => {
       ['read_agent', 'agentId', foreign.agent],
       ['read_rule', 'ruleId', foreign.rule],
       ['read_runbook', 'runbookId', foreign.runbook],
+      ['read_role', 'roleId', foreign.role],
     ] as const) {
       const missing = await call(tool, { [field]: 999_999_999 });
       const notYours = await call(tool, { [field]: id });
@@ -1069,10 +1104,19 @@ describe('library changes wait for the owner', () => {
     tool: string;
     // the item to change, made over REST; none for a create
     existing: ((w: World) => Promise<number>) | null;
-    input: (id: number | null) => Record<string, unknown>;
+    // roles of the owner's the proposal names, made over REST
+    roles?: (w: World) => Promise<Array<number>>;
+    input: (id: number | null, roles: Array<number>) => Record<string, unknown>;
     // the fields the item has once approved, from those it had (null for a create)
-    expected: (before: Record<string, unknown> | null, w: World) => Record<string, unknown>;
+    expected: (
+      before: Record<string, unknown> | null,
+      w: World,
+      roles: Array<number>,
+    ) => Record<string, unknown>;
   }
+
+  const roleNamed = async (w: World, name: string): Promise<number> =>
+    created(w.user, 'role', { name });
 
   const applyCases: Array<[string, ApplyCase]> = [
     [
@@ -1114,22 +1158,36 @@ describe('library changes wait for the owner', () => {
       },
     ],
     [
-      'a new runbook',
+      "a rule's roles alone, the list replaced",
+      {
+        kind: 'rule',
+        tool: 'write_rule',
+        existing: async (w) =>
+          created(w.user, 'rule', ruleBody('Tone', [await roleNamed(w, 'writers')])),
+        roles: async (w) => [await roleNamed(w, 'reviewers'), await roleNamed(w, 'editors')],
+        input: (id, roles) => ({ ruleId: id, reason: 'reviewers need it', roleIds: roles }),
+        expected: (before, _w, roles) => ({ ...before, roleIds: roles.toSorted((a, b) => a - b) }),
+      },
+    ],
+    [
+      'a new runbook with a role',
       {
         kind: 'runbook',
         tool: 'write_runbook',
         existing: null,
-        input: () => ({
+        roles: async (w) => [await roleNamed(w, 'shippers')],
+        input: (_id, roles) => ({
           reason: 'missing',
           name: 'Ship',
           description: 'How to ship',
           content: '1. Ship',
+          roleIds: roles,
         }),
-        expected: () => ({
+        expected: (_before, _w, roles) => ({
           name: 'Ship',
           description: 'How to ship',
           content: '1. Ship',
-          roleIds: [],
+          roleIds: roles,
         }),
       },
     ],
@@ -1198,8 +1256,8 @@ describe('library changes wait for the owner', () => {
   // High tier (data integrity: what an approval writes into the library). Bug caught, one row per
   // kind and operation: a proposal applied when the tool is called (before the owner decides);
   // an approval writing other fields than the request's `proposed`, or losing a field the tool left
-  // out (a rule's roles, an agent's projects); a create not given the defaults the REST create
-  // gives; the request not marked approved with what it made, or approved twice, or rejected after
+  // out (a rule's roles, an agent's projects); a rule's or runbook's roleIds not applied, or added
+  // to instead of replacing the list; a create not given the defaults the REST create gives; the request not marked approved with what it made, or approved twice, or rejected after
   // its approval applied.
   test.each(applyCases)(
     'approving %s applies exactly the proposed fields, once',
@@ -1207,8 +1265,9 @@ describe('library changes wait for the owner', () => {
       const w = await setUp();
       const { call } = await writer(w);
       const targetId = c.existing === null ? null : await c.existing(w);
+      const roles = c.roles === undefined ? [] : await c.roles(w);
       const before = targetId === null ? null : await itemFields(w.user, c.kind, targetId);
-      const id = changeId(await call(c.tool, c.input(targetId)));
+      const id = changeId(await call(c.tool, c.input(targetId, roles)));
 
       if (targetId !== null && before !== null) {
         expect(await itemFields(w.user, c.kind, targetId)).toEqual(before);
@@ -1224,7 +1283,7 @@ describe('library changes wait for the owner', () => {
         'approved',
         targetId === null ? 'create' : 'update',
       ]);
-      const expected = c.expected(before as Record<string, unknown> | null, w);
+      const expected = c.expected(before as Record<string, unknown> | null, w, roles);
       expect(approved.json.proposed).toEqual(expected);
       expect(await itemFields(w.user, c.kind, approved.json.targetId as number)).toEqual(expected);
       if (targetId !== null) expect(approved.json.targetId).toBe(targetId);
@@ -1424,14 +1483,21 @@ describe('library changes wait for the owner', () => {
   // High tier (untrusted input: what an agent submits). Bug caught, one row each: a proposal the
   // item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that
   // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
-  // change, a name the owner already uses) reaching the Inbox, where approving it can only fail; a
-  // change that changes nothing filed for a decision; the refusal not naming what it refused.
+  // change, a name the owner already uses, another user's role on a rule or runbook) reaching the
+  // Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in
+  // another order included) filed for a decision; the refusal not naming what it refused.
   test('a proposal the library would refuse is refused at once and files nothing', async () => {
     const w = await setUp();
     const other = await setUp();
     const { call } = await writer(w);
     const mine = await created(w.user, 'rule', ruleBody('Tone'));
     const theirs = await created(other.user, 'rule', ruleBody('Theirs'));
+    const roles = [
+      await created(w.user, 'role', { name: 'a' }),
+      await created(w.user, 'role', { name: 'b' }),
+    ];
+    const roled = await created(w.user, 'rule', ruleBody('Roled', roles));
+    const theirRole = await created(other.user, 'role', { name: 'theirs' });
     const rule = { reason: 'r', description: 'd', content: 'c', trigger: 'ALWAYS' };
     const rows: Array<[string, Record<string, unknown>, string]> = [
       [
@@ -1452,6 +1518,21 @@ describe('library changes wait for the owner', () => {
       ['write_runbook', { reason: 'r', name: ' ', description: 'd', content: 'c' }, 'name'],
       ['write_agent', { agentId: w.worker, reason: 'r', tools: ['Read', 'Teleport'] }, 'tools.1'],
       ['write_agent', { agentId: w.worker, reason: 'r', ruleIds: [theirs] }, 'No such rule'],
+      [
+        'write_rule',
+        { ruleId: mine, reason: 'r', roleIds: [roles[0], theirRole] },
+        `roleIds: no such role: ${theirRole}`,
+      ],
+      [
+        'write_runbook',
+        { ...rule, name: 'Book', roleIds: [theirRole] },
+        `roleIds: no such role: ${theirRole}`,
+      ],
+      [
+        'write_rule',
+        { ruleId: roled, reason: 'r', roleIds: roles.toReversed() },
+        'changes nothing',
+      ],
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);
@@ -2493,10 +2574,12 @@ describe("the hub tools in an agent's context breakdown", () => {
         777 + HUB_TOOLS_REQUEST_TOKENS,
       );
       // each set is measured once per process, so the dispatcher's eight may have been measured
-      // by an earlier test
-      expect(measuredHubTools.find((set) => set.length === 8)).toContain(
-        DISPATCH_AGENT_DESCRIPTION,
-      );
+      // by an earlier test, beside other sets of eight (the attach-granted tools are eight too)
+      expect(
+        measuredHubTools.some(
+          (set) => set.length === 8 && set.includes(DISPATCH_AGENT_DESCRIPTION),
+        ),
+      ).toBe(true);
       expect(perUse.map((item) => item.kind)).toEqual([
         'interruptNote',
         'wakeUp',

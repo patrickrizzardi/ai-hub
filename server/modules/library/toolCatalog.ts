@@ -117,6 +117,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Library Read Agent',
     description: "Reads the owner's agents: the list, or one agent's whole definition and settings",
   },
+  mcp__hub__read_role: {
+    category: 'library',
+    label: 'Library Read Role',
+    description:
+      "Reads the owner's roles: the list, or who holds one role and which rules and runbooks it carries",
+  },
   mcp__hub__read_rule: {
     category: 'library',
     label: 'Library Read Rule',

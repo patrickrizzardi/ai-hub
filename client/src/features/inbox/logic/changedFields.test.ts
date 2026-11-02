@@ -133,8 +133,9 @@ test('only fields that differ are listed, and a cleared description shows as a c
 });
 
 // Bug: a rule moved from always-on to glob-triggered shows only a trigger word, hiding the globs
-// that decide when it loads. Tier: High (pure function).
-test('a rule trigger change lists the trigger and its globs as two fields', () => {
+// that decide when it loads; or a rule's roles changed (which agents get it) not shown, or shown
+// as ids. Tier: High (pure function).
+test('a rule trigger change lists the trigger and its globs as two fields, and roles by name', () => {
   const rule = (trigger: RuleChangeFields['trigger']): RuleChangeFields => ({
     name: 'Tests',
     description: 'd',
@@ -151,6 +152,27 @@ test('a rule trigger change lists the trigger and its globs as two fields', () =
     shape: 'list',
     after: [{ label: '**/*.test.ts', mark: 'add' }],
   });
+  // A rule's roles decide which agents get it, so a role swap is a row of its own, by name.
+  const roles = changedFields(
+    ruleUpdate(
+      { ...rule({ by: 'ALWAYS' }), roleIds: [1, 2] },
+      { ...rule({ by: 'ALWAYS' }), roleIds: [2, 3] },
+    ),
+    names,
+  );
+  expect(roles).toMatchObject([
+    {
+      label: 'Roles',
+      before: [
+        { label: 'roleIds-1', mark: 'del' },
+        { label: 'roleIds-2', mark: null },
+      ],
+      after: [
+        { label: 'roleIds-2', mark: null },
+        { label: 'roleIds-3', mark: 'add' },
+      ],
+    },
+  ]);
 });
 
 // Bug: a new runbook's table repeats empty fields, or its long text is missing from the diff

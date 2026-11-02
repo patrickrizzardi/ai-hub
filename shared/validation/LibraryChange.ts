@@ -178,18 +178,19 @@ type Given<T> = { [K in keyof T]?: T[K] | undefined };
 /*
  * What a write tool hands the hub (server/modules/claude/tools/writeLibrary.ts): the item, by id
  * for an update and null for a create, why, and the fields it sets. A rule's trigger arrives as its
- * kind with the globs beside it; a rule's and a runbook's roles are not the tools' to set.
+ * kind with the globs beside it. roleIds, on every kind, is the whole list of the owner's roles the
+ * item has after the change; left out it keeps the item's roles, or for a create gives it none.
  */
 export type LibraryChangeProposal = { targetId: number | null; reason: string } & (
   | { kind: 'agent'; fields: Given<AgentChangeFields> }
   | {
       kind: 'rule';
-      fields: Given<Omit<RuleChangeFields, 'trigger' | 'roleIds'>> & {
+      fields: Given<Omit<RuleChangeFields, 'trigger'>> & {
         trigger?: RuleChangeFields['trigger']['by'] | undefined;
         globs?: Array<string> | undefined;
       };
     }
-  | { kind: 'runbook'; fields: Given<Omit<RunbookChangeFields, 'roleIds'>> }
+  | { kind: 'runbook'; fields: Given<RunbookChangeFields> }
 );
 
 export interface LibraryChangeAttributes {

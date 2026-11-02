@@ -6,13 +6,15 @@ import type {
   LibraryAgentEntry,
   LibraryListEntry,
   LibraryRef,
+  LibraryRoleEntry,
+  LibraryRoleListEntry,
   LibraryRuleEntry,
   LibraryRuleListEntry,
   LibraryRunbookEntry,
 } from '../claude/tools/contract';
-import { attachedItems, loadLibrary, sortedByName } from '../library/agentLibrary';
-import type { ItemKind } from '../library/agentLibrary';
-import { findAgent, findAgentList } from '../library/agents';
+import { agentRolesOf, attachedItems, loadLibrary, sortedByName } from '../library/agentLibrary';
+import type { ItemKind, Library } from '../library/agentLibrary';
+import { findAgent, findAgentList, findAllAgents } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { findRule, findRuleAgents, findRuleList } from '../library/rules';
 import { findRunbook, findRunbookAgents, findRunbookList } from '../library/runbooks';
@@ -21,27 +23,26 @@ import { findAllProjects } from '../projects/projects';
 import { stillGranted } from './hubGrant';
 
 /*
- * The hub operations behind read_agent, read_rule and read_runbook (claude/tools/readAgent.ts,
- * readRule.ts, readRunbook.ts), bound to the calling session's user and agent, and reading that
+ * The hub operations behind read_agent, read_role, read_rule and read_runbook (claude/tools/
+ * readAgent.ts, readRole.ts, readRule.ts, readRunbook.ts), bound to the calling session's user and agent, and reading that
  * user's library only, through the library module's own reads (library/agents.ts, rules.ts,
  * runbooks.ts). Each tool is granted by attaching it to the agent (org/reach.ts grantedHubTools),
  * and every call checks the grant again (hubGrant.ts), so taking it off the agent refuses the next
  * call of a session already running. They change nothing.
  *
  * Which rules and runbooks an agent gets, and which agents get a rule or a runbook, are answered by
- * the resolver the Library pages use (library/agentLibrary.ts), never worked out again here. An
- * item that is not the caller's user's answers the same as one that does not exist.
+ * the resolver the Library pages use (library/agentLibrary.ts), never worked out again here, and
+ * so are the roles an agent holds or an item carries. An item that is not the caller's user's
+ * answers the same as one that does not exist.
  */
 
-const notFound = (kind: 'agent' | 'rule' | 'runbook', id: number): HubToolError =>
+type ReadKind = 'agent' | 'role' | 'rule' | 'runbook';
+
+const notFound = (kind: ReadKind, id: number): HubToolError =>
   new HubToolError(`No such ${kind}: ${id}. Call read_${kind} with no id to see the ${kind}s.`);
 
 // The library's own refusal for a row that is missing or someone else's, in the tool's words.
-const orMissing = async <T>(
-  kind: 'agent' | 'rule' | 'runbook',
-  id: number,
-  read: Promise<T>,
-): Promise<T> => {
+const orMissing = async <T>(kind: ReadKind, id: number, read: Promise<T>): Promise<T> => {
   try {
     return await read;
   } catch (error) {
@@ -52,6 +53,10 @@ const orMissing = async <T>(
 // By name ignoring case, then id: the order the Library pages list in.
 const refs = (items: Array<{ id: number; name: string }>): Array<LibraryRef> =>
   sortedByName(items).map(({ id, name }) => ({ id, name }));
+
+// The library's roles among these ids, by name then id.
+const rolesAmong = (library: Library, roleIds: Array<number>): Array<LibraryRef> =>
+  refs(agentRolesOf(library, roleIds));
 
 const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEntry> => {
   const agent = await orMissing('agent', agentId, findAgent(userId, agentId));
@@ -73,14 +78,15 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
     rules: gets('rule'),
     runbooks: gets('runbook'),
     projects: projects.filter(({ id }) => agent.projectIds.includes(id)).map(({ name }) => name),
+    roles: rolesAmong(library, agent.roleIds),
   };
 };
 
 const ruleOf = async (userId: number, ruleId: number): Promise<LibraryRuleEntry> => {
-  const [rule, agents] = await orMissing(
+  const [rule, agents, library] = await orMissing(
     'rule',
     ruleId,
-    Promise.all([findRule(userId, ruleId), findRuleAgents(userId, ruleId)]),
+    Promise.all([findRule(userId, ruleId), findRuleAgents(userId, ruleId), loadLibrary(userId)]),
   );
   return {
     id: rule.id,
@@ -89,14 +95,19 @@ const ruleOf = async (userId: number, ruleId: number): Promise<LibraryRuleEntry>
     trigger: rule.trigger,
     content: rule.content,
     agents: refs(agents),
+    roles: rolesAmong(library, rule.roleIds),
   };
 };
 
 const runbookOf = async (userId: number, runbookId: number): Promise<LibraryRunbookEntry> => {
-  const [runbook, agents] = await orMissing(
+  const [runbook, agents, library] = await orMissing(
     'runbook',
     runbookId,
-    Promise.all([findRunbook(userId, runbookId), findRunbookAgents(userId, runbookId)]),
+    Promise.all([
+      findRunbook(userId, runbookId),
+      findRunbookAgents(userId, runbookId),
+      loadLibrary(userId),
+    ]),
   );
   return {
     id: runbook.id,
@@ -104,7 +115,30 @@ const runbookOf = async (userId: number, runbookId: number): Promise<LibraryRunb
     description: runbook.description,
     content: runbook.content,
     agents: refs(agents),
+    roles: rolesAmong(library, runbook.roleIds),
   };
+};
+
+// Every role of the user's with who holds it and what it carries, by name then id.
+const rolesOf = async (userId: number): Promise<Array<LibraryRoleEntry>> => {
+  const [library, agents] = await Promise.all([loadLibrary(userId), findAllAgents(userId)]);
+  const holding = (
+    roleId: number,
+    items: Array<{ id: number; name: string; roleIds: Array<number> }>,
+  ): Array<LibraryRef> => refs(items.filter((item) => item.roleIds.includes(roleId)));
+  return library.roles.map(({ id, name }) => ({
+    id,
+    name,
+    agents: holding(id, agents),
+    rules: holding(id, library.rules),
+    runbooks: holding(id, library.runbooks),
+  }));
+};
+
+const roleOf = async (userId: number, roleId: number): Promise<LibraryRoleEntry> => {
+  const role = (await rolesOf(userId)).find(({ id }) => id === roleId);
+  if (role === undefined) throw notFound('role', roleId);
+  return role;
 };
 
 type LibraryCaller = HubCaller & { agentId: number };
@@ -116,6 +150,8 @@ type LibraryHubOps = Pick<
   | 'libraryRule'
   | 'libraryRunbooks'
   | 'libraryRunbook'
+  | 'libraryRoles'
+  | 'libraryRole'
 >;
 
 export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
@@ -142,5 +178,19 @@ export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
   libraryRunbook: async (runbookId) => {
     await stillGranted(caller, 'mcp__hub__read_runbook');
     return runbookOf(caller.userId, runbookId);
+  },
+  libraryRoles: async (): Promise<Array<LibraryRoleListEntry>> => {
+    await stillGranted(caller, 'mcp__hub__read_role');
+    return (await rolesOf(caller.userId)).map(({ id, name, agents, rules, runbooks }) => ({
+      id,
+      name,
+      agents: agents.length,
+      rules: rules.length,
+      runbooks: runbooks.length,
+    }));
+  },
+  libraryRole: async (roleId) => {
+    await stillGranted(caller, 'mcp__hub__read_role');
+    return roleOf(caller.userId, roleId);
   },
 });

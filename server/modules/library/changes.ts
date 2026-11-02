@@ -3,6 +3,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
+import Role from '../../database/models/Role';
 import LibraryChange from '../../database/models/LibraryChange';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
@@ -28,7 +29,6 @@ import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validat
 import { pushAgents } from './agentStatus';
 import { assertOwned, saveAgent, updateAgent, viewsOf } from './agents';
 import { issuesText, LibraryError } from './errors';
-import { assertRolesOwned } from './roles';
 import { publishRowUpdated } from './rowUpdated';
 import { findRule, saveRule, updateRule, viewOfRule } from './rules';
 import { findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runbooks';
@@ -43,7 +43,8 @@ import { findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runboo
  * takes the fields the tool gave over the item's current fields, so `proposed` is the whole item
  * after the change and the diff against `base` shows exactly what changes, and checks the result
  * with the schema and ownership checks the item's own REST save uses (the shared schemas, the
- * library's assertOwned and assertRolesOwned). A proposal they refuse, a rule or runbook name the
+ * library's assertOwned, and rolesOwned below, which tests roles as assertRolesOwned does and names
+ * the ids it refuses). A proposal they refuse, a rule or runbook name the
  * owner already uses, a change that changes nothing, or one past MAX_PENDING_PER_AGENT pending from
  * one agent, throws (ValiError or LibraryError) and writes no row. A proposal for an item the same
  * agent already has a pending request for (same kind and targetId; for a create, same kind and
@@ -108,6 +109,25 @@ interface KindSpec {
   ) => Promise<number>;
   push: (userId: number, id: number) => Promise<void>;
 }
+
+// Throws unless every role id is one of the user's roles, naming the ones that are not; the same
+// test as a REST save's (roles.ts assertRolesOwned), worded for the agent that proposed them.
+const rolesOwned = async (
+  userId: number,
+  roleIds: ReadonlyArray<number>,
+  transaction: Transaction,
+): Promise<void> => {
+  if (roleIds.length === 0) return;
+  const owned = new Set(
+    (
+      await Role.findAll({ attributes: ['id'], where: { id: [...roleIds], userId }, transaction })
+    ).map(({ id }) => id),
+  );
+  const missing = roleIds.filter((id) => !owned.has(id));
+  if (missing.length > 0) {
+    throw new LibraryError(`roleIds: no such role: ${missing.join(', ')}`, 'notFound');
+  }
+};
 
 const defined = (given: Record<string, unknown>): Record<string, unknown> =>
   Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
@@ -198,6 +218,7 @@ const specs: Record<LibraryChangeKind, KindSpec> = {
       agentFields(v.parse(operation === 'create' ? AgentInputSchema : AgentUpdateSchema, input)),
     owned: async (userId, fields, transaction) => {
       const agent = fields as AgentChangeFields;
+      await rolesOwned(userId, agent.roleIds, transaction);
       await assertOwned(userId, agent, transaction);
     },
     // agent names are not unique
@@ -222,7 +243,7 @@ const specs: Record<LibraryChangeKind, KindSpec> = {
     validate: (operation, input) =>
       ruleFields(v.parse(operation === 'create' ? RuleInputSchema : RuleUpdateSchema, input)),
     owned: async (userId, fields, transaction) =>
-      assertRolesOwned(userId, (fields as RuleChangeFields).roleIds, transaction),
+      rolesOwned(userId, (fields as RuleChangeFields).roleIds, transaction),
     nameTaken: nameTakenIn('rules'),
     apply: async (userId, targetId, fields, transaction) =>
       (targetId === null
@@ -248,7 +269,7 @@ const specs: Record<LibraryChangeKind, KindSpec> = {
         v.parse(operation === 'create' ? RunbookInputSchema : RunbookUpdateSchema, input),
       ),
     owned: async (userId, fields, transaction) =>
-      assertRolesOwned(userId, (fields as RunbookChangeFields).roleIds, transaction),
+      rolesOwned(userId, (fields as RunbookChangeFields).roleIds, transaction),
     nameTaken: nameTakenIn('runbooks'),
     apply: async (userId, targetId, fields, transaction) =>
       (targetId === null

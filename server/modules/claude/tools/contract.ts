@@ -208,18 +208,37 @@ export interface LibraryAgentEntry extends LibraryListEntry {
   runbooks: Array<LibraryRef>;
   // the names of the projects it may be launched in
   projects: Array<string>;
+  // the roles it holds, by name then id
+  roles: Array<LibraryRef>;
 }
 
-// One rule whole, with the agents that get it.
+// One rule whole, with the agents that get it and its roles.
 export interface LibraryRuleEntry extends LibraryRuleListEntry {
   content: string;
   agents: Array<LibraryRef>;
+  roles: Array<LibraryRef>;
 }
 
-// One runbook whole, with the agents that get it.
+// One runbook whole, with the agents that get it and its roles.
 export interface LibraryRunbookEntry extends LibraryListEntry {
   content: string;
   agents: Array<LibraryRef>;
+  roles: Array<LibraryRef>;
+}
+
+// A role of the caller's user's as the list shows it (read_role): how many agents hold it, and how
+// many rules and runbooks it carries.
+export interface LibraryRoleListEntry extends LibraryRef {
+  agents: number;
+  rules: number;
+  runbooks: number;
+}
+
+// One role whole: the agents that hold it and the rules and runbooks it carries, each by name.
+export interface LibraryRoleEntry extends LibraryRef {
+  agents: Array<LibraryRef>;
+  rules: Array<LibraryRef>;
+  runbooks: Array<LibraryRef>;
 }
 
 export interface HubOps {
@@ -259,6 +278,8 @@ export interface HubOps {
   libraryRule: (ruleId: number) => Promise<LibraryRuleEntry>;
   libraryRunbooks: () => Promise<Array<LibraryListEntry>>;
   libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
+  libraryRoles: () => Promise<Array<LibraryRoleListEntry>>;
+  libraryRole: (roleId: number) => Promise<LibraryRoleEntry>;
   // records a change to the caller's user's library as a request for the owner's approval and
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
@@ -269,7 +290,7 @@ export interface HubOps {
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), the org chart (hubOrg.ts), the library reads
-// (hubLibrary.ts) and the library change proposals (hubLibraryWrite.ts).
+// and roles (hubLibrary.ts) and the library change proposals (hubLibraryWrite.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -282,6 +303,8 @@ export type OpsMadeElsewhere =
   | 'libraryRule'
   | 'libraryRunbooks'
   | 'libraryRunbook'
+  | 'libraryRoles'
+  | 'libraryRole'
   | 'proposeLibraryChange';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
@@ -305,6 +328,10 @@ export const signalOf = (extra: unknown): AbortSignal | undefined =>
   extra.signal instanceof AbortSignal
     ? extra.signal
     : undefined;
+
+// The roles an agent holds or an item carries, as the read tools show them.
+export const rolesLine = (roles: Array<LibraryRef>): string =>
+  `Roles: ${roles.length === 0 ? 'none' : roles.map(({ name, id }) => `${name} (roleId ${id})`).join(', ')}`;
 
 // A thrown error as the agent reads it.
 export const failure = (prefix: string, error: unknown): ToolText => {

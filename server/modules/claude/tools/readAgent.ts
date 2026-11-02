@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, toolText } from './contract';
+import { failure, rolesLine, toolText } from './contract';
 import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './contract';
 
 /*
@@ -12,7 +12,7 @@ import type { HubOps, LibraryAgentEntry, LibraryListEntry, LibraryRef } from './
  */
 
 export const READ_AGENT_DESCRIPTION =
-  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its default model and effort, its tools and hub tools, the rules and runbooks it gets, and the projects it may be started in. Use it to see how an agent is set up or what it has been told. Read-only: it changes nothing.";
+  "Read the agents in the owner's library. With no agentId it lists every agent: its agentId, name and one-line description. With an agentId it shows that agent whole: its description, its definition (its own system prompt) word for word, its default model and effort, its tools and hub tools, its roles, the rules and runbooks it gets, and the projects it may be started in. Use it to see how an agent is set up or what it has been told. Read-only: it changes nothing.";
 
 const inputSchema = {
   agentId: z
@@ -51,6 +51,7 @@ const agentText = (agent: LibraryAgentEntry): string =>
     `Tools: ${listedOrNone(agent.tools)}`,
     `Hub tools: ${listedOrNone(agent.hubTools)}`,
     `Projects: ${listedOrNone(agent.projects)}`,
+    rolesLine(agent.roles),
     '',
     'Rules it gets:',
     ...refsText(agent.rules, 'ruleId'),
