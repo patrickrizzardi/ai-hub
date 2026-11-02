@@ -1507,6 +1507,37 @@ describe('library changes wait for the owner', () => {
     expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
   });
 
+  // High tier (data integrity). Bug caught: pending requests made before a library field was added
+  // (defaultWatch and boardScope) all turn stale, because the item now has fields their stored base
+  // lacks, so the owner can neither approve them nor trust the stale flag.
+  test('a pending request whose base predates a library field is not stale, and approves', async () => {
+    const { sequelize } = await import('../database/models');
+    const w = await setUp();
+    const { call } = await writer(w);
+    const id = changeId(
+      await call('write_agent', {
+        agentId: w.worker,
+        reason: 'sharper',
+        definition: 'Be careful.',
+      }),
+    );
+    const stored = await itemFields(w.user, 'agent', w.worker);
+    await sequelize.query(
+      `UPDATE "libraryChanges"
+          SET "base" = "base" - 'defaultWatch' - 'boardScope',
+              "proposed" = "proposed" - 'defaultWatch' - 'boardScope'
+        WHERE "id" = :id`,
+      { replacements: { id } },
+    );
+    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    expect([detail.stale, 'defaultWatch' in detail.base]).toEqual([false, false]);
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    expect(await itemFields(w.user, 'agent', w.worker)).toEqual({
+      ...(stored as object),
+      definition: 'Be careful.',
+    });
+  });
+
   // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's
   // note or does not tell the proposer with it; a rejected request still listed as pending, or
   // decided a second time.
