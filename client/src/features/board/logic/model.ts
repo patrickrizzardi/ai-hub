@@ -14,18 +14,6 @@ import { momentLabel } from './time';
 
 /* The board's vocabulary and every derived fact about a set of cards, as pure functions. */
 
-export const statusLabels: Readonly<Record<TaskStatus, string>> = {
-  backlog: 'Backlog',
-  queued: 'Queued',
-  inProgress: 'In progress',
-  needsReview: 'Needs review',
-  inReview: 'In review',
-  blocked: 'Blocked',
-  parked: 'Parked',
-  done: 'Done',
-  cancelled: 'Cancelled',
-};
-
 export type GroupKey = 'backlog' | 'queued' | 'doing' | 'review' | 'held' | 'closed';
 
 export interface Group {

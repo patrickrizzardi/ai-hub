@@ -35,6 +35,7 @@ import {
   toggleItem,
 } from '../logic/agentDraft';
 import { useRoleOptions } from '../roles/useRoleOptions';
+import { boardHeldTools } from '@shared/validation/Board';
 import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
@@ -209,8 +210,12 @@ const LoadedAgentEditor = ({
         ),
       );
   // The tools the draft's board settings hold ticked, from the unsaved draft so a lock appears the
-  // moment a grant is ticked. Empty until the shared boardHeldTools is on main.
-  const held: HeldTools = new Map();
+  // moment a grant is ticked.
+  const held: HeldTools = new Map(
+    boardHeldTools({ boardScope: draft.boardScope, grants: draft.boardGrants }).map(
+      ({ tool, by }) => [tool, by] as const,
+    ),
+  );
   const dispatchOn = isToolOn(dispatchTool, draft.tools, agent.grantedHubTools, held);
   const knownRoles = new Set(roles.map((role) => role.id));
   const onSave = (): void =>

@@ -1,6 +1,6 @@
 import type { TaskStatus, TaskView } from '@shared/validation/Board';
 
-import { isWaiting } from '@/lib/cards';
+import { isWaiting, statusLabels } from '@/lib/cards';
 import { applyVersioned } from '@/lib/liveCache';
 
 import { askedByName } from '../../board/logic/askedBy';
@@ -82,20 +82,8 @@ export const applyToInbox = (
   return { waiting, answered: [...state.answered] };
 };
 
-const statusWords: Record<TaskStatus, string> = {
-  backlog: 'Backlog',
-  queued: 'Queued',
-  inProgress: 'In progress',
-  needsReview: 'Needs review',
-  inReview: 'In review',
-  blocked: 'Blocked',
-  parked: 'Parked',
-  done: 'Done',
-  cancelled: 'Cancelled',
-};
-
 /** A status as the board words it. */
-export const statusWord = (status: TaskStatus): string => statusWords[status];
+export const statusWord = (status: TaskStatus): string => statusLabels[status];
 
 /** The card's name in the Inbox: "#6". */
 export const cardRef = (task: TaskView): string => `#${task.id}`;

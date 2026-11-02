@@ -3,7 +3,8 @@ import type { BoardPlanView, DependencyGate, TaskView } from '@shared/validation
 import { conflictOf, describeFailure } from '@/lib/failure';
 
 import type { CardIndex } from './model';
-import { cardNumber, openDependencies, statusLabels } from './model';
+import { statusLabels } from '@/lib/cards';
+import { cardNumber, openDependencies } from './model';
 
 /** The field of the panel that is open for editing. */
 export type EditKey = 'title' | 'agent' | 'project' | 'plan' | 'deps' | 'exit' | 'links';

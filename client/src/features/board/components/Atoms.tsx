@@ -2,23 +2,12 @@ import type { TaskStatus } from '@shared/validation/Board';
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 
 import { initialsOf } from '@/components/ui/Avatar';
+import { statusColour, statusLabels } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
-import { cardNumber, statusLabels } from '../logic/model';
+import { cardNumber } from '../logic/model';
 
 /* The small pieces the board's cards, columns and panel share. */
-
-const statusColour: Readonly<Record<TaskStatus, string>> = {
-  backlog: 'var(--color-st-backlog)',
-  queued: 'var(--color-st-queued)',
-  inProgress: 'var(--color-st-in-progress)',
-  needsReview: 'var(--color-st-needs-review)',
-  inReview: 'var(--color-st-in-review)',
-  blocked: 'var(--color-st-blocked)',
-  parked: 'var(--color-st-parked)',
-  done: 'var(--color-st-done)',
-  cancelled: 'var(--color-st-cancelled)',
-};
 
 /** Sets `--c` to a status's colour; the dot, pill and heading under it read it. */
 export const statusStyle = (status: TaskStatus): CSSProperties =>

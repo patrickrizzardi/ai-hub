@@ -112,6 +112,19 @@ test('board settings are edited on the Board tab and saved with the agent', asyn
   await user.click(screen.getByRole('checkbox', { name: 'Needs review' }));
   await user.click(screen.getByRole('checkbox', { name: 'In review' }));
   expect(screen.getByRole('tab', { name: /Board/ }).textContent).toContain('2');
+  // the tools the grants hold show ticked and locked on the Tools tab before anything is saved
+  await user.click(screen.getByRole('tab', { name: /Tools/ }));
+  const move = screen.getByRole('checkbox', { name: /Board Move Task/ });
+  expect(move.getAttribute('aria-checked')).toBe('true');
+  expect(move.hasAttribute('disabled')).toBe(true);
+  expect(screen.getByRole('checkbox', { name: /Board Read Task/ }).hasAttribute('disabled')).toBe(
+    true,
+  );
+  await user.hover(move);
+  expect((await screen.findByRole('tooltip')).textContent).toContain(
+    "Ticked by this agent's grants (Needs review, In review) on the Board tab",
+  );
+  await user.click(screen.getByRole('tab', { name: /Board/ }));
   expect(screen.getByText('2', { selector: 'b' }).parentElement?.textContent).toBe(
     '2 of 9 statuses granted',
   );
@@ -430,10 +443,10 @@ test('bulk lists search, and a tick staged under a filter is still staged after 
   await user.type(search, 'Edit');
   const tools = screen.getByRole('table', { name: 'Tools' });
   await user.click(within(tools).getByRole('checkbox', { name: 'Edit: 0 of 2 have it' }));
-  expect(within(tools).queryByRole('checkbox', { name: /Read/ })).toBeNull();
+  expect(within(tools).queryByRole('checkbox', { name: /^Read:/ })).toBeNull();
 
   await user.clear(search);
-  expect(within(tools).getByRole('checkbox', { name: /Read/ })).toBeDefined();
+  expect(within(tools).getByRole('checkbox', { name: /^Read:/ })).toBeDefined();
   expect(screen.getByRole('tab', { name: /Tools/ }).textContent).toContain('1');
 });
 

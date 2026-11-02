@@ -7,11 +7,11 @@ import { Button } from '@/components/ui/Button';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { Icon } from '@/components/ui/Icon';
 import { inBackground } from '@/lib/background';
-import { isWebLink } from '@/lib/cards';
+import { isWebLink, statusLabels } from '@/lib/cards';
 import { cx } from '@/lib/cx';
 
 import type { Agent, Project } from '../../library/api/types';
-import { cardNumber, loopPath, statusLabels } from '../logic/model';
+import { cardNumber, loopPath } from '../logic/model';
 import type { EditKey } from '../logic/panel';
 import { currentValue, gateLabel } from '../logic/panel';
 import { dateTimeLabel } from '../logic/time';

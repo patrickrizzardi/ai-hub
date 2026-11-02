@@ -5,11 +5,11 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
-import { isWaiting } from '@/lib/cards';
+import { isWaiting, statusLabels } from '@/lib/cards';
 
 import type { CardActions } from '../useCardActions';
 import type { CardIndex } from '../logic/model';
-import { cardNumber, groups, nextStep, openDependencies, statusLabels } from '../logic/model';
+import { cardNumber, groups, nextStep, openDependencies } from '../logic/model';
 import type { BoardData } from './BoardContext';
 import { CardId, StatusDot, StatusPill, statusStyle } from './Atoms';
 import { BoardIcon } from './BoardIcon';

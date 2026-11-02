@@ -577,6 +577,16 @@ const routes: Array<[string, RegExp, Handler]> = [
           },
           {
             source: 'custom',
+            category: 'board',
+            label: 'Task board',
+            tools: [
+              { name: 'mcp__hub__move_task', label: 'Board Move Task', description: 'Move a card' },
+              { name: 'mcp__hub__read_board', label: 'Board Read', description: 'List the cards' },
+              { name: 'mcp__hub__read_task', label: 'Board Read Task', description: 'Read a card' },
+            ],
+          },
+          {
+            source: 'custom',
             category: 'library',
             label: 'Library tools',
             tools: [

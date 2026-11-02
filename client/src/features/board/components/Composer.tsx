@@ -1,3 +1,4 @@
+import { statusLabels } from '@/lib/cards';
 import type { ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
@@ -10,7 +11,7 @@ import { describeFailure } from '@/lib/failure';
 import type { Agent, Project } from '../../library/api/types';
 import { boardKeys } from '../api/cache';
 import { useCreateTask } from '../api/queries';
-import { statusLabels } from '../logic/model';
+
 import { LabelledField, SelectField, TextField } from './Controls';
 
 type StartStatus = 'backlog' | 'queued';

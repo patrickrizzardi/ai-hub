@@ -6,7 +6,8 @@ import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
 import type { ColumnCards, Group, GroupKey, Lane } from '../logic/model';
-import { closedCounts, columnsOf, statusLabels } from '../logic/model';
+import { statusLabels } from '@/lib/cards';
+import { closedCounts, columnsOf } from '../logic/model';
 import { StatusDot, statusStyle } from './Atoms';
 import { BoardCard, useBoardUi } from './BoardContext';
 import { LinkOverlay } from './LinkOverlay';

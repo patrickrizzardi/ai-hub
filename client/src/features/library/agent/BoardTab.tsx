@@ -4,12 +4,13 @@ import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Field } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { statusColour, statusLabels } from '@/lib/cards';
 import type { TaskStatus } from '@shared/validation/Board';
 import { boardScopes, taskStatuses, watchKinds } from '@shared/validation/Board';
 
 import type { AgentDraft } from '../logic/agentDraft';
 import { setMember } from '../logic/agentDraft';
-import { scopeText, statusInfo, watchText } from '../logic/boardAccess';
+import { scopeText, statusPurpose, watchText } from '../logic/boardAccess';
 
 const aside = (text: string): ReactElement => <span className="text-meta font-normal">{text}</span>;
 
@@ -132,7 +133,6 @@ export const BoardTab = ({
             <div role="group" aria-label="Edit access" className="border-t border-line">
               {taskStatuses.map((status) => {
                 const on = draft.boardGrants.includes(status);
-                const info = statusInfo[status];
                 return (
                   <label
                     key={status}
@@ -140,15 +140,19 @@ export const BoardTab = ({
                   >
                     <Checkbox
                       checked={on}
-                      aria-label={info.label}
+                      aria-label={statusLabels[status]}
                       onCheckedChange={(tick) => toggle(status, tick)}
                     />
                     <span className="flex items-center gap-2 text-ui">
-                      <i className={`size-[7px] flex-none rounded-full ${info.dot}`} />
-                      {info.label}
+                      <i
+                        aria-hidden="true"
+                        style={{ backgroundColor: statusColour[status] }}
+                        className="size-[7px] flex-none rounded-full"
+                      />
+                      {statusLabels[status]}
                     </span>
                     <span className="col-start-2 text-label text-dim min-[900px]:col-start-3">
-                      {info.purpose}
+                      {statusPurpose[status]}
                     </span>
                   </label>
                 );

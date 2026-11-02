@@ -4,7 +4,8 @@ import type { ReactElement } from 'react';
 import { Icon } from '@/components/ui/Icon';
 import { cx } from '@/lib/cx';
 
-import { cardNumber, chainOf, runsInParallel, statusLabels, stepsProgress } from '../logic/model';
+import { statusLabels } from '@/lib/cards';
+import { cardNumber, chainOf, runsInParallel, stepsProgress } from '../logic/model';
 import { historyTimeLabel } from '../logic/time';
 import { Hint, SectionLabel, StatusPill } from './Atoms';
 
