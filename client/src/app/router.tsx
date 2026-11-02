@@ -1,6 +1,7 @@
 import { createBrowserRouter, Navigate } from 'react-router';
 
 import { EmptyState } from '@/components/ui/EmptyState';
+import { BoardPage } from '@/features/board/BoardPage';
 import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
@@ -16,6 +17,7 @@ export const router = createBrowserRouter([
     children: [
       { index: true, element: <Navigate to="/hub" replace /> },
       { path: 'hub', element: <HubPage /> },
+      { path: 'board', element: <BoardPage /> },
       { path: 'inbox', element: <InboxPage /> },
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },

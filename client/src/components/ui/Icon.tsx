@@ -64,6 +64,12 @@ const paths = {
     </>
   ),
   send: <path d="M4 12l16-7-6 15-2.5-6z" />,
+  board: (
+    <>
+      <path d="M4 4h16v16H4z" />
+      <path d="M9.5 4v16M14.5 4v16" />
+    </>
+  ),
   warn: (
     <>
       <path d="M12 3l10 18H2z" />

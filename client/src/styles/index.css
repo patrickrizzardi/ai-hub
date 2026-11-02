@@ -73,6 +73,17 @@
   --color-crit-mark: rgb(255 120 124 / 0.4);
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);
+  /* a task card's status, one colour each (docs/mockups/task-board.html); the board reads them as
+     var(--color-st-*) through its --c custom property */
+  --color-st-backlog: #6b727b;
+  --color-st-queued: #5b8def;
+  --color-st-in-progress: #4fd1ff;
+  --color-st-needs-review: #a77cf0;
+  --color-st-in-review: #cfa8ff;
+  --color-st-blocked: #f2555a;
+  --color-st-parked: #8796ad;
+  --color-st-done: #3ecf8e;
+  --color-st-cancelled: #4a5058;
   /* the org chart's two line kinds: delegate is blue and solid, consult purple and dashed */
   --color-line-delegate: #5b8def;
   --color-line-consult: #a77cf0;
@@ -119,6 +130,10 @@
   --spacing-group-head: 34px;
 
   --animate-pulse-dot: pulse-dot 2s ease-in-out infinite;
+  /* the board: a card that just changed, a step that just ticked, the Saved mark fading out */
+  --animate-card-fresh: card-fresh 1.4s ease;
+  --animate-step-flash: step-flash 1s ease;
+  --animate-saved: saved-fade 1.8s ease forwards;
   --animate-spinner: spinner 0.8s linear infinite;
   --animate-caret: caret 1s steps(2) infinite;
   /* the org chart's Running view: a line draws in, its node fades in as it lands, a message travels */
@@ -132,6 +147,33 @@
   --animate-breathe-fast: breathe 1.3s ease-in-out infinite; /* needs you */
   --animate-breathe: breathe 2.6s ease-in-out infinite; /* stalled */
   --radius-box: 4px; /* checkboxes */
+
+  @keyframes card-fresh {
+    0% {
+      box-shadow:
+        inset 0 0 0 1.5px var(--color-ok),
+        0 0 0 4px rgb(62 207 142 / 0.25);
+    }
+  }
+
+  @keyframes step-flash {
+    0% {
+      background: rgb(62 207 142 / 0.3);
+    }
+    100% {
+      background: transparent;
+    }
+  }
+
+  @keyframes saved-fade {
+    0%,
+    60% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
 
   @keyframes pulse-dot {
     50% {
