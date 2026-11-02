@@ -16,7 +16,7 @@ import type { AskOutcome, HubOps } from './contract';
 
 export const askAgentDescription = (waitMs: number): string =>
   [
-    'Ask the agent that dispatched you a question, when you cannot go on well without its decision or information you cannot find yourself. Only that agent can be asked. The call waits for its answer and returns the answer as its text.',
+    'Ask the agent that dispatched you a question, when you cannot go on well without its decision or information you cannot find yourself. Only that agent can be asked, and only while its delegate line to you stands; with no agent above you, decide yourself. The call waits for its answer and returns the answer as its text.',
     `It waits at most ${durationText(waitMs)}. With no answer by then the question is withdrawn and the call says so: carry on with your best judgement and say in your closing reply what you assumed. One question at a time.`,
   ].join('\n\n');
 
@@ -49,7 +49,7 @@ export const askAgentTool = (
   });
 
 export const ANSWER_AGENT_DESCRIPTION =
-  'Answer a question an agent you dispatched asked you. You get the question, with its questionId, from wait_for_agents or in a message marked <hub-message>. The agent is blocked until you answer, and carries on with your answer as soon as you give it.';
+  'Answer a question an agent you dispatched asked you. You get the question, with its questionId, from wait_for_agents, agent_status or a message marked <hub-message>. The agent is blocked until you answer, and carries on with your answer as soon as you give it. A question its agent stopped waiting for (its wait ran out or its run ended) is withdrawn, and answering it is refused.';
 
 const answerSchema = {
   questionId: z.string().describe('The questionId of the question you are answering'),

@@ -16,7 +16,7 @@ import type { HubOps, WaitEntry } from './contract';
 
 export const waitForAgentsDescription = (waitMs: number): string =>
   [
-    'Wait for agents you dispatched to finish their current work. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted, stalled), how long it ran and the tokens it used.',
+    'Wait for agents you dispatched or consulted to finish their current work. until "all" (the default) answers when every one has finished, "any" as soon as one has. For each finished agent you get its closing reply and what the hub measured: how its run ended (finished, failed, stopped, interrupted, stalled), how long it ran and the tokens it used.',
     `A wait lasts at most ${Math.round(waitMs / 60_000)} minutes. An agent still working then is listed as still running and keeps working: wait again, or carry on and its result reaches you as a <hub-message> when it ends.`,
     'Each result is given once. An agent whose result already reached you in a <hub-message> is listed as idle.',
     "An agent you paused with pause_agent runs nothing after its current run until you resume it, so a wait on it brings back no more than that run's result.",
@@ -24,7 +24,11 @@ export const waitForAgentsDescription = (waitMs: number): string =>
   ].join('\n\n');
 
 const inputSchema = {
-  sessionIds: z.array(z.string()).min(1).max(50).describe('The sessions to wait for'),
+  sessionIds: z
+    .array(z.string())
+    .min(1)
+    .max(50)
+    .describe('Up to 50 session ids from dispatch_agent or consult_agent'),
   until: z.enum(['all', 'any']).optional().describe('"all" (default) or "any"'),
 };
 

@@ -10,14 +10,14 @@ import type { HubOps, StatusEntry } from './contract';
  */
 
 export const AGENT_STATUS_DESCRIPTION =
-  'See how agents you dispatched are doing, without waiting: for each session, whether it is running or idle and whether you paused it, how long its current work has run, its context size when known, and when it last did something. With no sessionIds it lists the agents you dispatched yourself. Questions they asked you and you have not answered are listed first.';
+  'See how agents you dispatched or consulted are doing, without waiting or taking their results: for each session, whether it is running or idle, whether its back brief waits on your approval, whether you paused it, how long its current work has run, its context size when known, and when it last did something. With no sessionIds it lists every one whose line from your seat still stands. Questions they asked you and you have not answered are listed first.';
 
 const inputSchema = {
   sessionIds: z
     .array(z.string())
     .max(50)
     .optional()
-    .describe('The sessions to look at; leave out for all the agents you dispatched'),
+    .describe('Up to 50 session ids; leave out for all of yours'),
 };
 
 const pauseText: Record<StatusEntry['pause'], string> = {

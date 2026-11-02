@@ -10,7 +10,7 @@ import type { HubOps, StopOutcome } from './contract';
  */
 
 export const STOP_AGENT_DESCRIPTION =
-  "Stop an agent's current run outright: its running command is killed and messages it has not read yet are dropped. Use it when the work is no longer wanted at all; to change its direction instead, send a new message with dispatch_agent and interrupt. A command killed part-way can leave half-finished changes. Answers with how the run ended and its closing reply. The session stays: you can send to it again later.";
+  "Stop the current run of an agent you dispatched or consulted, outright: its running command is killed and messages it has not read yet are dropped. Use it when the work is no longer wanted at all; to change its direction instead, send a new message with dispatch_agent and interrupt. A command killed part-way can leave half-finished changes. It waits for the run to end, up to the hub's wait limit, and answers with how it ended and its closing reply; if it has not ended by then it says so, and the result reaches you as a <hub-message>. An agent not running is left as it is. The session stays: you can send to it again later.";
 
 const inputSchema = {
   sessionId: z.string().describe('The session to stop'),
