@@ -18,6 +18,8 @@ export default class Agent
   declare readonly tools: Array<string>;
   declare readonly definitionTokens: number | null;
   declare readonly toolsTokens: number | null;
+  declare readonly defaultWatch: AgentAttributes['defaultWatch'];
+  declare readonly boardScope: AgentAttributes['boardScope'];
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -69,6 +71,17 @@ Agent.init(
     toolsTokens: {
       type: DataTypes.INTEGER,
       allowNull: true,
+    },
+    // The task board (migration 51); the owner sets both.
+    defaultWatch: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'task',
+    },
+    boardScope: {
+      type: DataTypes.STRING,
+      allowNull: false,
+      defaultValue: 'reach',
     },
     createdAt: {
       allowNull: false,
