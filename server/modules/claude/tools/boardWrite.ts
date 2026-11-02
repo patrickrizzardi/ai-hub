@@ -16,12 +16,19 @@ export const UPDATE_TASK_DESCRIPTION =
   'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn (replaces the list), assignedAgentId, projectId, planId, trigger, and its checklist. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
 
 export const CREATE_TASK_DESCRIPTION =
-  'Add a card to the task board backlog. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created.';
+  'Add a card to the task board backlog. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned.';
 
 export const CREATE_PLAN_DESCRIPTION =
   'Add a plan to the task board: a titled row, optionally in a project and with the plan written out in markdown as its body, that cards are grouped under by their planId.';
 
 const id = z.number().int().positive();
+
+// Who a card may be assigned to (board/permission.ts assertMayAssign): the agents the caller leads,
+// meaning those its delegate lines reach (view_org shows them). The owner may assign anyone.
+const ASSIGN_RULE_NEW =
+  'The agent that does the card. Only an agent you lead may be set, meaning one your delegate lines reach (view_org shows them); any other agent is refused. Leave it out to create the card unassigned.';
+const ASSIGN_RULE =
+  'The agent that does the card. Only an agent you lead may be set, meaning one your delegate lines reach (view_org shows them). To change or clear an assignee already set you must lead that current assignee too, and any other change is refused. Null unassigns. Leave it out to keep the current assignee.';
 
 const updateInput = {
   id: id.describe('The card number'),
@@ -42,7 +49,7 @@ const updateInput = {
   assignedAgentId: id
     .nullable()
     .optional()
-    .describe('The agent that does the card; null unassigns'),
+    .describe(ASSIGN_RULE),
   projectId: id.nullable().optional(),
   planId: id.nullable().optional(),
   trigger: z
@@ -80,7 +87,7 @@ const createInput = {
   exitTest: z.string().optional(),
   links: z.array(z.string()).optional(),
   dependsOn: z.array(id).optional(),
-  assignedAgentId: id.optional(),
+  assignedAgentId: id.optional().describe(ASSIGN_RULE_NEW),
   projectId: id.optional(),
   planId: id.optional(),
 };
