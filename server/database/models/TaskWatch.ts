@@ -1,7 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
-// A session watching a card or a plan, woken by its status changes (migration 51; written and read
+// A session watching a card or a plan, woken by its status changes (migration 52; written and read
 // by modules/board/watches.ts).
 export interface TaskWatchAttributes {
   id: number;

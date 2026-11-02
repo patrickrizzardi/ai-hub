@@ -25,7 +25,7 @@ import { assertSees, sightOf } from './visibility';
  * holds a card is not sent that worker's settle reports (sessions/reports.ts), and its watch is
  * what tells it how the card goes instead.
  *
- * Rows go with the watcher's session (CASCADE, migration 51).
+ * Rows go with the watcher's session (CASCADE, migration 52).
  */
 
 export type WatchKind = 'task' | 'plan';

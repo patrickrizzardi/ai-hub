@@ -1,7 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
-// A worker's own step on a card (migration 51; shared/validation/Board.ts).
+// A worker's own step on a card (migration 52; shared/validation/Board.ts).
 export interface TaskTodoAttributes {
   id: number;
   taskId: number;

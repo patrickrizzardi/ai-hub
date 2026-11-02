@@ -35,7 +35,7 @@ import type { Write } from './write';
 /*
  * Creating a card and editing its fields (status changes are moves.ts). Both run in the board's
  * write transaction (write.ts). A body that names a project, plan, agent or card that is not the
- * user's answers 400 before anything is written; the composite keys of migration 51 would refuse
+ * user's answers 400 before anything is written; the composite keys of migration 52 would refuse
  * it too, but with a message that is not for a user.
  *
  * Dependencies: `dependsOn` replaces the card's whole list. A list that makes the card wait,

@@ -14,7 +14,7 @@ The order of the flow, used by the dependency gate: backlog < queued < inProgres
 inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
 dependency.
 
-## Tables (migration 51)
+## Tables (migration 52)
 
 All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
 keys, as in migration 50.

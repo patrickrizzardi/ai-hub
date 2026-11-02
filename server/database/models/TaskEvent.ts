@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { ActorKind, TaskStatus } from '../../../shared/validation/Board';
 
-// One status change of a card, the card's history (migration 51; shared/validation/Board.ts).
+// One status change of a card, the card's history (migration 52; shared/validation/Board.ts).
 export interface TaskEventAttributes {
   id: number;
   taskId: number;

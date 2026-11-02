@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { TaskStatus } from '../../../shared/validation/Board';
 
-// A grant letting an agent move cards out of one status (migration 51).
+// A grant letting an agent move cards out of one status (migration 52).
 export interface BoardGrantAttributes {
   userId: number;
   agentId: number;

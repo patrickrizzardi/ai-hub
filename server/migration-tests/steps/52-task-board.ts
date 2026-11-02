@@ -4,7 +4,7 @@ import { newAccount, newAgent, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 51 (the task board), over two users who each have an account, an agent and a session.
+ * Migration 52 (the task board), over two users who each have an account, an agent and a session.
  * High tier for the keys that keep one user's card off another user's agent, session, plan or
  * dependencies, and for the checks that tie blockedBy, the accepted session and the trigger to the
  * status. Adds tables and columns only, so it declares nothing.

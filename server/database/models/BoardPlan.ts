@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { TaskStatus } from '../../../shared/validation/Board';
 
-// A plan row on the task board (migration 51; shared/validation/Board.ts).
+// A plan row on the task board (migration 52; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;

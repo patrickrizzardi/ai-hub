@@ -7,7 +7,7 @@ interface TaskDependencyAttributes {
   userId: number;
 }
 
-// Card taskId waits for card dependsOnId (migration 51); both are the user's own.
+// Card taskId waits for card dependsOnId (migration 52); both are the user's own.
 export default class TaskDependency
   extends Model<TaskDependencyAttributes>
   implements TaskDependencyAttributes

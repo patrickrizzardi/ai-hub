@@ -72,7 +72,7 @@ Agent.init(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
-    // The task board (migration 51); the owner sets both.
+    // The task board (migration 52); the owner sets both.
     defaultWatch: {
       type: DataTypes.STRING,
       allowNull: false,

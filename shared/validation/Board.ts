@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /*
- * The task board (migration 51; server/modules/board/). Cards (tasks) move through one fixed
+ * The task board (migration 52; server/modules/board/). Cards (tasks) move through one fixed
  * status vocabulary; plans group them; todos are a worker's own steps on a card. Every row belongs
  * to the signed-in user, and another user's row answers 404 like a missing one. Dates are ISO text
  * on the wire. Every write answers with the whole row, which the client swaps into its state

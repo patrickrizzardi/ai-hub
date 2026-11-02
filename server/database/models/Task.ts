@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migration 51; shared/validation/Board.ts).
+// A card on the task board (migration 52; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
