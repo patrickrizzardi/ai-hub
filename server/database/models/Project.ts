@@ -45,7 +45,7 @@ Project.init(
       type: DataTypes.STRING,
       allowNull: false,
     },
-    // one line, '' for none (migration 54)
+    // one line, '' for none (migration 55)
     description: {
       type: DataTypes.TEXT,
       allowNull: false,

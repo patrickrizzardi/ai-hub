@@ -11,7 +11,7 @@ export const projectStatus = ['cloning', 'ready', 'failed'] as const;
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
 // null if that account is deleted. `failure` is fixed text a user may be shown, set exactly when
 // the status is 'failed'; the clone's own output never reaches it. `description` is one line
-// saying what the project is, '' for none (migration 54); agents read it in list_projects.
+// saying what the project is, '' for none (migration 55); agents read it in list_projects.
 export const ProjectSchema = v.object({
   id: v.number(),
   userId: v.number(),
