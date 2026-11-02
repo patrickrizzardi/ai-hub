@@ -127,7 +127,10 @@ const performMove = async (
   userId: number,
   actor: MoveActor,
   taskId: number,
-  request: MoveRequest & { via: MoveVia; committed?: ((moved: TaskView) => Promise<void>) | undefined },
+  request: MoveRequest & {
+    via: MoveVia;
+    committed?: ((moved: TaskView) => Promise<void>) | undefined;
+  },
 ): Promise<TaskView> => {
   const { taskDependencyGate: gate } = await hubSettings();
   return inBoardTransaction(
