@@ -35,7 +35,7 @@ statuses above), `planFile` (text, null), `version` (int, starts 1), `createdAt`
 - `trigger` (parked only): `triggerKind` (`text` | `cardDone`), `triggerText`, `triggerTaskId`
   (for cardDone), `triggerFiredAt`
 - `dependencyFlag` (bool): true when a dependency fell back below the gate after this card was
-  accepted
+  accepted; shown as a "dependency reopened" chip
 - `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
 
 **taskDependencies**: `taskId`, `dependsOnId`, `userId`, primary key on both ids, and a check
@@ -69,12 +69,14 @@ handling parked cards).
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
   projectId, planId, assignedAgentId, exitTest, links, dependsOn, trigger. It returns the task.
-- `POST /tasks/:id/move` takes `{ version, to, reason? }` and returns the task. Reason is required
-  for blocked; `blockedBy` is `patrick` when the owner blocks it.
+- `POST /tasks/:id/move` takes `{ version, to, reason?, blockedBy? }` and returns the task. Reason
+  is required for blocked; `blockedBy` defaults to `lead` and is `patrick` only when the mover
+  asks for it.
 - `POST /tasks/:id/todos`, `PATCH /todos/:id`, `DELETE /todos/:id` manage the checklist and return
   the todo (the delete returns `{ id, taskId }`).
 - `POST /plans`, `PATCH /plans/:id` (`{ version, ... }`) return the plan.
-- `GET` and `PUT /board/grants`: the boardGrants rows, edited in the Library.
+- `GET` and `PUT /board/grants`: the boardGrants rows. The Library editor for them waits for its
+  own approved mockup after the board ships; until then no agent holds a grant.
 
 **Errors** follow `transport/errors.ts`: 400 for invalid input, 404 for a missing card or another
 user's, and 409 with `{ error, current }` for a stale version, a refused move or a dependency cycle.
@@ -112,14 +114,16 @@ The owner may make any move. Otherwise, a move is allowed when one of these hold
 | `read_board` | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
 | `read_task` | One card in full: deps with their status, todos, notes, history |
 | `accept_task` | The accept move above |
-| `move_task` | `{ id, to, reason? }` |
+| `move_task` | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles) |
 | `update_task` | Fields, plus todo add, tick and reorder |
 | `create_task` | A new card (backlog by default) |
 | `create_plan` | A light plan row |
 | `watch` / `unwatch` | `{ kind: task\|plan, id }` |
 
-Tools act as the caller (`HubContext`). A version is not required from agents; the tool reads the
-latest row inside the locked write.
+Tools act as the caller (`HubContext`). A version is not required from agents, and the tool reads
+the latest row inside the locked write, with one exception: `update_task` with `notes` requires the
+version the agent last read, and a mismatch is refused with the current row, so neither writer
+silently overwrites the other's notes.
 
 **Visibility.** With `boardScope: reach`, the caller sees cards assigned to it, their dependencies,
 cards assigned to agents in its delegate reach, and cards in statuses it holds grants on. With
