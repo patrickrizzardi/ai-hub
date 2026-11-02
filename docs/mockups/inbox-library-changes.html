@@ -652,6 +652,15 @@
       .banner.danger svg {
         color: var(--crit);
       }
+      .ops {
+        margin: 0;
+        padding-left: 22px;
+        display: grid;
+        gap: 6px;
+        font-size: 14px;
+        line-height: 1.55;
+        color: var(--prose);
+      }
       .impl {
         margin: 0;
         font-size: 14px;
@@ -1432,6 +1441,61 @@
             meta: [{ label: 'Name', value: 'Code reviewers' }],
           },
           {
+            id: 'c12',
+            kind: 'change',
+            proposer: 'Planner',
+            age: '5h',
+            ago: '5h ago',
+            unread: true,
+            status: 'open',
+            stale: false,
+            op: 'update',
+            target: { kind: 'org chart', name: 'Org chart' },
+            session: 'Team setup',
+            reason:
+              'Reviews are their own step now, so Reviewer should take them from me. Researcher only answers questions, so it needs a consult line, not a dispatch line.',
+            ops: [
+              'Add a seat for Reviewer.',
+              'Add a delegate line: Planner \u2192 Reviewer.',
+              'Change the line Planner \u2192 Researcher from delegate to consult.',
+              'Remove the line from you to Researcher.',
+            ],
+            widenText: 'This change lets Planner dispatch Reviewer',
+            effects: [
+              'Planner can now dispatch Reviewer.',
+              'Planner can no longer dispatch Researcher; the two can consult each other instead.',
+              'Researcher is left with no leader and no line from you: it becomes unattached.',
+              'Hub tools: Reviewer gains ask_agent. Researcher loses ask_agent and gains consult_agent. Planner gains consult_agent.',
+              'Running sessions lose reach at once; new tools reach a session when it next starts.',
+            ],
+            fields: [
+              {
+                label: 'Seats',
+                kind: 'list',
+                before: ['Planner', 'Executor', 'Researcher'],
+                after: ['Planner', 'Executor', 'Researcher', 'Reviewer'],
+              },
+              {
+                label: 'Delegate lines',
+                kind: 'list',
+                before: ['Planner \u2192 Executor', 'Planner \u2192 Researcher'],
+                after: ['Planner \u2192 Executor', 'Planner \u2192 Reviewer'],
+              },
+              {
+                label: 'Consult lines',
+                kind: 'list',
+                before: [],
+                after: ['Planner \u2194 Researcher'],
+              },
+              {
+                label: 'Lines from you',
+                kind: 'list',
+                before: ['Planner', 'Researcher'],
+                after: ['Planner'],
+              },
+            ],
+          },
+          {
             id: 'c7',
             kind: 'change',
             proposer: 'Agent Author',
@@ -1704,6 +1768,7 @@
         }
         function summary(it) {
           if (it.op === 'delete') return 'delete ' + it.target.kind + ' ' + it.target.name;
+          if (it.ops) return 'org chart: ' + it.ops.length + ' changes';
           var parts = [];
           (it.fields || []).forEach(function (f) {
             var s = f.label.toLowerCase();
@@ -2386,6 +2451,31 @@
             '</section>';
           return h;
         }
+        /* an org chart change: the batch in order, what it does, the chart before and after */
+        function orgSections(it) {
+          return (
+            '<div class="widen"><span class="chip">' +
+            icon(IC.warn, 13) +
+            'Permissions widened</span><span>' +
+            esc(it.widenText) +
+            '</span></div>' +
+            '<section class="sec" aria-label="Changes, in order"><div class="sh"><h2>Changes, in order</h2></div><ol class="ops">' +
+            it.ops
+              .map(function (o) {
+                return '<li>' + esc(o) + '</li>';
+              })
+              .join('') +
+            '</ol></section>' +
+            '<section class="sec" aria-label="What it does"><div class="sh"><h2>What it does</h2></div>' +
+            it.effects
+              .map(function (e) {
+                return '<p class="impl">' + esc(e) + '</p>';
+              })
+              .join('') +
+            '</section>' +
+            fieldsTable(it)
+          );
+        }
         function bodyChange(it) {
           var h = '';
           h += freshBanner(it);
@@ -2407,6 +2497,7 @@
             esc(it.reason) +
             '</blockquote></section>';
           if (it.op === 'delete') return h + impactSection(it);
+          if (it.ops) return h + orgSections(it);
           if (it.op === 'create') h += metaTable(it);
           else if (it.fields.length) h += fieldsTable(it);
           h += textDiff(it, false);
