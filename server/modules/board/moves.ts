@@ -2,6 +2,7 @@ import type { BlockedBy, Decision, TaskStatus, TaskView } from '../../../shared/
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import type Task from '../../database/models/Task';
+import TaskTodo from '../../database/models/TaskTodo';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
@@ -58,6 +59,10 @@ export interface MoveRequest {
   // the owner's answer to a blockedBy 'patrick' card: required on its move to inProgress, refused
   // on any other move; a rejection's note is `reason`
   decision?: Decision | undefined;
+  // an agent's finishing move (inProgress to needsReview or done) of a card with no steps is
+  // refused unless this says why the card needs none; it then is the history line. Ignored on a
+  // card with steps and on any actor but an agent.
+  noSteps?: string | undefined;
 }
 
 // The session that blocked the card on the owner and is still there to be answered, or null.
@@ -123,6 +128,30 @@ const checkedNote = (
   return reason === '' ? null : reason;
 };
 
+// An agent finishing a card with no steps says so on purpose or is refused. Answers the history
+// line the stated reason becomes, or null when the rule does not apply or the card has steps.
+const checkedNoSteps = async (
+  write: Write,
+  actor: MoveActor,
+  task: Task,
+  to: TaskStatus,
+  noSteps: string | undefined,
+): Promise<string | null> => {
+  if (actor.kind !== 'agent' || task.status !== 'inProgress') return null;
+  if (to !== 'needsReview' && to !== 'done') return null;
+  const steps = await TaskTodo.count({ where: { taskId: task.id }, transaction: write.transaction });
+  if (steps > 0) return null;
+  const reason = noSteps?.trim() ?? '';
+  if (reason === '') {
+    throw await taskConflict(
+      write,
+      task,
+      'This card has no steps. Add them with update_task addSteps, or pass noSteps with a reason if the card truly needs none',
+    );
+  }
+  return reason;
+};
+
 const performMove = async (
   userId: number,
   actor: MoveActor,
@@ -147,7 +176,8 @@ const performMove = async (
       const reason = request.reason?.trim() ?? '';
       const answering = from === 'blocked' && task.blockedBy === 'patrick';
       const { decision } = request;
-      const note = checkedNote(request.to, reason, decision, answering);
+      const noStepsNote = await checkedNoSteps(write, actor, task, request.to, request.noSteps);
+      const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
       if (request.to === 'inProgress') {
         const unmet = await unmetDependencies(write, task.id, gate);
         if (unmet.length > 0) {

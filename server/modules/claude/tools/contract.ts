@@ -341,6 +341,7 @@ export interface HubOps {
     to: TaskStatus;
     reason?: string | undefined;
     blockedBy?: BlockedBy | undefined;
+    noSteps?: string | undefined;
   }) => Promise<TaskView>;
   taskUpdate: (request: {
     id: number;

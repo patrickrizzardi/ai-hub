@@ -21,10 +21,10 @@ const STOP_AFTER_REFUSAL =
 
 // Added to a successful accept: the worker's next steps on the board.
 const AFTER_ACCEPT =
-  'Next: break the card into steps with update_task addSteps, tick them as you go, and end with move_task to needsReview or done (or blocked with a reason). Set a status before you end.';
+  'Next: break the card into steps with update_task addSteps, tick them as you go, and end with move_task to needsReview or done (or blocked with a reason); a card with no steps cannot finish without noSteps and a reason. Set a status before you end.';
 
 export const MOVE_TASK_DESCRIPTION =
-  'Move a task board card to another status. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; to drop work use cancelled), and a blocked card you blocked yourself back to inProgress; a card blocked on patrick leaves blocked only by the owner; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. Starting a queued card is accept_task, never this. Any move into inProgress is refused while a card it waits on is below the dependency gate. A move to blocked needs a reason and a blockedBy: "lead" by default, "patrick" only for a call no plan or fact can settle. blockedBy "patrick" asks him for an approve-or-reject decision, so the reason must be a proposal that Approve alone completes: "Order the quiet case fan, $34", not "which fan?". He answers Approve, or Reject with a note, and you are woken with it. Optional reason is kept in the card history.';
+  'Move a task board card to another status. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; to drop work use cancelled), and a blocked card you blocked yourself back to inProgress; a card blocked on patrick leaves blocked only by the owner; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. Starting a queued card is accept_task, never this. Any move into inProgress is refused while a card it waits on is below the dependency gate. A move to blocked needs a reason and a blockedBy: "lead" by default, "patrick" only for a call no plan or fact can settle. blockedBy "patrick" asks him for an approve-or-reject decision, so the reason must be a proposal that Approve alone completes: "Order the quiet case fan, $34", not "which fan?". He answers Approve, or Reject with a note, and you are woken with it. Optional reason is kept in the card history. Moving your card from inProgress to needsReview or done needs at least one step on it, or noSteps with the reason it needs none.';
 
 const acceptInput = { id: z.number().int().positive().describe('The card number') };
 
@@ -36,6 +36,13 @@ const moveInput = {
     .enum(blockedByValues)
     .optional()
     .describe('For a move to blocked: who must unblock it. Default lead'),
+  noSteps: z
+    .string()
+    .min(1)
+    .optional()
+    .describe(
+      'Only for finishing a card that has no steps: why it needs none. Kept as the history note',
+    ),
 };
 
 const movedText = (task: TaskView, verb: string): string =>
