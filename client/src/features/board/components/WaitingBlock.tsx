@@ -5,6 +5,7 @@ import { Link } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
 
+import { askedByName } from '../logic/askedBy';
 import { sinceLabel } from '../logic/time';
 import type { CardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';
@@ -32,8 +33,7 @@ export const WaitingBlock = ({
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
   const [missing, setMissing] = useState(false);
-  const asker = task.assignedAgent?.name ?? null;
-  const askedBy = asker ?? 'the hub';
+  const askedBy = askedByName(task);
   const session = askingSession(history);
 
   const reject = async (): Promise<void> => {
@@ -76,7 +76,7 @@ export const WaitingBlock = ({
       {rejecting ? (
         <>
           <label className="grid gap-[5px] text-meta leading-[1.4] text-faint">
-            {`Why? ${asker ?? 'The agent'} reads this`}
+            {`Why? ${askedBy} reads this`}
             <AreaField
               rows={3}
               value={note}
@@ -89,7 +89,7 @@ export const WaitingBlock = ({
           </label>
           {missing ? (
             <span className="text-meta leading-[1.4] text-crit">
-              Say what to change. A rejection with no note leaves {asker ?? 'the agent'} guessing.
+              Say what to change. A rejection with no note leaves {askedBy} guessing.
             </span>
           ) : null}
           <FormActions>
@@ -107,9 +107,7 @@ export const WaitingBlock = ({
           </FormActions>
         </>
       ) : (
-        <FormActions
-          hint={`Either way the card returns to In progress for ${asker ?? 'the agent'}.`}
-        >
+        <FormActions hint={`Either way the card returns to In progress for ${askedBy}.`}>
           <Button size="sm" variant="danger" onClick={() => setRejecting(true)}>
             Reject
           </Button>

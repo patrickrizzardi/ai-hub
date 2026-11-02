@@ -12,9 +12,10 @@ import type {
 import type { HubSettingsView } from '@shared/validation/HubSettings';
 
 import type { ApiError } from '../../library/api/http';
+import { useRequest } from '../../library/api/http';
 import type { BoardScope } from '../logic/state';
 import { applyBoardPush, boardKeys, loadBoard } from './cache';
-import { BoardConflict, useBoardRequest } from './request';
+import { conflictOf } from './conflict';
 
 /* Every board read and write. Paths follow shared/validation/Board.ts. */
 
@@ -22,7 +23,7 @@ const allBoard: BoardScope = { kind: 'all' };
 
 /** One board, read over GET, with the socket's pushes laid over it as they arrive. */
 export const useBoard = (scope: BoardScope | null): UseQueryResult<BoardView, ApiError> => {
-  const request = useBoardRequest();
+  const request = useRequest();
   const client = useQueryClient();
   return useQuery({
     queryKey: boardKeys.scope(scope ?? allBoard),
@@ -33,7 +34,7 @@ export const useBoard = (scope: BoardScope | null): UseQueryResult<BoardView, Ap
 
 /** The status a dependency must reach before a card may start: the hub's setting, `done` by default. */
 export const useDependencyGate = (): DependencyGate => {
-  const request = useBoardRequest();
+  const request = useRequest();
   const { data } = useQuery({
     queryKey: boardKeys.gate,
     queryFn: async () => request<HubSettingsView>('GET', '/settings'),
@@ -45,7 +46,7 @@ export const useDependencyGate = (): DependencyGate => {
 export const useHistory = (
   taskId: number | null,
 ): UseQueryResult<Array<TaskEventView>, ApiError> => {
-  const request = useBoardRequest();
+  const request = useRequest();
   return useQuery({
     queryKey: boardKeys.history(taskId ?? 0),
     queryFn: async () => request('GET', `/tasks/${taskId}/history`),
@@ -55,13 +56,14 @@ export const useHistory = (
 
 /** A refused write's fresh row goes into the boards, so the card shows what the hub holds. */
 const swapConflict = (client: QueryClient, error: unknown): void => {
-  if (error instanceof BoardConflict && 'dependsOn' in error.current) {
-    applyBoardPush(client, { kind: 'task', row: error.current });
+  const conflict = conflictOf(error);
+  if (conflict !== null && 'dependsOn' in conflict.current) {
+    applyBoardPush(client, { kind: 'task', row: conflict.current });
   }
 };
 
 export const useCreateTask = (): UseMutationResult<TaskView, ApiError, TaskCreate> => {
-  const request = useBoardRequest();
+  const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (body) => request<TaskView>('POST', '/tasks', body),
@@ -81,7 +83,7 @@ export const useMoveTask = (): UseMutationResult<
   MoveRequest,
   { previous: TaskView }
 > => {
-  const request = useBoardRequest();
+  const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ task, optimistic: _optimistic, ...move }) =>
@@ -95,7 +97,7 @@ export const useMoveTask = (): UseMutationResult<
     onSuccess: (row) => applyBoardPush(client, { kind: 'task', row }),
     onError: (error, _request, context) => {
       swapConflict(client, error);
-      if (!(error instanceof BoardConflict) && context !== undefined) {
+      if (conflictOf(error) === null && context !== undefined) {
         applyBoardPush(client, { kind: 'task', row: context.previous });
       }
     },
@@ -110,7 +112,7 @@ export interface PatchRequest {
 }
 
 export const usePatchTask = (): UseMutationResult<TaskView, ApiError, PatchRequest> => {
-  const request = useBoardRequest();
+  const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, version, fields }) =>

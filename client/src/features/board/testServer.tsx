@@ -192,6 +192,8 @@ export const fakeBoardServer = (initial: {
         status: body.to,
         statusChangedAt: new Date().toISOString(),
         blockedBy: body.to === 'blocked' ? (body.blockedBy ?? 'lead') : null,
+        blockedByActor:
+          body.to === 'blocked' ? { kind: 'owner', agentId: null, name: 'Patrick' } : null,
         blockedReason: body.to === 'blocked' ? (body.reason ?? null) : null,
       }),
     );

@@ -1,5 +1,7 @@
 import type { TaskStatus, TaskView } from '@shared/validation/Board';
 
+import { askedByName } from '../../board/logic/askedBy';
+
 /*
  * The cards waiting on the owner (blocked with blockedBy 'patrick'), as the Inbox holds them. Pure
  * functions over a list, so the cache code around them stays thin.
@@ -107,8 +109,8 @@ export const statusWord = (status: TaskStatus): string => statusWords[status];
 /** The card's name in the Inbox: "#6". */
 export const cardRef = (task: TaskView): string => `#${task.id}`;
 
-/** Who asked: the agent the card is assigned to, which is the one that blocked it. */
-export const askerName = (task: TaskView): string => task.assignedAgent?.name ?? 'An agent';
+/** Who asked: the one that blocked the card, which the board names for the block it shows too. */
+export const askerName = askedByName;
 
 /** A link on a card that opens in the browser, as opposed to a repo path the hub has no viewer for. */
 export const isWebLink = (link: string): boolean => /^https:\/\//i.test(link);

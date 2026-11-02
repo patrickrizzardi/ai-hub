@@ -20,8 +20,10 @@ export const waitingCard = (over: Partial<TaskView> = {}): TaskView => ({
   notes: '',
   status: 'blocked',
   statusChangedAt: stamp(1),
-  assignedAgentId: 3,
-  assignedAgent: { id: 3, name: 'Chief of Staff' },
+  assignedAgentId: 4,
+  assignedAgent: { id: 4, name: 'Fan Buyer' },
+  // the blocker is not the assignee: the Inbox names the one who asked
+  blockedByActor: { kind: 'agent', agentId: 3, name: 'Chief of Staff' },
   acceptedSessionId: proposerSession,
   exitTest: null,
   links: ['quotes/quiet-fan.pdf', 'https://example.com/arctic-p12'],

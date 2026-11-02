@@ -26,6 +26,9 @@ test('the owner rejects a waiting card with a note while a library change stays 
   );
   const detail = screen.getByRole('region', { name: 'Selected item' });
   expect(await within(detail).findByText(/Order the quiet fan/)).toBeDefined();
+  // the name shown is the blocker, not the card's assignee
+  expect(within(detail).getByText('Request from Chief of Staff')).toBeDefined();
+  expect(within(detail).queryByText(/Fan Buyer/)).toBeNull();
   await user.click(within(detail).getByRole('button', { name: 'Reject' }));
   await user.click(within(detail).getByLabelText('Why? The agent reads this'));
   await user.paste('Take the Arctic one.');

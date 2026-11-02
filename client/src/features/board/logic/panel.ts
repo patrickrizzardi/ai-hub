@@ -1,7 +1,7 @@
 import type { TaskView } from '@shared/validation/Board';
 
 import { ApiError } from '../../library/api/http';
-import { BoardConflict } from '../api/request';
+import { conflictOf } from '../api/conflict';
 
 /** The field of the panel that is open for editing. */
 export type EditKey = 'title' | 'agent' | 'project' | 'plan' | 'deps' | 'exit' | 'links';
@@ -25,18 +25,19 @@ export type PanelError =
  * which: a start held back by a dependency, or a dependency list that would close a loop.
  */
 export const classifyFailure = (error: unknown, sent: TaskView): PanelError => {
-  if (error instanceof BoardConflict) {
-    const newer = 'version' in error.current && error.current.version > sent.version;
+  const conflict = conflictOf(error);
+  if (conflict !== null) {
+    const newer = 'version' in conflict.current && conflict.current.version > sent.version;
     if (newer) {
-      return { kind: 'stale', message: error.message };
+      return { kind: 'stale', message: conflict.error };
     }
-    if (error.message.startsWith('Waiting on')) {
-      return { kind: 'start', message: error.message };
+    if (conflict.error.startsWith('Waiting on')) {
+      return { kind: 'start', message: conflict.error };
     }
-    if (error.message.includes('wait on itself')) {
-      return { kind: 'loop', message: error.message };
+    if (conflict.error.includes('wait on itself')) {
+      return { kind: 'loop', message: conflict.error };
     }
-    return { kind: 'failed', message: error.message };
+    return { kind: 'failed', message: conflict.error };
   }
   return {
     kind: 'failed',

@@ -8,7 +8,7 @@ import type {
 import { useState } from 'react';
 
 import { useMoveTask, usePatchTask } from './api/queries';
-import { BoardConflict } from './api/request';
+import { conflictOf } from './api/conflict';
 import type { Edit, PanelError } from './logic/panel';
 import { classifyFailure } from './logic/panel';
 
@@ -96,9 +96,10 @@ export const useCardActions = (task: TaskView): CardActions => {
         return true;
       } catch (failure) {
         setError(classifyFailure(failure, { ...task, version: base }));
-        if (failure instanceof BoardConflict && 'version' in failure.current) {
+        const conflict = conflictOf(failure);
+        if (conflict !== null && 'version' in conflict.current) {
           // a stale edit stays open on the fresh card, ready to be saved again over it
-          const fresh = failure.current.version;
+          const fresh = conflict.current.version;
           setEdit((open) => (open === null ? open : { ...open, base: fresh }));
         }
         return false;

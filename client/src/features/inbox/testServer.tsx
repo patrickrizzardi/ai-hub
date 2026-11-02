@@ -275,6 +275,7 @@ export const fakeInboxServer = (
       ...held,
       status: 'inProgress',
       blockedBy: null,
+      blockedByActor: null,
       blockedReason: null,
       statusChangedAt: new Date().toISOString(),
       version: held.version + 1,
