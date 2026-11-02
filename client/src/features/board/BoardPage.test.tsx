@@ -60,10 +60,8 @@ const dragTo = (card: Element | null, status: string): void => {
 };
 
 // Bug: a card is created in the wrong place (the wrong column, or no project), or a drag does not
-// move it, or moves it without the hub's say; a dropped connection shows the browser's "Failed to
-// fetch" and not that nothing was sent; Enter pressed twice creates two cards. Tier: Medium (the
-// board's create and drag, through the real component tree with the network mocked at the HTTP
-// boundary). One test: the three create faults share one composer and one setup.
+// move it, or moves it without the hub's say. Tier: Medium (the board's create and drag, through
+// the real component tree with the network mocked at the HTTP boundary).
 test('create a card in Backlog and drag it to Queued', async () => {
   const user = userEvent.setup();
   const server = seeded();
@@ -80,24 +78,10 @@ test('create a card in Backlog and drag it to Queued', async () => {
 
   // create: the plus on Backlog adds a card in place and opens it
   await user.click(screen.getByRole('button', { name: 'New card in Backlog' }));
-  const title = screen.getByRole('textbox', { name: 'Card title' });
-  await user.click(title);
+  await user.click(screen.getByRole('textbox', { name: 'Card title' }));
   await user.paste('Write the docs');
-
-  // a dropped connection says nothing was sent, in words, beside the composer, and Enter retries
-  server.breakNext('POST', '/tasks');
   await user.keyboard('{Enter}');
-  const unsent = await screen.findByRole('alert');
-  expect(unsent.textContent).toContain('nothing was sent');
-  expect(unsent.textContent).not.toContain('Failed to fetch');
-
-  // Enter twice before the first answer lands is one card
-  act(() => {
-    fireEvent.keyDown(title, { key: 'Enter' });
-    fireEvent.keyDown(title, { key: 'Enter' });
-  });
   expect(await within(column('Backlog')).findByText('Write the docs')).toBeDefined();
-  expect(server.requests.filter((r) => r.method === 'POST' && r.path === '/tasks')).toHaveLength(1);
   expect(server.sent('POST', '/tasks')).toEqual({
     title: 'Write the docs',
     status: 'backlog',
@@ -110,6 +94,33 @@ test('create a card in Backlog and drag it to Queued', async () => {
   dragTo(within(column('Backlog')).getByText('Write the docs').closest('[data-card]'), 'queued');
   expect(await within(column('Queued')).findByText('Write the docs')).toBeDefined();
   expect(server.sent('POST', '/tasks/4/move')).toEqual({ version: 1, to: 'queued' });
+});
+
+// Bug: a dropped connection shows the browser's "Failed to fetch" and not that nothing was sent, or
+// Enter pressed twice creates two cards. Tier: Medium (the composer's failure and double-submit,
+// split from the create flow so each stays well inside the 1 s limit).
+test('a create that never reached the hub says so, and Enter twice makes one card', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  await screen.findByRole('region', { name: 'Doing' });
+  await user.click(screen.getByRole('button', { name: 'New card in Backlog' }));
+  const title = screen.getByRole('textbox', { name: 'Card title' });
+  await user.click(title);
+  await user.paste('Write the docs');
+
+  server.breakNext('POST', '/tasks');
+  await user.keyboard('{Enter}');
+  const unsent = await screen.findByRole('alert');
+  expect(unsent.textContent).toContain('nothing was sent');
+  expect(unsent.textContent).not.toContain('Failed to fetch');
+
+  act(() => {
+    fireEvent.keyDown(title, { key: 'Enter' });
+    fireEvent.keyDown(title, { key: 'Enter' });
+  });
+  expect(await within(column('Backlog')).findByText('Write the docs')).toBeDefined();
+  expect(server.requests.filter((r) => r.method === 'POST' && r.path === '/tasks')).toHaveLength(1);
 });
 
 // Bug: a start is let through while a dependency is open, or refused with no reason and no way to
