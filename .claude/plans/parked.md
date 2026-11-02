@@ -1419,7 +1419,7 @@
   lock, so two writes landing together end in a unique violation (500) on the second; the first is
   saved intact. PUT /board/grants already races itself the same way. Fix: in replaceGrants, replace
   the `Agent.count` with `Agent.findAll({ attributes: ['id'], where: { userId }, order: [['id','ASC']],
-  lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that set; never
+lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that set; never
   `ignoreDuplicates`, which turns last-write-wins into a union.
 - **Why deferred** — No client calls PUT /board/grants (the Library Board tab saves through the
   agent PUT), so it takes two hand-made REST writes in the same moment; it can't widen access or
