@@ -27,7 +27,7 @@ export const modelFamily = (modelId: string): ClaudeModel => {
   return family;
 };
 
-const counters = [
+export const counters = [
   'inputTokens',
   'outputTokens',
   'cacheReadTokens',
@@ -37,7 +37,7 @@ const counters = [
   'webSearchRequests',
 ] as const;
 
-type Counts = Record<(typeof counters)[number], number>;
+export type Counts = Record<(typeof counters)[number], number>;
 
 const zero = (): Counts => ({
   inputTokens: 0,

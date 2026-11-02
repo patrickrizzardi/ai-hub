@@ -19,6 +19,7 @@
     "test:migrations": "bun test ./server/migration-tests/chain.migration.ts --timeout=1000",
     "migrate:rehearse": "bash scripts/migrate-rehearse.sh",
     "eval:relevance": "bun scripts/relevance-picker-eval.ts",
+    "usage:recompute": "bun scripts/recompute-usage.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "spell:check": "cspell .",
