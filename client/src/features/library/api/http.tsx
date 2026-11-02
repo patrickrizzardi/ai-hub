@@ -51,14 +51,19 @@ export class ApiError extends Error {
   readonly status: number;
   readonly issues: ReadonlyArray<{ path: string; message: string }>;
 
+  /** The answer's whole JSON body, for a refusal that carries more than its message (a 409's `current`). */
+  readonly body: unknown;
+
   constructor(
     status: number,
     message: string,
     issues: ReadonlyArray<{ path: string; message: string }> = [],
+    body: unknown = undefined,
   ) {
     super(message);
     this.status = status;
     this.issues = issues;
+    this.body = body;
   }
 }
 
@@ -70,7 +75,7 @@ const readError = async (response: Response): Promise<ApiError> => {
     };
     const message =
       typeof body.error === 'string' ? body.error : `The server answered ${response.status}`;
-    return new ApiError(response.status, message, body.issues ?? []);
+    return new ApiError(response.status, message, body.issues ?? [], body);
   } catch {
     return new ApiError(response.status, `The server answered ${response.status}`);
   }

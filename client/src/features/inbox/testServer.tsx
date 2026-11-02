@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { TaskView } from '@shared/validation/Board';
 import type {
   AgentChangeFields,
   LibraryChangeDetail,
@@ -18,6 +19,7 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { sessionEntry } from '../sessions/testServer';
 import { InboxPage } from './InboxPage';
+import { proposerSession } from './testCards';
 
 /*
  * A small in-memory hub for the Inbox's flow test: the network is mocked at the HTTP boundary (the
@@ -26,8 +28,6 @@ import { InboxPage } from './InboxPage';
  * sockets are stand-ins the test pushes frames through. The page is rendered in the app shell, as
  * the router does, since the shell owns the Inbox's socket and the top bar's count.
  */
-
-export const proposerSession = '55555555-5555-4555-8555-555555555555';
 
 const stamp = (minutesAgo: number): string =>
   new Date(Date.parse('2026-10-30T12:00:00.000Z') - minutesAgo * 60_000).toISOString();
@@ -262,6 +262,12 @@ export interface InboxServer {
   readonly posted: (path: string) => unknown;
   /** The requests the hub holds, by id. */
   readonly changes: Map<number, LibraryChangeDetail>;
+  /** The cards the hub holds, by id; GET /board/waiting lists the ones blocked on the owner. */
+  readonly cards: Map<number, TaskView>;
+  /** A move of this card is refused with this message (a 409 carrying the card), as the hub does. */
+  readonly refuseMove: Map<number, string>;
+  /** How many times the page has read the waiting cards. */
+  readonly waitingReads: () => number;
   /** An approval of this request is refused with this message (a 409), as the hub does. */
   readonly refuse: Map<number, string>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
@@ -271,13 +277,51 @@ export interface InboxServer {
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-/** The hub holding `initial` requests, with an Agent Author whose session the requests came from. */
-export const fakeInboxServer = (initial: ReadonlyArray<LibraryChangeDetail>): InboxServer => {
+/**
+ * The hub holding `initial` requests and `waiting` cards, with an Agent Author whose session the
+ * requests came from.
+ */
+export const fakeInboxServer = (
+  initial: ReadonlyArray<LibraryChangeDetail>,
+  waiting: ReadonlyArray<TaskView> = [],
+): InboxServer => {
   const library = fakeServer();
   const requests: Array<Recorded> = [];
   const changes = new Map(initial.map((detail) => [detail.id, detail]));
+  const cards = new Map(waiting.map((card) => [card.id, card]));
   const refuse = new Map<number, string>();
+  const refuseMove = new Map<number, string>();
   const sockets: Array<FakeSocket> = [];
+
+  /** POST /tasks/:id/move as server/modules/board/moves.ts answers it, for the owner moving a waiting card. */
+  const move = (id: number, body: unknown): Response => {
+    const held = cards.get(id);
+    if (held === undefined) {
+      return json({ error: 'No such card' }, 404);
+    }
+    const asked = body as { version: number; decision?: string; reason?: string };
+    const refusal = refuseMove.get(id);
+    if (refusal !== undefined) {
+      return json({ error: refusal, current: held }, 409);
+    }
+    if (asked.version !== held.version) {
+      return json({ error: 'The card changed since you opened it.', current: held }, 409);
+    }
+    if (asked.decision === 'rejected' && (asked.reason ?? '') === '') {
+      return json({ error: 'A rejection needs a note' }, 400);
+    }
+    const moved: TaskView = {
+      ...held,
+      status: 'inProgress',
+      blockedBy: null,
+      blockedByActor: null,
+      blockedReason: null,
+      statusChangedAt: new Date().toISOString(),
+      version: held.version + 1,
+    };
+    cards.set(id, moved);
+    return json(moved);
+  };
 
   const decide = (id: number, how: string, body: unknown): Response => {
     const held = changes.get(id);
@@ -322,6 +366,21 @@ export const fakeInboxServer = (initial: ReadonlyArray<LibraryChangeDetail>): In
       const held = changes.get(id);
       return held === undefined ? json({ error: 'No such change' }, 404) : json(held);
     }
+    if (path === '/board/waiting' && method === 'GET') {
+      requests.push({ method, path, body });
+      return json(
+        [...cards.values()]
+          .filter((card) => card.status === 'blocked' && card.blockedBy === 'patrick')
+          .sort(
+            (a, b) => Date.parse(b.statusChangedAt) - Date.parse(a.statusChangedAt) || b.id - a.id,
+          ),
+      );
+    }
+    const moveRoute = /^\/tasks\/(\d+)\/move$/.exec(path);
+    if (moveRoute?.[1] !== undefined && method === 'POST') {
+      requests.push({ method, path, body });
+      return move(Number(moveRoute[1]), body);
+    }
     if (path === '/plan-limits') {
       return json({ limits: null });
     }
@@ -349,6 +408,10 @@ export const fakeInboxServer = (initial: ReadonlyArray<LibraryChangeDetail>): In
     reads: (path) => requests.filter((r) => r.method === 'GET' && r.path === path).length,
     posted: (path) => requests.filter((r) => r.method === 'POST' && r.path === path).at(-1)?.body,
     changes,
+    cards,
+    refuseMove,
+    waitingReads: () =>
+      requests.filter((r) => r.method === 'GET' && r.path === '/board/waiting').length,
     refuse,
     push: async (frame) =>
       act(async () => {

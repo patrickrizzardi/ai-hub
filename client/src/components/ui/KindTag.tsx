@@ -2,13 +2,15 @@ import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type Kind = 'change' | 'review';
+export type Kind = 'change' | 'review' | 'approval';
 
 const kinds: Record<Kind, string> = {
   // a change request: the raised fill with a strong hairline, neutral because it asks for a verdict
   change: 'bg-hover text-fg ring-1 ring-line-strong ring-inset',
   // a review of work an agent did: cyan, as anything you can open and act on
   review: 'bg-acc-soft text-acc',
+  // a card waiting on the owner's yes or no: amber, as anything that holds work up
+  approval: 'bg-warn-soft text-warn',
 };
 
 /**

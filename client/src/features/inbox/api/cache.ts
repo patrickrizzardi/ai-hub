@@ -9,6 +9,12 @@ export const inboxKeys = {
   /** Every library change request, pending and decided: the list and the top bar's badge. */
   list: ['inbox', 'list'] as const,
   detail: (id: number) => ['inbox', 'detail', id] as const,
+  /** The cards waiting on the owner (GET /board/waiting). */
+  waiting: ['inbox', 'waiting'] as const,
+  /** Cards that left the waiting list this session, for the Decided group. */
+  answered: ['inbox', 'answered'] as const,
+  /** The title of the plan a card belongs to. */
+  plan: (id: number) => ['inbox', 'plan', id] as const,
 };
 
 /** The list shape of a request whole: the entry is the detail without its diff inputs. */

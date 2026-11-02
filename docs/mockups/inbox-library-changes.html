@@ -447,6 +447,30 @@
         color: var(--acc);
         background: var(--acc-soft);
       }
+      .kind.approval {
+        color: var(--warn);
+        background: var(--warn-soft);
+      }
+      .qlinks {
+        display: grid;
+        gap: 4px;
+      }
+      .qlinks a {
+        font: 500 12px/1.4 var(--mono);
+        color: var(--acc);
+        text-decoration: none;
+      }
+      .qcard {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 14px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .qcard b {
+        color: var(--fg);
+        font-weight: 500;
+      }
       .dh {
         display: flex;
         align-items: center;
@@ -1203,6 +1227,40 @@
 
         /* ---------- data ---------- */
         var ITEMS = [
+          {
+            id: 'q1',
+            kind: 'approval',
+            proposer: 'Chief of Staff',
+            age: '1d',
+            unread: true,
+            status: 'open',
+            card: 'X-6',
+            title: 'Replace the GPU fan',
+            meta: 'X-6 · No project · Blocked',
+            question:
+              'Order the Noctua fan: $34, arriving Thursday. The Arctic quote is $19 but arrives next week; reject with a note to take it instead.',
+            links: ['quotes/noctua-nf-a12.pdf', 'quotes/arctic-p12.pdf'],
+            session: 'b7c1',
+            plan: null,
+            project: null,
+          },
+          {
+            id: 'q2',
+            kind: 'approval',
+            proposer: 'Frontend Coder',
+            age: '2h',
+            unread: false,
+            status: 'open',
+            card: 'TF-1',
+            title: 'Board page against the contract',
+            meta: 'TF-1 · ai-hub · Task board · frontend',
+            question:
+              'The final board mockup is linked below. Approve it, or say what to change before the build starts.',
+            links: ['docs/mockups/task-board.html'],
+            session: '4e09',
+            plan: 'Task board · frontend',
+            project: 'ai-hub',
+          },
           {
             id: 'c1',
             kind: 'change',
@@ -2188,7 +2246,9 @@
             review: open.filter(function (i) {
               return i.kind === 'review';
             }).length,
-            approval: 0,
+            approval: open.filter(function (i) {
+              return i.kind === 'approval';
+            }).length,
             plan: 0,
           };
         }
@@ -2212,7 +2272,16 @@
                 : '');
           } else {
             title = it.title;
-            m = '<span>' + esc(it.meta) + '</span>';
+            m =
+              '<span>' +
+              esc(it.meta) +
+              '</span>' +
+              (it.status === 'approved'
+                ? '<span class="ok">Approved ' + esc(decidedWhen(it)) + '</span>'
+                : '') +
+              (it.status === 'rejected'
+                ? '<span class="bad">Rejected ' + esc(decidedWhen(it)) + '</span>'
+                : '');
           }
           top =
             '<span class="kind ' +
@@ -2339,6 +2408,22 @@
               ' · <a href="#" class="link" data-act="session">from session ' +
               esc(it.session) +
               '</a>';
+          } else if (it.kind === 'approval') {
+            chipsHtml +=
+              '<span class="chip">' +
+              esc(it.card) +
+              '</span><span class="chip">' +
+              esc(it.project || 'No project') +
+              '</span>';
+            name = it.title;
+            meta =
+              '<b>' +
+              esc(it.proposer) +
+              '</b> asked ' +
+              esc(it.age) +
+              ' ago · <a href="#" class="link" data-act="session">Open the card on the board</a> · <a href="#" class="link" data-act="session">from session ' +
+              esc(it.session) +
+              '</a>';
           } else {
             chipsHtml +=
               '<span class="chip">' +
@@ -2367,6 +2452,31 @@
           );
         }
         function decisionBlock(it) {
+          if (it.kind === 'approval') {
+            var yes = it.status === 'approved';
+            return (
+              '<section class="decision" aria-label="Decision"><div class="dl1"><span class="chip ' +
+              (yes ? 'ok' : 'bad') +
+              '">' +
+              (yes ? 'Approved' : 'Rejected') +
+              '</span><span>You ' +
+              (yes ? 'approved' : 'rejected') +
+              ' this ' +
+              esc(it.decision.when) +
+              '. ' +
+              esc(it.card) +
+              ' is back in progress, and ' +
+              esc(it.proposer) +
+              (yes ? ' has your approval.' : ' has your note.') +
+              '</span></div>' +
+              (it.decision.note
+                ? '<div><span class="nlabel">Your note</span><blockquote class="reason">' +
+                  esc(it.decision.note) +
+                  '</blockquote></div>'
+                : '') +
+              '</section>'
+            );
+          }
           var ok = it.status === 'approved';
           var d = it.decision;
           var who = it.kind === 'review' ? 'denied' : 'rejected';
@@ -2391,6 +2501,23 @@
         }
         function freshBanner(it) {
           if (state.fresh !== it.id) return '';
+          if (it.kind === 'approval') {
+            return it.status === 'approved'
+              ? '<div class="banner applied">' +
+                  icon(IC.check, 16) +
+                  '<span><b>Approved.</b> ' +
+                  esc(it.proposer) +
+                  ' picks ' +
+                  esc(it.card) +
+                  ' back up with your approval.</span></div>'
+              : '<div class="banner sent">' +
+                  icon(IC.sent, 16) +
+                  '<span><b>Rejection sent.</b> ' +
+                  esc(it.proposer) +
+                  ' picks ' +
+                  esc(it.card) +
+                  ' back up and reads your note.</span></div>';
+          }
           if (it.status === 'approved') {
             var line =
               it.kind === 'review'
@@ -2448,9 +2575,11 @@
               ? 'Approving is off until the ' + esc(it.target.kind) + ' matches what was proposed.'
               : it.kind === 'review'
                 ? 'Approve lets the agent carry on.'
-                : it.op === 'delete'
-                  ? 'Nothing is deleted until you approve. It cannot be undone.'
-                  : 'Nothing applies until you approve.') +
+                : it.kind === 'approval'
+                  ? 'Approve sends your approval and returns ' + esc(it.card) + ' to In progress.'
+                  : it.op === 'delete'
+                    ? 'Nothing is deleted until you approve. It cannot be undone.'
+                    : 'Nothing applies until you approve.') +
             '</span><button type="button" class="btn stop" data-act="reject" aria-expanded="false">' +
             word +
             '</button><button type="button" class="btn' +
@@ -2550,6 +2679,36 @@
           h += textDiff(it, false);
           return h;
         }
+        function bodyApproval(it) {
+          var h = freshBanner(it);
+          if (!isOpen(it)) h += decisionBlock(it);
+          h +=
+            '<section class="sec" aria-label="Request"><div class="sh"><h2>Request from ' +
+            esc(it.proposer) +
+            '</h2></div><blockquote class="reason">' +
+            esc(it.question) +
+            '</blockquote></section>';
+          if (it.links.length)
+            h +=
+              '<section class="sec" aria-label="Links"><div class="sh"><h2>Links on the card</h2></div><div class="qlinks">' +
+              it.links
+                .map(function (l) {
+                  return '<a href="#" data-nolink>' + esc(l) + '</a>';
+                })
+                .join('') +
+              '</div></section>';
+          h +=
+            '<section class="sec" aria-label="Card"><div class="sh"><h2>The card</h2></div><div class="qcard"><span><b>' +
+            esc(it.card) +
+            '</b> ' +
+            esc(it.title) +
+            '</span><span>Status <b>' +
+            (isOpen(it) ? 'Blocked, waiting on you' : 'In progress') +
+            '</b></span><span>Plan <b>' +
+            esc(it.plan || 'None') +
+            '</b></span></div></section>';
+          return h;
+        }
         function bodyReview(it) {
           var h = freshBanner(it);
           if (!isOpen(it)) h += decisionBlock(it);
@@ -2589,7 +2748,11 @@
           detailEl.innerHTML =
             head(it) +
             '<div class="dbody">' +
-            (it.kind === 'change' ? bodyChange(it) : bodyReview(it)) +
+            (it.kind === 'change'
+              ? bodyChange(it)
+              : it.kind === 'approval'
+                ? bodyApproval(it)
+                : bodyReview(it)) +
             '</div>' +
             footer(it);
           var body = detailEl.querySelector('.dbody');
@@ -2628,7 +2791,9 @@
           render(false);
           liveEl.textContent =
             status === 'approved'
-              ? 'Applied. ' + (it.target ? it.target.name : it.title) + ' is approved.'
+              ? it.kind === 'approval'
+                ? 'Approved. ' + it.card + ' is back in progress.'
+                : 'Applied. ' + (it.target ? it.target.name : it.title) + ' is approved.'
               : 'Rejection sent.';
           var b = detailEl.querySelector('.banner');
           if (b) {

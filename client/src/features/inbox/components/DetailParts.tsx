@@ -1,4 +1,4 @@
-import type { ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 
 import type { IconName } from '@/components/ui/Icon';
 import { Icon } from '@/components/ui/Icon';
@@ -100,6 +100,44 @@ export const Banner = ({
     </div>
   );
 };
+
+/**
+ * The top of a detail: the Inbox back button (a phone only), the kind and status tags, the title
+ * and one line of meta under it.
+ */
+export const DetailHeader = ({
+  tags,
+  title,
+  meta,
+  titleRef,
+  onBack,
+}: {
+  readonly tags: ReactNode;
+  readonly title: string;
+  readonly meta: ReactNode;
+  readonly titleRef: Ref<HTMLHeadingElement>;
+  readonly onBack: () => void;
+}): ReactElement => (
+  <header className="grid flex-none gap-2.5 border-b border-line-solid px-5 pt-4 pb-3.5 max-[760px]:px-4 max-[760px]:pt-3">
+    <button
+      type="button"
+      onClick={onBack}
+      className="-mt-1 -ml-2 hidden items-center gap-1 justify-self-start rounded-control border-0 bg-transparent py-2 pr-2.5 pl-1.5 text-ui leading-none font-medium text-dim hover:bg-surface-2 hover:text-fg max-[760px]:inline-flex"
+    >
+      <Icon name="chevron" size={16} className="rotate-180" />
+      Inbox
+    </button>
+    <div className="flex flex-wrap items-center gap-1.5">{tags}</div>
+    <h1
+      ref={titleRef}
+      tabIndex={-1}
+      className="m-0 text-title font-semibold tracking-[-0.015em] [overflow-wrap:anywhere] focus-visible:outline-offset-4"
+    >
+      {title}
+    </h1>
+    <div className="text-ui leading-normal text-dim">{meta}</div>
+  </header>
+);
 
 /** A link or a button that goes to something else in the hub: cyan with a dotted underline. */
 export const linkClass =
