@@ -65,7 +65,13 @@ export const NotesDoc = ({
   readonly actions: CardActions;
 }): ReactElement => {
   const draft = drafts.notes(task.id);
-  const setDraft = (next: NotesDraft | null): void => drafts.setNotes(task.id, next);
+  const setDraft = (next: NotesDraft | null): void => {
+    if (next === null) {
+      // a discarded draft takes its refusal with it
+      actions.clearFailureAt('notes');
+    }
+    drafts.setNotes(task.id, next);
+  };
   const [showTheirs, setShowTheirs] = useState(true);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const editing = draft !== null;
@@ -83,6 +89,7 @@ export const NotesDoc = ({
   }, [editing, changedUnder]);
   const start = (): void => {
     setShowTheirs(true);
+    actions.clearFailureAt('notes');
     setDraft({ text: task.notes, base: task.version, baseNotes: task.notes });
   };
 

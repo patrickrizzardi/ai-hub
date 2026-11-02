@@ -5,10 +5,13 @@ import type {
   TaskTrigger,
   TaskView,
 } from '@shared/validation/Board';
+import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
+import { inBackground } from '@/lib/background';
 import { conflictOf } from '@/lib/failure';
 
+import { boardKeys } from './api/cache';
 import { useMoveTask, usePatchTask } from './api/queries';
 import type { Edit, FailureScope, PanelError, PanelFailure } from './logic/panel';
 import { classifyFailure } from './logic/panel';
@@ -34,6 +37,8 @@ export interface CardActions {
   /** The refusal that belongs to `scope`, or null when the last one came from another control. */
   readonly failureAt: (scope: FailureScope) => PanelError | null;
   readonly clearFailure: () => void;
+  /** Clears the refusal only if it came from `scope`: a fresh editor must not show an old one. */
+  readonly clearFailureAt: (scope: FailureScope) => void;
   /** Shows a refusal the page worked out itself, such as a dependency that would close a loop. */
   readonly report: (scope: FailureScope, error: PanelError) => void;
   readonly edit: Edit | null;
@@ -62,6 +67,17 @@ export const useCardActions = (task: TaskView): CardActions => {
   const [failure, setFailure] = useState<PanelFailure | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [saves, setSaves] = useState(0);
+  const client = useQueryClient();
+
+  /** Shows a refusal; a write that may have been applied anyway makes the board read again. */
+  const fail = (scope: FailureScope, thrown: unknown, sent: TaskView): PanelError => {
+    const error = classifyFailure(thrown, sent);
+    setFailure({ scope, error });
+    if (error.kind === 'failed' && error.unconfirmed) {
+      inBackground(client.invalidateQueries({ queryKey: boardKeys.boards }));
+    }
+    return error;
+  };
 
   const accepted = (): void => {
     setFailure(null);
@@ -74,6 +90,7 @@ export const useCardActions = (task: TaskView): CardActions => {
     failure,
     failureAt: (scope) => (failure?.scope === scope ? failure.error : null),
     clearFailure: () => setFailure(null),
+    clearFailureAt: (scope) => setFailure((held) => (held?.scope === scope ? null : held)),
     report: (scope, error) => setFailure({ scope, error }),
     edit,
     openEdit: (key) => {
@@ -85,7 +102,7 @@ export const useCardActions = (task: TaskView): CardActions => {
       try {
         await moveTask.mutateAsync({ task, to, ...extras });
       } catch (thrown) {
-        setFailure({ scope, error: classifyFailure(thrown, task) });
+        fail(scope, thrown, task);
         return false;
       }
       accepted();
@@ -94,7 +111,7 @@ export const useCardActions = (task: TaskView): CardActions => {
     },
     park: async (trigger) => {
       const parked = await moveTask.mutateAsync({ task, to: 'parked' }).catch((thrown: unknown) => {
-        setFailure({ scope: 'park', error: classifyFailure(thrown, task) });
+        fail('park', thrown, task);
         return null;
       });
       if (parked === null) {
@@ -106,7 +123,7 @@ export const useCardActions = (task: TaskView): CardActions => {
           () => true,
           (thrown: unknown) => {
             // the card is parked now: the refusal is judged against the row the move answered with
-            setFailure({ scope: 'park', error: classifyFailure(thrown, parked) });
+            fail('park', thrown, parked);
             return false;
           },
         );
@@ -119,7 +136,7 @@ export const useCardActions = (task: TaskView): CardActions => {
       try {
         await patchTask.mutateAsync({ id: task.id, version: base, fields });
       } catch (thrown) {
-        setFailure({ scope, error: classifyFailure(thrown, { ...task, version: base }) });
+        fail(scope, thrown, { ...task, version: base });
         const conflict = conflictOf(thrown);
         if (conflict !== null && 'version' in conflict.current) {
           // a stale edit stays open on the fresh card, ready to be saved again over it

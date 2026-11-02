@@ -80,7 +80,8 @@ test('a slow decision response cannot delete a newer waiting card', () => {
   const askedAgain = waitingCard({ id: 5, version: 6, blockedReason: 'A new question.' });
   client.setQueryData(inboxKeys.waiting, [askedAgain]);
 
-  recordDecision(client, approval(asked, 3));
+  // the Inbox's "picks it back up" banner reads this: a slower answer was not recorded
+  expect(recordDecision(client, approval(asked, 3))).toBe(false);
 
   const rows = client.getQueryData<Array<TaskView>>(inboxKeys.waiting) ?? [];
   expect(rows.map((row) => [row.id, row.version])).toEqual([[5, 6]]);
@@ -91,7 +92,7 @@ test('a decision that is the newest write takes the card off the list and into D
   const client = new QueryClient();
   const asked = waitingCard({ id: 5, version: 2 });
   client.setQueryData(inboxKeys.waiting, [asked, waitingCard({ id: 6, version: 1 })]);
-  recordDecision(client, approval(asked, 3));
+  expect(recordDecision(client, approval(asked, 3))).toBe(true);
   expect(client.getQueryData<Array<TaskView>>(inboxKeys.waiting)?.map((row) => row.id)).toEqual([
     6,
   ]);

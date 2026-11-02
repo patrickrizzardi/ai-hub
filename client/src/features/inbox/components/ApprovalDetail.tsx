@@ -139,7 +139,16 @@ export const ApprovalDetail = ({
     answer.mutate(
       { task, how, ...(how === 'reject' ? { note: trimmed } : {}) },
       {
-        onSuccess: () => {
+        onSuccess: ({ recorded }) => {
+          if (!recorded) {
+            // the card was asked again while this answer was out: it answered the earlier question
+            setProblem(
+              `${ref} was asked again before your answer came back. The new question is shown, and your answer went to the earlier one.`,
+            );
+            setRejecting(false);
+            setNote('');
+            return;
+          }
           setFresh(how === 'approve' ? 'approved' : 'rejected');
           setRejecting(false);
           setNote('');

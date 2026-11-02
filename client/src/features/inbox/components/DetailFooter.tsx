@@ -65,6 +65,8 @@ export const DetailFooter = ({
                 id={id}
                 autoFocus
                 prose
+                // the wrapper's overlay is the one focus ring; the field's own thin one is switched off
+                className="focus-within:ring-line!"
                 minHeight={78}
                 rows={3}
                 value={note}

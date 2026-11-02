@@ -96,9 +96,10 @@ test('create a card in Backlog and drag it to Queued', async () => {
   expect(server.sent('POST', '/tasks/4/move')).toEqual({ version: 1, to: 'queued' });
 });
 
-// Bug: a dropped connection shows the browser's "Failed to fetch" and not that nothing was sent, or
-// Enter pressed twice creates two cards. Tier: Medium (the composer's failure and double-submit,
-// split from the create flow so each stays well inside the 1 s limit).
+// Bug: a dropped connection shows the browser's "Failed to fetch", or is worded "nothing was sent"
+// when the hub may have committed the card, and the composer invites a blind retry that duplicates
+// it; Enter pressed twice creates two cards. Tier: Medium (the composer's failure and
+// double-submit, split from the create flow so each stays well inside the 1 s limit).
 test('a create that never reached the hub says so, and Enter twice makes one card', async () => {
   const user = userEvent.setup();
   const server = seeded();
@@ -112,8 +113,10 @@ test('a create that never reached the hub says so, and Enter twice makes one car
   server.breakNext('POST', '/tasks');
   await user.keyboard('{Enter}');
   const unsent = await screen.findByRole('alert');
-  expect(unsent.textContent).toContain('nothing was sent');
+  expect(unsent.textContent).toContain('not confirmed');
   expect(unsent.textContent).not.toContain('Failed to fetch');
+  // the board was read again before the person is offered a retry
+  expect(server.requests.filter((r) => r.path === '/board?project=1')).toHaveLength(2);
 
   act(() => {
     fireEvent.keyDown(title, { key: 'Enter' });
@@ -333,7 +336,8 @@ const openCard = async (
 
 // Bug: the exit test editor keeps its first draft for the card's life, so reopening it shows a
 // stale value (or an agent's newer value is hidden), and a save writes that stale draft against the
-// current version with no 409, silently overwriting the agent. Tier: Medium (an inline editor on
+// current version with no 409, silently overwriting the agent; after a 409 the editor hides the
+// card's new value, so a second Save overwrites the agent's change unseen. Tier: Medium (an inline editor on
 // the card; the owner's write over an agent's).
 test('the exit test editor reopens on what the card holds now, and a save from a stale view is refused beside it', async () => {
   const user = userEvent.setup();
@@ -368,6 +372,8 @@ test('the exit test editor reopens on what the card holds now, and a save from a
   const refusal = await within(panel).findByRole('alert');
   expect(refusal.textContent).toContain('This card changed while you were looking at it');
   expect(server.tasks.get(1)?.exitTest).toBe('Agent: second thoughts');
+  // the agent's value is shown beside the draft that would replace it, not hidden behind it
+  expect(refusal.textContent).toContain('Now: Agent: second thoughts');
   expect(
     within(panel)
       .getByRole('textbox', { name: 'Exit test' })
@@ -399,7 +405,8 @@ test('a drag refused as stale leaves the card where the hub holds it, and says t
 });
 
 // Bug: a failed save shows its message at the top of the panel, off-screen, and as the browser's
-// "Failed to fetch"; the notes draft is lost with it. Tier: Medium (where and how a failed write
+// "Failed to fetch" or as "nothing was sent" when it may have landed; the notes draft is lost with
+// it, and a fresh editor opened later still shows the old message. Tier: Medium (where and how a failed write
 // is reported, for the one editor with a long text).
 test('a notes save that never reached the hub says so beside the notes and keeps the draft', async () => {
   const user = userEvent.setup();
@@ -415,10 +422,15 @@ test('a notes save that never reached the hub says so beside the notes and keeps
   await user.click(within(panel).getByRole('button', { name: 'Save' }));
 
   const refusal = await within(panel).findByRole('alert');
-  expect(refusal.textContent).toContain('nothing was sent');
+  expect(refusal.textContent).toContain('not confirmed');
   expect(refusal.textContent).not.toContain('Failed to fetch');
   expect(editor.parentElement?.contains(refusal)).toBe(true);
   expect(editor).toHaveProperty('value', 'My plan');
+
+  // discarding the draft takes the message with it, and a new editor starts clean
+  await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+  await user.click(within(panel).getByRole('button', { name: 'Edit' }));
+  expect(within(panel).queryByRole('alert')).toBeNull();
 });
 
 // Bug: clicking another card destroys the notes being edited or the rejection being written,

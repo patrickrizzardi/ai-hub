@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 
 import { ApiError } from '../../library/api/http';
-import { makeTask } from '../fixtures';
+import { makePlan, makeTask } from '../fixtures';
 import { indexOf } from './model';
 import type { PanelError } from './panel';
-import { classifyFailure, noticeFor } from './panel';
+import { classifyFailure, currentValue, noticeFor } from './panel';
 
 const sent = makeTask(2, { status: 'queued', version: 3, dependsOn: [1] });
 const conflict = (message: string, version: number): ApiError =>
@@ -70,4 +70,26 @@ test('a refused start names the cards short of the hub’s gate, and a stale mov
     'done',
   );
   expect(editing.body).toContain('still in the open control');
+});
+
+// Bug: after a stale 409 a property editor keeps the owner's draft and hides what the card holds
+// now, so the second Save overwrites an agent's change unseen. Tier: Medium (the one function every
+// editor's "Now:" line reads).
+test('currentValue words what the card holds for each editable field', () => {
+  const card = makeTask(2, {
+    title: 'REST routes',
+    planId: 5,
+    dependsOn: [1, 3],
+    exitTest: null,
+    links: ['docs/a.md'],
+    assignedAgent: { id: 1, name: 'executor' },
+  });
+  const plans = [makePlan(5, { title: 'Task board · backend' })];
+  expect(currentValue('title', card, plans, null)).toBe('REST routes');
+  expect(currentValue('agent', card, plans, null)).toBe('executor');
+  expect(currentValue('project', card, plans, 'ai-hub')).toBe('ai-hub');
+  expect(currentValue('plan', card, plans, null)).toBe('Task board · backend');
+  expect(currentValue('deps', card, plans, null)).toBe('#1, #3');
+  expect(currentValue('exit', card, plans, null)).toBe('Empty');
+  expect(currentValue('links', card, plans, null)).toBe('docs/a.md');
 });

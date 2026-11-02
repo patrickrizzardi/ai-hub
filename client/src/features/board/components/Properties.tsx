@@ -13,7 +13,7 @@ import { cx } from '@/lib/cx';
 import type { Agent, Project } from '../../library/api/types';
 import { cardNumber, loopPath, statusLabels } from '../logic/model';
 import type { EditKey } from '../logic/panel';
-import { gateLabel } from '../logic/panel';
+import { currentValue, gateLabel } from '../logic/panel';
 import { dateTimeLabel } from '../logic/time';
 import type { CardActions } from '../useCardActions';
 import { AgentMark } from './Atoms';
@@ -32,6 +32,7 @@ const Row = ({
   task,
   data,
   actions,
+  now,
   value,
   editor,
   empty,
@@ -41,6 +42,8 @@ const Row = ({
   readonly task: TaskView;
   readonly data: BoardData;
   readonly actions: CardActions;
+  /** What the card holds now, shown beside a draft a stale save left open. */
+  readonly now: string;
   readonly value: ReactNode;
   readonly editor: ReactElement;
   readonly empty?: boolean;
@@ -51,7 +54,7 @@ const Row = ({
       {actions.edit?.key === editKey ? (
         <div className="grid gap-1.5 pt-0.5 pb-1">
           {editor}
-          <Failure scope={editKey} task={task} data={data} actions={actions} />
+          <Failure scope={editKey} task={task} data={data} actions={actions} now={now} />
         </div>
       ) : (
         <button
@@ -331,7 +334,13 @@ const LinkEditor = ({
       <span className="text-meta leading-[1.4] text-faint">
         A contract or schema path, or a url. Cancel closes it.
       </span>
-      <Failure scope="links" task={task} data={data} actions={actions} />
+      <Failure
+        scope="links"
+        task={task}
+        data={data}
+        actions={actions}
+        now={currentValue('links', task, data.plans, null)}
+      />
     </>
   );
 };
@@ -390,6 +399,7 @@ export const Properties = ({
   const plan = data.plans.find((held) => held.id === task.planId);
   const plansHere = data.plans.filter((held) => held.projectId === task.projectId);
   const projectName = projects.find((held) => held.id === task.projectId)?.name ?? null;
+  const now = (key: EditKey): string => currentValue(key, task, data.plans, projectName);
   return (
     <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-3 gap-y-1 border-b border-line pb-3 text-label">
       <Row
@@ -398,6 +408,7 @@ export const Properties = ({
         task={task}
         data={data}
         actions={actions}
+        now={now('agent')}
         empty={task.assignedAgent === null}
         value={<AgentMark name={task.assignedAgent?.name ?? null} />}
         editor={
@@ -426,6 +437,7 @@ export const Properties = ({
         task={task}
         data={data}
         actions={actions}
+        now={now('project')}
         value={projectName ?? <span className="text-dim">No project</span>}
         editor={
           <SelectEditor
@@ -457,6 +469,7 @@ export const Properties = ({
         task={task}
         data={data}
         actions={actions}
+        now={now('plan')}
         empty={plan === undefined}
         value={<span className="text-acc">{plan?.title}</span>}
         editor={
@@ -484,6 +497,7 @@ export const Properties = ({
         task={task}
         data={data}
         actions={actions}
+        now={now('deps')}
         empty={task.dependsOn.length === 0}
         value={task.dependsOn.map((id) => {
           const card = data.cards.get(id);
@@ -509,6 +523,7 @@ export const Properties = ({
         task={task}
         data={data}
         actions={actions}
+        now={now('exit')}
         empty={task.exitTest === null}
         value={task.exitTest}
         editor={<ExitTestEditor task={task} actions={actions} />}

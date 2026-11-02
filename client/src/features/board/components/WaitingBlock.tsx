@@ -38,7 +38,7 @@ export const WaitingBlock = ({
   readonly actions: CardActions;
 }): ReactElement => {
   // the note being written lives with the page, so it is still here when the owner returns to the card
-  const note = drafts.rejection(task.id);
+  const note = drafts.rejection(task.id, task.statusChangedAt);
   const rejecting = note !== null;
   const [missing, setMissing] = useState(false);
   const askedBy = askedByName(task);
@@ -51,7 +51,7 @@ export const WaitingBlock = ({
       return;
     }
     if (await actions.move('inProgress', { decision: 'rejected', reason }, 'answer')) {
-      drafts.setRejection(task.id, null);
+      drafts.setRejection(task.id, task.statusChangedAt, null);
     }
   };
 
@@ -90,7 +90,7 @@ export const WaitingBlock = ({
               value={note}
               autoFocus
               onChange={(event) => {
-                drafts.setRejection(task.id, event.target.value);
+                drafts.setRejection(task.id, task.statusChangedAt, event.target.value);
                 setMissing(false);
               }}
             />
@@ -101,7 +101,11 @@ export const WaitingBlock = ({
             </span>
           ) : null}
           <FormActions>
-            <Button size="sm" variant="ghost" onClick={() => drafts.setRejection(task.id, null)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => drafts.setRejection(task.id, task.statusChangedAt, null)}
+            >
               Cancel
             </Button>
             <Button
@@ -116,7 +120,11 @@ export const WaitingBlock = ({
         </>
       ) : (
         <FormActions hint={`Either way the card returns to In progress for ${askedBy}.`}>
-          <Button size="sm" variant="danger" onClick={() => drafts.setRejection(task.id, '')}>
+          <Button
+            size="sm"
+            variant="danger"
+            onClick={() => drafts.setRejection(task.id, task.statusChangedAt, '')}
+          >
             Reject
           </Button>
           <Button

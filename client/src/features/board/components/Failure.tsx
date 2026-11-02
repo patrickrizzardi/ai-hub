@@ -19,11 +19,14 @@ export const Failure = ({
   task,
   data,
   actions,
+  now,
 }: {
   readonly scope: FailureScope;
   readonly task: TaskView;
   readonly data: BoardData;
   readonly actions: CardActions;
+  /** What the card holds now for the field this control edits, shown when a save was stale. */
+  readonly now?: string;
 }): ReactElement | null => {
   const error = actions.failureAt(scope);
   if (error === null) {
@@ -50,6 +53,11 @@ export const Failure = ({
       {notice.title === '' ? null : <b className="font-semibold">{notice.title}</b>}
       {notice.title === '' || notice.body === '' ? null : ' '}
       {notice.body}
+      {error.kind === 'stale' && now !== undefined ? (
+        <span className="mt-1 block">
+          Now: <b className="font-semibold">{now}</b>
+        </span>
+      ) : null}
     </Alert>
   );
 };

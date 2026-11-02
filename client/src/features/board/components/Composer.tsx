@@ -1,4 +1,5 @@
 import type { ReactElement } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -7,6 +8,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { describeFailure } from '@/lib/failure';
 
 import type { Agent, Project } from '../../library/api/types';
+import { boardKeys } from '../api/cache';
 import { useCreateTask } from '../api/queries';
 import { statusLabels } from '../logic/model';
 import { LabelledField, SelectField, TextField } from './Controls';
@@ -44,6 +46,7 @@ const useNewCard = ({
   onCreated,
 }: Pick<NewCardProps, 'projects' | 'projectId' | 'onCreated'>): NewCardForm => {
   const create = useCreateTask();
+  const client = useQueryClient();
   const [title, setTitle] = useState('');
   const [agentId, setAgentId] = useState('');
   const [project, setProject] = useState(String(projectId ?? projects[0]?.id ?? ''));
@@ -71,7 +74,18 @@ const useNewCard = ({
         setError(null);
         onCreated(row.id);
       })
-      .catch((failure: unknown) => setError(describeFailure(failure).message))
+      .catch(async (failure: unknown) => {
+        const described = describeFailure(failure);
+        if (described.unconfirmed) {
+          // the card may exist: read the board again, and offer no retry until that read is back
+          await client.invalidateQueries({ queryKey: boardKeys.boards });
+        }
+        setError(
+          described.unconfirmed
+            ? `${described.message} The board has been read again; look for the card there.`
+            : described.message,
+        );
+      })
       .finally(() => {
         sending.current = false;
       });

@@ -32,13 +32,19 @@ test('conflictOf gives the message and the hub’s current row', () => {
   expect(conflict?.current).toMatchObject({ id: 3, version: 4 });
 });
 
-// Bug: the browser's own wording ("Failed to fetch") or a bare status reaches the screen, and a
-// failure that never reached the hub does not say that nothing was sent. Tier: Medium (the failure
-// copy the board, its composer and the Inbox's approvals share).
+// Bug: the browser's own wording ("Failed to fetch") or a bare status reaches the screen, or a
+// dropped connection is worded "nothing was sent" when the hub may have committed the write, which
+// invites a blind retry that duplicates a create. Tier: Medium (the failure copy the board, its
+// composer and the Inbox's approvals share).
 test.each([
-  ['a dropped connection', new TypeError('Failed to fetch'), 'unreachable', /nothing was sent/],
-  ['an unreadable answer', new SyntaxError('Unexpected token < in JSON'), 'unknown', /try again/i],
-  ['a hub error', new ApiError(503, 'The server answered 503'), 'server', /try again/i],
+  ['a dropped connection', new TypeError('Failed to fetch'), 'unreachable', /not confirmed/],
+  [
+    'an unreadable answer',
+    new SyntaxError('Unexpected token < in JSON'),
+    'unknown',
+    /not confirmed/,
+  ],
+  ['a hub error', new ApiError(503, 'The server answered 503'), 'server', /not confirmed/],
   [
     'a refusal with a message',
     new ApiError(400, 'A rejection needs a note'),
@@ -50,6 +56,8 @@ test.each([
   (_name, error, kind, words) => {
     const failure = describeFailure(error);
     expect(failure.kind).toBe(kind);
+    expect(failure.unconfirmed).toBe(kind !== 'refused');
+    expect(failure.message).not.toMatch(/nothing was sent/i);
     expect(failure.message).toMatch(words);
     expect(failure.message).not.toMatch(/Failed to fetch|Unexpected token|answered 503/);
   },

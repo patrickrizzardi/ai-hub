@@ -110,6 +110,7 @@ export const CardPanel = ({
     if (isWaiting(task) && to === 'inProgress') {
       actions.report('move', {
         kind: 'failed',
+        unconfirmed: false,
         message: 'This card is waiting on you. Answer it with Approve or Reject below.',
       });
     } else if (to === 'blocked') {

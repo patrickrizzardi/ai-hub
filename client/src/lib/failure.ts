@@ -51,7 +51,7 @@ export const conflictCard = (error: unknown): TaskView | null => {
 };
 
 export type FailureKind =
-  /** The request never got an answer: nothing was sent, or nothing came back. */
+  /** No answer came back: the request may or may not have reached the hub, and may have been applied. */
   | 'unreachable'
   /** The hub answered with an error of its own. */
   | 'server'
@@ -64,6 +64,11 @@ export interface Failure {
   readonly kind: FailureKind;
   /** One or two sentences for the person, with what to do next. */
   readonly message: string;
+  /**
+   * Whether the write may have been applied anyway. A dropped connection or a hub error says
+   * nothing about whether the hub committed, so a blind retry of a create could duplicate it.
+   */
+  readonly unconfirmed: boolean;
 }
 
 /**
@@ -74,23 +79,28 @@ export interface Failure {
 export const describeFailure = (error: unknown): Failure => {
   const http = httpFailureOf(error);
   if (http === null) {
-    // fetch rejects with a TypeError when it cannot reach the server at all
+    // fetch rejects with a TypeError when the connection fails, before the request or after the hub
+    // committed it: either way no answer came back, so nothing is confirmed
     return error instanceof TypeError
       ? {
           kind: 'unreachable',
-          message: 'The hub could not be reached, so nothing was sent. You can try again.',
+          unconfirmed: true,
+          message:
+            'The connection dropped before the hub answered, so this is not confirmed: it may or may not have gone through. Check before trying again.',
         }
       : {
           kind: 'unknown',
+          unconfirmed: true,
           message:
-            'That did not go through, and the hub’s answer could not be read. Nothing is confirmed saved; try again.',
+            'The hub’s answer could not be read, so this is not confirmed: it may or may not have gone through. Check before trying again.',
         };
   }
   if (http.status >= 500) {
     return {
       kind: 'server',
-      message: `The hub hit an error (${http.status}) and may not have finished. Try again; if it keeps failing, reload the page.`,
+      unconfirmed: true,
+      message: `The hub hit an error (${http.status}) and may not have finished, so this is not confirmed. Check before trying again; if it keeps failing, reload the page.`,
     };
   }
-  return { kind: 'refused', message: http.message };
+  return { kind: 'refused', unconfirmed: false, message: http.message };
 };

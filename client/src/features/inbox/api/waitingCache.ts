@@ -60,19 +60,20 @@ export const applyPushedTask = (client: QueryClient, task: TaskView): void => {
 /**
  * The owner's own answer: the card as the server holds it now leaves the list and joins Decided.
  * The answer goes through the same version rule as a push: one slower than a newer write to the
- * card (it was asked again meanwhile) changes nothing, so it cannot delete the newer waiting card.
+ * card (it was asked again meanwhile) changes nothing, so it cannot delete the newer waiting card;
+ * the result says whether the answer was recorded.
  */
 export const recordDecision = (
   client: QueryClient,
   decision: Omit<Answered, 'at' | 'outcome'> & { readonly outcome: Exclude<Outcome, 'moved'> },
-): void => {
+): boolean => {
   const { current } = decision;
   // a read still out was built before this answer, so it is held for that read too
   queues.offer(client, listKey, current);
   const waiting = client.getQueryData<Array<TaskView>>(inboxKeys.waiting);
   const newer = waiting?.find((row) => row.id === current.id);
   if (newer !== undefined && newer.version > current.version) {
-    return;
+    return false;
   }
   if (waiting !== undefined) {
     client.setQueryData<Array<TaskView>>(inboxKeys.waiting, applyTask(waiting, current));
@@ -81,4 +82,5 @@ export const recordDecision = (
     inboxKeys.answered,
     recordAnswer(answeredCards(client), { ...decision, at: new Date().toISOString() }),
   );
+  return true;
 };

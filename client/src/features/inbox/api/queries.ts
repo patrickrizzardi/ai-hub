@@ -146,24 +146,31 @@ export interface Answer {
  * The answer is the card whole and is swapped into the cache; a refusal (the card changed since,
  * a dependency is open) swaps in the card its 409 carries, and the error carries the message.
  */
-export const useAnswerCard = (): UseMutationResult<TaskView, ApiError, Answer> => {
+export interface AnswerResult {
+  readonly current: TaskView;
+  /** False when the card had been asked again meanwhile, so the answer was not recorded. */
+  readonly recorded: boolean;
+}
+
+export const useAnswerCard = (): UseMutationResult<AnswerResult, ApiError, Answer> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ task, how, note }) =>
-      request<TaskView>('POST', `/tasks/${task.id}/move`, {
+    mutationFn: async ({ task, how, note }) => {
+      const current = await request<TaskView>('POST', `/tasks/${task.id}/move`, {
         version: task.version,
         to: 'inProgress',
         decision: how === 'approve' ? 'approved' : 'rejected',
         ...(how === 'reject' ? { reason: note } : {}),
-      }),
-    onSuccess: (current, { task, how, note }) =>
-      recordDecision(client, {
+      });
+      const recorded = recordDecision(client, {
         asked: task,
         current,
         outcome: how === 'approve' ? 'approved' : 'rejected',
         note: how === 'reject' ? (note ?? null) : null,
-      }),
+      });
+      return { current, recorded };
+    },
     onError: (error) => {
       const current = conflictCard(error);
       if (current !== null) {

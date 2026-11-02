@@ -1,4 +1,4 @@
-import type { DependencyGate, TaskView } from '@shared/validation/Board';
+import type { BoardPlanView, DependencyGate, TaskView } from '@shared/validation/Board';
 
 import { conflictOf, describeFailure } from '@/lib/failure';
 
@@ -29,7 +29,12 @@ export type PanelError =
   | { readonly kind: 'start'; readonly message: string }
   | { readonly kind: 'loop'; readonly message: string }
   | { readonly kind: 'stale'; readonly message: string }
-  | { readonly kind: 'failed'; readonly message: string };
+  | {
+      readonly kind: 'failed';
+      readonly message: string;
+      /** The write may have been applied anyway (no answer came back): the board is re-read. */
+      readonly unconfirmed: boolean;
+    };
 
 /** A refusal and the control it belongs to. */
 export interface PanelFailure {
@@ -60,9 +65,42 @@ export const classifyFailure = (error: unknown, sent: TaskView): PanelError => {
     if (conflict.error.includes('wait on itself')) {
       return { kind: 'loop', message: conflict.error };
     }
-    return { kind: 'failed', message: conflict.error };
+    return { kind: 'failed', message: conflict.error, unconfirmed: false };
   }
-  return { kind: 'failed', message: describeFailure(error).message };
+  const failure = describeFailure(error);
+  return { kind: 'failed', message: failure.message, unconfirmed: failure.unconfirmed };
+};
+
+/**
+ * What the card holds now for a field, in words, so a stale save can show it beside the draft that
+ * would replace it. One function for every property editor and the title.
+ */
+export const currentValue = (
+  key: EditKey,
+  task: TaskView,
+  plans: ReadonlyArray<BoardPlanView>,
+  projectName: string | null,
+): string => {
+  switch (key) {
+    case 'title':
+      return task.title;
+    case 'agent':
+      return task.assignedAgent?.name ?? 'Unassigned';
+    case 'project':
+      return projectName ?? 'No project';
+    case 'plan':
+      return plans.find((plan) => plan.id === task.planId)?.title ?? 'No plan';
+    case 'deps':
+      return task.dependsOn.length === 0
+        ? 'Waits on nothing'
+        : task.dependsOn.map(cardNumber).join(', ');
+    case 'exit':
+      return task.exitTest ?? 'Empty';
+    case 'links':
+      return task.links.length === 0 ? 'No links' : task.links.join(', ');
+    default:
+      return '';
+  }
 };
 
 /** The status a dependency must reach, as the board words it. */
@@ -124,14 +162,16 @@ export const noticeFor = (
       : {
           tone: 'warn',
           title: 'This card changed while you were looking at it.',
-          body: 'The latest is shown. What you typed is still in the open control; save it again to keep it.',
+          body: 'The latest is shown. What you typed is still in the open control, and saving it again replaces what the card holds now.',
           editsDependencies: false,
         };
   }
   return {
     tone: 'crit',
     title: '',
-    body: moved ? `${error.message} The move did not happen: ${where}.` : error.message,
+    body: moved
+      ? `${error.message} ${error.unconfirmed ? `The board is being re-read; as far as this page knows ${where}` : `The move did not happen: ${where}`}.`
+      : error.message,
     editsDependencies: false,
   };
 };

@@ -152,7 +152,7 @@ const Title = ({
           Cancel
         </Button>
       </div>
-      <Failure scope="title" task={task} data={data} actions={actions} />
+      <Failure scope="title" task={task} data={data} actions={actions} now={task.title} />
     </div>
   );
 };
