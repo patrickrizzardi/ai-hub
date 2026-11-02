@@ -205,8 +205,12 @@ describe('the board tools', () => {
   // Bug caught: a second accept by the holder starting the card again instead of saying it is held.
   test('the worker accepts its card, and a second accept says it is already accepted', async () => {
     const id = takeCard();
-    expect(textOf(await w.worker('accept_task', { id }))).toContain('now inProgress');
-    expect(textOf(await w.worker('accept_task', { id }))).toContain('already accepted');
+    const accepted = textOf(await w.worker('accept_task', { id }));
+    expect(accepted).toContain('now inProgress');
+    expect(accepted).toContain('update_task addSteps');
+    const again = textOf(await w.worker('accept_task', { id }));
+    expect(again).toContain('already accepted');
+    expect(again).toContain("don't do this card's work");
   });
 
   // Bug caught: an agent write that never reaches the owner's open board.

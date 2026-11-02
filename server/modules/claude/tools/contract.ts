@@ -421,10 +421,12 @@ export const rolesLine = (roles: Array<LibraryRef>): string =>
   `Roles: ${roles.length === 0 ? 'none' : roles.map(({ name, id }) => `${name} (roleId ${id})`).join(', ')}`;
 
 // A thrown error as the agent reads it.
-export const failure = (prefix: string, error: unknown): ToolText => {
-  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}`, true);
+// `after` is a line the refusal ends with, such as what the agent does next.
+export const failure = (prefix: string, error: unknown, after?: string): ToolText => {
+  const tail = after === undefined ? '' : `\n${after}`;
+  if (error instanceof HubToolError) return toolText(`${prefix}: ${error.message}${tail}`, true);
   console.error(`${prefix}: unexpected error`, error);
-  return toolText(`${prefix}: the hub could not do this. Try again later.`, true);
+  return toolText(`${prefix}: the hub could not do this. Try again later.${tail}`, true);
 };
 
 const seconds = (ms: number): string => `${Math.round(ms / 100) / 10} s`;
