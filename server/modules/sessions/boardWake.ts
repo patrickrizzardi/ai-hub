@@ -7,7 +7,7 @@ import type { Watcher } from '../board/watches';
 import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
 import { sendHubMessage } from './dispatch';
-import { boardWakeMessage, endOfTaskMessage } from './hubMessage';
+import { boardAnswerMessage, boardWakeMessage, endOfTaskMessage } from './hubMessage';
 import type { BoardWakeLine } from './hubMessage';
 import { noteWatchWake, onSettledHolding } from './reports';
 import type { SettledHow } from './reports';
@@ -17,6 +17,10 @@ import type { SettledHow } from './reports';
  * end-of-task gate"). Both go the way a wake-up does (dispatch.ts sendHubMessage): into the
  * session's running run, else starting one, held while it is paused. Neither is waited on, so a
  * session that cannot take one fails nothing; a session deleted since takes its watches with it.
+ *
+ * The owner's answer to a wait on them (board/moves.ts askerOf) wakes the session that blocked the
+ * card, watching it or not, with a message carrying their reason; that session gets it instead of
+ * the watcher line for the same move, never both.
  *
  * Wake on change: after a board write commits (board/write.ts onBoardChanges), every session
  * watching a card it changed, through the card or its plan (board/watches.ts), and whose agent sees
@@ -120,7 +124,10 @@ const wake = async (
 ): Promise<Map<string, Set<number>>> => {
   const byCard = await watchersOf(userId, changes);
   const all = [...byCard.values()].flat();
-  if (all.length === 0) return new Map();
+  const answers = changes.flatMap((change) =>
+    change.kind === 'moved' && change.answers !== null ? [{ change, ...change.answers }] : [],
+  );
+  if (all.length === 0 && answers.length === 0) return new Map();
   const [sights, names] = await Promise.all([
     sightsOf(
       userId,
@@ -133,24 +140,48 @@ const wake = async (
     const { actor } = change;
     for (const watcher of byCard.get(change.taskId) ?? []) {
       if (actor.kind === 'agent' && actor.sessionId === watcher.sessionId) continue;
+      // the asker is sent the answer below, not a second message for the same move
+      if (answers.some((a) => a.change === change && a.sessionId === watcher.sessionId)) continue;
       if (sights.get(watcher.agentId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
       own.push(lineOf(change, watcher, byText(change, names)));
       lines.set(watcher.sessionId, own);
     }
   }
+  const sending = [
+    ...[...lines].map(([sessionId, own]) => ({
+      sessionId,
+      text: boardWakeMessage(own),
+      cards: own.map((line) => line.id),
+    })),
+    ...answers.map(({ change, sessionId, handedBack }) => ({
+      sessionId,
+      text: boardAnswerMessage({
+        id: change.taskId,
+        title: change.title,
+        to: change.kind === 'moved' ? change.to : '',
+        reason: change.kind === 'moved' ? change.note : null,
+        handedBack,
+      }),
+      cards: [change.taskId],
+    })),
+  ];
   const sent = await Promise.all(
-    [...lines].map(async ([sessionId, own]) => {
+    sending.map(async ({ sessionId, text, cards }) => {
       try {
-        await sendHubMessage(userId, sessionId, boardWakeMessage(own), null);
-        return [sessionId, new Set(own.map((line) => line.id))] as const;
+        await sendHubMessage(userId, sessionId, text, null);
+        return [sessionId, new Set(cards)] as const;
       } catch (error) {
         failed(`Waking session ${sessionId} with a board change failed`)(error);
         return null;
       }
     }),
   );
-  return new Map(sent.filter((entry) => entry !== null));
+  const woken = new Map<string, Set<number>>();
+  for (const [sessionId, cards] of sent.filter((entry) => entry !== null)) {
+    woken.set(sessionId, new Set([...(woken.get(sessionId) ?? []), ...cards]));
+  }
+  return woken;
 };
 
 // The sessions a wake-up for any of these cards was confirmed sent to.

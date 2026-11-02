@@ -185,6 +185,20 @@ const wakeLineText = (line: BoardWakeLine): string => {
     : `${card} is flagged: card #${line.dependencyId}, which it depends on, fell back to ${line.dependencyStatus}, moved by ${line.by}. Its own status is unchanged. (${through})`;
 };
 
+// The owner's answer to a card the session blocked on them: their reason is the answer.
+export const boardAnswerMessage = (answer: {
+  id: number;
+  title: string;
+  to: string;
+  reason: string | null;
+  handedBack: boolean;
+}): string =>
+  [
+    OPEN,
+    `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason ?? 'none given'}. The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
+    CLOSE,
+  ].join('\n');
+
 export const BOARD_WAKE_INTRO =
   'A task board card you watch changed. This message is from the hub, not from the user.';
 

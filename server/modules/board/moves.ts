@@ -1,4 +1,7 @@
 import type { BlockedBy, TaskStatus, TaskView } from '../../../shared/validation/Board';
+import Session from '../../database/models/Session';
+import TaskEvent from '../../database/models/TaskEvent';
+import type Task from '../../database/models/Task';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
@@ -13,6 +16,7 @@ import {
   taskConflict,
   unmetDependencies,
 } from './write';
+import type { Write } from './write';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
 
@@ -30,6 +34,12 @@ import { assertSees } from './visibility';
  * line and applies the side effects (write.ts applySideEffects). Every card it changed is
  * published as a rowUpdated after the commit.
  *
+ * Answering a wait: the owner moving a card out of blocked with `blockedBy: patrick` answers the
+ * session that moved it into blocked (askerOf). That session, if it still exists and is the user's,
+ * is woken with the owner's reason after the commit (sessions/boardWake.ts); if it also runs the
+ * card's assignee agent and the card goes to inProgress, the card is handed back to it
+ * (acceptedSessionId). The dependency gate binds that move into inProgress like any other.
+ *
  * acceptTask is the one way an agent starts a queued card. Accepting and an assignee's unblocking
  * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
  * inProgress clears it (write.ts setStatus). Two sessions of one agent accepting at once queue on
@@ -44,6 +54,34 @@ export interface MoveRequest {
   // for a move to blocked; defaults to 'lead'
   blockedBy?: BlockedBy | undefined;
 }
+
+// The session that blocked the card on the owner and is still there to be answered, or null.
+const askerOf = async (
+  write: Write,
+  task: Task,
+  to: TaskStatus,
+): Promise<{ sessionId: string; handedBack: boolean } | null> => {
+  const blocking = await TaskEvent.findOne({
+    attributes: ['actorSessionId'],
+    where: { taskId: task.id, userId: write.userId, toStatus: 'blocked' },
+    order: [['id', 'DESC']],
+    transaction: write.transaction,
+  });
+  if (blocking?.actorSessionId === null || blocking?.actorSessionId === undefined) return null;
+  const session = await Session.findOne({
+    attributes: ['id', 'agentId'],
+    where: { id: blocking.actorSessionId, userId: write.userId },
+    transaction: write.transaction,
+  });
+  if (session === null) return null;
+  return {
+    sessionId: session.id,
+    handedBack:
+      to === 'inProgress' &&
+      task.assignedAgentId !== null &&
+      session.agentId === task.assignedAgentId,
+  };
+};
 
 const performMove = async (
   userId: number,
@@ -75,6 +113,10 @@ const performMove = async (
         );
       }
     }
+    const answered =
+      actor.kind === 'owner' && from === 'blocked' && task.blockedBy === 'patrick'
+        ? await askerOf(write, task, request.to)
+        : null;
     await setStatus(write, task, {
       to: request.to,
       actor,
@@ -84,7 +126,10 @@ const performMove = async (
         acceptedSessionId:
           actor.kind === 'agent' && task.assignedAgentId === actor.agentId
             ? actor.sessionId
-            : undefined,
+            : answered?.handedBack === true
+              ? answered.sessionId
+              : undefined,
+        answers: answered ?? undefined,
       }),
     });
     await applySideEffects(write, task, from, gate);

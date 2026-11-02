@@ -39,6 +39,9 @@ export type BoardChange = { taskId: number; title: string; planId: number | null
       to: TaskStatus;
       note: string | null;
       heldBy: string | null;
+      // the owner answering a wait on them: the session that blocked the card, when it still
+      // exists, and whether the card was handed back to it (moves.ts)
+      answers: { sessionId: string; handedBack: boolean } | null;
     }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: TaskStatus }
 );
@@ -166,6 +169,8 @@ export interface StatusChange {
   blockedBy?: BlockedBy;
   // the session an agent's move into inProgress records on the card
   acceptedSessionId?: string;
+  // the owner's answer to a wait on them (moves.ts askerOf)
+  answers?: { sessionId: string; handedBack: boolean };
   // the parked card's trigger just fired
   fired?: boolean;
 }
@@ -222,6 +227,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     to,
     note,
     heldBy,
+    answers: change.answers ?? null,
   });
 };
 

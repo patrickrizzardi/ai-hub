@@ -332,6 +332,60 @@ const leadAndWorker = async (
   return { lead, leadCall, worker: await until(() => runsOf(workerId)[0]), workerId };
 };
 
+describe('answering a wait', () => {
+  // Medium tier. Bug caught: the owner's answer to a card blocked on them never reaching the agent
+  // that asked (it sleeps on a card nobody tells it moved), reaching it twice when it watches the
+  // card, reaching it only when it watches, or the card coming back unheld so the agent's own
+  // moves on it are refused.
+  test('the owner’s reason wakes the asker once, watching or not, and hands the card back', async () => {
+    const [watched, unwatched] = [await queuedCard('Watched ask'), await queuedCard('Plain ask')];
+    const { lead, worker, workerId } = await leadAndWorker('ans-l', 'ans-w');
+    const call = toolsOf(worker);
+    for (const id of [watched, unwatched]) {
+      await call('accept_task', { id });
+      await call('move_task', { id, to: 'blocked', reason: 'which key?', blockedBy: 'patrick' });
+    }
+    await call('watch', { kind: 'task', id: watched });
+    expect(worker.sent).toHaveLength(0);
+
+    const answer = async (id: number, reason: string): Promise<void> => {
+      const card = await Task.findByPk(id);
+      const moved = await h.api(w.user, 'POST', `/api/v1/tasks/${id}/move`, {
+        version: card?.version,
+        to: 'inProgress',
+        reason,
+      });
+      expect(moved.status).toBe(200);
+    };
+    await answer(watched, 'use the staging key');
+    await until(() => (worker.sent.length > 0 ? true : undefined));
+    await answer(unwatched, 'use the prod key');
+    await until(() => (worker.sent.length > 1 ? true : undefined));
+    await h.api(w.user, 'GET', '/api/v1/health');
+
+    expect(worker.sent).toHaveLength(2);
+    expect(worker.sent[0]).toContain(`card #${watched} "Watched ask"`);
+    expect(worker.sent[0]).toContain('Their answer: use the staging key');
+    expect(worker.sent[0]).toContain('The card is now inProgress');
+    expect(worker.sent[1]).toContain('Their answer: use the prod key');
+    for (const id of [watched, unwatched]) {
+      const row = await Task.findByPk(id);
+      expect([row?.status, row?.acceptedSessionId]).toEqual(['inProgress', workerId]);
+    }
+    // the history keeps the reason as the move's note
+    const last = await TaskEvent.findOne({ where: { taskId: watched }, order: [['id', 'DESC']] });
+    expect([last?.actorKind, last?.note]).toEqual(['owner', 'use the staging key']);
+    // the other watcher is woken as usual
+    await until(() =>
+      lead.sent.some((text) => text.includes(`Card #${watched} "Watched ask" moved from blocked`))
+        ? true
+        : undefined,
+    );
+    release('ans-w');
+    release('ans-l');
+  });
+});
+
 describe('the settle report of a watched card', () => {
   // Medium tier. Bug caught: a run that failed after moving its card being taken for good news
   // because the watch already woke the dispatcher, so the lead never hears the worker failed.
