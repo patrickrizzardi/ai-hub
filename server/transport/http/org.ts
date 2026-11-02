@@ -25,8 +25,9 @@ import { idParam } from './params';
  * whole chart; seats and lines are created with POST, changed with PATCH (the fields named change,
  * the rest stay) and removed with DELETE. An owner line is created with POST and removed with
  * DELETE; it has nothing to change. Every write answers with the full row, which the client
- * swaps into its chart; no websocket message is sent, since nothing changes the chart behind a
- * client's back. A delegate line (drawn with POST, or changed to one with PATCH) onto a seat that
+ * swaps into its chart, and sends no websocket message. The one chart change that is not a
+ * client's own, an approved write_org request, pushes the whole chart as a rowUpdated orgChart
+ * (library/changeKinds.ts). A delegate line (drawn with POST, or changed to one with PATCH) onto a seat that
  * already has a leader adds another leader and deletes nothing: a seat can have several. A line the
  * chart's rules refuse answers 409 with the reason to show; an unknown or
  * someone else's seat, line, owner line or agent answers 404, and a second owner line to one seat

@@ -183,6 +183,52 @@ export const OrgChartViewSchema = v.object({
 
 export type OrgChartView = v.InferOutput<typeof OrgChartViewSchema>;
 
+/*
+ * The chart's shape by agent id, what a write_org request is checked against and judged stale by
+ * (docs/org-write-design.md): the agents with a seat, every line by its two ends' agents, and the
+ * agents whose seat has a line from the owner, each list in ascending order. An agent has at most
+ * one seat, so its id names its seat. Positions, maxRunning and a line's switches are not in it.
+ */
+export const OrgShapeSchema = v.object({
+  seats: v.array(v.number()),
+  lines: v.array(v.object({ from: v.number(), to: v.number(), kind: OrgLineKindSchema })),
+  ownerLines: v.array(v.number()),
+});
+
+export type OrgShape = v.InferOutput<typeof OrgShapeSchema>;
+
+export const ORG_EDITS_MAX = 20;
+
+// A line by its two ends' agents and its kind; a consult line may be named in either direction.
+const LineEnds = { from: IdSchema, to: IdSchema, kind: OrgLineKindSchema };
+
+/*
+ * One edit of a write_org request, each seat named by its agent's id. A line is never moved in
+ * place: moving one is a removeLine and an addLine. A new line takes the defaults (no back brief,
+ * a closing checklist); switches, positions and maxRunning are the owner's alone.
+ */
+export const OrgEditSchema = v.variant(
+  'op',
+  [
+    v.strictObject({ op: v.literal('addSeat'), agentId: IdSchema }),
+    v.strictObject({ op: v.literal('removeSeat'), agentId: IdSchema }),
+    v.strictObject({ op: v.literal('addLine'), ...LineEnds }),
+    v.strictObject({ op: v.literal('removeLine'), ...LineEnds }),
+    v.strictObject({ op: v.literal('changeLineKind'), ...LineEnds, newKind: OrgLineKindSchema }),
+    v.strictObject({ op: v.literal('addOwnerLine'), agentId: IdSchema }),
+    v.strictObject({ op: v.literal('removeOwnerLine'), agentId: IdSchema }),
+  ],
+  'op must be addSeat, removeSeat, addLine, removeLine, changeLineKind, addOwnerLine or removeOwnerLine',
+);
+
+export type OrgEdit = v.InferOutput<typeof OrgEditSchema>;
+
+export const OrgEditsSchema = v.pipe(
+  v.array(OrgEditSchema),
+  v.minLength(1, 'edits must name at least one edit'),
+  v.maxLength(ORG_EDITS_MAX, `edits may name at most ${ORG_EDITS_MAX} edits; split the change`),
+);
+
 export interface OrgSeatAttributes {
   id: number;
   userId: number;

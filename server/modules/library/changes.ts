@@ -287,28 +287,31 @@ export const proposeChange = async (
   const { userId } = proposer;
   const reason = v.parse(LibraryChangeReasonSchema, proposal.reason);
   const spec = specs[proposal.kind];
-  const operation = proposal.targetId === null ? 'create' : 'update';
+  // the org chart is the user's one chart, so its id is the user's
+  const targetId = proposal.kind === 'org' ? userId : proposal.targetId;
+  const operation = targetId === null ? 'create' : 'update';
   const { id, replaced } = await sequelize.transaction(async (transaction) => {
     await holdProposer(proposer, transaction);
     const base =
-      proposal.targetId === null
-        ? null
-        : await spec.current(userId, proposal.targetId, transaction, false);
-    if (proposal.targetId !== null && base === null) {
-      throw new LibraryError(`No such ${proposal.kind}: ${proposal.targetId}`, 'notFound');
+      targetId === null ? null : await spec.current(userId, targetId, transaction, false);
+    if (targetId !== null && base === null) {
+      throw new LibraryError(`No such ${proposal.kind}: ${targetId}`, 'notFound');
     }
-    const proposed = spec.validate(operation, spec.merge(base, proposal.fields));
+    const proposed = spec.validate(
+      operation,
+      await spec.merge(base, proposal.fields, { userId, transaction }),
+    );
     await spec.owned(userId, proposed, transaction);
-    if (await spec.nameTaken(userId, proposed.name, proposal.targetId, transaction)) {
+    if (await spec.nameTaken(userId, proposed.name, targetId, transaction)) {
       throw conflict(`name: you already have a ${proposal.kind} named ${proposed.name}`);
     }
-    const changedFields = changedFieldsOf(base, proposed);
+    const changedFields = spec.changed?.(base, proposed) ?? changedFieldsOf(base, proposed);
     if (changedFields.length === 0) {
       throw conflict(`This changes nothing: the ${proposal.kind} already has these fields.`);
     }
     const predecessors = await predecessorsOf(
       proposer,
-      { kind: proposal.kind, operation, targetId: proposal.targetId, name: proposed.name },
+      { kind: proposal.kind, operation, targetId, name: proposed.name },
       transaction,
     );
     await checkCap(proposer, predecessors.length, transaction);
@@ -319,7 +322,7 @@ export const proposeChange = async (
         proposerAgentId: proposer.agentId,
         kind: proposal.kind,
         operation,
-        targetId: proposal.targetId,
+        targetId,
         base,
         proposed,
         changedFields,

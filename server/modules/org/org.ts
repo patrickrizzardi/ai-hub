@@ -9,6 +9,7 @@ import OrgSeat from '../../database/models/OrgSeat';
 import User from '../../database/models/User';
 import { lineRefusal } from '../../../shared/utils/orgChart';
 import type { Chart, LineCandidate } from '../../../shared/utils/orgChart';
+import { orderedShape } from '../../../shared/utils/orgEdits';
 import {
   OrgLineInputSchema,
   OrgLinePatchSchema,
@@ -18,10 +19,13 @@ import {
 } from '../../../shared/validation/Org';
 import type {
   OrgChartView,
+  OrgEdit,
+  OrgLineKind,
   OrgLineView,
   OrgOwnerLineView,
   OrgSeatAttributes,
   OrgSeatView,
+  OrgShape,
 } from '../../../shared/validation/Org';
 import { LibraryError } from '../library/errors';
 
@@ -43,7 +47,16 @@ import { LibraryError } from '../library/errors';
  *
  * Deleting a seat deletes its lines and its owner line (the database cascades); each seat under it
  * loses that leader and keeps any other. Deleting an agent deletes its seat the same way.
+ *
+ * Every write but a seat's create and PATCH takes the chart lock, and each takes an optional
+ * transaction: an approved write_org request (library/changeKinds.ts) replays its edits through
+ * these same writes, in order, inside the approval's transaction, which holds the lock from the
+ * stale check to the last write (writeChartEdits).
  */
+
+// The transaction option for a query, when one was given.
+const inTransaction = (transaction?: Transaction): { transaction?: Transaction } =>
+  transaction === undefined ? {} : { transaction };
 
 const LOCK_NAMESPACE = 3501; // any constant; the two-key form keeps it apart from the migration lock
 
@@ -96,11 +109,21 @@ export const findChart = async (userId: number): Promise<OrgChartView> => {
   };
 };
 
-export const createSeat = async (userId: number, input: unknown): Promise<OrgSeatView> => {
+export const createSeat = async (
+  userId: number,
+  input: unknown,
+  transaction?: Transaction,
+): Promise<OrgSeatView> => {
   const { agentId, maxRunning, x, y } = v.parse(OrgSeatInputSchema, input);
-  if ((await Agent.count({ where: { id: agentId, userId } })) === 0) throw agentNotFound();
+  if (
+    (await Agent.count({ where: { id: agentId, userId }, ...inTransaction(transaction) })) === 0
+  ) {
+    throw agentNotFound();
+  }
   try {
-    return seatView(await OrgSeat.create({ userId, agentId, maxRunning, x, y }));
+    return seatView(
+      await OrgSeat.create({ userId, agentId, maxRunning, x, y }, inTransaction(transaction)),
+    );
   } catch (error) {
     if (error instanceof UniqueConstraintError) {
       throw new LibraryError('That agent already has a seat in the chart', 'conflict');
@@ -138,11 +161,19 @@ export const updateSeat = async (
 // keys. Unlocked, two tabs racing could take those locks in opposite orders and deadlock; locked,
 // the delete waits for the write and answers seatNotFound when it ran first. Deleting an agent,
 // which cascades to its seat and lines, takes the same lock (modules/library/agents.ts).
-export const deleteSeat = async (userId: number, id: number): Promise<void> => {
-  await withChartLock(userId, async (transaction) => {
-    const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
-    if (removed === 0) throw seatNotFound();
-  });
+export const deleteSeat = async (
+  userId: number,
+  id: number,
+  outer?: Transaction,
+): Promise<void> => {
+  await withChartLock(
+    userId,
+    async (transaction) => {
+      const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
+      if (removed === 0) throw seatNotFound();
+    },
+    outer,
+  );
 };
 
 // The user's chart as the checker reads it, each seat named by its agent.
@@ -172,15 +203,22 @@ export const holdChartLock = async (userId: number, transaction: Transaction): P
   });
 };
 
-// Runs `work` holding the user's chart lock until its transaction ends.
+// Runs `work` holding the user's chart lock until its transaction ends: `outer`'s when given (the
+// lock is then taken in it, or already held), else a transaction of its own.
 const withChartLock = async <T>(
   userId: number,
   work: (transaction: Transaction) => Promise<T>,
-): Promise<T> =>
-  sequelize.transaction(async (transaction) => {
+  outer?: Transaction,
+): Promise<T> => {
+  if (outer !== undefined) {
+    await holdChartLock(userId, outer);
+    return work(outer);
+  }
+  return sequelize.transaction(async (transaction) => {
     await holdChartLock(userId, transaction);
     return work(transaction);
   });
+};
 
 // Throws the checker's refusal: an unknown seat as 'notFound', every rule as a 'conflict'.
 const assertDrawable = async (
@@ -202,12 +240,20 @@ const assertDrawable = async (
 const seatGone = (error: unknown): unknown =>
   error instanceof ForeignKeyConstraintError ? seatNotFound() : error;
 
-export const createLine = async (userId: number, input: unknown): Promise<OrgLineView> => {
+export const createLine = async (
+  userId: number,
+  input: unknown,
+  outer?: Transaction,
+): Promise<OrgLineView> => {
   const line = v.parse(OrgLineInputSchema, input);
-  return withChartLock(userId, async (transaction) => {
-    await assertDrawable(userId, line, transaction);
-    return lineView(await OrgLine.create({ ...line, userId }, { transaction }));
-  }).catch((error: unknown) => {
+  return withChartLock(
+    userId,
+    async (transaction) => {
+      await assertDrawable(userId, line, transaction);
+      return lineView(await OrgLine.create({ ...line, userId }, { transaction }));
+    },
+    outer,
+  ).catch((error: unknown) => {
     throw seatGone(error);
   });
 };
@@ -216,54 +262,76 @@ export const updateLine = async (
   userId: number,
   id: number,
   input: unknown,
+  outer?: Transaction,
 ): Promise<OrgLineView> => {
   const patch = v.parse(OrgLinePatchSchema, input);
-  return withChartLock(userId, async (transaction) => {
-    const current = await OrgLine.findOne({ where: { id, userId }, transaction });
-    if (current === null) throw lineNotFound();
-    const line = v.parse(OrgLineInputSchema, {
-      fromSeatId: current.fromSeatId,
-      toSeatId: current.toSeatId,
-      kind: current.kind,
-      backBrief: current.backBrief,
-      closingChecklist: current.closingChecklist,
-      ...patch,
-    });
-    // a patch that keeps both ends and the kind (a switch flipped) leaves the chart as it is
-    const moves =
-      line.fromSeatId !== current.fromSeatId ||
-      line.toSeatId !== current.toSeatId ||
-      line.kind !== current.kind;
-    if (moves) await assertDrawable(userId, line, transaction, id);
-    const [, [updated]] = await OrgLine.update(line, {
-      where: { id, userId },
-      returning: true,
-      transaction,
-    });
-    if (updated === undefined) throw lineNotFound();
-    return lineView(updated);
-  }).catch((error: unknown) => {
+  return withChartLock(
+    userId,
+    async (transaction) => {
+      const current = await OrgLine.findOne({ where: { id, userId }, transaction });
+      if (current === null) throw lineNotFound();
+      const line = v.parse(OrgLineInputSchema, {
+        fromSeatId: current.fromSeatId,
+        toSeatId: current.toSeatId,
+        kind: current.kind,
+        backBrief: current.backBrief,
+        closingChecklist: current.closingChecklist,
+        ...patch,
+      });
+      // a patch that keeps both ends and the kind (a switch flipped) leaves the chart as it is
+      const moves =
+        line.fromSeatId !== current.fromSeatId ||
+        line.toSeatId !== current.toSeatId ||
+        line.kind !== current.kind;
+      if (moves) await assertDrawable(userId, line, transaction, id);
+      const [, [updated]] = await OrgLine.update(line, {
+        where: { id, userId },
+        returning: true,
+        transaction,
+      });
+      if (updated === undefined) throw lineNotFound();
+      return lineView(updated);
+    },
+    outer,
+  ).catch((error: unknown) => {
     throw seatGone(error);
   });
 };
 
-export const deleteLine = async (userId: number, id: number): Promise<void> => {
-  const removed = await OrgLine.destroy({ where: { id, userId } });
-  if (removed === 0) throw lineNotFound();
+// Under the chart lock like every line write, so a delete never lands between another write's
+// read of the chart and its write.
+export const deleteLine = async (
+  userId: number,
+  id: number,
+  outer?: Transaction,
+): Promise<void> => {
+  await withChartLock(
+    userId,
+    async (transaction) => {
+      const removed = await OrgLine.destroy({ where: { id, userId }, transaction });
+      if (removed === 0) throw lineNotFound();
+    },
+    outer,
+  );
 };
 
 // Another user's seat answers the same 'notFound' as one that does not exist.
 export const createOwnerLine = async (
   userId: number,
   input: unknown,
+  outer?: Transaction,
 ): Promise<OrgOwnerLineView> => {
   const { seatId } = v.parse(OrgOwnerLineInputSchema, input);
-  return withChartLock(userId, async (transaction) => {
-    if ((await OrgSeat.count({ where: { id: seatId, userId }, transaction })) === 0) {
-      throw seatNotFound();
-    }
-    return ownerLineView(await OrgOwnerLine.create({ userId, seatId }, { transaction }));
-  }).catch((error: unknown) => {
+  return withChartLock(
+    userId,
+    async (transaction) => {
+      if ((await OrgSeat.count({ where: { id: seatId, userId }, transaction })) === 0) {
+        throw seatNotFound();
+      }
+      return ownerLineView(await OrgOwnerLine.create({ userId, seatId }, { transaction }));
+    },
+    outer,
+  ).catch((error: unknown) => {
     if (error instanceof UniqueConstraintError) {
       throw new LibraryError('That seat already reports to you.', 'conflict');
     }
@@ -271,7 +339,122 @@ export const createOwnerLine = async (
   });
 };
 
-export const deleteOwnerLine = async (userId: number, id: number): Promise<void> => {
-  const removed = await OrgOwnerLine.destroy({ where: { id, userId } });
-  if (removed === 0) throw ownerLineNotFound();
+export const deleteOwnerLine = async (
+  userId: number,
+  id: number,
+  outer?: Transaction,
+): Promise<void> => {
+  await withChartLock(
+    userId,
+    async (transaction) => {
+      const removed = await OrgOwnerLine.destroy({ where: { id, userId }, transaction });
+      if (removed === 0) throw ownerLineNotFound();
+    },
+    outer,
+  );
+};
+
+// The user's chart by agent id (Org.ts OrgShape): what a write_org request is checked against and
+// judged stale by.
+export const chartShape = async (userId: number, transaction?: Transaction): Promise<OrgShape> => {
+  const select = {
+    replacements: { userId },
+    type: QueryTypes.SELECT,
+    ...inTransaction(transaction),
+  } as const;
+  const [seats, lines, owners] = [
+    await sequelize.query<{ agentId: number }>(
+      `SELECT "agentId" FROM "orgSeats" WHERE "userId" = :userId`,
+      select,
+    ),
+    await sequelize.query<{ from: number; to: number; kind: OrgLineKind }>(
+      `SELECT "f"."agentId" AS "from", "t"."agentId" AS "to", "l"."kind" FROM "orgLines" AS "l"
+       JOIN "orgSeats" AS "f" ON "f"."id" = "l"."fromSeatId"
+       JOIN "orgSeats" AS "t" ON "t"."id" = "l"."toSeatId"
+       WHERE "l"."userId" = :userId`,
+      select,
+    ),
+    await sequelize.query<{ agentId: number }>(
+      `SELECT "s"."agentId" FROM "orgOwnerLines" AS "o" JOIN "orgSeats" AS "s" ON "s"."id" = "o"."seatId"
+       WHERE "o"."userId" = :userId`,
+      select,
+    ),
+  ];
+  return orderedShape({
+    seats: seats.map(({ agentId }) => agentId),
+    lines,
+    ownerLines: owners.map(({ agentId }) => agentId),
+  });
+};
+
+/*
+ * Applies an approved write_org request's edits (shared/utils/orgEdits.ts) through the writes above,
+ * in order, in `transaction`, which holds the chart lock. The request was checked against this
+ * chart when it was proposed and again by the approval's stale check, so every edit should go
+ * through; the writes still make their own checks, and any refusal rolls the whole request back.
+ */
+export const writeChartEdits = async (
+  userId: number,
+  edits: ReadonlyArray<OrgEdit>,
+  transaction: Transaction,
+): Promise<void> => {
+  await holdChartLock(userId, transaction);
+  const seatOf = async (agentId: number): Promise<number> => {
+    const seat = await OrgSeat.findOne({ where: { userId, agentId }, transaction });
+    if (seat === null) throw seatNotFound();
+    return seat.id;
+  };
+  // a line by its ends and kind; a consult line in either direction
+  const lineOf = async (from: number, to: number, kind: OrgLineKind): Promise<number> => {
+    const [fromSeatId, toSeatId] = [await seatOf(from), await seatOf(to)];
+    const line =
+      (await OrgLine.findOne({ where: { userId, fromSeatId, toSeatId, kind }, transaction })) ??
+      (kind === 'consult'
+        ? await OrgLine.findOne({
+            where: { userId, fromSeatId: toSeatId, toSeatId: fromSeatId, kind },
+            transaction,
+          })
+        : null);
+    if (line === null) throw lineNotFound();
+    return line.id;
+  };
+  for (const edit of edits) {
+    switch (edit.op) {
+      case 'addSeat':
+        await createSeat(userId, { agentId: edit.agentId }, transaction);
+        break;
+      case 'removeSeat':
+        await deleteSeat(userId, await seatOf(edit.agentId), transaction);
+        break;
+      case 'addLine':
+        await createLine(
+          userId,
+          { fromSeatId: await seatOf(edit.from), toSeatId: await seatOf(edit.to), kind: edit.kind },
+          transaction,
+        );
+        break;
+      case 'removeLine':
+        await deleteLine(userId, await lineOf(edit.from, edit.to, edit.kind), transaction);
+        break;
+      case 'changeLineKind':
+        // a back brief is a delegate line's alone, so it goes off with a change to consult
+        await updateLine(
+          userId,
+          await lineOf(edit.from, edit.to, edit.kind),
+          { kind: edit.newKind, ...(edit.newKind === 'consult' ? { backBrief: false } : {}) },
+          transaction,
+        );
+        break;
+      case 'addOwnerLine':
+        await createOwnerLine(userId, { seatId: await seatOf(edit.agentId) }, transaction);
+        break;
+      case 'removeOwnerLine':
+      default: {
+        const seatId = await seatOf(edit.agentId);
+        const line = await OrgOwnerLine.findOne({ where: { userId, seatId }, transaction });
+        if (line === null) throw ownerLineNotFound();
+        await deleteOwnerLine(userId, line.id, transaction);
+      }
+    }
+  }
 };

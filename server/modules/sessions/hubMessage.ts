@@ -127,8 +127,9 @@ export const handoverMessage = (
 
 /*
  * The owner's decision on a library change the agent proposed (write_agent, write_rule,
- * write_runbook, write_role, write_project; changeDecisions.ts): approved and applied, naming the item's id (for a
- * create, the id it was just given, which the agent then uses: a new role's id in roleIds), or
+ * write_runbook, write_role, write_project, write_org; changeDecisions.ts): approved and applied,
+ * naming the item's id (for a create, the id it was just given, which the agent then uses: a new
+ * role's id in roleIds; the org chart, the one chart there is, is named without one), or
  * rejected, with the owner's note when they wrote one. `name` is the item's name once applied, or
  * for a rejection the name it had; `itemId` the item's id once applied, null for a rejection.
  */
@@ -142,9 +143,12 @@ export const libraryDecisionMessage = (decision: {
   deleted: boolean;
   note: string | null;
 }): string => {
-  const what = `Your change ${decision.changeId} to ${decision.kind} ${decision.name}`;
+  const chart = decision.kind === 'org';
+  const item = chart ? 'the org chart' : `${decision.kind} ${decision.name}`;
+  const what = `Your change ${decision.changeId} to ${item}`;
   if (decision.approved) {
-    let now = decision.itemId === null ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
+    let now =
+      decision.itemId === null || chart ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
     if (decision.deleted) now = `; the ${decision.kind} is deleted and no longer exists`;
     return [
       OPEN,

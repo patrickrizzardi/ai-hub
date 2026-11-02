@@ -159,9 +159,10 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'taskTodo':
     case 'taskTodoRemoved':
     case 'boardPlan':
+    case 'orgChart':
     default:
-      // the sessions page owns session rows, the top bar the plan meters and the board its cards;
-      // the library holds none of them
+      // the sessions page owns session rows, the top bar the plan meters, the board its cards and
+      // the Inbox's socket the pushed org chart; the library holds none of them
       break;
   }
 };

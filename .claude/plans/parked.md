@@ -809,8 +809,9 @@
 - **Why deferred** — A read-only consultant that runs long does no harm and the owner can stop it;
   the understated cost is a breakdown detail; the old sessions are a handful of dev test sessions.
 - **Cost later** — A chart where consultants are used heavily needs `agent_status` and
-  `stop_agent` in the consult grant (two names in `grantedHubTools`, `org/reach.ts`) plus a line in
-  the consult block's text.
+  `stop_agent` in the consult grant (two names in `toolsGrantedByLines`, `shared/utils/orgChart.ts`,
+  which `grantedHubTools` and the Inbox's account of an org change both read) plus a line in the
+  consult block's text.
 - **Trigger** — A consultant that runs away or a seat that needs to stop one, or the consult block
   being edited next.
 

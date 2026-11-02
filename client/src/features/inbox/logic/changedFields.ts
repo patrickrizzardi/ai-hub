@@ -103,6 +103,8 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
   role: [{ key: 'name', label: 'Name', shape: 'text' }],
   // a request sets a project's description only; its name names the project in the header
   project: [{ key: 'description', label: 'Description', shape: 'text' }],
+  // an org chart change has a body of its own (its edits, what they do, the chart before and after)
+  org: [],
 };
 
 /** The long text each kind keeps beside its other fields, shown as a diff; a role and a project have none. */
@@ -113,6 +115,7 @@ const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label
     runbook: { key: 'content', label: 'Content' },
     role: null,
     project: null,
+    org: null,
   };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */

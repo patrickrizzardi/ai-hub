@@ -11,7 +11,7 @@ import { stillGranted } from './hubGrant';
 
 /*
  * The hub operations behind write_agent, write_rule, write_runbook, write_role and write_project
- * (claude/tools/writeLibrary.ts), and behind delete_agent, delete_rule, delete_runbook and
+ * (claude/tools/writeLibrary.ts), write_org (writeOrg.ts), and behind delete_agent, delete_rule, delete_runbook and
  * delete_role (deleteLibrary.ts, library/changes.ts proposeDelete),
  * bound to the calling session's user, agent and session, which become the request's owner and
  * proposer. It records the change for the owner's approval through the library module
@@ -31,6 +31,7 @@ const TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
   runbook: 'mcp__hub__write_runbook',
   role: 'mcp__hub__write_role',
   project: 'mcp__hub__write_project',
+  org: 'mcp__hub__write_org',
 };
 
 // a project has no delete tool: it is never deleted by request

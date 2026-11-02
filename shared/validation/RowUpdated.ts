@@ -7,6 +7,7 @@ import {
   TaskViewSchema,
 } from './Board';
 import { LibraryChangeEntrySchema } from './LibraryChange';
+import { OrgChartViewSchema } from './Org';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
@@ -72,6 +73,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('boardPlan'),
     row: BoardPlanViewSchema,
   }),
+  // the whole org chart, the shape GET /api/v1/org answers with, after an approved write_org request
+  // changed it from the Inbox: the one chart write that is not the client's own
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('orgChart'), row: OrgChartViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

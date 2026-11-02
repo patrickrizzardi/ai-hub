@@ -159,7 +159,11 @@ const projectInput = {
     .describe("The project's new description: one line, at most 255 characters; empty clears it"),
 };
 
-const submit = async (ops: HubOps, proposal: LibraryChangeProposal): Promise<ToolText> => {
+// Files the proposal and answers with its number, or the refusal; write_org's too (writeOrg.ts).
+export const submitChange = async (
+  ops: HubOps,
+  proposal: LibraryChangeProposal,
+): Promise<ToolText> => {
   try {
     const { changeId, replacedChangeId } = await ops.proposeLibraryChange(proposal);
     const outcome =
@@ -180,7 +184,7 @@ export const writeAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof agent
     WRITE_AGENT_DESCRIPTION,
     agentInput,
     async ({ agentId, reason: why, ...fields }) =>
-      submit(ops, { kind: 'agent', targetId: agentId ?? null, reason: why, fields }),
+      submitChange(ops, { kind: 'agent', targetId: agentId ?? null, reason: why, fields }),
   );
 
 export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleInput>> =>
@@ -189,7 +193,7 @@ export const writeRuleTool = (ops: HubOps): ReturnType<typeof tool<typeof ruleIn
     WRITE_RULE_DESCRIPTION,
     ruleInput,
     async ({ ruleId, reason: why, ...fields }) =>
-      submit(ops, { kind: 'rule', targetId: ruleId ?? null, reason: why, fields }),
+      submitChange(ops, { kind: 'rule', targetId: ruleId ?? null, reason: why, fields }),
   );
 
 export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof runbookInput>> =>
@@ -198,7 +202,7 @@ export const writeRunbookTool = (ops: HubOps): ReturnType<typeof tool<typeof run
     WRITE_RUNBOOK_DESCRIPTION,
     runbookInput,
     async ({ runbookId, reason: why, ...fields }) =>
-      submit(ops, { kind: 'runbook', targetId: runbookId ?? null, reason: why, fields }),
+      submitChange(ops, { kind: 'runbook', targetId: runbookId ?? null, reason: why, fields }),
   );
 
 export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleInput>> =>
@@ -207,7 +211,7 @@ export const writeRoleTool = (ops: HubOps): ReturnType<typeof tool<typeof roleIn
     WRITE_ROLE_DESCRIPTION,
     roleInput,
     async ({ roleId, reason: why, ...fields }) =>
-      submit(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
+      submitChange(ops, { kind: 'role', targetId: roleId ?? null, reason: why, fields }),
   );
 
 export const writeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof projectInput>> =>
@@ -216,5 +220,10 @@ export const writeProjectTool = (ops: HubOps): ReturnType<typeof tool<typeof pro
     WRITE_PROJECT_DESCRIPTION,
     projectInput,
     async ({ projectId, reason: why, description }) =>
-      submit(ops, { kind: 'project', targetId: projectId, reason: why, fields: { description } }),
+      submitChange(ops, {
+        kind: 'project',
+        targetId: projectId,
+        reason: why,
+        fields: { description },
+      }),
   );

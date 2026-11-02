@@ -2,7 +2,9 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { hubTools, isAttachedHubTool, isHubTool } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
+import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
+import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
 
 /*
  * What the org chart lets an agent reach through its hub tools (modules/sessions/hubOps.ts). Reach
@@ -235,10 +237,12 @@ const attachedOf = async (userId: number, agentId: number): Promise<Array<HubToo
 
 /*
  * The hub tools the agent is granted, in hubTools order, from two sources. Its seat's own direct
- * lines grant the tools of a dispatcher (dispatch_agent, list_agents, wait_for_agents,
- * agent_status, stop_agent, pause_agent, resume_agent, answer_agent) for a seat with delegate lines
- * out, ask_agent for one with a delegate line in, consult_agent for one with a consult line at
- * either end, and the union for a seat with several; none for no seat, or a seat with no lines.
+ * lines grant by the shared rule (shared/utils/orgChart.ts toolsGrantedByLines, which the Inbox's
+ * account of an org change reads too): the tools of a dispatcher (dispatch_agent, list_agents,
+ * wait_for_agents, agent_status, stop_agent, pause_agent, resume_agent, answer_agent) for a seat
+ * with delegate lines out, ask_agent for one with a delegate line in, consult_agent for one with a
+ * consult line at either end, and the union for a seat with several; none for no seat, or a seat
+ * with no lines.
  * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org
  * and the library read and write tools), seat or no seat; any other hub tool named there grants
  * nothing.
@@ -246,31 +250,46 @@ const attachedOf = async (userId: number, agentId: number): Promise<Array<HubToo
  * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart
  * and the agent's tool list allow now.
  */
-const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
-  'mcp__hub__dispatch_agent',
-  'mcp__hub__list_agents',
-  'mcp__hub__wait_for_agents',
-  'mcp__hub__agent_status',
-  'mcp__hub__stop_agent',
-  'mcp__hub__pause_agent',
-  'mcp__hub__resume_agent',
-  'mcp__hub__answer_agent',
-];
+// The agent's seat and every line at either end of it; no rows when it has no seat.
+const seatLinesOf = async (
+  userId: number,
+  agentId: number,
+): Promise<{
+  seatId: number | null;
+  lines: Array<{ fromSeatId: number; toSeatId: number; kind: OrgLineKind }>;
+}> => {
+  const rows = await sequelize.query<{
+    seatId: number;
+    fromSeatId: number | null;
+    toSeatId: number | null;
+    kind: OrgLineKind | null;
+  }>(
+    `SELECT "s"."id" AS "seatId", "l"."fromSeatId", "l"."toSeatId", "l"."kind"
+     FROM "orgSeats" AS "s"
+     LEFT JOIN "orgLines" AS "l" ON "l"."fromSeatId" = "s"."id" OR "l"."toSeatId" = "s"."id"
+     WHERE "s"."agentId" = :agentId AND "s"."userId" = :userId`,
+    { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+  );
+  return {
+    seatId: rows[0]?.seatId ?? null,
+    lines: rows.flatMap(({ fromSeatId, toSeatId, kind }) =>
+      fromSeatId === null || toSeatId === null || kind === null
+        ? []
+        : [{ fromSeatId, toSeatId, kind }],
+    ),
+  };
+};
 
 export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [down, up, consult, attached] = await Promise.all([
-    delegateReach(userId, agentId),
-    delegatorReach(userId, agentId),
-    consultReach(userId, agentId),
+  const [{ seatId, lines }, attached] = await Promise.all([
+    seatLinesOf(userId, agentId),
     attachedOf(userId, agentId),
   ]);
   const granted = new Set<HubToolName>([
-    ...(down.targets.length > 0 ? DISPATCHER_TOOLS : []),
-    ...(up.targets.length > 0 ? ['mcp__hub__ask_agent' as const] : []),
-    ...(consult.targets.length > 0 ? ['mcp__hub__consult_agent' as const] : []),
+    ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
   ]);
   return hubTools.filter((name) => granted.has(name));

@@ -1,11 +1,12 @@
 import * as v from 'valibot';
 import { claudeEffort, claudeModel } from './Claude';
+import { OrgEditsSchema, OrgShapeSchema } from './Org';
 import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
 import { RuleTriggerSchema } from './Rule';
 
 /*
- * A library change request (libraryChanges, migrations 50, 51, 53 and 56; server/modules/library/
+ * A library change request (libraryChanges, migrations 50, 51, 53, 56 and 57; server/modules/library/
  * changes.ts): an agent holding write_agent, write_rule, write_runbook or write_role proposes a new
  * agent, rule, runbook or role, or a change to one, and an agent holding delete_agent, delete_rule,
  * delete_runbook or delete_role proposes deleting one; nothing is applied until the owner approves
@@ -14,7 +15,10 @@ import { RuleTriggerSchema } from './Rule';
  * a new one-line description for one of the owner's projects and nothing else: a project request is
  * only ever an update (libraryChanges_project_update_only), its name rides along unchanged so the
  * owner sees which project it is, and where a project lives stays the owner's alone. A rename of
- * the project since makes the request stale, as any change to the item does. The owner decides
+ * the project since makes the request stale, as any change to the item does. An agent holding
+ * write_org proposes several edits to the owner's org chart as one request, applied whole or not at
+ * all (docs/org-write-design.md); its target is the chart, named by its owner's id, and any change
+ * to the chart's seats or lines since makes it stale. The owner decides
  * from the Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
  * against `proposed` (every field the item will have once applied). An approval re-reads the item
  * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
@@ -45,13 +49,13 @@ import { RuleTriggerSchema } from './Rule';
  * are ISO text, as they arrive in JSON.
  */
 
-export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role', 'project'] as const;
+export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role', 'project', 'org'] as const;
 export const libraryChangeOperations = ['create', 'update', 'delete'] as const;
 export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
-// The kinds a delete tool may propose removing; a project is never deleted by request.
-export type LibraryDeletableKind = Exclude<LibraryChangeKind, 'project'>;
+// The kinds a delete tool may propose removing; a project and the org chart never are by request.
+export type LibraryDeletableKind = Exclude<LibraryChangeKind, 'project' | 'org'>;
 export type LibraryChangeOperation = (typeof libraryChangeOperations)[number];
 export type LibraryChangeStatus = (typeof libraryChangeStatuses)[number];
 
@@ -108,12 +112,33 @@ export const ProjectChangeFieldsSchema = v.object({
 export type RunbookChangeFields = v.InferOutput<typeof RunbookChangeFieldsSchema>;
 export type RoleChangeFields = v.InferOutput<typeof RoleChangeFieldsSchema>;
 export type ProjectChangeFields = v.InferOutput<typeof ProjectChangeFieldsSchema>;
+
+// The label every org request carries as its name, for the list and the decision message.
+export const ORG_CHART_NAME = 'Org chart';
+
+/*
+ * The org chart as a change shows it: its shape by agent id (Org.ts OrgShape) under the label
+ * "Org chart". `base` and `current` are that; `proposed` is the shape after the edits, with the
+ * edits themselves, in order.
+ */
+export const OrgChartFieldsSchema = v.object({ name: v.string(), ...OrgShapeSchema.entries });
+
+export const OrgProposedFieldsSchema = v.object({
+  ...OrgChartFieldsSchema.entries,
+  edits: OrgEditsSchema,
+});
+
+export type OrgChartFields = v.InferOutput<typeof OrgChartFieldsSchema>;
+export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
+
 export type LibraryChangeFields =
   | AgentChangeFields
   | RuleChangeFields
   | RunbookChangeFields
   | RoleChangeFields
-  | ProjectChangeFields;
+  | ProjectChangeFields
+  | OrgChartFields
+  | OrgProposedFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is
@@ -216,6 +241,15 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     stale: v.boolean(),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
+  v.object({
+    ...LibraryChangeEntrySchema.entries,
+    kind: v.literal('org'),
+    base: v.nullable(OrgChartFieldsSchema),
+    proposed: OrgProposedFieldsSchema,
+    current: v.nullable(OrgChartFieldsSchema),
+    stale: v.boolean(),
+    impact: v.nullable(LibraryDeleteImpactSchema),
+  }),
 ]);
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
@@ -271,6 +305,8 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | { kind: 'runbook'; fields: Given<RunbookChangeFields> }
   | { kind: 'role'; fields: Given<RoleChangeFields> }
   | { kind: 'project'; targetId: number; fields: Pick<ProjectChangeFields, 'description'> }
+  // the chart is the user's own: proposeChange targets it by the user's id
+  | { kind: 'org'; targetId: null; fields: Pick<OrgProposedFields, 'edits'> }
 );
 
 /*

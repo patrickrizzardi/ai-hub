@@ -13,7 +13,7 @@ import type { HubOps, OrgAgentEntry, OrgChartEntry, OrgLineEntry, OrgSeatEntry }
  */
 
 export const VIEW_ORG_DESCRIPTION =
-  "Read the org chart of this hub: which agents there are, who may dispatch whom, who may consult whom, and who reports to the owner. Use it when you are unsure how agents here communicate or whom you can reach. With no agentId it lists every seat and every line; with an agentId it shows that agent's place in detail: who may dispatch it, whom it may dispatch and consult, its hub tools, and the text its sessions receive about their lines. Read-only: it changes nothing, and knowing a seat gives you no way to reach it.";
+  "Read the org chart of this hub: which agents there are, who may dispatch whom, who may consult whom, and who reports to the owner. Use it when you are unsure how agents here communicate or whom you can reach. With no agentId it lists every seat and every line; with an agentId it shows that agent's place in detail: who may dispatch it, whom it may dispatch and consult, its hub tools, and the text its sessions receive about their lines. Read-only: it changes nothing, and knowing a seat gives you no way to reach it. To propose changes to the chart, use write_org, which waits for the owner's approval.";
 
 const inputSchema = {
   agentId: z

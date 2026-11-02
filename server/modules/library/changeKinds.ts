@@ -14,10 +14,20 @@ import type {
   LibraryChangeKind,
   LibraryChangeOperation,
   LibraryDeleteImpact,
+  OrgProposedFields,
   ProjectChangeFields,
   RuleChangeFields,
   RunbookChangeFields,
 } from '../../../shared/validation/LibraryChange';
+import {
+  ORG_CHART_NAME,
+  OrgChartFieldsSchema,
+  OrgProposedFieldsSchema,
+} from '../../../shared/validation/LibraryChange';
+import { applyChartEdits } from '../../../shared/utils/orgEdits';
+import { OrgEditsSchema } from '../../../shared/validation/Org';
+import type { OrgShape } from '../../../shared/validation/Org';
+import { chartShape, findChart, holdChartLock, writeChartEdits } from '../org/org';
 import { ProjectUpdateSchema } from '../../../shared/validation/Project';
 import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
 import { RoleInputSchema } from '../../../shared/validation/Role';
@@ -33,15 +43,24 @@ import { deleteRole, findRole, renameRole, roleDeleteImpact, saveRole } from './
 import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runbooks';
 
 /*
- * The five kinds of item a change request is about, each through its own module (agents.ts,
- * rules.ts, runbooks.ts, roles.ts, projects/projects.ts): how its fields are read and checked, how a
- * create or an update is applied, how an approved delete removes it and what that takes away, and
- * how the changed row is pushed. changes.ts decides when each runs. A project is only ever an
- * update of its description (write_project): its spec refuses a create, never deletes, and keeps
- * the name it reads.
+ * The six kinds of item a change request is about, each through its own module (agents.ts,
+ * rules.ts, runbooks.ts, roles.ts, projects/projects.ts, org/org.ts): how its fields are read and
+ * checked, how a create or an update is applied, how an approved delete removes it and what that
+ * takes away, and how the changed row is pushed. changes.ts decides when each runs. A project is
+ * only ever an update of its description (write_project): its spec refuses a create, never deletes,
+ * and keeps the name it reads. The org chart is only ever an update too (write_org,
+ * docs/org-write-design.md): the item is the user's own chart, named by the user's id; its fields
+ * are the chart's shape, and a proposal's edits are checked over that shape when proposed and
+ * replayed through the chart's own writes when approved.
  */
 
 export const conflict = (message: string): LibraryError => new LibraryError(message, 'conflict');
+
+// What a merge may read: the proposal's user, in the proposal's transaction.
+export interface MergeContext {
+  userId: number;
+  transaction: Transaction;
+}
 
 // What a kind of item needs for a change to be proposed and applied, each one the item's own module.
 export interface KindSpec {
@@ -53,8 +72,13 @@ export interface KindSpec {
     transaction: Transaction | undefined,
     lock: boolean,
   ) => Promise<LibraryChangeFields | null>;
-  // the given fields taken over `base` (null for a create)
-  merge: (base: LibraryChangeFields | null, given: Record<string, unknown>) => unknown;
+  // the given fields taken over `base` (null for a create); throws a LibraryError for a proposal the
+  // item's own rules refuse that the schema cannot see (an org chart's line rules)
+  merge: (
+    base: LibraryChangeFields | null,
+    given: Record<string, unknown>,
+    context: MergeContext,
+  ) => unknown;
   // the merged fields as the item's REST save would store them; throws ValiError
   validate: (operation: LibraryChangeOperation, input: unknown) => LibraryChangeFields;
   // throws a LibraryError for an id among the fields that is not the user's
@@ -77,6 +101,9 @@ export interface KindSpec {
   remove: (userId: number, id: number, transaction: Transaction) => Promise<void>;
   // what deleting the item takes away, read now (LibraryDeleteImpact)
   impact: (userId: number, id: number) => Promise<LibraryDeleteImpact>;
+  // what the request's changedFields hold, when not the fields that differ (an org chart's: one
+  // entry per edit)
+  changed?: (base: LibraryChangeFields | null, proposed: LibraryChangeFields) => Array<string>;
 }
 
 // Throws unless every role id is one of the user's roles, naming the ones that are not; the same
@@ -190,6 +217,18 @@ const ProjectChangeSchema = v.required(ProjectUpdateSchema);
 
 const notByRequest = (what: string): LibraryError =>
   conflict(`A project is never ${what} by request: that stays the owner's.`);
+
+const orgNotByRequest = (what: string): LibraryError =>
+  conflict(`The org chart is never ${what} by request: a request edits the one chart there is.`);
+
+// The user's agents by id, with their names: whom an org request may seat, and how its refusals
+// name them.
+const agentNames = async (userId: number, transaction: Transaction): Promise<Map<number, string>> =>
+  new Map(
+    (await Agent.findAll({ attributes: ['id', 'name'], where: { userId }, transaction })).map(
+      ({ id, name }) => [id, name],
+    ),
+  );
 
 export const specs: Record<LibraryChangeKind, KindSpec> = {
   agent: {
@@ -343,6 +382,50 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     // table, and no tool proposes one
     remove: async () => Promise.reject(notByRequest('deleted')),
     impact: async () => Promise.reject(notByRequest('deleted')),
+  },
+  org: {
+    // the user's one chart: the approval reads it under the chart lock, which the Design page's
+    // writes take too, so nothing changes it between the stale check and the last edit
+    current: async (userId, id, transaction, lock) => {
+      if (id !== userId) return null;
+      if (lock && transaction !== undefined) await holdChartLock(userId, transaction);
+      return { name: ORG_CHART_NAME, ...(await chartShape(userId, transaction)) };
+    },
+    // the edits walked over the chart now; the first one the chart's rules refuse is the refusal
+    merge: async (base, given, { userId, transaction }) => {
+      const edits = v.parse(OrgEditsSchema, given['edits']);
+      const result = applyChartEdits(
+        v.parse(OrgChartFieldsSchema, base) satisfies OrgShape,
+        edits,
+        await agentNames(userId, transaction),
+      );
+      if ('refusal' in result) throw conflict(result.refusal);
+      return { name: ORG_CHART_NAME, ...result.shape, edits };
+    },
+    validate: (operation, input) => {
+      if (operation !== 'update') throw orgNotByRequest('created');
+      return v.parse(OrgProposedFieldsSchema, input);
+    },
+    // merge checked every agent is the user's
+    owned: async () => Promise.resolve(),
+    // the chart's name is a label, never taken
+    nameTaken: async () => Promise.resolve(false),
+    apply: async (userId, _targetId, fields, transaction) => {
+      await writeChartEdits(userId, (fields as OrgProposedFields).edits, transaction);
+      return userId;
+    },
+    push: async (userId) => {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'orgChart',
+        row: await findChart(userId),
+      });
+    },
+    // libraryChanges_org_update_only (migration 57) keeps an org delete request out of the table
+    remove: async () => Promise.reject(orgNotByRequest('deleted')),
+    impact: async () => Promise.reject(orgNotByRequest('deleted')),
+    // one entry per edit, its kind of edit: what the Inbox's list row counts
+    changed: (_base, proposed) => (proposed as OrgProposedFields).edits.map(({ op }) => op),
   },
 };
 

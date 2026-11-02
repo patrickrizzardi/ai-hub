@@ -1,3 +1,5 @@
+import { hubTools } from '../validation/Claude';
+import type { HubToolName } from '../validation/Claude';
 import type { OrgLineKind } from '../validation/Org';
 
 /*
@@ -196,4 +198,56 @@ export const lineRefusal = (
     };
   }
   return null;
+};
+
+/*
+ * The hub tools a seat's own lines grant (org/reach.ts grantedHubTools reads through this, and so
+ * does the Inbox's account of what an org change does): a delegate line out grants the dispatcher's
+ * tools, a delegate line in grants ask_agent, a consult line at either end grants consult_agent, and
+ * a seat with several kinds of line gets their union. In hubTools order; none for no lines.
+ */
+const DISPATCHER_TOOLS: ReadonlyArray<HubToolName> = [
+  'mcp__hub__dispatch_agent',
+  'mcp__hub__list_agents',
+  'mcp__hub__wait_for_agents',
+  'mcp__hub__agent_status',
+  'mcp__hub__stop_agent',
+  'mcp__hub__pause_agent',
+  'mcp__hub__resume_agent',
+  'mcp__hub__answer_agent',
+];
+
+export const toolsGrantedByLines = (
+  lines: ReadonlyArray<LineCandidate>,
+  seatId: number,
+): Array<HubToolName> => {
+  const own = lines.filter((line) => line.fromSeatId === seatId || line.toSeatId === seatId);
+  const leads = own.some((line) => line.kind === 'delegate' && line.fromSeatId === seatId);
+  const led = own.some((line) => line.kind === 'delegate' && line.toSeatId === seatId);
+  const consults = own.some((line) => line.kind === 'consult');
+  const granted = new Set<HubToolName>([
+    ...(leads ? DISPATCHER_TOOLS : []),
+    ...(led ? ['mcp__hub__ask_agent' as const] : []),
+    ...(consults ? ['mcp__hub__consult_agent' as const] : []),
+  ]);
+  return hubTools.filter((name) => granted.has(name));
+};
+
+/**
+ * The seats among `seatIds` with no delegate line in or out and no line from the owner: attached to
+ * nothing. A consult line attaches nothing. The editor's rule, and the Inbox's for an org change.
+ */
+export const unattachedIds = (
+  seatIds: ReadonlyArray<number>,
+  lines: ReadonlyArray<LineCandidate>,
+  ownerLines: ReadonlyArray<{ readonly seatId: number }>,
+): Set<number> => {
+  const attached = new Set<number>(ownerLines.map((line) => line.seatId));
+  for (const line of lines) {
+    if (line.kind === 'delegate') {
+      attached.add(line.fromSeatId);
+      attached.add(line.toSeatId);
+    }
+  }
+  return new Set(seatIds.filter((id) => !attached.has(id)));
 };

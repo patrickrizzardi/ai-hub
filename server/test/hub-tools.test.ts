@@ -620,6 +620,7 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__view_org',
         'mcp__hub__watch',
         'mcp__hub__write_agent',
+        'mcp__hub__write_org',
         'mcp__hub__write_project',
         'mcp__hub__write_role',
         'mcp__hub__write_rule',
@@ -1059,6 +1060,7 @@ describe('library changes wait for the owner', () => {
     'mcp__hub__delete_rule',
     'mcp__hub__delete_runbook',
     'mcp__hub__write_agent',
+    'mcp__hub__write_org',
     'mcp__hub__write_project',
     'mcp__hub__write_role',
     'mcp__hub__write_rule',
@@ -1109,7 +1111,7 @@ describe('library changes wait for the owner', () => {
     return Object.fromEntries(FIELDS[kind].map((field) => [field, read.json[field]]));
   };
 
-  // A session of a further agent of the user's holding the five write tools and the four delete tools.
+  // A session of a further agent of the user's holding the six write tools and the four delete tools.
   const writer = async (w: World, name = 'Writer'): Promise<{ run: Run; call: Call }> => {
     const agentId = await extraAgent(w, name, ['Read', ...WRITE_TOOLS]);
     const run = await startOwn(w.user, agentId, w.alpha, `write as ${name} ${crypto.randomUUID()}`);
@@ -1433,6 +1435,25 @@ describe('library changes wait for the owner', () => {
 
   const refusalCases: Array<[string, RefusalCase]> = [
     [
+      'an org chart the owner changed since',
+      {
+        stage: async (w, call) => {
+          const spare = await extraAgent(w, 'Spare', ['Read']);
+          const id = changeId(
+            await call('write_org', { reason: 'r', edits: [{ op: 'addSeat', agentId: spare }] }),
+          );
+          const [drawn] = (await h.api(w.user, 'GET', '/api/v1/org')).json.lines;
+          await h.api(w.user, 'DELETE', `/api/v1/org/lines/${drawn.id}`);
+          return {
+            id,
+            item: async () => (await h.api(w.user, 'GET', '/api/v1/org')).json.seats.length,
+          };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
+    [
       'a project the owner described since',
       {
         stage: async (w, call) => {
@@ -1608,7 +1629,8 @@ describe('library changes wait for the owner', () => {
   ];
 
   // High tier (data integrity). Bug caught, one row each: an approval applied over an edit the owner
-  // made after the proposal (the diff the owner read is not what the item becomes), a delete included
+  // made after the proposal (the diff the owner read is not what the item becomes; for the org
+  // chart, any change to its seats or lines), a delete included
   // (the owner would delete an item other than the one shown); one applied to a deleted item, or a
   // delete of an item the owner deleted meanwhile not refused as gone, or a create applied over a name the owner now uses; an apply error that still
   // marks the request approved, leaves half the change behind, or is not recorded for the Inbox; a
@@ -1726,7 +1748,8 @@ describe('library changes wait for the owner', () => {
   // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
   // change, a name the owner already uses (for a role, in any case), another user's role on a
   // rule or runbook, or as the role to rename, or as the project to describe, or a project
-  // description on two lines) reaching the
+  // description on two lines, or an org chart edit the Design page would refuse, another user's
+  // agent among its seats, or edits that undo each other) reaching the
   // Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in
   // another order included) filed for a decision; the refusal not naming what it refused.
   test('a proposal the library would refuse is refused at once and files nothing', async () => {
@@ -1802,6 +1825,30 @@ describe('library changes wait for the owner', () => {
         'description',
       ],
       ['write_project', { projectId: w.alpha, reason: 'r', description: '  ' }, 'changes nothing'],
+      [
+        'write_org',
+        {
+          reason: 'r',
+          edits: [{ op: 'addLine', from: w.worker, to: w.manager, kind: 'delegate' }],
+        },
+        'Edit 1 (Add a delegate line: Worker → Manager): Manager already delegates to Worker. A line back would point up the chain.',
+      ],
+      [
+        'write_org',
+        { reason: 'r', edits: [{ op: 'addSeat', agentId: other.worker }] },
+        `agent ${other.worker} is not one of the owner's agents`,
+      ],
+      [
+        'write_org',
+        {
+          reason: 'r',
+          edits: [
+            { op: 'addLine', from: w.manager, to: w.worker, kind: 'consult' },
+            { op: 'removeLine', from: w.worker, to: w.manager, kind: 'consult' },
+          ],
+        },
+        'These edits change nothing',
+      ],
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);
@@ -1959,6 +2006,8 @@ describe('library changes wait for the owner', () => {
     second: Call;
     rule: number;
     otherRule: number;
+    // an agent of the user's with no seat yet
+    spare: number;
   }
 
   interface ReplaceCase {
@@ -1972,6 +2021,46 @@ describe('library changes wait for the owner', () => {
   const newRunbook = { reason: 'r', name: 'Ship', description: 'How to ship', content: '1. Go' };
 
   const replaceCases: Array<[string, ReplaceCase]> = [
+    [
+      'the same agent, the org chart again',
+      {
+        earlier: (r) => [
+          r.first,
+          'write_org',
+          { reason: 'r', edits: [{ op: 'addSeat', agentId: r.spare }] },
+        ],
+        later: (r) => [
+          r.first,
+          'write_org',
+          {
+            reason: 'r',
+            edits: [
+              { op: 'addSeat', agentId: r.spare },
+              { op: 'addOwnerLine', agentId: r.spare },
+            ],
+          },
+        ],
+        replaces: true,
+        changed: ['addSeat', 'addOwnerLine'],
+      },
+    ],
+    [
+      'two agents, the org chart',
+      {
+        earlier: (r) => [
+          r.first,
+          'write_org',
+          { reason: 'r', edits: [{ op: 'addSeat', agentId: r.spare }] },
+        ],
+        later: (r) => [
+          r.second,
+          'write_org',
+          { reason: 'r', edits: [{ op: 'addSeat', agentId: r.spare }] },
+        ],
+        replaces: false,
+        changed: ['addSeat'],
+      },
+    ],
     [
       'the same agent, a delete of the same rule',
       {
@@ -2063,6 +2152,7 @@ describe('library changes wait for the owner', () => {
       second: second.call,
       rule: await created(w.user, 'rule', ruleBody('Tone')),
       otherRule: await created(w.user, 'rule', ruleBody('Mood')),
+      spare: await extraAgent(w, 'Spare', ['Read']),
     };
     const socket = h.connect(w.user);
     await socket.opened;
@@ -2111,6 +2201,70 @@ describe('library changes wait for the owner', () => {
   // write_rule call that changes the rule before the owner approves; the request not reaching the
   // owner's open clients as a rowUpdated, or its decision not pushed with the rule's new row; the
   // proposer not told the outcome.
+  // High tier (the approval-gated path into who may dispatch whom). Bug caught: a write_org call
+  // that changes the chart before the owner approves; the request not one Org chart item counting
+  // its edits; an approval that applies part of the batch or applies it out of order (the line to a
+  // seat before the seat); the new chart not pushed to the owner's open clients, so an open Org page
+  // keeps the old one; the hub tools a new line grants not the ones its agent now has; the proposer
+  // not told.
+  test('write_org files one request; approving it applies every edit, pushes the chart and tells the proposer', async () => {
+    const w = await setUp();
+    const { run, call } = await writer(w);
+    const reviewer = await extraAgent(w, 'Reviewer', ['Read']);
+    const chartNow = async () => (await h.api(w.user, 'GET', '/api/v1/org')).json;
+    const before = await chartNow();
+    const id = changeId(
+      await call('write_org', {
+        reason: 'reviews are their own step',
+        edits: [
+          { op: 'addSeat', agentId: reviewer },
+          { op: 'addLine', from: w.manager, to: reviewer, kind: 'delegate' },
+          {
+            op: 'changeLineKind',
+            from: w.manager,
+            to: w.worker,
+            kind: 'delegate',
+            newKind: 'consult',
+          },
+        ],
+      }),
+    );
+    expect(await chartNow()).toEqual(before);
+    const [entry] = (await h.api(w.user, 'GET', '/api/v1/library-changes')).json;
+    expect([entry.id, entry.kind, entry.targetName, entry.changedFields]).toEqual([
+      id,
+      'org',
+      'Org chart',
+      ['addSeat', 'addLine', 'changeLineKind'],
+    ]);
+
+    const socket = h.connect(w.user);
+    await socket.opened;
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    const after = await chartNow();
+    const seatOf = (agentId: number): number | undefined =>
+      after.seats.find((placed: { agentId: number }) => placed.agentId === agentId)?.id;
+    const ends = (lines: Array<{ fromSeatId: number; toSeatId: number; kind: string }>) =>
+      lines.map(({ fromSeatId, toSeatId, kind }) => `${fromSeatId}>${toSeatId} ${kind}`).toSorted();
+    expect(ends(after.lines)).toEqual(
+      [
+        `${seatOf(w.manager)}>${seatOf(w.worker)} consult`,
+        `${seatOf(w.manager)}>${seatOf(reviewer)} delegate`,
+      ].toSorted(),
+    );
+    const pushed = await until(() =>
+      socket.received.find((message: { kind?: string }) => message.kind === 'orgChart'),
+    );
+    expect(pushed.row).toEqual(after);
+    expect((await h.api(w.user, 'GET', `/api/v1/agents/${reviewer}`)).json.grantedHubTools).toEqual(
+      ['mcp__hub__ask_agent'],
+    );
+    expect(await toldOf(run.sessionId, `Your change ${id} to the org chart`)).toContain(
+      'was approved and applied. This message is from the hub',
+    );
+    await socket.close();
+  });
+
   test('write_rule files a pending change, and the approval applies it and tells the proposer', async () => {
     const w = await setUp();
     const { run, call } = await writer(w);

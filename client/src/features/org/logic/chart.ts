@@ -1,5 +1,5 @@
 import type { Chart, LineRefusalReason } from '@shared/utils/orgChart';
-import { levelOf, lineRefusal } from '@shared/utils/orgChart';
+import { levelOf, lineRefusal, unattachedIds } from '@shared/utils/orgChart';
 import type { OrgLineKind } from '@shared/validation/Org';
 
 import type { Box, LineSpec, Scene } from '@/components/canvas/routing';
@@ -105,21 +105,8 @@ export const chartDepth = (
   return seatIds.reduce((deepest, id) => Math.max(deepest, levelOf(leaders, id, memo)), 0);
 };
 
-/** The seats with no delegate line in or out and no line from the owner: attached to nothing. */
-export const unattachedIds = (
-  seatIds: ReadonlyArray<number>,
-  lines: ReadonlyArray<DrawnLine>,
-  ownerLines: ReadonlyArray<DrawnOwnerLine>,
-): Set<number> => {
-  const attached = new Set<number>(ownerLines.map((line) => line.seatId));
-  for (const line of lines) {
-    if (line.kind === 'delegate') {
-      attached.add(line.fromSeatId);
-      attached.add(line.toSeatId);
-    }
-  }
-  return new Set(seatIds.filter((id) => !attached.has(id)));
-};
+/** The seats with no delegate line in or out and no line from the owner (the shared rule). */
+export { unattachedIds };
 
 /** The seats that lose their last line when the seats `removed` and every line to or from them go. */
 export const unattachedByRemoving = (

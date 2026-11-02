@@ -33,6 +33,7 @@ import {
   writeRuleTool,
   writeRunbookTool,
 } from './writeLibrary';
+import { writeOrgTool } from './writeOrg';
 import {
   deleteAgentTool,
   deleteRoleTool,
@@ -100,6 +101,7 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
   mcp__hub__watch: (ops) => asMember(watchTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
+  mcp__hub__write_org: (ops) => asMember(writeOrgTool(ops)),
   mcp__hub__write_project: (ops) => asMember(writeProjectTool(ops)),
   mcp__hub__write_role: (ops) => asMember(writeRoleTool(ops)),
   mcp__hub__delete_agent: (ops) => asMember(deleteAgentTool(ops)),

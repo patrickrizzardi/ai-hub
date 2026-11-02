@@ -215,6 +215,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Library Write Role',
     description: "Proposes a new role or a new name for one; it waits for the owner's approval",
   },
+  mcp__hub__write_org: {
+    category: 'library',
+    label: 'Library Write Org Chart',
+    description:
+      "Proposes seats and lines for the org chart, several as one request; it waits for the owner's approval",
+  },
   mcp__hub__write_project: {
     category: 'library',
     label: 'Library Write Project',
