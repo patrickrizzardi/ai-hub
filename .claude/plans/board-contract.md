@@ -127,6 +127,9 @@ one of these holds:
 - **Lead:** an agent whose delegate reach includes the assignee may move that card between any two
   statuses except accept.
 - **Grant:** a boardGrants row for the card's current status allows moving it out.
+- **Steps before finishing:** an agent moving a card it holds from inProgress to needsReview or done
+  is refused while the card has no todo steps, unless the move carries `noSteps: <reason>`; the
+  reason is the history note. The owner and the hub are not bound by it.
 - **Waiting on Patrick:** a card blocked with `blockedBy: patrick` leaves blocked only by the
   owner's move; no agent rule above applies to it.
 - **Start is accept only:** for every agent, queued → inProgress happens only through

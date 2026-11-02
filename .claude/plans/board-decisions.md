@@ -34,6 +34,9 @@ here is not in scope.
   board tool.
 - Todos hang off a task and show as a live checklist on the open card, not as a third board
   level (mockup direction A, `docs/mockups/task-board.html`).
+- A worker writes its own steps on every card (Patrick, 2 Nov): moving its card out of inProgress to
+  needsReview or done with no steps is refused unless it states an explicit `noSteps` reason, which
+  goes into the card history. Skipping is allowed only on purpose, never by forgetting.
 
 ## Board layout (mockup direction A)
 
