@@ -568,20 +568,19 @@
 - **Trigger** — The next piece of work after the first Library deliverable lands; Patrick asked for
   it to be picked up immediately.
 
-## The hub and inbox pages still need atoms
+## The hub page still needs atoms
 
 - **What** — The Sessions page's atoms are built (message bubbles, queued message, event rows,
-  dispatch cards, the agent tree, the approval box, the composer, code blocks, chart legends; see
-  the client README). Draft-4's other pages still need stat tiles (`.stats`), limit bars with a
-  projection (`.pbar .proj`, `.lim`), the inbox kind tag (`.kind`), and diff rows and line notes
-  (`.drow`, `.dnote`).
-- **Why deferred** — None of them appears on the Library or Sessions page, and an atom built before
+  dispatch cards, the agent tree, the approval box, the composer, code blocks, chart legends), and
+  so are the Inbox's (kind tag, diff rows, line note, changed-fields table, tool chips; see the
+  client README). The Hub page (draft-4's other page) still needs stat tiles (`.stats`) and limit
+  bars with a projection (`.pbar .proj`, `.lim`).
+- **Why deferred** — Neither appears on the Library, Sessions or Inbox page, and an atom built before
   the page that first uses it gets shaped by guesses instead of that page's needs.
 - **Cost later** — A page built without them hand-rolls each one, and the next page rolls its own
   differently. That is the drift the atom set exists to stop. The fix is to build them as shared
   atoms on /dev/ui, ported from the draft-4 classes named above, before any screen of that page.
-- **Trigger** — Work starting on the Hub or Inbox page: the atoms come first, as that work's
-  opening step.
+- **Trigger** — Work starting on the Hub page: the atoms come first, as that work's opening step.
 
 ## Library review notes left for later
 
@@ -593,7 +592,7 @@
   `pushRow` (`tokenCounts.ts:128`) can throw after a count is stored, which leaves the client on
   "counting" until its next reload or reconnect. (4) `saveProject`'s response (`projects.ts:49,107`)
   can land at the client after the 'failed' push for the same project, which then shows 'cloning'
-  again. (5) `swapAgent` (`client/src/features/library/api/cache.ts:42`) does not cancel an
+  again. (5) `swapAgent` (`client/src/features/library/api/cache.ts`) does not cancel an
   in-flight list fetch, so a fetch that began before a save can land after the swap and put the
   older row back.
 - **Why deferred** — None ships wrong in the first Library deliverable: each needs a second event to
@@ -1206,13 +1205,6 @@
 - **Trigger** — A third landing held up by 1000 ms timeouts, or the next edit to the org REST test
   or the session store migration test.
 
-## The library write tools wait for inbox approvals with a diff view
-
-- **What** — The write tools for agents, rules and runbooks are not built. An agent that writes the library must submit the change for the owner's approval in the Inbox, which shows a diff per kind (an agent's definition and fields, a rule's or runbook's text and trigger) before anything is applied. The approval screen exists as mockups (`docs/mockups/hub-draft-4.html` and the drafts beside it) but is not built and needs touching up for tool-call approvals; the Inbox page and its diff rows are not built either (see "The hub and inbox pages still need atoms").
-- **Why deferred** — A write tool that applies on call lets any holder rewrite agents, widen its own tools, or inject always-rules into every other agent's prompt. Approval before apply is the control, so the tools wait for the approval path instead of shipping without it. The owner's call.
-- **Cost later** — A pending-change record, an Inbox item kind with a diff per kind, apply on approval, and the mockup revision; the write tools are thin once that exists. The read tools need no rework.
-- **Trigger** — Building the first write tool (agent, rule or runbook), or building the Inbox page.
-
 ## The rehearsal's declarations are coarse and it does not capture views, enums or other schemas
 
 - **What** — Four things the rehearsal (`scripts/migrate-rehearse.sh`, `server/database/rehearsal-*.ts`)
@@ -1237,3 +1229,25 @@
   policy or schema other than public; the first step that declares a column, constraint or function
   change or a `rowLoss`; or the first rehearsal on a database whose owners or privileges differ from
   the scratch copy.
+
+## The Inbox list lacks the mockup's unread dot and summary counts, and reads each waiting request whole
+
+- **What** — Three gaps between the Inbox list and the approved mockup (`docs/mockups/inbox-library-changes.html`).
+  (1) No unread dot: a request you have not opened looks like one you have. (2) A row's summary line
+  names the fields a request touches ("agent Doc Reviewer: description, tools, definition"), where the
+  mockup also gives the tools added and removed and the line counts ("tools +Bash −WebSearch,
+  definition +3 −2"). (3) A row's "Stale" tag comes from reading every waiting request whole
+  (`useStaleIds`, `client/src/features/inbox/api/queries.ts`), one GET each, because the list entry
+  carries neither `stale` nor the diff.
+- **Why deferred** — The list endpoint carries none of the three: there is no read state on the
+  server, and a mark kept in the browser would disagree between the phone and the desktop you read
+  on; the counts and `stale` live in the request read whole, which for the decided history would
+  mean one GET per row. The pending requests are few (an agent holds at most 25), so (3) costs a
+  handful of small reads today.
+- **Cost later** — Small each, all on the server's entry shape (`shared/validation/LibraryChange.ts`,
+  `server/modules/library/changes.ts`): a `readAt` column with a route and a `libraryChange` push for
+  (1); a short summary written with `changedFields` when the row is stored for (2); `stale` on the
+  waiting entries for (3), after which `useStaleIds` goes. Until then a long waiting list means a
+  long burst of reads on page load.
+- **Trigger** — A new request missed among the waiting ones, the waiting list passing about 50
+  requests, or the next change to the library change entry's shape.
