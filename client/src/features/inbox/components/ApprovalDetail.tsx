@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { CopyButton } from '@/components/ui/CopyButton';
 import { KindTag } from '@/components/ui/KindTag';
 import { isWebLink } from '@/lib/cards';
+import { describeFailure } from '@/lib/failure';
 
 import { useProjects } from '../../library/api/queries';
 import { useSession } from '../../sessions/api/queries';
@@ -146,7 +147,7 @@ export const ApprovalDetail = ({
           titleRef.current?.focus();
         },
         // a 409 swapped the fresh card in: still waiting, the note stays for another try
-        onError: (error) => setProblem(error.message),
+        onError: (error) => setProblem(describeFailure(error).message),
       },
     );
   };

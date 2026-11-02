@@ -9,8 +9,8 @@ import { isWaiting } from '@/lib/cards';
 
 import { useHistory } from '../api/queries';
 import type { Agent, Project } from '../../library/api/types';
-import { cardNumber, statusLabels, stepsOf, triggerText } from '../logic/model';
-import type { PanelError } from '../logic/panel';
+import { stepsOf, triggerText } from '../logic/model';
+import type { CardDrafts } from '../useCardDrafts';
 import { useCardActions } from '../useCardActions';
 import { BoardIcon } from './BoardIcon';
 import type { BoardData } from './BoardContext';
@@ -37,72 +37,6 @@ const initialForm = (intent: PanelIntent | null): Form | null => {
     return null;
   }
   return intent.form === 'blocked' ? { kind: 'blocked' } : { kind: 'parked', editing: false };
-};
-
-const Refusal = ({
-  task,
-  data,
-  error,
-  onEditDependencies,
-  onDismiss,
-}: {
-  readonly task: TaskView;
-  readonly data: BoardData;
-  readonly error: PanelError;
-  readonly onEditDependencies: () => void;
-  readonly onDismiss: () => void;
-}): ReactElement => {
-  const dismiss = (
-    <Button size="sm" variant="ghost" onClick={onDismiss}>
-      Dismiss
-    </Button>
-  );
-  if (error.kind === 'start') {
-    const open = task.dependsOn.flatMap((id) => {
-      const card = data.cards.get(id);
-      return card === undefined || card.status === 'done' ? [] : [card];
-    });
-    return (
-      <Alert
-        tone="crit"
-        icon={<Icon name="warn" size={15} />}
-        actions={
-          <>
-            <Button size="sm" variant="secondary" onClick={onEditDependencies}>
-              Edit dependencies
-            </Button>
-            {dismiss}
-          </>
-        }
-      >
-        <b className="font-semibold">{cardNumber(task.id)} can&apos;t go to In progress yet.</b>{' '}
-        {open.length > 0
-          ? `It waits on ${open.map((card) => `${cardNumber(card.id)} (${statusLabels[card.status]})`).join(', ')}. `
-          : `${error.message}. `}
-        A card moves into In progress, from any column, once every card it waits on reaches Done.
-      </Alert>
-    );
-  }
-  if (error.kind === 'loop') {
-    return (
-      <Alert tone="crit" icon={<Icon name="warn" size={15} />} actions={dismiss}>
-        <b className="font-semibold">That would make a loop.</b> {error.message} Nothing was saved.
-      </Alert>
-    );
-  }
-  if (error.kind === 'stale') {
-    return (
-      <Alert tone="warn" icon={<Icon name="warn" size={15} />} actions={dismiss}>
-        <b className="font-semibold">This card changed while you were looking at it.</b> The latest
-        is shown. Anything you typed is still in the open control; save it again to keep it.
-      </Alert>
-    );
-  }
-  return (
-    <Alert tone="crit" icon={<Icon name="warn" size={15} />} actions={dismiss}>
-      {error.message}
-    </Alert>
-  );
 };
 
 /** What the card says about its state, under the title: the block's reason, or the trigger and a way to edit it. */
@@ -144,8 +78,8 @@ const StateNote = ({
 /**
  * The open card, whole: status control, title, what it says about its state, the properties,
  * notes, the worker's steps, the sequence and the history. It is the desktop side panel and the
- * phone sheet's content alike. The parent keys it by card, so one card's open editors, drafts and
- * refusals never carry over to the next.
+ * phone sheet's content alike. The parent keys it by card, so one card's open editors and refusals never carry
+ * over to the next; what was typed in the notes or a rejection lives in `drafts`, which the page keeps.
  */
 export const CardPanel = ({
   task,
@@ -153,6 +87,7 @@ export const CardPanel = ({
   agents,
   projects,
   intent,
+  drafts,
   onOpen,
   onClose,
 }: {
@@ -161,6 +96,7 @@ export const CardPanel = ({
   readonly agents: ReadonlyArray<Agent>;
   readonly projects: ReadonlyArray<Project>;
   readonly intent: PanelIntent | null;
+  readonly drafts: CardDrafts;
   readonly onOpen: (id: number) => void;
   readonly onClose: () => void;
 }): ReactElement => {
@@ -172,7 +108,7 @@ export const CardPanel = ({
   const pick = (to: TaskStatus, optimistic = false): void => {
     setMenuOpen(false);
     if (isWaiting(task) && to === 'inProgress') {
-      actions.report({
+      actions.report('move', {
         kind: 'failed',
         message: 'This card is waiting on you. Answer it with Approve or Reject below.',
       });
@@ -229,7 +165,13 @@ export const CardPanel = ({
         onPick={pick}
       />
       {isWaiting(task) ? (
-        <WaitingBlock task={task} history={history.data} actions={actions} />
+        <WaitingBlock
+          task={task}
+          data={data}
+          history={history.data}
+          drafts={drafts}
+          actions={actions}
+        />
       ) : (
         <StateNote task={task} onEditTrigger={() => setForm({ kind: 'parked', editing: true })} />
       )}
@@ -239,29 +181,20 @@ export const CardPanel = ({
           Nothing moved by itself. Check whether this card&apos;s work still holds.
         </Alert>
       ) : null}
-      {actions.error === null ? null : (
-        <Refusal
-          task={task}
-          data={data}
-          error={actions.error}
-          onEditDependencies={() => actions.openEdit('deps')}
-          onDismiss={actions.clearError}
-        />
-      )}
       {form?.kind === 'blocked' ? (
-        <BlockedForm task={task} actions={actions} onClose={() => setForm(null)} />
+        <BlockedForm task={task} data={data} actions={actions} onClose={() => setForm(null)} />
       ) : null}
       {form?.kind === 'parked' ? (
         <ParkForm
           task={task}
-          tasks={data.tasks}
+          data={data}
           editing={form.editing}
           actions={actions}
           onClose={() => setForm(null)}
         />
       ) : null}
       <Properties task={task} data={data} agents={agents} projects={projects} actions={actions} />
-      <NotesDoc task={task} actions={actions} />
+      <NotesDoc task={task} data={data} drafts={drafts} actions={actions} />
       <WorkerSteps steps={stepsOf(task.id, data.todos)} />
       <ChainBox task={task} tasks={data.tasks} onOpen={onOpen} />
       <History events={history.data} />

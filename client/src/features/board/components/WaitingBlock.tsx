@@ -8,8 +8,11 @@ import { Button } from '@/components/ui/Button';
 import { askedByName } from '../logic/askedBy';
 import { sinceLabel } from '../logic/time';
 import type { CardActions } from '../useCardActions';
+import type { CardDrafts } from '../useCardDrafts';
 import { BoardIcon } from './BoardIcon';
+import type { BoardData } from './BoardContext';
 import { AreaField, FormActions } from './Controls';
+import { Failure } from './Failure';
 
 /** The session that put the card in Blocked is the one that asked: the last move into blocked says which. */
 export const askingSession = (history: ReadonlyArray<TaskEventView> | undefined): string | null =>
@@ -23,28 +26,32 @@ export const askingSession = (history: ReadonlyArray<TaskEventView> | undefined)
  */
 export const WaitingBlock = ({
   task,
+  data,
   history,
+  drafts,
   actions,
 }: {
   readonly task: TaskView;
+  readonly data: BoardData;
   readonly history: ReadonlyArray<TaskEventView> | undefined;
+  readonly drafts: CardDrafts;
   readonly actions: CardActions;
 }): ReactElement => {
-  const [rejecting, setRejecting] = useState(false);
-  const [note, setNote] = useState('');
+  // the note being written lives with the page, so it is still here when the owner returns to the card
+  const note = drafts.rejection(task.id);
+  const rejecting = note !== null;
   const [missing, setMissing] = useState(false);
   const askedBy = askedByName(task);
   const session = askingSession(history);
 
   const reject = async (): Promise<void> => {
-    const reason = note.trim();
+    const reason = (note ?? '').trim();
     if (reason === '') {
       setMissing(true);
       return;
     }
-    if (await actions.move('inProgress', { decision: 'rejected', reason })) {
-      setRejecting(false);
-      setNote('');
+    if (await actions.move('inProgress', { decision: 'rejected', reason }, 'answer')) {
+      drafts.setRejection(task.id, null);
     }
   };
 
@@ -73,6 +80,7 @@ export const WaitingBlock = ({
           </>
         )}
       </small>
+      <Failure scope="answer" task={task} data={data} actions={actions} />
       {rejecting ? (
         <>
           <label className="grid gap-[5px] text-meta leading-[1.4] text-faint">
@@ -82,7 +90,7 @@ export const WaitingBlock = ({
               value={note}
               autoFocus
               onChange={(event) => {
-                setNote(event.target.value);
+                drafts.setRejection(task.id, event.target.value);
                 setMissing(false);
               }}
             />
@@ -93,7 +101,7 @@ export const WaitingBlock = ({
             </span>
           ) : null}
           <FormActions>
-            <Button size="sm" variant="ghost" onClick={() => setRejecting(false)}>
+            <Button size="sm" variant="ghost" onClick={() => drafts.setRejection(task.id, null)}>
               Cancel
             </Button>
             <Button
@@ -108,13 +116,13 @@ export const WaitingBlock = ({
         </>
       ) : (
         <FormActions hint={`Either way the card returns to In progress for ${askedBy}.`}>
-          <Button size="sm" variant="danger" onClick={() => setRejecting(true)}>
+          <Button size="sm" variant="danger" onClick={() => drafts.setRejection(task.id, '')}>
             Reject
           </Button>
           <Button
             size="sm"
             disabled={actions.busy}
-            onClick={() => void actions.move('inProgress', { decision: 'approved' })}
+            onClick={() => void actions.move('inProgress', { decision: 'approved' }, 'answer')}
           >
             Approve
           </Button>

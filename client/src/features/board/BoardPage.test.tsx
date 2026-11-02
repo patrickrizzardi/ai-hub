@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
@@ -60,8 +60,10 @@ const dragTo = (card: Element | null, status: string): void => {
 };
 
 // Bug: a card is created in the wrong place (the wrong column, or no project), or a drag does not
-// move it, or moves it without the hub's say. Tier: Medium (the board's create and drag, through
-// the real component tree with the network mocked at the HTTP boundary).
+// move it, or moves it without the hub's say; a dropped connection shows the browser's "Failed to
+// fetch" and not that nothing was sent; Enter pressed twice creates two cards. Tier: Medium (the
+// board's create and drag, through the real component tree with the network mocked at the HTTP
+// boundary). One test: the three create faults share one composer and one setup.
 test('create a card in Backlog and drag it to Queued', async () => {
   const user = userEvent.setup();
   const server = seeded();
@@ -78,10 +80,24 @@ test('create a card in Backlog and drag it to Queued', async () => {
 
   // create: the plus on Backlog adds a card in place and opens it
   await user.click(screen.getByRole('button', { name: 'New card in Backlog' }));
-  await user.click(screen.getByRole('textbox', { name: 'Card title' }));
+  const title = screen.getByRole('textbox', { name: 'Card title' });
+  await user.click(title);
   await user.paste('Write the docs');
+
+  // a dropped connection says nothing was sent, in words, beside the composer, and Enter retries
+  server.breakNext('POST', '/tasks');
   await user.keyboard('{Enter}');
+  const unsent = await screen.findByRole('alert');
+  expect(unsent.textContent).toContain('nothing was sent');
+  expect(unsent.textContent).not.toContain('Failed to fetch');
+
+  // Enter twice before the first answer lands is one card
+  act(() => {
+    fireEvent.keyDown(title, { key: 'Enter' });
+    fireEvent.keyDown(title, { key: 'Enter' });
+  });
   expect(await within(column('Backlog')).findByText('Write the docs')).toBeDefined();
+  expect(server.requests.filter((r) => r.method === 'POST' && r.path === '/tasks')).toHaveLength(1);
   expect(server.sent('POST', '/tasks')).toEqual({
     title: 'Write the docs',
     status: 'backlog',
@@ -111,15 +127,16 @@ test('a start is refused while a dependency is open, and the refusal says which 
   const refusal = await within(panel).findByRole('alert');
   expect(refusal.textContent).toContain("#2 can't go to In progress yet.");
   expect(refusal.textContent).toContain('#1 (In progress)');
+  expect(refusal.textContent).toContain('reaches Done');
+  expect(refusal.textContent).toContain('The move did not happen: #2 is Queued');
   expect(within(column('Queued')).getByText('REST routes')).toBeDefined();
   await user.click(within(refusal).getByRole('button', { name: 'Edit dependencies' }));
   expect(within(panel).getByRole('combobox', { name: 'Add a card it waits on' })).toBeDefined();
 });
 
-// Bug: a card blocked on Patrick cannot be answered, a rejection goes out with no note, or an
-// approval sends the wrong decision; a worker's tick does not show. Tier: Medium (the waiting
-// card's approve or reject, the part of the board an agent's work depends on).
-test('block a card on me, reject one wait with a note, approve another, and watch a step tick', async () => {
+// Bug: a card cannot be blocked on Patrick, or is blocked with no reason, or the wait does not show
+// in the count. Tier: Medium (the Blocked question, the entry to every approval).
+test('block a card on me: a reason is required, then it waits on me', async () => {
   const user = userEvent.setup();
   const server = seeded([makeTask(4, { title: 'Write the docs', status: 'queued' })]);
   render(<BoardHarness transport={server.transport} />);
@@ -127,7 +144,6 @@ test('block a card on me, reject one wait with a note, approve another, and watc
   await user.click(await within(column('Queued')).findByText('Write the docs'));
   const panel = screen.getByRole('complementary', { name: 'Card' });
 
-  // block it on Patrick himself: a reason is required, then it waits on him
   await user.click(within(panel).getByRole('button', { name: /Status Queued/ }));
   await user.click(within(panel).getByRole('menuitem', { name: /Blocked/ }));
   await user.click(within(panel).getByRole('radio', { name: 'Me' }));
@@ -144,9 +160,18 @@ test('block a card on me, reject one wait with a note, approve another, and watc
     blockedBy: 'patrick',
   });
   expect(screen.getByText('2 waiting on you.')).toBeDefined();
+});
 
-  // reject the fan: the note is required, and the card returns to In progress with it
-  await user.click(within(column('Held')).getByText('Order the GPU fan'));
+// Bug: a rejection goes out with no note, or the note does not reach the asking agent. Tier: Medium
+// (the reject half of a waiting card's answer, the part an agent's work depends on).
+test('reject a waiting card: the note is required, and the card returns to In progress with it', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  await screen.findByRole('region', { name: 'Doing' });
+  await user.click(await within(column('Held')).findByText('Order the GPU fan'));
+  const panel = screen.getByRole('complementary', { name: 'Card' });
+
   await user.click(await within(panel).findByRole('button', { name: 'Reject' }));
   await user.click(within(panel).getByRole('button', { name: 'Send rejection' }));
   expect(await within(panel).findByText(/Say what to change/)).toBeDefined();
@@ -162,19 +187,29 @@ test('block a card on me, reject one wait with a note, approve another, and watc
     reason: 'Take the Arctic one',
   });
   expect(await within(panel).findByText(/Rejected: Take the Arctic one/)).toBeDefined();
+});
 
-  // approve the new card from the board: no note, and it returns to In progress
-  await user.click(within(column('Held')).getByText('Write the docs'));
+// Bug: an approval sends the wrong decision or needs a note, or a worker's tick does not show live.
+// Tier: Medium (the approve half of a waiting card's answer, and the live steps over the socket).
+test('approve a waiting card with no note, and watch a worker’s step tick', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  await screen.findByRole('region', { name: 'Doing' });
+  await user.click(await within(column('Held')).findByText('Order the GPU fan'));
+  const panel = screen.getByRole('complementary', { name: 'Card' });
+
   await user.click(await within(panel).findByRole('button', { name: 'Approve' }));
-  await waitFor(() => expect(within(column('Doing')).queryByText('Write the docs')).not.toBeNull());
-  expect(server.sent('POST', '/tasks/4/move')).toEqual({
-    version: 2,
+  await waitFor(() =>
+    expect(within(column('Doing')).queryByText('Order the GPU fan')).not.toBeNull(),
+  );
+  expect(server.sent('POST', '/tasks/3/move')).toEqual({
+    version: 1,
     to: 'inProgress',
     decision: 'approved',
   });
   expect(screen.queryByText(/waiting on you\./)).toBeNull();
 
-  // a worker's step ticks live over the socket
   await server.push({
     type: 'rowUpdated',
     kind: 'taskTodo',
@@ -272,4 +307,183 @@ test('a save over notes an agent changed keeps the draft, shows theirs, and save
   await waitFor(() => expect(server.tasks.get(1)?.notes).toBe('My plan for the routes'));
   expect(server.sent('PATCH', '/tasks/1')).toEqual({ version: 2, notes: 'My plan for the routes' });
   expect(await within(panel).findByText('My plan for the routes')).toBeDefined();
+});
+
+const openCard = async (
+  user: ReturnType<typeof userEvent.setup>,
+  region: string,
+  title: string,
+): Promise<HTMLElement> => {
+  await user.click(
+    await within(await screen.findByRole('region', { name: region })).findByText(title),
+  );
+  return screen.getByRole('complementary', { name: 'Card' });
+};
+
+// Bug: the exit test editor keeps its first draft for the card's life, so reopening it shows a
+// stale value (or an agent's newer value is hidden), and a save writes that stale draft against the
+// current version with no 409, silently overwriting the agent. Tier: Medium (an inline editor on
+// the card; the owner's write over an agent's).
+test('the exit test editor reopens on what the card holds now, and a save from a stale view is refused beside it', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  const panel = await openCard(user, 'Doing', 'Board schema');
+
+  // a draft that was cancelled does not come back
+  await user.click(within(panel).getByRole('button', { name: 'Edit exit test' }));
+  await user.click(within(panel).getByRole('textbox', { name: 'Exit test' }));
+  await user.paste('draft I gave up on');
+  await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+
+  // the agent sets it and the page hears over the socket; reopening shows the agent's value
+  const written = server.agentWrites(1, { exitTest: 'Agent: suite is green' });
+  await server.push({ type: 'rowUpdated', kind: 'task', row: written });
+  await user.click(within(panel).getByRole('button', { name: 'Edit exit test' }));
+  const field = within(panel).getByRole('textbox', { name: 'Exit test' });
+  expect(field).toHaveProperty('value', 'Agent: suite is green');
+  await user.clear(field);
+  await user.paste('Mine');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  await waitFor(() => expect(server.tasks.get(1)?.exitTest).toBe('Mine'));
+  expect(server.sent('PATCH', '/tasks/1')).toEqual({ version: 2, exitTest: 'Mine' });
+
+  // the agent writes again and the page has not heard: the save is refused at the editor
+  await user.click(within(panel).getByRole('button', { name: 'Edit exit test' }));
+  server.agentWrites(1, { exitTest: 'Agent: second thoughts' });
+  await user.clear(within(panel).getByRole('textbox', { name: 'Exit test' }));
+  await user.paste('Mine again');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+  const refusal = await within(panel).findByRole('alert');
+  expect(refusal.textContent).toContain('This card changed while you were looking at it');
+  expect(server.tasks.get(1)?.exitTest).toBe('Agent: second thoughts');
+  expect(
+    within(panel)
+      .getByRole('textbox', { name: 'Exit test' })
+      .parentElement?.parentElement?.contains(refusal),
+  ).toBe(true);
+});
+
+// Bug: a move refused because an agent moved the card first rolls the card back to the row the page
+// held, or says nothing about it, so the person thinks their drag happened. Tier: Medium (the drag's
+// optimistic move against the hub's 409 and its current row).
+test('a drag refused as stale leaves the card where the hub holds it, and says the move did not happen', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  await user.click(
+    await within(await screen.findByRole('region', { name: 'Doing' })).findByText('Board schema'),
+  );
+
+  // the agent sent the card to review; the page has not heard
+  server.agentWrites(1, { status: 'needsReview' });
+  dragTo(within(column('Doing')).getByText('Board schema').closest('[data-card]'), 'queued');
+
+  const refusal = await screen.findByText(/The move did not happen/);
+  expect(refusal.closest('[role="alert"]')?.textContent).toContain('Needs review now');
+  await waitFor(() => expect(within(column('Review')).queryByText('Board schema')).not.toBeNull());
+  // REST routes names it as a dependency, so count cards, not titles: it is in no other column
+  expect(column('Queued').querySelectorAll('[data-card]')).toHaveLength(1);
+  expect(column('Doing').querySelectorAll('[data-card]')).toHaveLength(0);
+});
+
+// Bug: a failed save shows its message at the top of the panel, off-screen, and as the browser's
+// "Failed to fetch"; the notes draft is lost with it. Tier: Medium (where and how a failed write
+// is reported, for the one editor with a long text).
+test('a notes save that never reached the hub says so beside the notes and keeps the draft', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  const panel = await openCard(user, 'Doing', 'Board schema');
+
+  await user.click(within(panel).getByRole('button', { name: 'Edit' }));
+  const editor = within(panel).getByRole('textbox', { name: 'Card notes' });
+  await user.clear(editor);
+  await user.paste('My plan');
+  server.breakNext('PATCH', '/tasks/1');
+  await user.click(within(panel).getByRole('button', { name: 'Save' }));
+
+  const refusal = await within(panel).findByRole('alert');
+  expect(refusal.textContent).toContain('nothing was sent');
+  expect(refusal.textContent).not.toContain('Failed to fetch');
+  expect(editor.parentElement?.contains(refusal)).toBe(true);
+  expect(editor).toHaveProperty('value', 'My plan');
+});
+
+// Bug: clicking another card destroys the notes being edited or the rejection being written,
+// because the panel is keyed by card; the owner loses a long draft for a misclick. Tier: Medium
+// (drafts across the board's card switching).
+test('a notes draft and a rejection note are still there when the owner comes back to the card', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  const panel = await openCard(user, 'Doing', 'Board schema');
+
+  await user.click(within(panel).getByRole('button', { name: 'Edit' }));
+  await user.clear(within(panel).getByRole('textbox', { name: 'Card notes' }));
+  await user.paste('Half-written plan');
+  await user.click(within(column('Queued')).getByText('REST routes'));
+  await user.click(within(column('Held')).getByText('Order the GPU fan'));
+  await user.click(await within(panel).findByRole('button', { name: 'Reject' }));
+  await user.click(within(panel).getByRole('textbox', { name: 'Why? recon reads this' }));
+  await user.paste('Take the other one');
+
+  await user.click(within(column('Doing')).getByText('Board schema'));
+  expect(within(panel).getByRole('textbox', { name: 'Card notes' })).toHaveProperty(
+    'value',
+    'Half-written plan',
+  );
+  await user.click(within(column('Held')).getByText('Order the GPU fan'));
+  expect(within(panel).getByRole('textbox', { name: 'Why? recon reads this' })).toHaveProperty(
+    'value',
+    'Take the other one',
+  );
+
+  // Cancel drops the draft: coming back finds the notes as the card holds them
+  await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+  await user.click(within(column('Doing')).getByText('Board schema'));
+  await user.click(within(panel).getByRole('button', { name: 'Cancel' }));
+  await user.click(within(column('Queued')).getByText('REST routes'));
+  await user.click(within(column('Doing')).getByText('Board schema'));
+  expect(within(panel).queryByRole('textbox', { name: 'Card notes' })).toBeNull();
+  await user.click(within(column('Held')).getByText('Order the GPU fan'));
+  expect(within(panel).queryByRole('textbox', { name: 'Why? recon reads this' })).toBeNull();
+});
+
+// Bug: parking is two writes (the move, then the trigger); when the second fails the form retries
+// the move too (parked to parked, refused) or reports the card as not parked, and an empty trigger
+// does nothing at all. Tier: Medium (the Park question, a two-write flow).
+test('park: an empty trigger says so, and a failed trigger leaves the card parked and retries only the trigger', async () => {
+  const user = userEvent.setup();
+  const server = seeded();
+  render(<BoardHarness transport={server.transport} />);
+  const panel = await openCard(user, 'Queued', 'REST routes');
+
+  await user.click(within(panel).getByRole('button', { name: /Status Queued/ }));
+  await user.click(within(panel).getByRole('menuitem', { name: /Parked/ }));
+  await user.click(within(panel).getByRole('button', { name: 'Park it' }));
+  const empty = await within(panel).findByRole('alert');
+  expect(empty.textContent).toContain('Say what should bring it back');
+  const field = within(panel).getByRole('textbox', { name: 'What should bring it back' });
+  expect(field.getAttribute('aria-invalid')).toBe('true');
+  expect(server.sent('POST', '/tasks/2/move')).toBeUndefined();
+
+  await user.click(field);
+  await user.paste('Next quarter');
+  server.breakNext('PATCH', '/tasks/2');
+  await user.click(within(panel).getByRole('button', { name: 'Park it' }));
+  expect(
+    await within(panel).findByText(/#2 is parked; only its trigger was not saved/),
+  ).toBeDefined();
+  expect(server.tasks.get(2)?.status).toBe('parked');
+
+  await user.click(within(panel).getByRole('button', { name: 'Save trigger' }));
+  await waitFor(() =>
+    expect(within(panel).queryByRole('button', { name: 'Save trigger' })).toBeNull(),
+  );
+  expect(server.requests.filter((r) => r.path === '/tasks/2/move')).toHaveLength(1);
+  expect(server.sent('PATCH', '/tasks/2')).toEqual({
+    version: 2,
+    trigger: { kind: 'text', text: 'Next quarter' },
+  });
 });

@@ -1,9 +1,10 @@
 import type { ReactElement } from 'react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { Button } from '@/components/ui/Button';
 import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { describeFailure } from '@/lib/failure';
 
 import type { Agent, Project } from '../../library/api/types';
 import { useCreateTask } from '../api/queries';
@@ -47,11 +48,17 @@ const useNewCard = ({
   const [agentId, setAgentId] = useState('');
   const [project, setProject] = useState(String(projectId ?? projects[0]?.id ?? ''));
   const [error, setError] = useState<string | null>(null);
+  // Enter can fire again before the first answer has re-rendered `isPending`, so a ref guards it
+  const sending = useRef(false);
   const add = (status: StartStatus): void => {
+    if (sending.current) {
+      return;
+    }
     if (title.trim() === '') {
       setError('A card needs a title.');
       return;
     }
+    sending.current = true;
     create
       .mutateAsync({
         title: title.trim(),
@@ -64,9 +71,10 @@ const useNewCard = ({
         setError(null);
         onCreated(row.id);
       })
-      .catch((failure: unknown) =>
-        setError(failure instanceof Error ? failure.message : 'The card was not created.'),
-      );
+      .catch((failure: unknown) => setError(describeFailure(failure).message))
+      .finally(() => {
+        sending.current = false;
+      });
   };
   return {
     title,

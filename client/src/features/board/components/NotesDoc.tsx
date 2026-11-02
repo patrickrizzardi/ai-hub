@@ -8,16 +8,11 @@ import { Markdown } from '@/components/ui/Markdown';
 
 import { addedLines } from '../logic/model';
 import type { CardActions } from '../useCardActions';
+import type { CardDrafts, NotesDraft } from '../useCardDrafts';
 import { SectionLabel } from './Atoms';
+import type { BoardData } from './BoardContext';
 import { Alert } from './Controls';
-
-interface Draft {
-  readonly text: string;
-  /** The version the card was at when editing began: the one a save carries. */
-  readonly base: number;
-  /** The notes as they were then: what the card holds now is theirs once it differs from this. */
-  readonly baseNotes: string;
-}
+import { Failure } from './Failure';
 
 const editorClass =
   'min-h-60 w-full resize-y rounded-control border-0 bg-bg px-3 py-2.5 font-mono text-label leading-[1.6] text-fg shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--color-acc)_55%,transparent)] outline-none';
@@ -56,15 +51,21 @@ const TheirNotes = ({
  * The card's notes: a markdown page the owner edits in place. A save carries the version editing
  * began on, so when an agent saved the notes meanwhile the hub refuses it; the draft is kept, the
  * other version is one click away, and the owner chooses which wins. Nothing is overwritten unseen.
+ * The draft lives with the page, per card, so it is still here after another card was opened.
  */
 export const NotesDoc = ({
   task,
+  data,
+  drafts,
   actions,
 }: {
   readonly task: TaskView;
+  readonly data: BoardData;
+  readonly drafts: CardDrafts;
   readonly actions: CardActions;
 }): ReactElement => {
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const draft = drafts.notes(task.id);
+  const setDraft = (next: NotesDraft | null): void => drafts.setNotes(task.id, next);
   const [showTheirs, setShowTheirs] = useState(true);
   const start = (): void => {
     setShowTheirs(true);
@@ -78,12 +79,12 @@ export const NotesDoc = ({
     // other writes to the card are not a conflict: only the notes changing under the draft is
     const base = task.notes === draft.baseNotes ? task.version : draft.base;
     // a refused save leaves the draft where it is; the card on the board is now the other writer's
-    if (await actions.patch({ notes: draft.text }, base)) {
+    if (await actions.patch('notes', { notes: draft.text }, base)) {
       setDraft(null);
     }
   };
   const saveOver = async (): Promise<void> => {
-    if (draft !== null && (await actions.patch({ notes: draft.text }, task.version))) {
+    if (draft !== null && (await actions.patch('notes', { notes: draft.text }, task.version))) {
       setDraft(null);
     }
   };
@@ -173,6 +174,10 @@ export const NotesDoc = ({
         onChange={(event) => setDraft({ ...draft, text: event.target.value })}
         className={editorClass}
       />
+      {conflict !== null && actions.failureAt('notes')?.kind === 'stale' ? null : (
+        // the conflict box above already says the notes changed
+        <Failure scope="notes" task={task} data={data} actions={actions} />
+      )}
       {conflict?.showTheirs === true ? <TheirNotes task={task} base={draft.baseNotes} /> : null}
       {conflict === null ? (
         <div className="flex items-center gap-2">

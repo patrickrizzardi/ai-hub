@@ -14,6 +14,7 @@ import type { BoardData } from './BoardContext';
 import { CardId, StatusDot, StatusPill, statusStyle } from './Atoms';
 import { BoardIcon } from './BoardIcon';
 import { TextField } from './Controls';
+import { Failure } from './Failure';
 
 const menuHint = (
   status: TaskStatus,
@@ -92,9 +93,11 @@ const StatusMenu = ({
 
 const Title = ({
   task,
+  data,
   actions,
 }: {
   readonly task: TaskView;
+  readonly data: BoardData;
   readonly actions: CardActions;
 }): ReactElement => {
   const [draft, setDraft] = useState(task.title);
@@ -105,7 +108,7 @@ const Title = ({
       actions.closeEdit();
       return;
     }
-    if (await actions.patch({ title }, actions.edit?.base)) {
+    if (await actions.patch('title', { title }, actions.edit?.base)) {
       actions.closeEdit();
     }
   };
@@ -149,6 +152,7 @@ const Title = ({
           Cancel
         </Button>
       </div>
+      <Failure scope="title" task={task} data={data} actions={actions} />
     </div>
   );
 };
@@ -210,7 +214,8 @@ export const PanelHead = ({
         )}
       </div>
       {menuOpen ? <StatusMenu task={task} waitingOn={waitingOn} onPick={onPick} /> : null}
-      <Title task={task} actions={actions} />
+      <Failure scope="move" task={task} data={data} actions={actions} />
+      <Title task={task} data={data} actions={actions} />
     </div>
   );
 };

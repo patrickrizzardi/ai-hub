@@ -1,4 +1,5 @@
 import type { TaskView } from '@shared/validation/Board';
+import { meetsGate } from '@shared/validation/Board';
 import type { ReactElement, ReactNode } from 'react';
 import { useState } from 'react';
 
@@ -12,12 +13,14 @@ import { cx } from '@/lib/cx';
 import type { Agent, Project } from '../../library/api/types';
 import { cardNumber, loopPath, statusLabels } from '../logic/model';
 import type { EditKey } from '../logic/panel';
+import { gateLabel } from '../logic/panel';
 import { dateTimeLabel } from '../logic/time';
 import type { CardActions } from '../useCardActions';
 import { AgentMark } from './Atoms';
 import type { BoardData } from './BoardContext';
 import { BoardIcon } from './BoardIcon';
 import { SelectField, TextField } from './Controls';
+import { Failure } from './Failure';
 
 const valueButton =
   '-ml-1.5 flex min-h-7 w-full flex-wrap items-center gap-[5px] rounded-control px-1.5 py-1 text-left leading-[1.4] hover:bg-surface-2';
@@ -26,6 +29,8 @@ const valueButton =
 const Row = ({
   label,
   editKey,
+  task,
+  data,
   actions,
   value,
   editor,
@@ -33,6 +38,8 @@ const Row = ({
 }: {
   readonly label: string;
   readonly editKey: EditKey;
+  readonly task: TaskView;
+  readonly data: BoardData;
   readonly actions: CardActions;
   readonly value: ReactNode;
   readonly editor: ReactElement;
@@ -42,7 +49,10 @@ const Row = ({
     <dt className="pt-[5px] text-faint">{label}</dt>
     <dd className="m-0 min-w-0">
       {actions.edit?.key === editKey ? (
-        <div className="grid gap-1.5 pt-0.5 pb-1">{editor}</div>
+        <div className="grid gap-1.5 pt-0.5 pb-1">
+          {editor}
+          <Failure scope={editKey} task={task} data={data} actions={actions} />
+        </div>
       ) : (
         <button
           type="button"
@@ -157,14 +167,14 @@ const DependencyEditor = ({
     const id = Number(candidate);
     const path = loopPath(id, task.id, data.tasks);
     if (path !== null) {
-      actions.report({
+      actions.report('deps', {
         kind: 'loop',
         message: `${cardNumber(id)} already waits on ${cardNumber(task.id)}, through ${path.map(cardNumber).join(' → ')}.`,
       });
       return;
     }
     inBackground(
-      actions.patch({ dependsOn: [...task.dependsOn, id] }).then((done) => {
+      actions.patch('deps', { dependsOn: [...task.dependsOn, id] }).then((done) => {
         if (done) {
           setCandidate('');
         }
@@ -188,7 +198,9 @@ const DependencyEditor = ({
                 aria-label={`Remove ${cardNumber(id)}`}
                 onClick={() =>
                   inBackground(
-                    actions.patch({ dependsOn: task.dependsOn.filter((held) => held !== id) }),
+                    actions.patch('deps', {
+                      dependsOn: task.dependsOn.filter((held) => held !== id),
+                    }),
                   )
                 }
                 className="grid place-items-center text-faint hover:text-fg"
@@ -225,7 +237,7 @@ const DependencyEditor = ({
         </Button>
       </div>
       <span className="text-meta leading-[1.4] text-faint">
-        Each change saves at once. It can start when every card here reaches Done.
+        Each change saves at once. It can start when every card here reaches {gateLabel(data.gate)}.
       </span>
     </>
   );
@@ -254,9 +266,11 @@ const LinkItem = ({ link }: { readonly link: string }): ReactElement =>
 
 const LinkEditor = ({
   task,
+  data,
   actions,
 }: {
   readonly task: TaskView;
+  readonly data: BoardData;
   readonly actions: CardActions;
 }): ReactElement => {
   const [value, setValue] = useState('');
@@ -264,7 +278,7 @@ const LinkEditor = ({
     const link = value.trim();
     if (link !== '' && !task.links.includes(link)) {
       inBackground(
-        actions.patch({ links: [...task.links, link] }).then((done) => {
+        actions.patch('links', { links: [...task.links, link] }).then((done) => {
           if (done) {
             setValue('');
           }
@@ -285,7 +299,7 @@ const LinkEditor = ({
               type="button"
               aria-label={`Remove link ${link}`}
               onClick={() =>
-                void actions.patch({ links: task.links.filter((held) => held !== link) })
+                void actions.patch('links', { links: task.links.filter((held) => held !== link) })
               }
               className="grid place-items-center text-faint hover:text-fg"
             >
@@ -317,7 +331,45 @@ const LinkEditor = ({
       <span className="text-meta leading-[1.4] text-faint">
         A contract or schema path, or a url. Cancel closes it.
       </span>
+      <Failure scope="links" task={task} data={data} actions={actions} />
     </>
+  );
+};
+
+/**
+ * The exit test's editor. Its draft is seeded from the card when the editor opens (the editor is
+ * mounted only while open) and dropped when it closes, so reopening shows what the card holds now
+ * and a save never carries an old draft over a value an agent changed.
+ */
+const ExitTestEditor = ({
+  task,
+  actions,
+}: {
+  readonly task: TaskView;
+  readonly actions: CardActions;
+}): ReactElement => {
+  const [draft, setDraft] = useState(task.exitTest ?? '');
+  return (
+    <ValueEditor
+      label="Exit test"
+      actions={actions}
+      hint="How someone checks it is finished."
+      onSave={async () =>
+        actions.patch(
+          'exit',
+          { exitTest: draft.trim() === '' ? null : draft.trim() },
+          actions.edit?.base,
+        )
+      }
+    >
+      <TextField
+        aria-label="Exit test"
+        value={draft}
+        autoFocus
+        onChange={(event) => setDraft(event.target.value)}
+        className="flex-1"
+      />
+    </ValueEditor>
   );
 };
 
@@ -338,12 +390,13 @@ export const Properties = ({
   const plan = data.plans.find((held) => held.id === task.planId);
   const plansHere = data.plans.filter((held) => held.projectId === task.projectId);
   const projectName = projects.find((held) => held.id === task.projectId)?.name ?? null;
-  const [exitDraft, setExitDraft] = useState(task.exitTest ?? '');
   return (
     <dl className="m-0 grid grid-cols-[96px_1fr] gap-x-3 gap-y-1 border-b border-line pb-3 text-label">
       <Row
         label="Assigned"
         editKey="agent"
+        task={task}
+        data={data}
         actions={actions}
         empty={task.assignedAgent === null}
         value={<AgentMark name={task.assignedAgent?.name ?? null} />}
@@ -359,6 +412,7 @@ export const Properties = ({
             hint="Who accepts it. Shown by name, kept by id, so a rename keeps it."
             onSave={async (value) =>
               actions.patch(
+                'agent',
                 { assignedAgentId: value === '' ? null : Number(value) },
                 actions.edit?.base,
               )
@@ -369,6 +423,8 @@ export const Properties = ({
       <Row
         label="Project"
         editKey="project"
+        task={task}
+        data={data}
         actions={actions}
         value={projectName ?? <span className="text-dim">No project</span>}
         editor={
@@ -384,6 +440,7 @@ export const Properties = ({
             onSave={async (value) => {
               const projectId = value === '' ? null : Number(value);
               return actions.patch(
+                'project',
                 {
                   projectId,
                   ...(plan !== undefined && plan.projectId !== projectId ? { planId: null } : {}),
@@ -397,6 +454,8 @@ export const Properties = ({
       <Row
         label="Plan"
         editKey="plan"
+        task={task}
+        data={data}
         actions={actions}
         empty={plan === undefined}
         value={<span className="text-acc">{plan?.title}</span>}
@@ -410,7 +469,11 @@ export const Properties = ({
               ...plansHere.map((held) => [String(held.id), held.title] as const),
             ]}
             onSave={async (value) =>
-              actions.patch({ planId: value === '' ? null : Number(value) }, actions.edit?.base)
+              actions.patch(
+                'plan',
+                { planId: value === '' ? null : Number(value) },
+                actions.edit?.base,
+              )
             }
           />
         }
@@ -418,10 +481,13 @@ export const Properties = ({
       <Row
         label="Waits on"
         editKey="deps"
+        task={task}
+        data={data}
         actions={actions}
         empty={task.dependsOn.length === 0}
         value={task.dependsOn.map((id) => {
-          const done = data.cards.get(id)?.status === 'done';
+          const card = data.cards.get(id);
+          const done = card !== undefined && meetsGate(card.status, data.gate);
           return (
             <span
               key={id}
@@ -440,36 +506,18 @@ export const Properties = ({
       <Row
         label="Exit test"
         editKey="exit"
+        task={task}
+        data={data}
         actions={actions}
         empty={task.exitTest === null}
         value={task.exitTest}
-        editor={
-          <ValueEditor
-            label="Exit test"
-            actions={actions}
-            hint="How someone checks it is finished."
-            onSave={async () =>
-              actions.patch(
-                { exitTest: exitDraft.trim() === '' ? null : exitDraft.trim() },
-                actions.edit?.base,
-              )
-            }
-          >
-            <TextField
-              aria-label="Exit test"
-              value={exitDraft}
-              autoFocus
-              onChange={(event) => setExitDraft(event.target.value)}
-              className="flex-1"
-            />
-          </ValueEditor>
-        }
+        editor={<ExitTestEditor task={task} actions={actions} />}
       />
       <dt className="pt-[5px] text-faint">Links</dt>
       <dd className="m-0 min-w-0">
         {actions.edit?.key === 'links' ? (
           <div className="grid gap-1.5 pt-0.5 pb-1">
-            <LinkEditor task={task} actions={actions} />
+            <LinkEditor task={task} data={data} actions={actions} />
           </div>
         ) : (
           <div className="-ml-1.5 flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1 px-1.5 py-1">

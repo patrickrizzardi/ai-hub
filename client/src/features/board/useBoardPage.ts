@@ -11,6 +11,8 @@ import type { PanelIntent } from './components/CardPanel';
 import type { Chain, GroupKey, Lane } from './logic/model';
 import { chainOf, groupOf, indexOf, lanesOf } from './logic/model';
 import type { BoardScope } from './logic/state';
+import type { CardDrafts } from './useCardDrafts';
+import { useCardDrafts } from './useCardDrafts';
 import { useIsPhone } from './useIsPhone';
 
 import { isWaiting } from '@/lib/cards';
@@ -43,6 +45,8 @@ export interface BoardPageModel {
   readonly filterOpen: boolean;
   readonly intent: { readonly key: string; readonly intent: PanelIntent | null };
   readonly ui: BoardUi;
+  /** What was typed on each card and not sent, kept while another card is open. */
+  readonly drafts: CardDrafts;
   readonly chain: Chain | null;
   readonly setScope: (next: 'project' | 'all', projectId?: number) => void;
   readonly open: (id: number) => void;
@@ -112,6 +116,7 @@ export const useBoardPage = (): BoardPageModel => {
   const agentsQuery = useAgents();
   const gate = useDependencyGate();
   const phone = useIsPhone();
+  const drafts = useCardDrafts();
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
   const scope = scopeFromParams(params, projectsQuery.data, projectsQuery.isError);
   const board = useBoard(scope);
@@ -194,6 +199,7 @@ export const useBoardPage = (): BoardPageModel => {
   };
 
   const model: Omit<BoardPageModel, 'ui'> = {
+    drafts,
     scope,
     phone,
     loading: scope === null || board.isPending,

@@ -8,15 +8,19 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cardNumber, isClosed } from '../logic/model';
 import type { CardActions } from '../useCardActions';
 import { StatusPill } from './Atoms';
+import type { BoardData } from './BoardContext';
 import { AreaField, FormActions, FormBox, LabelledField, SelectField, TextField } from './Controls';
+import { Failure } from './Failure';
 
 /** The question Blocked asks before the card moves: why, and who it waits on. */
 export const BlockedForm = ({
   task,
+  data,
   actions,
   onClose,
 }: {
   readonly task: TaskView;
+  readonly data: BoardData;
   readonly actions: CardActions;
   readonly onClose: () => void;
 }): ReactElement => {
@@ -28,7 +32,7 @@ export const BlockedForm = ({
       setMissing(true);
       return;
     }
-    if (await actions.move('blocked', { reason: reason.trim(), blockedBy: by })) {
+    if (await actions.move('blocked', { reason: reason.trim(), blockedBy: by }, 'blocked')) {
       onClose();
     }
   };
@@ -69,6 +73,7 @@ export const BlockedForm = ({
           ]}
         />
       </div>
+      <Failure scope="blocked" task={task} data={data} actions={actions} />
       <FormActions
         hint={
           by === 'patrick'
@@ -97,38 +102,57 @@ const triggerOf = (kind: TriggerKind, text: string, cardId: string): TaskTrigger
   return text.trim() === '' ? null : { kind: 'text', text: text.trim() };
 };
 
+/** What an empty trigger form says is missing. */
+const missingTrigger = (kind: TriggerKind, openCards: number): string => {
+  if (kind === 'text') {
+    return 'Say what should bring it back. The card needs a trigger to be parked.';
+  }
+  return openCards === 0
+    ? 'There is no other open card to wait for. Use a written trigger instead.'
+    : 'Pick the card whose Done brings it back.';
+};
+
 /**
  * The question Parked asks: what brings the card back, a sentence or another card reaching Done.
- * The card is parked first, then the trigger is set on it. `editing` changes the trigger of a
- * card that is already parked.
+ * The card is parked first, then the trigger is set on it: two writes. `editing` changes the
+ * trigger of a card that is already parked, and so does a retry after the move landed and the
+ * trigger did not (the card is parked by then, and only the trigger is sent again).
  */
 export const ParkForm = ({
   task,
-  tasks,
+  data,
   editing,
   actions,
   onClose,
 }: {
   readonly task: TaskView;
-  readonly tasks: ReadonlyArray<TaskView>;
+  readonly data: BoardData;
   readonly editing: boolean;
   readonly actions: CardActions;
   readonly onClose: () => void;
 }): ReactElement => {
-  const choices = tasks.filter((card) => card.id !== task.id && !isClosed(card));
+  const choices = data.tasks.filter((card) => card.id !== task.id && !isClosed(card));
   const [kind, setKind] = useState<TriggerKind>(task.triggerKind === 'cardDone' ? 'card' : 'text');
   const [text, setText] = useState(task.triggerKind === 'text' ? (task.triggerText ?? '') : '');
   const [cardId, setCardId] = useState(String(task.triggerTaskId ?? choices[0]?.id ?? ''));
+  const [problem, setProblem] = useState<string | null>(null);
+  // a card that is parked already takes only the trigger: it is the card's state, not the form's
+  const triggerOnly = editing || task.status === 'parked';
   const submit = async (): Promise<void> => {
     const trigger = triggerOf(kind, text, cardId);
     if (trigger === null) {
+      setProblem(missingTrigger(kind, choices.length));
       return;
     }
-    const done = editing ? await actions.patch({ trigger }) : await actions.park(trigger);
+    setProblem(null);
+    const done = triggerOnly
+      ? await actions.patch('park', { trigger })
+      : await actions.park(trigger);
     if (done) {
       onClose();
     }
   };
+  const failed = actions.failureAt('park') !== null;
   return (
     <FormBox
       heading={
@@ -143,7 +167,10 @@ export const ParkForm = ({
         <SegmentedControl
           aria-label="It comes back to Backlog"
           value={kind}
-          onValueChange={setKind}
+          onValueChange={(next) => {
+            setKind(next);
+            setProblem(null);
+          }}
           segments={[
             { value: 'text', label: 'When something happens' },
             { value: 'card', label: 'When a card is done' },
@@ -153,7 +180,15 @@ export const ParkForm = ({
       {kind === 'text' ? (
         <>
           <LabelledField label="What should bring it back">
-            <TextField value={text} autoFocus onChange={(event) => setText(event.target.value)} />
+            <TextField
+              value={text}
+              autoFocus
+              aria-invalid={problem !== null}
+              onChange={(event) => {
+                setText(event.target.value);
+                setProblem(null);
+              }}
+            />
           </LabelledField>
           <span className="text-meta leading-[1.4] text-faint">
             The planning tool reads written triggers when a plan covers this area.
@@ -162,7 +197,14 @@ export const ParkForm = ({
       ) : (
         <>
           <LabelledField label="Which card">
-            <SelectField value={cardId} onChange={(event) => setCardId(event.target.value)}>
+            <SelectField
+              value={cardId}
+              aria-invalid={problem !== null}
+              onChange={(event) => {
+                setCardId(event.target.value);
+                setProblem(null);
+              }}
+            >
               {choices.map((card) => (
                 <option key={card.id} value={card.id}>
                   {cardNumber(card.id)} · {card.title}
@@ -171,16 +213,29 @@ export const ParkForm = ({
             </SelectField>
           </LabelledField>
           <span className="text-meta leading-[1.4] text-faint">
-            The hub moves it back by itself when that card reaches Done.
+            {choices.length === 0
+              ? 'There is no other open card to pick.'
+              : 'The hub moves it back by itself when that card reaches Done.'}
           </span>
         </>
       )}
+      {problem === null ? null : (
+        <span role="alert" className="text-meta leading-[1.4] text-crit">
+          {problem}
+        </span>
+      )}
+      {failed && triggerOnly && !editing ? (
+        <span className="text-meta leading-[1.4] text-fg">
+          {cardNumber(task.id)} is parked; only its trigger was not saved.
+        </span>
+      ) : null}
+      <Failure scope="park" task={task} data={data} actions={actions} />
       <FormActions>
         <Button size="sm" variant="ghost" onClick={onClose}>
           Cancel
         </Button>
         <Button size="sm" disabled={actions.busy} onClick={() => void submit()}>
-          {editing ? 'Save trigger' : 'Park it'}
+          {triggerOnly ? 'Save trigger' : 'Park it'}
         </Button>
       </FormActions>
     </FormBox>

@@ -40,6 +40,7 @@ const PanelBody = ({ model }: { readonly model: BoardPageModel }): ReactElement 
       agents={agents}
       projects={projects}
       intent={intent.intent}
+      drafts={model.drafts}
       onOpen={model.open}
       onClose={model.close}
     />

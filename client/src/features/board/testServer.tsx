@@ -45,6 +45,8 @@ export interface BoardServer {
   readonly sent: (method: string, path: string) => unknown;
   /** Another writer (an agent) changes a card on the hub; the row comes back, to be pushed or not. */
   readonly agentWrites: (id: number, change: Partial<TaskView>) => TaskView;
+  /** The next request with this method to this path fails as a dropped connection does: fetch rejects. */
+  readonly breakNext: (method: string, path: string) => void;
   /** Delivers one frame to every open socket, as the hub pushes to the user's sockets. */
   readonly push: (frame: unknown) => Promise<void>;
 }
@@ -91,6 +93,7 @@ export const fakeBoardServer = (initial: {
   const plans = [...(initial.plans ?? [])];
   const history = new Map<number, Array<TaskEventView>>();
   const sockets: Array<FakeSocket> = [];
+  const broken: Array<string> = [];
   let nextId = Math.max(0, ...tasks.keys()) + 1;
   let nextEvent = 1;
 
@@ -271,6 +274,12 @@ export const fakeBoardServer = (initial: {
     fetch: async (input, init) => {
       // like a real network, the answer arrives on a later tick, never during the call
       await Promise.resolve();
+      const asked = `${init?.method ?? 'GET'} ${new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '')}`;
+      const dropped = broken.indexOf(asked);
+      if (dropped !== -1) {
+        broken.splice(dropped, 1);
+        throw new TypeError('Failed to fetch');
+      }
       return answer(input, init) ?? library.transport.fetch(input, init);
     },
     openSocket: () => {
@@ -293,6 +302,9 @@ export const fakeBoardServer = (initial: {
         throw new Error(`The test server has no card ${id}`);
       }
       return save({ ...held, ...change });
+    },
+    breakNext: (method, path) => {
+      broken.push(`${method} ${path}`);
     },
     push: async (frame) =>
       act(async () => {
