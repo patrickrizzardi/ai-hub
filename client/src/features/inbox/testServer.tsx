@@ -44,6 +44,8 @@ export const docReviewer: AgentChangeFields = {
   runbookIds: [],
   projectIds: [],
   excludedRuleIds: [],
+  defaultWatch: 'task',
+  boardScope: 'reach',
   excludedRunbookIds: [],
 };
 

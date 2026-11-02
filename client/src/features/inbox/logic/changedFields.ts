@@ -77,6 +77,8 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
     { key: 'description', label: 'Description', shape: 'text' },
     { key: 'defaultModel', label: 'Model', shape: 'text', mono: true },
     { key: 'defaultEffort', label: 'Effort', shape: 'text', mono: true },
+    { key: 'defaultWatch', label: 'Default watch', shape: 'text', mono: true },
+    { key: 'boardScope', label: 'Board scope', shape: 'text', mono: true },
     { key: 'tools', label: 'Tools', shape: 'list', widens: '' },
     idList('roleIds', 'Roles'),
     idList('ruleIds', 'Rules'),

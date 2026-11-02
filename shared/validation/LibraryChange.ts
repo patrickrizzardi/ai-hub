@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { claudeEffort, claudeModel } from './Claude';
+import { boardScopes, watchKinds } from './Board';
 import { RuleTriggerSchema } from './Rule';
 
 /*
@@ -58,6 +59,8 @@ export const AgentChangeFieldsSchema = v.object({
   projectIds: v.array(v.number()),
   excludedRuleIds: v.array(v.number()),
   excludedRunbookIds: v.array(v.number()),
+  defaultWatch: v.picklist(watchKinds),
+  boardScope: v.picklist(boardScopes),
 });
 
 export const RuleChangeFieldsSchema = v.object({

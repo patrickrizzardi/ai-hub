@@ -82,8 +82,8 @@ const agentEntries = {
 //
 // `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
 // leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
-// same: left out they keep the stored value, which is also what an approved library change does,
-// since a change request never carries them.
+// same: left out they keep the stored value. A library change request carries both (an agent may
+// propose widening its own boardScope, since nothing applies until the owner approves it).
 const agentUpdateEntries = {
   ...agentEntries,
   description: v.optional(v.nullable(LibraryDescriptionSchema)),

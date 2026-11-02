@@ -1036,6 +1036,8 @@ describe('library changes wait for the owner', () => {
       'projectIds',
       'excludedRuleIds',
       'excludedRunbookIds',
+      'defaultWatch',
+      'boardScope',
     ],
     rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
     runbook: ['name', 'description', 'content', 'roleIds'],
@@ -1265,11 +1267,13 @@ describe('library changes wait for the owner', () => {
           projectIds: [],
           excludedRuleIds: [],
           excludedRunbookIds: [],
+          defaultWatch: 'task',
+          boardScope: 'reach',
         }),
       },
     ],
     [
-      "an agent's definition and tools, its projects kept",
+      "an agent's definition, tools and board scope, its projects kept",
       {
         kind: 'agent',
         tool: 'write_agent',
@@ -1279,11 +1283,17 @@ describe('library changes wait for the owner', () => {
           reason: 'sharper',
           definition: 'You are a careful worker.',
           tools: ['Read', 'Grep'],
+          boardScope: 'all',
+          defaultWatch: 'plan',
         }),
+        // Bug caught: a proposal's boardScope or defaultWatch dropped on approval, which would
+        // leave the owner approving a widening that never applies.
         expected: (before) => ({
           ...before,
           definition: 'You are a careful worker.',
           tools: ['Grep', 'Read'],
+          boardScope: 'all',
+          defaultWatch: 'plan',
         }),
       },
     ],

@@ -143,7 +143,11 @@ const lockOf = (
     : { transaction, ...(lock ? { lock: transaction.LOCK.UPDATE } : {}) };
 
 const agentFields = (
-  agent: Omit<AgentChangeFields, 'description'> & { description?: string | null | undefined },
+  agent: Omit<AgentChangeFields, 'description' | 'defaultWatch' | 'boardScope'> & {
+    description?: string | null | undefined;
+    defaultWatch?: AgentChangeFields['defaultWatch'] | undefined;
+    boardScope?: AgentChangeFields['boardScope'] | undefined;
+  },
 ): AgentChangeFields => ({
   name: agent.name,
   description: agent.description ?? null,
@@ -157,6 +161,9 @@ const agentFields = (
   projectIds: agent.projectIds,
   excludedRuleIds: agent.excludedRuleIds,
   excludedRunbookIds: agent.excludedRunbookIds,
+  // a merged update always carries both; the defaults are the schema's, for the type
+  defaultWatch: agent.defaultWatch ?? 'task',
+  boardScope: agent.boardScope ?? 'reach',
 });
 
 const ruleFields = (rule: RuleChangeFields): RuleChangeFields => ({
