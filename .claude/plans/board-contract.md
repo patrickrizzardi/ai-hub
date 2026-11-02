@@ -69,7 +69,7 @@ handling parked cards).
 - `GET /board?project=<id>|none` returns `{ plans, tasks, todos }`. With no param, the global
   board. `none` means only cards with no project. Each task carries `dependsOn: number[]`,
   `assignedAgent: { id, name } | null`, and `blockedByActor: { kind: 'owner' | 'agent' | 'hub',
-  agentId, name } | null`: who made the latest move into blocked, set only while the card is
+agentId, name } | null`: who made the latest move into blocked, set only while the card is
   blocked. Cards are shown by `#id`; there is no per-project key in v1.
 - `GET /board/waiting` returns `TaskView[]` for every card blocked with `blockedBy: patrick`, for
   the Inbox and its count; the `task` frames keep it live.
