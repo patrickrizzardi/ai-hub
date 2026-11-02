@@ -13,15 +13,19 @@ import type { HubOps } from './contract';
  */
 
 export const UPDATE_TASK_DESCRIPTION =
-  'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn (replaces the list), assignedAgentId, projectId, planId, trigger, and its checklist. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
+  'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn, assignedAgentId, projectId, planId, trigger, and its checklist; a field left out stays as it is. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
 
 export const CREATE_TASK_DESCRIPTION =
-  'Add a card to the task board backlog. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned.';
+  'Add a card to the task board backlog and answer with it. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned.';
 
 export const CREATE_PLAN_DESCRIPTION =
-  'Add a plan to the task board: a titled row, optionally in a project and with the plan written out in markdown as its body, that cards are grouped under by their planId.';
+  "Add a plan to the task board: a titled row, optionally in one of the owner's projects and with the plan written out in markdown as its body, that cards are grouped under by their planId. Answers with the new plan's id.";
 
 const id = z.number().int().positive();
+
+const TITLE = '1 to 300 characters';
+const LINKS = 'Contract and schema paths or urls, up to 100, each 1 to 2000 characters';
+const PROJECT = "One of the owner's projects (list_projects lists them)";
 
 // Who a card may be assigned to (board/permission.ts assertMayAssign): the agents the caller leads,
 // meaning those its delegate lines reach (view_org shows them). The owner may assign anyone.
@@ -38,20 +42,22 @@ const updateInput = {
     .positive()
     .optional()
     .describe('The version you last read; required when you change notes'),
-  title: z.string().optional(),
-  notes: z.string().optional().describe('The notes, whole; markdown. Needs version'),
+  title: z.string().optional().describe(TITLE),
+  notes: z
+    .string()
+    .optional()
+    .describe('The notes, whole; markdown, up to 200,000 characters. Needs version'),
   exitTest: z.string().nullable().optional().describe('What proves the card done; null clears it'),
-  links: z
-    .array(z.string())
+  links: z.array(z.string()).optional().describe(`${LINKS}; replaces the list`),
+  dependsOn: z
+    .array(id)
     .optional()
-    .describe('Contract and schema paths or urls; replaces the list'),
-  dependsOn: z.array(id).optional().describe('Card numbers this card waits on; replaces the list'),
-  assignedAgentId: id
-    .nullable()
-    .optional()
-    .describe(ASSIGN_RULE),
-  projectId: id.nullable().optional(),
-  planId: id.nullable().optional(),
+    .describe(
+      "Card numbers this card waits on, up to 200, each one you can see; replaces the list. Only the card's lead, or its creator while it is unassigned, may change it, and no chain may lead back to the card",
+    ),
+  assignedAgentId: id.nullable().optional().describe(ASSIGN_RULE),
+  projectId: id.nullable().optional().describe(`${PROJECT}; null clears it`),
+  planId: id.nullable().optional().describe('A plan id; null clears it'),
   trigger: z
     .discriminatedUnion('kind', [
       z.object({ kind: z.literal('text'), text: z.string() }),
@@ -70,7 +76,10 @@ const updateInput = {
     .nullable()
     .optional()
     .describe('When a parked card returns to backlog; null clears it'),
-  addSteps: z.array(z.string()).optional().describe('Checklist steps to append'),
+  addSteps: z
+    .array(z.string())
+    .optional()
+    .describe('Checklist steps to append, each 1 to 2000 characters'),
   tickSteps: z
     .array(z.object({ stepId: id, done: z.boolean() }))
     .optional()
@@ -82,20 +91,23 @@ const updateInput = {
 };
 
 const createInput = {
-  title: z.string(),
-  notes: z.string().optional(),
-  exitTest: z.string().optional(),
-  links: z.array(z.string()).optional(),
-  dependsOn: z.array(id).optional(),
+  title: z.string().describe(TITLE),
+  notes: z.string().optional().describe('Markdown, up to 200,000 characters'),
+  exitTest: z.string().optional().describe('What proves the card done'),
+  links: z.array(z.string()).optional().describe(LINKS),
+  dependsOn: z
+    .array(id)
+    .optional()
+    .describe('Card numbers this card waits on, up to 200, each one you can see'),
   assignedAgentId: id.optional().describe(ASSIGN_RULE_NEW),
-  projectId: id.optional(),
-  planId: id.optional(),
+  projectId: id.optional().describe(PROJECT),
+  planId: id.optional().describe('A plan id'),
 };
 
 const planInput = {
-  title: z.string(),
-  projectId: id.optional(),
-  body: z.string().optional().describe('The plan, in markdown'),
+  title: z.string().describe(TITLE),
+  projectId: id.optional().describe(PROJECT),
+  body: z.string().optional().describe('The plan, in markdown, up to 200,000 characters'),
 };
 
 export const updateTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof updateInput>> =>
