@@ -1254,3 +1254,31 @@
 - **Trigger** — A new request missed among the waiting ones, a request that widens permissions
   approved without the owner having noticed the widening, the waiting list passing about 50
   requests, or the next change to the library change entry's shape.
+
+## Chat windowing: notes from the performance and code reviews of commit cbef487
+
+- **What** — (1) The follow-the-tail step runs on a React render only, so a pinned row that grows
+  with no render (a pane resize that re-wraps text, markdown that finishes late) leaves the last
+  lines below the fold until the next streamed word; the fix is `follow` in `onResize` when pinned
+  (`useRowWindow.ts` `onResize`). (2) Cached heights of unmounted rows keep their old-width values
+  after the pane is resized, so the scrollbar can jump when scrolling back up. (3) Per streamed
+  word the work is still O(all rows): `flattenEntries`, two `sizesOf` passes, `rowsInView` scanning
+  from row 0 when pinned, `assembleTranscript`, and `stepTool`'s second `toolCalls` pass; each
+  scroll event reads up to 120 row rects. (4) The spacing around the loading spinner, the error
+  notice and a queued bubble lost the old `gap-3.5`/`gap-0.5` wrapper gap
+  (`SessionStream.tsx` around the row list), unchecked against the old build. (5) The window,
+  measurement cache and open-state store reset only by remount; both callers key the stream by
+  `session.id`, a third caller that did not would show one session's state on another. (6) An open
+  tool or thinking row collapses when its live key settles into the stored one (`live-N` to
+  `m<idx>`), as before this change.
+- **Why deferred** — Reviewers found no blocker: nothing here is felt on the sessions measured
+  (1,704 entries, 14 ms per word on a dev build), and (3) needs incremental assembly, which is a
+  design of its own and not a one-line memo; (4) needs a look in the real UI before it is called
+  a defect.
+- **Cost later** — Small each for (1), (2), (4), (5): a few lines in `useRowWindow.ts` and the
+  stream's wrapper. (3) grows with chat length (about 6x the measured cost at 10,000 entries) and
+  is an incremental `assembleTranscript` plus a pinned-end walk in `window.ts`.
+- **Trigger** — The last lines of a streaming answer sitting below the fold, a scrollbar jump after
+  a resize, spacing that looks cramped around the spinner, error or queued bubble (fix (4) the
+  moment it is seen), a chat past about 5,000 entries or a word that feels slow, or a third caller
+  of `SessionStream`.
