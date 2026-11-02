@@ -1,7 +1,7 @@
 import type { TaskView } from '@shared/validation/Board';
 import { expect, test } from 'bun:test';
 
-import { waitingCard } from '../testServer';
+import { waitingCard } from '../testCards';
 import { applyTask, applyToInbox, settleLoad } from './waiting';
 
 const at = (minutes: number): string =>

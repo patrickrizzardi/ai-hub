@@ -19,6 +19,7 @@ import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
 import { sessionEntry } from '../sessions/testServer';
 import { InboxPage } from './InboxPage';
+import { proposerSession } from './testCards';
 
 /*
  * A small in-memory hub for the Inbox's flow test: the network is mocked at the HTTP boundary (the
@@ -27,8 +28,6 @@ import { InboxPage } from './InboxPage';
  * sockets are stand-ins the test pushes frames through. The page is rendered in the app shell, as
  * the router does, since the shell owns the Inbox's socket and the top bar's count.
  */
-
-export const proposerSession = '55555555-5555-4555-8555-555555555555';
 
 const stamp = (minutesAgo: number): string =>
   new Date(Date.parse('2026-10-30T12:00:00.000Z') - minutesAgo * 60_000).toISOString();
@@ -176,35 +175,6 @@ export const roleDelete = (): LibraryChangeDetail => ({
       },
     ],
   },
-});
-
-/** A card blocked on the owner: an agent's question with two links, one a repo path and one https. */
-export const waitingCard = (over: Partial<TaskView> = {}): TaskView => ({
-  id: 6,
-  userId: 1,
-  projectId: null,
-  planId: null,
-  title: 'Replace the GPU fan',
-  notes: '',
-  status: 'blocked',
-  statusChangedAt: stamp(1),
-  assignedAgentId: 3,
-  assignedAgent: { id: 3, name: 'Chief of Staff' },
-  acceptedSessionId: proposerSession,
-  exitTest: null,
-  links: ['quotes/quiet-fan.pdf', 'https://example.com/arctic-p12'],
-  blockedBy: 'patrick',
-  blockedReason: 'Order the quiet fan: $34, arriving Thursday.',
-  triggerKind: null,
-  triggerText: null,
-  triggerTaskId: null,
-  triggerFiredAt: null,
-  dependencyFlag: false,
-  dependsOn: [],
-  version: 4,
-  createdAt: stamp(60),
-  updatedAt: stamp(1),
-  ...over,
 });
 
 export const entryOfDetail = (detail: LibraryChangeDetail): LibraryChangeEntry => {

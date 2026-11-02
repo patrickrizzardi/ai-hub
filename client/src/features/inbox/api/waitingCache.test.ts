@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
 import { expect, test } from 'bun:test';
 
-import { waitingCard } from '../testServer';
+import { waitingCard } from '../testCards';
 import { inboxKeys } from './cache';
 import { applyPushedTask, settleWaitingRead } from './waitingCache';
 

@@ -2,7 +2,8 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { agentUpdate, fakeInboxServer, InboxHarness, waitingCard } from './testServer';
+import { waitingCard } from './testCards';
+import { agentUpdate, fakeInboxServer, InboxHarness } from './testServer';
 
 afterEach(cleanup);
 
@@ -11,7 +12,7 @@ afterEach(cleanup);
 // it, which must stay decidable. Tier: Medium (the Inbox's Approvals flow, beside the live
 // library-change flow).
 test('the owner rejects a waiting card with a note while a library change stays listed and decidable', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([agentUpdate()], [waitingCard()]);
   render(<InboxHarness transport={server.transport} />);
 
@@ -19,30 +20,15 @@ test('the owner rejects a waiting card with a note while a library change stays 
   expect(within(waiting).getAllByRole('option')).toHaveLength(2);
   expect(await screen.findByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
 
-  // the card shows the agent's question and its links: https opens in a new tab, a repo path is copy text
+  // the card shows the agent's question; rejecting asks why and sends the owner's note
   await user.click(
     within(waiting).getByRole('option', { name: /Chief of Staff.*Replace the GPU fan/ }),
   );
   const detail = screen.getByRole('region', { name: 'Selected item' });
   expect(await within(detail).findByText(/Order the quiet fan/)).toBeDefined();
-  const web = within(detail).getByRole('link', { name: 'https://example.com/arctic-p12' });
-  expect(web.getAttribute('target')).toBe('_blank');
-  expect(within(detail).getByText('quotes/quiet-fan.pdf').closest('a')).toBeNull();
-  expect(within(detail).getByRole('button', { name: 'Copy quotes/quiet-fan.pdf' })).toBeDefined();
-  expect(
-    within(detail).getByRole('link', { name: 'Open the card on the board' }).getAttribute('href'),
-  ).toBe('/board?card=6');
-
-  // a rejection needs its note: nothing is sent without one
   await user.click(within(detail).getByRole('button', { name: 'Reject' }));
-  await user.click(within(detail).getByRole('button', { name: 'Send rejection' }));
-  expect((await within(detail).findByRole('alert')).textContent).toContain('Write why first');
-  expect(server.posted('/tasks/6/move')).toBeUndefined();
-
-  await user.type(
-    within(detail).getByLabelText('Why? The agent reads this'),
-    'Take the Arctic one.',
-  );
+  await user.click(within(detail).getByLabelText('Why? The agent reads this'));
+  await user.paste('Take the Arctic one.');
   await user.click(within(detail).getByRole('button', { name: 'Send rejection' }));
   expect(await within(detail).findByText('Rejection sent.')).toBeDefined();
   expect(server.posted('/tasks/6/move')).toEqual({
@@ -73,7 +59,7 @@ test('the owner rejects a waiting card with a note while a library change stays 
 // in so the owner decides on the old question; a card that starts waiting while the page is open
 // never appears. Tier: Medium (the Inbox's Approvals error states and live updates).
 test('a refused approval shows its message and the fresh card, and a card that starts waiting appears', async () => {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   const server = fakeInboxServer([], [waitingCard()]);
   render(<InboxHarness transport={server.transport} />);
 
@@ -81,6 +67,22 @@ test('a refused approval shows its message and the fresh card, and a card that s
   await user.click(within(waiting).getByRole('option', { name: /Replace the GPU fan/ }));
   const detail = screen.getByRole('region', { name: 'Selected item' });
   await within(detail).findByText(/Order the quiet fan/);
+
+  // the card's links: https opens in a new tab, a repo path is text with a copy button
+  const web = within(detail).getByRole('link', { name: 'https://example.com/arctic-p12' });
+  expect(web.getAttribute('target')).toBe('_blank');
+  expect(within(detail).getByText('quotes/quiet-fan.pdf').closest('a')).toBeNull();
+  expect(within(detail).getByRole('button', { name: 'Copy quotes/quiet-fan.pdf' })).toBeDefined();
+  expect(
+    within(detail).getByRole('link', { name: 'Open the card on the board' }).getAttribute('href'),
+  ).toBe('/board?card=6');
+
+  // a rejection needs its note: nothing is sent without one
+  await user.click(within(detail).getByRole('button', { name: 'Reject' }));
+  await user.click(within(detail).getByRole('button', { name: 'Send rejection' }));
+  expect((await within(detail).findByRole('alert')).textContent).toContain('Write why first');
+  expect(server.posted('/tasks/6/move')).toBeUndefined();
+  await user.click(within(detail).getByRole('button', { name: 'Cancel' }));
 
   // the agent rewrote its question and the hub holds version 5; the page has not heard
   server.cards.set(
