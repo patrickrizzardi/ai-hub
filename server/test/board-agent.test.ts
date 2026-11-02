@@ -46,6 +46,9 @@ interface World {
   triage: Seated;
   // holds a grant on needsReview
   reviewer: Seated;
+  // hold a grant on queued and on blocked
+  queuedGrant: Seated;
+  blockedGrant: Seated;
 }
 
 let w: World;
@@ -82,14 +85,17 @@ beforeAll(async () => {
     await Session.create({ id: session, accountId, userId: user, agentId: row.id });
     return { id: row.id, session };
   };
-  const [worker, lead, otherLead, stranger, triage, reviewer] = await Promise.all([
-    agent('Worker'),
-    agent('Lead'),
-    agent('OtherLead'),
-    agent('Stranger'),
-    agent('Triage'),
-    agent('Reviewer'),
-  ]);
+  const [worker, lead, otherLead, stranger, triage, reviewer, queuedGrant, blockedGrant] =
+    await Promise.all([
+      agent('Worker'),
+      agent('Lead'),
+      agent('OtherLead'),
+      agent('Stranger'),
+      agent('Triage'),
+      agent('Reviewer'),
+      agent('QueuedGrant'),
+      agent('BlockedGrant'),
+    ]);
   const worker2 = crypto.randomUUID();
   await Session.create({ id: worker2, accountId, userId: user, agentId: worker.id });
   const seat = async (agentId: number): Promise<number> =>
@@ -113,8 +119,21 @@ beforeAll(async () => {
   await replaceGrants(user, [
     { agentId: triage.id, status: 'backlog' },
     { agentId: reviewer.id, status: 'needsReview' },
+    { agentId: queuedGrant.id, status: 'queued' },
+    { agentId: blockedGrant.id, status: 'blocked' },
   ]);
-  w = { user, worker, worker2, lead, otherLead, stranger, triage, reviewer };
+  w = {
+    user,
+    worker,
+    worker2,
+    lead,
+    otherLead,
+    stranger,
+    triage,
+    reviewer,
+    queuedGrant,
+    blockedGrant,
+  };
 }, 120_000);
 
 afterAll(async () => {
@@ -166,7 +185,14 @@ const statusOf = async (id: number): Promise<TaskStatus> => {
 describe('an agent moving a card', () => {
   type Who = keyof Pick<
     World,
-    'worker' | 'lead' | 'otherLead' | 'stranger' | 'triage' | 'reviewer'
+    | 'worker'
+    | 'lead'
+    | 'otherLead'
+    | 'stranger'
+    | 'triage'
+    | 'reviewer'
+    | 'queuedGrant'
+    | 'blockedGrant'
   >;
   // Bug caught: a rule that lets an agent move a card it has no claim on (a lead of someone else's
   // report, a stranger, a grant on a neighbouring status), or refuses one it should (the
@@ -242,6 +268,23 @@ describe('an agent moving a card', () => {
       'refused',
       'onPatrick',
     ],
+    [
+      'start is accept only: a grant holder on queued cannot start a card',
+      'queuedGrant',
+      'queued',
+      'inProgress',
+      true,
+      'refused',
+    ],
+    [
+      'on Patrick: a grant holder on blocked cannot release it',
+      'blockedGrant',
+      'blocked',
+      'queued',
+      true,
+      'refused',
+      'onPatrick',
+    ],
     // a rest parameter: with one more named parameter than the shorter rows, bun takes it for done
   ])('%s', async (...[_name, who, from, to, assigned, expected, onPatrick]) => {
     const card =
@@ -255,6 +298,39 @@ describe('an agent moving a card', () => {
     const agent = w[who];
     expect(await attempt(moveBy(agent, card, to))).toBe(expected);
     expect(await statusOf(card.id)).toBe(expected === 'allowed' ? to : from);
+  });
+});
+
+describe('a card waiting on Patrick', () => {
+  // Bug caught: a grant on blocked letting its holder release a blockedBy patrick card, which only
+  // the owner moves.
+  test('the owner releases it where a grant holder on blocked cannot', async () => {
+    const blocked = await moves.moveTask(
+      w.user,
+      actorOf(w.worker),
+      (await cardAt('inProgress')).id,
+      {
+        to: 'blocked',
+        reason: 'needs a call',
+        blockedBy: 'patrick',
+      },
+    );
+    expect(await attempt(moveBy(w.blockedGrant, blocked, 'queued'))).toBe('refused');
+    const released = await moves.moveTask(w.user, owner, blocked.id, { to: 'queued' });
+    expect(released.status).toBe('queued');
+  });
+});
+
+describe('the dependency gate for an agent', () => {
+  // Bug caught: a lead moving a card into inProgress while its dependency is short, round the
+  // accept the gate used to guard.
+  test('a lead cannot move a card into inProgress while a dependency is short', async () => {
+    const dependency = await cardAt('backlog');
+    const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
+    expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('refused');
+    expect(await statusOf(card.id)).toBe('backlog');
+    await moves.moveTask(w.user, owner, dependency.id, { to: 'done' });
+    expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('allowed');
   });
 });
 
@@ -383,6 +459,153 @@ describe('an agent editing a card', () => {
         todos: { tick: [{ id: 999_999_999, done: true }] },
       }),
     ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+});
+
+describe('assigning and depending', () => {
+  type Outcome = 'allowed' | 'refused' | 'notFound';
+  // Bug caught: an agent taking a card by assigning it to itself (as creator or grant holder),
+  // clearing its own card's dependencies to skip the gate, or naming a card it cannot see in
+  // dependsOn to read it; a lead refused the assigning and depending the contract gives it. A card
+  // the agent cannot see answers as a missing one, so a probe learns nothing.
+  test.each<[string, () => Promise<Outcome>, Outcome]>([
+    [
+      'creator reassigns its card to itself',
+      async () => {
+        const made = await tasks.createTask(w.user, actorOf(w.stranger), { title: 'made' });
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.stranger), made.id, {
+            fields: { assignedAgentId: w.stranger.id },
+            todos: {},
+          }),
+        );
+      },
+      'refused',
+    ],
+    [
+      'grant holder reassigns a backlog card to itself',
+      async () => {
+        const card = await cardAt('backlog', null);
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.triage), card.id, {
+            fields: { assignedAgentId: w.triage.id },
+            todos: {},
+          }),
+        );
+      },
+      'refused',
+    ],
+    [
+      'assignee clears its own dependsOn',
+      async () => {
+        const dependency = await cardAt('inProgress', w.stranger);
+        const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
+            fields: { dependsOn: [] },
+            todos: {},
+          }),
+        );
+      },
+      'refused',
+    ],
+    [
+      'lead names an unseen card in dependsOn on update',
+      async () => {
+        const unseen = await cardAt('inProgress', w.stranger);
+        const card = await cardAt('backlog', w.worker);
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+            fields: { dependsOn: [unseen.id] },
+            todos: {},
+          }),
+        );
+      },
+      'notFound',
+    ],
+    [
+      'creator names an unseen card in dependsOn on create',
+      async () => {
+        const unseen = await cardAt('inProgress', w.stranger);
+        return attempt(
+          tasks.createTask(w.user, actorOf(w.lead), { title: 'new', dependsOn: [unseen.id] }),
+        );
+      },
+      'notFound',
+    ],
+    [
+      'lead assigns the unassigned card it created to its report',
+      async () => {
+        const made = await tasks.createTask(w.user, actorOf(w.lead), { title: 'made' });
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.lead), made.id, {
+            fields: { assignedAgentId: w.worker.id },
+            todos: {},
+          }),
+        );
+      },
+      'allowed',
+    ],
+    [
+      'lead sets dependsOn on its report’s card to cards it sees',
+      async () => {
+        const seen = await cardAt('inReview', w.worker);
+        const card = await cardAt('backlog', w.worker);
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+            fields: { dependsOn: [seen.id] },
+            todos: {},
+          }),
+        );
+      },
+      'allowed',
+    ],
+    [
+      'lead creates a card for its report that depends on a card it sees',
+      async () => {
+        const seen = await cardAt('inReview', w.worker);
+        return attempt(
+          tasks.createTask(w.user, actorOf(w.lead), {
+            title: 'new',
+            assignedAgentId: w.worker.id,
+            dependsOn: [seen.id],
+          }),
+        );
+      },
+      'allowed',
+    ],
+  ])('%s', async (_name, run, expected) => {
+    expect(await run()).toBe(expected);
+  });
+
+  // Bug caught: create_task as a way round update_task's rule, assigning a card to an agent the
+  // creator does not lead, itself included.
+  test('an agent cannot create a card assigned outside its reach', async () => {
+    for (const assignee of [w.stranger, w.worker]) {
+      await expect(
+        tasks.createTask(w.user, actorOf(w.stranger), {
+          title: 'new',
+          assignedAgentId: assignee.id,
+        }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    }
+  });
+
+  // Bug caught: the refusal for an unseen dependency differing from a missing one, so an agent
+  // could tell which card ids exist.
+  test('an unseen dependency answers as a missing one', async () => {
+    const unseen = await cardAt('inProgress', w.stranger);
+    const card = await cardAt('backlog', w.worker);
+    const ask = async (id: number) =>
+      tasks
+        .updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+          fields: { dependsOn: [id] },
+          todos: {},
+        })
+        .catch((error) => error);
+    const hidden = await ask(unseen.id);
+    const missing = await ask(999_999_999);
+    expect(hidden).toMatchObject({ kind: 'notFound', message: missing.message });
   });
 });
 

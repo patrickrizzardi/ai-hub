@@ -4,6 +4,8 @@ import TaskEvent from '../../database/models/TaskEvent';
 import type { TaskStatus } from '../../../shared/validation/Board';
 import type Task from '../../database/models/Task';
 import { delegateReach } from '../org/reach';
+import { BoardError } from './errors';
+import { sightOf } from './visibility';
 import { taskConflict } from './write';
 import type { Write } from './write';
 
@@ -29,6 +31,9 @@ import type { Write } from './write';
  * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee, its
  * lead, the agent that created it, or an agent holding a grant on its current status. Seeing a card
  * (visibility.ts) is wider than either: a dependency of your card is visible and not yours to edit.
+ *
+ * The card's assignee and dependencies decide who may move it and when, so an agent changes them
+ * only as a lead (assertMayAssign, assertMayDepend, "Assignee and dependencies" of the contract).
  */
 
 export type MoveActor = { kind: 'owner' } | { kind: 'agent'; agentId: number; sessionId: string };
@@ -126,7 +131,12 @@ export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task):
   if (task.assignedAgentId === agentId) return;
   if (await isLead(write.userId, agentId, task)) return;
   if (await holdsGrant(write, agentId, task.status)) return;
-  const created = await TaskEvent.count({
+  if (await createdBy(write, agentId, task)) return;
+  return refusal(write, task, `You cannot change card #${task.id}`);
+};
+
+const createdBy = async (write: Write, agentId: number, task: Task): Promise<boolean> =>
+  (await TaskEvent.count({
     where: {
       taskId: task.id,
       userId: write.userId,
@@ -134,7 +144,55 @@ export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task):
       fromStatus: { [Op.is]: null },
     },
     transaction: write.transaction,
-  });
-  if (created > 0) return;
-  return refusal(write, task, `You cannot change card #${task.id}`);
+  })) > 0;
+
+const reportsOf = async (userId: number, agentId: number): Promise<ReadonlySet<number>> =>
+  new Set((await delegateReach(userId, agentId)).targets.map((target) => target.agentId));
+
+// A new assignee (null clears) for a card whose current assignee is `current` (null for a new
+// card): the owner may; an agent only when its delegate reach covers both. `task` is the locked
+// card, absent on create.
+export const assertMayAssign = async (
+  write: Write,
+  actor: MoveActor,
+  task: Task | null,
+  next: number | null,
+): Promise<void> => {
+  if (actor.kind === 'owner') return;
+  const current = task?.assignedAgentId ?? null;
+  if (next === current) return;
+  const reports = await reportsOf(write.userId, actor.agentId);
+  const covered =
+    (current === null || reports.has(current)) && (next === null || reports.has(next));
+  if (covered) return;
+  const message = 'Only a lead assigns a card, and only to an agent it leads';
+  if (task === null) throw new BoardError(message, 'invalid');
+  return refusal(write, task, message);
+};
+
+// New dependencies for a card: the owner may. An agent only as the card's lead (its delegate reach
+// covers the assignee) or as the creator of the still-unassigned card, and only naming cards it
+// sees; one it does not see answers "Card not found", as a missing one does. `task` is the locked
+// card, absent on create, where the assignee was checked by assertMayAssign.
+export const assertMayDepend = async (
+  write: Write,
+  actor: MoveActor,
+  card: { task: Task | null; assignee: number | null },
+  dependsOn: ReadonlyArray<number>,
+): Promise<void> => {
+  if (actor.kind === 'owner') return;
+  const { agentId } = actor;
+  const { task, assignee } = card;
+  if (task !== null) {
+    const leads =
+      assignee === null
+        ? await createdBy(write, agentId, task)
+        : (await reportsOf(write.userId, agentId)).has(assignee);
+    if (!leads) {
+      return refusal(write, task, `You cannot change the dependencies of card #${task.id}`);
+    }
+  }
+  if (dependsOn.length === 0) return;
+  const { ids } = await sightOf(write.userId, agentId);
+  if (dependsOn.some((id) => !ids.has(id))) throw new BoardError('Card not found', 'notFound');
 };

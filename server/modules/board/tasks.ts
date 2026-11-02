@@ -16,13 +16,20 @@ import type {
   TaskView,
 } from '../../../shared/validation/Board';
 import { BoardError } from './errors';
-import { assertMayEdit } from './permission';
+import { assertMayAssign, assertMayDepend, assertMayEdit } from './permission';
 import type { MoveActor } from './permission';
 import { applyTodoChanges, publishTodos } from './todos';
 import type { TodoChanges } from './todos';
 import { viewOfTask } from './views';
 import { assertSees } from './visibility';
-import { assertVersion, defined, inBoardTransaction, lockTask, taskConflict } from './write';
+import {
+  assertVersion,
+  defined,
+  inBoardTransaction,
+  lockTask,
+  setStatus,
+  taskConflict,
+} from './write';
 import type { Write } from './write';
 
 /*
@@ -141,6 +148,11 @@ export const createTask = async (
 ): Promise<TaskView> =>
   inBoardTransaction(userId, async (write) => {
     await assertRefs(write, input);
+    if (actor.kind === 'agent') {
+      const assignee = input.assignedAgentId ?? null;
+      await assertMayAssign(write, actor, null, assignee);
+      await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
+    }
     const status = input.status ?? 'backlog';
     const task = await Task.create(
       {
@@ -181,6 +193,7 @@ const applyFields = async (write: Write, task: Task, input: TaskFields): Promise
   await assertRefs(write, input);
   const { dependsOn, trigger, ...fields } = input;
   const values: Partial<TaskAttributes> = defined(fields);
+  let alreadyDone: number | null = null;
   if (trigger !== undefined) {
     if (trigger === null) {
       Object.assign(values, {
@@ -198,6 +211,11 @@ const applyFields = async (write: Write, task: Task, input: TaskFields): Promise
           throw new BoardError('A card cannot wait on itself', 'invalid');
         }
         await ownedBy(write, async (o) => Task.count(o), trigger.taskId, 'Card');
+        const target = await Task.findByPk(trigger.taskId, {
+          attributes: ['status'],
+          transaction: write.transaction,
+        });
+        if (target?.status === 'done') alreadyDone = trigger.taskId;
       }
       Object.assign(values, {
         triggerKind: trigger.kind,
@@ -210,6 +228,15 @@ const applyFields = async (write: Write, task: Task, input: TaskFields): Promise
   if (dependsOn !== undefined) await setDependencies(write, task, dependsOn);
   await task.update({ ...values, version: task.version + 1 }, { transaction: write.transaction });
   write.changed.add(task.id);
+  // the card it waits on is done already, so its trigger fires as it is set
+  if (alreadyDone !== null) {
+    await setStatus(write, task, {
+      to: 'backlog',
+      actor: { kind: 'hub' },
+      note: `Card #${alreadyDone} reached done`,
+      fired: true,
+    });
+  }
 };
 
 export const updateTask = async (
@@ -250,6 +277,12 @@ export const updateTaskAsAgent = async (
     const task = await lockTask(write, taskId);
     await assertSees(userId, actor.agentId, taskId);
     await assertMayEdit(write, actor, task);
+    const { assignedAgentId, dependsOn } = changes.fields;
+    if (assignedAgentId !== undefined) await assertMayAssign(write, actor, task, assignedAgentId);
+    if (dependsOn !== undefined) {
+      const assignee = assignedAgentId === undefined ? task.assignedAgentId : assignedAgentId;
+      await assertMayDepend(write, actor, { task, assignee }, dependsOn);
+    }
     if (changes.fields.notes !== undefined) {
       if (changes.version === undefined) {
         throw new BoardError(
