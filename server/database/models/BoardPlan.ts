@@ -2,14 +2,14 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { TaskStatus } from '../../../shared/validation/Board';
 
-// A light plan row on the task board (migration 51; shared/validation/Board.ts).
+// A plan row on the task board (migration 51; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
   projectId: number | null;
   title: string;
   status: TaskStatus;
-  planFile: string | null;
+  body: string;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -27,7 +27,7 @@ export default class BoardPlan
   declare readonly projectId: number | null;
   declare readonly title: string;
   declare readonly status: TaskStatus;
-  declare readonly planFile: string | null;
+  declare readonly body: string;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -41,7 +41,7 @@ BoardPlan.init(
     projectId: { type: DataTypes.BIGINT, allowNull: true },
     title: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'backlog' },
-    planFile: { type: DataTypes.TEXT, allowNull: true },
+    body: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

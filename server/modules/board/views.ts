@@ -5,7 +5,12 @@ import type BoardPlan from '../../database/models/BoardPlan';
 import type Task from '../../database/models/Task';
 import TaskDependency from '../../database/models/TaskDependency';
 import type TaskTodo from '../../database/models/TaskTodo';
-import type { BoardPlanView, TaskTodoView, TaskView } from '../../../shared/validation/Board';
+import type {
+  BoardPlanPageView,
+  BoardPlanView,
+  TaskTodoView,
+  TaskView,
+} from '../../../shared/validation/Board';
 
 /*
  * The wire shapes of the board's rows (shared/validation/Board.ts): dates as ISO text, a card with
@@ -30,10 +35,14 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
   projectId: plan.projectId,
   title: plan.title,
   status: plan.status,
-  planFile: plan.planFile,
   version: plan.version,
   createdAt: plan.createdAt.toISOString(),
   updatedAt: plan.updatedAt.toISOString(),
+});
+
+export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
+  ...viewOfPlan(plan),
+  body: plan.body,
 });
 
 // The cards as views, in the order given. `userId` scopes the reads of agents and dependencies.

@@ -12,7 +12,7 @@ import {
 } from '../../../shared/validation/Board';
 import type {
   BoardGrantView,
-  BoardPlanView,
+  BoardPlanPageView,
   BoardView,
   TaskEventView,
   TaskTodoRemoved,
@@ -21,7 +21,7 @@ import type {
 } from '../../../shared/validation/Board';
 import { findGrants, replaceGrants } from '../../modules/board/grants';
 import { moveTask } from '../../modules/board/moves';
-import { createPlan, updatePlan } from '../../modules/board/plans';
+import { createPlan, findPlan, updatePlan } from '../../modules/board/plans';
 import { findBoard, findHistory } from '../../modules/board/reads';
 import { createTask, updateTask } from '../../modules/board/tasks';
 import { addTodo, changeTodo, removeTodo } from '../../modules/board/todos';
@@ -93,11 +93,15 @@ export const registerBoardRoutes = (api: RouteGroup): void => {
     removeTodo(ctx.state.userId, idParam(ctx)),
   );
 
-  api.post('/plans', async (ctx: AuthedContext): Promise<BoardPlanView> =>
+  api.get('/plans/:id', async (ctx: AuthedContext): Promise<BoardPlanPageView> =>
+    findPlan(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.post('/plans', async (ctx: AuthedContext): Promise<BoardPlanPageView> =>
     createPlan(ctx.state.userId, v.parse(BoardPlanCreateSchema, ctx.request.body)),
   );
 
-  api.patch('/plans/:id', async (ctx: AuthedContext): Promise<BoardPlanView> =>
+  api.patch('/plans/:id', async (ctx: AuthedContext): Promise<BoardPlanPageView> =>
     updatePlan(ctx.state.userId, idParam(ctx), v.parse(BoardPlanUpdateSchema, ctx.request.body)),
   );
 };

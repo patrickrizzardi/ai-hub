@@ -2,7 +2,8 @@ import type { Transaction } from 'sequelize';
 import { sequelize } from '../models';
 
 /*
- * The task board (shared/validation/Board.ts, modules/board/): boardPlans, tasks, taskDependencies,
+ * The task board (shared/validation/Board.ts, modules/board/): boardPlans (title, status and a
+ * markdown body; plans live in the database, never as files), tasks, taskDependencies,
  * taskTodos, taskEvents, taskWatches and boardGrants, plus agents.defaultWatch, agents.boardScope
  * and hubSettings.taskDependencyGate.
  *
@@ -48,7 +49,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "projectId" BIGINT,
        "title" TEXT NOT NULL,
        "status" TEXT NOT NULL DEFAULT 'backlog',
-       "planFile" TEXT,
+       "body" TEXT NOT NULL DEFAULT '',
        "version" INTEGER NOT NULL DEFAULT 1,
        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),

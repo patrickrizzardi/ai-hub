@@ -1,24 +1,25 @@
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import type { Transaction } from 'sequelize';
-import type { BoardPlanView, TaskStatus } from '../../../shared/validation/Board';
+import type { BoardPlanPageView, TaskStatus } from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { BoardError } from './errors';
-import { viewOfPlan } from './views';
+import { pageOfPlan, viewOfPlan } from './views';
 import { defined } from './write';
 
 /*
- * Board plans: a light row (title, project, status, plan file) that groups cards. Every write is
+ * Board plans: a row (title, project, status, markdown body) that groups cards. Every write is
  * one transaction that locks the row, checks `version` (409 with the current plan) and bumps it,
- * then publishes the plan as a rowUpdated `boardPlan`.
+ * then publishes the plan, without its body, as a rowUpdated `boardPlan` (a client refetches the
+ * plan page, GET /plans/:id, when it shows one); the writer is answered with the page, body included.
  */
 
 interface PlanFields {
   title?: string | undefined;
   status?: TaskStatus | undefined;
   projectId?: number | null | undefined;
-  planFile?: string | null | undefined;
+  body?: string | undefined;
 }
 
 const assertProject = async (
@@ -35,21 +36,20 @@ const assertProject = async (
 export const createPlan = async (
   userId: number,
   input: PlanFields & { title: string },
-): Promise<BoardPlanView> => {
+): Promise<BoardPlanPageView> => {
   const plan = await sequelize.transaction(async (transaction) => {
     await assertProject(userId, input.projectId, transaction);
     return BoardPlan.create({ ...defined(input), userId, title: input.title }, { transaction });
   });
-  const row = viewOfPlan(plan);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row });
-  return row;
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  return pageOfPlan(plan);
 };
 
 export const updatePlan = async (
   userId: number,
   id: number,
   input: PlanFields & { version: number },
-): Promise<BoardPlanView> => {
+): Promise<BoardPlanPageView> => {
   const plan = await sequelize.transaction(async (transaction) => {
     const locked = await BoardPlan.findOne({
       where: { id, userId },
@@ -58,14 +58,19 @@ export const updatePlan = async (
     });
     if (locked === null) throw new BoardError('Plan not found', 'notFound');
     if (locked.version !== input.version) {
-      throw new BoardError('This plan changed since you loaded it', 'conflict', viewOfPlan(locked));
+      throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
     }
     await assertProject(userId, input.projectId, transaction);
     const { version: _version, ...fields } = input;
     await locked.update({ ...defined(fields), version: locked.version + 1 }, { transaction });
     return locked;
   });
-  const row = viewOfPlan(plan);
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row });
-  return row;
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  return pageOfPlan(plan);
+};
+
+export const findPlan = async (userId: number, id: number): Promise<BoardPlanPageView> => {
+  const plan = await BoardPlan.findOne({ where: { id, userId } });
+  if (plan === null) throw new BoardError('Plan not found', 'notFound');
+  return pageOfPlan(plan);
 };

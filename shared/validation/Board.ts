@@ -17,8 +17,9 @@ import * as v from 'valibot';
  *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
  *   DELETE /todos/:id                   TaskTodoRemoved
- *   POST   /plans                       BoardPlanView; BoardPlanCreateSchema
- *   PATCH  /plans/:id                   BoardPlanView; BoardPlanUpdateSchema (carries `version`)
+ *   GET    /plans/:id                   BoardPlanPageView: the plan with its markdown body
+ *   POST   /plans                       BoardPlanPageView; BoardPlanCreateSchema
+ *   PATCH  /plans/:id                   BoardPlanPageView; BoardPlanUpdateSchema (carries `version`)
  *   GET    /board/grants                BoardGrantView[]
  *   PUT    /board/grants                BoardGrantView[]; the body is the whole list and replaces it
  *
@@ -35,7 +36,7 @@ import * as v from 'valibot';
  * reaches done moves to backlog with triggerFiredAt set.
  *
  * Socket: rowUpdated kinds task (TaskView), taskTodo (TaskTodoView), taskTodoRemoved
- * (TaskTodoRemoved) and boardPlan (BoardPlanView), for every row a write changed, including the
+ * (TaskTodoRemoved) and boardPlan (BoardPlanView, without the body), for every row a write changed, including the
  * rows a move changed as a side effect (RowUpdated.ts).
  */
 
@@ -175,7 +176,7 @@ export const BoardPlanCreateSchema = v.strictObject({
   title: TitleSchema,
   status: v.optional(StatusSchema),
   projectId: v.optional(v.nullable(IdSchema)),
-  planFile: v.optional(v.nullable(ShortTextSchema)),
+  body: v.optional(NotesSchema),
 });
 
 export const BoardPlanUpdateSchema = v.pipe(
@@ -184,7 +185,7 @@ export const BoardPlanUpdateSchema = v.pipe(
     title: v.optional(TitleSchema),
     status: v.optional(StatusSchema),
     projectId: v.optional(v.nullable(IdSchema)),
-    planFile: v.optional(v.nullable(ShortTextSchema)),
+    body: v.optional(NotesSchema),
   }),
   v.check((body) => Object.keys(body).length > 1, 'Name at least one field to change'),
 );
@@ -255,13 +256,21 @@ export const BoardPlanViewSchema = v.object({
   projectId: v.nullable(v.number()),
   title: v.string(),
   status: StatusSchema,
-  planFile: v.nullable(v.string()),
   version: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
 });
 
 export type BoardPlanView = v.InferOutput<typeof BoardPlanViewSchema>;
+
+// One plan with its markdown body: what GET /plans/:id and the plan writes answer. The board list
+// and the socket's boardPlan frame carry the light shape above, so a client fetches the page on demand.
+export const BoardPlanPageViewSchema = v.object({
+  ...BoardPlanViewSchema.entries,
+  body: v.string(),
+});
+
+export type BoardPlanPageView = v.InferOutput<typeof BoardPlanPageViewSchema>;
 
 export const BoardViewSchema = v.object({
   plans: v.array(BoardPlanViewSchema),

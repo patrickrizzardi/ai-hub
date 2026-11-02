@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import * as v from 'valibot';
 import {
-  BoardPlanViewSchema,
+  BoardPlanPageViewSchema,
   BoardViewSchema,
   TaskEventViewSchema,
   TaskTodoViewSchema,
@@ -200,16 +200,28 @@ test('plans are created and edited with a version, and the socket hears them', a
   const socket = h.connect(user);
   await socket.opened;
   const created = await h.api(user, 'POST', `${api}/plans`, { title: 'Ship the board' });
-  const plan = v.parse(BoardPlanViewSchema, created.json);
-  expect(plan).toMatchObject({ status: 'backlog', version: 1, projectId: null, planFile: null });
+  const plan = v.parse(BoardPlanPageViewSchema, created.json);
+  expect(plan).toMatchObject({ status: 'backlog', version: 1, projectId: null, body: '' });
   const edited = await h.api(user, 'PATCH', `${api}/plans/${plan.id}`, {
     version: 1,
     status: 'inProgress',
-    planFile: 'plans/board.md',
+    body: '# Ship\n\n- the board',
   });
-  expect(edited.json).toMatchObject({ status: 'inProgress', version: 2 });
-  await socket.next((m) => m.kind === 'boardPlan' && m.row.version === 2);
+  expect(edited.json).toMatchObject({
+    status: 'inProgress',
+    version: 2,
+    body: '# Ship\n\n- the board',
+  });
+  const frame = await socket.next((m) => m.kind === 'boardPlan' && m.row.version === 2);
+  expect(frame.row).not.toHaveProperty('body');
   await socket.close();
+  // the page carries the body; the board list and another user's lookup do not
+  const page = await h.api(user, 'GET', `${api}/plans/${plan.id}`);
+  expect(v.parse(BoardPlanPageViewSchema, page.json).body).toBe('# Ship\n\n- the board');
+  const listed = await h.api(user, 'GET', `${api}/board`);
+  expect(listed.json.plans[0]).not.toHaveProperty('body');
+  const stranger = await h.newUser();
+  expect((await h.api(stranger, 'GET', `${api}/plans/${plan.id}`)).status).toBe(404);
   const stale = await h.api(user, 'PATCH', `${api}/plans/${plan.id}`, { version: 1, title: 'x' });
   expect(stale.status).toBe(409);
   expect(stale.json.current).toMatchObject({ id: plan.id, version: 2 });

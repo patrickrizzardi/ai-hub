@@ -1,6 +1,6 @@
 import type {
   BlockedBy,
-  BoardPlanView,
+  BoardPlanPageView,
   TaskCreate,
   TaskFields,
   TaskStatus,
@@ -318,8 +318,8 @@ export interface HubOps {
   planCreate: (input: {
     title: string;
     projectId?: number | null | undefined;
-    planFile?: string | null | undefined;
-  }) => Promise<BoardPlanView>;
+    body?: string | undefined;
+  }) => Promise<BoardPlanPageView>;
   // the caller's session's watches; true when the watch was added or removed, false when it
   // already was or was not there
   taskWatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;

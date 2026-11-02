@@ -19,7 +19,7 @@ export const CREATE_TASK_DESCRIPTION =
   'Add a card to the task board backlog. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created.';
 
 export const CREATE_PLAN_DESCRIPTION =
-  'Add a plan to the task board: a titled row, optionally in a project and linked to a plan file, that cards are grouped under by their planId.';
+  'Add a plan to the task board: a titled row, optionally in a project and with the plan written out in markdown as its body, that cards are grouped under by their planId.';
 
 const id = z.number().int().positive();
 
@@ -70,7 +70,7 @@ const createInput = {
 const planInput = {
   title: z.string(),
   projectId: id.optional(),
-  planFile: z.string().optional().describe('Path of the plan file, if there is one'),
+  body: z.string().optional().describe('The plan, in markdown'),
 };
 
 export const updateTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof updateInput>> =>
