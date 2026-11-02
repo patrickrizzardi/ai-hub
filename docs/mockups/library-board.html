@@ -3,353 +3,1039 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Library Board Settings</title>
-<meta name="claude:viewport-fit-sides" content="cover">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
-<style>
-  :root {
-    color-scheme: dark;
-    --bg: #0a0b0d; --region: #0c0d0f; --rail: #0e1013; --panel: #131619; --surface: #111316;
-    --hover: #1c2025; --line: rgb(255 255 255 / 0.07); --line-solid: #1f2328; --line-strong: rgb(255 255 255 / 0.14);
-    --fg: #eceef0; --prose: #c3c8ce; --dim: #8b9199; --faint: #5d636b;
-    --acc: #4fd1ff; --acc-soft: rgb(79 209 255 / 0.12); --acc-edge: rgb(79 209 255 / 0.45); --acc-wash: rgb(79 209 255 / 0.05); --on-acc: #04131a;
-    --ok: #3ecf8e; --warn: #f5a524; --warn-hair: rgb(245 165 36 / 0.3); --warn-wash: rgb(245 165 36 / 0.08);
-    --crit: #f2555a; --crit-edge: rgb(242 85 90 / 0.35);
-    --st-backlog: #6b727b; --st-queued: #5b8def; --st-inProgress: #4fd1ff; --st-needsReview: #a77cf0; --st-inReview: #cfa8ff;
-    --st-blocked: #f2555a; --st-parked: #8796ad; --st-done: #3ecf8e; --st-cancelled: #4a5058;
-    --r: 3px; --r-chip: 2px;
-    --sans: 'Geist', system-ui, sans-serif; --mono: 'Geist Mono', ui-monospace, monospace;
-  }
-  * { box-sizing: border-box; }
-  [hidden] { display: none !important; }
-  body { background: var(--bg); color: var(--fg); font: 13px/1.4 var(--sans); margin: 0; }
-  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-  .mono { font-family: var(--mono); }
+    <title>Library Board Settings</title>
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0a0b0d;
+        --region: #0c0d0f;
+        --rail: #0e1013;
+        --panel: #131619;
+        --surface: #111316;
+        --hover: #1c2025;
+        --line: rgb(255 255 255 / 0.07);
+        --line-solid: #1f2328;
+        --line-strong: rgb(255 255 255 / 0.14);
+        --fg: #eceef0;
+        --prose: #c3c8ce;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc-soft: rgb(79 209 255 / 0.12);
+        --acc-edge: rgb(79 209 255 / 0.45);
+        --acc-wash: rgb(79 209 255 / 0.05);
+        --on-acc: #04131a;
+        --ok: #3ecf8e;
+        --warn: #f5a524;
+        --warn-hair: rgb(245 165 36 / 0.3);
+        --warn-wash: rgb(245 165 36 / 0.08);
+        --crit: #f2555a;
+        --crit-edge: rgb(242 85 90 / 0.35);
+        --st-backlog: #6b727b;
+        --st-queued: #5b8def;
+        --st-inProgress: #4fd1ff;
+        --st-needsReview: #a77cf0;
+        --st-inReview: #cfa8ff;
+        --st-blocked: #f2555a;
+        --st-parked: #8796ad;
+        --st-done: #3ecf8e;
+        --st-cancelled: #4a5058;
+        --r: 3px;
+        --r-chip: 2px;
+        --sans: 'Geist', system-ui, sans-serif;
+        --mono: 'Geist Mono', ui-monospace, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        background: var(--bg);
+        color: var(--fg);
+        font: 13px/1.4 var(--sans);
+        margin: 0;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        cursor: pointer;
+      }
+      .mono {
+        font-family: var(--mono);
+      }
 
-  /* mockup-only: state switcher */
-  .states { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding-block: 10px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: #15181c; border-bottom: 1px dashed var(--line-strong); }
-  .states b { font: 500 11px var(--mono); color: var(--faint); letter-spacing: .06em; text-transform: uppercase; margin-right: 4px; }
-  .states button { padding: 5px 10px; border: 1px solid var(--line-strong); border-radius: var(--r); color: var(--dim); font-size: 12px; }
-  .states button[aria-pressed="true"] { background: var(--acc-soft); color: var(--acc); border-color: var(--acc-edge); }
+      /* mockup-only: state switcher */
+      .states {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+        padding-block: 10px;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        background: #15181c;
+        border-bottom: 1px dashed var(--line-strong);
+      }
+      .states b {
+        font: 500 11px var(--mono);
+        color: var(--faint);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        margin-right: 4px;
+      }
+      .states button {
+        padding: 5px 10px;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--r);
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .states button[aria-pressed='true'] {
+        background: var(--acc-soft);
+        color: var(--acc);
+        border-color: var(--acc-edge);
+      }
 
-  .top { height: 52px; display: flex; align-items: center; gap: 4px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); background: var(--rail); border-bottom: 1px solid var(--line-solid); overflow: hidden; }
-  .logo { width: 18px; height: 18px; border: 2px solid var(--acc); border-radius: 50%; display: grid; place-items: center; margin-right: 14px; flex: none; }
-  .logo::after { content: ""; width: 6px; height: 6px; background: var(--acc); border-radius: 50%; }
-  .nav { padding: 0 12px; height: 52px; display: flex; align-items: center; color: var(--dim); white-space: nowrap; }
-  .nav.on { color: var(--fg); background: var(--acc-soft); box-shadow: inset 0 -2px var(--acc); }
+      .top {
+        height: 52px;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        background: var(--rail);
+        border-bottom: 1px solid var(--line-solid);
+        overflow: hidden;
+      }
+      .logo {
+        width: 18px;
+        height: 18px;
+        border: 2px solid var(--acc);
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        margin-right: 14px;
+        flex: none;
+      }
+      .logo::after {
+        content: '';
+        width: 6px;
+        height: 6px;
+        background: var(--acc);
+        border-radius: 50%;
+      }
+      .nav {
+        padding: 0 12px;
+        height: 52px;
+        display: flex;
+        align-items: center;
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .nav.on {
+        color: var(--fg);
+        background: var(--acc-soft);
+        box-shadow: inset 0 -2px var(--acc);
+      }
 
-  .shell { display: grid; grid-template-columns: 260px minmax(0, 1fr) 300px; min-height: calc(100vh - 52px); }
-  .list { background: var(--rail); border-right: 1px solid var(--line-solid); padding: 14px 8px; display: flex; flex-direction: column; gap: 2px; }
-  .list .kinds { display: flex; gap: 6px; padding: 0 4px 12px; font-size: 12.5px; color: var(--dim); }
-  .list .kinds span:first-child { background: var(--hover); color: var(--fg); padding: 3px 8px; border-radius: var(--r); }
-  .row { padding: 9px 12px 9px 24px; position: relative; border-radius: var(--r); }
-  .row::before { content: ""; position: absolute; left: 10px; top: 15px; width: 5px; height: 5px; border-radius: 50%; background: var(--faint); }
-  .row .n { display: flex; justify-content: space-between; font-size: 13.5px; }
-  .row .n span { font: 11.5px var(--mono); color: var(--dim); }
-  .row .d { font-size: 11.5px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 3px; }
-  .row.on { background: var(--hover); box-shadow: inset 2px 0 var(--acc); }
+      .shell {
+        display: grid;
+        grid-template-columns: 260px minmax(0, 1fr) 300px;
+        min-height: calc(100vh - 52px);
+      }
+      .list {
+        background: var(--rail);
+        border-right: 1px solid var(--line-solid);
+        padding: 14px 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .list .kinds {
+        display: flex;
+        gap: 6px;
+        padding: 0 4px 12px;
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .list .kinds span:first-child {
+        background: var(--hover);
+        color: var(--fg);
+        padding: 3px 8px;
+        border-radius: var(--r);
+      }
+      .row {
+        padding: 9px 12px 9px 24px;
+        position: relative;
+        border-radius: var(--r);
+      }
+      .row::before {
+        content: '';
+        position: absolute;
+        left: 10px;
+        top: 15px;
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--faint);
+      }
+      .row .n {
+        display: flex;
+        justify-content: space-between;
+        font-size: 13.5px;
+      }
+      .row .n span {
+        font: 11.5px var(--mono);
+        color: var(--dim);
+      }
+      .row .d {
+        font-size: 11.5px;
+        color: var(--dim);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        margin-top: 3px;
+      }
+      .row.on {
+        background: var(--hover);
+        box-shadow: inset 2px 0 var(--acc);
+      }
 
-  .editor { background: var(--region); display: flex; flex-direction: column; min-width: 0; }
-  .ehead { padding: 16px 20px 0; display: flex; gap: 16px; align-items: flex-start; }
-  .ehead h1 { font-size: 18px; font-weight: 600; margin: 0 0 6px; }
-  .ehead p { margin: 0; color: var(--dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .ehead .who { min-width: 0; flex: 1; }
-  .saved { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 12.5px; white-space: nowrap; }
-  .saved i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); display: inline-block; margin-right: 6px; }
-  .btn { padding: 6px 10px; border-radius: var(--r); border: 1px solid var(--line-strong); font-size: 12.5px; white-space: nowrap; }
-  .btn.del { color: var(--crit); border-color: var(--crit-edge); }
-  .btn.pri { background: var(--acc); color: var(--on-acc); border-color: var(--acc); font-weight: 500; }
-  .btn.ghost { border-color: transparent; color: var(--acc); padding: 4px 6px; }
-  .tabs { display: flex; gap: 2px; padding: 12px 14px 0; border-bottom: 1px solid var(--line-solid); overflow-x: auto; scrollbar-width: none; }
-  .tab { padding: 10px 12px; color: var(--dim); white-space: nowrap; display: flex; gap: 8px; align-items: center; font-size: 13px; }
-  .tab .c { font: 11px var(--mono); background: var(--hover); color: var(--dim); padding: 1px 5px; border-radius: var(--r-chip); }
-  .tab.on { color: var(--fg); background: var(--surface); box-shadow: inset 0 -2px var(--acc); font-weight: 500; }
-  .tab.on .c { color: var(--acc); background: var(--acc-soft); }
+      .editor {
+        background: var(--region);
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+      }
+      .ehead {
+        padding: 16px 20px 0;
+        display: flex;
+        gap: 16px;
+        align-items: flex-start;
+      }
+      .ehead h1 {
+        font-size: 18px;
+        font-weight: 600;
+        margin: 0 0 6px;
+      }
+      .ehead p {
+        margin: 0;
+        color: var(--dim);
+        font-size: 12.5px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .ehead .who {
+        min-width: 0;
+        flex: 1;
+      }
+      .saved {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: var(--dim);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+      .saved i {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--ok);
+        display: inline-block;
+        margin-right: 6px;
+      }
+      .btn {
+        padding: 6px 10px;
+        border-radius: var(--r);
+        border: 1px solid var(--line-strong);
+        font-size: 12.5px;
+        white-space: nowrap;
+      }
+      .btn.del {
+        color: var(--crit);
+        border-color: var(--crit-edge);
+      }
+      .btn.pri {
+        background: var(--acc);
+        color: var(--on-acc);
+        border-color: var(--acc);
+        font-weight: 500;
+      }
+      .btn.ghost {
+        border-color: transparent;
+        color: var(--acc);
+        padding: 4px 6px;
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        padding: 12px 14px 0;
+        border-bottom: 1px solid var(--line-solid);
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .tab {
+        padding: 10px 12px;
+        color: var(--dim);
+        white-space: nowrap;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 13px;
+      }
+      .tab .c {
+        font: 11px var(--mono);
+        background: var(--hover);
+        color: var(--dim);
+        padding: 1px 5px;
+        border-radius: var(--r-chip);
+      }
+      .tab.on {
+        color: var(--fg);
+        background: var(--surface);
+        box-shadow: inset 0 -2px var(--acc);
+        font-weight: 500;
+      }
+      .tab.on .c {
+        color: var(--acc);
+        background: var(--acc-soft);
+      }
 
-  .body { padding: 18px 20px 24px; display: grid; gap: 26px; flex: 1; align-content: start; }
-  .field { display: grid; gap: 8px; }
-  .lab { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font-size: 12.5px; color: var(--dim); font-weight: 500; }
-  .lab .aside { font-size: 11.5px; font-weight: 400; text-align: right; }
-  .seg { display: inline-flex; gap: 2px; }
-  .seg button { padding: 6px 10px; border-radius: var(--r); color: var(--dim); font-family: var(--mono); font-size: 12.5px; }
-  .seg button[aria-checked="true"] { background: var(--hover); color: var(--fg); font-weight: 500; }
-  .explain { color: var(--prose); font-size: 12.5px; line-height: 1.5; max-width: 62ch; margin: 0; }
-  .hint { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 8px 10px; border: 1px solid var(--warn-hair); background: var(--warn-wash); border-radius: var(--r); font-size: 12.5px; color: var(--prose); max-width: 62ch; }
-  .hint::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--warn); flex: none; }
-  .hint span { flex: 1; min-width: 0; }
-  .hint b { color: var(--fg); font-weight: 500; }
+      .body {
+        padding: 18px 20px 24px;
+        display: grid;
+        gap: 26px;
+        flex: 1;
+        align-content: start;
+      }
+      .field {
+        display: grid;
+        gap: 8px;
+      }
+      .lab {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12px;
+        font-size: 12.5px;
+        color: var(--dim);
+        font-weight: 500;
+      }
+      .lab .aside {
+        font-size: 11.5px;
+        font-weight: 400;
+        text-align: right;
+      }
+      .seg {
+        display: inline-flex;
+        gap: 2px;
+      }
+      .seg button {
+        padding: 6px 10px;
+        border-radius: var(--r);
+        color: var(--dim);
+        font-family: var(--mono);
+        font-size: 12.5px;
+      }
+      .seg button[aria-checked='true'] {
+        background: var(--hover);
+        color: var(--fg);
+        font-weight: 500;
+      }
+      .explain {
+        color: var(--prose);
+        font-size: 12.5px;
+        line-height: 1.5;
+        max-width: 62ch;
+        margin: 0;
+      }
+      .hint {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        flex-wrap: wrap;
+        padding: 8px 10px;
+        border: 1px solid var(--warn-hair);
+        background: var(--warn-wash);
+        border-radius: var(--r);
+        font-size: 12.5px;
+        color: var(--prose);
+        max-width: 62ch;
+      }
+      .hint::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--warn);
+        flex: none;
+      }
+      .hint span {
+        flex: 1;
+        min-width: 0;
+      }
+      .hint b {
+        color: var(--fg);
+        font-weight: 500;
+      }
 
-  .grants { border-top: 1px solid var(--line); }
-  .g { display: grid; grid-template-columns: 22px 130px minmax(0, 1fr); gap: 12px; align-items: center; padding: 9px 4px; border-bottom: 1px solid var(--line); cursor: pointer; }
-  .g:hover { background: var(--surface); }
-  .g.on { background: var(--acc-wash); }
-  .box { width: 15px; height: 15px; border: 1.5px solid var(--faint); border-radius: 3px; display: grid; place-items: center; }
-  .g.on .box { background: var(--acc); border-color: var(--acc); }
-  .g.on .box::after { content: ""; width: 7px; height: 4px; border: solid var(--on-acc); border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
-  .st { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-  .st i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
-  .g .w { color: var(--dim); font-size: 12.5px; }
-  .gsum { font-size: 12.5px; color: var(--dim); }
-  .gsum b { color: var(--fg); font-weight: 500; }
+      .grants {
+        border-top: 1px solid var(--line);
+      }
+      .g {
+        display: grid;
+        grid-template-columns: 22px 130px minmax(0, 1fr);
+        gap: 12px;
+        align-items: center;
+        padding: 9px 4px;
+        border-bottom: 1px solid var(--line);
+        cursor: pointer;
+      }
+      .g:hover {
+        background: var(--surface);
+      }
+      .g.on {
+        background: var(--acc-wash);
+      }
+      .box {
+        width: 15px;
+        height: 15px;
+        border: 1.5px solid var(--faint);
+        border-radius: 3px;
+        display: grid;
+        place-items: center;
+      }
+      .g.on .box {
+        background: var(--acc);
+        border-color: var(--acc);
+      }
+      .g.on .box::after {
+        content: '';
+        width: 7px;
+        height: 4px;
+        border: solid var(--on-acc);
+        border-width: 0 0 2px 2px;
+        transform: rotate(-45deg) translate(1px, -1px);
+      }
+      .st {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+      }
+      .st i {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .g .w {
+        color: var(--dim);
+        font-size: 12.5px;
+      }
+      .gsum {
+        font-size: 12.5px;
+        color: var(--dim);
+      }
+      .gsum b {
+        color: var(--fg);
+        font-weight: 500;
+      }
 
-  .foot { position: sticky; bottom: 0; display: flex; align-items: center; gap: 8px; padding: 12px 20px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line-solid); background: var(--rail); }
-  .foot .note { flex: 1; color: var(--dim); font-size: 12.5px; }
+      .foot {
+        position: sticky;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 12px 20px;
+        padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        border-top: 1px solid var(--line-solid);
+        background: var(--rail);
+      }
+      .foot .note {
+        flex: 1;
+        color: var(--dim);
+        font-size: 12.5px;
+      }
 
-  .budget { background: var(--rail); border-left: 1px solid var(--line-solid); padding: 18px 16px; }
-  .budget h3 { font-size: 12.5px; font-weight: 500; color: var(--dim); margin: 0 0 6px; }
-  .budget .big { font-size: 28px; font-weight: 600; color: var(--acc); }
-  .budget .sub { color: var(--dim); font-size: 12px; margin-bottom: 14px; }
-  .budget .bar { height: 6px; background: linear-gradient(90deg, #2f7fa6 0 55%, var(--line-strong) 55% 100%); border-radius: 1px; margin-bottom: 16px; }
-  .budget .li { display: flex; justify-content: space-between; color: var(--prose); font-size: 12.5px; padding: 7px 0; }
-  .budget .li span:last-child { font: 12px var(--mono); }
+      .budget {
+        background: var(--rail);
+        border-left: 1px solid var(--line-solid);
+        padding: 18px 16px;
+      }
+      .budget h3 {
+        font-size: 12.5px;
+        font-weight: 500;
+        color: var(--dim);
+        margin: 0 0 6px;
+      }
+      .budget .big {
+        font-size: 28px;
+        font-weight: 600;
+        color: var(--acc);
+      }
+      .budget .sub {
+        color: var(--dim);
+        font-size: 12px;
+        margin-bottom: 14px;
+      }
+      .budget .bar {
+        height: 6px;
+        background: linear-gradient(90deg, #2f7fa6 0 55%, var(--line-strong) 55% 100%);
+        border-radius: 1px;
+        margin-bottom: 16px;
+      }
+      .budget .li {
+        display: flex;
+        justify-content: space-between;
+        color: var(--prose);
+        font-size: 12.5px;
+        padding: 7px 0;
+      }
+      .budget .li span:last-child {
+        font: 12px var(--mono);
+      }
 
-  .ticks { margin: 0; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--dim); }
-  .ticks::before { content: ""; width: 9px; height: 10px; flex: none; background: var(--faint); clip-path: polygon(15% 45%, 15% 25%, 30% 5%, 70% 5%, 85% 25%, 85% 45%, 100% 45%, 100% 100%, 0 100%, 0 45%, 28% 45%, 28% 28%, 38% 17%, 62% 17%, 72% 28%, 72% 45%); }
-  .ticks b { color: var(--prose); font-weight: 500; }
-  .tgroup { border-top: 1px solid var(--line); }
-  .trow { display: grid; grid-template-columns: 22px 150px 48px minmax(0, 1fr); gap: 12px; align-items: center; padding: 9px 4px 9px 24px; border-bottom: 1px solid var(--line); position: relative; }
-  .trow.head { padding-left: 4px; grid-template-columns: 22px auto auto 1fr; }
-  .trow .w { color: var(--dim); font-size: 12.5px; }
-  .trow .tag { font: 12px var(--mono); color: var(--faint); }
-  .trow.on .tag { color: var(--ok); }
-  .trow.on .box { background: var(--acc); border-color: var(--acc); }
-  .trow.on .box::after { content: ""; width: 7px; height: 4px; border: solid var(--on-acc); border-width: 0 0 2px 2px; transform: rotate(-45deg) translate(1px, -1px); }
-  .trow.locked .box { opacity: .45; cursor: not-allowed; }
-  .trow.part #groupBox, #groupBox.part { background: var(--acc); border-color: var(--acc); }
-  #groupBox.part::after { content: ""; width: 7px; height: 2px; background: var(--on-acc); }
-  .tagc { font-size: 11.5px; color: var(--acc); }
-  .tip { position: absolute; left: 0; top: calc(100% - 2px); z-index: 5; width: min(420px, 90vw); padding: 8px 10px; background: #20252b; border: 1px solid var(--line-strong); border-radius: var(--r); font-size: 12px; color: var(--fg); line-height: 1.45; display: none; }
-  .trow.locked:hover .tip, .trow.locked:focus-within .tip, .trow.showtip .tip { display: block; }
-  .tab { cursor: default; }
-  button.tab { cursor: pointer; }
-  .ann { margin: 0; padding: 14px 20px; border-top: 1px dashed var(--line-strong); color: var(--faint); font-size: 12px; line-height: 1.5; }
+      .ticks {
+        margin: 0;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .ticks::before {
+        content: '';
+        width: 9px;
+        height: 10px;
+        flex: none;
+        background: var(--faint);
+        clip-path: polygon(
+          15% 45%,
+          15% 25%,
+          30% 5%,
+          70% 5%,
+          85% 25%,
+          85% 45%,
+          100% 45%,
+          100% 100%,
+          0 100%,
+          0 45%,
+          28% 45%,
+          28% 28%,
+          38% 17%,
+          62% 17%,
+          72% 28%,
+          72% 45%
+        );
+      }
+      .ticks b {
+        color: var(--prose);
+        font-weight: 500;
+      }
+      .tgroup {
+        border-top: 1px solid var(--line);
+      }
+      .trow {
+        display: grid;
+        grid-template-columns: 22px 150px 48px minmax(0, 1fr);
+        gap: 12px;
+        align-items: center;
+        padding: 9px 4px 9px 24px;
+        border-bottom: 1px solid var(--line);
+        position: relative;
+      }
+      .trow.head {
+        padding-left: 4px;
+        grid-template-columns: 22px auto auto 1fr;
+      }
+      .trow .w {
+        color: var(--dim);
+        font-size: 12.5px;
+      }
+      .trow .tag {
+        font: 12px var(--mono);
+        color: var(--faint);
+      }
+      .trow.on .tag {
+        color: var(--ok);
+      }
+      .trow.on .box {
+        background: var(--acc);
+        border-color: var(--acc);
+      }
+      .trow.on .box::after {
+        content: '';
+        width: 7px;
+        height: 4px;
+        border: solid var(--on-acc);
+        border-width: 0 0 2px 2px;
+        transform: rotate(-45deg) translate(1px, -1px);
+      }
+      .trow.locked .box {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .trow.part #groupBox,
+      #groupBox.part {
+        background: var(--acc);
+        border-color: var(--acc);
+      }
+      #groupBox.part::after {
+        content: '';
+        width: 7px;
+        height: 2px;
+        background: var(--on-acc);
+      }
+      .tagc {
+        font-size: 11.5px;
+        color: var(--acc);
+      }
+      .tip {
+        position: absolute;
+        left: 0;
+        top: calc(100% - 2px);
+        z-index: 5;
+        width: min(420px, 90vw);
+        padding: 8px 10px;
+        background: #20252b;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--r);
+        font-size: 12px;
+        color: var(--fg);
+        line-height: 1.45;
+        display: none;
+      }
+      .trow.locked:hover .tip,
+      .trow.locked:focus-within .tip,
+      .trow.showtip .tip {
+        display: block;
+      }
+      .tab {
+        cursor: default;
+      }
+      button.tab {
+        cursor: pointer;
+      }
+      .ann {
+        margin: 0;
+        padding: 14px 20px;
+        border-top: 1px dashed var(--line-strong);
+        color: var(--faint);
+        font-size: 12px;
+        line-height: 1.5;
+      }
 
-  @media (max-width: 900px) {
-    .shell { grid-template-columns: minmax(0, 1fr); }
-    .budget { display: none; }
-    .list { border-right: 0; border-bottom: 1px solid var(--line-solid); }
-    .list .row:nth-child(n+5) { display: none; }
-    .g { grid-template-columns: 22px minmax(0, 1fr); }
-    .g .w { grid-column: 2; }
-    .ehead p { white-space: normal; }
-  }
-</style>
-
-<div class="states" id="states">
-  <b>State</b>
-  <button data-s="saved" aria-pressed="true">Board tab, saved</button>
-  <button data-s="edit" aria-pressed="false">Editing</button>
-  <button data-s="notools" aria-pressed="false">Granting on a bare agent</button>
-  <button data-s="locked" aria-pressed="false">Tools tab, locked</button>
-</div>
-
-<div class="top">
-  <span class="logo"></span>
-  <span class="nav">Hub</span><span class="nav">Board</span><span class="nav">Inbox</span><span class="nav">Sessions</span><span class="nav on">Library</span><span class="nav">Org</span>
-</div>
-
-<div class="shell">
-  <aside class="list" id="list"></aside>
-
-  <main class="editor">
-    <div class="ehead">
-      <div class="who"><h1 id="name"></h1><p id="desc"></p></div>
-      <div class="saved" id="savedBadge"><span><i></i>Saved</span><button class="btn del">Delete</button></div>
+      @media (max-width: 900px) {
+        .shell {
+          grid-template-columns: minmax(0, 1fr);
+        }
+        .budget {
+          display: none;
+        }
+        .list {
+          border-right: 0;
+          border-bottom: 1px solid var(--line-solid);
+        }
+        .list .row:nth-child(n + 5) {
+          display: none;
+        }
+        .g {
+          grid-template-columns: 22px minmax(0, 1fr);
+        }
+        .g .w {
+          grid-column: 2;
+        }
+        .ehead p {
+          white-space: normal;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="states" id="states">
+      <b>State</b>
+      <button data-s="saved" aria-pressed="true">Board tab, saved</button>
+      <button data-s="edit" aria-pressed="false">Editing</button>
+      <button data-s="notools" aria-pressed="false">Granting on a bare agent</button>
+      <button data-s="locked" aria-pressed="false">Tools tab, locked</button>
     </div>
-    <div class="tabs" role="tablist" aria-label="Agent settings">
-      <span class="tab">Identity</span>
-      <button class="tab" role="tab" data-tab="tools">Tools <span class="c" id="toolCount"></span></button>
-      <span class="tab">Rules <span class="c">12</span></span>
-      <span class="tab">Runbooks <span class="c">0</span></span>
-      <span class="tab">Projects <span class="c">3</span></span>
-      <button class="tab" role="tab" data-tab="board">Board <span class="c" id="grantCount">0</span></button>
+
+    <div class="top">
+      <span class="logo"></span>
+      <span class="nav">Hub</span><span class="nav">Board</span><span class="nav">Inbox</span
+      ><span class="nav">Sessions</span><span class="nav on">Library</span
+      ><span class="nav">Org</span>
     </div>
 
-    <div class="body tools" id="toolsPane" hidden>
-      <div class="gsum"><b id="toolsOn"></b> of the 9 board tools attached</div>
-      <div class="tgroup">
-        <div class="trow head"><span class="box" id="groupBox"></span><b>Task board</b><span class="mono tagc">custom</span><span class="gsum" id="groupCount"></span></div>
-        <div id="toolRows"></div>
-      </div>
-      <p class="explain">Locked rows are ticked by this agent's board settings. Hover one to see which setting holds it.</p>
-    </div>
+    <div class="shell">
+      <aside class="list" id="list"></aside>
 
-    <div class="body" id="boardPane">
-      <section class="field">
-        <div class="lab"><span>Default watch</span><span class="aside">what it hears about after it hands off a card</span></div>
-        <div class="seg" role="radiogroup" aria-label="Default watch" data-key="watch">
-          <button role="radio" data-v="task">task</button><button role="radio" data-v="plan">plan</button>
+      <main class="editor">
+        <div class="ehead">
+          <div class="who">
+            <h1 id="name"></h1>
+            <p id="desc"></p>
+          </div>
+          <div class="saved" id="savedBadge">
+            <span><i></i>Saved</span><button class="btn del">Delete</button>
+          </div>
         </div>
-        <p class="explain" id="watchText"></p>
-        <div class="hint" id="watchHint" hidden><span><b>Org Dispatch</b> is not ticked, so it never hands a card off and this has no effect.</span><button class="btn ghost">Open Tools</button></div>
-      </section>
-
-      <section class="field">
-        <div class="lab"><span>Read access</span><span class="aside">which cards it can see</span></div>
-        <div class="seg" role="radiogroup" aria-label="Read access" data-key="scope">
-          <button role="radio" data-v="reach">reach</button><button role="radio" data-v="all">all</button>
+        <div class="tabs" role="tablist" aria-label="Agent settings">
+          <span class="tab">Identity</span>
+          <button class="tab" role="tab" data-tab="tools">
+            Tools <span class="c" id="toolCount"></span>
+          </button>
+          <span class="tab">Rules <span class="c">12</span></span>
+          <span class="tab">Runbooks <span class="c">0</span></span>
+          <span class="tab">Projects <span class="c">3</span></span>
+          <button class="tab" role="tab" data-tab="board">
+            Board <span class="c" id="grantCount">0</span>
+          </button>
         </div>
-        <p class="explain" id="scopeText"></p>
-        <p class="ticks" id="scopeTicks" hidden></p>
-      </section>
 
-      <section class="field">
-        <div class="lab"><span>Edit access</span><span class="aside">move and edit anyone's cards in these statuses</span></div>
-        <p class="explain">It can already move its own cards and, as a lead, the cards of agents it leads. A grant covers everyone else's cards in that status. Starting work stays with the assignee, and cards waiting on you only move when you answer.</p>
-        <p class="ticks" id="grantTicks" hidden></p>
-        <div class="grants" id="grants"></div>
-        <div class="gsum" id="gsum"></div>
-      </section>
+        <div class="body tools" id="toolsPane" hidden>
+          <div class="gsum"><b id="toolsOn"></b> of the 9 board tools attached</div>
+          <div class="tgroup">
+            <div class="trow head">
+              <span class="box" id="groupBox"></span><b>Task board</b
+              ><span class="mono tagc">custom</span><span class="gsum" id="groupCount"></span>
+            </div>
+            <div id="toolRows"></div>
+          </div>
+          <p class="explain">
+            Locked rows are ticked by this agent's board settings. Hover one to see which setting
+            holds it.
+          </p>
+        </div>
+
+        <div class="body" id="boardPane">
+          <section class="field">
+            <div class="lab">
+              <span>Default watch</span
+              ><span class="aside">what it hears about after it hands off a card</span>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Default watch" data-key="watch">
+              <button role="radio" data-v="task">task</button
+              ><button role="radio" data-v="plan">plan</button>
+            </div>
+            <p class="explain" id="watchText"></p>
+            <div class="hint" id="watchHint" hidden>
+              <span
+                ><b>Org Dispatch</b> is not ticked, so it never hands a card off and this has no
+                effect.</span
+              ><button class="btn ghost">Open Tools</button>
+            </div>
+          </section>
+
+          <section class="field">
+            <div class="lab">
+              <span>Read access</span><span class="aside">which cards it can see</span>
+            </div>
+            <div class="seg" role="radiogroup" aria-label="Read access" data-key="scope">
+              <button role="radio" data-v="reach">reach</button
+              ><button role="radio" data-v="all">all</button>
+            </div>
+            <p class="explain" id="scopeText"></p>
+            <p class="ticks" id="scopeTicks" hidden></p>
+          </section>
+
+          <section class="field">
+            <div class="lab">
+              <span>Edit access</span
+              ><span class="aside">move and edit anyone's cards in these statuses</span>
+            </div>
+            <p class="explain">
+              It can already move its own cards and, as a lead, the cards of agents it leads. A
+              grant covers everyone else's cards in that status. Starting work stays with the
+              assignee, and cards waiting on you only move when you answer.
+            </p>
+            <p class="ticks" id="grantTicks" hidden></p>
+            <div class="grants" id="grants"></div>
+            <div class="gsum" id="gsum"></div>
+          </section>
+        </div>
+
+        <div class="foot" id="foot" hidden>
+          <span class="note">Unsaved changes</span>
+          <button class="btn" id="discard">Discard</button>
+          <button class="btn pri" id="save">Save</button>
+        </div>
+
+        <p class="ann">
+          Mockup notes. Board is a sixth tab on the agent editor; its badge counts grants. Save
+          writes the two fields and this agent's grants in the same Save the other tabs use. A grant
+          ticks Board Read, Board Read Task and Board Move Task, and read access all ticks the two
+          read tools; each stays ticked and locked on the Tools tab while the setting holds it, the
+          way org lines already lock the Org tools. Default watch ticks nothing: dispatching is too
+          big to switch on as a side effect, so it keeps the amber note.
+        </p>
+      </main>
+
+      <aside class="budget">
+        <h3>Prompt budget</h3>
+        <div class="big">14.2k</div>
+        <div class="sub">tokens before the first message</div>
+        <div class="bar"></div>
+        <div class="li"><span>Tools</span><span>83</span></div>
+        <div class="li"><span>Hub tools</span><span>9.7k</span></div>
+        <div class="li"><span>Agent definition</span><span>312</span></div>
+        <div class="li"><span>Always-on rules</span><span>3.1k</span></div>
+        <div class="li"><span>Your chain of command</span><span>439</span></div>
+      </aside>
     </div>
 
-    <div class="foot" id="foot" hidden>
-      <span class="note">Unsaved changes</span>
-      <button class="btn" id="discard">Discard</button>
-      <button class="btn pri" id="save">Save</button>
-    </div>
+    <script>
+      const STATUSES = [
+        ['backlog', 'Backlog', 'Triage new cards: queue, park or drop them'],
+        ['queued', 'Queued', 'Re-route or hold cards waiting to start'],
+        ['inProgress', 'In progress', 'Pull a card off whoever is working it'],
+        ['needsReview', 'Needs review', 'Pick up finished cards for review'],
+        ['inReview', 'In review', 'Close a review: pass it to done or send it back'],
+        ['blocked', 'Blocked', 'Unblock stuck cards'],
+        ['parked', 'Parked', 'Wake parked cards before their trigger fires'],
+        ['done', 'Done', 'Reopen finished cards'],
+        ['cancelled', 'Cancelled', 'Revive dropped cards'],
+      ];
+      const AGENTS = {
+        chief: {
+          name: 'Chief Architect',
+          tokens: '14.2k',
+          desc: 'Leader of the engineering leads; owns engineering standards and routes work across them.',
+          base: 16,
+          own: ['create', 'plan', 'watch', 'unwatch', 'update'],
+          dispatch: true,
+        },
+        author: {
+          name: 'Agent Author',
+          tokens: '16.1k',
+          desc: 'Writes and revises the agent definitions for a multi-agent system, and you are the only agent that does.',
+          base: 16,
+          own: [],
+          dispatch: false,
+        },
+      };
+      const TOOLS = [
+        ['accept', 'Board Accept Task', 'Starts work on a queued card assigned to it'],
+        ['plan', 'Board Create Plan', 'Adds a light plan row'],
+        ['create', 'Board Create Task', 'Adds a new card'],
+        ['move', 'Board Move Task', 'Changes a card’s status'],
+        ['read', 'Board Read', 'Lists the cards it can see'],
+        ['readTask', 'Board Read Task', 'Reads one card in full'],
+        ['unwatch', 'Board Unwatch', 'Stops watching a card or plan'],
+        ['update', 'Board Update Task', 'Edits a card’s fields and steps'],
+        ['watch', 'Board Watch', 'Wakes it when a card or plan changes'],
+      ];
+      const STATUS_NAME = Object.fromEntries(STATUSES.map(([k, l]) => [k, l]));
+      // which board setting holds each tool ticked, as the tooltip names it
+      function heldBy(v) {
+        const held = {};
+        if (v.scope === 'all') {
+          held.read = 'read access all';
+          held.readTask = 'read access all';
+        }
+        if (v.grants.length) {
+          const names = v.grants.map((g) => STATUS_NAME[g]).join(', ');
+          const why = `grant${v.grants.length > 1 ? 's' : ''} (${names})`;
+          held.read = held.read || why;
+          held.readTask = held.readTask || why;
+          held.move = why;
+        }
+        return held;
+      }
+      const SCOPE = {
+        reach:
+          'Cards it created or holds, the cards those wait on, cards held by agents it leads, and cards in the statuses it holds a grant on.',
+        all: 'Every card on every board, whoever holds it.',
+      };
+      const WATCH = {
+        task: 'Just that card. Every time the card it handed off changes status, it hears about it. Nothing else in the plan reaches it.',
+        plan: 'The whole plan. Every time any card in that card’s plan changes status, it hears about it, including cards it never handed off. A card with no plan is watched by itself.',
+      };
+      const PRESETS = {
+        saved: {
+          agent: 'chief',
+          saved: { scope: 'reach', watch: 'task', grants: [] },
+          draft: null,
+        },
+        edit: {
+          agent: 'chief',
+          saved: { scope: 'reach', watch: 'task', grants: [] },
+          draft: { scope: 'all', watch: 'plan', grants: ['needsReview', 'inReview'] },
+        },
+        notools: {
+          agent: 'author',
+          saved: { scope: 'reach', watch: 'task', grants: [] },
+          draft: { scope: 'reach', watch: 'task', grants: ['needsReview'] },
+        },
+        locked: {
+          agent: 'chief',
+          tab: 'tools',
+          saved: { scope: 'reach', watch: 'task', grants: ['needsReview', 'inReview'] },
+          draft: null,
+        },
+      };
+      let state;
+      const $ = (id) => document.getElementById(id);
+      const same = (a, b) =>
+        a.scope === b.scope &&
+        a.watch === b.watch &&
+        a.grants.slice().sort().join() === b.grants.slice().sort().join();
 
-    <p class="ann">Mockup notes. Board is a sixth tab on the agent editor; its badge counts grants. Save writes the two fields and this agent's grants in the same Save the other tabs use. A grant ticks Board Read, Board Read Task and Board Move Task, and read access all ticks the two read tools; each stays ticked and locked on the Tools tab while the setting holds it, the way org lines already lock the Org tools. Default watch ticks nothing: dispatching is too big to switch on as a side effect, so it keeps the amber note.</p>
-  </main>
-
-  <aside class="budget">
-    <h3>Prompt budget</h3>
-    <div class="big">14.2k</div>
-    <div class="sub">tokens before the first message</div>
-    <div class="bar"></div>
-    <div class="li"><span>Tools</span><span>83</span></div>
-    <div class="li"><span>Hub tools</span><span>9.7k</span></div>
-    <div class="li"><span>Agent definition</span><span>312</span></div>
-    <div class="li"><span>Always-on rules</span><span>3.1k</span></div>
-    <div class="li"><span>Your chain of command</span><span>439</span></div>
-  </aside>
-</div>
-
-<script>
-  const STATUSES = [
-    ['backlog', 'Backlog', 'Triage new cards: queue, park or drop them'],
-    ['queued', 'Queued', 'Re-route or hold cards waiting to start'],
-    ['inProgress', 'In progress', 'Pull a card off whoever is working it'],
-    ['needsReview', 'Needs review', 'Pick up finished cards for review'],
-    ['inReview', 'In review', 'Close a review: pass it to done or send it back'],
-    ['blocked', 'Blocked', 'Unblock stuck cards'],
-    ['parked', 'Parked', 'Wake parked cards before their trigger fires'],
-    ['done', 'Done', 'Reopen finished cards'],
-    ['cancelled', 'Cancelled', 'Revive dropped cards'],
-  ];
-  const AGENTS = {
-    chief: { name: 'Chief Architect', tokens: '14.2k', desc: 'Leader of the engineering leads; owns engineering standards and routes work across them.', base: 16, own: ['create', 'plan', 'watch', 'unwatch', 'update'], dispatch: true },
-    author: { name: 'Agent Author', tokens: '16.1k', desc: 'Writes and revises the agent definitions for a multi-agent system, and you are the only agent that does.', base: 16, own: [], dispatch: false },
-  };
-  const TOOLS = [
-    ['accept', 'Board Accept Task', 'Starts work on a queued card assigned to it'],
-    ['plan', 'Board Create Plan', 'Adds a light plan row'],
-    ['create', 'Board Create Task', 'Adds a new card'],
-    ['move', 'Board Move Task', 'Changes a card’s status'],
-    ['read', 'Board Read', 'Lists the cards it can see'],
-    ['readTask', 'Board Read Task', 'Reads one card in full'],
-    ['unwatch', 'Board Unwatch', 'Stops watching a card or plan'],
-    ['update', 'Board Update Task', 'Edits a card’s fields and steps'],
-    ['watch', 'Board Watch', 'Wakes it when a card or plan changes'],
-  ];
-  const STATUS_NAME = Object.fromEntries(STATUSES.map(([k, l]) => [k, l]));
-  // which board setting holds each tool ticked, as the tooltip names it
-  function heldBy(v) {
-    const held = {};
-    if (v.scope === 'all') { held.read = 'read access all'; held.readTask = 'read access all'; }
-    if (v.grants.length) {
-      const names = v.grants.map((g) => STATUS_NAME[g]).join(', ');
-      const why = `grant${v.grants.length > 1 ? 's' : ''} (${names})`;
-      held.read = held.read || why; held.readTask = held.readTask || why; held.move = why;
-    }
-    return held;
-  }
-  const SCOPE = {
-    reach: 'Cards it created or holds, the cards those wait on, cards held by agents it leads, and cards in the statuses it holds a grant on.',
-    all: 'Every card on every board, whoever holds it.',
-  };
-  const WATCH = {
-    task: 'Just that card. Every time the card it handed off changes status, it hears about it. Nothing else in the plan reaches it.',
-    plan: 'The whole plan. Every time any card in that card’s plan changes status, it hears about it, including cards it never handed off. A card with no plan is watched by itself.',
-  };
-  const PRESETS = {
-    saved: { agent: 'chief', saved: { scope: 'reach', watch: 'task', grants: [] }, draft: null },
-    edit: { agent: 'chief', saved: { scope: 'reach', watch: 'task', grants: [] }, draft: { scope: 'all', watch: 'plan', grants: ['needsReview', 'inReview'] } },
-    notools: { agent: 'author', saved: { scope: 'reach', watch: 'task', grants: [] }, draft: { scope: 'reach', watch: 'task', grants: ['needsReview'] } },
-    locked: { agent: 'chief', tab: 'tools', saved: { scope: 'reach', watch: 'task', grants: ['needsReview', 'inReview'] }, draft: null },
-  };
-  let state;
-  const $ = (id) => document.getElementById(id);
-  const same = (a, b) => a.scope === b.scope && a.watch === b.watch && a.grants.slice().sort().join() === b.grants.slice().sort().join();
-
-  function render() {
-    const a = AGENTS[state.agent];
-    const v = state.draft || state.saved;
-    $('list').innerHTML = '<div class="kinds"><span>Agents 21</span><span>Rules 36</span><span>Runbooks 0</span></div>' +
-      [['author', 'sonnet · high'], ['backend', 'sonnet · high'], ['chief', 'opus · medium'], ['staff', 'sonnet · high'], ['fixer', 'sonnet · high']]
-        .map(([k, m]) => {
-          const n = AGENTS[k] ? AGENTS[k] : { name: { backend: 'Backend Engineer', staff: 'Chief of Staff', fixer: 'Code Fixer' }[k], tokens: { backend: '13.3k', staff: '10.9k', fixer: '12.6k' }[k], desc: 'Builds and checks the work it is given.' };
-          return `<div class="row${k === state.agent ? ' on' : ''}"><div class="n">${n.name}<span>${n.tokens}</span></div><div class="d">${m} · ${n.desc}</div></div>`;
+      function render() {
+        const a = AGENTS[state.agent];
+        const v = state.draft || state.saved;
+        $('list').innerHTML =
+          '<div class="kinds"><span>Agents 21</span><span>Rules 36</span><span>Runbooks 0</span></div>' +
+          [
+            ['author', 'sonnet · high'],
+            ['backend', 'sonnet · high'],
+            ['chief', 'opus · medium'],
+            ['staff', 'sonnet · high'],
+            ['fixer', 'sonnet · high'],
+          ]
+            .map(([k, m]) => {
+              const n = AGENTS[k]
+                ? AGENTS[k]
+                : {
+                    name: {
+                      backend: 'Backend Engineer',
+                      staff: 'Chief of Staff',
+                      fixer: 'Code Fixer',
+                    }[k],
+                    tokens: { backend: '13.3k', staff: '10.9k', fixer: '12.6k' }[k],
+                    desc: 'Builds and checks the work it is given.',
+                  };
+              return `<div class="row${k === state.agent ? ' on' : ''}"><div class="n">${n.name}<span>${n.tokens}</span></div><div class="d">${m} · ${n.desc}</div></div>`;
+            })
+            .join('');
+        $('name').textContent = a.name;
+        $('desc').textContent = a.desc;
+        $('toolCount').textContent = a.tools;
+        $('grantCount').textContent = v.grants.length;
+        document
+          .querySelectorAll('.seg')
+          .forEach((seg) =>
+            seg
+              .querySelectorAll('button')
+              .forEach((b) =>
+                b.setAttribute('aria-checked', String(v[seg.dataset.key] === b.dataset.v)),
+              ),
+          );
+        $('scopeText').textContent = SCOPE[v.scope];
+        $('watchText').textContent = WATCH[v.watch];
+        $('watchHint').hidden = a.dispatch;
+        const held = heldBy(v);
+        const own = new Set(a.own);
+        const on = TOOLS.filter(([k]) => own.has(k) || held[k]);
+        $('toolCount').textContent = a.base + on.length;
+        $('scopeTicks').hidden = v.scope !== 'all';
+        $('scopeTicks').innerHTML =
+          '<span>Ticks <b>Board Read</b> and <b>Board Read Task</b> on the Tools tab, locked while read access is all.</span>';
+        $('grantTicks').hidden = v.grants.length === 0;
+        $('grantTicks').innerHTML =
+          '<span>Ticks <b>Board Read</b>, <b>Board Read Task</b> and <b>Board Move Task</b> on the Tools tab, locked while any grant stands.</span>';
+        $('toolsOn').textContent = on.length;
+        $('groupCount').textContent = `${on.length} of 9 attached`;
+        $('groupBox').className = 'box' + (on.length ? ' part' : '');
+        $('toolRows').innerHTML = TOOLS.map(([k, label, what]) => {
+          const why = held[k];
+          const isOn = own.has(k) || !!why;
+          return `<div class="trow${isOn ? ' on' : ''}${why ? ' locked' : ''}${why && k === 'move' ? ' showtip' : ''}" tabindex="0"><span class="box"></span><span>${label}</span><span class="tag">${isOn ? 'on' : 'off'}</span><span class="w">${what}</span>${why ? `<span class="tip">Ticked by this agent's ${why} on the Board tab. To untick it, remove ${why.startsWith('read') ? 'that setting' : 'those grants'} first.</span>` : ''}</div>`;
         }).join('');
-    $('name').textContent = a.name;
-    $('desc').textContent = a.desc;
-    $('toolCount').textContent = a.tools;
-    $('grantCount').textContent = v.grants.length;
-    document.querySelectorAll('.seg').forEach((seg) => seg.querySelectorAll('button').forEach((b) => b.setAttribute('aria-checked', String(v[seg.dataset.key] === b.dataset.v))));
-    $('scopeText').textContent = SCOPE[v.scope];
-    $('watchText').textContent = WATCH[v.watch];
-    $('watchHint').hidden = a.dispatch;
-    const held = heldBy(v);
-    const own = new Set(a.own);
-    const on = TOOLS.filter(([k]) => own.has(k) || held[k]);
-    $('toolCount').textContent = a.base + on.length;
-    $('scopeTicks').hidden = v.scope !== 'all';
-    $('scopeTicks').innerHTML = '<span>Ticks <b>Board Read</b> and <b>Board Read Task</b> on the Tools tab, locked while read access is all.</span>';
-    $('grantTicks').hidden = v.grants.length === 0;
-    $('grantTicks').innerHTML = '<span>Ticks <b>Board Read</b>, <b>Board Read Task</b> and <b>Board Move Task</b> on the Tools tab, locked while any grant stands.</span>';
-    $('toolsOn').textContent = on.length;
-    $('groupCount').textContent = `${on.length} of 9 attached`;
-    $('groupBox').className = 'box' + (on.length ? ' part' : '');
-    $('toolRows').innerHTML = TOOLS.map(([k, label, what]) => {
-      const why = held[k];
-      const isOn = own.has(k) || !!why;
-      return `<div class="trow${isOn ? ' on' : ''}${why ? ' locked' : ''}${why && k === 'move' ? ' showtip' : ''}" tabindex="0"><span class="box"></span><span>${label}</span><span class="tag">${isOn ? 'on' : 'off'}</span><span class="w">${what}</span>${why ? `<span class="tip">Ticked by this agent's ${why} on the Board tab. To untick it, remove ${why.startsWith('read') ? 'that setting' : 'those grants'} first.</span>` : ''}</div>`;
-    }).join('');
-    $('toolsPane').hidden = state.tab !== 'tools';
-    $('boardPane').hidden = state.tab !== 'board';
-    document.querySelectorAll('button.tab').forEach((t) => { const sel = t.dataset.tab === state.tab; t.classList.toggle('on', sel); t.setAttribute('aria-selected', String(sel)); });
-    $('grants').innerHTML = STATUSES.map(([k, label, what]) => {
-      const on = v.grants.includes(k);
-      return `<div class="g${on ? ' on' : ''}" role="checkbox" tabindex="0" aria-checked="${on}" data-k="${k}"><span class="box"></span><span class="st"><i style="background:var(--st-${k})"></i>${label}</span><span class="w">${what}</span></div>`;
-    }).join('');
-    $('gsum').innerHTML = v.grants.length ? `<b>${v.grants.length}</b> of 9 statuses granted` : 'No grants: it moves only its own cards and the cards of agents it leads.';
-    const dirty = state.draft && !same(state.draft, state.saved);
-    $('foot').hidden = !dirty;
-    $('savedBadge').querySelector('span').hidden = !!dirty;
-  }
-  function edit(fn) {
-    const d = state.draft ? { ...state.draft, grants: [...state.draft.grants] } : { ...state.saved, grants: [...state.saved.grants] };
-    fn(d);
-    state.draft = d;
-    render();
-  }
-  function load(s) {
-    const p = PRESETS[s];
-    state = { agent: p.agent, tab: p.tab || 'board', saved: { ...p.saved, grants: [...p.saved.grants] }, draft: p.draft ? { ...p.draft, grants: [...p.draft.grants] } : null };
-    document.querySelectorAll('#states button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === s)));
-    render();
-  }
-  $('states').addEventListener('click', (e) => { const b = e.target.closest('button[data-s]'); if (b) load(b.dataset.s); });
-  document.querySelectorAll('.seg').forEach((seg) => seg.addEventListener('click', (e) => {
-    const b = e.target.closest('button'); if (b) edit((d) => (d[seg.dataset.key] = b.dataset.v));
-  }));
-  const toggle = (k) => edit((d) => { d.grants = d.grants.includes(k) ? d.grants.filter((x) => x !== k) : [...d.grants, k]; });
-  $('grants').addEventListener('click', (e) => { const g = e.target.closest('.g'); if (g) toggle(g.dataset.k); });
-  $('grants').addEventListener('keydown', (e) => { const g = e.target.closest('.g'); if (g && (e.key === ' ' || e.key === 'Enter')) { e.preventDefault(); toggle(g.dataset.k); } });
-  document.querySelectorAll('button.tab').forEach((t) => t.addEventListener('click', () => { state.tab = t.dataset.tab; render(); }));
-  $('discard').addEventListener('click', () => { state.draft = null; render(); });
-  $('save').addEventListener('click', () => { state.saved = state.draft; state.draft = null; render(); });
-  load('saved');
-</script>
-
+        $('toolsPane').hidden = state.tab !== 'tools';
+        $('boardPane').hidden = state.tab !== 'board';
+        document.querySelectorAll('button.tab').forEach((t) => {
+          const sel = t.dataset.tab === state.tab;
+          t.classList.toggle('on', sel);
+          t.setAttribute('aria-selected', String(sel));
+        });
+        $('grants').innerHTML = STATUSES.map(([k, label, what]) => {
+          const on = v.grants.includes(k);
+          return `<div class="g${on ? ' on' : ''}" role="checkbox" tabindex="0" aria-checked="${on}" data-k="${k}"><span class="box"></span><span class="st"><i style="background:var(--st-${k})"></i>${label}</span><span class="w">${what}</span></div>`;
+        }).join('');
+        $('gsum').innerHTML = v.grants.length
+          ? `<b>${v.grants.length}</b> of 9 statuses granted`
+          : 'No grants: it moves only its own cards and the cards of agents it leads.';
+        const dirty = state.draft && !same(state.draft, state.saved);
+        $('foot').hidden = !dirty;
+        $('savedBadge').querySelector('span').hidden = !!dirty;
+      }
+      function edit(fn) {
+        const d = state.draft
+          ? { ...state.draft, grants: [...state.draft.grants] }
+          : { ...state.saved, grants: [...state.saved.grants] };
+        fn(d);
+        state.draft = d;
+        render();
+      }
+      function load(s) {
+        const p = PRESETS[s];
+        state = {
+          agent: p.agent,
+          tab: p.tab || 'board',
+          saved: { ...p.saved, grants: [...p.saved.grants] },
+          draft: p.draft ? { ...p.draft, grants: [...p.draft.grants] } : null,
+        };
+        document
+          .querySelectorAll('#states button')
+          .forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.s === s)));
+        render();
+      }
+      $('states').addEventListener('click', (e) => {
+        const b = e.target.closest('button[data-s]');
+        if (b) load(b.dataset.s);
+      });
+      document.querySelectorAll('.seg').forEach((seg) =>
+        seg.addEventListener('click', (e) => {
+          const b = e.target.closest('button');
+          if (b) edit((d) => (d[seg.dataset.key] = b.dataset.v));
+        }),
+      );
+      const toggle = (k) =>
+        edit((d) => {
+          d.grants = d.grants.includes(k) ? d.grants.filter((x) => x !== k) : [...d.grants, k];
+        });
+      $('grants').addEventListener('click', (e) => {
+        const g = e.target.closest('.g');
+        if (g) toggle(g.dataset.k);
+      });
+      $('grants').addEventListener('keydown', (e) => {
+        const g = e.target.closest('.g');
+        if (g && (e.key === ' ' || e.key === 'Enter')) {
+          e.preventDefault();
+          toggle(g.dataset.k);
+        }
+      });
+      document.querySelectorAll('button.tab').forEach((t) =>
+        t.addEventListener('click', () => {
+          state.tab = t.dataset.tab;
+          render();
+        }),
+      );
+      $('discard').addEventListener('click', () => {
+        state.draft = null;
+        render();
+      });
+      $('save').addEventListener('click', () => {
+        state.saved = state.draft;
+        state.draft = null;
+        render();
+      });
+      load('saved');
+    </script>
+  </body>
 </html>
