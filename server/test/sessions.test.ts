@@ -1772,6 +1772,54 @@ describe('relevance-triggered rules', () => {
     },
     LIVENESS,
   );
+  // Medium tier. Bug caught: a turn the pick left to start, because the running one ended during it,
+  // working in the folder the session had when the message arrived, not the one its own agent
+  // moved it to meanwhile (change_project), so the agent's next work lands in the project it left.
+  test(
+    'a turn started after the pick works in the folder the session was moved to meanwhile',
+    async () => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const { default: Project } = await import('../database/models/Project');
+        const { default: AgentProject } = await import('../database/models/AgentProject');
+        const { default: Session } = await import('../database/models/Session');
+        const otherId = await h.newProject(u.user, 'Other');
+        await AgentProject.create({ agentId: u.agentId, projectId: otherId, userId: u.user });
+        const folderOf = async (id: number): Promise<string> =>
+          (await Project.findByPk(id))?.workspacePath ?? '';
+        const { sessionId, turn } = await heldSession(socket, u);
+        pickWith = async () => {
+          // the running turn's agent moves its session, and the turn ends, while the pick runs
+          await Session.update(
+            { projectId: otherId, noProject: false },
+            { where: { id: sessionId } },
+          );
+          turn.release();
+          await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+          return { ruleIds: [], model: null, usage: null };
+        };
+        const before = socket.received.length;
+        socket.send({ type: 'send', sessionId, text: 'carry on over there' });
+        await socket.next(
+          (m) =>
+            m.type === 'turnEnd' &&
+            m.sessionId === sessionId &&
+            socket.received
+              .slice(before)
+              .filter((x) => x.type === 'turnEnd' && x.sessionId === sessionId)
+              .indexOf(m) === 1,
+        );
+        const [first, second] = runsOf(sessionId);
+        expect(first?.options.cwd).toBe(await folderOf(u.projectId));
+        expect(second?.options.cwd).toBe(await folderOf(otherId));
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
   describe('a message sent with interrupt', () => {
     // The session events after `before` that belong to the session, by type.
     const typesAfter = (client: SocketClient, sessionId: string, before: number): Array<string> =>

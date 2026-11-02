@@ -54,9 +54,12 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * session runs under that title.
  *
  * A continued session is looked up among the user's own; any other id, someone else's included,
- * answers the same notFound. It always runs the agent and project it was started with: nothing in
- * the message can point it elsewhere. The launch is checked again, so a project detached from the
- * agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
+ * answers the same notFound. It always runs the agent it was started with, in the project its row
+ * names: nothing in the message can point it elsewhere, and the row changes only when the
+ * session's own agent, given the change_project tool, moves it (hubProject.ts), to a project
+ * attached to that agent or to no project. The row is read again each time a turn is prepared, so a
+ * turn starts where the session was last moved to. The launch is checked again, so a project
+ * detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
  * still running goes into that turn (turns.ts).
  *
  * A new session may also name no project (projectId null): it is stored with projectId null and
@@ -596,11 +599,12 @@ const continueSession = async (
 ): Promise<string> =>
   inSessionOrder(userId, sessionId, async () => {
     const session = await ownedSession(userId, sessionId);
-    const { agentId, noProject } = session;
+    const { agentId } = session;
     if (agentId === null) throw gone();
     const agent = await findAgent(userId, agentId);
-    const cwd = await sessionCwd(userId, agentId, session);
-    if (cwd === null) throw gone();
+    // checked now so a session that cannot run is refused before anything is sent; the folder a
+    // turn actually runs in is worked out again when the turn is prepared (below)
+    if ((await sessionCwd(userId, agentId, session)) === null) throw gone();
     if (mode !== undefined && mode !== session.mode) {
       await session.update({ mode });
       publishSessionUpdated(userId, session.id);
@@ -614,9 +618,15 @@ const continueSession = async (
     const rules = await loadRelevanceRules(agent);
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
-    // here when none is running, or after the pick if the running one ended meanwhile.
-    const prepare = async (): Promise<StartTurn> =>
-      turnStarter(
+    // here when none is running, or after the pick if the running one ended meanwhile. The session's
+    // folder is read from its row each time: the run that ended meanwhile may have moved the
+    // session (change_project), and this turn starts where it was moved to, not where the session
+    // was when this message arrived.
+    const prepare = async (): Promise<StartTurn> => {
+      const current = await ownedSession(userId, sessionId);
+      const cwd = await sessionCwd(userId, agentId, current);
+      if (cwd === null) throw gone();
+      return turnStarter(
         {
           sessionId: session.id,
           accountId: session.accountId,
@@ -636,10 +646,11 @@ const continueSession = async (
           }),
           mode: session.mode,
           emit,
-          scratch: noProject,
+          scratch: current.noProject,
         },
         runner,
       );
+    };
     const ready = runningTurn(session.id) === undefined ? await prepare() : null;
     await handOver(
       {
