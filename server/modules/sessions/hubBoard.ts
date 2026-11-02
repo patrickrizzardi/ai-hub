@@ -5,11 +5,13 @@ import {
   TaskFieldsSchema,
 } from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
+import Session from '../../database/models/Session';
 import { readBoardAs, readTaskAs } from '../board/agentReads';
 import { BoardError } from '../board/errors';
 import { acceptTask, moveTask } from '../board/moves';
 import { createPlan } from '../board/plans';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
+import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watches';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { issuesText } from '../library/errors';
@@ -23,6 +25,11 @@ import { stillGranted } from './hubGrant';
  * grant again first (hubGrant.ts), then asks the board module, which decides what the agent sees
  * and may do (board/visibility.ts, board/permission.ts). Writes publish rowUpdated frames exactly as
  * the owner's do.
+ *
+ * The default watch (board/watches.ts) is applied here, after the write it follows has committed:
+ * accept_task gives it to the accepting session's dispatcher (its parent, the one session that can
+ * address it), and dispatch_agent to an existing session gives it to the caller (watchHeld). It
+ * never fails the call it follows: the accept or the dispatch stands, and a failure is logged.
  *
  * What the board refuses reaches the agent as the tool's error: a card it may not see as "Card not
  * found", a refused move or a stale notes edit as 409 text carrying the card's status and version,
@@ -65,11 +72,38 @@ const guarded = async <T>(
   }
 };
 
+// The default watch, logged rather than thrown (see the header).
+const defaultWatch = async (
+  userId: number,
+  dispatcherId: string | null,
+  cards: () => Promise<ReadonlyArray<{ id: number; planId: number | null }>>,
+): Promise<void> => {
+  if (dispatcherId === null) return;
+  try {
+    await applyDefaultWatch(userId, dispatcherId, await cards());
+  } catch (error) {
+    console.error(`The default watch of session ${dispatcherId} failed`, error);
+  }
+};
+
+const parentOf = async (userId: number, sessionId: string): Promise<string | null> =>
+  (await Session.findOne({ attributes: ['parentSessionId'], where: { id: sessionId, userId } }))
+    ?.parentSessionId ?? null;
+
 export const boardOps = (
   caller: Caller,
 ): Pick<
   HubOps,
-  'boardRead' | 'taskRead' | 'taskAccept' | 'taskMove' | 'taskUpdate' | 'taskCreate' | 'planCreate'
+  | 'boardRead'
+  | 'taskRead'
+  | 'taskAccept'
+  | 'taskMove'
+  | 'taskUpdate'
+  | 'taskCreate'
+  | 'planCreate'
+  | 'taskWatch'
+  | 'taskUnwatch'
+  | 'watchHeld'
 > => {
   const { userId, agentId, sessionId } = caller;
   const actor = { kind: 'agent', agentId, sessionId } as const;
@@ -78,8 +112,15 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__read_board', async () => readBoardAs(userId, agentId, filter)),
     taskRead: async (id) =>
       guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
-    taskAccept: async (id) =>
-      guarded(caller, 'mcp__hub__accept_task', async () => acceptTask(userId, actor, id)),
+    taskAccept: async (id) => {
+      const task = await guarded(caller, 'mcp__hub__accept_task', async () =>
+        acceptTask(userId, actor, id),
+      );
+      await defaultWatch(userId, await parentOf(userId, sessionId), async () =>
+        Promise.resolve([task]),
+      );
+      return task;
+    },
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {
         const { to, reason, blockedBy } = request;
@@ -109,5 +150,10 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__create_plan', async () =>
         createPlan(userId, v.parse(BoardPlanCreateSchema, input)),
       ),
+    taskWatch: async (target) =>
+      guarded(caller, 'mcp__hub__watch', async () => watchAs(userId, agentId, sessionId, target)),
+    taskUnwatch: async (target) =>
+      guarded(caller, 'mcp__hub__unwatch', async () => unwatchAs(userId, sessionId, target)),
+    watchHeld: async (heldBy) => defaultWatch(userId, sessionId, async () => heldCards(heldBy)),
   };
 };

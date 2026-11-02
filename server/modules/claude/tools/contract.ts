@@ -320,6 +320,12 @@ export interface HubOps {
     projectId?: number | null | undefined;
     planFile?: string | null | undefined;
   }) => Promise<BoardPlanView>;
+  // the caller's session's watches; true when the watch was added or removed, false when it
+  // already was or was not there
+  taskWatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
+  taskUnwatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
+  // the caller's default watch on the cards a session it sent work to holds; never rejects
+  watchHeld: (sessionId: string) => Promise<void>;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
@@ -347,7 +353,10 @@ export type OpsMadeElsewhere =
   | 'taskMove'
   | 'taskUpdate'
   | 'taskCreate'
-  | 'planCreate';
+  | 'planCreate'
+  | 'taskWatch'
+  | 'taskUnwatch'
+  | 'watchHeld';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.

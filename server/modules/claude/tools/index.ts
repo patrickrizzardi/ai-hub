@@ -10,6 +10,7 @@ import { answerAgentTool, askAgentTool } from './askAgent';
 import { consultAgentTool } from './consultAgent';
 import { acceptTaskTool, moveTaskTool } from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
+import { unwatchTool, watchTool } from './boardWatch';
 import { createPlanTool, createTaskTool, updateTaskTool } from './boardWrite';
 import { HubToolError } from './contract';
 import type { HubOps } from './contract';
@@ -79,9 +80,11 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__read_task: (ops) => asMember(readTaskTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
+  mcp__hub__unwatch: (ops) => asMember(unwatchTool(ops)),
   mcp__hub__update_task: (ops) => asMember(updateTaskTool(ops)),
   mcp__hub__view_org: (ops) => asMember(viewOrgTool(ops)),
   mcp__hub__wait_for_agents: (ops, limits) => asMember(waitForAgentsTool(ops, limits.waitMs)),
+  mcp__hub__watch: (ops) => asMember(watchTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
   mcp__hub__write_role: (ops) => asMember(writeRoleTool(ops)),
   mcp__hub__write_rule: (ops) => asMember(writeRuleTool(ops)),
@@ -155,6 +158,9 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskUpdate: notForUse,
       taskCreate: notForUse,
       planCreate: notForUse,
+      taskWatch: notForUse,
+      taskUnwatch: notForUse,
+      watchHeld: notForUse,
     },
     limits,
   );

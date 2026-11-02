@@ -92,6 +92,16 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Board Create Plan',
     description: 'Adds a plan that groups cards',
   },
+  mcp__hub__watch: {
+    category: 'board',
+    label: 'Board Watch',
+    description: 'Watches a card or a plan, waking the agent on each status change',
+  },
+  mcp__hub__unwatch: {
+    category: 'board',
+    label: 'Board Unwatch',
+    description: 'Stops watching a card or a plan',
+  },
   mcp__hub__dispatch_agent: {
     category: 'hub',
     label: 'Org Dispatch',

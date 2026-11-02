@@ -31,7 +31,8 @@ export const claudeTools = [
  * along a delegate line, read the org chart, read the owner's agents, roles, rules and runbooks, and
  * propose changes to them that apply only once the owner approves (write_agent, write_rule,
  * write_runbook, write_role; server/modules/library/changes.ts), and work the task board
- * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan;
+ * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan, watch,
+ * unwatch;
  * server/modules/board/). Each
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
@@ -57,9 +58,11 @@ export const hubTools = [
   'mcp__hub__read_task',
   'mcp__hub__resume_agent',
   'mcp__hub__stop_agent',
+  'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',
   'mcp__hub__wait_for_agents',
+  'mcp__hub__watch',
   'mcp__hub__write_agent',
   'mcp__hub__write_role',
   'mcp__hub__write_rule',
@@ -87,8 +90,10 @@ export const attachedHubTools = [
   'mcp__hub__read_rule',
   'mcp__hub__read_runbook',
   'mcp__hub__read_task',
+  'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',
+  'mcp__hub__watch',
   'mcp__hub__write_agent',
   'mcp__hub__write_role',
   'mcp__hub__write_rule',

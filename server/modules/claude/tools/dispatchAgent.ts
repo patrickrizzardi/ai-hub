@@ -96,6 +96,8 @@ export const dispatchAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof in
     if (typeof request === 'string') return toolText(`Dispatch refused: ${request}`, true);
     try {
       const { sessionId } = await ops.dispatch(request);
+      // a session sent more work that holds a card is watched by its dispatcher (board/watches.ts)
+      if ('sessionId' in request) await ops.watchHeld(sessionId);
       // _meta is for the hub, never sent to the model: the session a reloaded transcript names as
       // this call's child (claude/toolEvents.ts)
       return { ...toolText(`sessionId: ${sessionId}`), _meta: { [CHILD_SESSION_META]: sessionId } };

@@ -24,6 +24,8 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__update_task',
   'mcp__hub__create_task',
   'mcp__hub__create_plan',
+  'mcp__hub__watch',
+  'mcp__hub__unwatch',
 ];
 
 const refusedBy = (tool: AttachedTool): string => {
