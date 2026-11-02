@@ -1316,3 +1316,16 @@
   that session; the card shows inProgress on the board, so the owner can see it and move it.
 - **Trigger** — Any report of a dispatcher left waiting with its worker's card still inProgress, or
   the next change to the gate's failure handling.
+
+## The plan page: plans, artifacts and notes as linked pages in the hub
+
+- **What** — Patrick wants a plan page in the hub, "kind of like your artifact builder", where plans,
+  artifacts and notes each have their own page, are linked, and "are mechanically in sync all the
+  time as tasks get checked off". The board already stores plans in `boardPlans` with a markdown
+  `body`, and status flows one way (the plan holds intent, the board holds state), so the page reads
+  live card status rather than writing it.
+- **Why deferred** — It is its own deliverable with its own approved design; the task board ships
+  first and lays the table the page is written against.
+- **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
+  rows only; nobody can read a plan beside its live cards in one view.
+- **Trigger** — The task board landing on main, or the planning tool's work starting.

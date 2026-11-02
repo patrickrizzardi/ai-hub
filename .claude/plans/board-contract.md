@@ -20,7 +20,9 @@ All rows are owned by `userId`, with the composite `("id","userId")` key and sam
 keys, as in migration 50.
 
 **boardPlans**: `id`, `userId`, `projectId` (null, SET NULL), `title`, `status` (one of the
-statuses above), `planFile` (text, null), `version` (int, starts 1), `createdAt`, `updatedAt`.
+statuses above), `body` (markdown, default ''), `version` (int, starts 1), `createdAt`,
+`updatedAt`. Plans live in the database, never as files; the board list carries plans without
+their body, and `GET /plans/:id` returns the body.
 
 **tasks**
 
@@ -76,7 +78,8 @@ handling parked cards).
   asks for it.
 - `POST /tasks/:id/todos`, `PATCH /todos/:id`, `DELETE /todos/:id` manage the checklist and return
   the todo (the delete returns `{ id, taskId }`).
-- `POST /plans`, `PATCH /plans/:id` (`{ version, ... }`) return the plan.
+- `GET /plans/:id` returns one plan with its body. `POST /plans`, `PATCH /plans/:id`
+  (`{ version, ... }`, body included) return the plan.
 - `GET` and `PUT /board/grants`: the boardGrants rows. The Library editor for them waits for its
   own approved mockup after the board ships; until then no agent holds a grant.
 
@@ -115,7 +118,11 @@ one of these holds:
   dependents and wakes their watchers. Nothing moves.
 - **Parked trigger:** a `cardDone` trigger fires when its card reaches done. The parked card moves
   to backlog with `triggerFiredAt` set.
-- **History:** every status change writes one taskEvents row.
+- **History:** every status change writes one taskEvents row; a move's reason is its note.
+- **Answering a wait:** when the owner moves a `blockedBy: patrick` card out of blocked, the session
+  that moved it into blocked gets it back (`acceptedSessionId`, when that session still exists
+  and runs the assignee's agent and the card goes to inProgress) and is woken with the owner's
+  reason as the answer, whether or not it watches the card. Watchers are woken as usual.
 
 ## Hub tools (attach-granted: Patrick ticks them per agent in the Library)
 

@@ -20,7 +20,7 @@ here is not in scope.
 - Plans fit the board as a header or swimlane. A plan is a document that creates cards when it is
   activated.
 - Plan sync is one direction: the plan holds intent, the board holds state. Status never writes
-  back into a plan file; the plan view reads live status off the board. A quick plan is an op
+  back into a plan; the plan view reads live status off the board. A quick plan is an op
   order with one phase, or a bare task list.
 - The board has one fixed status vocabulary. A view chooses which statuses to show. Different
   board styles are views over the same data, never separate data. Sprint and other styles are
@@ -29,8 +29,8 @@ here is not in scope.
 ## Hierarchy
 
 - Three kinds of item: plan, task (the card), todo (a worker's own steps).
-- A plan is a light row until the planning tool exists: title, optional project, status, optional
-  link to a plan file (as the mockup shows). Leads and the chief of staff create plans with a
+- Plans live in the database, never as files (Patrick): a plan row holds title, optional project,
+  status and a markdown body. A plan page in the hub, linked to artifacts and notes, is later work. Leads and the chief of staff create plans with a
   board tool.
 - Todos hang off a task and show as a live checklist on the open card, not as a third board
   level (mockup direction A, `docs/mockups/task-board.html`).
