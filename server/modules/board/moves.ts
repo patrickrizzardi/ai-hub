@@ -24,7 +24,8 @@ import { assertSees } from './visibility';
  * (visibility.ts), refuses a stale `version` (409 with the current card;
  * `version` is optional so an agent, which reads the latest row inside the lock, may omit it),
  * asks assertMoveAllowed (permission.ts) whether the actor may make the move, refuses a move to the
- * status the card is in and, for queued to inProgress, one while a dependency is not at the gate
+ * status the card is in and any move into inProgress (an accept, an unblock, the owner's) while a
+ * dependency is not at the gate
  * (hubSettings.taskDependencyGate), then moves the card, bumps its version, writes its history
  * line and applies the side effects (write.ts applySideEffects). Every card it changed is
  * published as a rowUpdated after the commit.
@@ -64,7 +65,7 @@ const performMove = async (
     if (request.to === 'blocked' && reason === '') {
       throw new BoardError('A blocked card needs a reason', 'invalid');
     }
-    if (from === 'queued' && request.to === 'inProgress') {
+    if (request.to === 'inProgress') {
       const unmet = await unmetDependencies(write, task.id, gate);
       if (unmet.length > 0) {
         throw await taskConflict(

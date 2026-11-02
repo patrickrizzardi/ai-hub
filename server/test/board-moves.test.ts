@@ -92,6 +92,26 @@ describe('the dependency gate on queued to inProgress', () => {
   });
 });
 
+describe('the dependency gate on every move into inProgress', () => {
+  // Bug caught: the gate checking only queued to inProgress, so the owner's backlog start or an
+  // unblock puts a card in progress while a dependency is short (and a blocked card with a short
+  // dependency walks back in).
+  test.each<[string, TaskStatus]>([
+    ['the owner starts a backlog card', 'backlog'],
+    ['an unblock', 'blocked'],
+    ['a move back from needsReview', 'needsReview'],
+  ])('%s while a dependency is short is refused', async (_name, from) => {
+    const user = await h.newUser();
+    const dependency = await card(user);
+    const dependent = await card(user, { dependsOn: [dependency.id] });
+    if (from !== 'backlog') await put(user, dependent.id, from);
+    await expect(put(user, dependent.id, 'inProgress')).rejects.toMatchObject({
+      kind: 'conflict',
+      current: { id: dependent.id, status: from },
+    });
+  });
+});
+
 describe('version and refused moves', () => {
   // Bug caught: a stale write overwriting a newer one, a 409 that does not carry the row the client
   // needs, a refused move that still wrote a history line or bumped the version, a blocked card
@@ -229,6 +249,18 @@ describe('the parked cardDone trigger', () => {
       actorKind: 'hub',
       actorName: 'Hub',
     });
+  });
+
+  // Bug caught: a trigger set on a card that is already done never firing (nothing will move that
+  // card to done again), so the parked card waits forever.
+  test('a trigger on a card that is already done fires as it is set', async () => {
+    const user = await h.newUser();
+    const waitedOn = await put(user, (await card(user)).id, 'done');
+    const parked = await parkedOn(user, waitedOn.id);
+    expect(parked).toMatchObject({ status: 'backlog' });
+    expect(parked.triggerFiredAt).not.toBeNull();
+    const history = await h.api(user, 'GET', `/api/v1/tasks/${parked.id}/history`);
+    expect(history.json.at(-1)).toMatchObject({ toStatus: 'backlog', actorKind: 'hub' });
   });
 
   // Bug caught: the same trigger firing again when its card is reopened and finished a second time.
