@@ -3,6 +3,7 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
+import Project from '../../database/models/Project';
 import Role from '../../database/models/Role';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
@@ -13,12 +14,15 @@ import type {
   LibraryChangeKind,
   LibraryChangeOperation,
   LibraryDeleteImpact,
+  ProjectChangeFields,
   RuleChangeFields,
   RunbookChangeFields,
 } from '../../../shared/validation/LibraryChange';
+import { ProjectUpdateSchema } from '../../../shared/validation/Project';
 import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
 import { RoleInputSchema } from '../../../shared/validation/Role';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
+import { findProject, updateProject } from '../projects/projects';
 import { isAgentLive } from '../sessions/liveAgents';
 import { pushAgents } from './agentStatus';
 import { assertOwned, deleteAgent, saveAgent, updateAgent, viewsOf } from './agents';
@@ -29,10 +33,12 @@ import { deleteRole, findRole, renameRole, roleDeleteImpact, saveRole } from './
 import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runbooks';
 
 /*
- * The four kinds of library item a change request is about, each through its own module
- * (agents.ts, rules.ts, runbooks.ts, roles.ts): how its fields are read and checked, how a create or
- * an update is applied, how an approved delete removes it and what that takes away, and how the
- * changed row is pushed. changes.ts decides when each runs.
+ * The five kinds of item a change request is about, each through its own module (agents.ts,
+ * rules.ts, runbooks.ts, roles.ts, projects/projects.ts): how its fields are read and checked, how a
+ * create or an update is applied, how an approved delete removes it and what that takes away, and
+ * how the changed row is pushed. changes.ts decides when each runs. A project is only ever an
+ * update of its description (write_project): its spec refuses a create, never deletes, and keeps
+ * the name it reads.
  */
 
 export const conflict = (message: string): LibraryError => new LibraryError(message, 'conflict');
@@ -179,6 +185,12 @@ const nameTakenIn =
       )
     ).length > 0;
 
+// A project's update with both fields required: a merged project change always carries both.
+const ProjectChangeSchema = v.required(ProjectUpdateSchema);
+
+const notByRequest = (what: string): LibraryError =>
+  conflict(`A project is never ${what} by request: that stays the owner's.`);
+
 export const specs: Record<LibraryChangeKind, KindSpec> = {
   agent: {
     current: async (userId, id, transaction, lock) => {
@@ -295,6 +307,42 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     },
     remove: async (userId, id, transaction) => deleteRole(userId, id, transaction),
     impact: async (userId, id) => ({ kind: 'role', ...(await roleDeleteImpact(userId, id)) }),
+  },
+  project: {
+    current: async (userId, id, transaction, lock) => {
+      const row = await Project.findOne({ where: { id, userId }, ...lockOf(transaction, lock) });
+      return row === null ? null : { name: row.name, description: row.description };
+    },
+    // the description is all a request gives; the name is the project's own, carried unchanged
+    merge: (base, given) => ({
+      ...base,
+      ...defined({ description: given['description'] }),
+    }),
+    validate: (operation, input) => {
+      if (operation !== 'update') throw notByRequest('created');
+      const { name, description } = v.parse(ProjectChangeSchema, input);
+      return { name, description };
+    },
+    // a description links to nothing
+    owned: async () => Promise.resolve(),
+    // the name never changes, so it is never taken
+    nameTaken: async () => Promise.resolve(false),
+    apply: async (userId, targetId, fields, transaction) => {
+      if (targetId === null) throw notByRequest('created');
+      const { name, description } = fields as ProjectChangeFields;
+      return (await updateProject(userId, targetId, { name, description }, transaction)).id;
+    },
+    push: async (userId, id) => {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'project',
+        row: (await findProject(userId, id)).get({ plain: true }),
+      });
+    },
+    // libraryChanges_project_update_only (migration 56) keeps a project delete request out of the
+    // table, and no tool proposes one
+    remove: async () => Promise.reject(notByRequest('deleted')),
+    impact: async () => Promise.reject(notByRequest('deleted')),
   },
 };
 

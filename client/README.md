@@ -85,7 +85,8 @@ line and a chevron mean. Running reads every session over GET, keeps it live fro
 session rows (the Sessions page's cache) and `flow` messages, and takes a `projectId` to show one
 project's trees, which is how the Projects page will reuse it. `/library` edits agents, rules and runbooks. `/inbox` is the Inbox: the library changes agents propose
 with their write and delete tools (a new or changed agent, rule or runbook, a new role or a role's
-new name, or deleting any of them; a delete shows what it takes away and approves as Delete),
+new name, or deleting any of them; a delete shows what it takes away and approves as Delete; a
+project's new one-line description, the one project edit an agent may propose),
 newest first, with what is decided folded below. Each is read as a diff
 (`features/inbox/logic` works out the changed fields and the line diff in the browser) and approved,
 which applies it, or rejected with a note the agent reads. A request whose item changed since is

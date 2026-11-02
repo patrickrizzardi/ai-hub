@@ -101,15 +101,18 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
   ],
   // a role has only its name: who holds it is set on the agents, rules and runbooks
   role: [{ key: 'name', label: 'Name', shape: 'text' }],
+  // a request sets a project's description only; its name names the project in the header
+  project: [{ key: 'description', label: 'Description', shape: 'text' }],
 };
 
-/** The long text each kind keeps beside its other fields, shown as a diff; a role has none. */
+/** The long text each kind keeps beside its other fields, shown as a diff; a role and a project have none. */
 const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label: string } | null> =
   {
     agent: { key: 'definition', label: 'Definition' },
     rule: { key: 'content', label: 'Content' },
     runbook: { key: 'content', label: 'Content' },
     role: null,
+    project: null,
   };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */

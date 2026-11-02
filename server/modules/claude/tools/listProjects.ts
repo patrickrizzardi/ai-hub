@@ -7,11 +7,12 @@ import type { HubOps, LibraryProjectEntry } from './contract';
  * status and where it lives, read through the projects module (sessions/hubLibrary.ts). An agent
  * choosing a project to dispatch into, or a project for an agent's projectIds (write_agent), reads
  * the ids here. Granted by attaching it to the agent (shared/validation/Claude.ts
- * attachedHubTools). Changes nothing, and no hub tool creates or edits a project.
+ * attachedHubTools). Changes nothing; write_project proposes a new description, the one edit an
+ * agent may propose, and no hub tool creates a project or changes anything else about one.
  */
 
 export const LIST_PROJECTS_DESCRIPTION =
-  "List the owner's projects: each one's projectId, name, one-line description, status and where it lives (its GitHub address, its workspace folder, or both). Only a ready project can be launched in: one still cloning, or whose clone failed, is refused. Use it to pick the project for a dispatch_agent call or the projectIds of an agent (write_agent). Read-only: it changes nothing, and no tool creates or edits a project; the owner does.";
+  "List the owner's projects: each one's projectId, name, one-line description, status and where it lives (its GitHub address, its workspace folder, or both). Only a ready project can be launched in: one still cloning, or whose clone failed, is refused. Use it to pick the project for a dispatch_agent call or the projectIds of an agent (write_agent). Read-only: it changes nothing. To propose a new description for a project, use write_project, which waits for the owner's approval; no tool creates a project or changes anything else about one, the owner does.";
 
 const inputSchema = {};
 

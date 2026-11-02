@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { LibraryChangeKind } from '../../../../shared/validation/LibraryChange';
+import type { LibraryDeletableKind } from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
@@ -41,7 +41,7 @@ const roleInput = { roleId: idOf('role'), reason };
 
 const submit = async (
   ops: HubOps,
-  kind: LibraryChangeKind,
+  kind: LibraryDeletableKind,
   targetId: number,
   why: string,
 ): Promise<ToolText> => {

@@ -1,5 +1,8 @@
 import * as v from 'valibot';
-import type { LibraryChangeKind } from '../../../shared/validation/LibraryChange';
+import type {
+  LibraryChangeKind,
+  LibraryDeletableKind,
+} from '../../../shared/validation/LibraryChange';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { proposeChange, proposeDelete } from '../library/changes';
@@ -7,7 +10,7 @@ import { issuesText, LibraryError } from '../library/errors';
 import { stillGranted } from './hubGrant';
 
 /*
- * The hub operations behind write_agent, write_rule, write_runbook and write_role
+ * The hub operations behind write_agent, write_rule, write_runbook, write_role and write_project
  * (claude/tools/writeLibrary.ts), and behind delete_agent, delete_rule, delete_runbook and
  * delete_role (deleteLibrary.ts, library/changes.ts proposeDelete),
  * bound to the calling session's user, agent and session, which become the request's owner and
@@ -27,9 +30,11 @@ const TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
   rule: 'mcp__hub__write_rule',
   runbook: 'mcp__hub__write_runbook',
   role: 'mcp__hub__write_role',
+  project: 'mcp__hub__write_project',
 };
 
-const DELETE_TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
+// a project has no delete tool: it is never deleted by request
+const DELETE_TOOL: Record<LibraryDeletableKind, Parameters<typeof stillGranted>[1]> = {
   agent: 'mcp__hub__delete_agent',
   rule: 'mcp__hub__delete_rule',
   runbook: 'mcp__hub__delete_runbook',
