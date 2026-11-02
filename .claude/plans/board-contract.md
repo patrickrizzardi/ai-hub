@@ -60,7 +60,7 @@ handling parked cards).
 
 - `agents.defaultWatch` (`task` | `plan`, default `task`)
 - `agents.boardScope` (`reach` | `all`, default `reach`)
-- `hubSettings.taskDependencyGate` (`done` | `inReview` | `needsReview`, default `done`)
+- `hubSettings.taskDependencyGate` (`done` | `inReview` | `needsReview`; null means `done`)
 
 ## REST (`/api/v1`, owner)
 
@@ -134,6 +134,12 @@ Tools act as the caller (`HubContext`). A version is not required from agents, a
 the latest row inside the locked write, with one exception: `update_task` with `notes` requires the
 version the agent last read, and a mismatch is refused with the current row, so neither writer
 silently overwrites the other's notes.
+
+**Assignee and dependencies.** These two fields decide who may move a card and when, so an agent
+changes them only as a lead: `assignedAgentId` only when its delegate reach covers both the current
+assignee (if any) and the new one, and `dependsOn` only when its delegate reach covers the card's
+assignee (or it created the still-unassigned card), naming only cards it already sees. An
+assignee never edits its own card's `dependsOn`. The same rules bind `create_task`.
 
 **Visibility.** With `boardScope: reach`, the caller sees cards it created, cards assigned to it, their dependencies,
 cards assigned to agents in its delegate reach, and cards in statuses it holds grants on. With
