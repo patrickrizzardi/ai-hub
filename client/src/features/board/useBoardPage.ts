@@ -2,6 +2,9 @@ import type { TaskStatus, TaskView } from '@shared/validation/Board';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { isWaiting } from '@/lib/cards';
+import { describeFailure } from '@/lib/failure';
+
 import { useAgents, useProjects } from '../library/api/queries';
 import type { Agent, Project } from '../library/api/types';
 import { useBoard, useDependencyGate } from './api/queries';
@@ -14,8 +17,6 @@ import type { BoardScope } from './logic/state';
 import type { CardDrafts } from './useCardDrafts';
 import { useCardDrafts } from './useCardDrafts';
 import { useIsPhone } from './useIsPhone';
-
-import { isWaiting } from '@/lib/cards';
 
 export interface LaneView {
   readonly lane: Lane;
@@ -203,7 +204,10 @@ export const useBoardPage = (): BoardPageModel => {
     scope,
     phone,
     loading: scope === null || board.isPending,
-    failure: board.data === undefined ? (board.error?.message ?? null) : null,
+    failure:
+      board.data === undefined && board.error !== null
+        ? describeFailure(board.error).message
+        : null,
     projects,
     agents: agentsQuery.data ?? [],
     data,
