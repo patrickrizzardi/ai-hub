@@ -2,8 +2,10 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
+import type { SessionsServer } from '@/features/sessions/testServer';
 import {
   childEntry,
+  childId,
   fakeSessionsServer,
   HubHarness,
   rootId,
@@ -21,28 +23,39 @@ const crossId = '77777777-7777-4777-8777-777777777777';
 const loneChiefId = '88888888-8888-4888-8888-888888888888';
 const loneKidId = '99999999-9999-4999-8999-999999999999';
 
-// Bug: a session the hub pushes after load never gets a node and a line on the chart, or a flow
-// message animates the wrong line or the wrong way, so the chart stops showing who is talking to
-// whom, or a session with no project that started the lead is left off the top of its tree, or a
-// run with no project anywhere is left off the chart altogether (seen live). Tier:
-// Medium (the Running view's live feed, one flow through the real tree, HTTP and socket).
-test('a pushed session adds its node and line, and a flow message travels the right line', async () => {
+/**
+ * The Running view on a fresh fake hub, loaded: the lead and the agent it dispatched are drawn.
+ * Each test below owns one contract and opens its own, so none carries the others' pushes and
+ * each stays well inside the suite's 1 second limit when the machine is busy.
+ */
+const openRunning = async (): Promise<{
+  readonly server: SessionsServer;
+  readonly container: HTMLElement;
+  readonly lead: HTMLElement;
+}> => {
   const server = fakeSessionsServer();
   const { container } = render(
     <HubHarness transport={server.transport} entry="/org?view=running">
       <OrgPage />
     </HubHarness>,
   );
+  const lead = await screen.findByRole('button', { name: /^planner.*project lead/ });
+  return { server, container, lead };
+};
+
+// Bug: a session the hub pushes after load never gets a node and a line on the chart, so the
+// chart stops showing who dispatched whom until a reload. Tier: Medium (the Running view's live
+// feed, HTTP and socket).
+test('a pushed session adds its node and line, with no refetch of the list', async () => {
+  const { server, container, lead } = await openRunning();
 
   // the lead and the agent it dispatched, drawn from GET /sessions: one tree, one line, no chevron
-  expect(
-    (await screen.findByRole('button', { name: /^planner.*project lead/ })).textContent,
-  ).toContain('Lead');
+  expect(lead.textContent).toContain('Lead');
   expect(screen.getByRole('button', { name: /^recon, Running$/ })).toBeDefined();
   expect(container.querySelectorAll('[data-line]')).toHaveLength(1);
   expect(container.querySelector('[data-flow]')).toBeNull();
 
-  // a dispatch the hub pushes: its node and its line appear with no refetch of the list
+  // a dispatch the hub pushes: its node and its line appear
   await server.socket.open();
   await server.socket.push({
     type: 'rowUpdated',
@@ -51,60 +64,77 @@ test('a pushed session adds its node and line, and a flow message travels the ri
   });
   expect(screen.getAllByRole('button', { name: /^recon, Running$/ })).toHaveLength(2);
   expect(container.querySelector(`[data-line="${newId}"]`)).not.toBeNull();
+});
 
-  // the task goes down its line, in the delegate colour; the debrief comes back up it, in green
+// Bug: a flow message animates the wrong line or the wrong way, so the chart shows the task
+// going up or the debrief going down. Tier: Medium (the Running view's live feed, socket).
+test('a flow message travels the right line: the task down in the delegate colour, the debrief up in green', async () => {
+  const { server, container } = await openRunning();
+
+  await server.socket.open();
   await server.socket.push({
     type: 'flow',
     fromSessionId: rootId,
-    toSessionId: newId,
+    toSessionId: childId,
     line: 'delegate',
     what: 'message',
   });
-  const down = container.querySelector(`[data-flow="${newId}"]`);
+  const down = container.querySelector(`[data-flow="${childId}"]`);
   expect(down?.getAttribute('data-flow-direction')).toBe('down');
   expect(down?.className).toContain('bg-line-delegate');
   await server.socket.push({
     type: 'flow',
-    fromSessionId: newId,
+    fromSessionId: childId,
     toSessionId: rootId,
     line: 'delegate',
     what: 'debrief',
   });
   const up = container.querySelector('[data-flow-what="debrief"]');
-  expect(up?.getAttribute('data-flow')).toBe(newId);
+  expect(up?.getAttribute('data-flow')).toBe(childId);
   expect(up?.getAttribute('data-flow-direction')).toBe('up');
   expect(up?.className).toContain('bg-ok');
+});
 
-  // a click picks the session and offers its conversation on the Sessions page
-  const pushed = screen
-    .getAllByRole('button', { name: /^recon, Running$/ })
-    .find((node) => node.getAttribute('data-session') === newId);
-  if (pushed === undefined) {
-    throw new Error('the pushed session has no node');
-  }
-  await userEvent.click(pushed);
+// Bug: a click on a node picks the wrong session, or offers no way to its conversation, so the
+// chart cannot lead to what an agent said. Tier: Medium (the Running view's side panel).
+test('a click picks the session and offers its conversation on the Sessions page', async () => {
+  await openRunning();
+
+  const node = screen.getByRole('button', { name: /^recon, Running$/ });
+  expect(node.getAttribute('data-session')).toBe(childId);
+  await userEvent.click(node);
   expect(screen.getByRole('link', { name: /Open in Sessions/ }).getAttribute('href')).toBe(
-    `/sessions?id=${newId}`,
+    `/sessions?id=${childId}`,
   );
+});
+
+// Bug: a session with no project that started the lead is left off the top of its tree, or a run
+// with no project anywhere is left off the chart altogether (seen live). Tier: Medium (the Running
+// view's tree building from pushed rows).
+test('sessions with no project are nodes of their tree, above the lead or on their own', async () => {
+  const { server, container } = await openRunning();
+  await server.socket.open();
 
   // a session with no project that the lead started is a node of its tree, tagged; a lead it
   // dispatched into another project heads that project's tree and is joined to it
-  await server.socket.push({
-    type: 'rowUpdated',
-    kind: 'session',
-    row: sessionEntry(noProjectId, {
-      agentId: 2,
-      projectId: null,
-      noProject: true,
-      title: 'Check the licence',
-      parentSessionId: rootId,
-    }),
-  });
-  await server.socket.push({
-    type: 'rowUpdated',
-    kind: 'session',
-    row: sessionEntry(crossId, { agentId: 3, projectId: 2, parentSessionId: noProjectId }),
-  });
+  await server.socket.pushAll([
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(noProjectId, {
+        agentId: 2,
+        projectId: null,
+        noProject: true,
+        title: 'Check the licence',
+        parentSessionId: rootId,
+      }),
+    },
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(crossId, { agentId: 3, projectId: 2, parentSessionId: noProjectId }),
+    },
+  ]);
   expect(screen.getByRole('button', { name: /^recon, Running, no project$/ })).toBeDefined();
   expect(screen.getAllByRole('button', { name: /^planner.*project lead/ })).toHaveLength(2);
   expect(screen.getByText('claude-v3')).toBeDefined();
@@ -112,46 +142,50 @@ test('a pushed session adds its node and line, and a flow message travels the ri
   expect(container.querySelector(`[data-line="${crossId}"]`)).not.toBeNull();
 
   // a session with no project that dispatched the lead is drawn above it, with a line down to it
-  await server.socket.push({
-    type: 'rowUpdated',
-    kind: 'session',
-    row: sessionEntry(chiefId, {
-      agentId: 1,
-      projectId: null,
-      noProject: true,
-      title: 'Run the week',
-    }),
-  });
-  await server.socket.push({
-    type: 'rowUpdated',
-    kind: 'session',
-    row: sessionEntry(rootId, { parentSessionId: chiefId }),
-  });
+  await server.socket.pushAll([
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(chiefId, {
+        agentId: 1,
+        projectId: null,
+        noProject: true,
+        title: 'Run the week',
+      }),
+    },
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(rootId, { parentSessionId: chiefId }),
+    },
+  ]);
   expect(screen.getByRole('button', { name: /^executor, Running$/ })).toBeDefined();
   expect(container.querySelector(`[data-line="${rootId}"]`)).not.toBeNull();
 
   // a run with no project anywhere: the session that started it stands on the chart, placed, with
   // the no-project agent it dispatched on a line from it
-  await server.socket.push({
-    type: 'rowUpdated',
-    kind: 'session',
-    row: sessionEntry(loneChiefId, {
-      agentId: 1,
-      projectId: null,
-      noProject: true,
-      title: 'Tune the definitions',
-    }),
-  });
-  await server.socket.push({
-    type: 'rowUpdated',
-    kind: 'session',
-    row: sessionEntry(loneKidId, {
-      agentId: 2,
-      projectId: null,
-      noProject: true,
-      parentSessionId: loneChiefId,
-    }),
-  });
+  await server.socket.pushAll([
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(loneChiefId, {
+        agentId: 1,
+        projectId: null,
+        noProject: true,
+        title: 'Tune the definitions',
+      }),
+    },
+    {
+      type: 'rowUpdated',
+      kind: 'session',
+      row: sessionEntry(loneKidId, {
+        agentId: 2,
+        projectId: null,
+        noProject: true,
+        parentSessionId: loneChiefId,
+      }),
+    },
+  ]);
   const lone = screen
     .getAllByRole('button', { name: /^executor, Running$/ })
     .find((node) => node.getAttribute('data-session') === loneChiefId);
