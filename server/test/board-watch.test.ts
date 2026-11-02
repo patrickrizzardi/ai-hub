@@ -34,10 +34,11 @@ const runs: Array<Run> = [];
 
 // A run stays open until release(name): one whose text starts `GATE <name>`, or the next run of a
 // session holdNext named.
-const gates = new Map<string, () => void>();
+type Ending = 'ok' | 'cancelled' | 'error';
+const gates = new Map<string, (ending: Ending) => void>();
 const nextHolds = new Map<string, string>();
-const release = (name: string): void => {
-  gates.get(name)?.();
+const release = (name: string, ending: Ending = 'ok'): void => {
+  gates.get(name)?.(ending);
 };
 const holdNext = (sessionId: string, name: string): void => {
   nextHolds.set(sessionId, name);
@@ -50,20 +51,22 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
   const text = newestText(prompt);
   const run: Run = { sessionId: session.id, prompt: text, options, sent: [], finished: false };
   runs.push(run);
-  const ended = Promise.withResolvers<boolean>();
+  const ended = Promise.withResolvers<Ending>();
   const gate = /^GATE (\S+)/.exec(text)?.[1] ?? nextHolds.get(session.id);
   nextHolds.delete(session.id);
-  if (gate === undefined) ended.resolve(false);
-  else gates.set(gate, () => ended.resolve(false));
+  if (gate === undefined) ended.resolve('ok');
+  else gates.set(gate, (ending) => ended.resolve(ending));
   const done = (async () => {
     await Bun.sleep(5);
-    const cancelled = await ended.promise;
+    const ending = await ended.promise;
+    const cancelled = ending === 'cancelled';
+    const isError = ending === 'error';
     run.finished = true;
     const reply = `done: ${text.slice(0, 40)}`;
     emit({
       type: 'turnEnd',
       resultUuid: crypto.randomUUID(),
-      isError: false,
+      isError,
       cancelled,
       terminalReason: null,
       undelivered: [],
@@ -75,7 +78,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
     return {
       blocks: [{ kind: 'answer' as const, text: reply }],
       resultUuid: crypto.randomUUID(),
-      isError: false,
+      isError,
       cancelled,
       terminalReason: null,
       turnUsd: 0,
@@ -96,7 +99,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       return crypto.randomUUID();
     },
     cancel: () => {
-      ended.resolve(true);
+      ended.resolve('cancelled');
     },
     done,
   };
@@ -198,7 +201,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  for (const open of gates.values()) open();
+  for (const open of gates.values()) open('ok');
   await h.stop();
 }, 60_000);
 
@@ -307,6 +310,61 @@ describe('watching', () => {
     expect(runsOf(workerId)).toHaveLength(2);
     release('watch-l');
     await settled(lead.sessionId, 1);
+  });
+});
+
+// A lead running under a gate, and the worker it dispatched under `workerGate`, started along the
+// tools' own path so the lead is the worker's dispatcher.
+const leadAndWorker = async (
+  leadGate: string,
+  workerGate: string,
+): Promise<{ lead: Run; leadCall: Call; worker: Run; workerId: string }> => {
+  const lead = await startOwn(w.leadId, `GATE ${leadGate} lead`);
+  const leadCall = toolsOf(lead);
+  const workerId = /^sessionId: (\S+)$/.exec(
+    await leadCall('dispatch_agent', {
+      agentId: w.workerId,
+      projectId: w.project,
+      text: `GATE ${workerGate} build it`,
+    }),
+  )?.[1];
+  if (workerId === undefined) throw new Error('not dispatched');
+  return { lead, leadCall, worker: await until(() => runsOf(workerId)[0]), workerId };
+};
+
+describe('the settle report of a watched card', () => {
+  // Medium tier. Bug caught: a run that failed after moving its card being taken for good news
+  // because the watch already woke the dispatcher, so the lead never hears the worker failed.
+  test('a failed run after a move still reports to its dispatcher', async () => {
+    const card = await queuedCard('Fail after move');
+    const { lead, worker, workerId } = await leadAndWorker('fail-l', 'fail-w');
+    const call = toolsOf(worker);
+    await call('accept_task', { id: card });
+    await call('move_task', { id: card, to: 'needsReview', reason: 'ready' });
+    await until(() => (lead.sent.length > 0 ? true : undefined));
+    release('fail-w', 'error');
+    await until(() => (lead.sent.length > 1 ? true : undefined));
+    expect(lead.sent[0]).toContain('moved from inProgress to needsReview');
+    expect(lead.sent[1]).toContain(workerId);
+    expect(lead.sent[1]).not.toContain('moved from');
+    release('fail-l');
+  });
+
+  // Medium tier. Bug caught: a worker the owner stopped while holding a card telling nobody, so the
+  // card sits inProgress with a dead holder and its dispatcher never hears.
+  test('a cancelled worker holding a card reports to its dispatcher', async () => {
+    const card = await queuedCard('Stopped holding');
+    const { lead, worker, workerId } = await leadAndWorker('stop-l', 'stop-w');
+    await toolsOf(worker)('accept_task', { id: card });
+    const socket = h.connect(w.user);
+    await socket.opened;
+    socket.send({ type: 'cancel', sessionId: workerId });
+    const [report] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
+    expect(report).toContain(workerId);
+    expect(report).toContain('stopped');
+    expect((await Task.findByPk(card))?.status).toBe('inProgress');
+    await socket.close();
+    release('stop-l');
   });
 });
 

@@ -1,6 +1,5 @@
 import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
-import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
 import { blockUnfinished } from '../board/moves';
 import { sightsOf, watchersOf } from '../board/watches';
@@ -23,9 +22,9 @@ import type { SettledHow } from './reports';
  * watching a card it changed, through the card or its plan (board/watches.ts), and whose agent sees
  * the card then, gets one message for the write, a line per change: a status change from any actor
  * (the owner, an agent, the hub), or a card flagged by a dependency's drop. The session that made
- * the change is not woken by it. When the session that held a changed card is busy, whether the
- * wake-up reached that session's dispatcher (its parent) is noted for its next settle
- * (reports.ts noteWatchWake), which then spares the dispatcher the report.
+ * the change is not woken by it. When the session that held a changed card is busy, the sessions
+ * those wake-ups were confirmed sent to (the send resolved) are noted for its next settle
+ * (reports.ts noteWatchWake), which spares the report only to a dispatcher among them.
  *
  * The end-of-task gate: when a session settles still holding cards (reports.ts onSettledHolding),
  * the hub asks it once to set a status. If it settles again with a card it was asked about still
@@ -113,7 +112,8 @@ const agentNames = async (
   return new Map(agents.map((agent) => [agent.id, agent.name]));
 };
 
-// Wakes the watchers; answers the cards each woken session was sent, by session.
+// Wakes the watchers; answers the cards each session was sent, by session, once those sends have
+// resolved. A send that failed leaves its session out: it was not confirmed woken.
 const wake = async (
   userId: number,
   changes: ReadonlyArray<BoardChange>,
@@ -139,32 +139,32 @@ const wake = async (
       lines.set(watcher.sessionId, own);
     }
   }
-  for (const [sessionId, own] of lines) {
-    sendHubMessage(userId, sessionId, boardWakeMessage(own), null).catch(
-      failed(`Waking session ${sessionId} with a board change failed`),
-    );
-  }
-  return new Map([...lines].map(([sessionId, own]) => [sessionId, new Set(own.map((l) => l.id))]));
+  const sent = await Promise.all(
+    [...lines].map(async ([sessionId, own]) => {
+      try {
+        await sendHubMessage(userId, sessionId, boardWakeMessage(own), null);
+        return [sessionId, new Set(own.map((line) => line.id))] as const;
+      } catch (error) {
+        failed(`Waking session ${sessionId} with a board change failed`)(error);
+        return null;
+      }
+    }),
+  );
+  return new Map(sent.filter((entry) => entry !== null));
 };
 
-// Whether the wake-ups reached the dispatcher of the session that held a changed card.
-const reachedDispatcher = async (
-  userId: number,
-  heldBy: string,
+// The sessions a wake-up for any of these cards was confirmed sent to.
+const wokenFor = async (
   cards: ReadonlyArray<number>,
   woken: Promise<Map<string, Set<number>>>,
-): Promise<boolean> => {
-  const [sent, holder] = await Promise.all([
-    woken,
-    Session.findOne({ attributes: ['parentSessionId'], where: { id: heldBy, userId } }),
-  ]);
-  const parent = holder?.parentSessionId ?? null;
-  if (parent === null) return false;
-  return cards.some((id) => sent.get(parent)?.has(id) === true);
-};
+): Promise<Set<string>> =>
+  new Set(
+    [...(await woken)]
+      .filter(([, sent]) => cards.some((id) => sent.has(id)))
+      .map(([sessionId]) => sessionId),
+  );
 
 const noteHolders = (
-  userId: number,
   changes: ReadonlyArray<BoardChange>,
   woken: Promise<Map<string, Set<number>>>,
 ): void => {
@@ -173,12 +173,7 @@ const noteHolders = (
     if (change.kind !== 'moved' || change.heldBy === null) continue;
     held.set(change.heldBy, [...(held.get(change.heldBy) ?? []), change.taskId]);
   }
-  for (const [heldBy, cards] of held) {
-    noteWatchWake(
-      heldBy,
-      reachedDispatcher(userId, heldBy, cards, woken).catch(() => false),
-    );
-  }
+  for (const [heldBy, cards] of held) noteWatchWake(heldBy, wokenFor(cards, woken));
 };
 
 let watching = false;
@@ -190,7 +185,7 @@ export const watchTaskBoard = (): void => {
   onBoardChanges((userId, changes) => {
     const woken = wake(userId, changes);
     woken.catch(failed(`Waking the watchers of user ${userId} failed`));
-    noteHolders(userId, changes, woken);
+    noteHolders(changes, woken);
   });
   onSettledHolding(gate);
 };

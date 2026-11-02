@@ -430,15 +430,15 @@ const sendResolved = async (
 ): Promise<{ sessionId: string }> => {
   // the hub's report of the dispatched session's work comes back to this caller
   const wakeCaller = {
+    to: ctx.sessionId,
     wake: (report: AgentReport): void => {
       toCaller(ctx, wakeUpMessage(report), report.sessionId).catch((error: unknown) => {
         console.error(`Waking session ${ctx.sessionId} with a report failed`, error);
       });
     },
   };
-  // This attach travels down into the dispatched session's own hub tools, where the session it
-  // dispatches in turn is attached through it as well. Only the session it was made for reports to
-  // this caller; a grandchild's report goes to its own dispatcher, not up to this one.
+  // This attach travels down into the dispatched session's hub tools, so what that one dispatches
+  // is attached through it too. Only its own session reports here; a grandchild's goes elsewhere.
   let bound: string | null = null;
   const attach = (sessionId: string): Emit => {
     bound ??= sessionId;

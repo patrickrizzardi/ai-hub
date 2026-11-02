@@ -32,6 +32,11 @@ import type { TurnEnded } from './turns';
  * session last settled, for a status change of a card the session held (noteWatchWake, from
  * boardWake.ts): it has heard how the card went, so the report would be a second wake-up for the
  * same news. The report is spent as if sent, and the dispatcher cleared. Waits take it regardless.
+ * Both sparings (the held card's and the watch's) apply only to a run that finished and was not a
+ * stop, an interrupt or a pause, and the watch's only when the wake-up was confirmed sent (its send
+ * resolved) into the very session the report would go to (the Dispatcher's `to`, which is not the
+ * session's parent after a hand-over). A failed run, a stopped worker holding a card and a paused
+ * one report as before.
  *
  * Every settle that made a report also tells the onSettledHolding listeners which cards the session
  * holds as it settles, none included (boardWake.ts's end-of-task gate), whoever took the report,
@@ -71,6 +76,8 @@ type Waiter = (report: AgentReport) => void;
 const waiters = new Map<string, Set<Waiter>>();
 
 export interface Dispatcher {
+  // the session the report is delivered into, when it is one; absent for one that delivers nowhere
+  to?: string;
   // delivers the report into the dispatcher's own session; never throws
   wake: (report: AgentReport) => void;
 }
@@ -160,18 +167,28 @@ export const onSettledHolding = (listener: HoldingListener): void => {
   holdingListeners.add(listener);
 };
 
-// Per session, whether each watch wake-up for a card it held reached its dispatcher, noted at the
-// commit of the change during its runs and settled by the next settle.
-const watchWakes = new Map<string, Array<Promise<boolean>>>();
+// Per session, the sessions each watch wake-up for a card it held was confirmed sent to (the send
+// resolved), noted at the commit of the change during its runs and settled by the next settle.
+type Woken = ReadonlySet<string>;
 
-export const noteWatchWake = (heldBy: string, reachedDispatcher: Promise<boolean>): void => {
+const watchWakes = new Map<string, Array<Promise<Woken>>>();
+
+export const noteWatchWake = (heldBy: string, woken: Promise<Woken>): void => {
   // a change made while the session is idle (the gate's own block) is no part of a run's report
   if (!isBusy(heldBy)) return;
-  watchWakes.set(heldBy, [...(watchWakes.get(heldBy) ?? []), reachedDispatcher]);
+  watchWakes.set(heldBy, [...(watchWakes.get(heldBy) ?? []), woken]);
 };
 
-const wokenByWatch = async (wakes: ReadonlyArray<Promise<boolean>>): Promise<boolean> =>
-  (await Promise.all(wakes.map(async (wake) => wake.catch(() => false)))).some(Boolean);
+// Whether a watch wake-up since the last settle was confirmed sent into this dispatcher's session.
+const wokenByWatch = async (
+  wakes: ReadonlyArray<Promise<Woken>>,
+  dispatcher: Dispatcher | undefined,
+): Promise<boolean> => {
+  const to = dispatcher?.to;
+  if (to === undefined) return false;
+  const woken = await Promise.all(wakes.map(async (wake) => wake.catch(() => new Set<string>())));
+  return woken.some((sessions) => sessions.has(to));
+};
 
 // Hands the report to every wait on the session; false when nobody waits.
 const handToWaiters = (report: AgentReport): boolean => {
@@ -202,7 +219,7 @@ const spend = (report: AgentReport, dispatcher: Dispatcher | undefined): void =>
 interface Settling {
   dispatcher: Dispatcher | undefined;
   how: SettledHow;
-  wakes: ReadonlyArray<Promise<boolean>>;
+  wakes: ReadonlyArray<Promise<Woken>>;
 }
 
 // Past the waits: the cards the session holds, and the watch wake-ups since its last settle, decide
@@ -223,8 +240,11 @@ const handOn = async (report: AgentReport, { dispatcher, how, wakes }: Settling)
       console.error(`A settle listener failed for session ${report.sessionId}`, error);
     }
   }
-  if (held.length > 0) return;
-  if (await wokenByWatch(wakes)) spend(report, dispatcher);
+  // Sparing needs a run that finished on its own. A failed run, a stop, an interrupt or a pause
+  // reports, so a card held by a dead session never sits unheard.
+  const sparable = how === 'normal' && report.ended === 'finished';
+  if (sparable && held.length > 0) return;
+  if (sparable && (await wokenByWatch(wakes, dispatcher))) spend(report, dispatcher);
   else wakeDispatcher(report, dispatcher);
 };
 
