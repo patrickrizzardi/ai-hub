@@ -50,6 +50,8 @@ const boardText = (board: AgentBoard): string => {
           ),
         ]),
     '',
+    'Lead sequence: create the card assigned to the worker, move it to queued, watch it (or rely on the default watch), then dispatch the worker naming the card number. A backlog card cannot be accepted.',
+    '',
     statusLegend([...new Set(board.tasks.map((task) => task.status))], board.granted),
   ].join('\n');
 };

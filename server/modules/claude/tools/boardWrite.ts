@@ -16,10 +16,10 @@ export const UPDATE_TASK_DESCRIPTION =
   'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn, assignedAgentId, projectId, planId, trigger, and its checklist; a field left out stays as it is. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
 
 export const CREATE_TASK_DESCRIPTION =
-  'Add a card to the task board backlog and answer with it. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned.';
+  'Add a card to the task board backlog and answer with it. Only title is required. Lead sequence: create the card assigned to the worker, move it to queued, watch it (or rely on the default watch), then dispatch the worker naming the card number. A backlog card cannot be accepted. You can read and edit a card you created. You may assign the card only to an agent you lead (one your delegate lines reach), or leave it unassigned.';
 
 export const CREATE_PLAN_DESCRIPTION =
-  "Add a plan to the task board: a titled row, optionally in one of the owner's projects and with the plan written out in markdown as its body, that cards are grouped under by their planId. Answers with the new plan's id.";
+  "Add a plan to the task board: a titled row, optionally in one of the owner's projects and with the plan written out in markdown as its body, that cards are grouped under by their planId. Answers with the new plan's id. Cards then follow the lead sequence in create_task.";
 
 const id = z.number().int().positive();
 
