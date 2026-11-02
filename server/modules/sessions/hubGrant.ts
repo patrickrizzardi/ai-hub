@@ -34,6 +34,13 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__unwatch',
 ];
 
+// The tools the agent's board settings can grant as well (Board.ts boardHeldTools).
+const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
+  'mcp__hub__move_task',
+  'mcp__hub__read_board',
+  'mcp__hub__read_task',
+];
+
 const refusedBy = (tool: AttachedTool): string => {
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
   return BOARD_WRITE_TOOLS.includes(tool) ? 'changes nothing' : 'shows nothing';
@@ -46,7 +53,7 @@ export const stillGranted = async (
 ): Promise<void> => {
   if (!(await grantedHubTools(userId, agentId)).includes(tool)) {
     throw new HubToolError(
-      `${tool.replace('mcp__hub__', '')} is no longer attached to your agent, so it ${refusedBy(tool)}. The owner can attach it again on your Tools tab.`,
+      `${tool.replace('mcp__hub__', '')} is no longer attached to your agent, so it ${refusedBy(tool)}. The owner can attach it again on your Tools tab${BOARD_HELD_TOOLS.includes(tool) ? ', or give you board access on your Board tab' : ''}.`,
     );
   }
 };

@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import type { HubToolName } from './Claude';
 
 /*
  * The task board (migrations 52 and 54; server/modules/board/). Cards (tasks) move through one fixed
@@ -24,6 +25,8 @@ import * as v from 'valibot';
  *   PATCH  /plans/:id                   BoardPlanPageView; BoardPlanUpdateSchema (carries `version`)
  *   GET    /board/grants                BoardGrantView[]
  *   PUT    /board/grants                BoardGrantView[]; the body is the whole list and replaces it
+ *                                       (one agent's own rows are also set by PUT /agents/:id
+ *                                       boardGrants, Agent.ts)
  *
  * Errors follow ErrorResponse.ts: 400 invalid input (a card, plan, agent or project the body
  * names that is not the user's included), 404 a missing card, todo or plan, and 409 with
@@ -95,6 +98,7 @@ export type BlockedBy = (typeof blockedByValues)[number];
 export type Decision = (typeof decisions)[number];
 export type TriggerKind = (typeof triggerKinds)[number];
 export type ActorKind = (typeof actorKinds)[number];
+export type BoardScope = (typeof boardScopes)[number];
 
 const StatusSchema = v.picklist(taskStatuses);
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
@@ -271,6 +275,53 @@ export const BoardGrantsPutSchema = v.pipe(
 );
 
 export type BoardGrantView = v.InferOutput<typeof BoardGrantSchema>;
+
+// Statuses each once, in the board's order (taskStatuses): how an agent's boardGrants are listed.
+export const inStatusOrder = (statuses: ReadonlyArray<TaskStatus>): Array<TaskStatus> =>
+  taskStatuses.filter((status) => statuses.includes(status));
+
+// One agent's board edit access, as PUT /agents/:id takes it: the statuses whose cards it may move
+// out of. Each status once; the list is stored in the board's order whatever order it came in.
+export const AgentBoardGrantsSchema = v.pipe(
+  v.array(StatusSchema),
+  v.check((statuses) => new Set(statuses).size === statuses.length, 'A status is listed twice'),
+  v.transform((statuses) => inStatusOrder(statuses)),
+);
+
+// Why an agent holds a board tool: its boardScope, or its boardGrants rows.
+export type BoardToolReason = 'scope' | 'grants';
+
+const BOARD_READ_TOOLS = ['mcp__hub__read_board', 'mcp__hub__read_task'] as const;
+const BOARD_MOVE_TOOL = 'mcp__hub__move_task';
+
+/*
+ * The hub tools an agent's board settings grant it, on top of its own tool list and its org lines
+ * (server/modules/org/reach.ts grantedHubTools calls this, and a client previewing a draft calls it
+ * too). Any grant gives read_board, read_task and move_task, since a status it may move cards out of
+ * is no use unseen; boardScope 'all' gives read_board and read_task. With both, each tool is listed
+ * once and the reads are held by 'scope': boardScope is the read setting, so its reason stands for
+ * them, and move_task is held by 'grants'. Neither gives nothing. In hubTools order. A tool the
+ * agent's own tool list already names is still listed here; whether to show it as the agent's own
+ * is the caller's to decide.
+ */
+export const boardHeldTools = ({
+  boardScope,
+  grants,
+}: {
+  boardScope: BoardScope;
+  grants: ReadonlyArray<TaskStatus>;
+}): Array<{ tool: HubToolName; by: BoardToolReason }> => {
+  const granted = grants.length > 0;
+  const reads = (by: BoardToolReason): Array<{ tool: HubToolName; by: BoardToolReason }> =>
+    BOARD_READ_TOOLS.map((tool) => ({ tool, by }));
+  if (boardScope === 'all') {
+    return [
+      ...(granted ? [{ tool: BOARD_MOVE_TOOL, by: 'grants' } as const] : []),
+      ...reads('scope'),
+    ];
+  }
+  return granted ? [{ tool: BOARD_MOVE_TOOL, by: 'grants' }, ...reads('grants')] : [];
+};
 
 export const TaskViewSchema = v.object({
   id: v.number(),

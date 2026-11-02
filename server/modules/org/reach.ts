@@ -2,6 +2,8 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import { hubTools, isAttachedHubTool, isHubTool } from '../../../shared/validation/Claude';
 import type { HubToolName } from '../../../shared/validation/Claude';
+import { boardHeldTools } from '../../../shared/validation/Board';
+import type { BoardScope, TaskStatus } from '../../../shared/validation/Board';
 import type { OrgLineKind } from '../../../shared/validation/Org';
 import type { SessionMode } from '../../../shared/validation/Session';
 import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
@@ -14,7 +16,7 @@ import { toolsGrantedByLines } from '../../../shared/utils/orgChart';
  * as a read-only consultant (consult_agent), and nothing else. An agent whose definition has no
  * seat reaches nothing. Read on every call, so a line drawn or removed applies to the next tool
  * call of a run already going. The hub tools are granted here too (grantedHubTools): by the lines,
- * and the attach-granted ones by the agent's own tool list.
+ * the attach-granted ones by the agent's own tool list, and the board tools by its board settings.
  */
 
 // A seat the caller's seat delegates to, or may consult.
@@ -223,32 +225,51 @@ export const chainOfCommand = async (userId: number, agentId: number): Promise<C
   };
 };
 
-// The attach-granted hub tools the agent's own stored tool list names; none for another user's
-// agent or one that does not exist.
-const attachedOf = async (userId: number, agentId: number): Promise<Array<HubToolName>> => {
-  const [row] = await sequelize.query<{ tools: Array<string> }>(
-    `SELECT "tools" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
+// The agent's own stored row as grants read it: the attach-granted hub tools its tool list names, and
+// its boardScope; no tools and 'reach' for another user's agent or one that does not exist.
+const agentGrantRowOf = async (
+  userId: number,
+  agentId: number,
+): Promise<{ attached: Array<HubToolName>; boardScope: BoardScope }> => {
+  const [row] = await sequelize.query<{ tools: Array<string>; boardScope: BoardScope }>(
+    `SELECT "tools", "boardScope" FROM "agents" WHERE "id" = :agentId AND "userId" = :userId`,
     { replacements: { userId, agentId }, type: QueryTypes.SELECT },
   );
-  return (row?.tools ?? []).filter(
-    (name): name is HubToolName => isHubTool(name) && isAttachedHubTool(name),
-  );
+  return {
+    attached: (row?.tools ?? []).filter(
+      (name): name is HubToolName => isHubTool(name) && isAttachedHubTool(name),
+    ),
+    boardScope: row?.boardScope ?? 'reach',
+  };
 };
 
+// The statuses the agent holds a boardGrants row on; none for another user's agent.
+const boardGrantsOf = async (userId: number, agentId: number): Promise<Array<TaskStatus>> =>
+  (
+    await sequelize.query<{ status: TaskStatus }>(
+      `SELECT "status" FROM "boardGrants" WHERE "agentId" = :agentId AND "userId" = :userId`,
+      { replacements: { userId, agentId }, type: QueryTypes.SELECT },
+    )
+  ).map(({ status }) => status);
+
 /*
- * The hub tools the agent is granted, in hubTools order, from two sources. Its seat's own direct
+ * The hub tools the agent is granted, in hubTools order, from three sources. Its seat's own direct
  * lines grant by the shared rule (shared/utils/orgChart.ts toolsGrantedByLines, which the Inbox's
  * account of an org change reads too): the tools of a dispatcher (dispatch_agent, list_agents,
  * wait_for_agents, agent_status, stop_agent, pause_agent, resume_agent, answer_agent) for a seat
  * with delegate lines out, ask_agent for one with a delegate line in, consult_agent for one with a
  * consult line at either end, and the union for a seat with several; none for no seat, or a seat
  * with no lines.
- * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org
- * and the library read and write tools), seat or no seat; any other hub tool named there grants
- * nothing.
+ * The agent's own tool list grants the attach-granted tools it names (attachedHubTools: view_org,
+ * the library read and write tools and the board tools), seat or no seat; any other hub tool named
+ * there grants nothing.
+ * Its board settings grant the board tools they need (shared/validation/Board.ts boardHeldTools):
+ * read_board, read_task and move_task for an agent with any boardGrants row, read_board and
+ * read_task for boardScope 'all'. A board setting only adds: a tool the tool list names stays
+ * granted whatever the settings say.
  * Reach is still checked on every call (above, and the attach-granted tools' own check,
- * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart
- * and the agent's tool list allow now.
+ * sessions/hubGrant.ts), so a grant fixed at a session's start never reaches past what the chart,
+ * the agent's tool list and its board settings allow now.
  */
 // The agent's seat and every line at either end of it; no rows when it has no seat.
 const seatLinesOf = async (
@@ -284,13 +305,15 @@ export const grantedHubTools = async (
   userId: number,
   agentId: number,
 ): Promise<Array<HubToolName>> => {
-  const [{ seatId, lines }, attached] = await Promise.all([
+  const [{ seatId, lines }, { attached, boardScope }, grants] = await Promise.all([
     seatLinesOf(userId, agentId),
-    attachedOf(userId, agentId),
+    agentGrantRowOf(userId, agentId),
+    boardGrantsOf(userId, agentId),
   ]);
   const granted = new Set<HubToolName>([
     ...(seatId === null ? [] : toolsGrantedByLines(lines, seatId)),
     ...attached,
+    ...boardHeldTools({ boardScope, grants }).map(({ tool }) => tool),
   ]);
   return hubTools.filter((name) => granted.has(name));
 };

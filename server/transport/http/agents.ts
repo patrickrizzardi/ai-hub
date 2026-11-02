@@ -4,7 +4,7 @@ import {
   buildContextBreakdown,
   buildPromptText,
 } from '../../modules/claude/context/contextBreakdown';
-import { statusOf, withStatus } from '../../modules/library/agentStatus';
+import { pushAgents, statusOf, withStatus } from '../../modules/library/agentStatus';
 import { bulkPreview, bulkSave } from '../../modules/library/bulkAgents';
 import { grantedHubTools } from '../../modules/org/reach';
 import {
@@ -13,7 +13,7 @@ import {
   findAgentLibrary,
   findAllAgents,
   saveAgent,
-  updateAgent,
+  updateAgentWithGrants,
 } from '../../modules/library/agents';
 import type { AgentDetail } from '../../../shared/validation/Agent';
 import type { PromptText } from '../../../shared/validation/PromptText';
@@ -72,9 +72,22 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
     return (await withStatus(ctx.state.userId, [agent]))[0];
   });
 
+  // The body may carry boardGrants (AgentUpdateSchema): this agent's board edit access, saved in the
+  // same transaction. When they changed, the agent's row is pushed too, so every client showing the
+  // agent hears of it; a push that fails is logged, since the client reloads on load and reconnect.
   api.put('/agents/:id', async (ctx: AuthedContext) => {
-    const agent = await updateAgent(ctx.state.userId, idParam(ctx), ctx.request.body);
-    return (await withStatus(ctx.state.userId, [agent]))[0];
+    const { userId } = ctx.state;
+    const { agent, grantsChanged } = await updateAgentWithGrants(
+      userId,
+      idParam(ctx),
+      ctx.request.body,
+    );
+    if (grantsChanged) {
+      pushAgents(userId, [agent.id]).catch((error: unknown) => {
+        console.error(`Pushing agent ${agent.id} after its board grants changed failed`, error);
+      });
+    }
+    return (await withStatus(userId, [agent]))[0];
   });
 
   api.delete('/agents/:id', async (ctx: AuthedContext) => {

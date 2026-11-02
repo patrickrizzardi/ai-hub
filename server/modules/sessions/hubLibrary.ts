@@ -90,6 +90,7 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
     roles: rolesAmong(library, agent.roleIds),
     defaultWatch: agent.defaultWatch,
     boardScope: agent.boardScope,
+    boardGrants: agent.boardGrants,
   };
 };
 

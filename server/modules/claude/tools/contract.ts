@@ -213,7 +213,8 @@ export interface LibraryRef {
 /*
  * One agent whole. Every list write_agent replaces is here as it is stored, so an agent proposing a
  * change starts from the current list: tools, roles, the rules and runbooks attached by hand, the
- * exclusions and the projects, with defaultWatch and boardScope. rules and runbooks are what it
+ * exclusions and the projects, with defaultWatch and boardScope; boardGrants, which write_agent
+ * cannot change, rides along for reading. rules and runbooks are what it
  * gets in the end (roles and hand, less exclusions), from the resolver the Library pages use.
  */
 export interface LibraryAgentEntry extends LibraryListEntry {
@@ -236,6 +237,8 @@ export interface LibraryAgentEntry extends LibraryListEntry {
   roles: Array<LibraryRef>;
   defaultWatch: string;
   boardScope: string;
+  // the statuses whose cards it may move out of, in the board's order; empty for none
+  boardGrants: Array<string>;
 }
 
 // One rule whole, with the agents that get it and its roles.

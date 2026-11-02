@@ -1,7 +1,7 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
-import { boardScopes, watchKinds } from './Board';
+import { AgentBoardGrantsSchema, boardScopes, taskStatuses, watchKinds } from './Board';
 import { claudeEffort, claudeModel, claudeTools, hubTools } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
@@ -42,7 +42,8 @@ export const AgentSchema = v.object({
 // always the same value: the database compares it to decide whether the tool count is stale. The
 // SDK's tools and the hub's own (hubTools) share the list. A hub tool listed here is served only
 // when it is attach-granted (attachedHubTools); the agent's org chart lines alone grant the others
-// (server/modules/org/reach.ts grantedHubTools).
+// (server/modules/org/reach.ts grantedHubTools), and its board settings add the board tools they
+// need (Board.ts boardHeldTools).
 export const AgentToolsSchema = v.pipe(
   v.array(v.picklist([...claudeTools, ...hubTools])),
   // plain string order, not localeCompare: the canonical list must not depend on the locale
@@ -84,11 +85,17 @@ const agentEntries = {
 // leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
 // same: left out they keep the stored value. A library change request carries both (an agent may
 // propose widening its own boardScope, since nothing applies until the owner approves it).
+//
+// `boardGrants` is the agent's board edit access: the statuses whose cards it may move out of (its
+// boardGrants rows, the ones PUT /board/grants lists for every agent at once). Left out it keeps the
+// rows, [] clears them, and a list replaces this agent's rows only, in the same transaction as the
+// agent. A library change request never carries it: only the owner sets it.
 const agentUpdateEntries = {
   ...agentEntries,
   description: v.optional(v.nullable(LibraryDescriptionSchema)),
   defaultWatch: v.optional(v.picklist(watchKinds)),
   boardScope: v.optional(v.picklist(boardScopes)),
+  boardGrants: v.optional(AgentBoardGrantsSchema),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
@@ -143,9 +150,11 @@ export type AgentAttributes = v.InferOutput<typeof AgentSchema>;
 
 // An agent as the API returns it: the row plus the ids of the roles, rules, runbooks and projects
 // it uses and of the items it excludes. `ruleIds` and `runbookIds` are only what is attached by
-// hand; what the roles add is in the detail's `rules` and `runbooks`.
+// hand; what the roles add is in the detail's `rules` and `runbooks`. `boardGrants` are the
+// statuses it holds a boardGrants row on, in the board's order (Board.ts taskStatuses).
 export const AgentViewSchema = v.object({
   ...AgentSchema.entries,
+  boardGrants: v.array(v.picklist(taskStatuses)),
   roleIds: v.array(v.number()),
   excludedRuleIds: v.array(v.number()),
   excludedRunbookIds: v.array(v.number()),
@@ -185,7 +194,9 @@ export type AgentListView = v.InferOutput<typeof AgentListViewSchema>;
 // Computed on each read and never stored, so the list endpoint leaves them out. `roles` are the
 // agent's roles in the order the library groups use (by name, ignoring case). `grantedHubTools` are
 // the hub tools it is granted: by its org chart lines, plus the attach-granted ones named in `tools`
-// (attachedHubTools); any other hub tool named in `tools` grants nothing. A rule's or runbook's
+// (attachedHubTools), plus the board tools its boardScope and boardGrants hold (Board.ts
+// boardHeldTools, which says which setting holds each); any other hub tool named in `tools` grants
+// nothing. A rule's or runbook's
 // token count arriving later (a rowUpdated message) changes figures here, so a client showing an
 // agent's detail reloads it then.
 export const AgentDetailSchema = v.object({

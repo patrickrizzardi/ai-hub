@@ -6,6 +6,7 @@ import AgentProject from '../../database/models/AgentProject';
 import AgentRole from '../../database/models/AgentRole';
 import AgentRuleExclusion from '../../database/models/AgentRuleExclusion';
 import AgentRunbookExclusion from '../../database/models/AgentRunbookExclusion';
+import BoardGrant from '../../database/models/BoardGrant';
 import Role from '../../database/models/Role';
 import AgentRule from '../../database/models/AgentRule';
 import AgentRunbook from '../../database/models/AgentRunbook';
@@ -13,6 +14,8 @@ import Project from '../../database/models/Project';
 import Rule from '../../database/models/Rules';
 import Runbook from '../../database/models/Runbook';
 import type { claudeTools } from '../../../shared/validation/Claude';
+import { inStatusOrder } from '../../../shared/validation/Board';
+import type { TaskStatus } from '../../../shared/validation/Board';
 import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
 import type { AgentDetail, AgentSummary, AgentView } from '../../../shared/validation/Agent';
 import type { ItemAgent } from '../../../shared/validation/ItemAgents';
@@ -37,8 +40,10 @@ import { within } from './transaction';
  * (projects/launch.ts checks it). An update replaces the whole set of links, which makes it
  * idempotent: the same body twice leaves the same agent. The links cannot cross users: the ids are
  * checked against the caller's own rows here, and the composite foreign keys in the database
- * refuse it anyway. The definition and tools counts start null and are nulled by the database when
- * either changes; the count worker (countWorker.ts) fills them in. Deleting an agent also removes
+ * refuse it anyway. Its board edit access (boardGrants rows, board/grants.ts) travels on the view
+ * too, and an update that names it replaces that agent's rows in the same transaction. The
+ * definition and tools counts start null and are nulled by the database when either changes; the
+ * count worker (countWorker.ts) fills them in. Deleting an agent also removes
  * its links and exclusions (the join tables cascade). Agent names are not unique,
  * so a save has no 'conflict' to report.
  */
@@ -78,10 +83,23 @@ export interface AgentLinks {
   excludedRunbookIds: Array<number>;
 }
 
-const toView = (agent: Agent, links: AgentLinks): AgentView => ({
+const toView = (agent: Agent, links: AgentLinks, boardGrants: Array<TaskStatus>): AgentView => ({
   ...agent.get({ plain: true }),
   ...links,
+  boardGrants,
 });
+
+// The statuses the agent holds a boardGrants row on, in the board's order.
+const boardGrantsOf = async (
+  userId: number,
+  agentId: number,
+  transaction: Transaction,
+): Promise<Array<TaskStatus>> =>
+  inStatusOrder(
+    (await BoardGrant.findAll({ where: { userId, agentId }, transaction })).map(
+      ({ status }) => status,
+    ),
+  );
 
 // The agents as views. The reads run one after another: with a transaction they share its one
 // connection, and without one the agents are few and each read is a single indexed query.
@@ -106,15 +124,23 @@ export const viewsOf = async (
     await AgentRunbookExclusion.findAll(options),
     (link) => link.runbookId,
   );
+  const grants = new Map<number, Array<TaskStatus>>();
+  for (const { agentId, status } of await BoardGrant.findAll(options)) {
+    grants.set(agentId, [...(grants.get(agentId) ?? []), status]);
+  }
   return agents.map((agent) =>
-    toView(agent, {
-      roleIds: roles.get(agent.id) ?? [],
-      ruleIds: rules.get(agent.id) ?? [],
-      runbookIds: runbooks.get(agent.id) ?? [],
-      projectIds: projects.get(agent.id) ?? [],
-      excludedRuleIds: excludedRules.get(agent.id) ?? [],
-      excludedRunbookIds: excludedRunbooks.get(agent.id) ?? [],
-    }),
+    toView(
+      agent,
+      {
+        roleIds: roles.get(agent.id) ?? [],
+        ruleIds: rules.get(agent.id) ?? [],
+        runbookIds: runbooks.get(agent.id) ?? [],
+        projectIds: projects.get(agent.id) ?? [],
+        excludedRuleIds: excludedRules.get(agent.id) ?? [],
+        excludedRunbookIds: excludedRunbooks.get(agent.id) ?? [],
+      },
+      inStatusOrder(grants.get(agent.id) ?? []),
+    ),
   );
 };
 
@@ -224,16 +250,20 @@ export const saveAgent = async (
     await assertOwned(userId, links, transaction);
     const created = await Agent.create({ ...fields, userId }, { transaction });
     await replaceLinks(created.id, userId, links, transaction);
-    return toView(created, links);
+    return toView(created, links, []);
   });
 };
 
-export const updateAgent = async (
+/*
+ * `grantsChanged` is true when the save named boardGrants and they differ from the stored rows: the
+ * route pushes the agent's row then (pushAgents), since a client's agent list may show them.
+ */
+export const updateAgentWithGrants = async (
   userId: number,
   id: number,
   input: unknown,
   outer?: Transaction,
-): Promise<AgentView> => {
+): Promise<{ agent: AgentView; grantsChanged: boolean }> => {
   const {
     roleIds,
     ruleIds,
@@ -244,6 +274,7 @@ export const updateAgent = async (
     description,
     defaultWatch,
     boardScope,
+    boardGrants,
     ...fields
   } = v.parse(AgentUpdateSchema, input);
   const links: AgentLinks = {
@@ -271,9 +302,30 @@ export const updateAgent = async (
     if (count === 0 || updated === undefined) throw new LibraryError('No such agent', 'notFound');
     await assertOwned(userId, links, transaction);
     await replaceLinks(id, userId, links, transaction);
-    return toView(updated, links);
+    const stored = await boardGrantsOf(userId, id, transaction);
+    if (boardGrants === undefined || sameStatuses(stored, boardGrants)) {
+      return { agent: toView(updated, links, stored), grantsChanged: false };
+    }
+    // this agent's rows only: every other agent's grants stay as they are
+    await BoardGrant.destroy({ where: { userId, agentId: id }, transaction });
+    await BoardGrant.bulkCreate(
+      boardGrants.map((status) => ({ userId, agentId: id, status })),
+      { transaction },
+    );
+    return { agent: toView(updated, links, boardGrants), grantsChanged: true };
   });
 };
+
+// Both lists are in the board's order, so equal sets are equal arrays.
+const sameStatuses = (a: Array<TaskStatus>, b: Array<TaskStatus>): boolean =>
+  a.length === b.length && a.every((status, index) => status === b[index]);
+
+export const updateAgent = async (
+  userId: number,
+  id: number,
+  input: unknown,
+  outer?: Transaction,
+): Promise<AgentView> => (await updateAgentWithGrants(userId, id, input, outer)).agent;
 
 /*
  * Pass a transaction to delete as part of it (an approved delete request, changes.ts). Under the

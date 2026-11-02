@@ -109,7 +109,12 @@ const leadBlocksOnPatrick = async (user: number): Promise<{ agentId: number; nam
 };
 
 beforeAll(async () => {
-  h = await startHarness();
+  // an agent's GET measures its prompt; the real meter boots the CLI, which a test does not
+  h = await startHarness({
+    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
+    measureHubToolTokens: async () => Promise.resolve(1),
+  });
   const { default: Project } = await import('../database/models/Project');
   const boardUser = await h.newUser();
   const project = await Project.create({ userId: boardUser, name: 'p', workspacePath: '/w' });
@@ -551,6 +556,71 @@ describe('PUT /board/grants', () => {
     expect((await h.api(user, 'GET', `${api}/board/grants`)).json).toEqual([
       { agentId: mine, status: 'inReview' },
     ]);
+  });
+});
+
+describe('PUT /agents/:id boardGrants', () => {
+  const boardTools = ['mcp__hub__move_task', 'mcp__hub__read_board', 'mcp__hub__read_task'];
+
+  // The agent's update body with every list it requires, and boardGrants only when given.
+  const bodyOf = (agent: Record<string, unknown>, boardGrants?: Array<string>): object => ({
+    name: agent['name'],
+    definition: agent['definition'],
+    defaultModel: agent['defaultModel'],
+    defaultEffort: agent['defaultEffort'],
+    tools: agent['tools'],
+    roleIds: [],
+    ruleIds: [],
+    runbookIds: [],
+    projectIds: [],
+    excludedRuleIds: [],
+    excludedRunbookIds: [],
+    ...(boardGrants === undefined ? {} : { boardGrants }),
+  });
+
+  // Medium tier. Bug caught: a save that drops the grants it was not sent, clears or rewrites
+  // another agent's rows, stores them in a different order than the board's, leaves the agent's
+  // granted hub tools without the board tools its grants hold, or pushes no row when only the grants
+  // changed (another tab keeps the old Board tab).
+  test('boardGrants replace, keep when left out, clear with [], and grant the board tools', async () => {
+    const user = await h.newUser();
+    const [mine, other] = [
+      await h.newAgent(user, { name: 'Mine' }),
+      await h.newAgent(user, { name: 'Other' }),
+    ];
+    await h.api(user, 'PUT', `${api}/board/grants`, [{ agentId: other, status: 'parked' }]);
+    const socket = h.connect(user);
+    await socket.opened;
+    const path = `${api}/agents/${mine}`;
+    const before = (await h.api(user, 'GET', path)).json;
+    expect(before.boardGrants).toEqual([]);
+
+    const set = await h.api(user, 'PUT', path, bodyOf(before, ['needsReview', 'backlog']));
+    expect(set.status).toBe(200);
+    expect(set.json.boardGrants).toEqual(['backlog', 'needsReview']);
+    const pushed = await socket.next(
+      (m) => m.type === 'rowUpdated' && m.kind === 'agent' && m.row.id === mine,
+    );
+    expect(pushed.row.boardGrants).toEqual(['backlog', 'needsReview']);
+    const held = (await h.api(user, 'GET', path)).json;
+    expect(held.grantedHubTools).toEqual(expect.arrayContaining(boardTools));
+
+    const kept = await h.api(user, 'PUT', path, bodyOf(before));
+    expect(kept.json.boardGrants).toEqual(['backlog', 'needsReview']);
+    expect((await h.api(user, 'GET', `${api}/board/grants`)).json).toEqual([
+      { agentId: mine, status: 'backlog' },
+      { agentId: mine, status: 'needsReview' },
+      { agentId: other, status: 'parked' },
+    ]);
+
+    const cleared = await h.api(user, 'PUT', path, bodyOf(before, []));
+    expect(cleared.json.boardGrants).toEqual([]);
+    const after = (await h.api(user, 'GET', path)).json;
+    expect(after.grantedHubTools.filter((tool: string) => boardTools.includes(tool))).toEqual([]);
+    expect((await h.api(user, 'GET', `${api}/board/grants`)).json).toEqual([
+      { agentId: other, status: 'parked' },
+    ]);
+    await socket.close();
   });
 });
 
