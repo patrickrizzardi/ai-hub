@@ -1,4 +1,3 @@
-import { isHubTool } from '../../../shared/validation/Claude';
 import { HubToolError } from '../claude/tools/contract';
 import type {
   HubCaller,
@@ -67,6 +66,11 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
     findAllProjects(userId),
   ]);
   const gets = (kind: ItemKind): Array<LibraryRef> => refs(attachedItems(library, agent, kind));
+  // the library's items among these ids, by name then id
+  const among = (
+    items: Array<{ id: number; name: string }>,
+    ids: Array<number>,
+  ): Array<LibraryRef> => refs(items.filter(({ id }) => ids.includes(id)));
   return {
     id: agent.id,
     name: agent.name,
@@ -74,12 +78,18 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
     definition: agent.definition,
     model: agent.defaultModel,
     effort: agent.defaultEffort,
-    tools: agent.tools.filter((name) => !isHubTool(name)),
+    tools: agent.tools,
     hubTools,
     rules: gets('rule'),
     runbooks: gets('runbook'),
-    projects: projects.filter(({ id }) => agent.projectIds.includes(id)).map(({ name }) => name),
+    handRules: among(library.rules, agent.ruleIds),
+    handRunbooks: among(library.runbooks, agent.runbookIds),
+    excludedRules: among(library.rules, agent.excludedRuleIds),
+    excludedRunbooks: among(library.runbooks, agent.excludedRunbookIds),
+    projects: among(projects, agent.projectIds),
     roles: rolesAmong(library, agent.roleIds),
+    defaultWatch: agent.defaultWatch,
+    boardScope: agent.boardScope,
   };
 };
 

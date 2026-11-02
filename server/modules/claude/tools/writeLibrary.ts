@@ -67,7 +67,9 @@ const ids = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
   z
     .array(z.number().int().positive())
     .optional()
-    .describe(`Every ${what} id the agent has after the change; replaces the list`);
+    .describe(
+      `Every ${what} id the agent has after the change; replaces the list (read_agent shows it now)`,
+    );
 
 // A library item's name: one line, unique where `unique` says.
 const nameOf = (unique: string): z.ZodOptional<z.ZodString> =>
@@ -87,7 +89,7 @@ const agentRoles = z
   .array(z.number().int().positive())
   .optional()
   .describe(
-    "Every id of the owner's roles the agent holds after the change; replaces the list. The agent gets every rule and runbook they carry, less its exclusions",
+    "Every id of the owner's roles the agent holds after the change; replaces the list (read_agent shows it now). The agent gets every rule and runbook they carry, less its exclusions",
   );
 
 const agentInput = {
@@ -106,7 +108,7 @@ const agentInput = {
     .array(z.string())
     .optional()
     .describe(
-      'Every tool the agent has after the change, by name; replaces the list. Dispatch, consult and ask tools come from org lines, not from this list',
+      'Every tool the agent has after the change, by name; replaces the list (read_agent shows it now). Dispatch, consult and ask tools come from org lines, not from this list',
     ),
   roleIds: agentRoles,
   ruleIds: ids('rule attached by hand (read_rule lists them)'),

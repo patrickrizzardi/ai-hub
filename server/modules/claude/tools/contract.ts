@@ -210,20 +210,32 @@ export interface LibraryRef {
 }
 
 // One agent whole, with what it gets (the same test as everywhere, library/agentLibrary.ts).
+/*
+ * One agent whole. Every list write_agent replaces is here as it is stored, so an agent proposing a
+ * change starts from the current list: tools, roles, the rules and runbooks attached by hand, the
+ * exclusions and the projects, with defaultWatch and boardScope. rules and runbooks are what it
+ * gets in the end (roles and hand, less exclusions), from the resolver the Library pages use.
+ */
 export interface LibraryAgentEntry extends LibraryListEntry {
   definition: string;
   model: string;
   effort: string;
-  // the built-in tools named on the agent
+  // the agent's own tool list, built-in and attach-granted hub tools, as write_agent's tools holds it
   tools: Array<string>;
-  // its hub tools (org/reach.ts grantedHubTools), in hubTools order
+  // every hub tool it has (org/reach.ts grantedHubTools), its org lines' included, in hubTools order
   hubTools: Array<HubToolName>;
   rules: Array<LibraryRef>;
   runbooks: Array<LibraryRef>;
-  // the names of the projects it may be launched in
-  projects: Array<string>;
+  handRules: Array<LibraryRef>;
+  handRunbooks: Array<LibraryRef>;
+  excludedRules: Array<LibraryRef>;
+  excludedRunbooks: Array<LibraryRef>;
+  // the projects it may be launched in, by name then id
+  projects: Array<LibraryRef>;
   // the roles it holds, by name then id
   roles: Array<LibraryRef>;
+  defaultWatch: string;
+  boardScope: string;
 }
 
 // One rule whole, with the agents that get it and its roles.

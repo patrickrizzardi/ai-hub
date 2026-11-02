@@ -779,7 +779,9 @@ describe('which hub tools an agent is served', () => {
   // item that cuts its text, or names the agents that get a rule (or the rules an agent gets)
   // differently from the role and exclusion rules the Library pages use; an agent, rule or runbook
   // shown without its roles, or a role without who holds it and what it carries, so an agent
-  // proposing roles cannot see what they reach; list_projects without a project's description
+  // proposing roles cannot see what they reach; an agent shown without a list write_agent replaces
+  // (its tools as stored, the rules and runbooks attached by hand, its exclusions, its projects'
+  // ids, defaultWatch, boardScope), so an agent replaces exclusions it could not see; list_projects without a project's description
   // (or making one up for a project with none), its status or where it lives, or listing another
   // user's project; another user's item told apart from a missing one.
   test("the library read tools list the owner's items and show one whole, as the Library resolves it", async () => {
@@ -927,10 +929,16 @@ describe('which hub tools an agent is served', () => {
         'Description: Reads the library',
         'Model: haiku',
         'Effort: low',
-        'Tools: Read',
-        'Hub tools: mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
-        'Projects: alpha',
+        'Tools: Read, mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
+        'Hub tools it has: mcp__hub__list_projects, mcp__hub__read_agent, mcp__hub__read_role, mcp__hub__read_rule, mcp__hub__read_runbook',
+        `Projects: alpha (projectId ${w.alpha})`,
         `Roles: engineering (roleId ${role})`,
+        `Rules attached by hand: Zeta rule (ruleId ${zeta.id})`,
+        `Runbooks attached by hand: Deploy (runbookId ${deploy.id})`,
+        'Excluded rules: none',
+        'Excluded runbooks: none',
+        'Default watch: task',
+        'Board scope: reach',
         '',
         'Rules it gets:',
         `- alpha rule (ruleId ${alpha.id})`,
@@ -944,6 +952,12 @@ describe('which hub tools an agent is served', () => {
         'You are Reader.',
       ].join('\n'),
     );
+    // an agent replaces exclusions it could not see: write_agent's excludedRuleIds replaces the list
+    expect(
+      textOf(await call('read_agent', { agentId: excluder.id }))
+        .split('\n')
+        .filter((row) => row.startsWith('Excluded ')),
+    ).toEqual([`Excluded rules: alpha rule (ruleId ${alpha.id})`, 'Excluded runbooks: none']);
     expect(textOf(await call('read_rule', { ruleId: alpha.id }))).toBe(
       [
         `alpha rule (ruleId ${alpha.id})`,
