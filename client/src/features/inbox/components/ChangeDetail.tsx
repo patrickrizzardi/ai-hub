@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/Badge';
+import type { BadgeTone } from '@/components/ui/Badge';
 import type { DiffLayout } from '@/components/ui/DiffRows';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Icon } from '@/components/ui/Icon';
@@ -13,12 +14,20 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useSession } from '../../sessions/api/queries';
 import { useChange, useDecideChange } from '../api/queries';
 import { textChange } from '../logic/changedFields';
-import { appliedMessage, proposerName, staleMessage } from '../logic/present';
+import { appliedMessage, operationWord, proposerName, staleMessage } from '../logic/present';
 import { ChangeFields } from './ChangeFields';
 import { DecisionBlock } from './DecisionBlock';
+import { DeleteImpact } from './DeleteImpact';
 import { Ago, Banner, linkClass, Quote, Section } from './DetailParts';
 import { DetailFooter } from './DetailFooter';
 import { TextDiff } from './TextDiff';
+
+/** The operation's tag: a create in green, an update in cyan, a delete in the danger red. */
+const operationTone: Record<LibraryChangeDetail['operation'], BadgeTone> = {
+  create: 'ok',
+  update: 'accent',
+  delete: 'crit',
+};
 
 /** What the owner just did to the request open on screen, confirmed above its body. */
 type Fresh = 'applied' | 'sent' | null;
@@ -47,9 +56,7 @@ const Header = ({
       </button>
       <div className="flex flex-wrap items-center gap-1.5">
         <KindTag kind="change" />
-        <Badge tone={detail.operation === 'create' ? 'ok' : 'accent'}>
-          {detail.operation === 'create' ? 'Create' : 'Update'}
-        </Badge>
+        <Badge tone={operationTone[detail.operation]}>{operationWord(detail.operation)}</Badge>
         <Badge>{detail.kind}</Badge>
         {waiting && detail.stale ? <Badge tone="warn">Stale</Badge> : null}
         {detail.status === 'approved' ? <Badge tone="ok">Approved</Badge> : null}
@@ -210,8 +217,9 @@ export const ChangeDetail = ({
         <Section title={`Reason from ${who}`} label="Reason">
           <Quote>{detail.reason}</Quote>
         </Section>
-        <ChangeFields detail={detail} />
-        {text.before === text.after ? null : (
+        {detail.operation === 'delete' ? <DeleteImpact detail={detail} /> : null}
+        {detail.operation === 'delete' ? null : <ChangeFields detail={detail} />}
+        {detail.operation === 'delete' || text.before === text.after ? null : (
           <TextDiff
             label={text.label}
             before={text.before}

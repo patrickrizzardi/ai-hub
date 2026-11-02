@@ -2,7 +2,6 @@ import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { useMemo, useState } from 'react';
 
 import type { Agent } from '@/features/library/api/types';
-import { inBackground } from '@/lib/background';
 
 import {
   useCreateSeat,
@@ -23,7 +22,7 @@ import {
 } from '../logic/chart';
 import type { EditorCore } from './editorCore';
 import { membersOf, messageOf } from './editorCore';
-import type { InspectorActions, Selection } from './Inspector';
+import type { InspectorActions, LineTarget, Selection } from './Inspector';
 
 /** What the toast says once a line is gone: for a delegate line, who is left unattached. */
 const removedLineText = (
@@ -65,6 +64,60 @@ const removedOwnerLineText = (
   return `Removed the line from you to ${name}.${loose ? ` ${name} is unattached now.` : ''}`;
 };
 
+/*
+ * What the confirm for removing a line says: what goes, between which seats, and what that changes,
+ * worked out with the same test the toast after it uses (unattachedIds): a seat is unattached once
+ * it has no delegate line in or out and no line from the owner. A consult line attaches nothing.
+ */
+export const lineRemovalText = (
+  target: LineTarget,
+  drawing: Drawing,
+  seats: EditorCore['seats'],
+): { title: string; description: string } => {
+  const name = (id: number): string => seats.get(id)?.name ?? `seat ${id}`;
+  const end = 'The seats and their agents stay. This cannot be undone.';
+  if (target.kind === 'ownerLine') {
+    const line = drawing.ownerLines.find((row) => row.id === target.id);
+    const seat = line === undefined ? 'the seat' : name(line.seatId);
+    const rest = drawing.ownerLines.filter((row) => row.id !== target.id);
+    const loose = line !== undefined && unattachedIds([line.seatId], drawing.lines, rest).size > 0;
+    return {
+      title: `Remove the line from you to ${seat}?`,
+      description: `${seat} is no longer told it reports to you. ${
+        loose
+          ? 'The seat stays and is unattached again: it has no other line.'
+          : 'The seat stays, attached by its other lines.'
+      } This cannot be undone.`,
+    };
+  }
+  const line = drawing.lines.find((row) => row.id === target.id);
+  if (line === undefined) {
+    return { title: 'Delete the line?', description: end };
+  }
+  const [from, to] = [name(line.fromSeatId), name(line.toSeatId)];
+  if (line.kind === 'consult') {
+    return {
+      title: `Delete the consult line between ${from} and ${to}?`,
+      description: `${from} and ${to} can no longer consult each other. A consult line attaches nothing, so no seat is left unattached. ${end}`,
+    };
+  }
+  const rest = drawing.lines.filter((row) => row.id !== line.id);
+  const loose = [...unattachedIds([line.fromSeatId, line.toSeatId], rest, drawing.ownerLines)].map(
+    name,
+  );
+  const stillLed = rest.some((row) => row.kind === 'delegate' && row.toSeatId === line.toSeatId);
+  let change = '';
+  if (loose.length > 0) {
+    change = ` ${loose.join(' and ')} ${loose.length > 1 ? 'become' : 'becomes'} unattached, with no delegate line and no line from you.`;
+  } else if (!stillLed) {
+    change = ` ${to} is left with no leader: no seat may dispatch it.`;
+  }
+  return {
+    title: `Delete the delegate line from ${from} to ${to}?`,
+    description: `${from} can no longer dispatch ${to}.${change} ${end}`,
+  };
+};
+
 /** Runs a write and answers with the reason it failed, or null when it went through. */
 const outcome = async (write: () => Promise<unknown>): Promise<string | null> => {
   try {
@@ -87,10 +140,11 @@ export interface EditActions {
   readonly removingUnattached: number;
   readonly cancelRemove: () => void;
   readonly confirmRemoveSeat: () => Promise<string | null>;
-  /** Removes a line; one the chart cannot lose says why in the toast. */
-  readonly removeLine: (lineId: number) => Promise<void>;
-  /** Removes a line from the owner, saying in the toast why it could not be. */
-  readonly removeOwnerLine: (ownerLineId: number) => Promise<void>;
+  /** The line whose removal is waiting on the confirm, if any. */
+  readonly removingLine: LineTarget | null;
+  readonly cancelRemoveLine: () => void;
+  /** Removes the line waiting on the confirm; answers with the reason it could not be, or null. */
+  readonly confirmRemoveLine: () => Promise<string | null>;
   readonly canvasKey: (event: KeyboardEvent) => void;
   readonly seatKeyDown: (
     id: number | typeof OWNER,
@@ -100,8 +154,8 @@ export interface EditActions {
 
 /**
  * The edits made from the side column, the keyboard and the Add seat menu: a seat's cap, a line's
- * back brief, kind and ends, removing a line, a seat or a group of seats (after a confirm), and
- * placing a new seat.
+ * back brief, kind and ends, removing a line, a seat or a group of seats (each after a confirm),
+ * and placing a new seat.
  * Each is checked against the chart's rules first, and a write that still fails reports the
  * server's own words.
  */
@@ -113,6 +167,7 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   const deleteLine = useDeleteLine();
   const deleteOwnerLine = useDeleteOwnerLine();
   const [asked, setRemoving] = useState<ReadonlyArray<number> | null>(null);
+  const [askedLine, setRemovingLine] = useState<LineTarget | null>(null);
   const { drawing, built, seats, canvas, select, notify, clearTransient } = core;
   // The seats asked to be removed that the chart still has: one a second tab deleted, or one an
   // earlier part of this removal already took out, drops off, and the dialog closes once none is left.
@@ -120,6 +175,15 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
     const live = asked?.filter((id) => seats.has(id)) ?? [];
     return live.length === 0 ? null : live;
   }, [asked, seats]);
+  // The line asked to be removed, while the chart still has it: one a second tab deleted closes the
+  // dialog.
+  const removingLine =
+    askedLine !== null &&
+    (askedLine.kind === 'line' ? drawing.lines : drawing.ownerLines).some(
+      (row) => row.id === askedLine.id,
+    )
+      ? askedLine
+      : null;
 
   const actions: InspectorActions = {
     setMaxRunning: async (seatId, maxRunning) =>
@@ -151,20 +215,21 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
       });
     },
     selectOwnerLine: (ownerLineId) => select({ kind: 'ownerLine', id: ownerLineId }),
+    askRemoveLine: setRemovingLine,
   };
 
-  const removeLine = async (lineId: number): Promise<void> => {
-    const refused = await actions.removeLine(lineId);
-    if (refused !== null) {
-      notify(refused, true);
+  // The removal and its toast are the actions' own; a refusal stays in the dialog, beside its buttons.
+  const confirmRemoveLine = async (): Promise<string | null> => {
+    if (removingLine === null) {
+      return null;
     }
-  };
-
-  const removeOwnerLine = async (ownerLineId: number): Promise<void> => {
-    const refused = await actions.removeOwnerLine(ownerLineId);
-    if (refused !== null) {
-      notify(refused, true);
+    const reason = await (removingLine.kind === 'line'
+      ? actions.removeLine(removingLine.id)
+      : actions.removeOwnerLine(removingLine.id));
+    if (reason === null) {
+      setRemovingLine(null);
     }
+    return reason;
   };
 
   const removingUnattached = removing === null ? 0 : unattachedByRemoving(drawing, removing).size;
@@ -197,10 +262,8 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
   };
 
   const removeSelection = (): void => {
-    if (selection?.kind === 'line') {
-      inBackground(removeLine(selection.id));
-    } else if (selection?.kind === 'ownerLine') {
-      inBackground(removeOwnerLine(selection.id));
+    if (selection?.kind === 'line' || selection?.kind === 'ownerLine') {
+      setRemovingLine({ kind: selection.kind, id: selection.id });
     } else {
       // a seat, or a group; the owner is never removed
       const { ids } = membersOf(selection);
@@ -273,8 +336,9 @@ export const useEditActions = (core: EditorCore, selection: Selection): EditActi
     removingUnattached,
     cancelRemove: () => setRemoving(null),
     confirmRemoveSeat,
-    removeLine,
-    removeOwnerLine,
+    removingLine,
+    cancelRemoveLine: () => setRemovingLine(null),
+    confirmRemoveLine,
     canvasKey,
     seatKeyDown,
     addSeat,

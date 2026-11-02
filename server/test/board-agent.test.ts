@@ -1,0 +1,814 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
+import type { TaskStatus, TaskView } from '../../shared/validation/Board';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * What an agent may do to the board (modules/board/permission.ts, visibility.ts, moves.ts,
+ * tasks.ts), called through the module over the real migrations and a real database. High tier
+ * (authorization: a wrong rule lets an agent move, read or rewrite a card it has no business with),
+ * so the edges are tables and each case is a named row; the mechanism is tested here once, and the
+ * tool layer that calls it is one flow in board-tools.test.ts. Seven contracts, each a test or a
+ * table of named rows: the moves, accept, an assignee's unblock, who may edit, the notes version,
+ * visibility, and the cross-user negative. Run with the compose stack up: see harness.ts. The setup hook carries
+ * the timeout every harness file's does; running-checks.md says those wait on Patrick's review.
+ */
+
+type Moves = typeof import('../modules/board/moves');
+type Tasks = typeof import('../modules/board/tasks');
+type Reads = typeof import('../modules/board/agentReads');
+type Errors = typeof import('../modules/board/errors');
+
+let h: Harness;
+let moves: Moves;
+let tasks: Tasks;
+let reads: Reads;
+let BoardError: Errors['BoardError'];
+let Agent: typeof import('../database/models/Agent').default;
+let published: Array<RowUpdatedMessage> = [];
+
+interface Seated {
+  id: number;
+  session: string;
+}
+
+interface World {
+  user: number;
+  worker: Seated;
+  // a second session of the worker, for the accept race
+  worker2: string;
+  lead: Seated;
+  // a lead whose line goes to somebody else
+  otherLead: Seated;
+  stranger: Seated;
+  // holds a grant on backlog
+  triage: Seated;
+  // holds a grant on needsReview
+  reviewer: Seated;
+  // hold a grant on queued and on blocked
+  queuedGrant: Seated;
+  blockedGrant: Seated;
+}
+
+let w: World;
+
+const actorOf = (agent: Seated, session = agent.session) =>
+  ({ kind: 'agent', agentId: agent.id, sessionId: session }) as const;
+
+const owner = { kind: 'owner' } as const;
+
+beforeAll(async () => {
+  h = await startHarness();
+  moves = await import('../modules/board/moves');
+  tasks = await import('../modules/board/tasks');
+  reads = await import('../modules/board/agentReads');
+  ({ BoardError } = await import('../modules/board/errors'));
+  ({ default: Agent } = await import('../database/models/Agent'));
+  const { replaceGrants } = await import('../modules/board/grants');
+  const { setRowUpdatePublisher } = await import('../modules/library/rowUpdated');
+  setRowUpdatePublisher((_user, message) => {
+    if (message.type === 'rowUpdated') published.push(message);
+  });
+  const { default: Session } = await import('../database/models/Session');
+  const user = await h.newUser();
+  const accountId = await h.newAccount(user);
+  const agent = async (name: string): Promise<Seated> => {
+    const row = await Agent.create({
+      userId: user,
+      name,
+      definition: name,
+      defaultModel: 'haiku',
+      defaultEffort: 'low',
+    });
+    const session = crypto.randomUUID();
+    await Session.create({ id: session, accountId, userId: user, agentId: row.id });
+    return { id: row.id, session };
+  };
+  const [worker, lead, otherLead, stranger, triage, reviewer, queuedGrant, blockedGrant] =
+    await Promise.all([
+      agent('Worker'),
+      agent('Lead'),
+      agent('OtherLead'),
+      agent('Stranger'),
+      agent('Triage'),
+      agent('Reviewer'),
+      agent('QueuedGrant'),
+      agent('BlockedGrant'),
+    ]);
+  const worker2 = crypto.randomUUID();
+  await Session.create({ id: worker2, accountId, userId: user, agentId: worker.id });
+  const seat = async (agentId: number): Promise<number> =>
+    (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number;
+  const [workerSeat, leadSeat, otherLeadSeat, supportSeat] = await Promise.all([
+    seat(worker.id),
+    seat(lead.id),
+    seat(otherLead.id),
+    seat(stranger.id),
+  ]);
+  for (const [from, to] of [
+    [leadSeat, workerSeat],
+    [otherLeadSeat, supportSeat],
+  ] as const) {
+    await h.api(user, 'POST', '/api/v1/org/lines', {
+      fromSeatId: from,
+      toSeatId: to,
+      kind: 'delegate',
+    });
+  }
+  await replaceGrants(user, [
+    { agentId: triage.id, status: 'backlog' },
+    { agentId: reviewer.id, status: 'needsReview' },
+    { agentId: queuedGrant.id, status: 'queued' },
+    { agentId: blockedGrant.id, status: 'blocked' },
+  ]);
+  w = {
+    user,
+    worker,
+    worker2,
+    lead,
+    otherLead,
+    stranger,
+    triage,
+    reviewer,
+    queuedGrant,
+    blockedGrant,
+  };
+}, 120_000);
+
+afterAll(async () => {
+  await h.stop();
+}, 60_000);
+
+// A card of the world's user in `status`, assigned to `assignee`, put there by the owner.
+const cardAt = async (
+  status: TaskStatus,
+  assignee: Seated | null = w.worker,
+  extra: Partial<Parameters<Tasks['createTask']>[2]> = {},
+): Promise<TaskView> => {
+  const made = await tasks.createTask(w.user, owner, {
+    title: 'card',
+    ...(assignee === null ? {} : { assignedAgentId: assignee.id }),
+    ...extra,
+  });
+  if (status === 'backlog') return made;
+  return moves.moveTask(w.user, owner, made.id, {
+    to: status,
+    ...(status === 'blocked' ? { reason: 'waiting' } : {}),
+  });
+};
+
+const attempt = async (promise: Promise<unknown>): Promise<'allowed' | 'refused' | 'notFound'> => {
+  try {
+    await promise;
+    return 'allowed';
+  } catch (error) {
+    if (error instanceof BoardError && error.kind === 'conflict') return 'refused';
+    if (error instanceof BoardError && error.kind === 'notFound') return 'notFound';
+    throw error;
+  }
+};
+
+const moveBy = async (agent: Seated, card: TaskView, to: TaskStatus) =>
+  moves.moveTask(w.user, actorOf(agent), card.id, {
+    to,
+    ...(to === 'blocked' ? { reason: 'stuck' } : {}),
+  });
+
+const statusOf = async (id: number): Promise<TaskStatus> => {
+  const { default: Task } = await import('../database/models/Task');
+  const row = await Task.findByPk(id);
+  if (row === null) throw new Error('no card');
+  return row.status;
+};
+
+describe('an agent moving a card', () => {
+  type Who = keyof Pick<
+    World,
+    | 'worker'
+    | 'lead'
+    | 'otherLead'
+    | 'stranger'
+    | 'triage'
+    | 'reviewer'
+    | 'queuedGrant'
+    | 'blockedGrant'
+  >;
+  // Bug caught: a rule that lets an agent move a card it has no claim on (a lead of someone else's
+  // report, a stranger, a grant on a neighbouring status), or refuses one it should (the
+  // assignee's finishing moves, a lead's any-to-any, a grant's move out), or lets queued to
+  // inProgress through move_task, which would start work without accept's checks, or any agent
+  // releasing a card blocked on Patrick (the assignee that blocked it, or its lead).
+  test.each<
+    [
+      string,
+      Who,
+      TaskStatus,
+      TaskStatus,
+      boolean,
+      'refused' | 'allowed' | 'notFound',
+      // the card was blocked by its assignee, waiting on Patrick
+      'onPatrick'?,
+    ]
+  >([
+    [
+      'assignee finishes: inProgress to needsReview',
+      'worker',
+      'inProgress',
+      'needsReview',
+      true,
+      'allowed',
+    ],
+    ['assignee blocks itself', 'worker', 'inProgress', 'blocked', true, 'allowed'],
+    ['assignee marks done', 'worker', 'inProgress', 'done', true, 'allowed'],
+    ['assignee cannot go back to queued', 'worker', 'inProgress', 'queued', true, 'refused'],
+    ['assignee cannot skip review', 'worker', 'needsReview', 'done', true, 'refused'],
+    [
+      'assignee cannot start a queued card by move',
+      'worker',
+      'queued',
+      'inProgress',
+      true,
+      'refused',
+    ],
+    ['assignee cannot leave the backlog', 'worker', 'backlog', 'queued', true, 'refused'],
+    ['lead moves anywhere: inProgress to queued', 'lead', 'inProgress', 'queued', true, 'allowed'],
+    ['lead moves anywhere: backlog to done', 'lead', 'backlog', 'done', true, 'allowed'],
+    ['lead cannot start a queued card either', 'lead', 'queued', 'inProgress', true, 'refused'],
+    ['a lead of other agents has no claim', 'otherLead', 'inProgress', 'done', true, 'notFound'],
+    ['lead of nobody on an unassigned card', 'lead', 'backlog', 'queued', false, 'notFound'],
+    ['stranger has no claim', 'stranger', 'inProgress', 'done', true, 'notFound'],
+    ['grant: backlog to queued', 'triage', 'backlog', 'queued', true, 'allowed'],
+    ['grant: backlog to cancelled', 'triage', 'backlog', 'cancelled', true, 'allowed'],
+    ['grant does not reach queued', 'triage', 'queued', 'cancelled', true, 'notFound'],
+    ['grant: needsReview to inReview', 'reviewer', 'needsReview', 'inReview', true, 'allowed'],
+    [
+      'grant on needsReview does not reach inReview',
+      'reviewer',
+      'inReview',
+      'done',
+      true,
+      'notFound',
+    ],
+    [
+      'on Patrick: the assignee cannot unblock it',
+      'worker',
+      'blocked',
+      'inProgress',
+      true,
+      'refused',
+      'onPatrick',
+    ],
+    [
+      'on Patrick: the lead cannot move it',
+      'lead',
+      'blocked',
+      'queued',
+      true,
+      'refused',
+      'onPatrick',
+    ],
+    [
+      'start is accept only: a grant holder on queued cannot start a card',
+      'queuedGrant',
+      'queued',
+      'inProgress',
+      true,
+      'refused',
+    ],
+    [
+      'on Patrick: a grant holder on blocked cannot release it',
+      'blockedGrant',
+      'blocked',
+      'queued',
+      true,
+      'refused',
+      'onPatrick',
+    ],
+    // a rest parameter: with one more named parameter than the shorter rows, bun takes it for done
+  ])('%s', async (...[_name, who, from, to, assigned, expected, onPatrick]) => {
+    const card =
+      onPatrick === undefined
+        ? await cardAt(from, assigned ? w.worker : null)
+        : await moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
+            to: 'blocked',
+            reason: 'needs a call',
+            blockedBy: 'patrick',
+          });
+    const agent = w[who];
+    expect(await attempt(moveBy(agent, card, to))).toBe(expected);
+    expect(await statusOf(card.id)).toBe(expected === 'allowed' ? to : from);
+  });
+});
+
+describe('a card waiting on Patrick', () => {
+  const onPatrick = async (): Promise<TaskView> =>
+    moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
+      to: 'blocked',
+      reason: 'needs a call',
+      blockedBy: 'patrick',
+    });
+
+  // Bug caught: a grant on blocked letting its holder release a blockedBy patrick card, which only
+  // the owner moves.
+  test('a grant holder on blocked cannot release it', async () => {
+    const blocked = await onPatrick();
+    expect(await attempt(moveBy(w.blockedGrant, blocked, 'queued'))).toBe('refused');
+  });
+
+  // Bug caught: the owner refused the release of a card waiting on them.
+  test('the owner releases it', async () => {
+    const blocked = await onPatrick();
+    const released = await moves.moveTask(w.user, owner, blocked.id, { to: 'queued' });
+    expect(released.status).toBe('queued');
+  });
+});
+
+describe('the dependency gate for an agent', () => {
+  // Bug caught: a lead moving a card into inProgress while its dependency is short, round the
+  // accept the gate used to guard.
+  test('a lead cannot move a card into inProgress while a dependency is short', async () => {
+    const dependency = await cardAt('backlog');
+    const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
+    expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('refused');
+    expect(await statusOf(card.id)).toBe('backlog');
+  });
+
+  // Bug caught: the gate still refusing once the dependency is done.
+  test('a lead can once the dependency is done', async () => {
+    const dependency = await cardAt('backlog');
+    const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
+    await moves.moveTask(w.user, owner, dependency.id, { to: 'done' });
+    expect(await attempt(moveBy(w.lead, card, 'inProgress'))).toBe('allowed');
+  });
+});
+
+describe('accept', () => {
+  // Bug caught: a card started while a dependency is short of the gate.
+  test('accept is refused while a dependency is short', async () => {
+    const dependency = await cardAt('inReview');
+    const card = await cardAt('queued', w.worker, { dependsOn: [dependency.id] });
+    expect(await attempt(moves.acceptTask(w.user, actorOf(w.worker), card.id))).toBe('refused');
+  });
+
+  // Bug caught: a card started by an agent it is not assigned to.
+  test('only the assigned agent accepts: a stranger finds no card, a lead is refused', async () => {
+    const card = await cardAt('queued');
+    expect(await attempt(moves.acceptTask(w.user, actorOf(w.stranger), card.id))).toBe('notFound');
+    expect(await attempt(moves.acceptTask(w.user, actorOf(w.lead), card.id))).toBe('refused');
+  });
+
+  // Bug caught: two sessions of one agent both taking a card (the accept's row lock dropped), or the
+  // loser failing with anything but the conflict, or the accepting session not recorded. The test
+  // holds the card's row itself, starts both accepts, and lets go only once both are waiting on that
+  // lock, so the overlap is certain; with no lock in the accept, neither waits and the test fails.
+  test('two sessions racing to accept: one wins and is recorded, the other is refused', async () => {
+    const { sequelize } = await import('../database/models');
+    const card = await cardAt('queued');
+    const locked = Promise.withResolvers<void>();
+    let waiting = 0;
+    // The pool is three connections: the holder's, which also counts the waiters, and the two accepts'.
+    const holder = sequelize.transaction(async (transaction) => {
+      await sequelize.query('SELECT "id" FROM "tasks" WHERE "id" = :id FOR UPDATE', {
+        replacements: { id: card.id },
+        transaction,
+      });
+      locked.resolve();
+      for (let tries = 0; tries < 300 && waiting < 2; tries += 1) {
+        const [row] = (await sequelize.query(
+          `SELECT count(*)::int AS "n" FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'
+             AND query LIKE '%FROM "tasks"%FOR UPDATE%'`,
+          { type: 'SELECT', transaction },
+        )) as Array<{ n: number }>;
+        waiting = row?.n ?? 0;
+        if (waiting < 2) await Bun.sleep(1);
+      }
+    });
+    await locked.promise;
+    const racing = Promise.allSettled([
+      moves.acceptTask(w.user, actorOf(w.worker), card.id),
+      moves.acceptTask(w.user, actorOf(w.worker, w.worker2), card.id),
+    ]);
+    await holder;
+    const results = await racing;
+    expect(waiting).toBe(2);
+    expect(results.map((result) => result.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const winner = results.find((result) => result.status === 'fulfilled');
+    const loser = results.find((result) => result.status === 'rejected');
+    const accepted = winner?.status === 'fulfilled' ? winner.value : undefined;
+    expect(accepted?.status).toBe('inProgress');
+    expect([w.worker.session, w.worker2]).toContain(accepted?.acceptedSessionId ?? '');
+    const error = loser?.status === 'rejected' ? loser.reason : undefined;
+    expect(error).toBeInstanceOf(BoardError);
+    expect([(error as InstanceType<typeof BoardError>).kind, (error as Error).message]).toEqual([
+      'conflict',
+      expect.stringContaining('already accepted'),
+    ]);
+  });
+
+  // Bug caught: the accepting session still recorded after the card leaves inProgress (the
+  // database check would also refuse that).
+  test('the accepting session clears when the card leaves inProgress', async () => {
+    const card = await cardAt('queued');
+    await moves.acceptTask(w.user, actorOf(w.worker), card.id);
+    const done = await moveBy(w.worker, card, 'done');
+    expect(done).toMatchObject({ status: 'done', acceptedSessionId: null });
+  });
+
+  // Bug caught: an unblock that leaves no session on the card.
+  test('an assignee unblocks a card it blocked itself and holds it again', async () => {
+    const own = await cardAt('inProgress');
+    await moveBy(w.worker, own, 'blocked');
+    const back = await moveBy(w.worker, own, 'inProgress');
+    expect(back).toMatchObject({ status: 'inProgress', acceptedSessionId: w.worker.session });
+  });
+
+  // Bug caught: an assignee unblocking a card somebody else blocked (the lead, or the hub's
+  // end-of-task gate).
+  test('an assignee cannot unblock a card its lead blocked, the lead can', async () => {
+    const theirs = await cardAt('inProgress');
+    await moves.moveTask(w.user, actorOf(w.lead), theirs.id, { to: 'blocked', reason: 'hold' });
+    expect(await attempt(moveBy(w.worker, theirs, 'inProgress'))).toBe('refused');
+    expect(await attempt(moveBy(w.lead, theirs, 'inProgress'))).toBe('allowed');
+  });
+});
+
+type Who2 = 'worker' | 'lead' | 'stranger' | 'triage' | 'depends';
+
+describe('an agent editing a card', () => {
+  // Bug caught: an agent that merely sees a card (its dependency, an `all` scope) rewriting it, or
+  // a role the contract names (assignee, lead, creator, grant holder) refused.
+  test.each<[string, Who2, boolean]>([
+    ['assignee', 'worker', true],
+    ['lead', 'lead', true],
+    ['creator', 'stranger', true],
+    ['grant holder on its status', 'triage', true],
+    ['an agent that only sees it as a dependency', 'depends', false],
+  ])('edit by %s: %p', async (_name, who, allowed) => {
+    const edited = await {
+      worker: async () => cardAt('backlog'),
+      lead: async () => cardAt('backlog'),
+      stranger: async () => tasks.createTask(w.user, actorOf(w.stranger), { title: 'made' }),
+      triage: async () => cardAt('backlog', null),
+      depends: async () => cardAt('backlog', null),
+    }[who]();
+    const asker = who === 'depends' ? w.worker : w[who];
+    // the worker's own card depends on it, so the worker sees it without any claim on it
+    if (who === 'depends') await cardAt('backlog', w.worker, { dependsOn: [edited.id] });
+    const result = await attempt(
+      tasks.updateTaskAsAgent(w.user, actorOf(asker), edited.id, {
+        fields: { exitTest: 'proof' },
+        todos: {},
+      }),
+    );
+    expect(result).toBe(allowed ? 'allowed' : 'refused');
+  });
+
+  // The agent's own edits to a card the owner has since given notes: the version it read, the
+  // owner's notes, and the agent that holds the card.
+  const ownerNoted = async () => {
+    const card = await cardAt('inProgress');
+    const ownerEdit = await tasks.updateTask(w.user, card.id, {
+      version: card.version,
+      notes: 'owner notes',
+    });
+    return { card, ownerEdit, actor: actorOf(w.worker) };
+  };
+
+  // Bug caught: an agent's notes edit going through with no version to check.
+  test('a notes edit without the version it read is refused', async () => {
+    const { card, actor } = await ownerNoted();
+    await expect(
+      tasks.updateTaskAsAgent(w.user, actor, card.id, { fields: { notes: 'mine' }, todos: {} }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  // Bug caught: an agent's notes edit silently overwriting a newer owner edit.
+  test('a notes edit against a stale version conflicts and carries the owner notes', async () => {
+    const { card, ownerEdit, actor } = await ownerNoted();
+    await expect(
+      tasks.updateTaskAsAgent(w.user, actor, card.id, {
+        version: card.version,
+        fields: { notes: 'agent notes' },
+        todos: {},
+      }),
+    ).rejects.toMatchObject({
+      kind: 'conflict',
+      current: { version: ownerEdit.version, notes: 'owner notes' },
+    });
+  });
+
+  // Bug caught: other fields refused for want of a version, or an agent's write never published.
+  test('other fields and new steps need no version, bump it, and are published', async () => {
+    const { card, ownerEdit, actor } = await ownerNoted();
+    published = [];
+    const plain = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
+      version: card.version,
+      fields: { exitTest: 'it runs' },
+      todos: { add: ['first', 'second'] },
+    });
+    expect(plain.task).toMatchObject({ exitTest: 'it runs', notes: 'owner notes' });
+    expect(plain.task.version).toBe(ownerEdit.version + 1);
+    expect(published.filter((message) => message.kind === 'task')).toHaveLength(1);
+    expect(published.filter((message) => message.kind === 'taskTodo').length).toBeGreaterThan(0);
+  });
+
+  // Bug caught: a checklist tick bumping the card's version (and so making the owner's open edit
+  // stale).
+  test('a checklist tick and reorder leave the card version alone', async () => {
+    const { card, actor } = await ownerNoted();
+    const added = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
+      fields: {},
+      todos: { add: ['first', 'second'] },
+    });
+    const [first, second] = added.todos;
+    published = [];
+    const ticked = await tasks.updateTaskAsAgent(w.user, actor, card.id, {
+      fields: {},
+      todos: { tick: [{ id: first?.id ?? 0, done: true }], order: [second?.id ?? 0] },
+    });
+    expect(ticked.task.version).toBe(added.task.version);
+    expect(ticked.todos.map((todo) => [todo.text, todo.done, todo.position])).toEqual([
+      ['first', true, 1],
+      ['second', false, 0],
+    ]);
+    expect(published.filter((message) => message.kind === 'task')).toHaveLength(0);
+  });
+
+  // Bug caught: a notes edit with the current version refused, or saved without bumping it.
+  test('a notes edit with the current version is saved and published', async () => {
+    const card = await cardAt('inProgress');
+    published = [];
+    const saved = await tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
+      version: card.version,
+      fields: { notes: 'agent notes' },
+      todos: {},
+    });
+    expect(saved.task).toMatchObject({ notes: 'agent notes', version: card.version + 1 });
+    expect(published.filter((message) => message.kind === 'task')).toHaveLength(1);
+  });
+
+  // Bug caught: a tick of a todo that is not on the card going through.
+  test('a tick of an unknown todo is refused', async () => {
+    const card = await cardAt('inProgress');
+    await expect(
+      tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
+        fields: {},
+        todos: { tick: [{ id: 999_999_999, done: true }] },
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+});
+
+describe('assigning and depending', () => {
+  type Outcome = 'allowed' | 'refused' | 'notFound';
+  // Bug caught: an agent taking a card by assigning it to itself (as creator or grant holder),
+  // clearing its own card's dependencies to skip the gate, or naming a card it cannot see in
+  // dependsOn to read it; a lead refused the assigning and depending the contract gives it. A card
+  // the agent cannot see answers as a missing one, so a probe learns nothing.
+  test.each<[string, () => Promise<Outcome>, Outcome]>([
+    [
+      'creator reassigns its card to itself',
+      async () => {
+        const made = await tasks.createTask(w.user, actorOf(w.stranger), { title: 'made' });
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.stranger), made.id, {
+            fields: { assignedAgentId: w.stranger.id },
+            todos: {},
+          }),
+        );
+      },
+      'refused',
+    ],
+    [
+      'grant holder reassigns a backlog card to itself',
+      async () => {
+        const card = await cardAt('backlog', null);
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.triage), card.id, {
+            fields: { assignedAgentId: w.triage.id },
+            todos: {},
+          }),
+        );
+      },
+      'refused',
+    ],
+    [
+      'assignee clears its own dependsOn',
+      async () => {
+        const dependency = await cardAt('inProgress', w.stranger);
+        const card = await cardAt('backlog', w.worker, { dependsOn: [dependency.id] });
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.worker), card.id, {
+            fields: { dependsOn: [] },
+            todos: {},
+          }),
+        );
+      },
+      'refused',
+    ],
+    [
+      'lead names an unseen card in dependsOn on update',
+      async () => {
+        const unseen = await cardAt('inProgress', w.stranger);
+        const card = await cardAt('backlog', w.worker);
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+            fields: { dependsOn: [unseen.id] },
+            todos: {},
+          }),
+        );
+      },
+      'notFound',
+    ],
+    [
+      'creator names an unseen card in dependsOn on create',
+      async () => {
+        const unseen = await cardAt('inProgress', w.stranger);
+        return attempt(
+          tasks.createTask(w.user, actorOf(w.lead), { title: 'new', dependsOn: [unseen.id] }),
+        );
+      },
+      'notFound',
+    ],
+    [
+      'lead assigns the unassigned card it created to its report',
+      async () => {
+        const made = await tasks.createTask(w.user, actorOf(w.lead), { title: 'made' });
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.lead), made.id, {
+            fields: { assignedAgentId: w.worker.id },
+            todos: {},
+          }),
+        );
+      },
+      'allowed',
+    ],
+    [
+      'lead sets dependsOn on its report’s card to cards it sees',
+      async () => {
+        const seen = await cardAt('inReview', w.worker);
+        const card = await cardAt('backlog', w.worker);
+        return attempt(
+          tasks.updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+            fields: { dependsOn: [seen.id] },
+            todos: {},
+          }),
+        );
+      },
+      'allowed',
+    ],
+    [
+      'lead creates a card for its report that depends on a card it sees',
+      async () => {
+        const seen = await cardAt('inReview', w.worker);
+        return attempt(
+          tasks.createTask(w.user, actorOf(w.lead), {
+            title: 'new',
+            assignedAgentId: w.worker.id,
+            dependsOn: [seen.id],
+          }),
+        );
+      },
+      'allowed',
+    ],
+  ])('%s', async (_name, run, expected) => {
+    expect(await run()).toBe(expected);
+  });
+
+  // Bug caught: create_task as a way round update_task's rule, assigning a card to an agent the
+  // creator does not lead, itself included.
+  test.each([
+    ['another agent', 'stranger'],
+    ['itself', 'worker'],
+  ] as const)('an agent cannot create a card assigned to %s', async (_name, who) => {
+    await expect(
+      tasks.createTask(w.user, actorOf(w.stranger), {
+        title: 'new',
+        assignedAgentId: w[who].id,
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid' });
+  });
+
+  // Bug caught: the refusal for an unseen dependency differing from a missing one, so an agent
+  // could tell which card ids exist.
+  test('an unseen dependency answers as a missing one', async () => {
+    const unseen = await cardAt('inProgress', w.stranger);
+    const card = await cardAt('backlog', w.worker);
+    const ask = async (id: number) =>
+      tasks
+        .updateTaskAsAgent(w.user, actorOf(w.lead), card.id, {
+          fields: { dependsOn: [id] },
+          todos: {},
+        })
+        .catch((error) => error);
+    const hidden = await ask(unseen.id);
+    const missing = await ask(999_999_999);
+    expect(hidden).toMatchObject({ kind: 'notFound', message: missing.message });
+  });
+});
+
+describe('what an agent sees', () => {
+  // Bug caught: the reach scope leaking a card outside its own, its dependencies, its reports', its
+  // grants' and its own creations, `all` hiding one, or a hidden card answering differently from a
+  // missing one (which would let an agent probe the board).
+  const seen: Record<
+    'dependency' | 'own' | 'reports' | 'unrelated' | 'made' | 'backlogged',
+    number
+  > = { dependency: 0, own: 0, reports: 0, unrelated: 0, made: 0, backlogged: 0 };
+
+  beforeAll(async () => {
+    const dependency = await cardAt('inReview', w.stranger);
+    seen.dependency = dependency.id;
+    seen.own = (await cardAt('queued', w.worker, { dependsOn: [dependency.id] })).id;
+    seen.reports = (await cardAt('inProgress', w.worker)).id;
+    seen.unrelated = (await cardAt('inProgress', w.stranger)).id;
+    seen.made = (await tasks.createTask(w.user, actorOf(w.lead), { title: 'lead made' })).id;
+    seen.backlogged = (await cardAt('backlog', w.stranger)).id;
+  });
+
+  const idsOf = async (agent: Seated) =>
+    (await reads.readBoardAs(w.user, agent.id, {})).tasks.map((task) => task.id);
+
+  test('reach shows an agent its own cards and their dependencies, not an unrelated one', async () => {
+    const workerSees = await idsOf(w.worker);
+    expect(workerSees).toContain(seen.own);
+    expect(workerSees).toContain(seen.dependency);
+    expect(workerSees).not.toContain(seen.unrelated);
+  });
+
+  test('reach shows a lead its reports cards and its own creations, not an unrelated one', async () => {
+    const leadSees = await idsOf(w.lead);
+    expect(leadSees).toContain(seen.reports);
+    expect(leadSees).toContain(seen.made);
+    expect(leadSees).not.toContain(seen.unrelated);
+  });
+
+  test('reach shows a grant holder the cards at its granted status', async () => {
+    expect(await idsOf(w.triage)).toContain(seen.backlogged);
+  });
+
+  test('the all scope shows an agent everything', async () => {
+    await Agent.update({ boardScope: 'all' }, { where: { id: w.stranger.id } });
+    try {
+      expect(await idsOf(w.stranger)).toEqual(
+        expect.arrayContaining([seen.own, seen.reports, seen.unrelated]),
+      );
+    } finally {
+      await Agent.update({ boardScope: 'reach' }, { where: { id: w.stranger.id } });
+    }
+  });
+
+  test('a hidden card answers as a missing one', async () => {
+    const hidden = await reads
+      .readTaskAs(w.user, w.worker.id, seen.unrelated)
+      .catch((error) => error);
+    const missing = await reads
+      .readTaskAs(w.user, w.worker.id, 999_999_999)
+      .catch((error) => error);
+    expect(hidden).toBeInstanceOf(BoardError);
+    expect(hidden).toMatchObject({ kind: 'notFound', message: missing.message });
+  });
+
+  test('a card read carries its dependencies with their status', async () => {
+    const detail = await reads.readTaskAs(w.user, w.worker.id, seen.own);
+    expect(detail.dependencies).toEqual([
+      { id: seen.dependency, status: 'inReview', title: 'card' },
+    ]);
+  });
+});
+
+describe('another user', () => {
+  // Bug caught: an agent of user A reading, moving or editing a card of user B (an IDOR), even with
+  // boardScope all.
+  let theirs: TaskView;
+
+  beforeAll(async () => {
+    const other = await h.newUser();
+    theirs = await tasks.createTask(other, owner, { title: 'theirs', status: 'queued' });
+    await Agent.update({ boardScope: 'all' }, { where: { id: w.worker.id } });
+  });
+
+  afterAll(async () => {
+    await Agent.update({ boardScope: 'reach' }, { where: { id: w.worker.id } });
+  });
+
+  test("user A's agent cannot read user B's card", async () => {
+    expect(await attempt(reads.readTaskAs(w.user, w.worker.id, theirs.id))).toBe('notFound');
+  });
+
+  test("user A's agent cannot move user B's card", async () => {
+    const moved = moves.moveTask(w.user, actorOf(w.worker), theirs.id, { to: 'cancelled' });
+    expect(await attempt(moved)).toBe('notFound');
+    expect(await statusOf(theirs.id)).toBe('queued');
+  });
+
+  test("user A's agent cannot edit user B's card", async () => {
+    const edited = tasks.updateTaskAsAgent(w.user, actorOf(w.worker), theirs.id, {
+      fields: { title: 'mine' },
+      todos: {},
+    });
+    expect(await attempt(edited)).toBe('notFound');
+  });
+});

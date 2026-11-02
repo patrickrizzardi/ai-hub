@@ -59,9 +59,7 @@ const LinePopover = ({ editor, view, size }: OverlayProps): ReactElement | null 
       <Button
         variant="danger"
         size="sm"
-        onClick={() =>
-          void (fromOwner ? editor.removeOwnerLine(selection.id) : editor.removeLine(selection.id))
-        }
+        onClick={() => editor.actions.askRemoveLine({ kind: selection.kind, id: selection.id })}
       >
         Delete
       </Button>

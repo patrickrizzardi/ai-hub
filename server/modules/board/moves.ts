@@ -1,0 +1,223 @@
+import type { BlockedBy, Decision, TaskStatus, TaskView } from '../../../shared/validation/Board';
+import Session from '../../database/models/Session';
+import TaskEvent from '../../database/models/TaskEvent';
+import type Task from '../../database/models/Task';
+import { hubSettings } from '../settings/hubSettings';
+import { BoardError } from './errors';
+import { assertMoveAllowed } from './permission';
+import type { MoveActor, MoveVia } from './permission';
+import {
+  applySideEffects,
+  assertVersion,
+  defined,
+  inBoardTransaction,
+  lockTask,
+  setStatus,
+  taskConflict,
+  unmetDependencies,
+} from './write';
+import type { Answer, Write } from './write';
+import { viewOfTask } from './views';
+import { assertSees } from './visibility';
+
+/*
+ * The move engine: one status change of one card, by one actor. REST's POST /tasks/:id/move calls
+ * it as the owner, and the hub tools (move_task, accept_task) call it as an agent with its session.
+ *
+ * In one transaction it locks the card, answers "not found" to an agent that does not see the card
+ * (visibility.ts), refuses a stale `version` (409 with the current card;
+ * `version` is optional so an agent, which reads the latest row inside the lock, may omit it),
+ * asks assertMoveAllowed (permission.ts) whether the actor may make the move, refuses a move to the
+ * status the card is in and any move into inProgress (an accept, an unblock, the owner's) while a
+ * dependency is not at the gate
+ * (hubSettings.taskDependencyGate), then moves the card, bumps its version, writes its history
+ * line and applies the side effects (write.ts applySideEffects). Every card it changed is
+ * published as a rowUpdated after the commit.
+ *
+ * Answering a wait: the owner moving a card out of blocked with `blockedBy: patrick` answers the
+ * session that moved it into blocked (askerOf). That session, if it still exists and is the user's,
+ * is woken with the owner's decision (or, on a move to another status, their reason) after the commit (sessions/boardWake.ts); if it also runs the
+ * card's assignee agent and the card goes to inProgress, the card is handed back to it
+ * (acceptedSessionId). The move to inProgress carries the owner's `decision` (approved, or rejected with
+ * the note in `reason`), which is the history line ("Approved", "Rejected: <note>"); a decision on
+ * any other move is refused. The dependency gate binds that move into inProgress like any other.
+ *
+ * acceptTask is the one way an agent starts a queued card. Accepting and an assignee's unblocking
+ * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
+ * inProgress clears it (write.ts setStatus). Two sessions of one agent accepting at once queue on
+ * the card's row lock, and the second finds it inProgress and is refused with 409.
+ */
+
+export interface MoveRequest {
+  to: TaskStatus;
+  version?: number | undefined;
+  // required for blocked; the history line's note for any other move
+  reason?: string | undefined;
+  // for a move to blocked; defaults to 'lead'
+  blockedBy?: BlockedBy | undefined;
+  // the owner's answer to a blockedBy 'patrick' card: required on its move to inProgress, refused
+  // on any other move; a rejection's note is `reason`
+  decision?: Decision | undefined;
+}
+
+// The session that blocked the card on the owner and is still there to be answered, or null.
+const askerOf = async (
+  write: Write,
+  task: Task,
+  to: TaskStatus,
+  decided: { decision: Decision | null; note: string | null },
+): Promise<Answer | null> => {
+  const blocking = await TaskEvent.findOne({
+    attributes: ['actorSessionId'],
+    where: { taskId: task.id, userId: write.userId, toStatus: 'blocked' },
+    order: [['id', 'DESC']],
+    transaction: write.transaction,
+  });
+  if (blocking?.actorSessionId === null || blocking?.actorSessionId === undefined) return null;
+  const session = await Session.findOne({
+    attributes: ['id', 'agentId'],
+    where: { id: blocking.actorSessionId, userId: write.userId },
+    transaction: write.transaction,
+  });
+  if (session === null) return null;
+  return {
+    sessionId: session.id,
+    handedBack:
+      to === 'inProgress' &&
+      task.assignedAgentId !== null &&
+      session.agentId === task.assignedAgentId,
+    ...decided,
+  };
+};
+
+// What the move's history line says, once the reason and the decision are in order: a blocked card
+// needs a reason; a release of a card waiting on Patrick carries his decision (a rejection with its
+// note as the reason), and nothing else carries one.
+const checkedNote = (
+  to: TaskStatus,
+  reason: string,
+  decision: Decision | undefined,
+  answering: boolean,
+): string | null => {
+  if (to === 'blocked' && reason === '') {
+    throw new BoardError('A blocked card needs a reason', 'invalid');
+  }
+  const releasing = answering && to === 'inProgress';
+  if (releasing && decision === undefined) {
+    throw new BoardError(
+      'A card waiting on Patrick needs a decision: approved or rejected',
+      'invalid',
+    );
+  }
+  if (!releasing && decision !== undefined) {
+    throw new BoardError(
+      'A decision answers a card waiting on Patrick, and only on its move to inProgress',
+      'invalid',
+    );
+  }
+  if (decision === 'approved') return 'Approved';
+  if (decision === 'rejected') {
+    if (reason === '') throw new BoardError('A rejection needs a note in reason', 'invalid');
+    return `Rejected: ${reason}`;
+  }
+  return reason === '' ? null : reason;
+};
+
+const performMove = async (
+  userId: number,
+  actor: MoveActor,
+  taskId: number,
+  request: MoveRequest & { via: MoveVia },
+): Promise<TaskView> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  return inBoardTransaction(userId, async (write) => {
+    const task = await lockTask(write, taskId);
+    if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
+    await assertVersion(write, task, request.version);
+    await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
+    const from = task.status;
+    if (request.to === from) {
+      throw await taskConflict(write, task, `The card is already ${from}`);
+    }
+    const reason = request.reason?.trim() ?? '';
+    const answering = from === 'blocked' && task.blockedBy === 'patrick';
+    const { decision } = request;
+    const note = checkedNote(request.to, reason, decision, answering);
+    if (request.to === 'inProgress') {
+      const unmet = await unmetDependencies(write, task.id, gate);
+      if (unmet.length > 0) {
+        throw await taskConflict(
+          write,
+          task,
+          `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
+        );
+      }
+    }
+    const answered =
+      actor.kind === 'owner' && answering
+        ? await askerOf(write, task, request.to, {
+            decision: decision ?? null,
+            note: decision === 'rejected' ? reason : null,
+          })
+        : null;
+    const acceptedByAgent =
+      actor.kind === 'agent' && task.assignedAgentId === actor.agentId
+        ? actor.sessionId
+        : undefined;
+    const accepting =
+      acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
+    await setStatus(write, task, {
+      to: request.to,
+      actor,
+      note,
+      ...defined({
+        blockedBy: request.blockedBy,
+        acceptedSessionId: accepting,
+        answers: answered ?? undefined,
+      }),
+    });
+    await applySideEffects(write, task, from, gate);
+    return viewOfTask(userId, task, write.transaction);
+  });
+};
+
+export const moveTask = async (
+  userId: number,
+  actor: MoveActor,
+  taskId: number,
+  request: MoveRequest,
+): Promise<TaskView> => performMove(userId, actor, taskId, { ...request, via: 'move' });
+
+// accept_task: the assigned agent's session starts a queued card.
+export const acceptTask = async (
+  userId: number,
+  actor: Extract<MoveActor, { kind: 'agent' }>,
+  taskId: number,
+): Promise<TaskView> => performMove(userId, actor, taskId, { to: 'inProgress', via: 'accept' });
+
+export const UNFINISHED_REASON = 'ended without setting a status';
+
+/*
+ * The end-of-task gate's move (sessions/boardWake.ts): the hub blocks a card its session ended
+ * twice without setting a status on, blockedBy lead. Nothing happens, and null is answered, when
+ * the card has meanwhile left inProgress or is held by another session: whoever moved it decided.
+ */
+export const blockUnfinished = async (
+  userId: number,
+  taskId: number,
+  sessionId: string,
+): Promise<TaskView | null> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  return inBoardTransaction(userId, async (write) => {
+    const task = await lockTask(write, taskId);
+    if (task.status !== 'inProgress' || task.acceptedSessionId !== sessionId) return null;
+    await setStatus(write, task, {
+      to: 'blocked',
+      actor: { kind: 'hub' },
+      note: UNFINISHED_REASON,
+      blockedBy: 'lead',
+    });
+    await applySideEffects(write, task, 'inProgress', gate);
+    return viewOfTask(userId, task, write.transaction);
+  });
+};

@@ -12,11 +12,30 @@ import { grantedHubTools } from '../org/reach';
 type AttachedTool = (typeof attachedHubTools)[number];
 
 const WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
+  'mcp__hub__delete_agent',
+  'mcp__hub__delete_role',
+  'mcp__hub__delete_rule',
+  'mcp__hub__delete_runbook',
   'mcp__hub__write_agent',
   'mcp__hub__write_role',
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
 ];
+
+const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
+  'mcp__hub__accept_task',
+  'mcp__hub__move_task',
+  'mcp__hub__update_task',
+  'mcp__hub__create_task',
+  'mcp__hub__create_plan',
+  'mcp__hub__watch',
+  'mcp__hub__unwatch',
+];
+
+const refusedBy = (tool: AttachedTool): string => {
+  if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
+  return BOARD_WRITE_TOOLS.includes(tool) ? 'changes nothing' : 'shows nothing';
+};
 
 // Refuses once the agent no longer has the tool, whatever its session started with.
 export const stillGranted = async (
@@ -24,9 +43,8 @@ export const stillGranted = async (
   tool: AttachedTool,
 ): Promise<void> => {
   if (!(await grantedHubTools(userId, agentId)).includes(tool)) {
-    const refused = WRITE_TOOLS.includes(tool) ? 'submits nothing' : 'shows nothing';
     throw new HubToolError(
-      `${tool.replace('mcp__hub__', '')} is no longer attached to your agent, so it ${refused}. The owner can attach it again on your Tools tab.`,
+      `${tool.replace('mcp__hub__', '')} is no longer attached to your agent, so it ${refusedBy(tool)}. The owner can attach it again on your Tools tab.`,
     );
   }
 };

@@ -74,25 +74,31 @@ export const usePatchSeat = (): UseMutationResult<
 
 /**
  * A seat's delete takes its lines with it, and every agent's line context follows the lines. A 404
- * means the seat is already gone (another tab deleted it), which is what the caller asked for, so it
- * counts as removed and the seat leaves the cached chart.
+ * most likely means the seat is already gone (another tab deleted it), which is what the caller
+ * asked for, so it counts as removed; but the status alone cannot tell that from a 404 for another
+ * reason, so the chart is read again rather than the seat dropped from the cache.
  */
-export const useDeleteSeat = (): UseMutationResult<undefined, ApiError, number> => {
+export const useDeleteSeat = (): UseMutationResult<'deleted' | 'gone', ApiError, number> => {
   const request = useRequest();
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (id) => {
       try {
-        return await request<undefined>('DELETE', `/org/seats/${id}`);
+        await request<undefined>('DELETE', `/org/seats/${id}`);
+        return 'deleted' as const;
       } catch (error) {
         if (error instanceof ApiError && error.status === 404) {
-          return undefined;
+          return 'gone' as const;
         }
         throw error;
       }
     },
-    onSuccess: async (_nothing, id) => {
-      dropSeat(client, id);
+    onSuccess: async (outcome, id) => {
+      if (outcome === 'gone') {
+        await client.refetchQueries({ queryKey: orgKeys.chart });
+      } else {
+        dropSeat(client, id);
+      }
       await client.invalidateQueries({ queryKey: libraryKeys.agentDetails });
     },
   });

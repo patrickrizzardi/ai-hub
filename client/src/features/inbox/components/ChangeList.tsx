@@ -9,7 +9,7 @@ import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { PanelHeader } from '@/components/ui/Panel';
 import { cx } from '@/lib/cx';
 
-import { changeSummary, proposerName } from '../logic/present';
+import { changeSummary, operationWord, proposerName } from '../logic/present';
 import { Ago } from './DetailParts';
 
 /** The kinds an item can be filtered to. */
@@ -56,7 +56,7 @@ const RowStatus = ({
     );
   return (
     <span className="flex items-center gap-2 text-dim">
-      <span>{entry.operation === 'create' ? 'Create' : 'Update'}</span>
+      <span>{operationWord(entry.operation)}</span>
       {stale ? <Mark tone="warn">Stale</Mark> : null}
       {entry.status === 'approved' ? <Mark tone="ok">Approved{decidedAgo}</Mark> : null}
       {entry.status === 'rejected' ? <Mark tone="crit">Rejected{decidedAgo}</Mark> : null}

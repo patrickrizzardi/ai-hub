@@ -1,0 +1,181 @@
+# Task board: backend contract
+
+The frontend chat builds against this file, and the backend implements it. The decisions it
+serves are in `board-decisions.md`, and the UI is `docs/mockups/task-board.html`. A change to
+anything here is agreed between the two chats first, then edited here. Conventions follow the
+house patterns: valibot schemas in `shared/validation/`, raw SQL migrations, full rows back from
+every write, and `rowUpdated` frames for later changes.
+
+## Statuses
+
+`backlog · queued · inProgress · needsReview · inReview · blocked · parked · done · cancelled`
+
+The order of the flow, used by the dependency gate: backlog < queued < inProgress < needsReview <
+inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
+dependency.
+
+## Tables (migration 52)
+
+All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
+keys, as in migration 50.
+
+**boardPlans**: `id`, `userId`, `projectId` (null, SET NULL), `title`, `status` (one of the
+statuses above), `body` (markdown, default ''), `version` (int, starts 1), `createdAt`,
+`updatedAt`. Plans live in the database, never as files; the board list carries plans without
+their body, and `GET /plans/:id` returns the body.
+
+**tasks**
+
+- `id`, `userId`, `projectId` (null means no project), `planId` (null, SET NULL)
+- `title`, `notes` (markdown, default '')
+- `status`, `statusChangedAt`
+- `assignedAgentId` (null): the Library agent, the org chart seat. Shown by name, stored by id, so
+  a rename keeps the assignment.
+- `acceptedSessionId` (null): the session that accepted it, cleared when the card leaves
+  inProgress
+- `exitTest` (text, null), `links` (text[], contract and schema paths or urls)
+- `blockedBy` (`lead` | `patrick`, null unless blocked), `blockedReason` (text, null)
+- `trigger` (parked only): `triggerKind` (`text` | `cardDone`), `triggerText`, `triggerTaskId`
+  (for cardDone), `triggerFiredAt`
+- `dependencyFlag` (bool): true when a dependency fell back below the gate after this card was
+  accepted; shown as a "dependency reopened" chip
+- `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
+
+**taskDependencies**: `taskId`, `dependsOnId`, `userId`, primary key on both ids, and a check
+that they differ. The module refuses a cycle.
+
+**taskTodos**: `id`, `taskId` (CASCADE), `userId`, `text`, `done` (bool), `position` (int),
+`createdAt`, `updatedAt`.
+
+**taskEvents** (the card history): `id`, `taskId` (CASCADE), `userId`, `fromStatus` (null on
+create), `toStatus`, `actorKind` (`owner` | `agent` | `hub`), `actorAgentId` (null),
+`actorSessionId` (null), `note` (null), `at`.
+
+**taskWatches**: `id`, `userId`, `watcherSessionId` (CASCADE with the session), `targetKind`
+(`task` | `plan`), `targetId`, unique on (watcher, kind, target).
+
+**boardGrants**: `userId`, `agentId`, `status`, unique on all three. A row lets that agent move
+cards out of that status even when the card is not its own (backlog triage, starting reviews,
+handling parked cards).
+
+**Columns on existing tables**
+
+- `agents.defaultWatch` (`task` | `plan`, default `task`)
+- `agents.boardScope` (`reach` | `all`, default `reach`)
+- `hubSettings.taskDependencyGate` (`done` | `inReview` | `needsReview`; null means `done`)
+
+## REST (`/api/v1`, owner)
+
+- `GET /board?project=<id>|none` returns `{ plans, tasks, todos }`. With no param, the global
+  board. `none` means only cards with no project. Each task carries `dependsOn: number[]`,
+  `assignedAgent: { id, name } | null`, and `blockedByActor: { kind: 'owner' | 'agent' | 'hub',
+agentId, name } | null`: who made the latest move into blocked, set only while the card is
+  blocked. Cards are shown by `#id`; there is no per-project key in v1.
+- `GET /board/waiting` returns `TaskView[]` for every card blocked with `blockedBy: patrick`, for
+  the Inbox and its count; the `task` frames keep it live.
+- `GET /tasks/:id/history` returns `TaskEvent[]`, oldest first, with the actor's name resolved.
+- `POST /tasks` creates a card and returns the task.
+- `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
+  projectId, planId, assignedAgentId, exitTest, links, dependsOn, trigger. It returns the task.
+- `POST /tasks/:id/move` takes `{ version, to, reason?, blockedBy?, decision? }` and returns the
+  task. Reason is required for blocked; `blockedBy` defaults to `lead` and is `patrick` only when
+  the mover asks for it. `decision` (`approved` | `rejected`) is the owner's answer to a
+  `blockedBy: patrick` card: required when such a card moves to inProgress, refused anywhere
+  else, and `rejected` requires `reason` as the owner's note. The history note reads `Approved` or
+  `Rejected: <note>`.
+- `POST /tasks/:id/todos`, `PATCH /todos/:id`, `DELETE /todos/:id` manage the checklist and return
+  the todo (the delete returns `{ id, taskId }`).
+- `GET /plans/:id` returns one plan with its body. `POST /plans`, `PATCH /plans/:id`
+  (`{ version, ... }`, body included) return the plan.
+- `GET` and `PUT /board/grants`: the boardGrants rows. The Library editor for them waits for its
+  own approved mockup after the board ships; until then no agent holds a grant.
+
+**Errors** follow `transport/errors.ts`: 400 for invalid input, 404 for a missing card or another
+user's, and 409 with `{ error, current }` for a stale version, a refused move or a dependency cycle.
+`current` is the fresh row, so the client swaps it in without a refetch.
+
+## Socket (`rowUpdated` kinds)
+
+`task` (row as GET returns it), `taskTodo`, `taskTodoRemoved` (`{ id, taskId }`) and `boardPlan`.
+Every write publishes its row, including rows a move changed as a side effect: a parked card
+whose trigger fired, or a dependent card flagged.
+
+## Moves
+
+The owner may make any move, except that the dependency gate binds every move into inProgress,
+the owner's included; the owner clears it by editing `dependsOn`. Otherwise, a move is allowed when
+one of these holds:
+
+- **Accept:** queued → inProgress, through `accept_task` only, by a session whose agent is the
+  assignee, when every dependency is at or past the gate. It is atomic: the row is locked, and a
+  second accept gets 409.
+- **Assignee:** inProgress → needsReview | blocked | done, and blocked → inProgress when it
+  blocked itself.
+- **Lead:** an agent whose delegate reach includes the assignee may move that card between any two
+  statuses except accept.
+- **Grant:** a boardGrants row for the card's current status allows moving it out.
+- **Waiting on Patrick:** a card blocked with `blockedBy: patrick` leaves blocked only by the
+  owner's move; no agent rule above applies to it.
+- **Start is accept only:** for every agent, queued → inProgress happens only through
+  `accept_task`; a lead or grant holder cannot start work on another agent's behalf.
+
+**Side effects**
+
+- **Dependency drop:** a dependency falling below the gate sets `dependencyFlag` on accepted
+  dependents and wakes their watchers. Nothing moves.
+- **Parked trigger:** a `cardDone` trigger fires when its card reaches done. The parked card moves
+  to backlog with `triggerFiredAt` set.
+- **History:** every status change writes one taskEvents row; a move's reason is its note.
+- **Answering a wait:** when the owner moves a `blockedBy: patrick` card out of blocked, the session
+  that moved it into blocked gets it back (`acceptedSessionId`, when that session still exists
+  and runs the assignee's agent and the card goes to inProgress) and is woken with the owner's
+  decision as the answer ("Patrick approved #6 …", or "Patrick rejected #6 …: <note>"), whether or
+  not it watches the card. Watchers are woken as usual.
+
+## Hub tools (attach-granted: Patrick ticks them per agent in the Library)
+
+| tool                | does                                                                                                             |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
+| `read_task`         | One card in full: deps with their status, todos, notes, history                                                  |
+| `accept_task`       | The accept move above                                                                                            |
+| `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles)                              |
+| `update_task`       | Fields, plus todo add, tick and reorder                                                                          |
+| `create_task`       | A new card (backlog by default)                                                                                  |
+| `create_plan`       | A light plan row                                                                                                 |
+| `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                       |
+
+Tools act as the caller (`HubContext`). A version is not required from agents, and the tool reads
+the latest row inside the locked write, with one exception: `update_task` with `notes` requires the
+version the agent last read, and a mismatch is refused with the current row, so neither writer
+silently overwrites the other's notes.
+
+**Assignee and dependencies.** These two fields decide who may move a card and when, so an agent
+changes them only as a lead: `assignedAgentId` only when its delegate reach covers both the current
+assignee (if any) and the new one, and `dependsOn` only when its delegate reach covers the card's
+assignee (or it created the still-unassigned card), naming only cards it already sees. An
+assignee never edits its own card's `dependsOn`. The same rules bind `create_task`.
+
+**Visibility.** With `boardScope: reach`, the caller sees cards it created, cards assigned to it, their dependencies,
+cards assigned to agents in its delegate reach, and cards in statuses it holds grants on. With
+`all`, it sees everything.
+
+## Watches and the end-of-task gate
+
+- **Wake on change:** a watcher session is woken, by a message into it, on every status change of
+  a watched task or of any task in a watched plan. The message names the card, its old and new
+  status, the reason, and who moved it.
+- **Default watch:** when a dispatcher sends a session a message about a card it has assigned, the
+  dispatcher watches that card, or its plan if its `defaultWatch` is plan, unless it already
+  watches it.
+- **Reports narrowed:** a dispatched session that holds an accepted card no longer wakes its
+  dispatcher on every settle. Status changes do instead. A dispatch with no card keeps today's
+  settle report.
+- **End-of-task gate:** when a session settles still holding an inProgress card, the hub asks it
+  once to set a status. If it settles again unchanged, the hub moves the card to blocked
+  (`blockedBy: lead`, reason "ended without setting a status"), which wakes its watchers.
+
+## Not in this contract
+
+- Mechanical triggers other than `cardDone`, the planning tool, flow templates, and board styles
+  other than kanban.

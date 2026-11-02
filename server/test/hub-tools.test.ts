@@ -40,9 +40,13 @@ import type { Harness, SocketClient } from './harness';
  * requests they file (what an approval applies, per kind and operation; the approvals refused for
  * what changed since, a role's included; a rejection; the cross-user negative; the proposals refused at once; the cap
  * on pending requests from one agent; which second proposal replaces the first), and one
- * Medium-tier flow of write_rule through to the proposer's message: eight, the most a High-tier
- * unit gets. Their migration is its step in the migration lane
- * (server/migration-tests/steps/50-library-changes.ts). The
+ * Medium-tier flow of write_rule through to the proposer's message: eight. The delete tools
+ * (delete_agent, delete_rule, delete_runbook, delete_role) add one High-tier table, a row per kind,
+ * of a delete that only an approval carries out, and rows in the tables above (stale and gone
+ * deletes, refused proposals, replacement by operation): nine for the unit, one past the eight a
+ * High-tier unit gets, because a delete destroys data the other operations only change and its
+ * approve-reject-impact path shares no assertion with a write's. Their migrations are their steps in
+ * the migration lane (server/migration-tests/steps/50, 51 and 53). The
  * context breakdown is a separate contract (what the owner is shown).
  * Consulting is one High-tier table of what a consult line reaches and one Medium-tier flow; the
  * consultant's read-only hook is its own table (claude/modeHook.test.ts). Asking the dispatcher is
@@ -596,12 +600,25 @@ describe('which hub tools an agent is served', () => {
         'mcp__hub__wait_for_agents',
       ];
       const attached = [
+        'mcp__hub__accept_task',
+        'mcp__hub__create_plan',
+        'mcp__hub__create_task',
+        'mcp__hub__delete_agent',
+        'mcp__hub__delete_role',
+        'mcp__hub__delete_rule',
+        'mcp__hub__delete_runbook',
         'mcp__hub__list_projects',
+        'mcp__hub__move_task',
         'mcp__hub__read_agent',
+        'mcp__hub__read_board',
         'mcp__hub__read_role',
         'mcp__hub__read_rule',
         'mcp__hub__read_runbook',
+        'mcp__hub__read_task',
+        'mcp__hub__unwatch',
+        'mcp__hub__update_task',
         'mcp__hub__view_org',
+        'mcp__hub__watch',
         'mcp__hub__write_agent',
         'mcp__hub__write_role',
         'mcp__hub__write_rule',
@@ -1036,6 +1053,10 @@ describe('which hub tools an agent is served', () => {
 
 describe('library changes wait for the owner', () => {
   const WRITE_TOOLS = [
+    'mcp__hub__delete_agent',
+    'mcp__hub__delete_role',
+    'mcp__hub__delete_rule',
+    'mcp__hub__delete_runbook',
     'mcp__hub__write_agent',
     'mcp__hub__write_role',
     'mcp__hub__write_rule',
@@ -1056,6 +1077,8 @@ describe('library changes wait for the owner', () => {
       'projectIds',
       'excludedRuleIds',
       'excludedRunbookIds',
+      'defaultWatch',
+      'boardScope',
     ],
     rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
     runbook: ['name', 'description', 'content', 'roleIds'],
@@ -1082,7 +1105,7 @@ describe('library changes wait for the owner', () => {
     return Object.fromEntries(FIELDS[kind].map((field) => [field, read.json[field]]));
   };
 
-  // A session of a further agent of the user's holding the four write tools.
+  // A session of a further agent of the user's holding the four write tools and the four delete tools.
   const writer = async (w: World, name = 'Writer'): Promise<{ run: Run; call: Call }> => {
     const agentId = await extraAgent(w, name, ['Read', ...WRITE_TOOLS]);
     const run = await startOwn(w.user, agentId, w.alpha, `write as ${name} ${crypto.randomUUID()}`);
@@ -1285,11 +1308,13 @@ describe('library changes wait for the owner', () => {
           projectIds: [],
           excludedRuleIds: [],
           excludedRunbookIds: [],
+          defaultWatch: 'task',
+          boardScope: 'reach',
         }),
       },
     ],
     [
-      "an agent's definition and tools, its projects kept",
+      "an agent's definition, tools and board scope, its projects kept",
       {
         kind: 'agent',
         tool: 'write_agent',
@@ -1299,11 +1324,17 @@ describe('library changes wait for the owner', () => {
           reason: 'sharper',
           definition: 'You are a careful worker.',
           tools: ['Read', 'Grep'],
+          boardScope: 'all',
+          defaultWatch: 'plan',
         }),
+        // Bug caught: a proposal's boardScope or defaultWatch dropped on approval, which would
+        // leave the owner approving a widening that never applies.
         expected: (before) => ({
           ...before,
           definition: 'You are a careful worker.',
           tools: ['Grep', 'Read'],
+          boardScope: 'all',
+          defaultWatch: 'plan',
         }),
       },
     ],
@@ -1368,6 +1399,39 @@ describe('library changes wait for the owner', () => {
   }
 
   const refusalCases: Array<[string, RefusalCase]> = [
+    [
+      'a rule the owner edited since its delete was proposed',
+      {
+        stage: async (w, call) => {
+          const rule = await created(w.user, 'rule', ruleBody('Tone'));
+          const id = changeId(await call('delete_rule', { ruleId: rule, reason: 'r' }));
+          await h.api(w.user, 'PUT', `/api/v1/rules/${rule}`, {
+            ...ruleBody('Tone'),
+            content: 'Owner.',
+          });
+          return { id, item: async () => itemFields(w.user, 'rule', rule) };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
+    [
+      'a runbook the owner deleted since its delete was proposed',
+      {
+        stage: async (w, call) => {
+          const book = await created(w.user, 'runbook', {
+            name: 'Ship',
+            description: 'd',
+            content: 'c',
+          });
+          const id = changeId(await call('delete_runbook', { runbookId: book, reason: 'r' }));
+          await h.api(w.user, 'DELETE', `/api/v1/runbooks/${book}`);
+          return { id, item: async () => itemFields(w.user, 'runbook', book) };
+        },
+        stale: true,
+        applyError: null,
+      },
+    ],
     [
       'a role the owner renamed since',
       {
@@ -1494,8 +1558,9 @@ describe('library changes wait for the owner', () => {
   ];
 
   // High tier (data integrity). Bug caught, one row each: an approval applied over an edit the owner
-  // made after the proposal (the diff the owner read is not what the item becomes); one applied to a
-  // deleted item, or a create applied over a name the owner now uses; an apply error that still
+  // made after the proposal (the diff the owner read is not what the item becomes), a delete included
+  // (the owner would delete an item other than the one shown); one applied to a deleted item, or a
+  // delete of an item the owner deleted meanwhile not refused as gone, or a create applied over a name the owner now uses; an apply error that still
   // marks the request approved, leaves half the change behind, or is not recorded for the Inbox; a
   // refused approval that decides the request, so the owner can no longer reject it.
   test.each(refusalCases)('approving after %s is refused and stays pending', async (_what, c) => {
@@ -1515,6 +1580,37 @@ describe('library changes wait for the owner', () => {
       c.applyError,
     ]);
     expect((await decide(w.user, id, 'reject')).json.status).toBe('rejected');
+  });
+
+  // High tier (data integrity). Bug caught: pending requests made before a library field was added
+  // (defaultWatch and boardScope) all turn stale, because the item now has fields their stored base
+  // lacks, so the owner can neither approve them nor trust the stale flag.
+  test('a pending request whose base predates a library field is not stale, and approves', async () => {
+    const { sequelize } = await import('../database/models');
+    const w = await setUp();
+    const { call } = await writer(w);
+    const id = changeId(
+      await call('write_agent', {
+        agentId: w.worker,
+        reason: 'sharper',
+        definition: 'Be careful.',
+      }),
+    );
+    const stored = await itemFields(w.user, 'agent', w.worker);
+    await sequelize.query(
+      `UPDATE "libraryChanges"
+          SET "base" = "base" - 'defaultWatch' - 'boardScope',
+              "proposed" = "proposed" - 'defaultWatch' - 'boardScope'
+        WHERE "id" = :id`,
+      { replacements: { id } },
+    );
+    const detail = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+    expect([detail.stale, 'defaultWatch' in detail.base]).toEqual([false, false]);
+    expect((await decide(w.user, id, 'approve')).status).toBe(200);
+    expect(await itemFields(w.user, 'agent', w.worker)).toEqual({
+      ...(stored as object),
+      definition: 'Be careful.',
+    });
   });
 
   // High tier (data integrity). Bug caught: a rejection that applies the change, loses the owner's
@@ -1636,6 +1732,9 @@ describe('library changes wait for the owner', () => {
         { roleId: theirRole, reason: 'r', name: 'mine' },
         `No such role: ${theirRole}`,
       ],
+      ['delete_rule', { ruleId: theirs, reason: 'r' }, `No such rule: ${theirs}`],
+      ['delete_agent', { agentId: 999_999_999, reason: 'r' }, 'No such agent: 999999999'],
+      ['delete_role', { roleId: theirRole, reason: '  ' }, 'reason'],
     ];
     for (const [tool, input, named] of rows) {
       const answer = await call(tool, input);
@@ -1678,6 +1777,116 @@ describe('library changes wait for the owner', () => {
     changeId(await call('write_runbook', book(26)));
   });
 
+  interface DeleteCase {
+    kind: Kind;
+    // makes the item to delete, and anything its impact should show; answers the item's id and
+    // the impact the request reads with
+    stage: (w: World) => Promise<{ id: number; name: string; impact: object }>;
+  }
+
+  const deleteCases: Array<[string, DeleteCase]> = [
+    [
+      'an agent',
+      {
+        kind: 'agent',
+        stage: async (w) =>
+          Promise.resolve({ id: w.worker, name: 'Worker', impact: { kind: 'agent', live: false } }),
+      },
+    ],
+    [
+      'a rule an agent gets',
+      {
+        kind: 'rule',
+        stage: async (w) => {
+          const rule = await created(w.user, 'rule', ruleBody('Tone'));
+          await created(w.user, 'agent', { ...agentBody('Reader', ['Read'], []), ruleIds: [rule] });
+          return { id: rule, name: 'Tone', impact: { kind: 'rule', agentCount: 1 } };
+        },
+      },
+    ],
+    [
+      'a runbook no agent gets',
+      {
+        kind: 'runbook',
+        stage: async (w) => ({
+          id: await created(w.user, 'runbook', { name: 'Ship', description: 'd', content: 'c' }),
+          name: 'Ship',
+          impact: { kind: 'runbook', agentCount: 0 },
+        }),
+      },
+    ],
+    [
+      'a role an agent gets a rule through',
+      {
+        kind: 'role',
+        stage: async (w) => {
+          const role = await created(w.user, 'role', { name: 'writers' });
+          const rule = await created(w.user, 'rule', ruleBody('Plain', [role]));
+          const agent = await created(w.user, 'agent', {
+            ...agentBody('Scribe', ['Read'], []),
+            roleIds: [role],
+          });
+          return {
+            id: role,
+            name: 'writers',
+            impact: {
+              kind: 'role',
+              role: { id: role, name: 'writers' },
+              agents: [
+                {
+                  agent: { id: agent, name: 'Scribe' },
+                  lostRules: [expect.objectContaining({ id: rule, name: 'Plain' })],
+                  lostRunbooks: [],
+                  delta: expect.anything(),
+                },
+              ],
+            },
+          };
+        },
+      },
+    ],
+  ];
+
+  // High tier (destroys data). Bug caught, one row per kind: a delete carried out when the tool is
+  // called, or by a rejection; the Inbox not shown what it takes away (a live agent, the agents that
+  // lose a rule or a runbook, each agent's losses with a role); an approval that leaves the item,
+  // or deletes it outside the decision so the request still reads pending; the proposer not told,
+  // or told an id for an item that no longer exists.
+  test.each(deleteCases)(
+    'a delete of %s waits for the owner, and only an approval deletes it',
+    async (_what, c) => {
+      const w = await setUp();
+      const { run, call } = await writer(w);
+      const { id: itemId, name, impact } = await c.stage(w);
+      const propose = async (): Promise<number> =>
+        changeId(await call(`delete_${c.kind}`, { [`${c.kind}Id`]: itemId, reason: 'unused' }));
+
+      const rejected = await propose();
+      expect((await decide(w.user, rejected, 'reject')).json.status).toBe('rejected');
+      expect(typeof (await itemFields(w.user, c.kind, itemId))).toBe('object');
+
+      const id = await propose();
+      const waiting = (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+      expect([waiting.operation, waiting.changedFields, waiting.stale]).toEqual([
+        'delete',
+        [],
+        false,
+      ]);
+      expect(waiting.impact).toEqual(impact);
+
+      const approved = await decide(w.user, id, 'approve');
+      expect([approved.status, approved.json.status, approved.json.impact]).toEqual([
+        200,
+        'approved',
+        null,
+      ]);
+      expect(await itemFields(w.user, c.kind, itemId)).toBe(404);
+      expect(
+        await toldOf(run.sessionId, `Your change ${id} to ${c.kind} ${name} was approved`),
+      ).toContain(`was approved and applied; the ${c.kind} is deleted and no longer exists.`);
+    },
+  );
+
   interface ReplaceWorld {
     first: Call;
     second: Call;
@@ -1696,6 +1905,24 @@ describe('library changes wait for the owner', () => {
   const newRunbook = { reason: 'r', name: 'Ship', description: 'How to ship', content: '1. Go' };
 
   const replaceCases: Array<[string, ReplaceCase]> = [
+    [
+      'the same agent, a delete of the same rule',
+      {
+        earlier: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'r' }],
+        later: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'still' }],
+        replaces: true,
+        changed: [],
+      },
+    ],
+    [
+      'the same agent, a change and then a delete of one rule',
+      {
+        earlier: (r) => [r.first, 'write_rule', { ruleId: r.rule, reason: 'r', content: 'First.' }],
+        later: (r) => [r.first, 'delete_rule', { ruleId: r.rule, reason: 'r' }],
+        replaces: false,
+        changed: [],
+      },
+    ],
     [
       'the same agent, the same rule',
       {

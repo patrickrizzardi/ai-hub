@@ -103,6 +103,7 @@ const toReceiver = (
 };
 
 const receiverDispatcher = (userId: number, receiverId: string): Dispatcher => ({
+  to: receiverId,
   wake: (report) => {
     toReceiver(userId, receiverId, wakeUpMessage(report), report.sessionId);
   },

@@ -5,10 +5,12 @@ import { Badge } from '@/components/ui/Badge';
 import { FieldHeadRow, FieldNone, FieldRow, FieldTable } from '@/components/ui/FieldTable';
 import { Icon } from '@/components/ui/Icon';
 import { ToolChip } from '@/components/ui/ToolChip';
+import { WordMarks } from '@/components/ui/WordMarks';
 
 import { useProjects, useRoles, useRules, useRunbooks } from '../../library/api/queries';
 import type { FieldChange, IdField, NameOf } from '../logic/changedFields';
 import { changedFields, joinAnd, newItemFields, widenedBy } from '../logic/changedFields';
+import { wordDiff } from '../logic/wordDiff';
 import { Section } from './DetailParts';
 
 /** Names for the ids a change lists, read from the Library; a row that is gone reads as `#id`. */
@@ -35,7 +37,19 @@ const valueOf = (change: FieldChange, side: 'before' | 'after', signed: boolean)
     if (text === null || text === '') {
       return <FieldNone />;
     }
-    return change.mono ? <ToolChip mono>{text}</ToolChip> : text;
+    if (change.mono) {
+      return <ToolChip mono>{text}</ToolChip>;
+    }
+    // an edited value (an update's before and after): its changed words brighter, as the diff's are
+    const words =
+      signed && change.before !== null && change.after !== null
+        ? wordDiff(change.before, change.after)
+        : null;
+    return words === null ? (
+      text
+    ) : (
+      <WordMarks segments={words[side]} side={side === 'before' ? 'removed' : 'added'} />
+    );
   }
   const entries = change[side];
   if (entries.length === 0) {

@@ -1,5 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { boardScopes, watchKinds } from '../../../../shared/validation/Board';
 import { claudeEffort, claudeModel } from '../../../../shared/validation/Claude';
 import { triggerBy } from '../../../../shared/validation/Rule';
 import type { LibraryChangeProposal } from '../../../../shared/validation/LibraryChange';
@@ -33,11 +34,11 @@ const ROLES = `${ROLE_MEANING} Use roles only to group things that belong togeth
 const EXCLUDE =
   'If an agent must not get a rule or runbook it would receive through a role it holds, propose the exclusion on that agent with write_agent: excludedRuleIds or excludedRunbookIds, each of which replaces the whole list, so send the full list.';
 
-export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. ${ROLES} ${EXCLUDE}`;
+export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. defaultWatch (task or plan) and boardScope (reach or all) set its task board defaults; like everything else they apply only when the owner approves. ${ROLES} ${EXCLUDE}`;
 
 export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule shows the rules and their ids). ${APPROVAL} A new rule needs name, description, content and trigger; a GLOB trigger needs globs. ${ROLES} ${EXCLUDE}`;
 
-export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role shows the roles and their ids). ${APPROVAL} ${ROLE_MEANING} A role has only a name: who holds it and what it carries are set from the other side, with roleIds on write_agent, write_rule and write_runbook. A new role needs a name. Roles are narrow groups with strict boundaries; check read_role first so you don't duplicate one (two names that differ only in case are one role). A role you propose has no id until the owner approves it; the approval message tells you its id, then use it in roleIds on write_agent, write_rule or write_runbook. There is no tool to delete a role.`;
+export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role shows the roles and their ids). ${APPROVAL} ${ROLE_MEANING} A role has only a name: who holds it and what it carries are set from the other side, with roleIds on write_agent, write_rule and write_runbook. A new role needs a name. Roles are narrow groups with strict boundaries; check read_role first so you don't duplicate one (two names that differ only in case are one role). A role you propose has no id until the owner approves it; the approval message tells you its id, then use it in roleIds on write_agent, write_rule or write_runbook. To delete a role, use delete_role.`;
 
 export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook shows the runbooks and their ids). ${APPROVAL} A new runbook needs name, description and content. ${ROLES} ${EXCLUDE}`;
 
@@ -99,6 +100,16 @@ const agentInput = {
   projectIds: ids('project it may be started in (list_projects shows the projects and their ids)'),
   excludedRuleIds: ids('rule it must not get although one of its roles brings it in'),
   excludedRunbookIds: ids('runbook it must not get although one of its roles brings it in'),
+  defaultWatch: z
+    .enum(watchKinds)
+    .optional()
+    .describe(
+      'What a dispatcher agent watches by default: the card it dispatches or its whole plan',
+    ),
+  boardScope: z
+    .enum(boardScopes)
+    .optional()
+    .describe('Which cards the agent sees on the task board: those in its reach, or all'),
 };
 
 const ruleInput = {

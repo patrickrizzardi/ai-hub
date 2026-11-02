@@ -55,6 +55,9 @@
   --color-ok-soft: rgb(62 207 142 / 0.1);
   --color-ok-wash: rgb(62 207 142 / 0.07); /* the "after" side of a changed field */
   --color-ok-edge: rgb(62 207 142 / 0.3); /* the edge of an added chip, an applied notice */
+  /* the words that changed inside an added line: a lighter green than the line's tint, so they read
+     brighter on the dark ground, with the text at about 6.4:1 */
+  --color-ok-mark: rgb(110 231 170 / 0.32);
   --color-warn: #f5a524;
   --color-warn-soft: rgb(245 165 36 / 0.12);
   --color-warn-edge: rgb(245 165 36 / 0.45); /* the amber edge of an outlined warning button */
@@ -65,6 +68,9 @@
   --color-crit-soft: rgb(242 85 90 / 0.12);
   --color-crit-wash: rgb(242 85 90 / 0.07); /* the "before" side of a changed field */
   --color-crit-edge: rgb(242 85 90 / 0.35);
+  /* the words that changed inside a removed line: a lighter red than the line's tint, the text at
+     about 7:1 */
+  --color-crit-mark: rgb(255 120 124 / 0.4);
   --color-tip: #20252b;
   --color-scrim: rgb(0 0 0 / 0.55);
   /* the org chart's two line kinds: delegate is blue and solid, consult purple and dashed */

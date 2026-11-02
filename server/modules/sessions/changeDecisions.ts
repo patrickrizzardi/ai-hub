@@ -23,6 +23,7 @@ const tell = (userId: number, change: LibraryChangeDetail): void => {
     // set once applied: for a create, the id the new item was given
     itemId: change.status === 'approved' ? change.targetId : null,
     approved: change.status === 'approved',
+    deleted: change.operation === 'delete',
     note: change.decisionNote,
   });
   sendHubMessage(userId, change.proposerSessionId, text, null).catch((error: unknown) => {

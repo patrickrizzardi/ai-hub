@@ -7,7 +7,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { Transport } from '@/features/library/api/http';
 import { TransportProvider } from '@/features/library/api/http';
 import { makeLibrary } from '@/features/library/testServer';
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, test } from 'bun:test';
 
 import type { OrgChart, OrgLine, OrgOwnerLine, OrgSeat } from '../api/types';
 import { OrgPage } from '../OrgPage';
@@ -228,6 +228,17 @@ const rightDrag = (from: { x: number; y: number }, to: { x: number; y: number })
   });
 };
 
+/*
+ * The first render in a test process pays once for loading and compiling the page's modules and for
+ * the first layout. It is paid here, so it lands on no one test: whichever test ran first carried it
+ * and sat close to the 1 s limit under a loaded machine.
+ */
+beforeAll(async () => {
+  render(<Harness transport={fakeHub('unused').transport} />);
+  await screen.findByRole('button', { name: 'planner seat' });
+  cleanup();
+});
+
 const lineWrites = (requests: Array<Recorded>): Array<unknown> =>
   requests.filter((r) => r.method === 'POST' && r.path === '/org/lines').map((r) => r.body);
 
@@ -289,6 +300,9 @@ test('a line from You attaches a seat, a second is refused, and removing it leav
   // the owner lists the seat; its row opens the line, and removing it leaves the seat unattached again
   fireEvent.click(await screen.findByRole('button', { name: /Line to\s*planner/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Remove line' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+  );
   await waitFor(() =>
     expect(screen.getByRole('status').textContent).toBe(
       'Removed the line from you to planner. planner is unattached now.',
@@ -423,6 +437,9 @@ test('a delegate line onto a seat with a leader adds a second leader, and removi
   // select the planner line alone and remove it: recon stays executor's leader and executor stays attached
   fireEvent.click(screen.getByRole('button', { name: /Delegator\s*planner/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Delete line' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }),
+  );
   await waitFor(() =>
     expect(screen.getByRole('status').textContent).toBe(
       'Removed the delegate line. planner is unattached now.',
@@ -436,4 +453,57 @@ test('a delegate line onto a seat with a leader adds a second leader, and removi
   await screen.findByRole('button', { name: /Delegator\s*recon/ });
   expect(screen.queryByRole('button', { name: /Delegator\s*planner/ })).toBeNull();
   expect(hub.requests.filter((r) => r.method === 'GET' && r.path === '/org')).toHaveLength(1);
+});
+
+// Bug: a line deleted with one click and no way back: the line's Delete, or the Delete key on a
+// selected line, removes it at once, where a seat asks first; or the confirm does not say which
+// seats the line joins and who is left unattached, or Cancel still deletes. Tier: Medium (user flow
+// writing to the chart).
+test('deleting a line asks first: Cancel keeps it, and the Delete key asks too before it goes', async () => {
+  const hub = fakeHub('unused', {
+    lines: [
+      {
+        id: 1,
+        fromSeatId: 1,
+        toSeatId: 2,
+        kind: 'delegate',
+        backBrief: false,
+        closingChecklist: true,
+        createdAt: stamp,
+        updatedAt: stamp,
+      },
+    ],
+  });
+  render(<Harness transport={hub.transport} />);
+  const executor = await screen.findByRole('button', { name: 'executor seat' });
+  fireEvent.pointerDown(executor, { button: 0 });
+  fireEvent.click(await screen.findByRole('button', { name: /Delegator\s*planner/ }));
+  const deletes = (): Array<string> =>
+    hub.requests.filter((r) => r.method === 'DELETE').map((r) => r.path);
+
+  fireEvent.click(await screen.findByRole('button', { name: 'Delete line' }));
+  const asked = await screen.findByRole('dialog');
+  expect(
+    within(asked).getByText('Delete the delegate line from planner to executor?'),
+  ).toBeDefined();
+  expect(
+    within(asked).getByText(
+      'planner can no longer dispatch executor. planner and executor become unattached, with no delegate line and no line from you. The seats and their agents stay. This cannot be undone.',
+    ),
+  ).toBeDefined();
+  fireEvent.click(within(asked).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(deletes()).toEqual([]);
+  expect(within(executor).queryByText('unattached')).toBeNull();
+
+  // the line is still selected: the Delete key on the canvas asks the same question
+  const canvas = screen.getByRole('application');
+  canvas.focus();
+  fireEvent.keyDown(canvas, { key: 'Delete' });
+  const again = await screen.findByRole('dialog');
+  expect(deletes()).toEqual([]);
+  fireEvent.click(within(again).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => expect(deletes()).toEqual(['/org/lines/1']));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(within(executor).getByText('unattached')).toBeDefined();
 });

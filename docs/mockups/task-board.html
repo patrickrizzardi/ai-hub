@@ -1,0 +1,3623 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Task Board Directions</title>
+    <meta name="claude:viewport-fit-sides" content="cover" />
+    <meta name="color-scheme" content="dark" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap"
+    />
+    <style>
+      /* Layout: a long review page; each direction is a section holding one scaled desktop frame and two phone frames, all rendered from one shared task list. */
+      :root {
+        color-scheme: dark;
+        --page: #070809;
+        --bg: #0a0b0d;
+        --surface: #111316;
+        --surface2: #171a1e;
+        --surface3: #1d2126;
+        --hover: #1c2025;
+        --border: rgba(255, 255, 255, 0.07);
+        --border2: rgba(255, 255, 255, 0.12);
+        --text: #eceef0;
+        --dim: #8b9199;
+        --faint: #5d636b;
+        --acc: #4fd1ff;
+        --acc-soft: rgba(79, 209, 255, 0.12);
+        --on-acc: #04131a;
+        --ok: #3ecf8e;
+        --warn: #f5a524;
+        --warn-soft: rgba(245, 165, 36, 0.13);
+        --crit: #f2555a;
+        --crit-soft: rgba(242, 85, 90, 0.12);
+        --st-backlog: #6b727b;
+        --st-queued: #5b8def;
+        --st-progress: #4fd1ff;
+        --st-needs: #a77cf0;
+        --st-inrev: #cfa8ff;
+        --st-blocked: #f2555a;
+        --st-parked: #8796ad;
+        --st-done: #3ecf8e;
+        --st-cancelled: #4a5058;
+        --r: 3px;
+        --r-chip: 2px;
+        --f-body: 'Geist', system-ui, -apple-system, 'Segoe UI', sans-serif;
+        --f-mono: 'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      body {
+        background: var(--page);
+        color: var(--text);
+        font: 400 14px/1.5 var(--f-body);
+        -webkit-font-smoothing: antialiased;
+      }
+      .page {
+        max-width: 1500px;
+        margin: 0 auto;
+        padding-left: max(16px, env(safe-area-inset-left, 0px));
+        padding-right: max(16px, env(safe-area-inset-right, 0px));
+        padding-block: 40px 80px;
+      }
+      h1,
+      h2,
+      h3 {
+        text-wrap: balance;
+        margin: 0;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      h1 {
+        font-size: clamp(26px, 4vw, 38px);
+      }
+      h2 {
+        font-size: clamp(20px, 2.6vw, 26px);
+      }
+      p {
+        margin: 0;
+      }
+      .mono {
+        font-family: var(--f-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .eyebrow {
+        font: 500 11px/1 var(--f-mono);
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--acc);
+      }
+      .lede {
+        color: var(--dim);
+        max-width: 68ch;
+        font-size: 15px;
+      }
+      .i {
+        width: 13px;
+        height: 13px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+        background: none;
+        border: 0;
+        padding: 0;
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 2px solid var(--acc);
+        outline-offset: 2px;
+      }
+
+      /* intro */
+      .intro {
+        display: grid;
+        gap: 18px;
+        margin-bottom: 28px;
+      }
+      .legend {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+        gap: 10px;
+        margin-top: 6px;
+      }
+      .lg {
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 12px 14px;
+        display: grid;
+        gap: 8px;
+        min-width: 0;
+      }
+      .lg b {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .lg .sts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .ideas {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 8px 24px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .ideas li {
+        display: grid;
+        grid-template-columns: 16px 1fr;
+        gap: 8px;
+        color: var(--dim);
+        font-size: 13.5px;
+      }
+      .ideas li b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .ideas li::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        margin-top: 7px;
+        background: var(--acc);
+        border-radius: 1px;
+      }
+      .jump {
+        position: sticky;
+        top: env(safe-area-inset-top, 0px);
+        z-index: 20;
+        background: color-mix(in srgb, var(--page) 88%, transparent);
+        backdrop-filter: blur(8px);
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+        padding-block: 10px;
+        margin-bottom: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      body::before {
+        content: '';
+        position: fixed;
+        inset: 0 0 auto;
+        height: env(safe-area-inset-top, 0px);
+        z-index: 10;
+        background: var(--page);
+      }
+      .jump a {
+        color: var(--dim);
+        text-decoration: none;
+        font-size: 13px;
+        padding: 6px 10px;
+        border-radius: var(--r);
+        background: var(--surface);
+      }
+      .jump a:hover {
+        color: var(--text);
+        background: var(--hover);
+      }
+
+      /* direction sections */
+      .dir {
+        padding-block: 36px;
+        border-top: 1px solid var(--border);
+        display: grid;
+        gap: 18px;
+        scroll-margin-top: 60px;
+      }
+      .dir-head {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px 32px;
+        align-items: flex-end;
+        justify-content: space-between;
+      }
+      .dir-head > div {
+        display: grid;
+        gap: 8px;
+        min-width: 0;
+        max-width: 760px;
+      }
+      .axes {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .axis {
+        font-size: 12px;
+        color: var(--dim);
+        background: var(--surface);
+        padding: 5px 9px;
+        border-radius: var(--r-chip);
+      }
+      .axis b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .scope {
+        display: inline-flex;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 3px;
+        gap: 2px;
+      }
+      .scope button {
+        font-size: 12.5px;
+        padding: 6px 12px;
+        border-radius: 2px;
+        color: var(--dim);
+      }
+      .scope button[aria-pressed='true'] {
+        background: var(--surface3);
+        color: var(--text);
+      }
+      .label-row {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        font: 500 11px/1 var(--f-mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+        margin-bottom: 8px;
+      }
+      .fit {
+        width: 100%;
+        position: relative;
+        overflow: hidden;
+      }
+      .fit > .frame {
+        transform-origin: top left;
+        position: absolute;
+        left: 0;
+        top: 0;
+      }
+      .phones {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 380px));
+        gap: 24px;
+        align-items: start;
+      }
+      .phones .fit {
+        max-width: 380px;
+      }
+      .notes {
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 16px 18px;
+        display: grid;
+        gap: 10px;
+        align-content: start;
+        min-width: 0;
+      }
+      .notes h3 {
+        font-size: 14px;
+      }
+      .notes ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 6px;
+        color: var(--dim);
+        font-size: 13px;
+      }
+      .notes ul b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .notes .tag {
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      /* ===== shared app chrome inside frames ===== */
+      .frame {
+        background: var(--bg);
+        color: var(--text);
+        font-size: 13px;
+        line-height: 1.4;
+        overflow: hidden;
+        border-radius: 6px;
+        box-shadow:
+          0 0 0 1px var(--border2),
+          0 30px 60px -30px rgba(0, 0, 0, 0.8);
+      }
+      .desk {
+        width: 1440px;
+        height: 900px;
+        display: flex;
+        flex-direction: column;
+      }
+      .appbar {
+        height: 50px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        padding: 0 18px;
+        border-bottom: 1px solid var(--border);
+        background: var(--bg);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+      }
+      .brand i {
+        width: 18px;
+        height: 18px;
+        border-radius: 3px;
+        background: linear-gradient(135deg, var(--acc), #2f7fa6);
+        display: block;
+      }
+      .crumb {
+        color: var(--dim);
+      }
+      .crumb b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .tabs {
+        display: flex;
+        gap: 2px;
+        height: 100%;
+      }
+      .tabs span {
+        display: flex;
+        align-items: center;
+        padding: 0 12px;
+        color: var(--dim);
+        border-bottom: 2px solid transparent;
+        font-weight: 500;
+      }
+      .tabs span.on {
+        color: var(--text);
+        border-color: var(--acc);
+      }
+      .tabs span em {
+        font-style: normal;
+        font: 500 10.5px/1 var(--f-mono);
+        color: var(--warn);
+        background: var(--warn-soft);
+        padding: 3px 5px;
+        border-radius: 2px;
+        margin-left: 6px;
+      }
+      .sp {
+        flex: 1;
+      }
+      .seg {
+        display: inline-flex;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 2px;
+      }
+      .seg span {
+        padding: 5px 10px;
+        border-radius: 2px;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .seg span.on {
+        background: var(--surface3);
+        color: var(--text);
+      }
+      .iconbtn {
+        width: 30px;
+        height: 30px;
+        display: grid;
+        place-items: center;
+        color: var(--dim);
+        background: var(--surface);
+        border-radius: var(--r);
+      }
+      .iconbtn .i {
+        width: 15px;
+        height: 15px;
+      }
+
+      /* status dots, pills */
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        flex: none;
+        background: var(--c, var(--faint));
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font: 500 11px/1 var(--f-body);
+        padding: 4px 7px 4px 6px;
+        border-radius: var(--r-chip);
+        color: var(--c);
+        background: color-mix(in srgb, var(--c) 13%, transparent);
+        white-space: nowrap;
+      }
+      .pill::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      .s-backlog {
+        --c: var(--st-backlog);
+      }
+      .s-queued {
+        --c: var(--st-queued);
+      }
+      .s-progress {
+        --c: var(--st-progress);
+      }
+      .s-needs {
+        --c: var(--st-needs);
+      }
+      .s-inrev {
+        --c: var(--st-inrev);
+      }
+      .s-blocked {
+        --c: var(--st-blocked);
+      }
+      .s-parked {
+        --c: var(--st-parked);
+      }
+      .s-done {
+        --c: var(--st-done);
+      }
+      .s-cancelled {
+        --c: var(--st-cancelled);
+      }
+      .s-progress.pill::before {
+        animation: pulse 1.6s ease-in-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          opacity: 0.35;
+        }
+      }
+
+      /* agent */
+      .av {
+        width: 20px;
+        height: 20px;
+        border-radius: 50%;
+        display: inline-grid;
+        place-items: center;
+        flex: none;
+        font: 600 8.5px/1 var(--f-mono);
+        background: var(--surface3);
+        color: var(--dim);
+        box-shadow: inset 0 0 0 1px var(--border2);
+      }
+      .av.pat {
+        background: var(--warn-soft);
+        color: var(--warn);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 40%, transparent);
+      }
+      .ag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--dim);
+        font-size: 12px;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .ag span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      /* card */
+      .card {
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 10px 11px;
+        display: grid;
+        gap: 7px;
+        box-shadow: inset 0 0 0 1px var(--border);
+        position: relative;
+        cursor: pointer;
+      }
+      .card:hover {
+        background: var(--hover);
+      }
+      .card.sel {
+        box-shadow: inset 0 0 0 1px var(--acc);
+      }
+      .c-top {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .cid {
+        font: 500 11px/1 var(--f-mono);
+        color: var(--faint);
+      }
+      .c-t {
+        font-weight: 500;
+        font-size: 13px;
+        line-height: 1.35;
+      }
+      .card.s-cancelled .c-t {
+        color: var(--faint);
+        text-decoration: line-through;
+      }
+      .card.s-done .c-t {
+        color: var(--dim);
+      }
+      .c-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      .c-meta .ag {
+        margin-right: auto;
+      }
+      .dep {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font: 500 10.5px/1 var(--f-mono);
+        padding: 3px 5px;
+        border-radius: 2px;
+        background: var(--surface2);
+        color: var(--dim);
+      }
+      .dep.ok {
+        color: var(--ok);
+      }
+      .dep.lock {
+        color: var(--warn);
+      }
+      .dep .i {
+        width: 11px;
+        height: 11px;
+      }
+      .flds {
+        display: inline-flex;
+        gap: 4px;
+        color: var(--faint);
+      }
+      .flds .i {
+        width: 12px;
+        height: 12px;
+      }
+      .fired {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        font: 600 10px/1 var(--f-mono);
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--acc);
+        background: var(--acc-soft);
+        padding: 3px 5px;
+        border-radius: 2px;
+      }
+      .fired .i {
+        width: 10px;
+        height: 10px;
+      }
+      /* waiting on Patrick: the loudest thing on any board */
+      .card.wp {
+        background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--surface);
+        box-shadow:
+          inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent),
+          0 0 0 3px color-mix(in srgb, var(--warn) 12%, transparent);
+      }
+      .wpbox {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 7px;
+        align-items: center;
+        font-size: 12px;
+        color: var(--text);
+      }
+      .wpbox .i {
+        color: var(--warn);
+        width: 14px;
+        height: 14px;
+      }
+      .wpbox b {
+        color: var(--warn);
+        font-weight: 600;
+        font-size: 11px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+      .wpbox span {
+        grid-column: 2;
+      }
+      .blk {
+        font-size: 12px;
+        color: var(--dim);
+        border-left: 2px solid var(--st-blocked);
+        padding: 1px 0 1px 8px;
+      }
+      .blk b {
+        color: var(--text);
+        font-weight: 500;
+      }
+      .trig {
+        font-size: 12px;
+        color: var(--dim);
+        background: var(--surface2);
+        border-radius: 2px;
+        padding: 6px 8px;
+        display: grid;
+        gap: 3px;
+      }
+      .trig .tk {
+        font: 500 10px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--st-parked);
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 8px;
+        align-items: center;
+        font: 500 11px/1 var(--f-mono);
+        color: var(--dim);
+      }
+      .bar {
+        height: 4px;
+        background: var(--surface3);
+        border-radius: 2px;
+        overflow: hidden;
+      }
+      .bar i {
+        display: block;
+        height: 100%;
+        background: var(--acc);
+        transition: width 0.5s ease;
+      }
+      .drill {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font: 500 11px/1 var(--f-mono);
+        color: var(--acc);
+        background: var(--acc-soft);
+        padding: 6px 8px;
+        border-radius: 2px;
+      }
+      .cur {
+        font-size: 12px;
+        color: var(--dim);
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        min-width: 0;
+      }
+      .cur span {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .spin {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        border: 1.6px solid var(--acc);
+        border-right-color: transparent;
+        animation: spin 1s linear infinite;
+        flex: none;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+
+      /* live checklist */
+      .chk {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 2px;
+      }
+      .chk li {
+        display: grid;
+        grid-template-columns: 18px 1fr auto;
+        gap: 8px;
+        align-items: start;
+        padding: 6px 8px;
+        border-radius: 2px;
+        font-size: 12.5px;
+      }
+      .chk .bx {
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        box-shadow: inset 0 0 0 1.5px var(--faint);
+        display: grid;
+        place-items: center;
+        margin-top: 1px;
+      }
+      .chk li.done {
+        color: var(--dim);
+      }
+      .chk li.done .t {
+        text-decoration: line-through;
+        text-decoration-color: var(--faint);
+      }
+      .chk li.done .bx {
+        background: var(--ok);
+        box-shadow: none;
+        color: var(--on-acc);
+      }
+      .chk li.done .bx .i {
+        width: 11px;
+        height: 11px;
+        stroke-width: 3;
+      }
+      .chk li.doing {
+        background: var(--acc-soft);
+      }
+      .chk li.doing .bx {
+        box-shadow: inset 0 0 0 1.5px var(--acc);
+      }
+      .chk li .w {
+        font: 500 10.5px/1.5 var(--f-mono);
+        color: var(--faint);
+      }
+      .chk li.doing .w {
+        color: var(--acc);
+      }
+      .chk li.just {
+        animation: flash 1s ease;
+      }
+      @keyframes flash {
+        0% {
+          background: color-mix(in srgb, var(--ok) 30%, transparent);
+        }
+        100% {
+          background: transparent;
+        }
+      }
+
+      /* detail panel */
+      .detail {
+        display: grid;
+        gap: 14px;
+        align-content: start;
+      }
+      .d-head {
+        display: grid;
+        gap: 8px;
+      }
+      .d-head h3 {
+        font-size: 17px;
+        font-weight: 600;
+        line-height: 1.3;
+      }
+      .kv {
+        display: grid;
+        grid-template-columns: 96px 1fr;
+        gap: 8px 12px;
+        font-size: 12.5px;
+      }
+      .kv dt {
+        color: var(--faint);
+      }
+      .kv dd {
+        margin: 0;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+      .kv a {
+        color: var(--acc);
+        text-decoration: none;
+        font-family: var(--f-mono);
+        font-size: 11.5px;
+      }
+      .sec-l {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .live {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--acc);
+      }
+      .live::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--acc);
+        animation: pulse 1.4s infinite;
+      }
+      .feed {
+        font-size: 12px;
+        color: var(--dim);
+        display: grid;
+        gap: 6px;
+      }
+      .feed div {
+        display: flex;
+        gap: 8px;
+      }
+      .feed .mono {
+        color: var(--faint);
+        font-size: 11px;
+        width: 44px;
+        flex: none;
+      }
+
+      /* org chart (tree) */
+      .org {
+        display: grid;
+        gap: 4px;
+        font-size: 12.5px;
+      }
+      .org ul {
+        list-style: none;
+        margin: 0;
+        padding: 0 0 0 14px;
+        border-left: 1px solid var(--border2);
+        margin-left: 10px;
+        display: grid;
+        gap: 2px;
+      }
+      .org > ul {
+        border: 0;
+        padding: 0;
+        margin: 0;
+      }
+      .on {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 5px 6px;
+        border-radius: 2px;
+        position: relative;
+      }
+      .org ul ul .on::before {
+        content: '';
+        position: absolute;
+        left: -14px;
+        top: 50%;
+        width: 11px;
+        border-top: 1px solid var(--border2);
+      }
+      .on:hover {
+        background: var(--hover);
+      }
+      .on.sel {
+        background: var(--acc-soft);
+      }
+      .on .nm {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .cnt {
+        display: inline-flex;
+        gap: 3px;
+      }
+      .cnt i {
+        font: 500 10px/1 var(--f-mono);
+        font-style: normal;
+        padding: 2px 4px;
+        border-radius: 2px;
+        color: var(--c);
+        background: color-mix(in srgb, var(--c) 14%, transparent);
+      }
+      .cnt i.wpc {
+        --c: var(--warn);
+      }
+
+      /* attention banner */
+      .attn {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: var(--r);
+        background: var(--warn-soft);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 35%, transparent);
+        font-size: 12.5px;
+      }
+      .attn .i {
+        color: var(--warn);
+        width: 15px;
+        height: 15px;
+      }
+      .attn b {
+        color: var(--warn);
+        font-weight: 600;
+      }
+      .attn .go {
+        margin-left: auto;
+        font-weight: 500;
+        color: var(--text);
+        background: var(--surface3);
+        padding: 4px 9px;
+        border-radius: 2px;
+        font-size: 12px;
+        white-space: nowrap;
+      }
+
+      /* plan header progress */
+      .segbar {
+        display: flex;
+        height: 5px;
+        border-radius: 2px;
+        overflow: hidden;
+        background: var(--surface3);
+        gap: 1px;
+      }
+      .segbar i {
+        display: block;
+        background: var(--c);
+      }
+
+      /* ===== Direction A ===== */
+      .a-body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr 400px;
+      }
+      .a-body.rail {
+        grid-template-columns: 220px 1fr 400px;
+      }
+      .on[data-act] {
+        cursor: pointer;
+      }
+      /* dependency links */
+      .bby {
+        display: flex;
+        gap: 6px;
+        align-items: flex-start;
+        font-size: 12px;
+        color: var(--dim);
+      }
+      .bby .i {
+        color: var(--warn);
+        margin-top: 2px;
+      }
+      .bby b {
+        font: 500 11px/1.4 var(--f-mono);
+        color: var(--warn);
+      }
+      .dep.unb {
+        color: var(--acc);
+      }
+      .ready {
+        font: 600 10px/1 var(--f-mono);
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        color: var(--ok);
+        background: color-mix(in srgb, var(--ok) 13%, transparent);
+        padding: 3px 5px;
+        border-radius: 2px;
+      }
+      .card.self {
+        box-shadow: inset 0 0 0 1.5px var(--acc);
+      }
+      .card.up,
+      .card.down {
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 45%, transparent);
+      }
+      .card.dimc {
+        opacity: 0.4;
+      }
+      .card.wp.dimc {
+        opacity: 0.75;
+      }
+      svg.links {
+        position: absolute;
+        left: 0;
+        top: 0;
+        pointer-events: none;
+        z-index: 1;
+        overflow: visible;
+      }
+      .links path {
+        fill: none;
+        stroke-width: 1.6;
+      }
+      .links .open {
+        stroke: var(--warn);
+      }
+      .links .ok {
+        stroke: var(--ok);
+        stroke-dasharray: 4 4;
+      }
+      .links .hi {
+        stroke-width: 2.2;
+      }
+      .links .lo {
+        opacity: 0.18;
+      }
+      .lk {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      .lk i {
+        width: 20px;
+        height: 0;
+        border-top: 2px solid var(--warn);
+        display: block;
+      }
+      .seg button {
+        padding: 5px 10px;
+        border-radius: 2px;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .seg button[aria-pressed='true'] {
+        background: var(--surface3);
+        color: var(--text);
+      }
+      .chain {
+        display: grid;
+        gap: 8px;
+      }
+      .ch-col {
+        display: grid;
+        gap: 4px;
+      }
+      .ch-col small {
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      .chn {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        text-align: left;
+        padding: 6px 8px;
+        border-radius: 2px;
+        background: var(--surface2);
+        font-size: 12.5px;
+        min-width: 0;
+      }
+      .chn:hover {
+        background: var(--hover);
+      }
+      .chn span:last-child {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      button.closed {
+        width: 100%;
+        cursor: pointer;
+        font: inherit;
+      }
+      button.closed:hover {
+        background: var(--hover);
+      }
+      .closed .vw {
+        font: 500 10.5px/1 var(--f-mono);
+        color: var(--acc);
+        margin-top: 4px;
+      }
+      .srch {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 10px;
+        border-radius: var(--r);
+        background: var(--bg);
+        color: var(--faint);
+        font-size: 12.5px;
+        box-shadow: inset 0 0 0 1px var(--border2);
+      }
+      .clist {
+        display: grid;
+        gap: 4px;
+      }
+      .clrow {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 9px;
+        align-items: start;
+        text-align: left;
+        padding: 9px 10px;
+        border-radius: var(--r);
+        background: var(--surface2);
+      }
+      .clrow:hover {
+        background: var(--hover);
+      }
+      .clrow .tt {
+        display: grid;
+        gap: 3px;
+        min-width: 0;
+      }
+      .clrow .tt b {
+        font-weight: 500;
+        font-size: 12.5px;
+      }
+      .clrow.s-cancelled .tt b {
+        text-decoration: line-through;
+        color: var(--dim);
+      }
+      .clrow .tt small {
+        font-size: 11px;
+        color: var(--faint);
+      }
+      .md-empty {
+        color: var(--faint);
+        text-align: left;
+        font: inherit;
+        font-size: 12.5px;
+        width: calc(100% + 24px);
+      }
+      .a-tools {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      .a-tools .lab {
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .agf {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 9px 3px 3px;
+        border-radius: 14px;
+        background: var(--surface);
+        box-shadow: inset 0 0 0 1px var(--border);
+        font-size: 12px;
+        color: var(--dim);
+        position: relative;
+      }
+      .agf[aria-pressed='true'] {
+        background: var(--acc-soft);
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 50%, transparent);
+      }
+      .agf .bd {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--c);
+      }
+      /* notes: a markdown page body, Notion style */
+      .notes-doc {
+        display: grid;
+        gap: 8px;
+      }
+      .nd-bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nd-bar .who {
+        font-size: 11.5px;
+        color: var(--faint);
+        margin-right: auto;
+      }
+      .nbtn {
+        font-size: 12px;
+        font-weight: 500;
+        padding: 5px 10px;
+        border-radius: var(--r);
+        background: var(--surface3);
+        color: var(--text);
+      }
+      .nbtn.pri {
+        background: var(--acc);
+        color: var(--on-acc);
+      }
+      .nbtn.gh {
+        background: none;
+        color: var(--dim);
+      }
+      .md {
+        font-size: 13px;
+        line-height: 1.55;
+        color: var(--text);
+        display: grid;
+        gap: 8px;
+        padding: 10px 12px;
+        margin: 0 -12px;
+        border-radius: var(--r);
+        cursor: text;
+      }
+      .md:hover {
+        background: var(--surface2);
+      }
+      .md h4 {
+        margin: 6px 0 0;
+        font-size: 13.5px;
+        font-weight: 600;
+      }
+      .md h4:first-child {
+        margin-top: 0;
+      }
+      .md p {
+        color: var(--text);
+      }
+      .md ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 3px;
+      }
+      .md ul.tasks {
+        list-style: none;
+        padding-left: 2px;
+      }
+      .md ul.tasks li {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+      }
+      .md ul.tasks .bx {
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        box-shadow: inset 0 0 0 1.5px var(--faint);
+        flex: none;
+        margin-top: 3px;
+        display: grid;
+        place-items: center;
+      }
+      .md ul.tasks .on .bx {
+        background: var(--ok);
+        box-shadow: none;
+        color: var(--on-acc);
+      }
+      .md ul.tasks .on {
+        color: var(--dim);
+      }
+      .md ul.tasks .on .i {
+        width: 10px;
+        height: 10px;
+        stroke-width: 3;
+      }
+      .md code {
+        font: 500 11.5px/1 var(--f-mono);
+        background: var(--surface3);
+        padding: 2px 5px;
+        border-radius: 2px;
+        color: var(--acc);
+      }
+      .md blockquote {
+        margin: 0;
+        padding: 2px 0 2px 10px;
+        border-left: 2px solid var(--border2);
+        color: var(--dim);
+      }
+      .md a {
+        color: var(--acc);
+      }
+      .md-edit {
+        width: 100%;
+        min-height: 260px;
+        resize: vertical;
+        background: var(--bg);
+        color: var(--text);
+        border: 0;
+        border-radius: var(--r);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 55%, transparent);
+        padding: 10px 12px;
+        font: 400 12.5px/1.6 var(--f-mono);
+      }
+      .md-hint {
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      .props {
+        display: grid;
+        grid-template-columns: 96px 1fr;
+        gap: 6px 12px;
+        font-size: 12.5px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--border);
+      }
+      .props dt {
+        color: var(--faint);
+      }
+      .props dd {
+        margin: 0;
+        min-width: 0;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+      .props a {
+        color: var(--acc);
+        text-decoration: none;
+        font-family: var(--f-mono);
+        font-size: 11.5px;
+      }
+      .a-rail {
+        border-right: 1px solid var(--border);
+        padding: 14px 12px;
+        display: grid;
+        gap: 12px;
+        align-content: start;
+        overflow: auto;
+      }
+      .a-main {
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 14px;
+        overflow: hidden;
+      }
+      .plans {
+        display: flex;
+        gap: 8px;
+      }
+      .plan {
+        flex: 1;
+        min-width: 0;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 8px 10px;
+        display: grid;
+        gap: 6px;
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .plan.on {
+        box-shadow: inset 0 0 0 1px var(--border2);
+      }
+      .plan .pt {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-weight: 500;
+        font-size: 12.5px;
+      }
+      .plan .pt span:last-child {
+        font: 500 11px/1.4 var(--f-mono);
+        color: var(--faint);
+      }
+      .plan.all {
+        flex: 0 0 92px;
+        align-content: center;
+        color: var(--dim);
+        font-size: 12px;
+      }
+      .a-cols {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        display: grid;
+        grid-template-columns: repeat(5, minmax(0, 1fr)) 64px;
+        gap: 10px;
+        align-content: start;
+        position: relative;
+      }
+      .ch {
+        position: sticky;
+        top: 0;
+        z-index: 2;
+        background: var(--bg);
+        padding: 2px 2px 6px;
+        display: grid;
+        gap: 3px;
+      }
+      .ch b {
+        font-weight: 600;
+        font-size: 13px;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .ch b .mono {
+        color: var(--faint);
+        font-weight: 500;
+        font-size: 11.5px;
+      }
+      .ch small {
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .cell {
+        display: grid;
+        gap: 6px;
+        align-content: start;
+        background: color-mix(in srgb, var(--surface) 40%, transparent);
+        border-radius: var(--r);
+        padding: 6px;
+        min-width: 0;
+      }
+      .sub {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--c);
+        padding: 4px 2px 1px;
+      }
+      .sub .mono {
+        color: var(--faint);
+      }
+      .closed {
+        display: grid;
+        justify-items: center;
+        gap: 8px;
+        padding-top: 6px;
+        color: var(--faint);
+        font-size: 11px;
+        text-align: center;
+      }
+      .closed .n {
+        font: 600 15px/1 var(--f-mono);
+        color: var(--dim);
+      }
+      .rowlab {
+        grid-column: 1/-1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
+        font-size: 12.5px;
+        padding: 8px 2px 0;
+      }
+      .rowlab .mono {
+        font-weight: 500;
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .rowlab.np {
+        color: var(--warn);
+      }
+      .a-drawer {
+        border-left: 1px solid var(--border);
+        background: var(--surface);
+        padding: 16px 18px;
+        overflow: auto;
+        display: grid;
+        gap: 14px;
+        align-content: start;
+      }
+      .close-x {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        color: var(--faint);
+        font-size: 12px;
+      }
+
+      /* ===== Direction B ===== */
+      .b-org {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 0;
+        padding: 10px 18px;
+        border-bottom: 1px solid var(--border);
+        overflow: hidden;
+      }
+      .tier {
+        display: grid;
+        gap: 5px;
+      }
+      .fn {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 5px 9px 5px 6px;
+        box-shadow: inset 0 0 0 1px var(--border);
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .fn.pat {
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 45%, transparent);
+      }
+      .arrow {
+        width: 28px;
+        height: 1px;
+        background: var(--border2);
+        position: relative;
+        margin: 0 4px;
+      }
+      .arrow::after {
+        content: '';
+        position: absolute;
+        right: 0;
+        top: -3px;
+        border: 3.5px solid transparent;
+        border-left: 5px solid var(--border2);
+        border-right: 0;
+      }
+      .b-orglabel {
+        font: 500 10.5px/1.3 var(--f-mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+        margin-right: 16px;
+        width: 64px;
+      }
+      .b-board {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 0 14px 14px;
+      }
+      .b-grid {
+        display: grid;
+        grid-template-columns: 190px repeat(5, minmax(0, 1fr)) 110px;
+        gap: 6px;
+      }
+      .b-hd {
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        background: var(--bg);
+        padding: 10px 4px 6px;
+        display: grid;
+        gap: 2px;
+      }
+      .b-hd b {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .b-hd small {
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .lane-h {
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 10px 11px;
+        display: grid;
+        gap: 7px;
+        align-content: start;
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .lane-h b {
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .lane-h .f {
+        font: 500 10.5px/1.3 var(--f-mono);
+        color: var(--acc);
+      }
+      .lane-h .f.no {
+        color: var(--faint);
+      }
+      .lane-h .cs {
+        font: 500 11px/1.3 var(--f-mono);
+        color: var(--faint);
+      }
+      .bcell {
+        display: grid;
+        gap: 6px;
+        align-content: start;
+        background: color-mix(in srgb, var(--surface) 40%, transparent);
+        border-radius: var(--r);
+        padding: 6px;
+        min-width: 0;
+        min-height: 60px;
+      }
+      .bcell .card {
+        padding: 8px 9px;
+        gap: 6px;
+      }
+      .proj-h {
+        grid-column: 1/-1;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        font-weight: 600;
+        font-size: 13px;
+        padding: 12px 2px 2px;
+        border-bottom: 1px solid var(--border);
+      }
+      .proj-h .mono {
+        color: var(--faint);
+        font-weight: 500;
+        font-size: 11px;
+      }
+      .proj-h.np {
+        color: var(--warn);
+      }
+      .lvl3 {
+        grid-column: 2/-1;
+        background: var(--bg);
+        border-radius: var(--r);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 40%, transparent);
+        padding: 10px;
+        display: grid;
+        gap: 8px;
+        position: relative;
+      }
+      .lvl3::before {
+        content: '';
+        position: absolute;
+        left: -6px;
+        top: -6px;
+        width: 6px;
+        height: 22px;
+        border-left: 1px solid color-mix(in srgb, var(--acc) 40%, transparent);
+        border-bottom: 1px solid color-mix(in srgb, var(--acc) 40%, transparent);
+      }
+      .l3-h {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12.5px;
+      }
+      .l3-h .eyebrow {
+        font-size: 10px;
+      }
+      .tl {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .tl > div {
+        display: grid;
+        gap: 5px;
+        align-content: start;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 7px;
+        min-height: 84px;
+      }
+      .tl h4 {
+        margin: 0;
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: var(--faint);
+        display: flex;
+        justify-content: space-between;
+        padding: 2px 2px 4px;
+      }
+      .tdo {
+        font-size: 12px;
+        background: var(--surface2);
+        border-radius: 2px;
+        padding: 6px 8px;
+        display: flex;
+        gap: 7px;
+        align-items: center;
+      }
+      .tdo.doing {
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--acc) 50%, transparent);
+      }
+      .tdo.done {
+        color: var(--dim);
+      }
+      .tdo.done .i {
+        color: var(--ok);
+      }
+      .tdo.just {
+        animation: flash 1s ease;
+      }
+
+      /* ===== Direction C ===== */
+      .c-body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 1fr 290px;
+      }
+      .c-main {
+        min-width: 0;
+        overflow: auto;
+        padding: 12px 16px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .fchips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+        align-items: center;
+      }
+      .fchip {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        padding: 5px 9px;
+        border-radius: var(--r-chip);
+        background: var(--surface);
+        color: var(--dim);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .fchip .mono {
+        color: var(--faint);
+        font-size: 11px;
+      }
+      .fchip[aria-pressed='true'] {
+        color: var(--text);
+        background: var(--surface2);
+        box-shadow: inset 0 0 0 1px var(--border2);
+      }
+      .fchip[aria-pressed='false'] .dot {
+        opacity: 0.35;
+      }
+      .fgap {
+        width: 1px;
+        height: 16px;
+        background: var(--border2);
+        margin: 0 4px;
+      }
+      .grp {
+        display: grid;
+        gap: 2px;
+      }
+      .grp-h {
+        display: grid;
+        grid-template-columns: auto 1fr 200px auto;
+        gap: 12px;
+        align-items: center;
+        padding: 8px 10px;
+        font-weight: 600;
+        font-size: 13px;
+      }
+      .grp-h .f {
+        font: 500 11px/1 var(--f-mono);
+        color: var(--acc);
+        font-weight: 500;
+      }
+      .grp-h .cs {
+        font: 500 11px/1 var(--f-mono);
+        color: var(--faint);
+        font-weight: 500;
+      }
+      .grp-h.np {
+        color: var(--warn);
+      }
+      .grp-h.pj {
+        font-size: 14px;
+        padding-top: 14px;
+        border-bottom: 1px solid var(--border);
+      }
+      .grp-h.you {
+        color: var(--warn);
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 108px 56px minmax(0, 1fr) 150px 170px 54px;
+        gap: 12px;
+        align-items: center;
+        padding: 8px 10px;
+        background: var(--surface);
+        border-radius: 2px;
+        cursor: pointer;
+        min-height: 40px;
+      }
+      .row:hover {
+        background: var(--hover);
+      }
+      .row .tt {
+        min-width: 0;
+        display: grid;
+        gap: 3px;
+      }
+      .row .tt b {
+        font-weight: 500;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .row .tt small {
+        font-size: 11.5px;
+        color: var(--dim);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .row .tt small .tk {
+        font: 500 10px/1 var(--f-mono);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--st-parked);
+        margin-right: 6px;
+      }
+      .row.wp {
+        background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--surface);
+        box-shadow: inset 3px 0 0 var(--warn);
+      }
+      .row.wp small {
+        color: var(--text);
+      }
+      .row.s-cancelled b {
+        color: var(--faint);
+        text-decoration: line-through;
+      }
+      .row.s-done b {
+        color: var(--dim);
+      }
+      .row .dps {
+        display: flex;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .row.open {
+        box-shadow: inset 0 0 0 1px var(--acc);
+        border-radius: 2px 2px 0 0;
+      }
+      .expand {
+        background: var(--surface);
+        border-radius: 0 0 2px 2px;
+        box-shadow: inset 0 0 0 1px var(--acc);
+        margin-top: -2px;
+        padding: 14px 16px 16px 130px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+        gap: 24px;
+      }
+      .c-rail {
+        border-left: 1px solid var(--border);
+        padding: 14px;
+        display: grid;
+        gap: 16px;
+        align-content: start;
+        overflow: auto;
+      }
+      .load {
+        display: grid;
+        gap: 6px;
+      }
+      .hidden-n {
+        font-size: 12px;
+        color: var(--faint);
+        padding: 6px 10px;
+      }
+
+      /* ===== phones ===== */
+      .ph {
+        width: 380px;
+        height: 780px;
+        border-radius: 30px;
+        display: flex;
+        flex-direction: column;
+        box-shadow:
+          0 0 0 1px var(--border2),
+          0 0 0 7px #15181c,
+          0 0 0 8px var(--border2),
+          0 30px 60px -20px rgba(0, 0, 0, 0.8);
+      }
+      .sbar {
+        height: 34px;
+        flex: none;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 4px 26px 0;
+        font: 600 12.5px/1 var(--f-body);
+      }
+      .sbar i {
+        width: 60px;
+        height: 5px;
+        border-radius: 3px;
+        background: var(--surface3);
+        display: block;
+      }
+      .m-top {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px;
+      }
+      .m-top h3 {
+        font-size: 18px;
+        flex: 1;
+      }
+      .m-top .seg span {
+        padding: 4px 8px;
+        font-size: 11.5px;
+      }
+      .m-tabs {
+        flex: none;
+        display: flex;
+        gap: 0;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border);
+        height: 38px;
+      }
+      .m-tabs span {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--dim);
+        border-bottom: 2px solid transparent;
+        font-weight: 500;
+        font-size: 13px;
+      }
+      .m-tabs span.on {
+        color: var(--text);
+        border-color: var(--acc);
+      }
+      .m-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 10px 12px 90px;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .m-groups {
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        padding: 0 0 2px;
+        scrollbar-width: none;
+      }
+      .m-groups button {
+        flex: none;
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        font-size: 12.5px;
+        padding: 7px 11px;
+        border-radius: 16px;
+        background: var(--surface);
+        color: var(--dim);
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .m-groups button[aria-pressed='true'] {
+        background: var(--text);
+        color: var(--bg);
+      }
+      .m-groups button .mono {
+        font-size: 11px;
+        opacity: 0.7;
+      }
+      .m-groups button .wpd {
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--warn);
+      }
+      .fab {
+        position: absolute;
+        right: 16px;
+        bottom: 24px;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        background: var(--surface3);
+        padding: 10px 14px;
+        border-radius: 22px;
+        font-weight: 500;
+        font-size: 13px;
+        box-shadow:
+          0 8px 20px rgba(0, 0, 0, 0.5),
+          inset 0 0 0 1px var(--border2);
+      }
+      .phw {
+        position: relative;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        border-radius: 30px;
+      }
+      .dim-under {
+        position: absolute;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.55);
+      }
+      .sheet {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        top: 96px;
+        background: var(--surface);
+        border-radius: 16px 16px 0 0;
+        padding: 8px 16px 30px;
+        overflow: auto;
+        display: grid;
+        gap: 14px;
+        align-content: start;
+        box-shadow: 0 -10px 30px rgba(0, 0, 0, 0.5);
+      }
+      .grab {
+        width: 38px;
+        height: 4px;
+        border-radius: 2px;
+        background: var(--surface3);
+        margin: 2px auto 4px;
+      }
+      .ghost {
+        opacity: 0.5;
+        padding: 10px 12px;
+        display: grid;
+        gap: 8px;
+      }
+      .ghost div {
+        height: 58px;
+        background: var(--surface);
+        border-radius: var(--r);
+      }
+      .m-lane {
+        display: grid;
+        gap: 6px;
+      }
+      .m-lh {
+        display: grid;
+        gap: 6px;
+        padding: 8px 2px 2px;
+      }
+      .m-lh .t {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-weight: 600;
+        font-size: 13.5px;
+      }
+      .m-lh .t .mono {
+        font-size: 11px;
+        color: var(--faint);
+        font-weight: 500;
+      }
+      .m-lh.np .t {
+        color: var(--warn);
+      }
+      .crow {
+        display: grid;
+        grid-template-columns: auto 1fr auto;
+        gap: 8px;
+        align-items: center;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 9px 10px;
+        box-shadow: inset 0 0 0 1px var(--border);
+      }
+      .crow .tt {
+        min-width: 0;
+        display: grid;
+        gap: 3px;
+      }
+      .crow .tt b {
+        font-weight: 500;
+        font-size: 13px;
+        line-height: 1.3;
+      }
+      .crow .tt small {
+        font-size: 11.5px;
+        color: var(--dim);
+      }
+      .crow.wp {
+        background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--surface);
+        box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 55%, transparent);
+      }
+      .crow.wp small {
+        color: var(--text);
+      }
+      .crow.s-cancelled b {
+        text-decoration: line-through;
+        color: var(--faint);
+      }
+      .crow .tk {
+        font: 500 10px/1 var(--f-mono);
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        color: var(--st-parked);
+      }
+      .crow .chev {
+        color: var(--acc);
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        font: 500 11px/1 var(--f-mono);
+      }
+      .m-strip {
+        display: flex;
+        gap: 10px;
+        overflow-x: auto;
+        padding: 4px 2px 6px;
+        scrollbar-width: none;
+      }
+      .m-strip .mn {
+        display: grid;
+        justify-items: center;
+        gap: 4px;
+        font-size: 10.5px;
+        color: var(--dim);
+        flex: none;
+        width: 52px;
+        text-align: center;
+        position: relative;
+      }
+      .m-strip .av {
+        width: 34px;
+        height: 34px;
+        font-size: 11px;
+      }
+      .m-strip .bd {
+        position: absolute;
+        top: -2px;
+        right: 6px;
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        background: var(--c);
+        box-shadow: 0 0 0 2px var(--bg);
+      }
+      .back {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        color: var(--acc);
+        font-size: 13px;
+        padding: 6px 14px 0;
+      }
+      .mtl {
+        display: grid;
+        gap: 10px;
+      }
+      .mtl section {
+        display: grid;
+        gap: 5px;
+      }
+      .mtl h4 {
+        margin: 0;
+        font: 500 10.5px/1 var(--f-mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--faint);
+        display: flex;
+        justify-content: space-between;
+        padding: 4px 2px;
+      }
+      .mrow {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 8px;
+        align-items: start;
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 9px 10px;
+        font-size: 12.5px;
+      }
+      .mrow.wp {
+        background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--surface);
+        box-shadow: inset 3px 0 0 var(--warn);
+      }
+      .mrow .tt {
+        display: grid;
+        gap: 4px;
+        min-width: 0;
+      }
+      .mrow .tt b {
+        font-weight: 500;
+      }
+      .mrow .tt small {
+        color: var(--dim);
+        font-size: 11.5px;
+      }
+      .mrow .tt small .tk {
+        font: 500 10px/1 var(--f-mono);
+        text-transform: uppercase;
+        color: var(--st-parked);
+        margin-right: 5px;
+      }
+      .mexp {
+        background: var(--surface);
+        border-radius: var(--r);
+        box-shadow: inset 0 0 0 1px var(--acc);
+        padding: 10px;
+        display: grid;
+        gap: 10px;
+      }
+
+      /* recommendation */
+      .pick {
+        padding-block: 40px 0;
+        border-top: 1px solid var(--border);
+        display: grid;
+        gap: 18px;
+      }
+      .pick-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+        gap: 12px;
+      }
+      .pk {
+        background: var(--surface);
+        border-radius: var(--r);
+        padding: 16px 18px;
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+      .pk.win {
+        box-shadow: inset 0 0 0 1px var(--acc);
+      }
+      .pk h3 {
+        font-size: 15px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      .pk p,
+      .pk li {
+        color: var(--dim);
+        font-size: 13.5px;
+      }
+      .pk ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 5px;
+      }
+      .badge {
+        font: 600 10px/1 var(--f-mono);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        color: var(--on-acc);
+        background: var(--acc);
+        padding: 4px 6px;
+        border-radius: 2px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
+    </style>
+
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-lock" viewBox="0 0 24 24">
+        <rect x="5" y="11" width="14" height="10" rx="2" />
+        <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+      </symbol>
+      <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" /></symbol>
+      <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4h11l-2 4 2 4H5" /></symbol>
+      <symbol id="i-link" viewBox="0 0 24 24">
+        <path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1" />
+        <path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1" />
+      </symbol>
+      <symbol id="i-note" viewBox="0 0 24 24">
+        <path d="M5 4h14v16H5z" />
+        <path d="M9 9h6M9 13h6M9 17h3" />
+      </symbol>
+      <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 3L5 14h6l-1 7 8-11h-6z" /></symbol>
+      <symbol id="i-clock" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="8.5" />
+        <path d="M12 7.5V12l3 2" />
+      </symbol>
+      <symbol id="i-hand" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="9" />
+        <path d="M12 7v6M12 16.5v.5" />
+      </symbol>
+      <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6" /></symbol>
+      <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></symbol>
+      <symbol id="i-org" viewBox="0 0 24 24">
+        <rect x="9" y="3" width="6" height="5" rx="1" />
+        <rect x="3" y="16" width="6" height="5" rx="1" />
+        <rect x="15" y="16" width="6" height="5" rx="1" />
+        <path d="M12 8v4M6 16v-4h12v4" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="6.5" />
+        <path d="M16 16l4.5 4.5" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" /></symbol>
+    </svg>
+
+    <div class="page">
+      <header class="intro">
+        <span class="eyebrow">ai-hub · task board · mockups</span>
+        <h1>Three ways to lay out the task board</h1>
+        <p class="lede">
+          Every frame below draws from the same example task list, which is how the board itself is
+          specced: board styles are views over one set of cards. Each direction shows the project
+          board and the global board (use the switch on each one), at desktop width and on a phone.
+          The checklist on the REST routes card ticks live in every frame.
+        </p>
+        <div class="legend" id="legend"></div>
+        <ul class="ideas">
+          <li>
+            <span
+              ><b>Six groups hold the nine statuses.</b> Backlog, Queued, Doing, Review, Held and
+              Closed. A phone shows one group at a time. A desktop shows all six, with Closed folded
+              to a count you can open.</span
+            >
+          </li>
+          <li>
+            <span
+              ><b>Waiting on you is the loudest thing on screen.</b> Amber card, a banner above the
+              board, and a count on the Board tab, since there is no inbox yet.</span
+            >
+          </li>
+          <li>
+            <span
+              ><b>Blocked has two looks.</b> Waiting on Patrick is amber and says what to decide.
+              Blocked on a lead is a red rule that names the lead.</span
+            >
+          </li>
+          <li>
+            <span
+              ><b>Accept locks are visible.</b> A dependency that is not done shows a lock on queued
+              and backlog cards, so you can see why nobody has picked one up.</span
+            >
+          </li>
+          <li>
+            <span
+              ><b>Optional fields show only when filled.</b> Exit test, contract and notes appear as
+              small icons on the card and in full when it opens. Empty fields take up no
+              space.</span
+            >
+          </li>
+          <li>
+            <span
+              ><b>Agents filter the board.</b> Each agent chip shows whether it is working or
+              blocked. Tapping one narrows the board to its cards.</span
+            >
+          </li>
+        </ul>
+      </header>
+      <nav class="jump" aria-label="Directions">
+        <a href="#dir-a">A · Command split</a><a href="#dir-b">B · Plan lanes</a
+        ><a href="#dir-c">C · Ledger</a><a href="#pick">Recommendation</a>
+      </nav>
+      <div id="dirs"></div>
+      <section class="pick" id="pick">
+        <span class="eyebrow">Recommendation</span>
+        <h2>Build A, and add B's plan lanes later as a grouping option</h2>
+        <div class="pick-grid">
+          <div class="pk win">
+            <h3><span class="badge">Pick</span>A · Command split</h3>
+            <ul>
+              <li>
+                <b>It is the kanban view the spec builds first.</b> Other board styles are parked,
+                so the first build should be the plainest kanban that holds nine statuses.
+              </li>
+              <li>
+                <b>The phone works without a redesign.</b> The six groups become a row of tabs, and
+                the card sheet is the same detail panel the desktop uses.
+              </li>
+              <li>
+                <b>Worker steps belong on the card.</b> They are a worker's own steps. A checklist
+                shows progress where you are already looking. A third board level costs a click and
+                repeats the board's vocabulary for steps nobody else moves.
+              </li>
+              <li>
+                <b>The board gets the full width.</b> The org rail is gone: the sessions activity
+                sidebar already shows who is doing what, so the board keeps only a row of agent
+                filter chips.
+              </li>
+              <li>
+                <b>A card reads like a page.</b> Properties on top, markdown notes you can edit in
+                place, then the live worker steps.
+              </li>
+            </ul>
+          </div>
+          <div class="pk">
+            <h3>Why not B as the default</h3>
+            <ul>
+              <li>
+                Plan lanes read best on desktop, but a lane times five groups gets tall fast once a
+                project has four or five plans.
+              </li>
+              <li>
+                A third board level for worker steps is the weakest idea on this page. It earns its
+                place only if workers start writing long step lists.
+              </li>
+              <li>
+                Lanes cost no data change. They can arrive later as a "group by plan" switch on A's
+                board.
+              </li>
+            </ul>
+          </div>
+          <div class="pk">
+            <h3>Why not C now</h3>
+            <ul>
+              <li>
+                The ledger is the densest view and the easiest on a phone, but it is a list, and the
+                spec parks every board style other than kanban.
+              </li>
+              <li>
+                Two parts of it are worth taking into A now: the status filter chips, and a pinned
+                "Needs you" group at the top.
+              </li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <script>
+      (() => {
+        const AG = {
+          pat: { n: 'Patrick', i: 'P' },
+          cos: { n: 'Chief of Staff', i: 'CS' },
+          bl: { n: 'Backend Lead', i: 'BL' },
+          fl: { n: 'Frontend Lead', i: 'FL' },
+          lib: { n: 'Library', i: 'LB' },
+          bc: { n: 'Backend Coder', i: 'BC' },
+          fc: { n: 'Frontend Coder', i: 'FC' },
+          rv: { n: 'Reviewer', i: 'RV' },
+        };
+        const ORG = {
+          id: 'pat',
+          k: [
+            {
+              id: 'cos',
+              k: [
+                { id: 'bl', k: [{ id: 'bc' }, { id: 'rv' }] },
+                { id: 'fl', k: [{ id: 'fc' }] },
+                { id: 'lib' },
+              ],
+            },
+          ],
+        };
+        const PL = {
+          tbb: { n: 'Task board · backend', p: 'ai-hub', f: 'plans/board-backend.md' },
+          tbf: { n: 'Task board · frontend', p: 'ai-hub', f: 'plans/board-frontend.md' },
+          rs: { n: 'Reviewer seats', p: 'claude-v3', f: 'plans/reviewer-seats.md' },
+        };
+        const S = {
+          backlog: 'Backlog',
+          queued: 'Queued',
+          progress: 'In progress',
+          needs: 'Needs review',
+          inrev: 'In review',
+          blocked: 'Blocked',
+          parked: 'Parked',
+          done: 'Done',
+          cancelled: 'Cancelled',
+        };
+        const ORDER = Object.keys(S);
+        const G = [
+          { k: 'backlog', l: 'Backlog', s: ['backlog'] },
+          { k: 'queued', l: 'Queued', s: ['queued'] },
+          { k: 'doing', l: 'Doing', s: ['progress'] },
+          { k: 'review', l: 'Review', s: ['needs', 'inrev'] },
+          { k: 'held', l: 'Held', s: ['blocked', 'parked'] },
+          { k: 'closed', l: 'Closed', s: ['done', 'cancelled'] },
+        ];
+        const T = [
+          {
+            id: 'TB-1',
+            t: 'Board schema and migration',
+            s: 'done',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'bl',
+            exit: 'Migration runs up and down on a seeded database',
+            at: '2026-10-31 21:58',
+          },
+          {
+            id: 'TB-2',
+            t: 'REST routes for tasks',
+            s: 'progress',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'bc',
+            dep: ['TB-1'],
+            exit: 'Routes suite green through the real HTTP layer',
+            contract: 'docs/contracts/tasks.md',
+            notes: 'A save returns the full row. The client swaps it in with no refetch.',
+            todos: [
+              'Read the tasks contract',
+              'GET /tasks with project and plan filters',
+              'POST /tasks returns the full row',
+              'PATCH status checks the rule table',
+              'Refuse accept while a dependency is open',
+              'Integration test through the HTTP layer',
+            ],
+          },
+          {
+            id: 'TB-3',
+            t: 'Accept tool, atomic by agent name',
+            s: 'queued',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'bc',
+            dep: ['TB-2'],
+            exit: 'Two sessions of one agent race; one wins',
+          },
+          {
+            id: 'TB-4',
+            t: 'Status rule table (status × agent)',
+            s: 'needs',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'bc',
+            dep: ['TB-1'],
+            notes: 'Visibility defaults follow the org chart.',
+          },
+          {
+            id: 'TB-5',
+            t: 'Row-updated socket message for tasks',
+            s: 'inrev',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'rv',
+            dep: ['TB-1'],
+            contract: 'docs/contracts/socket.md',
+          },
+          {
+            id: 'TB-6',
+            t: 'Watch tool for tasks and plans',
+            s: 'backlog',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'bl',
+            dep: ['TB-2'],
+            fired: true,
+            notes: 'Back from parked: the "Report-up noise" trigger fired.',
+          },
+          {
+            id: 'TB-7',
+            t: 'Plan view reads live status',
+            s: 'blocked',
+            p: 'ai-hub',
+            pl: 'tbb',
+            a: 'bc',
+            dep: ['TB-2'],
+            blk: { who: 'bl', why: 'Waits on the routes contract settling in TB-2' },
+          },
+          {
+            id: 'TF-1',
+            t: 'Kanban view against the mocked contract',
+            s: 'blocked',
+            p: 'ai-hub',
+            pl: 'tbf',
+            a: 'fc',
+            wp: 'Pick a board direction: A, B or C',
+            since: '2h',
+          },
+          {
+            id: 'TF-2',
+            t: 'Global board with a no-project lane',
+            s: 'backlog',
+            p: 'ai-hub',
+            pl: 'tbf',
+            a: 'fc',
+            dep: ['TF-1'],
+          },
+          {
+            id: 'TF-3',
+            t: 'Todo checklist on the card',
+            s: 'queued',
+            p: 'ai-hub',
+            pl: 'tbf',
+            a: 'fc',
+            dep: ['TF-1'],
+            exit: 'Checklist ticks over the socket with no reload',
+          },
+          {
+            id: 'TF-4',
+            t: 'Sprint view',
+            s: 'cancelled',
+            p: 'ai-hub',
+            pl: 'tbf',
+            notes: 'Sprint and other styles are later work.',
+            at: '2026-10-30 16:20',
+          },
+          {
+            id: 'AH-31',
+            t: 'Date and file-change parked triggers',
+            s: 'parked',
+            p: 'ai-hub',
+            trig: { k: 'text', x: 'A trigger vocabulary is agreed' },
+          },
+          {
+            id: 'AH-32',
+            t: 'Inbox for waiting-on-Patrick cards',
+            s: 'parked',
+            p: 'ai-hub',
+            trig: { k: 'card done', x: 'Fires when TF-2 reaches done' },
+          },
+          {
+            id: 'CV-8',
+            t: 'Effort ceiling gate',
+            s: 'progress',
+            p: 'claude-v3',
+            pl: 'rs',
+            a: 'bl',
+          },
+          {
+            id: 'CV-9',
+            t: 'Variant drift check',
+            s: 'done',
+            p: 'claude-v3',
+            pl: 'rs',
+            a: 'bc',
+            at: '2026-10-29 11:05',
+          },
+          {
+            id: 'CV-10',
+            t: 'Seat derivation from the diff',
+            s: 'needs',
+            p: 'claude-v3',
+            pl: 'rs',
+            a: 'bc',
+            dep: ['CV-9'],
+          },
+          { id: 'X-4', t: 'Renew the hub TLS certificate', s: 'queued', a: 'cos' },
+          {
+            id: 'X-5',
+            t: 'Clear scratch space on the workstation',
+            s: 'done',
+            a: 'cos',
+            at: '2026-10-31 09:10',
+          },
+          {
+            id: 'X-6',
+            t: 'Replace the GPU fan',
+            s: 'blocked',
+            a: 'cos',
+            wp: 'Two quotes attached. Pick one.',
+            since: '1d',
+          },
+        ];
+        const BY = Object.fromEntries(T.map((t) => [t.id, t]));
+        const LIVE = { k: 2 };
+        const ic = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+        const av = (id) =>
+          `<span class="av ${id === 'pat' ? 'pat' : ''}" title="${AG[id].n}">${AG[id].i}</span>`;
+        const ag = (id) =>
+          id
+            ? `<span class="ag">${av(id)}<span>${AG[id].n}</span></span>`
+            : `<span class="ag" style="color:var(--faint)">Unassigned</span>`;
+        const pill = (s) => `<span class="pill s-${s}">${S[s]}</span>`;
+        const vis = (sc) => (sc === 'p' ? T.filter((t) => t.p === 'ai-hub') : T);
+        const sortT = (a) =>
+          a
+            .slice()
+            .sort(
+              (x, y) => ORDER.indexOf(x.s) - ORDER.indexOf(y.s) || (y.wp ? 1 : 0) - (x.wp ? 1 : 0),
+            );
+        const wpN = (sc) => vis(sc).filter((t) => t.wp).length;
+        function lanes(sc) {
+          const out = [];
+          const pjs = sc === 'p' ? ['ai-hub'] : ['ai-hub', 'claude-v3', null];
+          for (const p of pjs) {
+            const ts = T.filter((t) => (t.p || null) === p);
+            const ls = [];
+            for (const [k, v] of Object.entries(PL))
+              if (v.p === p) ls.push({ k, n: v.n, f: v.f, ts: ts.filter((t) => t.pl === k) });
+            const np = ts.filter((t) => !t.pl);
+            if (np.length)
+              ls.push({ k: null, n: p ? 'No plan' : 'No project', f: null, ts: np, np: !p });
+            out.push({ p, ls });
+          }
+          return out;
+        }
+        function deps(t) {
+          return (t.dep || [])
+            .map((d) => {
+              const ok = BY[d].s === 'done';
+              const pre = ['backlog', 'queued'].includes(t.s);
+              return `<span class="dep ${ok ? 'ok' : pre ? 'lock' : ''}" title="${ok ? 'Done' : pre ? 'Accept locked until done' : 'Not done yet'}">${ic(ok ? 'check' : pre ? 'lock' : 'clock')}${d}</span>`;
+            })
+            .join('');
+        }
+        function flds(t) {
+          const f = [];
+          if (t.exit) f.push(ic('flag'));
+          if (t.contract) f.push(ic('link'));
+          if (t.notes) f.push(ic('note'));
+          return f.length
+            ? `<span class="flds" title="Exit test, contract, notes">${f.join('')}</span>`
+            : '';
+        }
+        function stateBox(t) {
+          if (t.wp)
+            return `<div class="wpbox">${ic('hand')}<b>Waiting on you · ${t.since}</b><span>${t.wp}</span></div>`;
+          if (t.blk)
+            return `<div class="blk"><b>${AG[t.blk.who].n}</b> unblocks · ${t.blk.why}</div>`;
+          if (t.trig)
+            return `<div class="trig"><span class="tk">Trigger · ${t.trig.k}</span>${t.trig.x}</div>`;
+          return '';
+        }
+        const doneN = () => Math.min(LIVE.k, BY['TB-2'].todos.length);
+        const progIn = () => {
+          const n = BY['TB-2'].todos.length,
+            d = doneN();
+          return `<span>${d}/${n} steps</span><span class="bar"><i style="width:${(d / n) * 100}%"></i></span>`;
+        };
+        const curIn = () => {
+          const td = BY['TB-2'].todos;
+          return LIVE.k < td.length
+            ? `<span class="spin"></span><span>${td[LIVE.k]}</span>`
+            : `${ic('check')}<span>All steps done</span>`;
+        };
+        function chkIn(just) {
+          const td = BY['TB-2'].todos;
+          return td
+            .map((x, i) => {
+              const st = i < LIVE.k ? 'done' : i === LIVE.k ? 'doing' : 'todo';
+              return `<li class="${st}${just && i === LIVE.k - 1 ? ' just' : ''}"><span class="bx">${st === 'done' ? ic('check') : ''}</span><span class="t">${x}</span><span class="w">${st === 'doing' ? 'now' : st === 'done' ? '✓' : ''}</span></li>`;
+            })
+            .join('');
+        }
+        function tlIn(just, mode) {
+          const td = BY['TB-2'].todos;
+          const cols = { todo: [], doing: [], done: [] };
+          td.forEach((x, i) => {
+            const st = i < LIVE.k ? 'done' : i === LIVE.k ? 'doing' : 'todo';
+            cols[st].push(
+              `<div class="tdo ${st}${just && i === LIVE.k - 1 ? ' just' : ''}">${st === 'done' ? ic('check') : st === 'doing' ? '<span class="spin"></span>' : ''}<span>${x}</span></div>`,
+            );
+          });
+          const H = [
+            ['todo', 'To do'],
+            ['doing', 'Doing'],
+            ['done', 'Done'],
+          ];
+          if (mode === 'm') {
+            return [
+              ['doing', 'Doing'],
+              ['todo', 'To do'],
+              ['done', 'Done'],
+            ]
+              .map(
+                ([k, l]) =>
+                  `<section><h4><span>${l}</span><span>${cols[k].length}</span></h4>${cols[k].join('') || '<div class="tdo" style="color:var(--faint)">Nothing here</div>'}</section>`,
+              )
+              .join('');
+          }
+          return H.map(
+            ([k, l]) =>
+              `<div><h4><span>${l}</span><span>${cols[k].length}</span></h4>${cols[k].join('')}</div>`,
+          ).join('');
+        }
+        function card(t, o = {}) {
+          let steps = '';
+          if (t.todos && o.steps === 'check')
+            steps = `<div class="steps" data-prog>${progIn()}</div><div class="cur" data-cur>${curIn()}</div>`;
+          if (t.todos && o.steps === 'drill')
+            steps = `<div class="drill"><span data-progtxt>${doneN()}/${t.todos.length} steps</span><span style="display:flex;align-items:center;gap:3px">Open level 3${ic('chev')}</span></div>`;
+          const plan =
+            o.plan && t.pl
+              ? `<span class="cid" style="margin-left:auto">${PL[t.pl].n.replace('Task board · ', 'Board · ')}</span>`
+              : '';
+          const open = ups(t.id).filter((d) => BY[d].s !== 'done');
+          const bby = open.length
+            ? `<div class="bby">${ic('lock')}<span>Blocked by ${open.map((d) => `<b>${d}</b> ${BY[d].t}`).join(', ')}</span></div>`
+            : '';
+          const after = ups(t.id)
+            .filter((d) => BY[d].s === 'done')
+            .map((d) => `<span class="dep ok" title="${d} is done">${ic('check')}${d}</span>`)
+            .join('');
+          const dn = downs(t.id).filter((x) => !['done', 'cancelled'].includes(BY[x].s)).length;
+          const unb = dn
+            ? `<span class="dep unb" title="Cards waiting on this one">unlocks ${dn}</span>`
+            : '';
+          const ready = t.s === 'queued' && !open.length ? `<span class="ready">Ready</span>` : '';
+          let cc = '';
+          if (o.chain) {
+            const c = o.chain;
+            cc =
+              t.id === c.sel
+                ? ' self'
+                : c.up.has(t.id)
+                  ? ' up'
+                  : c.down.has(t.id)
+                    ? ' down'
+                    : c.any
+                      ? ' dimc'
+                      : '';
+          }
+          return `<article class="card s-${t.s}${t.wp ? ' wp' : ''}${cc}" data-id="${t.id}"${o.open ? ` data-act="a-open" data-v="${t.id}" tabindex="0"` : ''}>
+    <div class="c-top">${o.pill ? pill(t.s) : ''}<span class="cid">${t.id}</span>${t.fired ? `<span class="fired">${ic('bolt')}fired</span>` : ''}${ready}${plan}</div>
+    <div class="c-t">${t.t}</div>${stateBox(t)}${bby}${steps}
+    <div class="c-meta">${ag(t.a)}${after}${unb}${flds(t)}</div></article>`;
+        }
+        const ups = (id) => BY[id].dep || [];
+        const downs = (id) => T.filter((t) => (t.dep || []).includes(id)).map((t) => t.id);
+        function chainSet(id) {
+          const up = new Set(),
+            down = new Set();
+          const wu = (x) =>
+            ups(x).forEach((d) => {
+              if (!up.has(d)) {
+                up.add(d);
+                wu(d);
+              }
+            });
+          const wd = (x) =>
+            downs(x).forEach((d) => {
+              if (!down.has(d)) {
+                down.add(d);
+                wd(d);
+              }
+            });
+          wu(id);
+          wd(id);
+          return { up, down };
+        }
+        let NOTES = `## Approach
+Routes follow the **tasks contract**. A save returns the full row, so the client swaps it in with no refetch.
+
+## Decisions
+- \`PATCH /tasks/:id/status\` checks the rule table before it writes
+- Accept is refused while a \`depends_on\` card is open
+- Error shapes match the sessions routes
+
+## Open questions
+- [x] Filter by plan and project in one query
+- [ ] Paginate \`GET /tasks\` now, or at 500 rows?
+
+> Backend Lead: keep the global board on the same route, with no project filter.`;
+        const NOTE_EDIT = { desk: false, ph: false };
+        BY['TB-2'].notes = NOTES;
+        const escH = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        function md(src) {
+          const inl = (s) =>
+            escH(s)
+              .replace(/`([^`]+)`/g, '<code>$1</code>')
+              .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+              .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2">$1</a>');
+          const out = [];
+          let list = null;
+          const close = () => {
+            if (list) {
+              out.push(`<ul${list.task ? ' class="tasks"' : ''}>${list.items.join('')}</ul>`);
+              list = null;
+            }
+          };
+          for (const raw of src.split('\n')) {
+            const l = raw.trimEnd();
+            let m;
+            if ((m = l.match(/^- \[( |x)\] (.*)/))) {
+              if (!list || !list.task) {
+                close();
+                list = { task: true, items: [] };
+              }
+              list.items.push(
+                `<li class="${m[1] === 'x' ? 'on' : ''}"><span class="bx">${m[1] === 'x' ? ic('check') : ''}</span><span>${inl(m[2])}</span></li>`,
+              );
+              continue;
+            }
+            if ((m = l.match(/^- (.*)/))) {
+              if (!list || list.task) {
+                close();
+                list = { task: false, items: [] };
+              }
+              list.items.push(`<li>${inl(m[1])}</li>`);
+              continue;
+            }
+            close();
+            if (!l) continue;
+            if ((m = l.match(/^#{1,3} (.*)/))) out.push(`<h4>${inl(m[1])}</h4>`);
+            else if ((m = l.match(/^> (.*)/))) out.push(`<blockquote>${inl(m[1])}</blockquote>`);
+            else out.push(`<p>${inl(l)}</p>`);
+          }
+          close();
+          return out.join('');
+        }
+        function notesDoc(slot) {
+          const t = BY[st.a.sel];
+          if (NOTE_EDIT[slot])
+            return `<div class="notes-doc"><div class="sec-l"><span>Notes · editing</span><span>markdown</span></div>
+    <textarea class="md-edit" id="notes-${slot}" aria-label="Card notes">${escH(t.notes || '')}</textarea>
+    <div class="nd-bar"><span class="md-hint">Save sends one PATCH; the full row comes back.</span><button class="nbtn gh" data-act="note-cancel" data-v="${slot}">Cancel</button><button class="nbtn pri" data-act="note-save" data-v="${slot}">Save</button></div></div>`;
+          if (!t.notes)
+            return `<div class="notes-doc"><div class="sec-l"><span>Notes</span></div><button class="md md-empty" data-act="note-edit" data-v="${slot}">No notes yet. Click to add some.</button></div>`;
+          return `<div class="notes-doc"><div class="sec-l"><span>Notes</span><button class="nbtn gh" data-act="note-edit" data-v="${slot}" style="font-family:var(--f-body);text-transform:none;letter-spacing:0">Edit</button></div>
+    <div class="md" data-act="note-edit" data-v="${slot}" title="Click to edit">${md(t.notes)}</div>
+    ${t.id === 'TB-2' ? '<div class="nd-bar"><span class="who">Last edited by Backend Coder · 12 min ago</span></div>' : ''}</div>`;
+        }
+        function chainBox(id) {
+          const u = ups(id),
+            d = downs(id);
+          const li = (x) =>
+            `<button class="chn" data-act="a-open" data-v="${x}">${pill(BY[x].s)}<span class="cid">${x}</span><span>${BY[x].t}</span></button>`;
+          if (!u.length && !d.length)
+            return `<div class="chain"><div class="sec-l"><span>Sequence</span></div><p class="md-hint">No links. This card can run in parallel with anything.</p></div>`;
+          const par = T.filter(
+            (t) =>
+              t.id !== id &&
+              !['done', 'cancelled'].includes(t.s) &&
+              (t.dep || []).some((x) => u.includes(x)),
+          ).map((t) => t.id);
+          return `<div class="chain"><div class="sec-l"><span>Sequence</span></div>
+   <div class="ch-col"><small>Waits on</small>${u.map(li).join('') || '<span class="md-hint">Nothing. It can start any time.</span>'}</div>
+   <div class="ch-col"><small>Then unlocks</small>${d.map(li).join('') || '<span class="md-hint">Nothing waits on it.</span>'}</div>
+   ${par.length ? `<div class="ch-col"><small>Can run in parallel with</small>${par.map(li).join('')}</div>` : ''}</div>`;
+        }
+        function closedPanel(sc) {
+          const ts = vis(sc)
+            .filter((t) => t.s === 'done' || t.s === 'cancelled')
+            .sort((a, b) => (b.at || '').localeCompare(a.at || ''));
+          return `<div class="close-x"><span>Closed cards · ${ts.length}</span><button data-act="a-open" data-v="${st.a.sel}" aria-label="Back to the card">${ic('x')}</button></div>
+   <div class="detail"><h3 style="font-size:17px">Done and cancelled</h3>
+   <div class="srch">${ic('search')}<span>Search closed cards</span></div>
+   <div class="fchips"><span class="fchip" aria-pressed="true"><span class="dot s-done"></span>Done</span><span class="fchip" aria-pressed="true"><span class="dot s-cancelled"></span>Cancelled</span><span class="fchip">Any plan</span><span class="fchip">Any agent</span></div>
+   <div class="clist">${ts.map((t) => `<button class="clrow s-${t.s}" data-act="a-open" data-v="${t.id}">${pill(t.s)}<span class="tt"><b>${t.t}</b><small>${t.id} · ${t.pl ? PL[t.pl].n : t.p || 'No project'} · ${t.a ? AG[t.a].n : 'Unassigned'} · ${t.at}</small></span></button>`).join('')}</div>
+   <p class="md-hint">Newest first. A row opens the full card, notes and steps included.</p></div>`;
+        }
+        function detail(mode) {
+          const t = BY[st.a.sel];
+          const slot = mode === 'm' ? 'ph' : 'desk';
+          const row = (k, v) => (v ? `<dt>${k}</dt><dd>${v}</dd>` : '');
+          return `<div class="detail">
+   <div class="d-head"><div class="c-top">${pill(t.s)}<span class="cid">${t.id}</span>${t.fired ? `<span class="fired">${ic('bolt')}fired</span>` : ''}</div><h3>${t.t}</h3>${stateBox(t)}</div>
+   <dl class="props">${row('Assigned', ag(t.a))}${row('Project', t.p || 'No project')}${row('Plan', t.pl ? `<a href="#">${PL[t.pl].f}</a>` : '')}${row('Exit test', t.exit)}${row('Contract', t.contract ? `<a href="#">${t.contract}</a>` : '')}${row('Closed', t.at)}</dl>
+   ${notesDoc(slot)}
+   ${t.todos ? `<div style="display:grid;gap:6px"><div class="sec-l"><span>Worker steps</span><span class="live">live · <span data-progtxt>${doneN()}/${t.todos.length}</span></span></div><ol class="chk" data-chk>${chkIn()}</ol></div>` : ''}
+   ${chainBox(t.id)}
+   ${mode === 'm' || t.id !== 'TB-2' ? '' : `<div style="display:grid;gap:6px"><div class="sec-l"><span>Card history</span></div><div class="feed"><div><span class="mono">22:01</span>Backend Coder accepted it (queued → in progress)</div><div><span class="mono">21:58</span>TB-1 reached done, accept unlocked</div><div><span class="mono">21:40</span>Created when the backend plan was activated</div></div></div>`}
+  </div>`;
+        }
+        function counts(id, sc) {
+          const ts = vis(sc).filter((t) => t.a === id);
+          const d = ts.filter((t) => t.s === 'progress').length,
+            h = ts.filter((t) => t.s === 'blocked').length;
+          let s = '';
+          if (id === 'pat') {
+            const w = wpN(sc);
+            if (w) s += `<i class="wpc">${w} for you</i>`;
+          }
+          if (d) s += `<i class="s-progress">${d} doing</i>`;
+          if (h) s += `<i class="s-blocked">${h} blocked</i>`;
+          return `<span class="cnt">${s}</span>`;
+        }
+        function orgTree(sc, sel, act) {
+          const n = (x) =>
+            `<li><div class="on${sel === x.id ? ' sel' : ''}"${act ? ` data-act="a-ag" data-v="${x.id}" role="button" tabindex="0"` : ''}>${av(x.id)}<span class="nm">${AG[x.id].n}</span>${counts(x.id, sc)}</div>${x.k ? `<ul>${x.k.map(n).join('')}</ul>` : ''}</li>`;
+          return `<div class="org"><ul>${n(ORG)}</ul></div>`;
+        }
+        function segbar(ts) {
+          return `<div class="segbar">${ORDER.map((s) => {
+            const c = ts.filter((t) => t.s === s).length;
+            return c ? `<i class="s-${s}" style="flex:${c}"></i>` : '';
+          }).join('')}</div>`;
+        }
+        const doneTxt = (ts) =>
+          `${ts.filter((t) => t.s === 'done').length}/${ts.filter((t) => t.s !== 'cancelled').length} done`;
+        function appbar(sc) {
+          return `<div class="appbar"><span class="brand"><i></i>AI Hub</span><span class="crumb">${sc === 'p' ? 'Projects / <b>ai-hub</b>' : '<b>All projects</b>'}</span>
+   <div class="tabs"><span class="on">Board${wpN(sc) ? `<em>${wpN(sc)}</em>` : ''}</span><span>Chat</span><span>Activity</span></div><span class="sp"></span>
+   <span class="seg"><span class="${sc === 'p' ? 'on' : ''}">This project</span><span class="${sc === 'g' ? 'on' : ''}">All projects</span></span>
+   <span class="iconbtn">${ic('search')}</span><span class="iconbtn">${ic('plus')}</span></div>`;
+        }
+        function attn(sc, compact) {
+          const w = vis(sc).filter((t) => t.wp);
+          if (!w.length) return '';
+          return `<div class="attn">${ic('hand')}<span><b>${w.length} waiting on you.</b> ${compact ? w[0].id + ' ' + w[0].wp : w.map((t) => `${t.id} ${t.t}: ${t.wp}`).join(' · ')}</span><span class="go">Review</span></div>`;
+        }
+        function phoneShell(inner) {
+          return `<div class="frame ph"><div class="phw"><div class="sbar"><span>22:13</span><i></i><span>5G ▮▮▮</span></div>${inner}</div></div>`;
+        }
+        function mTop(sc, title) {
+          return `<div class="m-top"><h3>${title || (sc === 'p' ? 'ai-hub' : 'All projects')}</h3><span class="seg"><span class="${sc === 'p' ? 'on' : ''}">Project</span><span class="${sc === 'g' ? 'on' : ''}">All</span></span></div><div class="m-tabs"><span class="on">Board${wpN(sc) ? ` <em style="font-style:normal;color:var(--warn);font:500 11px var(--f-mono);margin-left:4px">● ${wpN(sc)}</em>` : ''}</span><span>Chat</span><span>Activity</span></div>`;
+        }
+        function crow(t, o = {}) {
+          let sub = '';
+          if (t.wp) sub = `<small>${ic('hand')} ${t.wp}</small>`;
+          else if (t.blk) sub = `<small>${AG[t.blk.who].n} unblocks · ${t.blk.why}</small>`;
+          else if (t.trig) sub = `<small><span class="tk">${t.trig.k}</span> ${t.trig.x}</small>`;
+          else if (
+            t.dep &&
+            t.dep.some((d) => BY[d].s !== 'done') &&
+            ['backlog', 'queued'].includes(t.s)
+          )
+            sub = `<small style="color:var(--warn)">Accept locked until ${t.dep.join(', ')} is done</small>`;
+          const right =
+            t.todos && o.drill
+              ? `<span class="chev"><span data-progtxt>${doneN()}/${t.todos.length}</span>${ic('chev')}</span>`
+              : t.a
+                ? av(t.a)
+                : '';
+          return `<div class="crow s-${t.s}${t.wp ? ' wp' : ''}">${pill(t.s)}<div class="tt"><b>${t.t}</b>${sub}</div>${right}</div>`;
+        }
+
+        /* ---------- Direction A ---------- */
+        const st = {
+          a: {
+            sc: 'p',
+            g: 'held',
+            sel: 'TB-2',
+            panel: 'card',
+            links: 'all',
+            ag: null,
+            org: 'chips',
+          },
+          b: { sc: 'p' },
+          c: { sc: 'p', f: new Set(ORDER.filter((s) => !['done', 'cancelled'].includes(s))) },
+        };
+        const GDESC = {
+          backlog: 'Only permitted agents move cards out',
+          queued: 'Next up · the agent accepts to start',
+          doing: 'In progress',
+          review: 'Needs review · In review',
+          held: 'Blocked · Parked',
+        };
+        function aChain() {
+          const c = chainSet(st.a.sel);
+          return { sel: st.a.sel, up: c.up, down: c.down, any: c.up.size + c.down.size > 0 };
+        }
+        function aCell(ts, g) {
+          const ch = aChain();
+          const inner = g.s
+            .map((s) => {
+              const x = sortT(ts.filter((t) => t.s === s));
+              if (!x.length) return '';
+              return (
+                (g.s.length > 1
+                  ? `<div class="sub s-${s}"><span class="dot"></span>${S[s]} <span class="mono">${x.length}</span></div>`
+                  : '') +
+                x
+                  .map((t) => card(t, { steps: 'check', plan: true, open: true, chain: ch }))
+                  .join('')
+              );
+            })
+            .join('');
+          return `<div class="cell">${inner || '<div class="hidden-n" style="padding:4px">Empty</div>'}</div>`;
+        }
+        function closedCell(ts) {
+          const d = ts.filter((t) => t.s === 'done').length,
+            c = ts.filter((t) => t.s === 'cancelled').length;
+          return `<button class="cell closed" data-act="a-closed" title="See what was closed"><span class="n">${d}</span><span>done</span><span class="n">${c}</span><span>cancelled</span><span class="vw">View</span></button>`;
+        }
+        function drawLinks() {
+          const sec = document.getElementById('dir-a');
+          const box = sec && sec.querySelector('.a-cols');
+          if (!box) return;
+          const old = box.querySelector('svg.links');
+          if (old) old.remove();
+          const fr = sec.querySelector('.desk');
+          const s = fr.getBoundingClientRect().width / fr.offsetWidth || 1;
+          const br = box.getBoundingClientRect();
+          const pos = (id) => {
+            const el = box.querySelector(`.card[data-id="${id}"]`);
+            if (!el) return null;
+            const r = el.getBoundingClientRect();
+            return {
+              l: (r.left - br.left) / s + box.scrollLeft,
+              r: (r.right - br.left) / s + box.scrollLeft,
+              y: (r.top - br.top) / s + box.scrollTop + 16,
+            };
+          };
+          const c = chainSet(st.a.sel);
+          const inC = new Set([st.a.sel, ...c.up, ...c.down]);
+          const any = inC.size > 1;
+          let paths = '';
+          for (const t of T)
+            for (const d of t.dep || []) {
+              const hi = inC.has(t.id) && inC.has(d);
+              if (st.a.links === 'sel' && !hi) continue;
+              const a = pos(d),
+                b = pos(t.id);
+              if (!a || !b) continue;
+              const ok = BY[d].s === 'done';
+              let p;
+              if (a.r <= b.l) {
+                const k = Math.max(24, (b.l - a.r) / 2);
+                p = `M${a.r} ${a.y} C${a.r + k} ${a.y} ${b.l - k} ${b.y} ${b.l - 2} ${b.y}`;
+              } else if (b.r <= a.l) {
+                const k = Math.max(24, (a.l - b.r) / 2);
+                p = `M${a.l} ${a.y} C${a.l - k} ${a.y} ${b.r + k} ${b.y} ${b.r + 2} ${b.y}`;
+              } else {
+                p = `M${a.r} ${a.y} C${a.r + 34} ${a.y} ${b.r + 34} ${b.y} ${b.r + 2} ${b.y}`;
+              }
+              paths += `<path class="${ok ? 'ok' : 'open'}${any ? (hi ? ' hi' : ' lo') : ''}" d="${p}" marker-end="url(#ar-${ok ? 'ok' : 'open'})"/>`;
+            }
+          box.insertAdjacentHTML(
+            'beforeend',
+            `<svg class="links" width="${box.scrollWidth}" height="${box.scrollHeight}" aria-hidden="true"><defs><marker id="ar-open" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--warn)"/></marker><marker id="ar-ok" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" style="fill:var(--ok)"/></marker></defs>${paths}</svg>`,
+          );
+        }
+        function subtree(id) {
+          const find = (n) => (n.id === id ? n : (n.k || []).map(find).find(Boolean));
+          const out = new Set();
+          const walk = (n) => {
+            out.add(n.id);
+            (n.k || []).forEach(walk);
+          };
+          const n = find(ORG);
+          if (n) walk(n);
+          return out;
+        }
+        const aVis = (sc) => {
+          const a = st.a.ag;
+          if (!a) return vis(sc);
+          if (a === 'pat') return vis(sc).filter((t) => t.wp);
+          if (st.a.org === 'rail') {
+            const s = subtree(a);
+            return vis(sc).filter((t) => s.has(t.a));
+          }
+          return vis(sc).filter((t) => t.a === a);
+        };
+        function agentFilter(sc) {
+          const ids = [
+            ...new Set(
+              vis(sc)
+                .map((t) => t.a)
+                .filter(Boolean),
+            ),
+          ];
+          const rail = st.a.org === 'rail';
+          const lead = rail
+            ? `<span class="lab">Filter</span>${st.a.ag ? `<span class="agf" aria-pressed="true">${av(st.a.ag)}${AG[st.a.ag].n}</span>` : '<span class="lk">Click anyone in the org chart</span>'}`
+            : '<span class="lab">Agents</span>';
+          return `<div class="a-tools">${lead}${(rail ? [] : ids)
+            .map((id) => {
+              const ts = vis(sc).filter((t) => t.a === id);
+              const c = ts.some((t) => t.s === 'blocked')
+                ? 'var(--st-blocked)'
+                : ts.some((t) => t.s === 'progress')
+                  ? 'var(--acc)'
+                  : 'var(--faint)';
+              return `<button class="agf" data-act="a-ag" data-v="${id}" aria-pressed="${st.a.ag === id}">${av(id)}${AG[id].n}<span class="bd" style="--c:${c}"></span></button>`;
+            })
+            .join(
+              '',
+            )}${st.a.ag ? `<button class="nbtn gh" data-act="a-ag" data-v="">Clear</button>` : ''}<span class="sp"></span><span class="lk"><i></i>waits on</span><span class="lab">Links</span><span class="seg"><button data-act="a-links" data-v="all" aria-pressed="${st.a.links === 'all'}">All</button><button data-act="a-links" data-v="sel" aria-pressed="${st.a.links === 'sel'}">Selected card</button></span></div>`;
+        }
+        function deskA(sc) {
+          const ts = aVis(sc);
+          const heads = G.map((g) =>
+            g.k === 'closed'
+              ? `<div class="ch"><b>Closed</b><small>click</small></div>`
+              : `<div class="ch"><b>${g.l}<span class="mono">${ts.filter((t) => g.s.includes(t.s)).length}</span></b><small>${GDESC[g.k]}</small></div>`,
+          ).join('');
+          let body = '';
+          if (sc === 'p') {
+            body = G.map((g) =>
+              g.k === 'closed' ? closedCell(ts) : aCell(ts, g, { plan: true }),
+            ).join('');
+          } else {
+            for (const L of lanes(sc)) {
+              const pts = ts.filter((t) => (t.p || null) === L.p);
+              body +=
+                `<div class="rowlab${L.p ? '' : ' np'}">${L.p || 'No project'}<span class="mono">${pts.length} cards</span></div>` +
+                G.map((g) =>
+                  g.k === 'closed' ? closedCell(pts) : aCell(pts, g, { plan: true }),
+                ).join('');
+            }
+          }
+          const planStrip =
+            sc === 'p'
+              ? `<div class="plans"><div class="plan all">All plans</div>${lanes(sc)[0]
+                  .ls.map(
+                    (l) =>
+                      `<div class="plan on"><div class="pt"><span>${l.n}</span><span>${l.k ? doneTxt(l.ts) : l.ts.length + ' cards'}</span></div>${segbar(l.ts)}</div>`,
+                  )
+                  .join('')}</div>`
+              : '';
+          return `<div class="frame desk">${appbar(sc)}<div class="a-body${st.a.org === 'rail' ? ' rail' : ''}">
+    ${st.a.org === 'rail' ? `<aside class="a-rail"><div class="sec-l"><span>Org chart</span><span>click to filter</span></div>${orgTree(sc, st.a.ag, true)}</aside>` : ''}
+    <main class="a-main">${attn(sc)}${agentFilter(sc)}${planStrip}<div class="a-cols">${heads}${body}</div></main>
+    <aside class="a-drawer">${st.a.panel === 'closed' ? closedPanel(sc) : `<div class="close-x"><span>Card</span>${ic('x')}</div>${detail()}`}</aside></div></div>`;
+        }
+        function phA1(sc) {
+          const ts = aVis(sc);
+          const g = G.find((x) => x.k === st.a.g);
+          const chips = G.map((x) => {
+            const n = ts.filter((t) => x.s.includes(t.s)).length;
+            const w = ts.some((t) => t.wp && x.s.includes(t.s));
+            return `<button data-act="a-g" data-v="${x.k}" aria-pressed="${x.k === st.a.g}">${x.l}<span class="mono">${n}</span>${w ? '<span class="wpd"></span>' : ''}</button>`;
+          }).join('');
+          let list = '';
+          const groupBlock = (pts) =>
+            g.s
+              .map((s) => {
+                const x = sortT(pts.filter((t) => t.s === s));
+                if (!x.length) return '';
+                return (
+                  `<div class="sub s-${s}"><span class="dot"></span>${S[s]} <span class="mono">${x.length}</span></div>` +
+                  x.map((t) => card(t, { steps: 'check', plan: true, open: true })).join('')
+                );
+              })
+              .join('');
+          if (sc === 'p') list = groupBlock(ts) || '<p class="hidden-n">Nothing in this group.</p>';
+          else
+            for (const L of lanes(sc)) {
+              const pts = ts.filter((t) => (t.p || null) === L.p);
+              const b = groupBlock(pts);
+              if (b)
+                list +=
+                  `<div class="rowlab${L.p ? '' : ' np'}" style="padding:6px 2px 0">${L.p || 'No project'}</div>` +
+                  b;
+            }
+          return phoneShell(
+            `${mTop(sc)}<div class="m-scroll">${attn(sc, true)}<div class="m-groups">${chips}</div>${list}</div><span class="fab">${st.a.ag ? av(st.a.ag) : ic(st.a.org === 'rail' ? 'org' : 'search')}${st.a.ag ? AG[st.a.ag].n : st.a.org === 'rail' ? 'Org chart' : 'Filter by agent'}</span>`,
+          );
+        }
+        function phA2(sc) {
+          return phoneShell(
+            `${mTop(sc)}<div class="ghost"><div></div><div></div><div></div><div></div></div><div class="dim-under"></div><div class="sheet"><div class="grab"></div>${detail('m')}</div>`,
+          );
+        }
+
+        /* ---------- Direction B ---------- */
+        function bOrg(sc) {
+          const tiers = [['pat'], ['cos'], ['bl', 'fl', 'lib'], ['bc', 'rv', 'fc']];
+          return `<div class="b-org"><span class="b-orglabel">Org chart · filter</span>${tiers.map((tr, i) => `${i ? '<span class="arrow"></span>' : ''}<div class="tier">${tr.map((id) => `<div class="fn${id === 'pat' ? ' pat' : ''}">${av(id)}${AG[id].n}${counts(id, sc)}</div>`).join('')}</div>`).join('')}</div>`;
+        }
+        function bLane(l) {
+          const head = `<div class="lane-h"><b${l.np ? ' style="color:var(--warn)"' : ''}>${l.n}</b><span class="f${l.f ? '' : ' no'}">${l.f || 'Cards with no plan'}</span>${segbar(l.ts)}<span class="cs">${l.k ? doneTxt(l.ts) : l.ts.length + ' cards'}</span></div>`;
+          const cells = G.map((g) => {
+            const x = sortT(l.ts.filter((t) => g.s.includes(t.s)));
+            if (g.k === 'closed')
+              return `<div class="bcell">${x.map((t) => `<div class="pill s-${t.s}" style="justify-self:start">${t.id}</div>`).join('')}</div>`;
+            return `<div class="bcell">${x.map((t) => card(t, { pill: true, steps: 'drill' })).join('')}</div>`;
+          }).join('');
+          const l3 = l.ts.some((t) => t.todos)
+            ? `<div class="lvl3"><div class="l3-h"><span class="eyebrow">Level 3</span><b>TB-2 · REST routes for tasks</b><span style="color:var(--faint)">worker steps, moved by Backend Coder</span><span class="sp"></span><span class="live" style="font:500 10.5px var(--f-mono)">live</span></div><div class="tl" data-tl>${tlIn()}</div></div>`
+            : '';
+          return head + cells + l3;
+        }
+        function deskB(sc) {
+          const hd =
+            `<div class="b-hd"><b>Plan</b><small>one lane per plan</small></div>` +
+            G.map(
+              (g) =>
+                `<div class="b-hd"><b>${g.l}</b><small>${g.s.map((s) => S[s]).join(' · ')}</small></div>`,
+            ).join('');
+          let body = '';
+          for (const P of lanes(sc)) {
+            if (sc === 'g')
+              body += `<div class="proj-h${P.p ? '' : ' np'}">${P.p || 'No project'}<span class="mono">${P.ls.reduce((a, l) => a + l.ts.length, 0)} cards</span></div>`;
+            body += P.ls.map(bLane).join('');
+          }
+          return `<div class="frame desk">${appbar(sc)}${bOrg(sc)}<div class="b-board">${attn(sc) ? `<div style="padding-top:10px">${attn(sc)}</div>` : ''}<div class="b-grid">${hd}${body}</div></div></div>`;
+        }
+        function phB1(sc) {
+          const strip = `<div class="m-strip">${['pat', 'cos', 'bl', 'fl', 'lib', 'bc', 'fc', 'rv']
+            .map((id) => {
+              const ts = vis(sc).filter((t) => t.a === id);
+              const c =
+                id === 'pat' && wpN(sc)
+                  ? 'var(--warn)'
+                  : ts.some((t) => t.s === 'blocked')
+                    ? 'var(--st-blocked)'
+                    : ts.some((t) => t.s === 'progress')
+                      ? 'var(--acc)'
+                      : '';
+              return `<div class="mn">${av(id)}${c ? `<span class="bd" style="--c:${c}"></span>` : ''}<span>${AG[id].n.split(' ')[0]}</span></div>`;
+            })
+            .join('')}</div>`;
+          let body = '';
+          for (const P of lanes(sc)) {
+            if (sc === 'g')
+              body += `<div class="rowlab${P.p ? '' : ' np'}" style="padding:8px 2px 0">${P.p || 'No project'}</div>`;
+            body += P.ls
+              .map(
+                (l) =>
+                  `<div class="m-lane"><div class="m-lh${l.np ? ' np' : ''}"><div class="t"><span>${l.n}</span><span class="mono">${l.k ? doneTxt(l.ts) : l.ts.length}</span></div>${segbar(l.ts)}</div>${sortT(
+                    l.ts,
+                  )
+                    .filter((t) => t.s !== 'done' && t.s !== 'cancelled')
+                    .map((t) => crow(t, { drill: true }))
+                    .join('')}${(() => {
+                    const c = l.ts.filter((t) => t.s === 'done' || t.s === 'cancelled').length;
+                    return c ? `<div class="hidden-n">${c} closed, folded</div>` : '';
+                  })()}</div>`,
+              )
+              .join('');
+          }
+          return phoneShell(
+            `${mTop(sc)}<div class="m-scroll">${strip}${attn(sc, true)}${body}</div>`,
+          );
+        }
+        function phB2(sc) {
+          const t = BY['TB-2'];
+          return phoneShell(`<div class="back">${ic('left')}Task board · backend</div><div class="m-top" style="padding-top:4px"><h3 style="font-size:16px">${t.t}</h3></div>
+   <div class="m-scroll" style="padding-top:2px"><div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">${pill(t.s)}${ag(t.a)}${deps(t)}</div>
+   <div class="sec-l" style="padding-top:6px"><span>Level 3 · worker steps</span><span class="live">live</span></div><div class="mtl" data-tl-m>${tlIn(false, 'm')}</div>
+   <div class="sec-l" style="padding-top:6px"><span>Card fields</span></div><dl class="kv"><dt>Exit test</dt><dd>${t.exit}</dd><dt>Contract</dt><dd><a href="#">${t.contract}</a></dd><dt>Notes</dt><dd style="color:var(--dim)">${t.notes}</dd></dl></div>`);
+        }
+
+        /* ---------- Direction C ---------- */
+        function cRow(t) {
+          let sub = '';
+          if (t.wp) sub = `<small>${t.wp}</small>`;
+          else if (t.blk) sub = `<small>${AG[t.blk.who].n} unblocks · ${t.blk.why}</small>`;
+          else if (t.trig) sub = `<small><span class="tk">${t.trig.k}</span>${t.trig.x}</small>`;
+          else if (t.todos)
+            sub = `<small data-curtxt>${LIVE.k < t.todos.length ? 'Now: ' + t.todos[LIVE.k] : 'All steps done'}</small>`;
+          else if (t.fired)
+            sub = `<small style="color:var(--acc)">Back from parked, trigger fired</small>`;
+          const row = `<div class="row s-${t.s}${t.wp ? ' wp' : ''}${t.todos ? ' open' : ''}">${pill(t.s)}<span class="cid">${t.id}</span><div class="tt"><b>${t.t}</b>${sub}</div>${ag(t.a)}<span class="dps">${deps(t) || '<span style="color:var(--faint)">—</span>'}</span>${flds(t) || '<span></span>'}</div>`;
+          if (!t.todos) return row;
+          return (
+            row +
+            `<div class="expand"><dl class="kv"><dt>Plan</dt><dd><a href="#">${PL[t.pl].f}</a></dd><dt>Exit test</dt><dd>${t.exit}</dd><dt>Contract</dt><dd><a href="#">${t.contract}</a></dd><dt>Notes</dt><dd style="color:var(--dim)">${t.notes}</dd></dl><div style="display:grid;gap:6px"><div class="sec-l"><span>Worker steps</span><span class="live">live · <span data-progtxt>${doneN()}/${t.todos.length}</span></span></div><ol class="chk" data-chk>${chkIn()}</ol></div></div>`
+          );
+        }
+        function cFilter(sc, compact) {
+          const ts = vis(sc);
+          return `<div class="fchips${compact ? ' m-groups' : ''}" style="${compact ? 'flex-wrap:nowrap' : ''}">${G.map((g, gi) => (gi && !compact ? '<span class="fgap"></span>' : '') + g.s.map((s) => `<button class="fchip" data-act="c-f" data-v="${s}" aria-pressed="${st.c.f.has(s)}"><span class="dot s-${s}"></span>${S[s]}<span class="mono">${ts.filter((t) => t.s === s).length}</span></button>`).join('')).join('')}</div>`;
+        }
+        function cGroups(sc, rowFn, mobile) {
+          const f = st.c.f;
+          let out = '';
+          const you = vis(sc).filter((t) => t.wp);
+          if (you.length)
+            out += `<div class="grp"><div class="${mobile ? 'm-lh' : 'grp-h you'}">${mobile ? `<div class="t" style="color:var(--warn)"><span>Needs you</span><span class="mono">${you.length}</span></div>` : `<span>Needs you</span><span></span><span></span><span class="cs">${you.length}</span>`}</div>${you.map(rowFn).join('')}</div>`;
+          let hidden = 0;
+          for (const P of lanes(sc)) {
+            if (sc === 'g')
+              out += mobile
+                ? `<div class="rowlab${P.p ? '' : ' np'}" style="padding:8px 2px 0">${P.p || 'No project'}</div>`
+                : `<div class="grp-h pj${P.p ? '' : ' np'}"><span>${P.p || 'No project'}</span><span></span><span></span><span class="cs">${P.ls.reduce((a, l) => a + l.ts.length, 0)} cards</span></div>`;
+            for (const l of P.ls) {
+              const shown = sortT(l.ts).filter((t) => f.has(t.s) && !t.wp);
+              hidden += l.ts.filter((t) => !f.has(t.s)).length;
+              if (mobile)
+                out += `<div class="m-lane"><div class="m-lh${l.np ? ' np' : ''}"><div class="t"><span>${l.n}</span><span class="mono">${l.k ? doneTxt(l.ts) : l.ts.length}</span></div>${segbar(l.ts)}</div>${shown.map(rowFn).join('')}</div>`;
+              else
+                out += `<div class="grp"><div class="grp-h${l.np ? ' np' : ''}"><span>${l.n}</span><span class="f">${l.f || ''}</span>${segbar(l.ts)}<span class="cs">${l.k ? doneTxt(l.ts) : l.ts.length + ' cards'}</span></div>${shown.map(rowFn).join('')}</div>`;
+            }
+          }
+          if (hidden)
+            out += `<div class="hidden-n">${hidden} cards hidden by the status filter</div>`;
+          return out;
+        }
+        function deskC(sc) {
+          const ts = vis(sc);
+          const load = Object.keys(AG)
+            .filter((id) => id !== 'pat')
+            .map((id) => {
+              const n = ts.filter((t) => t.a === id && !['done', 'cancelled'].includes(t.s));
+              if (!n.length) return '';
+              return `<div style="display:grid;grid-template-columns:110px 1fr 18px;gap:8px;align-items:center;font-size:12px"><span class="ag">${av(id)}<span>${AG[id].n}</span></span>${segbar(n)}<span class="mono" style="color:var(--faint);font-size:11px">${n.length}</span></div>`;
+            })
+            .join('');
+          return `<div class="frame desk">${appbar(sc)}<div class="c-body"><main class="c-main">${cFilter(sc)}${cGroups(sc, cRow)}</main>
+   <aside class="c-rail"><div class="sec-l"><span>Org chart</span><span>filter</span></div>${orgTree(sc, 'bc')}<div class="sec-l"><span>Open cards per agent</span></div><div class="load">${load}</div></aside></div></div>`;
+        }
+        function mRow(t) {
+          let sub = '';
+          if (t.wp) sub = `<small>${t.wp}</small>`;
+          else if (t.blk) sub = `<small>${AG[t.blk.who].n} unblocks · ${t.blk.why}</small>`;
+          else if (t.trig) sub = `<small><span class="tk">${t.trig.k}</span>${t.trig.x}</small>`;
+          const meta = `<span style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">${t.a ? ag(t.a) : ''}${deps(t)}${flds(t)}</span>`;
+          const r = `<div class="mrow s-${t.s}${t.wp ? ' wp' : ''}">${pill(t.s)}<div class="tt"><b>${t.id} · ${t.t}</b>${sub}${meta}</div></div>`;
+          if (!t.todos) return r;
+          return `<div class="mexp">${pill(t.s)}<b>${t.id} · ${t.t}</b>${meta}<div class="sec-l"><span>Worker steps</span><span class="live">live · <span data-progtxt>${doneN()}/${t.todos.length}</span></span></div><ol class="chk" data-chk>${chkIn()}</ol></div>`;
+        }
+        function phC1(sc) {
+          return phoneShell(
+            `${mTop(sc)}<div class="m-scroll">${cFilter(sc, true)}${cGroups(sc, mRow, true)}</div>`,
+          );
+        }
+        function phC2(sc) {
+          const seen = sortT(vis(sc).filter((t) => ['bl', 'bc', 'rv'].includes(t.a)));
+          return phoneShell(`${mTop(sc, 'Org chart')}<div class="m-scroll"><p style="color:var(--dim);font-size:12.5px">Tap an agent to narrow the ledger to the cards it can see: its own, their dependencies, and its reports' cards.</p>${orgTree(sc, 'bl')}
+   <div class="sec-l" style="padding-top:8px"><span>Backend Lead can see</span><span>${seen.length}</span></div>${seen.map((t) => crow(t)).join('')}</div>`);
+        }
+
+        /* ---------- sections ---------- */
+        const DIRS = [
+          {
+            k: 'a',
+            id: 'dir-a',
+            name: 'A · Command split (chosen)',
+            thesis:
+              'A classic kanban with an agent filter above it and a card panel beside it. Backlog and Queued each get a column, and Closed folds to a count that opens a list. Amber lines link each card to the cards it waits on, so a chain reads as sequential and unlinked cards read as parallel. An open card reads like a page: properties, markdown notes you can edit in place, live worker steps, and its sequence.',
+            axes: [
+              ['Page', 'board, card panel on the right'],
+              ['Board', 'classic grouped columns'],
+              ['Todos', 'live checklist on the card'],
+              ['Notes', 'markdown, edit in place'],
+            ],
+            desk: deskA,
+            p1: phA1,
+            p2: phA2,
+            l1: 'Phone · board, Held group',
+            l2: 'Phone · card sheet',
+            notes: [
+              '<b>Switch Agent chips and Org rail</b> at the top right to compare. The rail shows who reports to whom. Clicking a lead filters to the lead and everyone under it, and clicking Patrick shows the cards waiting on you. Chips filter one agent at a time. The cost of the rail is about 30px from each of the five card columns.',
+              '<b>Click any card.</b> Its chain lights up and everything else dims. The panel lists what it waits on, what it unlocks, and what can run beside it.',
+              '<b>Click the Closed count</b> to list done and cancelled cards, newest first. Any row opens the full card.',
+              '<b>Blocked by</b> shows on a card whenever a dependency is not done. <b>Ready</b> marks a queued card with nothing in its way.',
+              '<b>Click the notes</b> in the card panel or the phone sheet to edit the markdown. Save renders it.',
+              "<b>Click an agent</b> above the board to narrow it to that agent's cards. The dot shows blocked (red) or working (cyan).",
+              '<b>Tap a group pill</b> on the first phone. Held is open because it carries both blocked cards and both parked cards.',
+              '<b>Plans are a header strip</b> with progress bars, and each card names its plan. The global switch turns the rows into one lane per project plus No project.',
+              '<b>Closed folds to counts</b>, so the four working columns get the width.',
+            ],
+          },
+          {
+            k: 'b',
+            id: 'dir-b',
+            name: 'B · Plan lanes',
+            thesis:
+              'A flow-chart band across the top shows who reports to whom and who is busy. Under it, every plan is a swimlane across the status groups. Worker steps open as a third board level beneath the card.',
+            axes: [
+              ['Page', 'org flow band on top, board below'],
+              ['Board', 'one swimlane per plan'],
+              ['Todos', 'third board level'],
+            ],
+            desk: deskB,
+            p1: phB1,
+            p2: phB2,
+            l1: 'Phone · plan lanes',
+            l2: 'Phone · level 3, worker steps',
+            notes: [
+              "<b>Each lane reads left to right as that plan's progress.</b> A plan that stalls is easy to spot.",
+              '<b>Level 3 is a small board of worker steps</b> that move across as the worker ticks them.',
+              '<b>On a phone the lanes stack.</b> Each one is a status-ordered list with Closed folded.',
+              '<b>Cost:</b> a project with five plans makes a very tall board, and level 3 is one more place to look.',
+            ],
+          },
+          {
+            k: 'c',
+            id: 'dir-c',
+            name: 'C · Ledger',
+            thesis:
+              'The densest option: one row per card, a pinned "Needs you" group, plan headers with progress bars, and status chips that choose which statuses the view shows. The org chart sits in a right rail with each agent\'s open load.',
+            axes: [
+              ['Page', 'ledger left, org rail right'],
+              ['Board', 'dense list, grouped by plan'],
+              ['Todos', 'checklist in the expanded row'],
+            ],
+            desk: deskC,
+            p1: phC1,
+            p2: phC2,
+            l1: 'Phone · ledger',
+            l2: 'Phone · org chart as a filter',
+            notes: [
+              '<b>Toggle the status chips.</b> This is the spec\'s "a view chooses which statuses to show", made literal. Done and Cancelled start hidden.',
+              '<b>Nine statuses fit easily</b> because status is a pill in a row, not a column.',
+              '<b>It works best on a phone</b>, since a list is already phone-shaped.',
+              '<b>Cost:</b> it is a list, not a board, and other board styles are parked in this build.',
+            ],
+          },
+        ];
+        document.getElementById('legend').innerHTML = G.map(
+          (g) =>
+            `<div class="lg"><b>${g.l}</b><div class="sts">${g.s.map(pill).join('')}</div></div>`,
+        ).join('');
+        document.getElementById('dirs').innerHTML = DIRS.map(
+          (d) => `<section class="dir" id="${d.id}" data-dir="${d.k}">
+  <div class="dir-head"><div><span class="eyebrow">Direction ${d.k.toUpperCase()}</span><h2>${d.name}</h2><p class="lede">${d.thesis}</p><div class="axes">${d.axes.map(([a, b]) => `<span class="axis">${a}: <b>${b}</b></span>`).join('')}</div></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap">${d.k === 'a' ? `<div class="scope" role="group" aria-label="How agents show"><button data-act="a-org" data-v="chips" aria-pressed="true">Agent chips</button><button data-act="a-org" data-v="rail" aria-pressed="false">Org rail</button></div>` : ''}<div class="scope" role="group" aria-label="Board scope"><button data-act="sc" data-v="p" aria-pressed="true">Project board</button><button data-act="sc" data-v="g" aria-pressed="false">Global board</button></div></div></div>
+  <div><div class="label-row"><span>Desktop · 1440 wide</span><span>scaled to fit</span></div><div class="fit" data-slot="desk"></div></div>
+  <div class="phones"><div><div class="label-row"><span>${d.l1}</span></div><div class="fit" data-slot="p1"></div></div><div><div class="label-row"><span>${d.l2}</span></div><div class="fit" data-slot="p2"></div></div>
+   <div class="notes"><span class="tag">What to notice</span><ul>${d.notes.map((n) => `<li>${n}</li>`).join('')}</ul></div></div>
+ </section>`,
+        ).join('');
+
+        function fitAll(scope) {
+          (scope || document).querySelectorAll('.fit').forEach((f) => {
+            const fr = f.firstElementChild;
+            if (!fr) return;
+            const w = fr.offsetWidth,
+              h = fr.offsetHeight;
+            const s = Math.min(1, f.clientWidth / w);
+            fr.style.transform = `scale(${s})`;
+            f.style.height = h * s + 'px';
+          });
+          drawLinks();
+        }
+        if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => fitAll());
+        function renderDir(d) {
+          const sec = document.getElementById(d.id);
+          const sc = st[d.k].sc;
+          sec.querySelector('[data-slot="desk"]').innerHTML = d.desk(sc);
+          sec.querySelector('[data-slot="p1"]').innerHTML = d.p1(sc);
+          sec.querySelector('[data-slot="p2"]').innerHTML = d.p2(sc);
+          sec
+            .querySelectorAll('[data-act="sc"]')
+            .forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === sc));
+          sec
+            .querySelectorAll('[data-act="a-org"]')
+            .forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === st.a.org));
+          fitAll(sec);
+        }
+        DIRS.forEach(renderDir);
+        new ResizeObserver(() => fitAll()).observe(document.querySelector('.page'));
+        document.addEventListener('click', (e) => {
+          const b = e.target.closest('[data-act]');
+          if (!b) return;
+          const sec = b.closest('.dir');
+          if (!sec) return;
+          const d = DIRS.find((x) => x.k === sec.dataset.dir);
+          if (b.dataset.act === 'sc') st[d.k].sc = b.dataset.v;
+          if (b.dataset.act === 'a-g') st.a.g = b.dataset.v;
+          if (b.dataset.act === 'a-open') {
+            st.a.sel = b.dataset.v;
+            st.a.panel = 'card';
+            NOTE_EDIT.desk = NOTE_EDIT.ph = false;
+          }
+          if (b.dataset.act === 'a-closed') st.a.panel = 'closed';
+          if (b.dataset.act === 'a-org') {
+            st.a.org = b.dataset.v;
+            st.a.ag = null;
+          }
+          if (b.dataset.act === 'a-links') st.a.links = b.dataset.v;
+          if (b.dataset.act === 'a-ag')
+            st.a.ag = st.a.ag === b.dataset.v || !b.dataset.v ? null : b.dataset.v;
+          if (b.dataset.act === 'note-edit') NOTE_EDIT[b.dataset.v] = true;
+          if (b.dataset.act === 'note-cancel') NOTE_EDIT[b.dataset.v] = false;
+          if (b.dataset.act === 'note-save') {
+            const ta = document.getElementById('notes-' + b.dataset.v);
+            if (ta) NOTES = ta.value;
+            NOTE_EDIT[b.dataset.v] = false;
+          }
+          if (b.dataset.act === 'c-f') {
+            const f = st.c.f;
+            f.has(b.dataset.v) ? f.delete(b.dataset.v) : f.add(b.dataset.v);
+          }
+          renderDir(d);
+        });
+        function tick() {
+          const n = BY['TB-2'].todos.length;
+          LIVE.k = LIVE.k >= n + 1 ? 1 : LIVE.k + 1;
+          const just = LIVE.k <= n;
+          document.querySelectorAll('[data-chk]').forEach((el) => (el.innerHTML = chkIn(just)));
+          document.querySelectorAll('[data-prog]').forEach((el) => (el.innerHTML = progIn()));
+          document.querySelectorAll('[data-cur]').forEach((el) => (el.innerHTML = curIn()));
+          document
+            .querySelectorAll('[data-progtxt]')
+            .forEach(
+              (el) =>
+                (el.textContent = el.closest('.drill')
+                  ? `${doneN()}/${n} steps`
+                  : `${doneN()}/${n}`),
+            );
+          document.querySelectorAll('[data-tl]').forEach((el) => (el.innerHTML = tlIn(just)));
+          document
+            .querySelectorAll('[data-tl-m]')
+            .forEach((el) => (el.innerHTML = tlIn(just, 'm')));
+          document
+            .querySelectorAll('[data-curtxt]')
+            .forEach(
+              (el) =>
+                (el.textContent =
+                  LIVE.k < n ? 'Now: ' + BY['TB-2'].todos[LIVE.k] : 'All steps done'),
+            );
+        }
+        setInterval(tick, 2400);
+      })();
+    </script>
+  </head>
+</html>

@@ -1,6 +1,7 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
+import { boardScopes, watchKinds } from './Board';
 import { claudeEffort, claudeModel, claudeTools, hubTools } from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
@@ -27,6 +28,12 @@ export const AgentSchema = v.object({
   // the context breakdown); null until measured, and again after either changes (migration 16)
   definitionTokens: v.nullable(v.number()),
   toolsTokens: v.nullable(v.number()),
+  // the task board (migration 52): what the agent watches by default (the card, or its whole plan)
+  // and which cards it sees; `reach` is the cards of its own and its reports, `all` every card
+  // (.claude/plans/board-contract.md). Set by the owner only: the library change requests an agent
+  // files (LibraryChange.ts AgentChangeFieldsSchema) leave both out, so an agent cannot widen its own view.
+  defaultWatch: v.picklist(watchKinds),
+  boardScope: v.picklist(boardScopes),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -66,16 +73,22 @@ const agentEntries = {
   projectIds: v.optional(IdListSchema, []),
   excludedRuleIds: v.optional(IdListSchema, []),
   excludedRunbookIds: v.optional(IdListSchema, []),
+  defaultWatch: v.optional(v.picklist(watchKinds), 'task'),
+  boardScope: v.optional(v.picklist(boardScopes), 'reach'),
 };
 
 // An update replaces the agent's whole set of roles, rules, runbooks, projects and exclusions, so
 // every list is required: a client that leaves one out would otherwise clear it without meaning to.
 //
 // `description` is the one exception: left out it keeps the stored one (there is nothing to lose by
-// leaving a one-line summary alone), and null clears it.
+// leaving a one-line summary alone), and null clears it. `defaultWatch` and `boardScope` are the
+// same: left out they keep the stored value. A library change request carries both (an agent may
+// propose widening its own boardScope, since nothing applies until the owner approves it).
 const agentUpdateEntries = {
   ...agentEntries,
   description: v.optional(v.nullable(LibraryDescriptionSchema)),
+  defaultWatch: v.optional(v.picklist(watchKinds)),
+  boardScope: v.optional(v.picklist(boardScopes)),
   roleIds: IdListSchema,
   ruleIds: IdListSchema,
   runbookIds: IdListSchema,
@@ -193,5 +206,12 @@ export type AgentSummary = v.InferOutput<typeof AgentSummarySchema>;
 
 export type AgentCreationAttributes = Optional<
   AgentAttributes,
-  'id' | 'tools' | 'definitionTokens' | 'toolsTokens' | 'createdAt' | 'updatedAt'
+  | 'id'
+  | 'tools'
+  | 'definitionTokens'
+  | 'toolsTokens'
+  | 'defaultWatch'
+  | 'boardScope'
+  | 'createdAt'
+  | 'updatedAt'
 >;

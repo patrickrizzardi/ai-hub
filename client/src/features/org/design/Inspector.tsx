@@ -41,6 +41,14 @@ export interface InspectorActions {
   readonly selectLine: (lineId: number) => void;
   readonly removeOwnerLine: (ownerLineId: number) => Outcome;
   readonly selectOwnerLine: (ownerLineId: number) => void;
+  /** Opens the confirm for removing a line (the page owns it, as it owns the seats' one). */
+  readonly askRemoveLine: (line: LineTarget) => void;
+}
+
+/** A line the confirm is about: a line between two seats, or one from the owner to a seat. */
+export interface LineTarget {
+  readonly kind: 'line' | 'ownerLine';
+  readonly id: number;
 }
 
 /**
@@ -566,7 +574,7 @@ const LinePanel = ({
             <Button
               variant="danger"
               size="sm"
-              onClick={() => void run(actions.removeLine(line.id))}
+              onClick={() => actions.askRemoveLine({ kind: 'line', id: line.id })}
             >
               Delete line
             </Button>
@@ -590,7 +598,6 @@ const OwnerLinePanel = ({
   readonly seats: ReadonlyMap<number, SeatInfo>;
   readonly actions: InspectorActions;
 }): ReactElement => {
-  const { error, run } = useOutcome();
   const owner = ownerLabel(ownerName);
   const to = seats.get(line.seatId)?.name ?? `seat ${line.seatId}`;
   return (
@@ -613,13 +620,12 @@ const OwnerLinePanel = ({
               <Button
                 variant="danger"
                 size="sm"
-                onClick={() => void run(actions.removeOwnerLine(line.id))}
+                onClick={() => actions.askRemoveLine({ kind: 'ownerLine', id: line.id })}
               >
                 Remove line
               </Button>
             </Tooltip>
           </div>
-          {error === null ? null : <InlineNotice tone="warn">{error}</InlineNotice>}
         </div>
       </div>
     </>

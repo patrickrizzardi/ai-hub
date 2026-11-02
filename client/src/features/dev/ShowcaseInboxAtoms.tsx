@@ -26,7 +26,18 @@ const Row = ({ children }: { readonly children: ReactNode }): ReactElement => (
   <div className="flex flex-wrap items-center gap-3">{children}</div>
 );
 
-/** One diff, as a handful of lines: a shared one, a replaced one, an added one, a removed one. */
+/** A line edited word by word: the words it gained marked (wordDiff's reading of the pair). */
+const editedBefore = [{ text: 'Report findings only.', changed: false }];
+const editedAfter = [
+  { text: 'Report findings only', changed: false },
+  { text: ', most serious first', changed: true },
+  { text: '.', changed: false },
+];
+
+/**
+ * One diff, as a handful of lines: a shared one, a replaced one (unrelated, so no words marked), an
+ * added one, and one edited word by word.
+ */
 const sideRows = (
   <>
     <SideDiffRow
@@ -40,7 +51,11 @@ const sideRows = (
       next={{ no: 2, text: "Run the repo's link checker with Bash and report every broken link." }}
     />
     <SideDiffRow change="changed" old={null} next={{ no: 3, text: 'Do not search the web.' }} />
-    <SideDiffRow change="changed" old={{ no: 3, text: 'Report findings only.' }} next={null} />
+    <SideDiffRow
+      change="changed"
+      old={{ no: 3, text: 'Report findings only.', words: editedBefore }}
+      next={{ no: 4, text: 'Report findings only, most serious first.', words: editedAfter }}
+    />
   </>
 );
 
@@ -64,14 +79,27 @@ const inlineRows = (
       newNo={2}
       text="Run the repo's link checker with Bash and report every broken link."
     />
-    <InlineDiffRow change="same" oldNo={3} newNo={3} text="" />
+    <InlineDiffRow
+      change="removed"
+      oldNo={3}
+      newNo={null}
+      text="Report findings only."
+      words={editedBefore}
+    />
+    <InlineDiffRow
+      change="added"
+      oldNo={null}
+      newNo={3}
+      text="Report findings only, most serious first."
+      words={editedAfter}
+    />
   </>
 );
 
 const DiffSection = (): ReactElement => {
   const [layout, setLayout] = useState<DiffLayout>('side');
   return (
-    <Section title="Diff rows (side by side and inline) and a line note">
+    <Section title="Diff rows (side by side and inline), an edited line's changed words, and a line note">
       <SegmentedControl
         aria-label="Diff layout"
         framed

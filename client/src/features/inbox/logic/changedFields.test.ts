@@ -22,6 +22,8 @@ const agent = (over: Partial<AgentChangeFields> = {}): AgentChangeFields => ({
   projectIds: [],
   excludedRuleIds: [],
   excludedRunbookIds: [],
+  defaultWatch: 'task',
+  boardScope: 'reach',
   ...over,
 });
 
@@ -41,6 +43,7 @@ const entry = {
   decidedAt: null,
   replacedById: null,
   stale: false,
+  impact: null,
 };
 
 const agentUpdate = (
@@ -130,6 +133,16 @@ test('only fields that differ are listed, and a cleared description shows as a c
   );
   expect(labels(changes)).toEqual(['Description']);
   expect(changes[0]).toMatchObject({ shape: 'text', before: 'Checks docs', after: null });
+});
+
+// Bug: a proposal widening an agent's boardScope shows nothing in the table, so the owner approves
+// a change he cannot see. Tier: High (permissions; a pure function).
+test('a changed default watch and board scope are listed as plain values', () => {
+  const changes = changedFields(
+    agentUpdate(agent(), agent({ defaultWatch: 'plan', boardScope: 'all' })),
+  );
+  expect(labels(changes)).toEqual(['Default watch', 'Board scope']);
+  expect(changes[1]).toMatchObject({ shape: 'text', before: 'reach', after: 'all' });
 });
 
 // Bug: a rule moved from always-on to glob-triggered shows only a trigger word, hiding the globs

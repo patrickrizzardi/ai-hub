@@ -135,8 +135,16 @@ export const updateRule = async (
   }
 };
 
-export const deleteRule = async (userId: number, id: number): Promise<void> => {
-  const removed = await Rule.destroy({ where: { id, userId } });
+// Pass a transaction to delete as part of it (an approved delete request, changes.ts).
+export const deleteRule = async (
+  userId: number,
+  id: number,
+  transaction?: Transaction,
+): Promise<void> => {
+  const removed = await Rule.destroy({
+    where: { id, userId },
+    ...(transaction === undefined ? {} : { transaction }),
+  });
   if (removed === 0) throw new LibraryError('No such rule', 'notFound');
 };
 

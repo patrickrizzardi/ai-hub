@@ -2,12 +2,17 @@ import * as v from 'valibot';
 import HubSettings from '../../database/models/HubSettings';
 import type { HubSettingsAttributes } from '../../database/models/HubSettings';
 import {
+  hubChoiceNames,
+  hubChoiceSpecs,
   hubSettingNames,
   hubSettingSpecs,
   HubSettingsPatchSchema,
   isAllowedValue,
 } from '../../../shared/validation/HubSettings';
+import type { DependencyGate } from '../../../shared/validation/Board';
 import type {
+  HubChoiceName,
+  HubChoiceSetting,
   HubSetting,
   HubSettingName,
   HubSettingValues,
@@ -28,12 +33,14 @@ import type {
  * the cache to expire or listen for changes. The environment is read on every call, so a test or an
  * operator changing a variable sees it at once.
  *
+ * A choice setting (taskDependencyGate) follows the same order with its option list as the bounds.
+ *
  * Transport: HTTP only (transport/http/settings.ts). A PATCH returns the full settings, which the
  * client swaps into its state; no websocket message is sent, because nothing changes the settings
  * behind a client's back, and a client reloads them over GET on page load and on reconnect.
  */
 
-type Row = Pick<HubSettingsAttributes, HubSettingName | 'updatedAt'>;
+type Row = Pick<HubSettingsAttributes, HubSettingName | HubChoiceName | 'updatedAt'>;
 
 // The row as last read or written; a write replaces it once the update is done.
 let cached: Promise<Row> | null = null;
@@ -96,10 +103,42 @@ const settingOf = (name: HubSettingName, row: Row): HubSetting => {
   };
 };
 
+// A choice setting's value if it is one of the setting's options, else null.
+const optionOf = (name: HubChoiceName, value: string | null | undefined): DependencyGate | null => {
+  const options: ReadonlyArray<DependencyGate> = hubChoiceSpecs[name].options;
+  return options.find((option) => option === value) ?? null;
+};
+
+const choiceOf = (name: HubChoiceName, row: Row): HubChoiceSetting => {
+  const { env: variable, fallback: defaultValue } = hubChoiceSpecs[name];
+  const raw = Bun.env[variable]?.trim() ?? '';
+  const env = raw === '' ? null : optionOf(name, raw);
+  if (raw !== '' && env === null) {
+    warnOnce(`${variable}=${raw}`, `${variable}=${raw} is not an option for ${name}; ignored`);
+  }
+  const fallback = env ?? defaultValue;
+  const storedRaw = row[name];
+  const stored = optionOf(name, storedRaw);
+  if (storedRaw !== null && stored === null) {
+    warnOnce(
+      `row:${name}=${storedRaw}`,
+      `The stored ${name} (${storedRaw}) is not an option; ignored`,
+    );
+  }
+  if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
+  return {
+    value: fallback,
+    source: env === null ? 'default' : 'environment',
+    stored: null,
+    fallback,
+  };
+};
+
 const viewOf = (row: Row): HubSettingsView => {
   const entries = hubSettingNames.map((name) => [name, settingOf(name, row)] as const);
   return {
     ...(Object.fromEntries(entries) as Record<HubSettingName, HubSetting>),
+    taskDependencyGate: choiceOf('taskDependencyGate', row),
     updatedAt: row.updatedAt.toISOString(),
   };
 };
@@ -108,7 +147,10 @@ const viewOf = (row: Row): HubSettingsView => {
 export const hubSettings = async (): Promise<HubSettingValues> => {
   const row = await storedRow();
   const entries = hubSettingNames.map((name) => [name, settingOf(name, row).value] as const);
-  return Object.fromEntries(entries) as HubSettingValues;
+  return {
+    ...(Object.fromEntries(entries) as Record<HubSettingName, number>),
+    taskDependencyGate: choiceOf('taskDependencyGate', row).value,
+  };
 };
 
 // Every setting with where its value comes from, as GET /api/v1/settings returns it.
@@ -117,7 +159,10 @@ export const findHubSettings = async (): Promise<HubSettingsView> => viewOf(awai
 // Writes run one after another, so the cache always ends holding the last one written.
 let writes: Promise<unknown> = Promise.resolve();
 
-const write = async (changes: Partial<Record<HubSettingName, number | null>>): Promise<Row> => {
+type Changes = Partial<Record<HubSettingName, number | null>> &
+  Partial<Record<HubChoiceName, DependencyGate | null>>;
+
+const write = async (changes: Changes): Promise<Row> => {
   cached = null;
   const [, rows] = await HubSettings.update(
     { ...changes, updatedAt: new Date() },
@@ -138,8 +183,10 @@ const write = async (changes: Partial<Record<HubSettingName, number | null>>): P
 export const updateHubSettings = async (input: unknown): Promise<HubSettingsView> => {
   const patch = v.parse(HubSettingsPatchSchema, input);
   const changes = Object.fromEntries(
-    hubSettingNames.flatMap((name) => (patch[name] === undefined ? [] : [[name, patch[name]]])),
-  ) as Partial<Record<HubSettingName, number | null>>;
+    [...hubSettingNames, ...hubChoiceNames].flatMap((name) =>
+      patch[name] === undefined ? [] : [[name, patch[name]]],
+    ),
+  ) as Changes;
   if (Object.keys(changes).length === 0) return findHubSettings();
   const written = writes.then(async () => write(changes));
   writes = written.catch(() => undefined);

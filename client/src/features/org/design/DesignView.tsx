@@ -21,6 +21,7 @@ import { OrgHeader } from '../OrgHeader';
 import { chartDepth, unattachedIds } from '../logic/chart';
 import { ChartCanvas } from './ChartCanvas';
 import { Inspector } from './Inspector';
+import { lineRemovalText } from './useEditActions';
 import { useDesignEditor } from './useDesignEditor';
 import type { DesignEditor } from './useDesignEditor';
 
@@ -92,6 +93,41 @@ const RemoveSeatDialog = ({ editor }: { readonly editor: DesignEditor }): ReactE
         setPending(true);
         inBackground(
           editor.confirmRemoveSeat().then((reason) => {
+            setPending(false);
+            setError(reason);
+          }),
+        );
+      }}
+    />
+  );
+};
+
+/* Removing a line is confirmed first, the same way: what goes, and what that changes. */
+const RemoveLineDialog = ({ editor }: { readonly editor: DesignEditor }): ReactElement => {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const target = editor.removingLine;
+  const text =
+    target === null
+      ? { title: '', description: '' }
+      : lineRemovalText(target, editor.drawing, editor.seats);
+  return (
+    <DeleteDialog
+      open={target !== null}
+      onOpenChange={(open) => {
+        if (!open) {
+          editor.cancelRemoveLine();
+          setError(null);
+        }
+      }}
+      title={text.title}
+      description={text.description}
+      pending={pending}
+      error={error}
+      onConfirm={() => {
+        setPending(true);
+        inBackground(
+          editor.confirmRemoveLine().then((reason) => {
             setPending(false);
             setError(reason);
           }),
@@ -192,6 +228,7 @@ const Editor = ({
         </Panel>
       </Regions>
       <RemoveSeatDialog editor={editor} />
+      <RemoveLineDialog editor={editor} />
     </div>
   );
 };

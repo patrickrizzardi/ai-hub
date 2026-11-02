@@ -46,6 +46,8 @@
         --ok: #3ecf8e;
         --ok-soft: rgb(62 207 142 / 0.1);
         --ok-edge: rgb(62 207 142 / 0.3);
+        /* the words that changed inside an added line: lighter than the line's tint, so brighter */
+        --ok-mark: rgb(110 231 170 / 0.32);
         --warn: #f5a524;
         --warn-soft: rgb(245 165 36 / 0.12);
         --warn-hair: rgb(245 165 36 / 0.3);
@@ -53,6 +55,8 @@
         --crit: #f2555a;
         --crit-soft: rgb(242 85 90 / 0.12);
         --crit-edge: rgb(242 85 90 / 0.35);
+        /* the words that changed inside a removed line */
+        --crit-mark: rgb(255 120 124 / 0.4);
         --r: 3px;
         --r-chip: 2px;
         --sans: 'Geist', system-ui, sans-serif;
@@ -297,6 +301,10 @@
       .chip.update {
         color: var(--acc);
         background: var(--acc-soft);
+      }
+      .chip.delete {
+        color: var(--crit);
+        background: var(--crit-soft);
       }
       .fchips {
         display: flex;
@@ -637,6 +645,34 @@
       .banner.applied svg {
         color: var(--ok);
       }
+      .banner.danger {
+        background: var(--crit-soft);
+        box-shadow: inset 0 0 0 1px var(--crit-edge);
+      }
+      .banner.danger svg {
+        color: var(--crit);
+      }
+      .impl {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--prose);
+      }
+      .loss {
+        display: grid;
+        gap: 4px;
+        padding: 10px 12px;
+        border-radius: var(--r);
+        background: var(--bg);
+      }
+      .loss b {
+        font-weight: 500;
+      }
+      .loss p {
+        margin: 0;
+        font: 12px/1.5 var(--mono);
+        color: var(--crit);
+      }
       .banner.sent {
         background: var(--surface-2);
         box-shadow: inset 0 0 0 1px var(--line);
@@ -776,6 +812,18 @@
         box-shadow: inset 0 0 0 1px var(--line);
         background: var(--bg);
         overflow: auto;
+      }
+      /* the changed words of an edited line, brighter than the line's own tint */
+      mark.wd,
+      mark.wa {
+        color: var(--fg);
+        border-radius: 2px;
+      }
+      mark.wd {
+        background: var(--crit-mark);
+      }
+      mark.wa {
+        background: var(--ok-mark);
       }
       .dtable {
         font: 12.5px/1.65 var(--mono);
@@ -1396,8 +1444,53 @@
             target: { kind: 'role', name: 'qa' },
             session: 'Role tidy-up',
             reason:
-              'The other roles are written as teams. Renaming qa to Testers makes the list read the same way.',
-            fields: [{ label: 'Name', kind: 'text', before: 'qa', after: 'Testers' }],
+              'The other roles are written in capitals. Renaming qa to QA makes the list read the same way.',
+            fields: [{ label: 'Name', kind: 'text', before: 'qa', after: 'QA' }],
+          },
+          {
+            id: 'c8',
+            kind: 'change',
+            proposer: 'Agent Author',
+            age: '7h',
+            ago: '7h ago',
+            unread: true,
+            status: 'open',
+            stale: false,
+            op: 'delete',
+            target: { kind: 'agent', name: 'Release Notes Writer' },
+            session: 'Agent tidy-up',
+            reason:
+              'Release Notes Writer has not been dispatched in a month; the changelog runbook covers what it did.',
+            impact: {
+              live: 'Release Notes Writer is in a live session right now. That session keeps running and keeps its history.',
+              lines: [
+                'Its roles and attachments go with it; rules and runbooks stay in the library.',
+              ],
+            },
+          },
+          {
+            id: 'c9',
+            kind: 'change',
+            proposer: 'Planner',
+            age: '8h',
+            ago: '8h ago',
+            unread: false,
+            status: 'open',
+            stale: false,
+            op: 'delete',
+            target: { kind: 'role', name: 'writers' },
+            session: 'Role tidy-up',
+            reason:
+              'Every agent that holds writers also holds docs, which carries the same two rules.',
+            impact: {
+              lines: [
+                'The role leaves every agent, rule and runbook that has it. Agents keep what they have by hand or through other roles.',
+              ],
+              agents: [
+                { name: 'Doc Reviewer', rules: ['Write plainly'], runbooks: [] },
+                { name: 'Release Notes Writer', rules: [], runbooks: ['Changelog'] },
+              ],
+            },
           },
           {
             id: 'd1',
@@ -1606,7 +1699,11 @@
           });
           return out;
         }
+        function opWord(op) {
+          return op === 'create' ? 'Create' : op === 'delete' ? 'Delete' : 'Update';
+        }
         function summary(it) {
+          if (it.op === 'delete') return 'delete ' + it.target.kind + ' ' + it.target.name;
           var parts = [];
           (it.fields || []).forEach(function (f) {
             var s = f.label.toLowerCase();
@@ -1649,8 +1746,84 @@
         }
 
         /* ---------- diff views ---------- */
-        function cellText(x, code) {
+        function cellText(x, code, marks, cls) {
+          if (marks) return marked(marks, cls);
           return x === '' ? ' ' : code ? hl(x) : esc(x);
+        }
+        var TOKEN = /[\p{L}\p{N}_]+|\s+|[^\p{L}\p{N}_\s]+/gu;
+        function isSp(t) {
+          return t.trim() === '';
+        }
+        function keptBy(a, b, same) {
+          var n = a.length;
+          var m = b.length;
+          var t = [];
+          for (var i = 0; i <= n; i++) t.push(new Array(m + 1).fill(0));
+          for (i = n - 1; i >= 0; i--)
+            for (var j = m - 1; j >= 0; j--)
+              t[i][j] = same(a[i], b[j]) ? t[i + 1][j + 1] + 1 : Math.max(t[i + 1][j], t[i][j + 1]);
+          var ka = a.map(function () {
+            return false;
+          });
+          var kb = b.map(function () {
+            return false;
+          });
+          i = 0;
+          j = 0;
+          while (i < n && j < m) {
+            if (same(a[i], b[j])) {
+              ka[i] = kb[j] = true;
+              i++;
+              j++;
+            } else if (t[i + 1][j] >= t[i][j + 1]) i++;
+            else j++;
+          }
+          return [ka, kb];
+        }
+        function segs(tokens, keep) {
+          function near(k, step) {
+            for (var q = k + step; q >= 0 && q < tokens.length; q += step)
+              if (!isSp(tokens[q])) return !keep[q];
+            return false;
+          }
+          var out = [];
+          tokens.forEach(function (tok, k) {
+            var ch = isSp(tok) ? near(k, -1) && near(k, 1) : !keep[k];
+            var last = out[out.length - 1];
+            if (last && last.c === ch) last.t += tok;
+            else out.push({ t: tok, c: ch });
+          });
+          return out;
+        }
+        function wordSegs(x, y) {
+          if (x === y || !x.trim() || !y.trim()) return null;
+          var a = x.match(TOKEN) || [];
+          var b = y.match(TOKEN) || [];
+          if ((a.length + 1) * (b.length + 1) > 100000) return null;
+          var isW = function (t) {
+            return /^[\p{L}\p{N}_]+$/u.test(t);
+          };
+          var words = function (ts) {
+            return ts.filter(isW).length;
+          };
+          var f = keptBy(a, b, function (p, q) {
+            return !isSp(p) && p.toLowerCase() === q.toLowerCase();
+          });
+          var shared = a.filter(function (t, k) {
+            return isW(t) && f[0][k];
+          }).length;
+          if (shared * 2 < Math.max(words(a), words(b))) return null;
+          var e = keptBy(a, b, function (p, q) {
+            return !isSp(p) && p === q;
+          });
+          return [segs(a, e[0]), segs(b, e[1])];
+        }
+        function marked(list, cls) {
+          return list
+            .map(function (sg) {
+              return sg.c ? '<mark class="' + cls + '">' + esc(sg.t) + '</mark>' : esc(sg.t);
+            })
+            .join('');
         }
         function noteHtml(it) {
           return (
@@ -1689,19 +1862,25 @@
               for (var k = 0; k < n; k++) {
                 var d = dels[k];
                 var a = adds[k];
+                var w = d && a && !code ? wordSegs(d.x, a.x) : null;
                 html +=
                   '<div class="drow" role="row"><span class="ln" aria-hidden="true">' +
                   (d ? d.a : '') +
                   '</span><span class="dl ' +
                   (d ? 'd' : 'e') +
                   '" role="cell">' +
-                  (d ? '<span class="sr-only">Removed: </span>' + cellText(d.x, code) : '') +
+                  (d
+                    ? '<span class="sr-only">Removed: </span>' +
+                      cellText(d.x, code, w && w[0], 'wd')
+                    : '') +
                   '</span><span class="ln" aria-hidden="true">' +
                   (a ? a.b : '') +
                   '</span><span class="dr ' +
                   (a ? 'a' : 'e') +
                   '" role="cell">' +
-                  (a ? '<span class="sr-only">Added: </span>' + cellText(a.x, code) : '') +
+                  (a
+                    ? '<span class="sr-only">Added: </span>' + cellText(a.x, code, w && w[1], 'wa')
+                    : '') +
                   '</span></div>';
                 if (a && it.noteAt === a.b) html += noteHtml(it);
               }
@@ -1725,18 +1904,21 @@
                 (ops[i].t === '-' ? d : a).push(ops[i]);
                 i++;
               }
-              d.forEach(function (x) {
-                html += xrow(x, 'd', MINUS, code);
+              var pairs = d.map(function (x, k) {
+                return a[k] && !code ? wordSegs(x.x, a[k].x) : null;
               });
-              a.forEach(function (x) {
-                html += xrow(x, 'a', '+', code);
+              d.forEach(function (x, k) {
+                html += xrow(x, 'd', MINUS, code, pairs[k] && pairs[k][0]);
+              });
+              a.forEach(function (x, k) {
+                html += xrow(x, 'a', '+', code, pairs[k] && pairs[k][1]);
                 if (it.noteAt === x.b) html += noteHtml(it);
               });
             }
           }
           return html;
         }
-        function xrow(o, cls, sign, code) {
+        function xrow(o, cls, sign, code, marks) {
           return (
             '<div class="xrow ' +
             cls +
@@ -1749,7 +1931,7 @@
             '</span><span class="xt" role="cell">' +
             (cls === 'd' ? '<span class="sr-only">Removed: </span>' : '') +
             (cls === 'a' ? '<span class="sr-only">Added: </span>' : '') +
-            cellText(o.x, code) +
+            cellText(o.x, code, marks, cls === 'd' ? 'wd' : 'wa') +
             '</span></div>'
           );
         }
@@ -1822,8 +2004,9 @@
             b = '<span class="tchip m">' + esc(f.before) + '</span>';
             a = '<span class="tchip m">' + esc(f.after) + '</span>';
           } else {
-            b = esc(f.before);
-            a = esc(f.after);
+            var ws = wordSegs(f.before, f.after);
+            b = ws ? marked(ws[0], 'wd') : esc(f.before);
+            a = ws ? marked(ws[1], 'wa') : esc(f.after);
           }
           return (
             '<div class="frow" role="row"><span class="fk" role="rowheader">' +
@@ -1906,7 +2089,7 @@
             title = summary(it);
             m =
               '<span>' +
-              (it.op === 'create' ? 'Create' : 'Update') +
+              opWord(it.op) +
               '</span>' +
               (it.stale ? '<span class="w">Stale</span>' : '') +
               (it.status === 'approved'
@@ -2031,7 +2214,7 @@
               '<span class="chip ' +
               it.op +
               '">' +
-              (it.op === 'create' ? 'Create' : 'Update') +
+              opWord(it.op) +
               '</span><span class="chip">' +
               esc(it.target.kind) +
               '</span>';
@@ -2103,7 +2286,11 @@
                 : cap(it.target.kind) +
                   ' ' +
                   esc(it.target.name) +
-                  (it.op === 'create' ? ' is now in the library.' : ' is updated.');
+                  (it.op === 'create'
+                    ? ' is now in the library.'
+                    : it.op === 'delete'
+                      ? ' is deleted.'
+                      : ' is updated.');
             return (
               '<div class="banner applied">' +
               icon(IC.check, 16) +
@@ -2149,13 +2336,55 @@
               ? 'Approving is off until the ' + esc(it.target.kind) + ' matches what was proposed.'
               : it.kind === 'review'
                 ? 'Approve lets the agent carry on.'
-                : 'Nothing applies until you approve.') +
+                : it.op === 'delete'
+                  ? 'Nothing is deleted until you approve. It cannot be undone.'
+                  : 'Nothing applies until you approve.') +
             '</span><button type="button" class="btn stop" data-act="reject" aria-expanded="false">' +
             word +
-            '</button><button type="button" class="btn" data-act="approve"' +
+            '</button><button type="button" class="btn' +
+            (it.op === 'delete' ? ' stop' : '') +
+            '" data-act="approve"' +
             (stale ? ' disabled aria-describedby="hint"' : '') +
-            '>Approve</button></div></footer>'
+            '>' +
+            (it.op === 'delete' ? 'Delete' : 'Approve') +
+            '</button></div></footer>'
           );
+        }
+        /* a delete: the same impact the Library's own delete confirm shows */
+        function impactSection(it) {
+          var im = it.impact;
+          var h = '';
+          if (im.live) {
+            h +=
+              '<div class="banner danger" role="note">' +
+              icon(IC.warn, 16) +
+              '<span><b>In a live session.</b> ' +
+              esc(im.live) +
+              '</span></div>';
+          }
+          h +=
+            '<section class="sec" aria-label="What the delete takes away"><div class="sh"><h2>What the delete takes away</h2></div>' +
+            im.lines
+              .map(function (l) {
+                return '<p class="impl">' + esc(l) + '</p>';
+              })
+              .join('') +
+            (im.agents || [])
+              .map(function (a) {
+                return (
+                  '<div class="loss"><b>' +
+                  esc(a.name) +
+                  '</b>' +
+                  (a.rules.length ? '<p>− rules: ' + esc(a.rules.join(', ')) + '</p>' : '') +
+                  (a.runbooks.length
+                    ? '<p>− runbooks: ' + esc(a.runbooks.join(', ')) + '</p>'
+                    : '') +
+                  '</div>'
+                );
+              })
+              .join('') +
+            '</section>';
+          return h;
         }
         function bodyChange(it) {
           var h = '';
@@ -2177,6 +2406,7 @@
             '</h2></div><blockquote class="reason">' +
             esc(it.reason) +
             '</blockquote></section>';
+          if (it.op === 'delete') return h + impactSection(it);
           if (it.op === 'create') h += metaTable(it);
           else if (it.fields.length) h += fieldsTable(it);
           h += textDiff(it, false);

@@ -967,30 +967,6 @@
 - **Trigger** — A step line seen wrong after a reconnect (1), a new key scheme (2), a running time
   seen off by more than a few seconds (3), or the backend storing a turn id per entry (4).
 
-## Report-up noise: wake dispatchers from a task board watch, not from every settle
-
-- **What** — Today every dispatched session reports to its dispatcher each time it settles
-  (`server/modules/sessions/reports.ts`), and that cascades: a worker finishing phase 4 wakes its
-  tech lead, the lead dispatches phase 5 and settles, and the chief of staff is woken with "phase 4
-  done". On a ten-phase plan that is ten wake-ups of the most expensive model for news nobody asked
-  for. Patrick's design: a mechanical kanban/sprint board (his view in the UI, data in the db) that
-  every agent can use, and a `watch` hub tool. An agent watches a single task or a whole plan and is
-  woken only by status changes on what it watches. Statuses are forced mechanically: before a worker
-  ends its task it must set blocked, sent for review, done and so on, and leads move whole plans
-  through the same states. Each agent has a default watch level (task or plan) set on the agent in
-  the Library, applied when it never calls `watch`. Questions and failures are the board's Blocked
-  column (Patrick): an agent that asks or fails moves its task to Blocked, so a watcher on that
-  task or its plan is woken by it like any other status change, with no special case.
-- **Why deferred** — Patrick's call: the board is his next big ask and its particulars are not
-  worked out; changing the report path now would be replaced by the watch tool. The interim
-  alternative (a per-dispatch "wake me on every report or only when done" switch keeping the latest
-  report per child) was considered and dropped in favour of this.
-- **Cost later** — Every settle-report keeps waking dispatchers until then, spending dispatcher
-  context on progress it did not ask for. Building it: the board's tables and routes, the forced
-  status step at a task's end, the `watch` tool and its default on the agent, and reports.ts
-  routing wake-ups through watches instead of every settle.
-- **Trigger** — Work starting on the kanban/sprint board or task management.
-
 ## New-session and Pause: four edges the hub's replies cannot settle yet
 
 - **What** — (1) Messages held by a paused session exist on the client only as live bubbles, so a
@@ -1130,26 +1106,6 @@
 - **Trigger** — A line from You refused with "No clear path" on a chart whose seats have a clear
   row below the owner, or more than 12 lines from You in one chart.
 
-## Deleting an agent races a line PATCH, and a 404 on a seat delete always counts as removed
-
-- **What** — Two loose ends from the review of delegate lines that point any way. (1) `deleteAgent`
-  (`server/modules/library/agents.ts`) cascades to the agent's seat and lines without the per-user chart
-  lock, so a line PATCH that holds a row lock on the line and needs a key-share lock on that seat
-  (a line touching the seat moved to new ends) can deadlock against it and 500 one side;
-  `deleteSeat` itself takes the lock. (The delegator replace this was first found on is gone: a
-  seat may have several leaders, migration 49.)
-  (2) The client treats any 404 on a seat delete as "already removed" and drops the seat from its
-  cache (`client/src/features/org/api/queries.ts`); `ApiError` carries only a status, so a 404 from
-  an unmatched route or a proxy while client and server are out of step would hide a real seat until
-  the next GET. Also untested: the `deleteSeat` lock.
-- **Why deferred** — Neither ships wrong in normal use: (1) needs two tabs racing a line PATCH against
-  an agent delete and corrupts nothing (the transaction rolls back); (2) needs a server that
-  answers 404 for another reason, and the client reloads over GET on page load and reconnect.
-- **Cost later** — Small: take the chart lock in `deleteAgent`, and refetch the chart on a 404
-  (`useReloadOrg`) instead of dropping the seat, plus one test each.
-- **Trigger** — A 500 from a line PATCH or an agent delete in the server log, a seat that vanishes from
-  the chart and returns on reload, or the next edit to `deleteAgent` or the seat delete mutation.
-
 ## The prompt view cannot show the CLI-owned text, and three of its notes
 
 - **What** — The library's prompt view (budget bullets and View entire prompt) shows no text for the
@@ -1264,3 +1220,65 @@
   a resize, spacing that looks cramped around the spinner, error or queued bubble (fix (4) the
   moment it is seen), a chat past about 5,000 entries or a word that feels slow, or a third caller
   of `SessionStream`.
+
+## Task board: review leftovers
+
+- **What** — The end-of-task gate's in-memory `asked` map (`sessions/boardWake.ts`) keeps a deleted
+  session's entry until the process restarts, when the session was deleted between the gate's ask and
+  that run's settle and never settles again. `watchWakes` (`sessions/reports.ts`) is not a leak: every
+  settle takes or deletes its entry.
+- **Why deferred** — No session-end or session-delete hook exists to hang the cleanup on: a session
+  is deleted only by the database cascade of its agent or project (`deleteAgent`, `deleteProject`),
+  which tells no module. An entry is a few numbers, and a deleted session's next settle, which holds no
+  card, forgets it.
+- **Cost later** — Slow growth in process memory on a long-running hub; the fix is one `delete` from
+  the first session-delete path the app gets (or an app-level delete of an agent's or project's
+  sessions), not a timer.
+- **Trigger** — The first app-level session delete path, or a memory profile showing the map.
+
+- **What** — Card titles and move reasons written by any agent that may edit a card reach the
+  sessions watching it inside a hub message (`boardWakeMessage`). That is a cross-agent injection
+  channel, limited to cards the watcher sees.
+- **Why deferred** — The owner parks non-dire security; the reach is bounded by visibility and the
+  only users are the owner's own agents.
+- **Cost later** — A compromised or misled agent steers a watcher's session through a card it can
+  edit. The fix is to quote card text as data in the message and cap its length, plus a review of
+  what a hub message may carry.
+- **Trigger** — The next security pass on hub messages.
+
+- **What** — `taskWatches.targetId` has no foreign key, because it points at a card or a plan by
+  `targetKind`. A deleted card or plan leaves its watches behind.
+- **Why deferred** — No delete path for cards or plans exists yet (cards are cancelled, not
+  removed), so nothing can orphan a row today.
+- **Cost later** — Orphan watches wake nobody but pile up; the fix is deleting the watches in the
+  same transaction as the card or plan.
+- **Trigger** — The first card or plan delete path.
+
+## The plan page: plans, artifacts and notes as linked pages in the hub
+
+- **What** — Patrick wants a plan page in the hub, "kind of like your artifact builder", where plans,
+  artifacts and notes each have their own page, are linked, and "are mechanically in sync all the
+  time as tasks get checked off". The board already stores plans in `boardPlans` with a markdown
+  `body`, and status flows one way (the plan holds intent, the board holds state), so the page reads
+  live card status rather than writing it.
+- **Why deferred** — It is its own deliverable with its own approved design; the task board ships
+  first and lays the table the page is written against.
+- **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
+  rows only; nobody can read a plan beside its live cards in one view.
+- **Trigger** — The task board landing on main, or the planning tool's work starting.
+
+## Main's suite runs near the 1 s limit, so a loaded host fails a random test
+
+- **What** — In a full green-check at load average 11 (69 containers up), about six tests outside the
+  board ran between 960 and 1011 ms, and whichever crosses 1000 ms fails the run: the org chart REST
+  test, then the rehearsal's "the rollback entry refuses to run under the rehearsal marker" (1011 ms),
+  with "a refused hand-over shows the server reason", "editing and saving an agent" and "a session is
+  stale once the text its prompt was built from is edited" just under. Several older tests pass at 2
+  to 7 s on timeouts that predate the 1 s rule. The board's tests now run under 130 ms each, and the
+  org chart REST test was split (commit 2ca21f4).
+- **Why deferred** — Speeding up main's suite is its own sweep across files other work owns; the
+  board was asked to stay in scope.
+- **Cost later** — Every branch's landing gate goes red at random on a busy host, which invites
+  reruns until green, the habit the testing rule forbids, or an override per landing.
+- **Trigger** — The next landing whose only red is a non-owned test timing out near 1 s, or Patrick
+  asking for a suite speed pass.

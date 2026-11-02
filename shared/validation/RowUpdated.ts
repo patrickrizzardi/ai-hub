@@ -1,5 +1,11 @@
 import * as v from 'valibot';
 import { AgentListViewSchema } from './Agent';
+import {
+  BoardPlanViewSchema,
+  TaskTodoRemovedSchema,
+  TaskTodoViewSchema,
+  TaskViewSchema,
+} from './Board';
 import { LibraryChangeEntrySchema } from './LibraryChange';
 import { PlanLimitsSchema } from './PlanLimits';
 import { ProjectSchema } from './Project';
@@ -47,6 +53,24 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     type: v.literal('rowUpdated'),
     kind: v.literal('libraryChange'),
     row: LibraryChangeEntrySchema,
+  }),
+  // a task board card (Board.ts TaskView, the row GET /api/v1/board returns for it) that a write
+  // changed, including a card a move changed as a side effect: a parked card whose trigger fired,
+  // a dependent card flagged
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('task'), row: TaskViewSchema }),
+  // a todo on a card, added or changed (TaskTodoView)
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('taskTodo'), row: TaskTodoViewSchema }),
+  // a todo deleted: the ids of the todo and its card, for the client to drop
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('taskTodoRemoved'),
+    row: TaskTodoRemovedSchema,
+  }),
+  // a board plan created or changed (BoardPlanView)
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('boardPlan'),
+    row: BoardPlanViewSchema,
   }),
 ]);
 

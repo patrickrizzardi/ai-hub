@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 52 (a project's description), over a user with a local project and a GitHub one.
+ * Migration 54 (a project's description), over a user with a local project and a GitHub one.
  * Adds a column only, so it declares nothing.
  */
 
