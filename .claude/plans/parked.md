@@ -1301,3 +1301,18 @@
   paths share its code and were not the review's blockers.
 - **Cost later** — A break in plan-scope matching or in the unique-row handling ships unseen.
 - **Trigger** — The next change to `server/modules/board/watches.ts`.
+
+## Task board: a spared report is lost when the end-of-task gate fails
+
+- **What** — A worker whose normal, finished run still holds an inProgress card is spared its
+  settle report (`server/modules/sessions/reports.ts`), because the end-of-task gate asks it once and
+  then blocks the card, and that block wakes the dispatcher's watch. If the gate's ask
+  (`sendHubMessage` in `boardWake.ts`) or its block (`blockUnfinished`) fails, the failure is logged
+  and the spared report is never sent, so a dispatcher that does not watch the card hears nothing.
+- **Why deferred** — It takes a failed hub message or a failed database write on top of a worker
+  ending mid-task; restoring the report on that path means threading the spared report into the
+  gate's failure branch, a change to two settle listeners for a double-failure case.
+- **Cost later** — A dispatcher can wait on a worker that will not report until the next settle of
+  that session; the card shows inProgress on the board, so the owner can see it and move it.
+- **Trigger** — Any report of a dispatcher left waiting with its worker's card still inProgress, or
+  the next change to the gate's failure handling.

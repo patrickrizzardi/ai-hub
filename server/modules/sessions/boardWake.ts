@@ -173,7 +173,14 @@ const noteHolders = (
     if (change.kind !== 'moved' || change.heldBy === null) continue;
     held.set(change.heldBy, [...(held.get(change.heldBy) ?? []), change.taskId]);
   }
-  for (const [heldBy, cards] of held) noteWatchWake(heldBy, wokenFor(cards, woken));
+  // A failed wake counts as no wake: the report then goes out, and the rejection never escapes
+  // unhandled (noteWatchWake may drop the promise when the holder is idle).
+  for (const [heldBy, cards] of held) {
+    noteWatchWake(
+      heldBy,
+      wokenFor(cards, woken).catch(() => new Set<string>()),
+    );
+  }
 };
 
 let watching = false;
