@@ -13,7 +13,7 @@ import type { HubOps } from './contract';
  */
 
 export const UPDATE_TASK_DESCRIPTION =
-  'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn (replaces the list), assignedAgentId, projectId, planId, and its checklist. Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
+  'Edit a task board card you may change (your own, one you lead, one you created, or a status you hold a grant on): title, notes, exitTest, links, dependsOn (replaces the list), assignedAgentId, projectId, planId, trigger, and its checklist. trigger, on a parked card only (null clears it): text; cardDone with the taskId of a card you see; date with at, an ISO time (a past time fires at once); or fileChange with path, a path, folder or glob in the project of the card, firing when a commit touching it lands on the main branch of that project workspace (the hub does not fetch). Fields other than notes apply to the card as it is now. Editing notes needs version, the one read_task showed; if the card changed since, nothing is saved and you get the current title, version and notes to merge from. Checklist: addSteps appends steps, tickSteps sets done on steps by stepId, orderSteps lists stepIds to put first in that order. Status changes are move_task.';
 
 export const CREATE_TASK_DESCRIPTION =
   'Add a card to the task board backlog. Only title is required. A lead or an agent with a backlog grant moves it on to queued. You can read and edit a card you created.';
@@ -45,6 +45,24 @@ const updateInput = {
     .describe('The agent that does the card; null unassigns'),
   projectId: id.nullable().optional(),
   planId: id.nullable().optional(),
+  trigger: z
+    .discriminatedUnion('kind', [
+      z.object({ kind: z.literal('text'), text: z.string() }),
+      z.object({ kind: z.literal('cardDone'), taskId: id, text: z.string().optional() }),
+      z.object({
+        kind: z.literal('date'),
+        at: z.string().describe('An ISO time with its zone, such as 2026-11-02T09:00:00Z'),
+        text: z.string().optional(),
+      }),
+      z.object({
+        kind: z.literal('fileChange'),
+        path: z.string().describe('Relative to the repository root; a folder or a glob'),
+        text: z.string().optional(),
+      }),
+    ])
+    .nullable()
+    .optional()
+    .describe('When a parked card returns to backlog; null clears it'),
   addSteps: z.array(z.string()).optional().describe('Checklist steps to append'),
   tickSteps: z
     .array(z.object({ stepId: id, done: z.boolean() }))

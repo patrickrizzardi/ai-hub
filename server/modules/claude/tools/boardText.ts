@@ -74,6 +74,19 @@ export const cardLine = (task: TaskView, statusOf: ReadonlyMap<number, TaskStatu
   return `- ${parts.join(' | ')}`;
 };
 
+// What a card's trigger waits for, with its note when it has one.
+const triggerLine = (task: TaskView): string => {
+  const note = task.triggerText === null ? '' : ` (${task.triggerText})`;
+  if (task.triggerKind === 'cardDone') {
+    return `card #${task.triggerTaskId ?? '?'} reaches done${note}`;
+  }
+  if (task.triggerKind === 'date') return `the time ${task.triggerAt ?? '?'} comes${note}`;
+  if (task.triggerKind === 'fileChange') {
+    return `a commit touching ${task.triggerPath ?? '?'} lands on the project's main branch${note}`;
+  }
+  return task.triggerText ?? '';
+};
+
 // A card in full, without its notes, checklist or history (read_task adds those).
 export const cardHeader = (task: TaskView): Array<string> => [
   `#${task.id} "${task.title}"`,
@@ -85,9 +98,7 @@ export const cardHeader = (task: TaskView): Array<string> => [
   ...(task.links.length === 0 ? [] : [`Links: ${task.links.join(', ')}`]),
   ...(task.triggerKind === null
     ? []
-    : [
-        `Trigger: ${task.triggerKind === 'cardDone' ? `card #${task.triggerTaskId ?? '?'} reaches done` : (task.triggerText ?? '')}${task.triggerFiredAt === null ? '' : ' (fired)'}`,
-      ]),
+    : [`Trigger: ${triggerLine(task)}${task.triggerFiredAt === null ? '' : ' (fired)'}`]),
   ...(task.dependencyFlag
     ? ['A dependency fell back below the gate after this card was accepted.']
     : []),

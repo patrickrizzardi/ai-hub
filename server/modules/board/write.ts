@@ -2,6 +2,7 @@ import type { Transaction } from 'sequelize';
 import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Task from '../../database/models/Task';
+import type { TaskAttributes } from '../../database/models/Task';
 import TaskEvent from '../../database/models/TaskEvent';
 import { meetsGate } from '../../../shared/validation/Board';
 import type {
@@ -196,6 +197,23 @@ const triggerFiredAtAfter = (task: Task, change: StatusChange, now: Date): Date 
   return change.to === 'parked' ? null : task.triggerFiredAt;
 };
 
+// A date or file trigger that has fired is spent: its time has passed or its commit has landed, so
+// re-arming it on a return to parked would fire it again at the next sweep. Parking such a card
+// again clears the trigger, and the next one is set fresh. A cardDone trigger stays, as it waits
+// for an event that has to happen again.
+const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
+  to === 'parked' &&
+  task.triggerFiredAt !== null &&
+  (task.triggerKind === 'date' || task.triggerKind === 'fileChange')
+    ? {
+        triggerKind: null,
+        triggerText: null,
+        triggerAt: null,
+        triggerPath: null,
+        triggerSinceSha: null,
+      }
+    : {};
+
 // Moves a locked card to a status, writing its history line; bumps the version.
 export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
   const { to, actor, note } = change;
@@ -212,6 +230,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
         to === 'inProgress' ? (change.acceptedSessionId ?? task.acceptedSessionId) : null,
       blockedBy: to === 'blocked' ? (change.blockedBy ?? 'lead') : null,
       blockedReason: to === 'blocked' ? note : null,
+      ...spentTrigger(task, to),
       triggerFiredAt: triggerFiredAtAfter(task, change, now),
       dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
     },
@@ -244,6 +263,13 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     heldBy,
     answers: change.answers ?? null,
   });
+};
+
+// A parked card's trigger fired: the hub moves it to backlog with triggerFiredAt set, and `why` is
+// its history line. Every kind of trigger fires through here, so each wakes watchers and is
+// published like any move.
+export const fireTrigger = async (write: Write, task: Task, why: string): Promise<void> => {
+  await setStatus(write, task, { to: 'backlog', actor: { kind: 'hub' }, note: why, fired: true });
 };
 
 const dependentsOf = async (write: Write, taskId: number): Promise<Array<Task>> => {
@@ -293,14 +319,7 @@ export const applySideEffects = async (
       transaction: write.transaction,
       lock: write.transaction.LOCK.UPDATE,
     });
-    for (const parked of waiting) {
-      await setStatus(write, parked, {
-        to: 'backlog',
-        actor: { kind: 'hub' },
-        note: `Card #${task.id} reached done`,
-        fired: true,
-      });
-    }
+    for (const parked of waiting) await fireTrigger(write, parked, `Card #${task.id} reached done`);
   }
   const was = meetsGate(from, gate);
   const is = meetsGate(to, gate);

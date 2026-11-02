@@ -154,7 +154,7 @@ afterAll(async () => {
 
 // One queued card per test that needs one, planned and queued by the lead in beforeAll, so a test
 // starts at the call it proves.
-const POOL = 7;
+const POOL = 8;
 const queuedCards: Array<number> = [];
 
 const seedQueuedCards = async (): Promise<void> => {
@@ -252,6 +252,17 @@ describe('the board tools', () => {
     expect(stale.isError).toBe(true);
     expect(textOf(stale)).toContain('owner was here');
     expect(textOf(stale)).toContain(`version ${ownerEdit.json.version}`);
+  });
+
+  // Bug caught: update_task's input dropping a date trigger (the tool's schema not carrying it),
+  // or the seen-card rule of cardDone refusing a trigger that names no card.
+  test('a lead parks its worker card on a date with update_task, and read_task shows it', async () => {
+    const id = takeCard();
+    expect(textOf(await w.lead('move_task', { id, to: 'parked' }))).toContain('now parked');
+    const at = '2099-01-01T00:00:00.000Z';
+    const saved = await w.lead('update_task', { id, trigger: { kind: 'date', at } });
+    expect(saved.isError).toBeUndefined();
+    expect(textOf(await w.lead('read_task', { id }))).toContain(`Trigger: the time ${at} comes`);
   });
 
   // Bug caught: a block with no reason accepted.

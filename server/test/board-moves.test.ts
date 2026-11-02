@@ -1,11 +1,18 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { RowUpdatedMessage } from '../../shared/validation/RowUpdated';
-import type { DependencyGate, TaskStatus, TaskView } from '../../shared/validation/Board';
-import { startHarness } from './harness';
+import { join } from 'node:path';
+import type {
+  DependencyGate,
+  TaskStatus,
+  TaskTrigger,
+  TaskView,
+} from '../../shared/validation/Board';
+import { commitFiles, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
- * The board's move engine (modules/board/moves.ts, write.ts, tasks.ts) called through the module,
+ * The board's move engine (modules/board/moves.ts, write.ts, tasks.ts) and its trigger sweep
+ * (triggers.ts, driven one pass at a time with the time passed in) called through the module,
  * over the real migrations and a real database. High tier: a wrong move, gate or cycle ships a
  * board that lies about what may start, so the edges are tables, one named test per case. The
  * endpoints are tested through HTTP in board-http.test.ts. Run with the compose stack up: see
@@ -426,5 +433,170 @@ describe('the dependency-drop flag', () => {
     const { user, dependency, dependent } = await dropped('inProgress');
     await put(user, dependency.id, 'done');
     expect((await dependentOf(user, dependent.id))?.dependencyFlag).toBe(false);
+  });
+});
+
+describe('date and file-change triggers', () => {
+  type Triggers = typeof import('../modules/board/triggers');
+  let triggers: Triggers;
+  let saveProject: (typeof import('../modules/projects/projects'))['saveProject'];
+  let Project: (typeof import('../database/models/Project'))['default'];
+
+  beforeAll(async () => {
+    triggers = await import('../modules/board/triggers');
+    ({ saveProject } = await import('../modules/projects/projects'));
+    ({ default: Project } = await import('../database/models/Project'));
+  });
+
+  const parkedCard = async (user: number, projectId?: number): Promise<TaskView> =>
+    put(user, (await card(user, projectId === undefined ? {} : { projectId })).id, 'parked');
+
+  const arm = async (user: number, task: TaskView, trigger: TaskTrigger): Promise<TaskView> =>
+    board.updateTask(user, task.id, { version: task.version, trigger });
+
+  // A parked card in a fresh project whose workspace main already has a commit touching src/old.ts.
+  const inWorkspace = async (): Promise<{ user: number; task: TaskView; directory: string }> => {
+    const user = await h.newUser();
+    const project = await saveProject(user, { name: 'P' });
+    const directory = project.workspacePath ?? '';
+    await commitFiles(directory, { 'src/old.ts': 'old' });
+    return { user, task: await parkedCard(user, project.id), directory };
+  };
+
+  const statusOf = async (user: number, id: number): Promise<TaskView | undefined> => {
+    const rows = await h.api(user, 'GET', '/api/v1/board');
+    return (rows.json.tasks as Array<TaskView>).find((task) => task.id === id);
+  };
+
+  // Bug caught: a past time waiting for a sweep (or never firing), or a future time firing as it is
+  // set or on a sweep before it comes.
+  test('a date already past fires as it is set', async () => {
+    const user = await h.newUser();
+    const fired = await arm(user, await parkedCard(user), {
+      kind: 'date',
+      at: new Date(Date.now() - 60_000).toISOString(),
+    });
+    expect(fired).toMatchObject({ status: 'backlog', triggerKind: 'date' });
+    expect(fired.triggerFiredAt).not.toBeNull();
+  });
+
+  // Bug caught: a future date firing before its time, not firing on the first sweep after it, or
+  // firing without the hub's history line and the published row every trigger leaves.
+  test('a future date fires on the first sweep after its time, not before', async () => {
+    const user = await h.newUser();
+    const at = new Date(Date.now() + 3_600_000);
+    const task = await arm(user, await parkedCard(user), { kind: 'date', at: at.toISOString() });
+    expect(task).toMatchObject({ status: 'parked', triggerAt: at.toISOString() });
+    await triggers.runTriggerSweep(new Date(at.getTime() - 1));
+    expect((await statusOf(user, task.id))?.status).toBe('parked');
+    published = [];
+    await triggers.runTriggerSweep(at);
+    expect(await statusOf(user, task.id)).toMatchObject({ status: 'backlog' });
+    expect(taskRows('task').some((row) => row.id === task.id)).toBe(true);
+    const history = await h.api(user, 'GET', `/api/v1/tasks/${task.id}/history`);
+    expect(history.json.at(-1)).toMatchObject({ toStatus: 'backlog', actorKind: 'hub' });
+  });
+
+  // Bug caught: parking a card whose date trigger fired re-arming the spent trigger, so it bounces
+  // straight back to backlog on the next sweep.
+  test('parking a card again clears its spent date trigger', async () => {
+    const user = await h.newUser();
+    const fired = await arm(user, await parkedCard(user), {
+      kind: 'date',
+      at: new Date(Date.now() - 1).toISOString(),
+    });
+    const reparked = await put(user, fired.id, 'parked');
+    expect(reparked).toMatchObject({ triggerKind: null, triggerAt: null, triggerFiredAt: null });
+  });
+
+  // Bug caught: a file trigger firing on a commit from before it was set, on a commit that touches
+  // nothing it watches, or not firing on one that does.
+  test('a file trigger fires only on a later commit touching its path', async () => {
+    const { user, task, directory } = await inWorkspace();
+    const armed = await arm(user, task, { kind: 'fileChange', path: 'src' });
+    expect(armed).toMatchObject({ status: 'parked', triggerPath: 'src' });
+    await triggers.runTriggerSweep();
+    expect((await statusOf(user, task.id))?.status).toBe('parked');
+    await commitFiles(directory, { 'docs/readme.md': 'docs' });
+    await triggers.runTriggerSweep();
+    expect((await statusOf(user, task.id))?.status).toBe('parked');
+    await commitFiles(directory, { 'src/new.ts': 'new' });
+    await triggers.runTriggerSweep();
+    expect(await statusOf(user, task.id)).toMatchObject({ status: 'backlog' });
+    const history = await h.api(user, 'GET', `/api/v1/tasks/${task.id}/history`);
+    expect(history.json.at(-1)).toMatchObject({ note: 'A commit on main changed src/new.ts' });
+  });
+
+  // Bug caught: one workspace that cannot be read throwing out of the sweep or stopping the other
+  // projects' triggers from firing.
+  test('a workspace that cannot be read does not stop the sweep', async () => {
+    const broken = await inWorkspace();
+    await arm(broken.user, broken.task, { kind: 'fileChange', path: 'src' });
+    await commitFiles(broken.directory, { 'src/x.ts': 'x' });
+    const { default: Task } = await import('../database/models/Task');
+    await Task.update({ triggerSinceSha: 'b'.repeat(40) }, { where: { id: broken.task.id } });
+    const good = await inWorkspace();
+    await arm(good.user, good.task, { kind: 'fileChange', path: 'src' });
+    await commitFiles(good.directory, { 'src/y.ts': 'y' });
+    await triggers.runTriggerSweep();
+    expect((await statusOf(broken.user, broken.task.id))?.status).toBe('parked');
+    expect((await statusOf(good.user, good.task.id))?.status).toBe('backlog');
+  });
+
+  // Bug caught: a file trigger set on a card with no project or a workspace that is not ready
+  // (which no sweep could ever read), or a project change leaving the trigger on the old
+  // workspace's sha.
+  test.each<[string]>([['no project'], ['a clone still running'], ['a project change']])(
+    'a file trigger with %s is refused',
+    async (name) => {
+      const user = await h.newUser();
+      if (name === 'no project') {
+        await expect(
+          arm(user, await parkedCard(user), { kind: 'fileChange', path: 'src' }),
+        ).rejects.toMatchObject({ kind: 'invalid' });
+        return;
+      }
+      if (name === 'a clone still running') {
+        const cloning = await Project.create({
+          userId: user,
+          name: 'Cloning',
+          workspacePath: join(h.workspaceRoot, crypto.randomUUID()),
+          status: 'cloning',
+        });
+        await expect(
+          arm(user, await parkedCard(user, cloning.id), { kind: 'fileChange', path: 'src' }),
+        ).rejects.toMatchObject({ kind: 'invalid' });
+        return;
+      }
+      const made = await inWorkspace();
+      const task = await arm(made.user, made.task, { kind: 'fileChange', path: 'src' });
+      const other = await saveProject(made.user, { name: 'Q' });
+      await expect(
+        board.updateTask(made.user, task.id, { version: task.version, projectId: other.id }),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+    },
+  );
+});
+
+describe('pathMatches', () => {
+  // Bug caught: a folder path not matching what is under it, a path matching a sibling that only
+  // shares its prefix, a glob crossing a folder it should not, or a trailing slash changing the
+  // meaning. High tier: a wrong match fires a card early or never.
+  test.each<[string, string, boolean]>([
+    ['src/a.ts', 'src/a.ts', true],
+    ['src', 'src/a/b.ts', true],
+    ['src/', 'src/a.ts', true],
+    ['src', 'srcx/a.ts', false],
+    ['src/a.ts', 'src/a.tsx', false],
+    ['a.ts', 'lib/a.ts', false],
+    ['src/*.ts', 'src/a.ts', true],
+    ['src/*.ts', 'src/d/a.ts', false],
+    ['*.md', 'docs/a.md', false],
+    ['**/*.md', 'docs/deep/a.md', true],
+    ['docs/*', 'docs/deep/a.md', true],
+    ['--output=x', '--output=x', true],
+  ])('%s against %s: %p', async (pattern, path, matches) => {
+    const { pathMatches } = await import('../modules/board/triggers');
+    expect(pathMatches(pattern, path)).toBe(matches);
   });
 });
