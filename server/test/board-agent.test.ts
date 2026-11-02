@@ -171,8 +171,20 @@ describe('an agent moving a card', () => {
   // Bug caught: a rule that lets an agent move a card it has no claim on (a lead of someone else's
   // report, a stranger, a grant on a neighbouring status), or refuses one it should (the
   // assignee's finishing moves, a lead's any-to-any, a grant's move out), or lets queued to
-  // inProgress through move_task, which would start work without accept's checks.
-  test.each<[string, Who, TaskStatus, TaskStatus, boolean, 'refused' | 'allowed' | 'notFound']>([
+  // inProgress through move_task, which would start work without accept's checks, or any agent
+  // releasing a card blocked on Patrick (the assignee that blocked it, or its lead).
+  test.each<
+    [
+      string,
+      Who,
+      TaskStatus,
+      TaskStatus,
+      boolean,
+      'refused' | 'allowed' | 'notFound',
+      // the card was blocked by its assignee, waiting on Patrick
+      'onPatrick'?,
+    ]
+  >([
     [
       'assignee finishes: inProgress to needsReview',
       'worker',
@@ -212,8 +224,34 @@ describe('an agent moving a card', () => {
       true,
       'notFound',
     ],
-  ])('%s', async (_name, who, from, to, assigned, expected) => {
-    const card = await cardAt(from, assigned ? w.worker : null);
+    [
+      'on Patrick: the assignee cannot unblock it',
+      'worker',
+      'blocked',
+      'inProgress',
+      true,
+      'refused',
+      'onPatrick',
+    ],
+    [
+      'on Patrick: the lead cannot move it',
+      'lead',
+      'blocked',
+      'queued',
+      true,
+      'refused',
+      'onPatrick',
+    ],
+    // a rest parameter: with one more named parameter than the shorter rows, bun takes it for done
+  ])('%s', async (...[_name, who, from, to, assigned, expected, onPatrick]) => {
+    const card =
+      onPatrick === undefined
+        ? await cardAt(from, assigned ? w.worker : null)
+        : await moves.moveTask(w.user, actorOf(w.worker), (await cardAt('inProgress')).id, {
+            to: 'blocked',
+            reason: 'needs a call',
+            blockedBy: 'patrick',
+          });
     const agent = w[who];
     expect(await attempt(moveBy(agent, card, to))).toBe(expected);
     expect(await statusOf(card.id)).toBe(expected === 'allowed' ? to : from);

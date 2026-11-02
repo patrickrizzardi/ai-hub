@@ -21,6 +21,8 @@ import type { Write } from './write';
  *    pair of statuses but queued to inProgress;
  *  - grant: the agent holds a boardGrants row on the card's current status, and the move is out of
  *    it to any status but inProgress from queued.
+ * A card blocked with blockedBy patrick waits on the owner: no agent rule moves it out of blocked,
+ * the assignee's own unblock and a lead's move included.
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
  * another agent's behalf. A refused move answers 409 with the card as it is.
  *
@@ -96,6 +98,13 @@ export const assertMoveAllowed = async (
       write,
       task,
       `${label} is started with accept_task by the agent it is assigned to`,
+    );
+  }
+  if (from === 'blocked' && task.blockedBy === 'patrick') {
+    return refusal(
+      write,
+      task,
+      `${label} waits on Patrick; only the owner moves it out of blocked`,
     );
   }
   if (task.assignedAgentId === agentId) {
