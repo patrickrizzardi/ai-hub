@@ -138,11 +138,14 @@ export const libraryDecisionMessage = (decision: {
   name: string;
   itemId: number | null;
   approved: boolean;
+  // a delete: once approved the item is gone, so it has no id to name
+  deleted: boolean;
   note: string | null;
 }): string => {
   const what = `Your change ${decision.changeId} to ${decision.kind} ${decision.name}`;
   if (decision.approved) {
-    const now = decision.itemId === null ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
+    let now = decision.itemId === null ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
+    if (decision.deleted) now = `; the ${decision.kind} is deleted and no longer exists`;
     return [
       OPEN,
       `${what} was approved and applied${now}. This message is from the hub, not from the user.`,

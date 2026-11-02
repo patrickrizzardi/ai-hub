@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
 import {
+  agentDelete,
   agentUpdate,
   entryOfDetail,
   fakeInboxServer,
   InboxHarness,
+  roleDelete,
   runbookCreate,
   staleUpdate,
 } from './testServer';
@@ -90,4 +92,31 @@ test('a stale change cannot be approved, and a change an agent proposes meanwhil
     }),
   ).toBeDefined();
   expect(screen.getByRole('link', { name: 'Inbox, 2 waiting' })).toBeDefined();
+});
+
+// Bug: a delete an agent proposes is approved without the owner seeing what goes with it (a live
+// session, the rules and runbooks each agent loses with a role), or its Approve reads like an
+// update's and the list row hides that it deletes. Tier: High (the owner's last look before data is
+// destroyed).
+test('a delete shows what it takes away, and approving it is a Delete', async () => {
+  const user = userEvent.setup();
+  const server = fakeInboxServer([agentDelete(), roleDelete()]);
+  render(<InboxHarness transport={server.transport} />);
+  const waiting = await screen.findByRole('listbox', { name: 'Waiting on you' });
+
+  await user.click(within(waiting).getByRole('option', { name: /delete role writers/ }));
+  const detail = screen.getByRole('region', { name: 'Selected item' });
+  const doc = await within(detail).findByRole('region', { name: 'Doc Reviewer' });
+  expect(within(doc).getByText('− rules: Write plainly')).toBeDefined();
+
+  await user.click(
+    within(waiting).getByRole('option', { name: /delete agent Release Notes Writer/ }),
+  );
+  expect(await within(detail).findByText(/is in a live session right now/)).toBeDefined();
+  expect(within(detail).queryByRole('button', { name: 'Approve' })).toBeNull();
+  await user.click(within(detail).getByRole('button', { name: 'Delete' }));
+  expect(await within(detail).findByText('Agent Release Notes Writer is deleted.')).toBeDefined();
+  expect(
+    server.requests.some((r) => r.method === 'POST' && r.path === '/library-changes/4/approve'),
+  ).toBe(true);
 });

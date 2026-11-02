@@ -43,6 +43,7 @@ const entry = {
   decidedAt: null,
   replacedById: null,
   stale: false,
+  impact: null,
 };
 
 const agentUpdate = (

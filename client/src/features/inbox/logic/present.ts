@@ -16,12 +16,20 @@ const fieldWords: Readonly<Record<string, string>> = {
 
 /**
  * One line for a list row: the item and what the request touches ("agent Doc Reviewer: description,
- * tools, definition"), or for a create the new item.
+ * tools, definition"), for a create the new item, for a delete "delete agent Doc Reviewer".
  */
-export const changeSummary = (entry: LibraryChangeEntry): string =>
-  entry.operation === 'create'
+export const changeSummary = (entry: LibraryChangeEntry): string => {
+  if (entry.operation === 'delete') {
+    return `delete ${entry.kind} ${entry.targetName}`;
+  }
+  return entry.operation === 'create'
     ? `new ${entry.kind} ${entry.targetName}`
     : `${entry.kind} ${entry.targetName}: ${entry.changedFields.map((field) => fieldWords[field] ?? field).join(', ')}`;
+};
+
+/** The operation's word, as the header's tag shows it. */
+export const operationWord = (operation: LibraryChangeEntry['operation']): string =>
+  ({ create: 'Create', update: 'Update', delete: 'Delete' })[operation];
 
 /** Who proposed it, for a proposer that has been deleted since. */
 export const proposerName = (entry: LibraryChangeEntry): string =>
@@ -46,6 +54,15 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
   if (detail.operation === 'create') {
     return { lead: `You already have another ${detail.kind} named ${detail.proposed.name}.`, rest };
   }
+  if (detail.operation === 'delete') {
+    return {
+      lead:
+        detail.current === null
+          ? `The ${detail.kind} ${who} wanted to delete is gone already.`
+          : `This ${detail.kind} changed after ${who} proposed deleting it.`,
+      rest,
+    };
+  }
   return {
     lead:
       detail.current === null
@@ -56,13 +73,19 @@ export const staleMessage = (detail: LibraryChangeDetail): { lead: string; rest:
 };
 
 /** The hint beside a disabled Approve. */
-export const staleHint = (detail: LibraryChangeDetail): string =>
-  detail.operation === 'create'
-    ? `Approving is off until the ${detail.kind} name is free.`
+export const staleHint = (detail: LibraryChangeDetail): string => {
+  if (detail.operation === 'create') {
+    return `Approving is off until the ${detail.kind} name is free.`;
+  }
+  return detail.operation === 'delete'
+    ? `Deleting is off: the ${detail.kind} is not as it was when this was proposed.`
     : `Approving is off until the ${detail.kind} matches what was proposed.`;
+};
 
 /** What an approval did, for the confirmation: "Agent Doc Reviewer is updated." */
 export const appliedMessage = (detail: LibraryChangeDetail): string =>
   `${capitalized(detail.kind)} ${detail.proposed.name} ${
-    detail.operation === 'create' ? 'is now in the library.' : 'is updated.'
+    { create: 'is now in the library.', update: 'is updated.', delete: 'is deleted.' }[
+      detail.operation
+    ]
   }`;

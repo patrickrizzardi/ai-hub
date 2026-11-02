@@ -298,6 +298,10 @@
         color: var(--acc);
         background: var(--acc-soft);
       }
+      .chip.delete {
+        color: var(--crit);
+        background: var(--crit-soft);
+      }
       .fchips {
         display: flex;
         flex-wrap: wrap;
@@ -636,6 +640,34 @@
       }
       .banner.applied svg {
         color: var(--ok);
+      }
+      .banner.danger {
+        background: var(--crit-soft);
+        box-shadow: inset 0 0 0 1px var(--crit-edge);
+      }
+      .banner.danger svg {
+        color: var(--crit);
+      }
+      .impl {
+        margin: 0;
+        font-size: 14px;
+        line-height: 1.6;
+        color: var(--prose);
+      }
+      .loss {
+        display: grid;
+        gap: 4px;
+        padding: 10px 12px;
+        border-radius: var(--r);
+        background: var(--bg);
+      }
+      .loss b {
+        font-weight: 500;
+      }
+      .loss p {
+        margin: 0;
+        font: 12px/1.5 var(--mono);
+        color: var(--crit);
       }
       .banner.sent {
         background: var(--surface-2);
@@ -1400,6 +1432,51 @@
             fields: [{ label: 'Name', kind: 'text', before: 'qa', after: 'Testers' }],
           },
           {
+            id: 'c8',
+            kind: 'change',
+            proposer: 'Agent Author',
+            age: '7h',
+            ago: '7h ago',
+            unread: true,
+            status: 'open',
+            stale: false,
+            op: 'delete',
+            target: { kind: 'agent', name: 'Release Notes Writer' },
+            session: 'Agent tidy-up',
+            reason:
+              'Release Notes Writer has not been dispatched in a month; the changelog runbook covers what it did.',
+            impact: {
+              live: 'Release Notes Writer is in a live session right now. That session keeps running and keeps its history.',
+              lines: [
+                'Its roles and attachments go with it; rules and runbooks stay in the library.',
+              ],
+            },
+          },
+          {
+            id: 'c9',
+            kind: 'change',
+            proposer: 'Planner',
+            age: '8h',
+            ago: '8h ago',
+            unread: false,
+            status: 'open',
+            stale: false,
+            op: 'delete',
+            target: { kind: 'role', name: 'writers' },
+            session: 'Role tidy-up',
+            reason:
+              'Every agent that holds writers also holds docs, which carries the same two rules.',
+            impact: {
+              lines: [
+                'The role leaves every agent, rule and runbook that has it. Agents keep what they have by hand or through other roles.',
+              ],
+              agents: [
+                { name: 'Doc Reviewer', rules: ['Write plainly'], runbooks: [] },
+                { name: 'Release Notes Writer', rules: [], runbooks: ['Changelog'] },
+              ],
+            },
+          },
+          {
             id: 'd1',
             kind: 'change',
             proposer: 'Agent Author',
@@ -1606,7 +1683,11 @@
           });
           return out;
         }
+        function opWord(op) {
+          return op === 'create' ? 'Create' : op === 'delete' ? 'Delete' : 'Update';
+        }
         function summary(it) {
+          if (it.op === 'delete') return 'delete ' + it.target.kind + ' ' + it.target.name;
           var parts = [];
           (it.fields || []).forEach(function (f) {
             var s = f.label.toLowerCase();
@@ -1906,7 +1987,7 @@
             title = summary(it);
             m =
               '<span>' +
-              (it.op === 'create' ? 'Create' : 'Update') +
+              opWord(it.op) +
               '</span>' +
               (it.stale ? '<span class="w">Stale</span>' : '') +
               (it.status === 'approved'
@@ -2031,7 +2112,7 @@
               '<span class="chip ' +
               it.op +
               '">' +
-              (it.op === 'create' ? 'Create' : 'Update') +
+              opWord(it.op) +
               '</span><span class="chip">' +
               esc(it.target.kind) +
               '</span>';
@@ -2103,7 +2184,11 @@
                 : cap(it.target.kind) +
                   ' ' +
                   esc(it.target.name) +
-                  (it.op === 'create' ? ' is now in the library.' : ' is updated.');
+                  (it.op === 'create'
+                    ? ' is now in the library.'
+                    : it.op === 'delete'
+                      ? ' is deleted.'
+                      : ' is updated.');
             return (
               '<div class="banner applied">' +
               icon(IC.check, 16) +
@@ -2149,13 +2234,55 @@
               ? 'Approving is off until the ' + esc(it.target.kind) + ' matches what was proposed.'
               : it.kind === 'review'
                 ? 'Approve lets the agent carry on.'
-                : 'Nothing applies until you approve.') +
+                : it.op === 'delete'
+                  ? 'Nothing is deleted until you approve. It cannot be undone.'
+                  : 'Nothing applies until you approve.') +
             '</span><button type="button" class="btn stop" data-act="reject" aria-expanded="false">' +
             word +
-            '</button><button type="button" class="btn" data-act="approve"' +
+            '</button><button type="button" class="btn' +
+            (it.op === 'delete' ? ' stop' : '') +
+            '" data-act="approve"' +
             (stale ? ' disabled aria-describedby="hint"' : '') +
-            '>Approve</button></div></footer>'
+            '>' +
+            (it.op === 'delete' ? 'Delete' : 'Approve') +
+            '</button></div></footer>'
           );
+        }
+        /* a delete: the same impact the Library's own delete confirm shows */
+        function impactSection(it) {
+          var im = it.impact;
+          var h = '';
+          if (im.live) {
+            h +=
+              '<div class="banner danger" role="note">' +
+              icon(IC.warn, 16) +
+              '<span><b>In a live session.</b> ' +
+              esc(im.live) +
+              '</span></div>';
+          }
+          h +=
+            '<section class="sec" aria-label="What the delete takes away"><div class="sh"><h2>What the delete takes away</h2></div>' +
+            im.lines
+              .map(function (l) {
+                return '<p class="impl">' + esc(l) + '</p>';
+              })
+              .join('') +
+            (im.agents || [])
+              .map(function (a) {
+                return (
+                  '<div class="loss"><b>' +
+                  esc(a.name) +
+                  '</b>' +
+                  (a.rules.length ? '<p>− rules: ' + esc(a.rules.join(', ')) + '</p>' : '') +
+                  (a.runbooks.length
+                    ? '<p>− runbooks: ' + esc(a.runbooks.join(', ')) + '</p>'
+                    : '') +
+                  '</div>'
+                );
+              })
+              .join('') +
+            '</section>';
+          return h;
         }
         function bodyChange(it) {
           var h = '';
@@ -2177,6 +2304,7 @@
             '</h2></div><blockquote class="reason">' +
             esc(it.reason) +
             '</blockquote></section>';
+          if (it.op === 'delete') return h + impactSection(it);
           if (it.op === 'create') h += metaTable(it);
           else if (it.fields.length) h += fieldsTable(it);
           h += textDiff(it, false);

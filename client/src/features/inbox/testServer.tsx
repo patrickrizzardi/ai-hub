@@ -97,6 +97,7 @@ export const agentUpdate = (
   proposed: { ...docReviewer, ...change },
   current: docReviewer,
   stale: false,
+  impact: null,
 });
 
 /** A runbook create: all of its content is new. */
@@ -115,6 +116,7 @@ export const runbookCreate = (over: Partial<LibraryChangeEntry> = {}): LibraryCh
   proposed: runbookFields,
   current: null,
   stale: false,
+  impact: null,
 });
 
 /** An agent update whose agent was edited after the proposal: an approval would be refused. */
@@ -131,8 +133,59 @@ export const staleUpdate = (): LibraryChangeDetail => ({
   stale: true,
 });
 
+/** A delete of an agent that is in a live session right now. */
+export const agentDelete = (): LibraryChangeDetail => ({
+  ...entryOf(4, {
+    kind: 'agent',
+    operation: 'delete',
+    targetName: 'Release Notes Writer',
+    reason: 'Not dispatched in a month; the changelog runbook covers it.',
+  }),
+  kind: 'agent',
+  base: { ...docReviewer, name: 'Release Notes Writer' },
+  proposed: { ...docReviewer, name: 'Release Notes Writer' },
+  current: { ...docReviewer, name: 'Release Notes Writer' },
+  stale: false,
+  impact: { kind: 'agent', live: true },
+});
+
+/** A delete of a role two agents lose items through. */
+export const roleDelete = (): LibraryChangeDetail => ({
+  ...entryOf(5, {
+    kind: 'role',
+    operation: 'delete',
+    targetId: 10,
+    targetName: 'writers',
+    reason: 'Every agent with writers also holds docs.',
+  }),
+  kind: 'role',
+  base: { name: 'writers' },
+  proposed: { name: 'writers' },
+  current: { name: 'writers' },
+  stale: false,
+  impact: {
+    kind: 'role',
+    role: { id: 10, name: 'writers' },
+    agents: [
+      {
+        agent: { id: 1, name: 'Doc Reviewer' },
+        lostRules: [{ id: 7, name: 'Write plainly', trigger: 'ALWAYS', tokens: 40 }],
+        lostRunbooks: [],
+        delta: { upFront: -40, onDemand: 0, complete: true },
+      },
+    ],
+  },
+});
+
 export const entryOfDetail = (detail: LibraryChangeDetail): LibraryChangeEntry => {
-  const { base: _base, proposed: _proposed, current: _current, stale: _stale, ...entry } = detail;
+  const {
+    base: _base,
+    proposed: _proposed,
+    current: _current,
+    stale: _stale,
+    impact: _impact,
+    ...entry
+  } = detail;
   return entry;
 };
 

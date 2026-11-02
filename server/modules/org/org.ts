@@ -136,9 +136,8 @@ export const updateSeat = async (
 // Under the chart lock like every line write: the delete cascades into the seat's lines, and a line
 // PATCH holds a row lock on the line while it needs a key-share lock on a seat for the line's foreign
 // keys. Unlocked, two tabs racing could take those locks in opposite orders and deadlock; locked,
-// the delete waits for the write and answers seatNotFound when it ran first. Deleting an AGENT
-// cascades to its seat and lines without this lock (modules/library/agents.ts), so that one race
-// with a line PATCH can still deadlock into a 500; parked.md has it.
+// the delete waits for the write and answers seatNotFound when it ran first. Deleting an agent,
+// which cascades to its seat and lines, takes the same lock (modules/library/agents.ts).
 export const deleteSeat = async (userId: number, id: number): Promise<void> => {
   await withChartLock(userId, async (transaction) => {
     const removed = await OrgSeat.destroy({ where: { id, userId }, transaction });
@@ -164,16 +163,22 @@ const chartOf = async (userId: number, transaction: Transaction): Promise<Chart>
   return { seats, lines };
 };
 
+// Takes the user's chart lock in this transaction, held until it ends; taking it again in the same
+// transaction does not wait. An agent's delete takes it too (library/agents.ts deleteAgent).
+export const holdChartLock = async (userId: number, transaction: Transaction): Promise<void> => {
+  await sequelize.query('SELECT pg_advisory_xact_lock(:namespace, :userId)', {
+    replacements: { namespace: LOCK_NAMESPACE, userId },
+    transaction,
+  });
+};
+
 // Runs `work` holding the user's chart lock until its transaction ends.
 const withChartLock = async <T>(
   userId: number,
   work: (transaction: Transaction) => Promise<T>,
 ): Promise<T> =>
   sequelize.transaction(async (transaction) => {
-    await sequelize.query('SELECT pg_advisory_xact_lock(:namespace, :userId)', {
-      replacements: { namespace: LOCK_NAMESPACE, userId },
-      transaction,
-    });
+    await holdChartLock(userId, transaction);
     return work(transaction);
   });
 
@@ -192,8 +197,8 @@ const assertDrawable = async (
   );
 };
 
-// A seat gone between the check and the write. Seat deletes wait on the chart lock, so only a seat
-// that its agent's deletion cascaded away (agent deletes do not take the chart lock) gets here.
+// A seat gone between the check and the write. Seat and agent deletes wait on the chart lock, so
+// this answers a seat that went another way (a user's delete cascading) as a missing one.
 const seatGone = (error: unknown): unknown =>
   error instanceof ForeignKeyConstraintError ? seatNotFound() : error;
 

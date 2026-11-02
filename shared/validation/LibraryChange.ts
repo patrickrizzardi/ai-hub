@@ -1,22 +1,25 @@
 import * as v from 'valibot';
 import { claudeEffort, claudeModel } from './Claude';
 import { boardScopes, watchKinds } from './Board';
+import { RoleDeleteImpactSchema } from './RoleImpact';
 import { RuleTriggerSchema } from './Rule';
 
 /*
- * A library change request (libraryChanges, migrations 50 and 51; server/modules/library/
+ * A library change request (libraryChanges, migrations 50, 51 and 53; server/modules/library/
  * changes.ts): an agent holding write_agent, write_rule, write_runbook or write_role proposes a new
- * agent, rule, runbook or role, or a change to one, and nothing is applied until the owner approves
+ * agent, rule, runbook or role, or a change to one, and an agent holding delete_agent, delete_rule,
+ * delete_runbook or delete_role proposes deleting one; nothing is applied until the owner approves
  * it. A role has only a name, so its change is a create or a rename; who holds a role is set from
- * the other side (roleIds on an agent, a rule or a runbook), and no request deletes anything. The owner decides from the
+ * the other side (roleIds on an agent, a rule or a runbook). The owner decides from the
  * Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
  * against `proposed` (every field the item will have once applied). An approval re-reads the item
  * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
  * longer what the item would become; the request then stays pending and the owner can reject it.
  *
- * One agent has at most one pending request per item: proposing again for the same item (same kind
- * and targetId; for a create, same kind and requested name) while its earlier request is pending
- * replaces that request. The earlier one becomes `replaced` (decidedAt set, replacedById naming the
+ * One agent has at most one pending request per item and operation: proposing again for the same
+ * item (same kind and targetId; for a create, same kind and requested name) with the same operation
+ * while its earlier request is pending replaces that request. A pending delete and a pending update
+ * of one item by one agent are separate requests, so the owner decides each. The earlier one becomes `replaced` (decidedAt set, replacedById naming the
  * newer, nothing sent to the proposer), and the newer one is a request of its own whose `base` is
  * the item as it is then, not the earlier proposal. Another agent's request on the same item stays
  * separate.
@@ -27,7 +30,8 @@ import { RuleTriggerSchema } from './Rule';
  *        status defaults to pending, decided is approved, rejected and replaced together
  *   GET  /api/v1/library-changes/:id                          LibraryChangeDetail
  *   POST /api/v1/library-changes/:id/approve                  LibraryChangeDetail; 409 when the
- *        request is decided or replaced already, stale, a create whose name is taken now, or the apply failed
+ *        request is decided or replaced already, stale (for a delete, the item changed or is gone
+ *        already), a create whose name is taken now, or the apply failed
  *        (applyError is then set on the row and it stays pending)
  *   POST /api/v1/library-changes/:id/reject  { note? }        LibraryChangeDetail; 409 when decided
  *
@@ -38,7 +42,7 @@ import { RuleTriggerSchema } from './Rule';
  */
 
 export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role'] as const;
-export const libraryChangeOperations = ['create', 'update'] as const;
+export const libraryChangeOperations = ['create', 'update', 'delete'] as const;
 export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
@@ -121,10 +125,29 @@ export const LibraryChangeEntrySchema = v.object({
 export type LibraryChangeEntry = v.InferOutput<typeof LibraryChangeEntrySchema>;
 
 /*
+ * What approving a delete takes away, worked out when the request is read and never stored, the
+ * same answers the Library's own delete confirms give: for an agent whether it is in a live session
+ * (its roles and attachments go with it; the sessions it ran keep their history); for a rule or a
+ * runbook how many agents get it and will lose it; for a role, per agent, the rules and runbooks it
+ * would stop getting (RoleImpact.ts). Null on a request that is not a delete, and once the item is
+ * gone.
+ */
+export const LibraryDeleteImpactSchema = v.variant('kind', [
+  v.object({ kind: v.literal('agent'), live: v.boolean() }),
+  v.object({ kind: v.literal('rule'), agentCount: v.number() }),
+  v.object({ kind: v.literal('runbook'), agentCount: v.number() }),
+  v.object({ kind: v.literal('role'), ...RoleDeleteImpactSchema.entries }),
+]);
+
+export type LibraryDeleteImpact = v.InferOutput<typeof LibraryDeleteImpactSchema>;
+
+/*
  * One request whole: the entry, `base` (null for a create), `proposed`, and `current`, the item's
- * fields now (null for a create not applied, or an item deleted since). `stale` is true only for a
- * pending request an approval would refuse for what changed under it: an update whose item differs
- * from `base` or is gone, or a create whose name the owner now uses for another rule or runbook.
+ * fields now (null for a create not applied, or an item deleted since). For a delete, `base` and
+ * `proposed` are both the item as it was when the delete was proposed: nothing is proposed for it
+ * but its removal. `stale` is true only for a pending request an approval would refuse for what
+ * changed under it: an update or a delete whose item differs from `base` or is gone, or a create
+ * whose name the owner now uses for another item. `impact` is LibraryDeleteImpact's.
  */
 export const LibraryChangeDetailSchema = v.variant('kind', [
   v.object({
@@ -134,6 +157,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: AgentChangeFieldsSchema,
     current: v.nullable(AgentChangeFieldsSchema),
     stale: v.boolean(),
+    impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
     ...LibraryChangeEntrySchema.entries,
@@ -142,6 +166,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RuleChangeFieldsSchema,
     current: v.nullable(RuleChangeFieldsSchema),
     stale: v.boolean(),
+    impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
     ...LibraryChangeEntrySchema.entries,
@@ -150,6 +175,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RunbookChangeFieldsSchema,
     current: v.nullable(RunbookChangeFieldsSchema),
     stale: v.boolean(),
+    impact: v.nullable(LibraryDeleteImpactSchema),
   }),
   v.object({
     ...LibraryChangeEntrySchema.entries,
@@ -158,6 +184,7 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     proposed: RoleChangeFieldsSchema,
     current: v.nullable(RoleChangeFieldsSchema),
     stale: v.boolean(),
+    impact: v.nullable(LibraryDeleteImpactSchema),
   }),
 ]);
 
@@ -213,6 +240,16 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | { kind: 'runbook'; fields: Given<RunbookChangeFields> }
   | { kind: 'role'; fields: Given<RoleChangeFields> }
 );
+
+/*
+ * What a delete tool hands the hub (server/modules/claude/tools/deleteLibrary.ts): the item, by id,
+ * and why. Nothing is deleted until the owner approves.
+ */
+export interface LibraryDeleteProposal {
+  kind: LibraryChangeKind;
+  targetId: number;
+  reason: string;
+}
 
 export interface LibraryChangeAttributes {
   id: number;

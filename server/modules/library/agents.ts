@@ -24,6 +24,7 @@ import {
   runbookSection,
 } from './agentLibrary';
 import type { ItemKind } from './agentLibrary';
+import { holdChartLock } from '../org/org';
 import { LibraryError } from './errors';
 import { within } from './transaction';
 
@@ -274,8 +275,21 @@ export const updateAgent = async (
   });
 };
 
-export const deleteAgent = async (userId: number, id: number): Promise<void> => {
-  const removed = await Agent.destroy({ where: { id, userId } });
+/*
+ * Pass a transaction to delete as part of it (an approved delete request, changes.ts). Under the
+ * user's chart lock, as a seat's delete is (org/org.ts): the agent's seat and lines go with it
+ * through their keys, and a line PATCH that holds a line's row lock while it needs a key-share lock
+ * on the seat would otherwise take those locks in the other order and deadlock.
+ */
+export const deleteAgent = async (
+  userId: number,
+  id: number,
+  outer?: Transaction,
+): Promise<void> => {
+  const removed = await within(outer, async (transaction) => {
+    await holdChartLock(userId, transaction);
+    return Agent.destroy({ where: { id, userId }, transaction });
+  });
   if (removed === 0) throw new LibraryError('No such agent', 'notFound');
 };
 

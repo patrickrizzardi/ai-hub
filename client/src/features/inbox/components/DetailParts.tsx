@@ -63,17 +63,18 @@ export const Quote = ({
   </blockquote>
 );
 
-type BannerTone = 'warn' | 'ok' | 'neutral';
+type BannerTone = 'warn' | 'crit' | 'ok' | 'neutral';
 
 const banners: Record<BannerTone, { box: string; icon: string; name: IconName }> = {
   warn: { box: 'bg-warn-wash ring-warn-hair', icon: 'text-warn', name: 'warn' },
+  crit: { box: 'bg-crit-soft ring-crit-edge', icon: 'text-crit', name: 'warn' },
   ok: { box: 'bg-ok-soft ring-ok-edge', icon: 'text-ok', name: 'check' },
   neutral: { box: 'bg-surface-2 ring-line', icon: 'text-dim', name: 'send' },
 };
 
 /**
- * A boxed message above a detail: a heads-up (`warn`), a confirmation (`ok`) or a note that
- * something was sent (`neutral`). The bold lead-in goes in <b>.
+ * A boxed message above a detail: a heads-up (`warn`), a danger to weigh before a delete (`crit`), a
+ * confirmation (`ok`) or a note that something was sent (`neutral`). The bold lead-in goes in <b>.
  */
 export const Banner = ({
   tone,

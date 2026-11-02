@@ -13,7 +13,14 @@ export const inboxKeys = {
 
 /** The list shape of a request whole: the entry is the detail without its diff inputs. */
 export const entryOf = (detail: LibraryChangeDetail): LibraryChangeEntry => {
-  const { base: _base, proposed: _proposed, current: _current, stale: _stale, ...entry } = detail;
+  const {
+    base: _base,
+    proposed: _proposed,
+    current: _current,
+    stale: _stale,
+    impact: _impact,
+    ...entry
+  } = detail;
   return entry;
 };
 

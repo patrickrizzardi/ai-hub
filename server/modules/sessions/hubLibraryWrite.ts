@@ -2,12 +2,14 @@ import * as v from 'valibot';
 import type { LibraryChangeKind } from '../../../shared/validation/LibraryChange';
 import { HubToolError } from '../claude/tools/contract';
 import type { HubCaller, HubOps } from '../claude/tools/contract';
-import { proposeChange } from '../library/changes';
+import { proposeChange, proposeDelete } from '../library/changes';
 import { issuesText, LibraryError } from '../library/errors';
 import { stillGranted } from './hubGrant';
 
 /*
- * The hub operation behind write_agent, write_rule and write_runbook (claude/tools/writeLibrary.ts),
+ * The hub operations behind write_agent, write_rule, write_runbook and write_role
+ * (claude/tools/writeLibrary.ts), and behind delete_agent, delete_rule, delete_runbook and
+ * delete_role (deleteLibrary.ts, library/changes.ts proposeDelete),
  * bound to the calling session's user, agent and session, which become the request's owner and
  * proposer. It records the change for the owner's approval through the library module
  * (library/changes.ts proposeChange) and never applies it; a proposal for an item the agent
@@ -27,6 +29,13 @@ const TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
   role: 'mcp__hub__write_role',
 };
 
+const DELETE_TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
+  agent: 'mcp__hub__delete_agent',
+  rule: 'mcp__hub__delete_rule',
+  runbook: 'mcp__hub__delete_runbook',
+  role: 'mcp__hub__delete_role',
+};
+
 // A refusal from the library in the words the agent reads; anything else is not the agent's to see.
 const asToolError = (error: unknown): unknown => {
   if (error instanceof LibraryError) return new HubToolError(error.message);
@@ -36,11 +45,20 @@ const asToolError = (error: unknown): unknown => {
 
 export const libraryWriteOps = (
   caller: HubCaller & { agentId: number },
-): Pick<HubOps, 'proposeLibraryChange'> => ({
+): Pick<HubOps, 'proposeLibraryChange' | 'proposeLibraryDelete'> => ({
   proposeLibraryChange: async (proposal) => {
     await stillGranted(caller, TOOL[proposal.kind]);
     try {
       const { entry, replaced } = await proposeChange(caller, proposal);
+      return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null };
+    } catch (error) {
+      throw asToolError(error);
+    }
+  },
+  proposeLibraryDelete: async (proposal) => {
+    await stillGranted(caller, DELETE_TOOL[proposal.kind]);
+    try {
+      const { entry, replaced } = await proposeDelete(caller, proposal);
       return { changeId: entry.id, replacedChangeId: replaced.at(-1) ?? null };
     } catch (error) {
       throw asToolError(error);

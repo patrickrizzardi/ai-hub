@@ -26,6 +26,12 @@ import { stopAgentTool } from './stopAgent';
 import { viewOrgTool } from './viewOrg';
 import { waitForAgentsTool } from './waitForAgents';
 import { writeAgentTool, writeRoleTool, writeRuleTool, writeRunbookTool } from './writeLibrary';
+import {
+  deleteAgentTool,
+  deleteRoleTool,
+  deleteRuleTool,
+  deleteRunbookTool,
+} from './deleteLibrary';
 
 /*
  * Every tool the hub itself serves to agents, in one place: each tool's file holds its description
@@ -87,6 +93,10 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__watch: (ops) => asMember(watchTool(ops)),
   mcp__hub__write_agent: (ops) => asMember(writeAgentTool(ops)),
   mcp__hub__write_role: (ops) => asMember(writeRoleTool(ops)),
+  mcp__hub__delete_agent: (ops) => asMember(deleteAgentTool(ops)),
+  mcp__hub__delete_role: (ops) => asMember(deleteRoleTool(ops)),
+  mcp__hub__delete_rule: (ops) => asMember(deleteRuleTool(ops)),
+  mcp__hub__delete_runbook: (ops) => asMember(deleteRunbookTool(ops)),
   mcp__hub__write_rule: (ops) => asMember(writeRuleTool(ops)),
   mcp__hub__write_runbook: (ops) => asMember(writeRunbookTool(ops)),
 };
@@ -151,6 +161,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       libraryRoles: notForUse,
       libraryRole: notForUse,
       proposeLibraryChange: notForUse,
+      proposeLibraryDelete: notForUse,
       boardRead: notForUse,
       taskRead: notForUse,
       taskAccept: notForUse,

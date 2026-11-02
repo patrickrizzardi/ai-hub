@@ -29,8 +29,9 @@ export const claudeTools = [
  * served by the hub process itself (server/modules/claude/tools/), not by the SDK. They let an agent
  * dispatch or consult other agents, follow, pause and stop their work, ask or answer questions
  * along a delegate line, read the org chart, read the owner's agents, roles, rules and runbooks, and
- * propose changes to them that apply only once the owner approves (write_agent, write_rule,
- * write_runbook, write_role; server/modules/library/changes.ts), and work the task board
+ * propose changes to them, or deleting them, that apply only once the owner approves (write_agent,
+ * write_rule, write_runbook, write_role, delete_agent, delete_rule, delete_runbook, delete_role;
+ * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan, watch,
  * unwatch;
  * server/modules/board/). Each
@@ -46,6 +47,10 @@ export const hubTools = [
   'mcp__hub__consult_agent',
   'mcp__hub__create_plan',
   'mcp__hub__create_task',
+  'mcp__hub__delete_agent',
+  'mcp__hub__delete_role',
+  'mcp__hub__delete_rule',
+  'mcp__hub__delete_runbook',
   'mcp__hub__dispatch_agent',
   'mcp__hub__list_agents',
   'mcp__hub__move_task',
@@ -83,6 +88,10 @@ export const attachedHubTools = [
   'mcp__hub__accept_task',
   'mcp__hub__create_plan',
   'mcp__hub__create_task',
+  'mcp__hub__delete_agent',
+  'mcp__hub__delete_role',
+  'mcp__hub__delete_rule',
+  'mcp__hub__delete_runbook',
   'mcp__hub__move_task',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',

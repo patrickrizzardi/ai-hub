@@ -184,6 +184,26 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Library Write Agent',
     description: "Proposes a new agent or a change to one; it waits for the owner's approval",
   },
+  mcp__hub__delete_agent: {
+    category: 'library',
+    label: 'Library Delete Agent',
+    description: 'Proposes deleting an agent; nothing goes until the owner approves',
+  },
+  mcp__hub__delete_rule: {
+    category: 'library',
+    label: 'Library Delete Rule',
+    description: 'Proposes deleting a rule; nothing goes until the owner approves',
+  },
+  mcp__hub__delete_runbook: {
+    category: 'library',
+    label: 'Library Delete Runbook',
+    description: 'Proposes deleting a runbook; nothing goes until the owner approves',
+  },
+  mcp__hub__delete_role: {
+    category: 'library',
+    label: 'Library Delete Role',
+    description: 'Proposes deleting a role; nothing goes until the owner approves',
+  },
   mcp__hub__write_role: {
     category: 'library',
     label: 'Library Write Role',

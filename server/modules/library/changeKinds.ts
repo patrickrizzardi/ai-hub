@@ -1,0 +1,318 @@
+import { QueryTypes } from 'sequelize';
+import type { Transaction } from 'sequelize';
+import * as v from 'valibot';
+import { sequelize } from '../../database/models';
+import Agent from '../../database/models/Agent';
+import Role from '../../database/models/Role';
+import Rule from '../../database/models/Rules';
+import Runbook from '../../database/models/Runbook';
+import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
+import type {
+  AgentChangeFields,
+  LibraryChangeFields,
+  LibraryChangeKind,
+  LibraryChangeOperation,
+  LibraryDeleteImpact,
+  RuleChangeFields,
+  RunbookChangeFields,
+} from '../../../shared/validation/LibraryChange';
+import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
+import { RoleInputSchema } from '../../../shared/validation/Role';
+import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
+import { isAgentLive } from '../sessions/liveAgents';
+import { pushAgents } from './agentStatus';
+import { assertOwned, deleteAgent, saveAgent, updateAgent, viewsOf } from './agents';
+import { LibraryError } from './errors';
+import { publishRowUpdated } from './rowUpdated';
+import { deleteRule, findRule, saveRule, updateRule, viewOfRule } from './rules';
+import { deleteRole, findRole, renameRole, roleDeleteImpact, saveRole } from './roles';
+import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook } from './runbooks';
+
+/*
+ * The four kinds of library item a change request is about, each through its own module
+ * (agents.ts, rules.ts, runbooks.ts, roles.ts): how its fields are read and checked, how a create or
+ * an update is applied, how an approved delete removes it and what that takes away, and how the
+ * changed row is pushed. changes.ts decides when each runs.
+ */
+
+export const conflict = (message: string): LibraryError => new LibraryError(message, 'conflict');
+
+// What a kind of item needs for a change to be proposed and applied, each one the item's own module.
+export interface KindSpec {
+  // the item's fields now, or null when it does not exist or is another user's; `lock` holds its
+  // row until the transaction ends
+  current: (
+    userId: number,
+    id: number,
+    transaction: Transaction | undefined,
+    lock: boolean,
+  ) => Promise<LibraryChangeFields | null>;
+  // the given fields taken over `base` (null for a create)
+  merge: (base: LibraryChangeFields | null, given: Record<string, unknown>) => unknown;
+  // the merged fields as the item's REST save would store them; throws ValiError
+  validate: (operation: LibraryChangeOperation, input: unknown) => LibraryChangeFields;
+  // throws a LibraryError for an id among the fields that is not the user's
+  owned: (userId: number, fields: LibraryChangeFields, transaction: Transaction) => Promise<void>;
+  // whether another item of the user's has this name, where names are unique
+  nameTaken: (
+    userId: number,
+    name: string,
+    exceptId: number | null,
+    transaction: Transaction | undefined,
+  ) => Promise<boolean>;
+  apply: (
+    userId: number,
+    targetId: number | null,
+    fields: LibraryChangeFields,
+    transaction: Transaction,
+  ) => Promise<number>;
+  push: (userId: number, id: number) => Promise<void>;
+  // deletes the item through its own module's delete, inside the approval's transaction
+  remove: (userId: number, id: number, transaction: Transaction) => Promise<void>;
+  // what deleting the item takes away, read now (LibraryDeleteImpact)
+  impact: (userId: number, id: number) => Promise<LibraryDeleteImpact>;
+}
+
+// Throws unless every role id is one of the user's roles, naming the ones that are not; the same
+// test as a REST save's (roles.ts assertRolesOwned), worded for the agent that proposed them.
+const rolesOwned = async (
+  userId: number,
+  roleIds: ReadonlyArray<number>,
+  transaction: Transaction,
+): Promise<void> => {
+  if (roleIds.length === 0) return;
+  const owned = new Set(
+    (
+      await Role.findAll({ attributes: ['id'], where: { id: [...roleIds], userId }, transaction })
+    ).map(({ id }) => id),
+  );
+  const missing = roleIds.filter((id) => !owned.has(id));
+  if (missing.length > 0) {
+    throw new LibraryError(`roleIds: no such role: ${missing.join(', ')}`, 'notFound');
+  }
+};
+
+const defined = (given: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined));
+
+const lockOf = (
+  transaction: Transaction | undefined,
+  lock: boolean,
+): { transaction?: Transaction; lock?: Transaction['LOCK']['UPDATE'] } =>
+  transaction === undefined
+    ? {}
+    : { transaction, ...(lock ? { lock: transaction.LOCK.UPDATE } : {}) };
+
+const agentFields = (
+  agent: Omit<AgentChangeFields, 'description' | 'defaultWatch' | 'boardScope'> & {
+    description?: string | null | undefined;
+    defaultWatch?: AgentChangeFields['defaultWatch'] | undefined;
+    boardScope?: AgentChangeFields['boardScope'] | undefined;
+  },
+): AgentChangeFields => ({
+  name: agent.name,
+  description: agent.description ?? null,
+  definition: agent.definition,
+  defaultModel: agent.defaultModel,
+  defaultEffort: agent.defaultEffort,
+  tools: agent.tools,
+  roleIds: agent.roleIds,
+  ruleIds: agent.ruleIds,
+  runbookIds: agent.runbookIds,
+  projectIds: agent.projectIds,
+  excludedRuleIds: agent.excludedRuleIds,
+  excludedRunbookIds: agent.excludedRunbookIds,
+  // a merged update always carries both; the defaults are the schema's, for the type
+  defaultWatch: agent.defaultWatch ?? 'task',
+  boardScope: agent.boardScope ?? 'reach',
+});
+
+const ruleFields = (rule: RuleChangeFields): RuleChangeFields => ({
+  name: rule.name,
+  description: rule.description,
+  content: rule.content,
+  trigger: rule.trigger,
+  roleIds: rule.roleIds,
+});
+
+const runbookFields = (runbook: RunbookChangeFields): RunbookChangeFields => ({
+  name: runbook.name,
+  description: runbook.description,
+  content: runbook.content,
+  roleIds: runbook.roleIds,
+});
+
+// A rule's trigger from the kind and globs a tool gave: globs alone change a GLOB rule's globs, and
+// a GLOB rule given no globs keeps the ones it has.
+const triggerOf = (
+  base: RuleChangeFields['trigger'] | undefined,
+  by: unknown,
+  globs: unknown,
+): unknown => {
+  if (by === undefined && globs === undefined) return base;
+  const next = by ?? base?.by;
+  if (next === 'GLOB') {
+    return { by: next, globs: globs ?? (base?.by === 'GLOB' ? base.globs : undefined) };
+  }
+  if (globs !== undefined) {
+    throw conflict('globs: only a GLOB rule has globs; give trigger GLOB with them');
+  }
+  return { by: next };
+};
+
+// The table is one of three literals, never input; an id of 0 excepts nothing (ids start at 1).
+// Role names are unique ignoring case (the index on (userId, lower(name)), roles.ts), so a role's
+// name is taken by another one that differs only in case.
+const nameTakenIn =
+  (table: 'rules' | 'runbooks' | 'roles'): KindSpec['nameTaken'] =>
+  async (userId, name, exceptId, transaction) =>
+    (
+      await sequelize.query(
+        `SELECT 1 FROM "${table}" WHERE "userId" = :userId AND ${
+          table === 'roles' ? 'lower("name") = lower(:name)' : '"name" = :name'
+        } AND "id" <> :exceptId LIMIT 1`,
+        {
+          replacements: { userId, name, exceptId: exceptId ?? 0 },
+          type: QueryTypes.SELECT,
+          ...(transaction === undefined ? {} : { transaction }),
+        },
+      )
+    ).length > 0;
+
+export const specs: Record<LibraryChangeKind, KindSpec> = {
+  agent: {
+    current: async (userId, id, transaction, lock) => {
+      const row = await Agent.findOne({ where: { id, userId }, ...lockOf(transaction, lock) });
+      if (row === null) return null;
+      const [view] = await viewsOf([row], transaction);
+      return view === undefined ? null : agentFields(view);
+    },
+    merge: (base, given) => ({ ...base, ...defined(given) }),
+    validate: (operation, input) =>
+      agentFields(v.parse(operation === 'create' ? AgentInputSchema : AgentUpdateSchema, input)),
+    owned: async (userId, fields, transaction) => {
+      const agent = fields as AgentChangeFields;
+      await rolesOwned(userId, agent.roleIds, transaction);
+      await assertOwned(userId, agent, transaction);
+    },
+    // agent names are not unique
+    nameTaken: async () => Promise.resolve(false),
+    apply: async (userId, targetId, fields, transaction) =>
+      (targetId === null
+        ? await saveAgent(userId, fields, transaction)
+        : await updateAgent(userId, targetId, fields, transaction)
+      ).id,
+    push: async (userId, id) => pushAgents(userId, [id]),
+    remove: async (userId, id, transaction) => deleteAgent(userId, id, transaction),
+    impact: async (_userId, id) => Promise.resolve({ kind: 'agent', live: isAgentLive(id) }),
+  },
+  rule: {
+    current: async (userId, id, transaction, lock) => {
+      const row = await Rule.findOne({ where: { id, userId }, ...lockOf(transaction, lock) });
+      return row === null ? null : ruleFields(await viewOfRule(row, transaction));
+    },
+    merge: (base, given) => {
+      const { trigger, globs, ...rest } = given;
+      const rule = base as RuleChangeFields | null;
+      return { ...rule, ...defined(rest), trigger: triggerOf(rule?.trigger, trigger, globs) };
+    },
+    validate: (operation, input) =>
+      ruleFields(v.parse(operation === 'create' ? RuleInputSchema : RuleUpdateSchema, input)),
+    owned: async (userId, fields, transaction) =>
+      rolesOwned(userId, (fields as RuleChangeFields).roleIds, transaction),
+    nameTaken: nameTakenIn('rules'),
+    apply: async (userId, targetId, fields, transaction) =>
+      (targetId === null
+        ? await saveRule(userId, fields, transaction)
+        : await updateRule(userId, targetId, fields, transaction)
+      ).id,
+    push: async (userId, id) => {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'rule',
+        row: await findRule(userId, id),
+      });
+    },
+    remove: async (userId, id, transaction) => deleteRule(userId, id, transaction),
+    impact: async (userId, id) => ({
+      kind: 'rule',
+      agentCount: (await findRule(userId, id)).agentCount,
+    }),
+  },
+  runbook: {
+    current: async (userId, id, transaction, lock) => {
+      const row = await Runbook.findOne({ where: { id, userId }, ...lockOf(transaction, lock) });
+      return row === null ? null : runbookFields(await viewOfRunbook(row, transaction));
+    },
+    merge: (base, given) => ({ ...base, ...defined(given) }),
+    validate: (operation, input) =>
+      runbookFields(
+        v.parse(operation === 'create' ? RunbookInputSchema : RunbookUpdateSchema, input),
+      ),
+    owned: async (userId, fields, transaction) =>
+      rolesOwned(userId, (fields as RunbookChangeFields).roleIds, transaction),
+    nameTaken: nameTakenIn('runbooks'),
+    apply: async (userId, targetId, fields, transaction) =>
+      (targetId === null
+        ? await saveRunbook(userId, fields, transaction)
+        : await updateRunbook(userId, targetId, fields, transaction)
+      ).id,
+    push: async (userId, id) => {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'runbook',
+        row: await findRunbook(userId, id),
+      });
+    },
+    remove: async (userId, id, transaction) => deleteRunbook(userId, id, transaction),
+    impact: async (userId, id) => ({
+      kind: 'runbook',
+      agentCount: (await findRunbook(userId, id)).agentCount,
+    }),
+  },
+  role: {
+    current: async (userId, id, transaction, lock) => {
+      const row = await Role.findOne({ where: { id, userId }, ...lockOf(transaction, lock) });
+      return row === null ? null : { name: row.name };
+    },
+    merge: (base, given) => ({ ...base, ...defined(given) }),
+    // a create and a rename take the same body
+    validate: (_operation, input) => ({ name: v.parse(RoleInputSchema, input).name }),
+    // a role links to nothing
+    owned: async () => Promise.resolve(),
+    nameTaken: nameTakenIn('roles'),
+    apply: async (userId, targetId, fields, transaction) =>
+      (targetId === null
+        ? await saveRole(userId, fields, transaction)
+        : await renameRole(userId, targetId, fields, transaction)
+      ).id,
+    push: async (userId, id) => {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'role',
+        row: (await findRole(userId, id)).get({ plain: true }),
+      });
+    },
+    remove: async (userId, id, transaction) => deleteRole(userId, id, transaction),
+    impact: async (userId, id) => ({ kind: 'role', ...(await roleDeleteImpact(userId, id)) }),
+  },
+};
+
+export const same = (a: unknown, b: unknown): boolean => Bun.deepEquals(a, b);
+
+// Whether the item still matches the snapshot a request was proposed against, over the fields that
+// snapshot holds: a field added to the library after the request was made (defaultWatch and
+// boardScope, migration 52) is not a change to the item, so it never makes a pending request stale.
+export const unchangedSince = (current: object, base: object): boolean =>
+  same(Object.fromEntries(Object.keys(base).map((key) => [key, Reflect.get(current, key)])), base);
+
+// The fields `proposed` sets differently from `base`, in its own field order; for a create, all.
+export const changedFieldsOf = (
+  base: LibraryChangeFields | null,
+  proposed: LibraryChangeFields,
+): Array<string> =>
+  Object.entries(proposed)
+    .filter(
+      ([field, value]) => base === null || !same((base as Record<string, unknown>)[field], value),
+    )
+    .map(([field]) => field);

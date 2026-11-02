@@ -10,7 +10,10 @@ import type {
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { TodoChanges } from '../../board/todos';
-import type { LibraryChangeProposal } from '../../../../shared/validation/LibraryChange';
+import type {
+  LibraryChangeProposal,
+  LibraryDeleteProposal,
+} from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
 import type { RunOutcome } from '../../../../shared/validation/Run';
@@ -297,6 +300,12 @@ export interface HubOps {
   proposeLibraryChange: (
     proposal: LibraryChangeProposal,
   ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
+  // the same for deleting one of the caller's user's items: recorded for the owner's approval,
+  // deleted only once approved; answers with the request's id and the earlier pending delete of the
+  // item it replaced (null when none)
+  proposeLibraryDelete: (
+    proposal: LibraryDeleteProposal,
+  ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
   // the task board as the caller sees it (board/visibility.ts): a card it does not see answers as
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
@@ -347,6 +356,7 @@ export type OpsMadeElsewhere =
   | 'libraryRoles'
   | 'libraryRole'
   | 'proposeLibraryChange'
+  | 'proposeLibraryDelete'
   | 'boardRead'
   | 'taskRead'
   | 'taskAccept'

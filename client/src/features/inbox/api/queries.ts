@@ -2,6 +2,7 @@ import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { LibraryChangeDetail, LibraryChangeEntry } from '@shared/validation/LibraryChange';
 
+import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
 
 import type { ApiError } from '../../library/api/http';
@@ -74,7 +75,13 @@ export const useDecideChange = (): UseMutationResult<LibraryChangeDetail, ApiErr
         `/library-changes/${id}/${how}`,
         how === 'reject' ? { note } : undefined,
       ),
-    onSuccess: (detail) => swapChange(client, detail),
+    onSuccess: (detail) => {
+      swapChange(client, detail);
+      // a deleted item has no row the server pushes: the Library's lists read again
+      if (detail.operation === 'delete' && detail.status === 'approved') {
+        inBackground(client.invalidateQueries({ queryKey: libraryKeys.all }));
+      }
+    },
     onError: (_error, { id }) => {
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.detail(id) }));
       inBackground(client.invalidateQueries({ queryKey: inboxKeys.list }));

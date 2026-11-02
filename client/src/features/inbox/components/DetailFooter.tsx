@@ -25,8 +25,14 @@ interface DetailFooterProps {
 
 const actionButton = 'max-[760px]:flex-1 max-[760px]:py-[13px]';
 
+const idleHint = (detail: LibraryChangeDetail): string =>
+  detail.operation === 'delete'
+    ? 'Nothing is deleted until you approve. It cannot be undone.'
+    : 'Nothing applies until you approve.';
+
 /**
- * The actions of a waiting request, pinned under the detail: Reject and Approve, or while
+ * The actions of a waiting request, pinned under the detail: Reject and Approve (Delete, in the
+ * danger look, for a delete request), or while
  * rejecting, the note the proposer reads with Cancel and Send rejection. Approve is off for a
  * stale request, with the reason beside it.
  */
@@ -76,7 +82,7 @@ export const DetailFooter = ({
     ) : (
       <div className="flex items-center justify-end gap-2">
         <span id="approve-hint" className="flex-1 text-label text-dim max-[760px]:hidden">
-          {detail.stale ? staleHint(detail) : 'Nothing applies until you approve.'}
+          {detail.stale ? staleHint(detail) : idleHint(detail)}
         </span>
         <Button
           ref={rejectRef}
@@ -93,11 +99,13 @@ export const DetailFooter = ({
             actionButton,
             'disabled:bg-surface-2 disabled:text-dim disabled:opacity-100! disabled:ring-1 disabled:ring-line disabled:ring-inset',
           )}
+          // approving a delete deletes: it looks and reads like the danger it is
+          variant={detail.operation === 'delete' ? 'danger' : 'primary'}
           disabled={busy || detail.stale}
           aria-describedby={detail.stale ? 'approve-hint' : undefined}
           onClick={onApprove}
         >
-          Approve
+          {detail.operation === 'delete' ? 'Delete' : 'Approve'}
         </Button>
       </div>
     )}
