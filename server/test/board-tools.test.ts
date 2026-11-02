@@ -1,0 +1,218 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import type { RunOptions, startTurn } from '../modules/claude/execute';
+import type { HubToolDefinition } from '../modules/claude/tools';
+import type { ToolText } from '../modules/claude/tools/contract';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The board's hub tools as an agent calls them: the real app, database, dispatch and hub tool path,
+ * with the agent runner replaced by a stub (harness.ts, as in hub-tools.test.ts), each tool called
+ * through the handler its run was given, bound to the session that run belongs to. Medium tier: one
+ * flow of a lead and its worker through all seven tools, with the refusals a caller handles
+ * differently along the way. The rules the tools call are tested once, in board-agent.test.ts. Run
+ * with the compose stack up: see harness.ts.
+ */
+
+const runs: Array<{ prompt: string; options: RunOptions }> = [];
+
+const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
+  runs.push({ prompt: typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? ''), options });
+  const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
+  const done = (async () => {
+    await Bun.sleep(5);
+    emit({
+      type: 'turnEnd',
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      cancelled: false,
+      terminalReason: null,
+      undelivered: [],
+      durationMs: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      sessionId: session.id,
+    });
+    return {
+      blocks: [{ kind: 'answer' as const, text: 'ok' }],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      cancelled: false,
+      terminalReason: null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens,
+      durationMs: 0,
+      stalled: false,
+      contextUsed: 10,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+    };
+  })();
+  return { send: () => null, cancel: () => undefined, done };
+};
+
+let h: Harness;
+
+const BOARD_TOOLS = [
+  'mcp__hub__read_board',
+  'mcp__hub__read_task',
+  'mcp__hub__accept_task',
+  'mcp__hub__move_task',
+  'mcp__hub__update_task',
+  'mcp__hub__create_task',
+  'mcp__hub__create_plan',
+];
+
+type Call = (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
+
+const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
+
+const toolsOf =
+  (options: RunOptions): Call =>
+  async (tool, input) => {
+    const definition = (options.hubTools?.tools ?? []).find(
+      (candidate: HubToolDefinition) => candidate.name === tool,
+    );
+    if (definition === undefined) throw new Error(`the run has no ${tool}`);
+    return (await definition.handler(input, { signal: new AbortController().signal })) as ToolText;
+  };
+
+interface World {
+  user: number;
+  workerId: number;
+  project: number;
+  lead: Call;
+  worker: Call;
+}
+
+let w: World;
+
+beforeAll(async () => {
+  h = await startHarness({
+    runner: stubRunner,
+    measureTokens: async (texts) => Promise.resolve(texts.map((text) => text.length)),
+    measureToolTokens: async (tools) => Promise.resolve(tools.length),
+    measureHubToolTokens: async () => Promise.resolve(1),
+  });
+  const user = await h.newUser();
+  await h.newAccount(user);
+  const project = (await h.api(user, 'POST', '/api/v1/projects', { name: 'alpha' })).json
+    .id as number;
+  const agent = async (name: string): Promise<number> =>
+    (
+      await h.api(user, 'POST', '/api/v1/agents', {
+        name,
+        definition: name,
+        defaultModel: 'haiku',
+        defaultEffort: 'low',
+        tools: ['Read', ...BOARD_TOOLS],
+        ruleIds: [],
+        runbookIds: [],
+        roleIds: [],
+        excludedRuleIds: [],
+        excludedRunbookIds: [],
+        projectIds: [project],
+      })
+    ).json.id as number;
+  const [leadId, workerId] = [await agent('Lead'), await agent('Worker')];
+  const seat = async (agentId: number): Promise<number> =>
+    (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number;
+  await h.api(user, 'POST', '/api/v1/org/lines', {
+    fromSeatId: await seat(leadId),
+    toSeatId: await seat(workerId),
+    kind: 'delegate',
+  });
+  const start = async (agentId: number, text: string): Promise<Call> => {
+    const socket = h.connect(user);
+    await socket.opened;
+    socket.send({ type: 'send', agentId, projectId: project, text });
+    for (let waited = 0; waited < 5000; waited += 5) {
+      const run = runs.find((candidate) => candidate.prompt === text);
+      if (run !== undefined) {
+        await socket.close();
+        return toolsOf(run.options);
+      }
+      await Bun.sleep(5);
+    }
+    throw new Error('the run did not start');
+  };
+  w = {
+    user,
+    workerId,
+    project,
+    lead: await start(leadId, 'lead run'),
+    worker: await start(workerId, 'worker run'),
+  };
+}, 120_000);
+
+afterAll(async () => {
+  await h.stop();
+}, 60_000);
+
+describe('the board tools', () => {
+  // Bug caught: a tool wired to the wrong op or identity (a worker acting as its lead, or as nobody),
+  // a refusal that does not say why, an agent write that never reaches the owner's open board, or a
+  // notes edit that overwrites a newer one without sending the current text back.
+  test('a lead plans and assigns, its worker accepts, works and finishes, each as itself', async () => {
+    const { user, workerId, project, lead, worker } = w;
+    const board = h.connect(user);
+    await board.opened;
+
+    const plan = textOf(await lead('create_plan', { title: 'Ship it', projectId: project }));
+    const planId = Number(/Plan (\d+)/.exec(plan)?.[1]);
+    const made = textOf(
+      await lead('create_task', {
+        title: 'Build it',
+        planId,
+        projectId: project,
+        assignedAgentId: workerId,
+        exitTest: 'it runs',
+      }),
+    );
+    const id = Number(/#(\d+)/.exec(made)?.[1]);
+    expect(made).toContain('Status: backlog');
+
+    expect(textOf(await lead('move_task', { id, to: 'queued' }))).toContain('now queued');
+    const listed = textOf(await worker('read_board', {}));
+    expect(listed).toContain(`#${id} queued "Build it"`);
+    expect(listed).toContain('queued: ready to start');
+    expect(listed).not.toContain('parked:');
+
+    const refused = await lead('accept_task', { id });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('Only the agent card');
+    expect(textOf(await worker('accept_task', { id }))).toContain('now inProgress');
+    expect(textOf(await worker('accept_task', { id }))).toContain('already accepted');
+    const frame = await board.next(
+      (message) =>
+        message.type === 'rowUpdated' &&
+        message.kind === 'task' &&
+        message.row.id === id &&
+        message.row.status === 'inProgress',
+    );
+    expect(frame.row.acceptedSessionId).not.toBeNull();
+
+    const read = textOf(await worker('read_task', { id }));
+    const version = Number(/Version: (\d+)/.exec(read)?.[1]);
+    await worker('update_task', { id, addSteps: ['write it', 'test it'] });
+    const ownerEdit = await h.api(user, 'PATCH', `/api/v1/tasks/${id}`, {
+      version,
+      notes: 'owner was here',
+    });
+    expect(ownerEdit.status).toBe(200);
+    const stale = await worker('update_task', { id, version, notes: 'worker notes' });
+    expect(stale.isError).toBe(true);
+    expect(textOf(stale)).toContain('owner was here');
+    expect(textOf(stale)).toContain(`version ${ownerEdit.json.version}`);
+
+    expect(textOf(await worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
+    expect(textOf(await worker('move_task', { id, to: 'done' }))).toContain('now done');
+    expect(textOf(await worker('read_board', {}))).toContain(
+      '1 done or cancelled cards not listed',
+    );
+    expect(textOf(await worker('read_task', { id }))).toContain('inProgress to done by Worker');
+    await board.close();
+  });
+});

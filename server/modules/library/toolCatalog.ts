@@ -27,6 +27,7 @@ const LABELS: Record<Category, string> = {
   work: 'Planning and notebooks',
   hub: 'Hub management',
   library: 'Library tools',
+  board: 'Task board',
   git: 'Git',
 };
 
@@ -56,6 +57,41 @@ const BUILTIN: Record<(typeof claudeTools)[number], Entry> = {
 };
 
 const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
+  mcp__hub__read_board: {
+    category: 'board',
+    label: 'Board Read',
+    description: 'Lists the task board cards the agent can see',
+  },
+  mcp__hub__read_task: {
+    category: 'board',
+    label: 'Board Read Task',
+    description: 'Reads one card whole: its dependencies, checklist, notes and history',
+  },
+  mcp__hub__accept_task: {
+    category: 'board',
+    label: 'Board Accept Task',
+    description: 'Starts a queued card assigned to the agent',
+  },
+  mcp__hub__move_task: {
+    category: 'board',
+    label: 'Board Move Task',
+    description: 'Moves a card to another status, where the move rules allow it',
+  },
+  mcp__hub__update_task: {
+    category: 'board',
+    label: 'Board Update Task',
+    description: "Edits a card's fields, notes and checklist",
+  },
+  mcp__hub__create_task: {
+    category: 'board',
+    label: 'Board Create Task',
+    description: 'Adds a card to the backlog',
+  },
+  mcp__hub__create_plan: {
+    category: 'board',
+    label: 'Board Create Plan',
+    description: 'Adds a plan that groups cards',
+  },
   mcp__hub__dispatch_agent: {
     category: 'hub',
     label: 'Org Dispatch',

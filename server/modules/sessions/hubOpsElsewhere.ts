@@ -1,5 +1,6 @@
 import type { HubCaller, HubOps, OpsMadeElsewhere } from '../claude/tools/contract';
 import { agentsOps } from './hubAgents';
+import { boardOps } from './hubBoard';
 import { libraryOps } from './hubLibrary';
 import { libraryWriteOps } from './hubLibraryWrite';
 import { orgOps } from './hubOrg';
@@ -15,4 +16,5 @@ export const opsMadeElsewhere = (
   ...orgOps(caller),
   ...libraryOps(caller),
   ...libraryWriteOps(caller),
+  ...boardOps(caller),
 });

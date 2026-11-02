@@ -966,6 +966,7 @@ describe('the tool catalog', () => {
       expect(groups.filter((group) => group.source === 'custom').map((g) => g.category)).toEqual([
         'hub',
         'library',
+        'board',
       ]);
       expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
       // two tools sharing a label would be indistinguishable rows in the picker
