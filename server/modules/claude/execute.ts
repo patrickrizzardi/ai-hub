@@ -364,6 +364,10 @@ interface TurnRun {
   hubSent: Map<string, HubNudge>;
   // whether the stall watchdog stopped the turn
   stalled: () => boolean;
+  // ends the CLI's input; the CLI then finishes what it already holds and exits
+  closeInput: () => void;
+  // how long the stream may stay silent while the CLI finishes that, 0 for no limit
+  drainIdleMs: number;
 }
 
 /*
@@ -450,39 +454,74 @@ const finishTurn = async (
   };
 };
 
-// Reads the agent's stream until its result. The turn is marked finished and its undelivered
-// messages are taken before the first await, so a send() that races the result gets null instead
-// of a message nobody will read.
+/*
+ * Reads the agent's stream until its result. The turn is marked finished before the first await, so
+ * a send() that races the result gets null instead of a message nobody will read.
+ *
+ * A message pushed in the turn's last moments is already in the CLI's hands when the result
+ * arrives, and the CLI runs it as its own turn right after, in the process the hub is about to
+ * close. Calling it undelivered then sends it again, and the model answers it twice. So a result
+ * with messages still pending (not cancelled: a stop is not read past) ends the CLI's input and the
+ * stream is read on, taking only the delivery frames: a message the CLI starts is delivered, and
+ * what it never starts by the time the stream ends, or goes quiet for the stall limit, is the
+ * undelivered list. The extra turn's own events are not streamed; the transcript holds it.
+ */
 const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> => {
-  for await (const m of response) {
-    run.watch.note(m);
-    if (m.type === 'result') {
-      run.control.finish();
-      const undelivered = [...run.pending].map(([id, text]) => ({ id, text }));
-      run.pending.clear();
-      return finishTurn(m, run, undelivered);
+  let ended: SDKResultMessage | null = null;
+  // Once the result has come with messages pending, the stream going quiet for the stall limit
+  // closes the CLI, which ends the loop below.
+  const quiet: { timer: ReturnType<typeof setTimeout> | undefined } = { timer: undefined };
+  const listen = (): void => {
+    clearTimeout(quiet.timer);
+    if (run.drainIdleMs > 0) quiet.timer = setTimeout(() => response.close(), run.drainIdleMs);
+  };
+  try {
+    for await (const m of response) {
+      if (ended !== null) {
+        listen();
+        if (isCommandLifecycle(m)) trackDelivery(m, run);
+        else if (m.type === 'result' && run.pending.size === 0) break;
+        continue;
+      }
+      run.watch.note(m);
+      if (m.type === 'result') {
+        run.control.finish();
+        ended = m;
+        if (run.pending.size === 0 || isCancelledResult(m)) break;
+        run.closeInput();
+        listen();
+        continue;
+      }
+      if (isCommandLifecycle(m)) {
+        trackDelivery(m, run);
+        continue;
+      }
+      // the plan's usage windows, reported on every request of a subscription run (planLimits.ts)
+      if (m.type === 'rate_limit_event') {
+        notePlanLimits(run.session.accountId, m.rate_limit_info);
+        continue;
+      }
+      run.models.note(m);
+      run.requests.note(m);
+      run.tools.note(m);
+      // only raw API stream events from the main loop carry live deltas and usage
+      if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
+      run.context.handle(m.event);
+      run.requests.handle(m.event);
+      const used = run.context.used();
+      if (used !== null) run.watch.context(used);
+      run.stream.handle(m.event);
     }
-    if (isCommandLifecycle(m)) {
-      trackDelivery(m, run);
-      continue;
-    }
-    // the plan's usage windows, reported on every request of a subscription run (planLimits.ts)
-    if (m.type === 'rate_limit_event') {
-      notePlanLimits(run.session.accountId, m.rate_limit_info);
-      continue;
-    }
-    run.models.note(m);
-    run.requests.note(m);
-    run.tools.note(m);
-    // only raw API stream events from the main loop carry live deltas and usage
-    if (m.type !== 'stream_event' || m.parent_tool_use_id !== null) continue;
-    run.context.handle(m.event);
-    run.requests.handle(m.event);
-    const used = run.context.used();
-    if (used !== null) run.watch.context(used);
-    run.stream.handle(m.event);
+  } catch (error) {
+    // a CLI closed while it finished the messages it held ends the read; the turn's result is in hand
+    if (ended === null) throw error;
+  } finally {
+    clearTimeout(quiet.timer);
   }
-  throw new TurnError('The query ended without a result message');
+  if (ended === null) throw new TurnError('The query ended without a result message');
+  const undelivered = [...run.pending].map(([id, text]) => ({ id, text }));
+  run.pending.clear();
+  return finishTurn(ended, run, undelivered);
 };
 
 // The caller mints the id, so an existing row may belong to another account. Refused before the
@@ -554,7 +593,8 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * a toolUse and a toolResult for each tool call of the main conversation (toolEvents.ts),
  * a context event after every API call, a messageDelivered for each send() the model picks up (and
  * for each carried message once the first message starts, see ExecuteExtras.carried, then for the
- * first message itself),
+ * first message itself; a send() the CLI starts only after the turn's result is reported too, and
+ * the turn ends once the CLI has finished it, see readStream),
  * then context, cost, a turnNotice when the CLI stopped a request with its safety classifier or
  * the turn ran on another model than asked for (turnNotice.ts), one when a request missed the
  * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the turn's result is
@@ -655,6 +695,8 @@ export const startTurn = (
         tools: createToolTracker(emit),
         hubSent,
         stalled: () => stalled,
+        closeInput: input.close,
+        drainIdleMs: limits.stallSeconds * 1000,
       });
       emit({
         type: 'turnEnd',

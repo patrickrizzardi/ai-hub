@@ -465,6 +465,61 @@ describe('the messages a turn reports delivered', () => {
     }
   });
 
+  // High tier (delivery idempotency: a message must reach the model exactly once). Bug caught: a
+  // message pushed while the turn was ending, which the CLI then ran as its own turn after the
+  // result, was also listed undelivered and sent again, so the model answered it twice and each
+  // hub notice (a change approved, a card moved) woke the agent again in a loop (seen live: one
+  // approval notice delivered up to six times, a paid turn each). A message the CLI never started
+  // is still the hub's to carry.
+  test.each([
+    { name: 'started after the result', started: [0], carried: [1] },
+    { name: 'several, all started after the result', started: [0, 1], carried: [] },
+    { name: 'never started, the CLI ends with its input', started: [], carried: [0, 1] },
+  ])('a message pushed as the turn ends is delivered once: $name', async ({ started, carried }) => {
+    const late = ['first late notice', 'second late notice'];
+    const ids: Array<string> = [];
+    let openingId = '';
+    let turn: Turn | null = null;
+    scripted = async function* (prompt) {
+      const first = await prompt.next();
+      if (first.done === true) return;
+      openingId = first.value.uuid ?? '';
+      yield init(SONNET_5_5);
+      yield lifecycle(openingId, 'started');
+      for (const text of late) ids.push(turn?.send(text) ?? '');
+      for (const id of ids) yield lifecycle(id, 'queued');
+      yield result({ modelUsage: { [SONNET_5_5]: used() } });
+      // the hub ends the CLI's input after the result; the CLI runs what it already holds first
+      for (const index of started) {
+        yield lifecycle(ids[index] ?? '', 'started');
+        yield lifecycle(ids[index] ?? '', 'completed');
+        yield result({ modelUsage: { [SONNET_5_5]: used() } });
+      }
+      while ((await prompt.next()).done !== true) {
+        // drains the channel to its end
+      }
+    };
+    try {
+      const events: Array<SessionEvent> = [];
+      turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+        emit: (event) => events.push(event),
+      });
+      const ended = await turn.done;
+      expect(ended.undelivered).toEqual(
+        carried.map((index) => ({ id: ids[index] ?? '', text: late[index] ?? '' })),
+      );
+      expect(
+        events.flatMap((event) => (event.type === 'messageDelivered' ? [event.id] : [])),
+      ).toEqual([openingId, ...started.map((index) => ids[index] ?? '')]);
+      expect(events.at(-1)).toMatchObject({
+        type: 'turnEnd',
+        undelivered: carried.map((index) => ids[index]),
+      });
+    } finally {
+      scripted = null;
+    }
+  });
+
   // Medium tier (a bug seen live). Bug caught: a cancel made while the CLI was still starting (an
   // interrupt arriving a second after the turn it stops began) sent before the CLI had taken the
   // turn's first message, where it is lost and the turn runs to its end, instead of being held
