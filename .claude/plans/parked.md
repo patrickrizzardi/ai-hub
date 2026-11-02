@@ -1512,3 +1512,19 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   moved into it. Fix: read the account from the destination project in the move and write it on the
   session row with the project, and say so in the tool's answer.
 - **Trigger** — A second Claude account, or any project given an account of its own.
+
+## A usage counter that reads low restarts every counter of its family
+
+- **What** — `recordUsage` (`server/modules/claude/usage.ts`) treats a result as a restarted process
+  when any one counter of a family reports less than its baseline, and then stores every counter of
+  that family as reported, including the ones that did not go down. A counter that falls alone (the
+  CLI reports no `thinkingTokens` after an older version's baseline held some) records the other
+  counters' whole running totals as one turn's usage.
+- **Why deferred** — No result has been seen where one counter falls and the others do not; the
+  cases known are a zeroed crash result and a `/clear`, where all of them fall. A per-counter
+  fallback would take a lone dip in `thinkingTokens` or `webSearchRequests` for a real count and
+  hide a true restart in which only some counters are non-zero.
+- **Cost later** — A family's row overstates cost by the baseline's size on the one result that
+  trips it, once per occurrence; the first one is found only by a usage total that looks too high.
+- **Trigger** — A usage row for a session whose cost is above the CLI's own `cost-state` total, or a
+  CLI release that changes which counters `modelUsage` carries.

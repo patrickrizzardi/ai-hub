@@ -78,14 +78,29 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const num = (value: unknown): number => (typeof value === 'number' ? value : 0);
 
+// Model usages summed per family. Several model ids can share a family (an alias and its full id).
+// An id naming no family throws, or is left out when lenient.
+const totalsByFamily = (usages: Iterable<[string, ModelUsage]>, lenient: boolean): Baseline => {
+  const totals: Baseline = new Map();
+  for (const [modelId, u] of usages) {
+    try {
+      const family = modelFamily(u.canonicalModel ?? modelId);
+      totals.set(family, add(totals.get(family) ?? zero(), fromModelUsage(u)));
+    } catch (error) {
+      if (!lenient) throw error;
+    }
+  }
+  return totals;
+};
+
 // The totals a transcript's last cost-state entry holds. The CLI writes a cost-state entry after a
 // turn, with the same per-model shape a result's modelUsage has, and a resumed process starts
 // counting from the last one it finds. A model id naming no family is left out: the result that
 // carries the same id is refused by modelFamily, which is where that is reported.
 export const baselineFrom = (entries: ReadonlyArray<SessionStoreEntry> | null): Baseline => {
-  const baseline: Baseline = new Map();
+  const usages: Array<[string, ModelUsage]> = [];
   const last = entries?.findLast((entry) => entry.type === 'cost-state');
-  if (last === undefined || !isRecord(last['modelUsage'])) return baseline;
+  if (last === undefined || !isRecord(last['modelUsage'])) return new Map();
   for (const [modelId, raw] of Object.entries(last['modelUsage'])) {
     if (!isRecord(raw)) continue;
     const u: ModelUsage = {
@@ -102,25 +117,14 @@ export const baselineFrom = (entries: ReadonlyArray<SessionStoreEntry> | null): 
         ? { canonicalModel: raw['canonicalModel'] }
         : {}),
     };
-    try {
-      const family = modelFamily(u.canonicalModel ?? modelId);
-      baseline.set(family, add(baseline.get(family) ?? zero(), fromModelUsage(u)));
-    } catch {
-      continue;
-    }
+    usages.push([modelId, u]);
   }
-  return baseline;
+  return totalsByFamily(usages, true);
 };
 
 // A result's cumulative modelUsage, summed per family.
-const reportedTotals = (result: SDKResultMessage): Baseline => {
-  const reported: Baseline = new Map();
-  for (const [modelId, u] of Object.entries(result.modelUsage)) {
-    const family = modelFamily(u.canonicalModel ?? modelId);
-    reported.set(family, add(reported.get(family) ?? zero(), fromModelUsage(u)));
-  }
-  return reported;
-};
+const reportedTotals = (result: SDKResultMessage): Baseline =>
+  totalsByFamily(Object.entries(result.modelUsage), false);
 
 export interface UsageTracker {
   // the store to give the CLI process, which notes the transcript it is handed
@@ -139,23 +143,35 @@ export interface UsageTracker {
  * of seconds after its result, so a process started right behind another loads the transcript
  * before that entry exists and counts from the one before it. A process can yield several
  * results (a message pushed in its last moments is run as a turn of its own), each cumulative
- * over the process, so every result after the first counts from the one before it. Every result of
- * the process goes through record, in order.
+ * over the process, so every result after the first counts from the one before it, and advances
+ * only the families it reports. The baseline is the first load of the main transcript: a later
+ * load (the process re-reading its transcript) would hold entries newer than the totals it counts
+ * from. Calls to record run one after another in the order made, so two overlapping calls cannot
+ * both count from the same baseline.
  */
 export const trackUsage = (store: SessionStore): UsageTracker => {
   let baseline: Baseline = new Map();
+  let loaded = false;
+  let queue: Promise<unknown> = Promise.resolve();
   return {
     store: {
       ...store,
       load: async (key) => {
         const entries = await store.load(key);
-        if ((key.subpath ?? '') === '') baseline = baselineFrom(entries);
+        if ((key.subpath ?? '') === '' && !loaded) {
+          loaded = true;
+          baseline = baselineFrom(entries);
+        }
         return entries;
       },
     },
     record: async (result, session) => {
-      const recorded = await recordUsage(result, session, baseline);
-      baseline = reportedTotals(result);
+      const recorded = queue.then(async () => {
+        const turn = await recordUsage(result, session, baseline);
+        baseline = new Map([...baseline, ...reportedTotals(result)]);
+        return turn;
+      });
+      queue = recorded.catch(() => undefined);
       return recorded;
     },
   };

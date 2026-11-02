@@ -171,14 +171,17 @@ describe('the row a result is recorded as', () => {
   // High tier (idempotency of a retried write). Bug caught: a retried write of the same result
   // adding its share a second time.
   test('a result written twice is recorded once', async () => {
-    const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
+    const { trackUsage } = await import('../modules/claude/usage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
     const { default: Usage } = await import('../database/models/Usage');
     const sessionId = await newSession();
     const [{ handed, reported }] = incident as [Step];
+    await sessionStore.append({ projectKey: 'p', sessionId }, [costState(handed as Totals)]);
+    const tracked = trackUsage(sessionStore);
+    await tracked.store.load({ projectKey: 'p', sessionId });
     const result = resultOf(reported);
-    const baseline = baselineFrom([costState(handed as Totals)]);
-    await recordUsage(result, { id: sessionId, accountId }, baseline);
-    const again = await recordUsage(result, { id: sessionId, accountId }, baseline);
+    await tracked.record(result, { id: sessionId, accountId });
+    const again = await tracked.record(result, { id: sessionId, accountId });
     expect(again.totalMicros).toBe(8_158);
     expect(await Usage.count({ where: { sessionId } })).toBe(1);
   });
@@ -193,7 +196,8 @@ describe('the results of one CLI process', () => {
 
   // High tier (money). Bug caught: the baseline taken from the first cost-state entry of the
   // transcript (or from an entry that is not a cost-state), or a subagent transcript replacing the
-  // main one's, each of which shifts every row of the process by an old turn's worth.
+  // main one's, or a reload of the transcript replacing the baseline, each of which shifts every
+  // row of the process by an old turn's worth.
   test('count from the last cost-state of the main transcript the store handed over', async () => {
     const { trackUsage } = await import('../modules/claude/usage');
     const { sessionStore } = await import('../modules/claude/sessionStore');
@@ -214,6 +218,11 @@ describe('the results of one CLI process', () => {
     ]);
     await tracked.store.load({ projectKey: 'p', sessionId });
     await tracked.store.load({ projectKey: 'p', sessionId, subpath: 'subagents/a' });
+    // a reload after the process has run holds newer totals than the ones it counts from
+    await sessionStore.append({ projectKey: 'p', sessionId }, [
+      costState({ cost: 611_499, cacheRead: 1_052_970, output: 27_933 }),
+    ]);
+    await tracked.store.load({ projectKey: 'p', sessionId });
     const [{ reported }] = incident.slice(1) as [Step];
     await tracked.record(resultOf(reported), { id: sessionId, accountId });
     expect(await recordedCosts(sessionId)).toEqual([7_816]);
@@ -236,10 +245,34 @@ describe('the results of one CLI process', () => {
       resultOf({ cost: 611_499, cacheRead: 1_052_970, output: 27_933 }),
       session,
     );
+    // a result naming no model advances no family
+    await tracked.record(
+      { ...resultOf({ cost: 0, cacheRead: 0, output: 0 }), modelUsage: {} },
+      session,
+    );
     await tracked.record(
       resultOf({ cost: 619_492, cacheRead: 1_110_158, output: 28_074 }),
       session,
     );
+    expect(await recordedCosts(sessionId)).toEqual([7_816, 7_993]);
+  });
+
+  // High tier (money). Bug caught: two results handed to record before the first is written both
+  // counting from the same baseline, so the second repeats the first's share.
+  test('record overlapping calls one after another', async () => {
+    const { trackUsage } = await import('../modules/claude/usage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const sessionId = await newSession();
+    const tracked = trackUsage(sessionStore);
+    await sessionStore.append({ projectKey: 'p', sessionId }, [
+      costState({ cost: 603_683, cacheRead: 995_988, output: 27_804 }),
+    ]);
+    await tracked.store.load({ projectKey: 'p', sessionId });
+    const session = { id: sessionId, accountId };
+    await Promise.all([
+      tracked.record(resultOf({ cost: 611_499, cacheRead: 1_052_970, output: 27_933 }), session),
+      tracked.record(resultOf({ cost: 619_492, cacheRead: 1_110_158, output: 28_074 }), session),
+    ]);
     expect(await recordedCosts(sessionId)).toEqual([7_816, 7_993]);
   });
 });
