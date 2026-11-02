@@ -1261,14 +1261,18 @@
 
 ## Task board: review leftovers
 
-- **What** — The end-of-task gate's in-memory `asked` map (`sessions/boardWake.ts`) and the
-  `watchWakes` map (`sessions/reports.ts`) are never cleared for a deleted session; an entry stays
-  until the process restarts.
-- **Why deferred** — An entry is a few numbers per session, and no session-delete path exists to
-  hang the cleanup on.
-- **Cost later** — Slow growth in process memory on a long-running hub; the fix is one `delete` per
-  map from the deletion path, or an expiry.
-- **Trigger** — Session deletion work, or a memory profile showing either map.
+- **What** — The end-of-task gate's in-memory `asked` map (`sessions/boardWake.ts`) keeps a deleted
+  session's entry until the process restarts, when the session was deleted between the gate's ask and
+  that run's settle and never settles again. `watchWakes` (`sessions/reports.ts`) is not a leak: every
+  settle takes or deletes its entry.
+- **Why deferred** — No session-end or session-delete hook exists to hang the cleanup on: a session
+  is deleted only by the database cascade of its agent or project (`deleteAgent`, `deleteProject`),
+  which tells no module. An entry is a few numbers, and a deleted session's next settle, which holds no
+  card, forgets it.
+- **Cost later** — Slow growth in process memory on a long-running hub; the fix is one `delete` from
+  the first session-delete path the app gets (or an app-level delete of an agent's or project's
+  sessions), not a timer.
+- **Trigger** — The first app-level session delete path, or a memory profile showing the map.
 
 - **What** — Card titles and move reasons written by any agent that may edit a card reach the
   sessions watching it inside a hub message (`boardWakeMessage`). That is a cross-agent injection
