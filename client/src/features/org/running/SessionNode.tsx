@@ -54,6 +54,25 @@ const surface = (state: RunState, selected: boolean): string => {
   );
 };
 
+/*
+ * The motion round a node's edge (docs/mockups/running-alive.html): a light circles a working
+ * session, a ring breathes round one that wants you. The orbit is a rotating cone of colour seen
+ * through a 1.5px ring mask, so the node's own fill, hover and selection stay visible beneath it;
+ * the breath is a ring just outside the edge. Both are decoration: rotation and opacity only, no
+ * pointer events, and hidden under reduced motion so the node falls back to its still look.
+ */
+const orbit =
+  "pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit] bg-[color-mix(in_srgb,var(--c)_28%,transparent)] p-[1.5px] [mask-clip:content-box,border-box] [mask-composite:exclude] [mask-image:linear-gradient(#000_0_0),linear-gradient(#000_0_0)] before:absolute before:top-1/2 before:left-1/2 before:aspect-square before:w-[220%] before:-translate-1/2 before:bg-[conic-gradient(from_0deg,transparent_0_62%,var(--c)_100%)] before:content-[''] motion-reduce:hidden";
+const breath =
+  'pointer-events-none absolute -inset-px rounded-[calc(var(--radius-control)+1px)] border border-(--c) opacity-[0.12] shadow-[0_0_14px_1px_color-mix(in_srgb,var(--c)_50%,transparent)] group-focus-visible:hidden motion-reduce:hidden';
+
+const edges: Partial<Record<RunState, string>> = {
+  run: cx(orbit, '[--c:var(--color-acc)] before:animate-orbit'),
+  wait: cx(orbit, '[--c:var(--color-acc-deep)] before:animate-orbit-slow'),
+  need: cx(breath, '[--c:var(--color-warn)] animate-breathe-fast'),
+  stall: cx(breath, '[--c:var(--color-crit)] animate-breathe'),
+};
+
 export interface SessionNodeProps {
   readonly id: string;
   /** The agent's name. */
@@ -99,6 +118,7 @@ export const SessionNode = ({
   onSelect,
 }: SessionNodeProps): ReactElement => {
   const finished = isFinished(state);
+  const edge = edges[state];
   const select = (): void => onSelect?.(id);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     if (event.key === 'Enter' || event.key === ' ') {
@@ -119,7 +139,7 @@ export const SessionNode = ({
       onKeyDown={onKeyDown}
       style={at === undefined ? undefined : { left: at.x, top: at.y, width: at.w, height: at.h }}
       className={cx(
-        'z-[2] grid content-start gap-[5px] rounded-control px-[11px] pt-[9px] pb-2 outline-none focus-visible:ring-1 focus-visible:ring-acc',
+        'group z-[2] grid content-start gap-[5px] rounded-control px-[11px] pt-[9px] pb-2 outline-none focus-visible:ring-1 focus-visible:ring-acc',
         at === undefined ? 'relative w-[260px] max-w-full justify-self-start' : 'absolute',
         onSelect === undefined ? 'cursor-default' : 'cursor-pointer',
         surface(state, selected),
@@ -129,6 +149,7 @@ export const SessionNode = ({
         arrived && 'animate-node-in',
       )}
     >
+      {edge === undefined ? null : <span aria-hidden="true" className={edge} />}
       <div className="flex h-[15px] min-w-0 items-center gap-[7px]">
         <SessionGlyph state={state} />
         <b className="min-w-0 flex-1 truncate text-ui leading-[1.15] font-medium tracking-[-0.005em]">
