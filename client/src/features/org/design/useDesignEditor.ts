@@ -9,7 +9,7 @@ import type { Drawing, DrawingScene, LineVerdict, OWNER } from '../logic/chart';
 import { drawingOf, sceneOf, touchedBy } from '../logic/chart';
 import type { EditorCore, End, Linking, Refusal, Spot, Toast } from './editorCore';
 import { membersOf, reconcileSelection, selectionOf } from './editorCore';
-import type { InspectorActions, SeatInfo, Selection } from './Inspector';
+import type { InspectorActions, LineTarget, SeatInfo, Selection } from './Inspector';
 import type { HandleSide } from './SeatNode';
 import { useEditActions } from './useEditActions';
 import { useLineDraw } from './useLineDraw';
@@ -50,10 +50,12 @@ export interface DesignEditor {
   readonly addSeat: (agent: Agent) => void;
   readonly makeConsult: () => void;
   readonly dismissRefusal: () => void;
-  readonly removeLine: (lineId: number) => Promise<void>;
-  readonly removeOwnerLine: (ownerLineId: number) => Promise<void>;
   readonly cancelRemove: () => void;
   readonly confirmRemoveSeat: () => Promise<string | null>;
+  /** The line whose removal waits on the confirm, if any. */
+  readonly removingLine: LineTarget | null;
+  readonly cancelRemoveLine: () => void;
+  readonly confirmRemoveLine: () => Promise<string | null>;
 }
 
 /** What the side column shows of each seat: its agent's name, model and description. */
@@ -213,9 +215,10 @@ export const useDesignEditor = (
     addSeat: edit.addSeat,
     makeConsult: draw.makeConsult,
     dismissRefusal: () => setRefusal(null),
-    removeLine: edit.removeLine,
-    removeOwnerLine: edit.removeOwnerLine,
     cancelRemove: edit.cancelRemove,
     confirmRemoveSeat: edit.confirmRemoveSeat,
+    removingLine: edit.removingLine,
+    cancelRemoveLine: edit.cancelRemoveLine,
+    confirmRemoveLine: edit.confirmRemoveLine,
   };
 };
