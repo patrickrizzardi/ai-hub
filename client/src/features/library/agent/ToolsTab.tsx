@@ -39,6 +39,18 @@ const groupCheck = (on: number, total: number): CheckState => {
 
 const sourceLabel = { builtin: 'built-in', custom: 'custom' } as const;
 
+/** Why a group whose every tool is locked cannot change: each tool is held by the Board tab or by the org lines. */
+const lockedGroupTip = (group: ToolGroup, held: HeldTools): string => {
+  const byBoard = group.tools.some((tool) => held.has(tool.name));
+  if (!byBoard) {
+    return hubToolLockTip;
+  }
+  const byLines = group.tools.some((tool) => !held.has(tool.name));
+  return byLines
+    ? 'The org lines and the Board tab hold every tool in this group ticked, so its box cannot change.'
+    : 'The Board tab holds every tool in this group ticked, so its box cannot change.';
+};
+
 const toggleTip = (on: boolean): string =>
   on ? 'Attached. Untick to detach it.' : 'Not attached. Tick to attach it.';
 
@@ -206,14 +218,7 @@ export const ToolsTab = ({
           const free = group.tools.filter((tool) => !isLocked(tool.name));
           const freeOn = free.filter((tool) => isOn(tool.name)).length;
           const lockedGroup = free.length === 0;
-          // every tool here is locked, each by the Board tab (held) or else by the org lines
-          const heldByBoard = group.tools.some((tool) => held.has(tool.name));
-          const heldByLines = group.tools.some((tool) => !held.has(tool.name));
-          const groupLockTip = !heldByBoard
-            ? hubToolLockTip
-            : heldByLines
-              ? 'The org lines and the Board tab hold every tool in this group ticked, so its box cannot change.'
-              : 'The Board tab holds every tool in this group ticked, so its box cannot change.';
+          const groupLockTip = lockedGroupTip(group, held);
           const open = !closed.has(key);
           return (
             <div key={key} role="rowgroup" aria-label={group.label} className="contents">
