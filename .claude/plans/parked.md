@@ -1450,3 +1450,19 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Why deferred** — Wording only; every claim can be recovered from the code it points at.
 - **Cost later** — An agent misreading reach as read access; minutes to fix.
 - **Trigger** — The next edit to readAgent.ts or boardHeldTools.
+
+## The project board lives on the project page, not on a project switch in /board
+
+- **What** — Patrick's brief for the task board mockups asked for the board inside the project page
+  ("how the project page splits: org flow chart beside the board, with chat and activity moved to
+  their own sub page"). That reached neither `board-decisions.md` nor the build: a project's board is
+  `/board?project=<id>`, picked from a project switch on the board page. On 2 Nov he asked for it on
+  the project page, and parked the move until that page is built. The global board stays at `/board`.
+- **Why deferred** — The hub has no project page route yet; building one only to hold the board would
+  be a stub page designed without its own approved mockup (`docs/mockups/project-page.html` is the
+  approved direction to build it from).
+- **Cost later** — Small: `BoardPage` already reads its project from the URL, so the project page
+  mounts the same board with the project fixed and the switch hidden. Until then a project's board is
+  one click away on /board instead of on its project.
+- **Trigger** — The project page's build starting, which Patrick named as the next work after the
+  board and Library settings are wrapped up.
