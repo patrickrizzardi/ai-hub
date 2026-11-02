@@ -1,5 +1,5 @@
 <title>Running chart motion</title>
-<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:viewport-fit-sides" content="cover" />
 <style>
   /* Layout: the same six session nodes twice, today and with motion, so the eye compares the
      motion and nothing else. Colours are the app's own tokens (client/src/styles/index.css). The
@@ -22,7 +22,9 @@
     --font-ui: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   }
-  * { box-sizing: border-box; }
+  * {
+    box-sizing: border-box;
+  }
   body {
     margin: 0;
     background: var(--bg);
@@ -32,96 +34,316 @@
     padding-left: max(16px, env(safe-area-inset-left, 0px));
     padding-right: max(16px, env(safe-area-inset-right, 0px));
   }
-  main { max-width: 980px; margin: 0 auto; display: grid; gap: 28px; }
-  h1 { font-size: 20px; margin: 0 0 6px; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
-  h2 { font-size: 15px; margin: 0; font-weight: 600; }
-  p { margin: 0; color: var(--dim); max-width: 68ch; }
-  .head { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
-  .head > div { min-width: 0; }
-  button {
-    font: inherit; color: var(--fg); background: var(--surface-2);
-    border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; cursor: pointer;
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    display: grid;
+    gap: 28px;
   }
-  button:focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
-  button[aria-pressed='true'] { border-color: var(--acc); }
+  h1 {
+    font-size: 20px;
+    margin: 0 0 6px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  h2 {
+    font-size: 15px;
+    margin: 0;
+    font-weight: 600;
+  }
+  p {
+    margin: 0;
+    color: var(--dim);
+    max-width: 68ch;
+  }
+  .head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 24px;
+    align-items: end;
+    justify-content: space-between;
+  }
+  .head > div {
+    min-width: 0;
+  }
+  button {
+    font: inherit;
+    color: var(--fg);
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 7px 12px;
+    cursor: pointer;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--acc);
+    outline-offset: 1px;
+  }
+  button[aria-pressed='true'] {
+    border-color: var(--acc);
+  }
 
-  .band { display: grid; gap: 12px; padding: 16px; background: var(--region); border: 1px solid var(--line); border-radius: 8px; }
-  .band header { display: grid; gap: 4px; }
-  .tag { font: 11px/1 var(--font-mono); color: var(--faint); text-transform: uppercase; letter-spacing: 0.08em; }
-  .nodes { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .band {
+    display: grid;
+    gap: 12px;
+    padding: 16px;
+    background: var(--region);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+  .band header {
+    display: grid;
+    gap: 4px;
+  }
+  .tag {
+    font: 11px/1 var(--font-mono);
+    color: var(--faint);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .nodes {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 14px;
+  }
 
   /* ---- the node, as the app draws it today ---- */
   .node {
-    --c: transparent; --fill: var(--surface); --t: 2.4s;
-    position: relative; display: grid; align-content: start; gap: 5px; min-width: 0;
-    padding: 9px 11px 8px; border-radius: 6px; background: var(--fill);
+    --c: transparent;
+    --fill: var(--surface);
+    --t: 2.4s;
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: 5px;
+    min-width: 0;
+    padding: 9px 11px 8px;
+    border-radius: 6px;
+    background: var(--fill);
     box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
   }
-  .node > * { position: relative; z-index: 2; }
-  .row1 { display: flex; align-items: center; gap: 7px; height: 15px; min-width: 0; }
-  .row1 b { flex: 1; min-width: 0; font-weight: 500; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .age { font: 11px/1 var(--font-mono); color: var(--faint); }
-  .lead { font-size: 10px; padding: 1px 5px; border-radius: 3px; background: var(--surface-2); color: var(--dim); }
-  .title { height: 32px; overflow: hidden; color: var(--dim); font-size: 12px; line-height: 1.35; }
-  .row3 { display: flex; justify-content: space-between; gap: 8px; font: 10.5px/1 var(--font-mono); color: var(--faint); white-space: nowrap; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; flex: none; }
+  .node > * {
+    position: relative;
+    z-index: 2;
+  }
+  .row1 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 15px;
+    min-width: 0;
+  }
+  .row1 b {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .age {
+    font: 11px/1 var(--font-mono);
+    color: var(--faint);
+  }
+  .lead {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--surface-2);
+    color: var(--dim);
+  }
+  .title {
+    height: 32px;
+    overflow: hidden;
+    color: var(--dim);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .row3 {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    font: 10.5px/1 var(--font-mono);
+    color: var(--faint);
+    white-space: nowrap;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: currentColor;
+    flex: none;
+  }
 
   /* Running: steady cyan. Waiting on another agent: the same orbit, slower and dim.
      Needs you: amber, fast. Stalled: red, slower than needs-you; its dashed amber edge stays. */
-  .node[data-state='run'] { --c: var(--acc); --t: 2.4s; }
-  .node[data-state='run'] .dot { color: var(--acc); animation: pulse-dot 2s ease-in-out infinite; }
-  .node[data-state='need'] { --c: var(--warn); --t: 1.3s; --fill: color-mix(in srgb, var(--warn) 10%, var(--surface)); }
-  .node[data-state='need'] .dot { color: var(--warn); animation: pulse-dot 2s ease-in-out infinite; }
-  .node[data-state='wait'] { --c: var(--acc-deep); --t: 4.4s; }
-  .node[data-state='wait'] .dot { color: var(--acc-deep); }
-  .node[data-state='stall'] { --c: var(--crit); --t: 2.6s; }
-  .node[data-state='stall'] .dot { color: var(--warn); }
-  .node[data-state='stall']::after {
-    content: ''; position: absolute; inset: 0; border-radius: 6px; border: 1px dashed var(--warn); pointer-events: none;
+  .node[data-state='run'] {
+    --c: var(--acc);
+    --t: 2.4s;
   }
-  .node[data-state='fail'] { background: color-mix(in srgb, var(--crit) 8%, var(--surface)); box-shadow: inset 0 0 0 1px rgb(242 85 90 / 0.7); }
-  .node[data-state='fail'] .dot { color: var(--crit); }
-  .node[data-state='done'] { opacity: 0.55; }
-  .node[data-state='done'] .dot { color: var(--ok); }
-  @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+  .node[data-state='run'] .dot {
+    color: var(--acc);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  .node[data-state='need'] {
+    --c: var(--warn);
+    --t: 1.3s;
+    --fill: color-mix(in srgb, var(--warn) 10%, var(--surface));
+  }
+  .node[data-state='need'] .dot {
+    color: var(--warn);
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  .node[data-state='wait'] {
+    --c: var(--acc-deep);
+    --t: 4.4s;
+  }
+  .node[data-state='wait'] .dot {
+    color: var(--acc-deep);
+  }
+  .node[data-state='stall'] {
+    --c: var(--crit);
+    --t: 2.6s;
+  }
+  .node[data-state='stall'] .dot {
+    color: var(--warn);
+  }
+  .node[data-state='stall']::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    border: 1px dashed var(--warn);
+    pointer-events: none;
+  }
+  .node[data-state='fail'] {
+    background: color-mix(in srgb, var(--crit) 8%, var(--surface));
+    box-shadow: inset 0 0 0 1px rgb(242 85 90 / 0.7);
+  }
+  .node[data-state='fail'] .dot {
+    color: var(--crit);
+  }
+  .node[data-state='done'] {
+    opacity: 0.55;
+  }
+  .node[data-state='done'] .dot {
+    color: var(--ok);
+  }
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.35;
+    }
+  }
 
   /* ---- working: orbiting light, a bright arc circles the edge, drawn by a rotating gradient ---- */
   .orbit {
-    position: absolute; inset: 0; border-radius: 6px; overflow: hidden; pointer-events: none; z-index: 1;
+    position: absolute;
+    inset: 0;
+    border-radius: 6px;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 1;
     background: color-mix(in srgb, var(--c) 28%, transparent);
   }
   .orbit::before {
-    content: ''; position: absolute; left: 50%; top: 50%; width: 220%; aspect-ratio: 1; translate: -50% -50%;
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 220%;
+    aspect-ratio: 1;
+    translate: -50% -50%;
     background: conic-gradient(from 0deg, transparent 0 62%, var(--c) 100%);
     animation: spin calc(var(--t) * 1.6) linear infinite;
   }
-  .orbit::after { content: ''; position: absolute; inset: 1.5px; border-radius: 4.5px; background: var(--fill); }
-  @keyframes spin { to { rotate: 360deg; } }
+  .orbit::after {
+    content: '';
+    position: absolute;
+    inset: 1.5px;
+    border-radius: 4.5px;
+    background: var(--fill);
+  }
+  @keyframes spin {
+    to {
+      rotate: 360deg;
+    }
+  }
 
   /* ---- wants you: breathing ring, opacity only ---- */
   .breath {
-    position: absolute; inset: -1px; border-radius: 7px; pointer-events: none; z-index: 1;
+    position: absolute;
+    inset: -1px;
+    border-radius: 7px;
+    pointer-events: none;
+    z-index: 1;
     border: 1px solid var(--c);
     box-shadow: 0 0 14px 1px color-mix(in srgb, var(--c) 50%, transparent);
-    opacity: 0.12; animation: breathe var(--t) ease-in-out infinite;
+    opacity: 0.12;
+    animation: breathe var(--t) ease-in-out infinite;
   }
-  @keyframes breathe { 0%, 100% { opacity: 0.12; } 50% { opacity: 1; } }
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 0.12;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
 
   /* the motion switch: the same state the browser's reduced-motion setting produces */
-  .still *, .still *::before, .still *::after { animation: none !important; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+  .still *,
+  .still *::before,
+  .still *::after {
+    animation: none !important;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation: none !important;
+    }
+  }
 
-  .key { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 14px; font-size: 13px; color: var(--dim); }
-  .key b { color: var(--fg); font-weight: 600; }
-  .notes { display: grid; gap: 6px; font-size: 13px; color: var(--dim); }
-  .notes b { color: var(--fg); font-weight: 600; }
+  .key {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 8px 14px;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .key b {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .notes {
+    display: grid;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--dim);
+  }
+  .notes b {
+    color: var(--fg);
+    font-weight: 600;
+  }
 </style>
 
 <main id="root">
   <div class="head">
     <div>
       <h1>Running chart motion</h1>
-      <p>Today only a dot pulses, so a working agent and a waiting one look the same from across the chart. Below, motion sits around the whole node and the kind of motion tells you the kind of state. A circling light means it is working. A breathing ring means it wants you. Done, failed and stopped stay still.</p>
+      <p>
+        Today only a dot pulses, so a working agent and a waiting one look the same from across the
+        chart. Below, motion sits around the whole node and the kind of motion tells you the kind of
+        state. A circling light means it is working. A breathing ring means it wants you. Done,
+        failed and stopped stay still.
+      </p>
     </div>
     <button id="motion" type="button" aria-pressed="false">Pause motion</button>
   </div>
@@ -138,24 +360,84 @@
   </div>
 
   <div class="notes">
-    <p><b>Red twice.</b> A failed node already has a still red ring, and the stalled node now breathes red. Failed is still and stalled moves, but the colour is shared. If that reads as the same thing, the alternative is a separate orange for stalled.</p>
-    <p><b>Reduced motion.</b> With the browser's reduced-motion setting on, every node falls back to today's static look, which is what the app already does for the pulsing dot.</p>
+    <p>
+      <b>Red twice.</b> A failed node already has a still red ring, and the stalled node now
+      breathes red. Failed is still and stalled moves, but the colour is shared. If that reads as
+      the same thing, the alternative is a separate orange for stalled.
+    </p>
+    <p>
+      <b>Reduced motion.</b> With the browser's reduced-motion setting on, every node falls back to
+      today's static look, which is what the app already does for the pulsing dot.
+    </p>
   </div>
 </main>
 
 <script>
   const SESSIONS = [
-    { name: 'executor', title: 'Window the chat list and memoize rows', state: 'run', age: '14m', cost: '$0.41', label: 'Running', ring: 'orbit' },
-    { name: 'planner', title: 'Waiting on your answer: which layout for the board?', state: 'need', age: '6m', cost: '$0.12', label: 'Needs you', ring: 'breath', lead: true },
-    { name: 'recon', title: 'Reading the transcript module for the brief', state: 'wait', age: '3m', cost: '$0.03', label: 'Waiting on agent', ring: 'orbit' },
-    { name: 'executor', title: 'Run the migration lane against the chain test', state: 'stall', age: '41m', cost: '$0.88', label: 'Stalled', ring: 'breath' },
-    { name: 'code-reviewer', title: 'Grade the diff for correctness and races', state: 'fail', age: '9m', cost: '$0.27', label: 'Failed', ring: null },
-    { name: 'author', title: 'Rewrite the handover notes in the house voice', state: 'done', age: '1h 2m', cost: '$0.19', label: 'Done', ring: null },
+    {
+      name: 'executor',
+      title: 'Window the chat list and memoize rows',
+      state: 'run',
+      age: '14m',
+      cost: '$0.41',
+      label: 'Running',
+      ring: 'orbit',
+    },
+    {
+      name: 'planner',
+      title: 'Waiting on your answer: which layout for the board?',
+      state: 'need',
+      age: '6m',
+      cost: '$0.12',
+      label: 'Needs you',
+      ring: 'breath',
+      lead: true,
+    },
+    {
+      name: 'recon',
+      title: 'Reading the transcript module for the brief',
+      state: 'wait',
+      age: '3m',
+      cost: '$0.03',
+      label: 'Waiting on agent',
+      ring: 'orbit',
+    },
+    {
+      name: 'executor',
+      title: 'Run the migration lane against the chain test',
+      state: 'stall',
+      age: '41m',
+      cost: '$0.88',
+      label: 'Stalled',
+      ring: 'breath',
+    },
+    {
+      name: 'code-reviewer',
+      title: 'Grade the diff for correctness and races',
+      state: 'fail',
+      age: '9m',
+      cost: '$0.27',
+      label: 'Failed',
+      ring: null,
+    },
+    {
+      name: 'author',
+      title: 'Rewrite the handover notes in the house voice',
+      state: 'done',
+      age: '1h 2m',
+      cost: '$0.19',
+      label: 'Done',
+      ring: null,
+    },
   ];
 
   const BANDS = {
     today: { tag: 'Today', head: 'Static node, pulsing dot', moving: false },
-    chosen: { tag: 'With motion', head: 'Circling light for working, breathing ring for wants-you', moving: true },
+    chosen: {
+      tag: 'With motion',
+      head: 'Circling light for working, breathing ring for wants-you',
+      moving: true,
+    },
   };
 
   const nodeHtml = (s, moving) => `
