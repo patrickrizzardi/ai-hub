@@ -7,15 +7,22 @@ import type { RowUpdated } from './types';
 const dateFields = new Set(['createdAt', 'updatedAt']);
 
 /** The kinds whose schemas declare their times as strings already, so their frames are checked as they arrived. */
-const stringTimeKinds = new Set(['session', 'libraryChange']);
+const stringTimeKinds = new Set([
+  'session',
+  'libraryChange',
+  'task',
+  'taskTodo',
+  'taskTodoRemoved',
+  'boardPlan',
+]);
 
 /**
  * Reads one socket frame as a rowUpdated message, or null for anything else the socket sends.
  * The frame is checked against the shared schema, which declares a library row's dates as `Date`;
  * the check runs on a copy with those fields revived, and the message handed back is the frame as
- * it arrived, dates as ISO strings, the same shape as a REST row. A session's and a library
- * change's row declare their times as strings already (Session.ts, LibraryChange.ts), so those are
- * checked as they arrived.
+ * it arrived, dates as ISO strings, the same shape as a REST row. A session's, a library
+ * change's and a board row declare their times as strings already (Session.ts, LibraryChange.ts,
+ * Board.ts), so those are checked as they arrived.
  */
 export const readRowUpdated = (data: unknown): RowUpdated | null => {
   if (typeof data !== 'string') {

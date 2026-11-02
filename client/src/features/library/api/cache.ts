@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
+import { applyBoardPush } from '../../board/api/cache';
 import { applyPushedEntry } from '../../inbox/api/cache';
 import type { Agent, AgentDetailView, Project, Role, RowUpdated, Rule, Runbook } from './types';
 
@@ -153,15 +154,17 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
       // the Inbox owns the requests agents propose; every socket hands them over so none misses one
       applyPushedEntry(client, message.row);
       break;
-    case 'session':
-    case 'planLimits':
     case 'task':
     case 'taskTodo':
     case 'taskTodoRemoved':
     case 'boardPlan':
+      // the board owns its cards, steps and plans; every socket hands them over so none misses one
+      applyBoardPush(client, message);
+      break;
+    case 'session':
+    case 'planLimits':
     default:
-      // the sessions page owns session rows, the top bar the plan meters and the board its cards;
-      // the library holds none of them
+      // the sessions page owns session rows and the top bar the plan meters; the library holds neither
       break;
   }
 };
