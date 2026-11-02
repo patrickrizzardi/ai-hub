@@ -79,8 +79,8 @@ export const ChartPanel = ({
       </div>
       <div className="px-3.5 pb-3.5">
         <InlineNotice boxed tone="info">
-          A chart edit reaches only sessions started afterwards. Sessions already running keep the
-          text they started with.
+          A chart edit reaches a running session with the next message it is sent. Its hub tools
+          change with it.
         </InlineNotice>
       </div>
     </div>

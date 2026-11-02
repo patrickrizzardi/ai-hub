@@ -11,7 +11,6 @@ import { formatAgo, formatUsdMicros } from '@/lib/duration';
 import { GroupLabel, Header } from '../SideHeader';
 import { formatAge, stateInfo } from './runStates';
 import { SessionGlyph } from './SessionGlyph';
-import { StaleMark } from './SessionNode';
 import type { RunState } from './sessionTrees';
 import type { Running, RunningSession } from './useRunning';
 import { pathTo } from './useRunning';
@@ -37,9 +36,7 @@ const whyText = (node: RunningSession, now: number): string => {
   if (node.state === 'fail') {
     return stepLine(node.session, now, undefined, 0);
   }
-  return node.state === 'stall'
-    ? 'Stalled: the hub stopped it'
-    : 'Prompt outdated: started before an edit';
+  return 'Stalled: the hub stopped it';
 };
 
 /* The page's summary while nothing is picked: sessions that want a look, and how many are in each state. */
@@ -53,7 +50,7 @@ const Summary = ({
   const now = useNow();
   const nodes = [...running.sessions.values()];
   const looks = nodes
-    .filter((node) => severity[node.state] !== undefined || node.session.stale)
+    .filter((node) => severity[node.state] !== undefined)
     .sort((a, b) => (severity[b.state] ?? 0) - (severity[a.state] ?? 0));
   const agents = new Set(nodes.map((node) => node.session.agentId));
   const projects = new Set(nodes.flatMap((node) => node.projectId ?? []));
@@ -77,15 +74,7 @@ const Summary = ({
             {looks.map((node) => (
               <ListItem
                 key={node.id}
-                leading={
-                  severity[node.state] === undefined ? (
-                    <span className="grid size-3.5 place-items-center text-dim">
-                      <StaleMark size={14} />
-                    </span>
-                  ) : (
-                    <SessionGlyph state={node.state} />
-                  )
-                }
+                leading={<SessionGlyph state={node.state} />}
                 title={node.agentName}
                 meta={`${running.projectName(node.projectId)} · ${whyText(node, now)}`}
                 trailing={formatAge(now - Date.parse(node.session.createdAt))}
@@ -156,12 +145,6 @@ const Detail = ({
           <>
             <Badge tone={stateTones[node.state]}>{stateInfo[node.state].label}</Badge>
             <Badge mono>{running.projectName(node.projectId)}</Badge>
-            {session.stale ? (
-              <Badge>
-                <StaleMark />
-                prompt outdated
-              </Badge>
-            ) : null}
           </>
         }
         meta={<span title={session.id}>session {session.id.slice(0, 8)}</span>}

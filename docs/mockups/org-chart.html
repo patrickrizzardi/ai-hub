@@ -4216,7 +4216,7 @@
       DD.dirty = false;
       DD.saved = 'just now';
       toast(
-        'Saved as chart revision ' + DD.rev + '. It reaches only sessions started from now on.',
+        'Saved as chart revision ' + DD.rev + '. A running session gets it with its next message.',
         false,
         false,
       );
@@ -4839,15 +4839,9 @@
         ' tok · ' +
         bl.length +
         ' blocks</b></div>' +
-        '<div class="note2"><span>A chart edit reaches only sessions started afterwards. ' +
+        '<div class="note2"><span>A chart edit reaches a running session with its next message. ' +
         (run
-          ? '<b>' +
-            plural(run, 'session') +
-            ' running now</b> keep' +
-            (run > 1 ? '' : 's') +
-            ' the text ' +
-            (run > 1 ? 'they' : 'it') +
-            ' started with.'
+          ? '<b>' + plural(run, 'session') + ' running now</b> will get it.'
           : 'No session of this seat is running now.') +
         '</span></div></div>'
       );
@@ -5098,7 +5092,7 @@
         (free ? ', ' + plural(free, 'seat') + ' unattached' : '') +
         '.</p></div>' +
         '<div class="osb"><div class="empty"><p>Select a seat or a line to edit it here.</p><p>Drag a seat to move it. Drag from its <b style="color:var(--line-delegate);font-weight:500">bottom handle</b> onto another seat to delegate work to it, or from a <b style="color:var(--line-consult);font-weight:500">side handle</b> to consult it.</p></div>' +
-        '<div class="fld" style="border-bottom:0"><div class="note2"><span>A chart edit reaches only sessions started afterwards. Sessions already running keep the text they started with.</span></div></div></div>'
+        '<div class="fld" style="border-bottom:0"><div class="note2"><span>A chart edit reaches a running session with its next message.</span></div></div></div>'
       );
     }
     function inspector() {
@@ -6275,7 +6269,7 @@
       );
     }
     function designFoot() {
-      return '<div class="oclg"><div class="lgr"><em>Rules</em><span class="dim">The editor refuses a delegate line that makes a loop, points back up its own chain or goes past a seat’s cap, and says why. A chart edit reaches only sessions started afterwards.</span></div></div>';
+      return '<div class="oclg"><div class="lgr"><em>Rules</em><span class="dim">The editor refuses a delegate line that makes a loop, points back up its own chain or goes past a seat’s cap, and says why. A chart edit reaches a running session with its next message.</span></div></div>';
     }
     function simBtn() {
       return (

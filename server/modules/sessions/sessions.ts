@@ -3,8 +3,7 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Session from '../../database/models/Session';
 import { SessionsQuerySchema } from '../../../shared/validation/Session';
-import type { SessionTreeEntry, SessionView, StaleItem } from '../../../shared/validation/Session';
-import { getsItem } from '../library/agentLibrary';
+import type { SessionTreeEntry, SessionView } from '../../../shared/validation/Session';
 import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
@@ -20,8 +19,7 @@ import type { RunActivity, WaitReason } from './runState';
  * through REST.
  *
  * Each view carries what the session is doing and how its last run ended (runState.ts), read for
- * all the sessions of one answer in one query, and whether its prompt is stale, read the same way
- * (STALE_SQL). The tree of a session is everything its agents
+ * all the sessions of one answer in one query. The tree of a session is everything its agents
  * dispatched, and what they dispatched in turn, down the parent links (migration 23), with what
  * each session cost on its own and with everything below it.
  *
@@ -37,80 +35,7 @@ const notFound = (): LibraryError => new LibraryError('No such session', 'notFou
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/*
- * What a session's system prompt was built from that has been edited since the session started
- * (shared/validation/Session.ts stale), for many sessions in one query. The prompt holds the agent's
- * definition, its ALWAYS rules and its runbooks' lines (claude/context/composeContext.ts), so those
- * are the candidates; editedAt moves only when that text changes (migration 41), and a session's
- * prompt is fixed at its createdAt. Each candidate rule or runbook comes with the three facts the
- * attach rule reads (by hand, through a role, excluded), so whether the agent gets it is decided by
- * getsItem (library/agentLibrary.ts), the same rule a turn's context is loaded by, not by SQL.
- * Candidates neither attached by hand nor through a role are left out here: getsItem refuses them.
- */
-const STALE_SQL = `
-WITH "s" AS (
-  SELECT "id", "agentId", "userId", "createdAt" FROM "sessions"
-  WHERE "id" IN (:ids) AND "agentId" IS NOT NULL
-), "items" AS (
-  SELECT "s"."id" AS "sessionId", 'agent' AS "kind", 0 AS "rank", "a"."id", "a"."name",
-    true AS "byHand", false AS "viaRole", false AS "excluded"
-  FROM "s" JOIN "agents" AS "a" ON "a"."id" = "s"."agentId"
-  WHERE "a"."editedAt" > "s"."createdAt"
-  UNION ALL
-  SELECT "s"."id", 'rule', 1, "r"."id", "r"."name", "c"."byHand", "c"."viaRole", "c"."excluded"
-  FROM "s" JOIN "rules" AS "r" ON "r"."userId" = "s"."userId"
-    AND "r"."editedAt" > "s"."createdAt" AND "r"."trigger"->>'by' = 'ALWAYS'
-  CROSS JOIN LATERAL (SELECT
-    EXISTS (SELECT 1 FROM "agentRules" AS "h"
-      WHERE "h"."agentId" = "s"."agentId" AND "h"."ruleId" = "r"."id") AS "byHand",
-    EXISTS (SELECT 1 FROM "agentRoles" AS "ar" JOIN "ruleRoles" AS "ir" ON "ir"."roleId" = "ar"."roleId"
-      WHERE "ar"."agentId" = "s"."agentId" AND "ir"."ruleId" = "r"."id") AS "viaRole",
-    EXISTS (SELECT 1 FROM "agentRuleExclusions" AS "x"
-      WHERE "x"."agentId" = "s"."agentId" AND "x"."ruleId" = "r"."id") AS "excluded") AS "c"
-  WHERE "c"."byHand" OR "c"."viaRole"
-  UNION ALL
-  SELECT "s"."id", 'runbook', 2, "b"."id", "b"."name", "c"."byHand", "c"."viaRole", "c"."excluded"
-  FROM "s" JOIN "runbooks" AS "b" ON "b"."userId" = "s"."userId"
-    AND "b"."editedAt" > "s"."createdAt"
-  CROSS JOIN LATERAL (SELECT
-    EXISTS (SELECT 1 FROM "agentRunbooks" AS "h"
-      WHERE "h"."agentId" = "s"."agentId" AND "h"."runbookId" = "b"."id") AS "byHand",
-    EXISTS (SELECT 1 FROM "agentRoles" AS "ar"
-      JOIN "runbookRoles" AS "ir" ON "ir"."roleId" = "ar"."roleId"
-      WHERE "ar"."agentId" = "s"."agentId" AND "ir"."runbookId" = "b"."id") AS "viaRole",
-    EXISTS (SELECT 1 FROM "agentRunbookExclusions" AS "x"
-      WHERE "x"."agentId" = "s"."agentId" AND "x"."runbookId" = "b"."id") AS "excluded") AS "c"
-  WHERE "c"."byHand" OR "c"."viaRole"
-)
-SELECT "sessionId", "kind", "id", "name", "byHand", "viaRole", "excluded" FROM "items"
-ORDER BY "sessionId", "rank", "name", "id"`;
-
-interface StaleRow extends StaleItem {
-  sessionId: string;
-  byHand: boolean;
-  viaRole: boolean;
-  excluded: boolean;
-}
-
-const staleItemsOf = async (sessions: Array<Session>): Promise<Map<string, Array<StaleItem>>> => {
-  const stale = new Map<string, Array<StaleItem>>();
-  if (sessions.length === 0) return stale;
-  const rows = await sequelize.query<StaleRow>(STALE_SQL, {
-    replacements: { ids: sessions.map((session) => session.id) },
-    type: QueryTypes.SELECT,
-  });
-  for (const { sessionId, kind, id, name, byHand, viaRole, excluded } of rows) {
-    if (!getsItem(byHand, viaRole, excluded)) continue;
-    stale.set(sessionId, [...(stale.get(sessionId) ?? []), { kind, id, name }]);
-  }
-  return stale;
-};
-
-const toView = (
-  session: Session,
-  activity: RunActivity | undefined,
-  staleItems: Array<StaleItem>,
-): SessionView => ({
+const toView = (session: Session, activity: RunActivity | undefined): SessionView => ({
   id: session.id,
   title: session.title,
   agentId: session.agentId,
@@ -131,18 +56,11 @@ const toView = (
   runCount: activity?.runCount ?? 0,
   asking: isAsking(session.id),
   mode: session.mode,
-  stale: staleItems.length > 0,
-  staleItems,
 });
 
 const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> => {
-  const [activity, stale] = await Promise.all([
-    runActivity(sessions.map((session) => session.id)),
-    staleItemsOf(sessions),
-  ]);
-  return sessions.map((session) =>
-    toView(session, activity.get(session.id), stale.get(session.id) ?? []),
-  );
+  const activity = await runActivity(sessions.map((session) => session.id));
+  return sessions.map((session) => toView(session, activity.get(session.id)));
 };
 
 // The row of a session the user owns, or notFound. The id is checked for shape first, because the

@@ -295,7 +295,7 @@ const perUseItems = (
 };
 
 // What an agent's breakdown is made from, read: its effective runbooks and rules, its folders, and
-// the line context blocks (the ones a session started with, or those a session started now would
+// the line context blocks (the ones a session was last given, or those a session started now would
 // get from the agent's lines in the chart). scratch: the one folder is a no-project session's
 // scratch folder.
 interface Sources {
@@ -354,7 +354,7 @@ interface Assembly {
   composed: ReturnType<typeof compose>;
   measured: MeasuredTexts;
   // the hub tools the agent's seat is granted (org/reach.ts grantedHubTools), or those a session
-  // started with
+  // was last served
   granted: Array<HubToolName>;
   // what the granted hub tools cost; null when that could not be measured
   hubToolTokens: number | null;
@@ -468,8 +468,8 @@ const assemble = (
 };
 
 // Reads what the breakdown is made from and assembles it. `granted` is the hub tools the agent's
-// seat is granted (org/reach.ts grantedHubTools), or those a session started with. `lineContext` is
-// the blocks a session started with; without it, the blocks a session started now would get from
+// seat is granted (org/reach.ts grantedHubTools), or those a session was last served. `lineContext`
+// is the blocks a session was last given; without it, the blocks a session started now would get from
 // the agent's lines in the chart. `scratchFolder` is the folder of a session started with no
 // project, counted in place of the agent's project folders.
 const buildAssembled = async (

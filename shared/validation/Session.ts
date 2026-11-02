@@ -5,6 +5,20 @@ import { LineContextBlockSchema } from './ContextBreakdown';
 import { RunOutcomeSchema } from './Run';
 
 /*
+ * One item of the library an agent was told of: `key` names it (agent, rule:<id>, runbook:<id>,
+ * line:<kind>), `kind` says what it is, `name` is what the owner calls it, and `hash` is a SHA-256 of
+ * its name and the text sent, so the record says when an item changed without keeping its text.
+ */
+export const LibraryItemSchema = v.object({
+  key: v.string(),
+  kind: v.picklist(['agent', 'rule', 'runbook', 'line']),
+  name: v.string(),
+  hash: v.string(),
+});
+
+export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
+
+/*
  * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
  * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
  * Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
@@ -36,12 +50,20 @@ export const SessionSchema = v.object({
   // Context fill after the latest response: tokens in use, and the model's window size.
   contextTokens: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
   contextWindow: v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0))),
-  // What the hub injected about the agent's org chart lines when the session started (migration
-  // 36); an empty list for a session with none, and for every session from before it.
+  // What the hub last told the agent of its org chart lines (migration 36): the blocks it started
+  // with, replaced whenever a message finds the chart's text changed (server/modules/sessions/
+  // libraryDelivery.ts); an empty list for a session with none, and for every session from before it.
   lineContext: v.array(LineContextBlockSchema),
-  // The hub tools the agent was granted when the session started (migration 38; by its org chart
-  // lines, or by attaching, server/modules/org/reach.ts grantedHubTools); every turn of the session is served these. An empty list for a session with none.
+  // The hub tools the agent was last served (migration 38; by its org chart lines, or by attaching,
+  // server/modules/org/reach.ts grantedHubTools): worked out again at every message, and stored
+  // when it changed. An empty list for a session with none.
   grantedHubTools: v.array(v.picklist(hubTools)),
+  // What the agent was last told of its library (migration 58): its definition, ALWAYS rules,
+  // runbook lines and org chart text, each by a hash of the text sent
+  // (server/modules/claude/context/libraryNote.ts). A message compares the library as it stands with
+  // this and carries what differs. Null for a session from before the migration, until its next
+  // message stores the library as it stands then.
+  deliveredLibrary: v.nullable(v.array(LibraryItemSchema)),
   mode: SessionModeSchema,
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
   // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
@@ -72,6 +94,7 @@ export type SessionCreationAttributes = Optional<
   | 'contextWindow'
   | 'lineContext'
   | 'grantedHubTools'
+  | 'deliveredLibrary'
   | 'mode'
   | 'paused'
   | 'handedOver'
@@ -122,17 +145,13 @@ export type SessionCreationAttributes = Optional<
  *                 with its hub tools and gets its reports
  *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
  *                 dispatcher to approve its back brief
- *  - stale        true when something the session's system prompt was built from has been edited
- *                 since the session started: its agent's definition, the text of one of the
- *                 agent's ALWAYS rules (name or content), or the line of one of its runbooks (name
- *                 or description). The prompt is fixed when a session starts and every later run
- *                 replays it, so a stale session is still running on the old text; a new session
- *                 gets the edit. GLOB and RELEVANCE rules are sent as they are when triggered and
- *                 never make a session stale; neither does attaching or detaching an item, nor any
- *                 other change to the agent (model, tools, name). Judged on what the agent has now:
- *                 an item detached since the session started is not looked at
- *  - staleItems   the items behind stale, empty when it is false: the agent first, then rules, then
- *                 runbooks, each by name. `name` is the item's name now
+ *
+ * A session's library (its agent's definition, ALWAYS rules, runbook lines and org chart text) is
+ * never out of date: the CLI replays the system prompt a session started with, so each message the
+ * hub hands the session carries what changed since the last one as a trailing <library-update> block
+ * (server/modules/sessions/libraryDelivery.ts), and the agent follows it over the older text. An edit
+ * reaches a session on the next message it receives, not before; its tool list is read again for
+ * every turn and its hub tools are worked out again with each message.
  */
 export const sessionStates = ['running', 'waiting', 'idle'] as const;
 
@@ -148,15 +167,6 @@ export type SessionPause = v.InferOutput<typeof SessionPauseSchema>;
 
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
-// One item a session's prompt was built from that has been edited since it started (stale above).
-export const StaleItemSchema = v.object({
-  kind: v.picklist(['rule', 'runbook', 'agent']),
-  id: v.number(),
-  name: v.string(),
-});
-
-export type StaleItem = v.InferOutput<typeof StaleItemSchema>;
-
 // Times as ISO text, as they arrive in JSON.
 export const SessionViewSchema = v.object({
   ...v.omit(SessionSchema, [
@@ -164,6 +174,7 @@ export const SessionViewSchema = v.object({
     'userId',
     'lineContext',
     'grantedHubTools',
+    'deliveredLibrary',
     'paused',
     'handedOver',
     'createdAt',
@@ -178,8 +189,6 @@ export const SessionViewSchema = v.object({
   lastRunAt: v.nullable(v.string()),
   runCount: count,
   asking: v.boolean(),
-  stale: v.boolean(),
-  staleItems: v.array(StaleItemSchema),
 });
 
 export type SessionView = v.InferOutput<typeof SessionViewSchema>;

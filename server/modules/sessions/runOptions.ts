@@ -13,13 +13,14 @@ import { recordRuleInjections } from './ruleInjections';
 /*
  * What one turn of an agent runs with: the agent's own model, effort, tools and definition, in the
  * project directory the launch resolved, under the session's title, plus what the hub injects
- * after the definition (composeContext, whose org chart blocks are the ones the session started
- * with, never read from the chart again), and the hook that sends its glob-triggered rules when it
+ * after the definition (composeContext; a running session's CLI replays the prompt it started
+ * with, so what changed since reaches it as a note with its next message, libraryDelivery.ts),
+ * and the hook that sends its glob-triggered rules when it
  * touches a matching file (globRules). The one place a session's turn is configured. Everything
  * injected is read in one query per kind, as the agent's owner's own rows. Relevance-triggered
  * rules are not part of a turn's options: the hub sends them with the message itself
- * (sessions/relevance.ts). hubTools are the hub's own tools the session was granted when it started
- * (null for none: org/reach.ts grantedHubTools, by its org chart lines or, for an attach-granted
+ * (sessions/relevance.ts). hubTools are the hub's own tools the session is granted now, worked out
+ * again for each message (null for none: org/reach.ts grantedHubTools, by its org chart lines or, for an attach-granted
  * tool, by its name on the agent), already bound to the session (dispatch.ts); `tools` is the
  * agent's other tools plus their names, which lets the CLI run them. Every hub tool name on the
  * agent itself is left out of that list: an attach-granted one it names comes back through the
@@ -40,9 +41,16 @@ export const buildRunOptions = async (
     hubTools,
     lineContext,
     mode,
-  }: { hubTools: HubToolSet | null; lineContext: Array<LineContextBlock>; mode: SessionMode },
+    rows,
+  }: {
+    hubTools: HubToolSet | null;
+    lineContext: Array<LineContextBlock>;
+    mode: SessionMode;
+    // the agent's runbooks and rules when the caller has read them already (loadContextRows)
+    rows?: Awaited<ReturnType<typeof loadContextRows>>;
+  },
 ): Promise<RunOptions> => {
-  const { runbooks, rules } = await loadContextRows(agent);
+  const { runbooks, rules } = rows ?? (await loadContextRows(agent));
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
   const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };

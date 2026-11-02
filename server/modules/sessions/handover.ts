@@ -39,10 +39,11 @@ import { onTurnEnd } from './turns';
  * Who may receive is one rule, refusalOf, which gates the hand-over and lists the receivers alike.
  * The session must be the owner's own work session with no dispatcher, not handed over already. The
  * receiver must be another of the owner's work sessions, not one below the session (it would be its
- * own ancestor), whose agent's seat has a delegate line to the session's agent's seat, and which
- * holds the dispatcher tools: a session's hub tools are fixed when it starts (dispatch.ts), so one
- * started before its agent's lines were drawn could do nothing with what it is handed. A session an
- * agent dispatched has a parent and is refused, so a hand-over is one level deep by construction.
+ * own ancestor), whose agent's seat has a delegate line to the session's agent's seat. That line is
+ * what grants the dispatcher tools, and a session is served its grants again with every message
+ * (dispatch.ts), so the receiver holds them for the message that hands it the session however old
+ * the session is. A session an agent dispatched has a parent and is refused, so a hand-over is one
+ * level deep by construction.
  * A refusal is a 409 whose message says which rule failed; a session or receiver that is not the
  * owner's is the same 404 as one that does not exist. One user's hand-overs and take-backs run one
  * at a time, so two at once cannot both pass the checks and make a loop between them.
@@ -189,9 +190,6 @@ const refusalOf = (
   if (receiver.mode !== 'work') return 'The receiving session is not a work session.';
   if (receiver.agentId === null || !delegators.has(receiver.agentId)) {
     return "The receiving session's agent has no delegate line to this session's agent in the org chart.";
-  }
-  if (!receiver.grantedHubTools.includes('mcp__hub__dispatch_agent')) {
-    return "The receiving session has no dispatcher tools: it started before its agent's delegate lines were drawn. Start a new session of that agent and hand it this one.";
   }
   return null;
 };

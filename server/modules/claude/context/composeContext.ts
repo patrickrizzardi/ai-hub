@@ -17,14 +17,16 @@ import { runbookIndex } from './runbookIndex';
  *   1. runbookIndex (runbookIndex.ts): the agent's runbooks by name and description, no bodies
  *   2. alwaysRules (alwaysRules.ts): the agent's ALWAYS rules, each by name with its full content
  *   3. lineContext (lineContext.ts): the hub's text about the agent's own lines in the org chart,
- *      one piece per block, built once when the session starts and stored with it
+ *      one piece per block, built when the session starts
  *
  * Each is returned wrapped in one XML tag that names it (runbooks, always-rules, and one per line
  * context block), with markdown inside and no nested tags (wrapPart, platformPrompt.ts).
  *
- * All three are fixed for the whole session, and they are the whole system prompt. The two kinds
- * after them are never part of it: they enter the conversation after the stable prefix, once per
- * session each, so sending one never changes the cached prefix these make.
+ * All three are the whole system prompt, and a running session keeps the one it started with (the
+ * CLI replays it), so an edit to any of them reaches that session as a note on its next message
+ * instead (libraryNote.ts). The two kinds after them are never part of the prompt: they enter the
+ * conversation after the stable prefix, once per session each, so sending one never changes the
+ * cached prefix these make.
  *
  *   4. GLOB rules (globRules.ts): a PostToolUse hook adds a rule to the conversation the first time
  *      the agent touches a file it matches
@@ -48,7 +50,7 @@ import { runbookIndex } from './runbookIndex';
 export interface ContextInput {
   runbooks: Parameters<typeof runbookIndex>[0];
   rules: Parameters<typeof alwaysRules>[0];
-  // the blocks the session started with (lineContext.ts), not read from the chart again
+  // the blocks the agent's lines in the chart give now (lineContext.ts)
   lineContext: Array<LineContextBlock>;
 }
 

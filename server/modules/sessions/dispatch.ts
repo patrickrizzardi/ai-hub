@@ -4,13 +4,12 @@ import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions, Turn } from '../claude/execute';
 import type { HubToolName } from '../../../shared/validation/Claude';
-import { buildLineContext } from '../claude/context/lineContext';
+import { toDelivered } from '../claude/context/libraryNote';
 import { loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
-import { grantedHubTools } from '../org/reach';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
 import { dropScratch, makeScratch, scratchPath } from '../projects/workspace';
@@ -22,25 +21,25 @@ import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
 import { inboxOf } from './inbox';
-import { INTERRUPT_NOTE_BLOCK } from './interruptNote';
+import { carryingLibrary, readLibrary, refreshSeat } from './libraryDelivery';
+import type { LibraryAtMessage } from './libraryDelivery';
 import { pickRelevantRules } from './relevance';
+import { startInterrupted } from './startInterrupted';
 import { buildRunOptions } from './runOptions';
 import { noteMessageDelivered } from './questions';
 import { noteActivity, noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
-import { takeSender } from '../claude/sessionStore';
 import {
   deliver,
   holdNudge,
   holdSession,
   runningTurn,
   sendInto,
-  startAfterStop,
   stopTurn,
   takeWords,
 } from './turns';
 import { senderOf, userWords } from './transcript';
-import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
+import type { Delivery, OnSent, StartTurn } from './turns';
 
 /*
  * A user's message to an agent: one turn of one of the user's agents, inside one of that agent's
@@ -130,16 +129,18 @@ import type { Delivery, OnSent, StartTurn, StoppedTurn } from './turns';
  * when that connection goes away; their transcript and usage are stored either way.
  *
  * An agent granted hub tools (claude/tools/, org/reach.ts grantedHubTools: by its org chart lines,
- * or by attaching an attach-granted one to it) gets the ones its session started with on every
- * turn, bound to its own session
- * and user (hubOps.ts): what it dispatches through them comes back here with the same runner,
- * picker and attach, a new session recording the dispatching session as its parent
- * (parentSessionId). The session is busy for the turns (turns.ts) from the moment a message is
- * queued until it is handed over, so the hub can tell when a dispatched session has settled.
+ * or by attaching an attach-granted one to it) gets the ones it is granted when each message
+ * arrives, bound to its own session and user (hubOps.ts): what it dispatches through them comes
+ * back here with the same runner, picker and attach, a new session recording the dispatching
+ * session as its parent (parentSessionId). The session is busy for the turns (turns.ts) from the
+ * moment a message is queued until it is handed over, so the hub can tell when a dispatched
+ * session has settled.
  *
- * A new session also builds the hub's text about its agent's own lines in the org chart
- * (context/lineContext.ts) and stores it on the session row. Every later turn of the session is
- * sent that stored text, so a chart edit reaches only the sessions started after it.
+ * The library (the agent's definition, ALWAYS rules, runbook lines and the hub's text about its
+ * lines in the org chart, context/lineContext.ts) is read again for each message. The CLI replays
+ * the system prompt a session started with, so what changed since the session was last told goes
+ * with the message as a note (libraryDelivery.ts, context/libraryNote.ts): an edit reaches a
+ * running session on the next message it is handed, and the hub tools it is served change with it.
  *
  * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
  * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
@@ -320,57 +321,14 @@ interface Handover {
   resume: boolean;
   // the session that sent the message, null for the owner's or the hub's own
   from: string | null;
-}
-
-interface NextTurn {
-  sessionId: string;
-  userId: number;
-  agentId: number;
-  // the message as the agent receives it, rules appended; null for an interrupt with no text
-  text: string | null;
-  start: StartTurn;
-  emit: Emit;
-  onSent: OnSent | undefined;
-  from: string | null;
+  // the library as it stands and what the session was last told of it (libraryDelivery.ts); null
+  // for a new session, whose first prompt is the library as it stands
+  library: LibraryAtMessage | null;
 }
 
 // onSent for dispatch.ts's callers, bound to the session the message is for.
 const reportTo = (sessionId: string, onSent: Sent | undefined): OnSent | undefined =>
   onSent === undefined ? undefined : (id) => onSent({ sessionId, id });
-
-/*
- * Starts the turn that follows an interrupt (step 3 of the header): the note only when the stop
- * landed, then what the stopped turn left undelivered, then the message when there is one. An
- * interrupt with no text and nothing undelivered starts no turn: the stop stands alone.
- */
-const startInterrupted = (
-  { cancelled, undelivered }: StoppedTurn,
-  { sessionId, userId, agentId, text, start, emit, onSent, from }: NextTurn,
-): 'started' | 'stopped' => {
-  if (cancelled) emit({ type: 'turnInterrupted', sessionId });
-  // the carried messages are blocks of the new turn's first message, which has one sender
-  const carriedFrom = undelivered.map((message) => takeSender(message.id));
-  if (text === null && undelivered.length === 0) return 'stopped';
-  const texts = [
-    ...(cancelled ? [INTERRUPT_NOTE_BLOCK] : []),
-    ...undelivered.map((message) => message.text),
-    ...(text === null ? [] : [text]),
-  ];
-  const [only] = texts;
-  startAfterStop(
-    {
-      sessionId,
-      userId,
-      agentId,
-      onSent,
-      from: text === null ? (carriedFrom.at(-1) ?? null) : from,
-    },
-    texts.length === 1 && only !== undefined ? only : texts,
-    start,
-    undelivered.map((message) => message.id),
-  );
-  return 'started';
-};
 
 // Into the running turn, or as a new turn when there is none (or it ended meanwhile).
 const sendOrStart = async (
@@ -407,6 +365,7 @@ const handOver = async (
     prepare,
     resume,
     from,
+    library,
   }: Handover,
   rules: Awaited<ReturnType<typeof loadRelevanceRules>>,
   picker: RulePicker,
@@ -425,24 +384,29 @@ const handOver = async (
     stopping,
   ]);
   if (textless && (stopped === null || next === null)) return;
-  const where =
-    stopped !== null && next !== null
-      ? startInterrupted(stopped, {
-          sessionId,
-          userId,
-          agentId,
-          text: textless ? null : picked.text,
-          start: next,
-          emit,
-          onSent: textless ? undefined : onSent,
-          from,
-        })
-      : await sendOrStart(
-          { sessionId, userId, agentId, onSent, from },
-          picked.text,
-          async () => next ?? prepare(),
-          resume,
-        );
+  // the library note goes after the rules block, on a message that has words to carry it
+  const where = await carryingLibrary(
+    { sessionId, library: textless ? null : library },
+    picked.text,
+    async (body) =>
+      stopped !== null && next !== null
+        ? startInterrupted(stopped, {
+            sessionId,
+            userId,
+            agentId,
+            text: textless ? null : body,
+            start: next,
+            emit,
+            onSent: textless ? undefined : onSent,
+            from,
+          })
+        : sendOrStart(
+            { sessionId, userId, agentId, onSent, from },
+            body,
+            async () => next ?? prepare(),
+            resume,
+          ),
+  );
   if (picked.injected.length > 0) {
     emit({
       type: 'rulesInjected',
@@ -538,8 +502,8 @@ const startSession = async (
   const accountId = await resolveAccount(userId, projectId);
   const title = sessionTitle(givenTitle ?? text);
   const consult = mode === 'consult';
-  // fixed for the session here and stored with it, like its line context
-  const granted = consult ? [] : await grantedHubTools(userId, agent.id);
+  // what the agent is served and told now; every later message works both out again
+  const { granted, lineContext, rows, items } = await readLibrary(agent, userId, consult);
   const hubTools = consult
     ? null
     : await hubToolsOf(
@@ -548,9 +512,8 @@ const startSession = async (
         runner,
         picker,
       );
-  const lineContext = consult ? [] : await buildLineContext(agent);
   const [options, rules] = await Promise.all([
-    buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode }),
+    buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode, rows }),
     loadRelevanceRules(agent),
   ]);
   await Session.create({
@@ -564,6 +527,8 @@ const startSession = async (
     parentSessionId: parentSessionId ?? null,
     lineContext,
     grantedHubTools: granted,
+    // the first prompt is built from the library as it stands, so that is what the agent has been told
+    deliveredLibrary: toDelivered(items),
     mode,
   });
   // before any event of the new session, so a page following its dispatcher misses none of them
@@ -588,6 +553,7 @@ const startSession = async (
         prepare: async (): Promise<StartTurn> => Promise.resolve(start),
         resume: false,
         from: fromSessionId ?? null,
+        library: null,
       },
       rules,
       picker,
@@ -639,6 +605,12 @@ const continueSession = async (
       await session.update({ mode });
       publishSessionUpdated(userId, session.id);
     }
+    // The library as it stands for this message: the hub tools and org chart text are worked out
+    // again, as the definition, rules and runbooks are read again, and what differs from what the
+    // session was last told goes with the message (libraryDelivery.ts).
+    const consult = session.mode === 'consult';
+    const { granted, lineContext, rows, items: now } = await readLibrary(agent, userId, consult);
+    await refreshSeat(session, granted, lineContext);
     const rules = await loadRelevanceRules(agent);
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
@@ -650,17 +622,17 @@ const continueSession = async (
           accountId: session.accountId,
           // a session from before titles has none stored; it gets one made the same way, not saved
           options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
-            hubTools:
-              session.mode === 'consult'
-                ? null
-                : await hubToolsOf(
-                    session.grantedHubTools,
-                    { userId, sessionId: session.id, agentId, attach },
-                    runner,
-                    picker,
-                  ),
-            lineContext: session.lineContext,
+            hubTools: consult
+              ? null
+              : await hubToolsOf(
+                  granted,
+                  { userId, sessionId: session.id, agentId, attach },
+                  runner,
+                  picker,
+                ),
+            lineContext,
             mode: session.mode,
+            rows,
           }),
           mode: session.mode,
           emit,
@@ -682,6 +654,7 @@ const continueSession = async (
         prepare: ready === null ? prepare : async (): Promise<StartTurn> => Promise.resolve(ready),
         resume: true,
         from: fromSessionId ?? null,
+        library: { told: session.deliveredLibrary, now },
       },
       rules,
       picker,

@@ -317,7 +317,6 @@ export const RunningCanvas = ({
             state={node.state}
             startedAt={node.session.createdAt}
             cost={node.ownCostMicros === null ? null : formatUsdMicros(node.ownCostMicros)}
-            stale={node.session.stale}
             lead={node.lead}
             noProject={node.projectId === null && !node.chief}
             selected={selectedId === node.id}

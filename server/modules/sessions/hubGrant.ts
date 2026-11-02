@@ -4,9 +4,9 @@ import { grantedHubTools } from '../org/reach';
 
 /*
  * The check every attach-granted hub tool (shared/validation/Claude.ts attachedHubTools) makes on
- * each call: the agent must still have the tool. A session reads its grant once, when it starts, so
- * without this check a tool the owner unticked on the agent's Tools tab would keep answering until
- * the session ended.
+ * each call: the agent must still have the tool. A session's grant is worked out again with each
+ * message, but a run already going keeps the tools it was served, so without this check a tool the
+ * owner unticked on the agent's Tools tab would keep answering until that run ended.
  */
 
 type AttachedTool = (typeof attachedHubTools)[number];
@@ -46,7 +46,7 @@ const refusedBy = (tool: AttachedTool): string => {
   return BOARD_WRITE_TOOLS.includes(tool) ? 'changes nothing' : 'shows nothing';
 };
 
-// Refuses once the agent no longer has the tool, whatever its session started with.
+// Refuses once the agent no longer has the tool, whatever its run was served.
 export const stillGranted = async (
   { userId, agentId }: { userId: number; agentId: number },
   tool: AttachedTool,

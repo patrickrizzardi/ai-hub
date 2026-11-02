@@ -31,8 +31,8 @@ const Rules = (): ReactElement => (
       Rules
     </em>
     The editor refuses a delegate line that makes a loop, points back up its own chain, or leads a
-    seat at its own level or above, and says why. A chart edit reaches only sessions started
-    afterwards.
+    seat at its own level or above, and says why. A chart edit reaches a running session with its
+    next message.
   </div>
 );
 
@@ -185,7 +185,7 @@ const Editor = ({
             {depth === 1 ? 'level' : 'levels'} deep
           </Badge>
         }
-        note="Every edit saves as you make it. It reaches only sessions started afterwards."
+        note="Every edit saves as you make it. A running session gets it with its next message."
         actions={<AddSeatMenu editor={editor} />}
       />
       <Regions

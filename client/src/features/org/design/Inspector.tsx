@@ -272,7 +272,7 @@ const LineContext = ({ agent }: { readonly agent: ReturnType<typeof useAgent> })
             {blocks.length === 1 ? 'block' : 'blocks'}
           </b>
         </div>
-        <span>A chart edit reaches only sessions started afterwards.</span>
+        <span>A chart edit reaches a running session with its next message.</span>
       </div>
     </div>
   );

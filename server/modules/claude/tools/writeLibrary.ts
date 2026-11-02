@@ -25,7 +25,7 @@ import type { HubOps, ToolText } from './contract';
 
 // How every proposal is filed and decided (library/changes.ts proposeChange), for every write tool.
 const SUBMITTED =
-  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. Proposing again for the same item while your change to it still waits replaces that change; a decided one is never touched. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of your changes already waiting. If the item changes before the owner decides, the change can only be rejected.";
+  "Nothing changes now: the call files the change for the owner and returns at once (\"Submitted as change N for the owner's approval\"); the decision reaches you later as a hub message. Carry on meanwhile. Proposing again for the same item while your change to it still waits replaces that change; a decided one is never touched. Refused at once, with the reason: what the item's own save refuses, an id that is not the owner's, a change that changes nothing, or 25 of your changes already waiting. If the item changes before the owner decides, the change can only be rejected. An approved change reaches the running sessions of the agents that have the item with the next message each is sent; no new session is needed.";
 
 const APPROVAL = `${SUBMITTED} A field left out keeps its value (for a new item, its default) and a list replaces the whole list, so a repeated proposal repeats every field you want changed (a new item is matched by its name). A new item's id comes in the approval message.`;
 

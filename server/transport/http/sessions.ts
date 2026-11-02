@@ -34,7 +34,7 @@ import type { AuthedContext } from '../hooks/auth';
 // /sessions/:id/runs lists the session's runs and how each ended (modules/sessions/runs.ts), and
 // /sessions/:id/requests its API requests with their prompt-cache numbers
 // (modules/sessions/requests.ts), and /sessions/:id/context-breakdown what the session was sent
-// before its conversation, the org chart text it started with included
+// before its conversation, the org chart text it was last given included
 // (modules/sessions/sessionContext.ts). /sessions/:id/handover hands a session the user started to
 // one of their agents' sessions (POST) and takes it back (DELETE), each answering the session's
 // view, and /sessions/:id/handover-receivers lists the sessions it may go to

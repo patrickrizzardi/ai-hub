@@ -4,6 +4,12 @@ import * as v from 'valibot';
 import { YinzerFlow } from 'yinzerflow';
 import type Rule from '../database/models/Rules';
 import type { RecordInjections } from '../modules/claude/context/globRules';
+import {
+  libraryNote,
+  libraryItems,
+  toDelivered,
+  withLibraryNote,
+} from '../modules/claude/context/libraryNote';
 import { withRules } from '../modules/claude/context/relevanceRules';
 import type { RunOptions, SessionRef, startTurn, TurnPrompt } from '../modules/claude/execute';
 import { composeSystemPrompt } from '../modules/claude/platformPrompt';
@@ -1073,85 +1079,155 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     LIVENESS,
   );
 
-  // Medium tier (the session view's stale flag). Bug caught: a session not marked stale after its
-  // agent's definition, an ALWAYS rule's text or a runbook's line is edited, the wrong items or
-  // order listed; or one marked stale by a save that changes no prompt text, an attach, an ALWAYS
-  // rule's description, a runbook's body, a GLOB or RELEVANCE rule edit, or a token count landing.
+  // Sends a message into the session and waits for the turn it starts to end.
+  const say = async (socket: SocketClient, sessionId: string, text: string): Promise<void> => {
+    const before = socket.received.length;
+    socket.send({ type: 'send', sessionId, text });
+    await socket.next((m) => m.type === 'turnEnd' && socket.received.indexOf(m) >= before);
+  };
+
+  // What the agent received of each message of the session, in order.
+  const receivedBy = (sessionId: string): Array<string> =>
+    calls.filter((call) => call.session.id === sessionId).map((call) => newestText(call.prompt));
+
+  // Medium tier (what a running session is told of its library). Bug caught: an edit made after a
+  // session started never reaching it (the CLI replays the prompt it started with), reaching it on
+  // a later message too, missing the item that was detached, or carrying a rule that is not part
+  // of the prompt (GLOB and RELEVANCE rules arrive when triggered).
   test(
-    'a session is stale once the text its prompt was built from is edited, and only then',
+    'an edit to the library reaches a running session on its next message, once',
     async () => {
       const u = await setUpRunbooks();
-      const [zeta, alpha, glob, relevance] = u.ruleIds;
+      const [, alpha, glob, relevance] = u.ruleIds;
       const [zulu] = u.runbookIds;
-      const late = await h.api(u.user, 'POST', '/api/v1/rules', {
-        name: 'Late',
-        description: 'Attached after the start',
-        content: 'Later.',
-        trigger: { by: 'ALWAYS' },
-      });
       const socket = await opened(h.connect(u.user));
-      let sessionId = '';
+      try {
+        const sessionId = await startSession(socket, u.agentId, u.projectId);
+        const saved = async (path: string, body: Record<string, unknown>): Promise<void> => {
+          expect((await h.api(u.user, 'PUT', path, body)).status).toBe(200);
+        };
+        const late = await h.api(u.user, 'POST', '/api/v1/rules', {
+          name: 'Late',
+          description: 'Added after the start',
+          content: 'Answer in haiku.',
+          trigger: { by: 'ALWAYS' },
+        });
+        await saved(`/api/v1/rules/${alpha}`, {
+          ...ruleBodies[1],
+          description: 'About Alpha tone',
+          content: 'A calmer tone.',
+          roleIds: [],
+        });
+        await saved(`/api/v1/runbooks/${zulu}`, {
+          name: 'Zulu deploys',
+          description: 'A new line',
+          content: 'A body nobody is sent',
+          roleIds: [],
+        });
+        await saved(`/api/v1/agents/${u.agentId}`, {
+          ...agentBody('Helper', [u.projectId]),
+          definition: 'You are Helper, edited.',
+          runbookIds: u.runbookIds,
+          // Zeta detached, Late attached; the GLOB and RELEVANCE rules stay
+          ruleIds: [alpha, glob, relevance, late.json.id],
+        });
+
+        await say(socket, sessionId, 'second');
+        await say(socket, sessionId, 'third');
+        const [first, second, third] = receivedBy(sessionId);
+        expect(first).toBe('hello');
+        expect(second?.startsWith('second\n\n<library-update>\n')).toBe(true);
+        expect(second?.endsWith('\n</library-update>')).toBe(true);
+        for (const sent of [
+          'You are Helper, edited.',
+          '### Alpha tone\n\nA calmer tone.',
+          '- **Zulu deploys**: A new line',
+          'New rule "Late":\n### Late\n\nAnswer in haiku.',
+          'No longer apply, ignore them: rule "Zeta replies".',
+        ]) {
+          expect(second).toContain(sent);
+        }
+        // a rule that is not part of the prompt, and an item that did not change, are not sent again
+        expect(second).not.toContain('globword');
+        expect(second).not.toContain('Alpha backups');
+        expect(third).toBe('third');
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
+  // Medium tier (what a running session is served and told of its org chart). Bug caught: the hub
+  // tools a session is served, or the text it is told about its lines, staying what they were when
+  // it started, or the two disagreeing (a tool with no text about it).
+  test(
+    'a line drawn after a session started grants its hub tools and is told in the next message',
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const sessionId = await startSession(socket, u.agentId, u.projectId);
+        const target = await h.newAgent(u.user, { name: 'Worker', projectIds: [u.projectId] });
+        const from = await h.newSeat(u.user, u.agentId);
+        await h.newLine(u.user, from, await h.newSeat(u.user, target), 'delegate');
+
+        await say(socket, sessionId, 'second');
+        const second = calls.filter((call) => call.session.id === sessionId).at(-1);
+        expect(second?.options.tools).toContain('mcp__hub__dispatch_agent');
+        expect(receivedBy(sessionId).at(-1)).toContain(`Worker (agentId ${target})`);
+        const { default: Session } = await import('../database/models/Session');
+        expect((await Session.findByPk(sessionId))?.grantedHubTools).toContain(
+          'mcp__hub__dispatch_agent',
+        );
+      } finally {
+        await socket.close();
+      }
+    },
+    LIVENESS,
+  );
+
+  // High tier (data integrity of what the agent is told). Bug caught: two messages racing for one
+  // change both carrying it (or neither), a session from before migration 58 given a note for edits
+  // it cannot be shown, or a note that never reached the agent staying claimed.
+  test(
+    'one of two racing messages claims a change, a session with no record gets one with no note, and a release gives it back',
+    async () => {
+      const u = await setUpUser();
+      const socket = await opened(h.connect(u.user));
+      let sessionId: string;
       try {
         sessionId = await startSession(socket, u.agentId, u.projectId);
       } finally {
         await socket.close();
       }
-      const staleOf = async (): Promise<[boolean, Array<string>]> => {
-        const view = v.parse(
-          SessionViewSchema,
-          (await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
-        );
-        return [view.stale, view.staleItems.map((item) => `${item.kind} ${item.name}`)];
-      };
-      const saved = async (path: string, body: Record<string, unknown>): Promise<void> => {
-        expect((await h.api(u.user, 'PUT', path, body)).status).toBe(200);
-      };
-      const rule = async (index: number, id: number | undefined, change: object): Promise<void> => {
-        const body = ruleBodies[index];
-        await saved(`/api/v1/rules/${id}`, {
-          ...body,
-          description: `About ${body?.name}`,
-          roleIds: [],
-          ...change,
-        });
-      };
-      const agent = { ...agentBody('Helper', [u.projectId]), runbookIds: u.runbookIds };
+      const { claimLibrary } = await import('../modules/sessions/libraryDelivery');
+      const { default: Session } = await import('../database/models/Session');
+      const items = (definition: string) =>
+        libraryItems({ definition, rules: [], runbooks: [], lineContext: [] });
+      const told = toDelivered(items('You are Helper.'));
+      const now = items('You are Helper, edited.');
+      const stored = async () => (await Session.findByPk(sessionId))?.deliveredLibrary;
 
-      await saved(`/api/v1/agents/${u.agentId}`, { ...agent, ruleIds: u.ruleIds });
-      await saved(`/api/v1/agents/${u.agentId}`, {
-        ...agent,
-        defaultModel: 'sonnet',
-        ruleIds: [...u.ruleIds, late.json.id],
-      });
-      await rule(0, zeta, { description: 'Not sent' });
-      await saved(`/api/v1/runbooks/${zulu}`, {
-        name: 'Zulu deploys',
-        description: 'How Zulu deploys are done',
-        content: 'A new body nobody is sent',
-        roleIds: [],
-      });
-      await rule(2, glob, { content: 'New globword text.' });
-      await rule(3, relevance, { content: 'New relevantword text.' });
-      const { measureMissing } = await import('../modules/library/tokenCounts');
-      await measureMissing();
-      expect(await staleOf()).toEqual([false, []]);
-
-      await saved(`/api/v1/agents/${u.agentId}`, {
-        ...agent,
-        definition: 'You are Helper, edited.',
-        ruleIds: [...u.ruleIds, late.json.id],
-      });
-      await rule(1, alpha, { content: 'A calmer tone.' });
-      await saved(`/api/v1/runbooks/${zulu}`, {
-        name: 'Zulu deploys',
-        description: 'A new line',
-        content: 'A new body nobody is sent',
-        roleIds: [],
-      });
-      expect(await staleOf()).toEqual([
-        true,
-        ['agent Helper', 'rule Alpha tone', 'runbook Zulu deploys'],
+      await Session.update({ deliveredLibrary: told }, { where: { id: sessionId } });
+      const racing = await Promise.all([
+        claimLibrary(sessionId, told, now),
+        claimLibrary(sessionId, told, now),
       ]);
+      expect(racing.filter((claim) => claim !== null)).toHaveLength(1);
+      expect(await stored()).toEqual(toDelivered(now));
+
+      // handing the message over failed: the record goes back, and the next message carries it
+      await racing.find((claim) => claim !== null)?.release();
+      expect(await stored()).toEqual(told);
+      const again = await claimLibrary(sessionId, told, now);
+      expect(again?.note).toContain('You are Helper, edited.');
+
+      // a session with no record: stored as it stands, no note
+      await Session.update({ deliveredLibrary: null }, { where: { id: sessionId } });
+      const legacy = await claimLibrary(sessionId, null, now);
+      expect(legacy?.note).toBeNull();
+      expect(await stored()).toEqual(toDelivered(now));
     },
     LIVENESS,
   );
@@ -1958,6 +2034,17 @@ describe('relevance-triggered rules', () => {
 
 describe("a session's transcript", () => {
   const rule = { name: 'Login security', content: 'Hash passwords with argon2id.' };
+  // a note the hub appended after the rules block, as dispatch sends one
+  const libraryNoteSample =
+    libraryNote(
+      [],
+      libraryItems({
+        definition: 'You are Helper, edited.',
+        rules: [],
+        runbooks: [],
+        lineContext: [],
+      }),
+    ) ?? '';
   const at = (second: number): string => `2026-10-29T06:00:0${second}.000Z`;
   const wakeUp = wakeUpMessage({
     sessionId: crypto.randomUUID(),
@@ -1979,14 +2066,17 @@ describe("a session's transcript", () => {
     {
       type: 'queue-operation',
       operation: 'enqueue',
-      content: withRules('build login', [rule]),
+      content: withLibraryNote(withRules('build login', [rule]), libraryNoteSample),
       sessionId,
     },
     {
       type: 'user',
       uuid: crypto.randomUUID(),
       timestamp: at(1),
-      message: { role: 'user', content: withRules('build login', [rule]) },
+      message: {
+        role: 'user',
+        content: withLibraryNote(withRules('build login', [rule]), libraryNoteSample),
+      },
     },
     { type: 'attachment', uuid: crypto.randomUUID(), attachment: { type: 'environment' } },
     {
@@ -2174,6 +2264,7 @@ describe("a session's transcript", () => {
         },
       ]);
       expect(all.text).not.toContain('argon2id');
+      expect(all.text).not.toContain('library-update');
       expect(all.text).not.toContain('Request interrupted');
       expect(all.text).not.toContain('hub-note');
       expect(all.text).not.toContain('<hub-message>');

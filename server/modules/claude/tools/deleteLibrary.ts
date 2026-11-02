@@ -20,9 +20,9 @@ const APPROVAL =
 
 export const DELETE_AGENT_DESCRIPTION = `Propose deleting one of the owner's agents (give its agentId; read_agent shows the agents and their ids). ${APPROVAL} The agent's roles, attachments and exclusions go with it; the rules and runbooks it got stay in the library, and the sessions it ran keep their history. A session of it still running is not stopped.`;
 
-export const DELETE_RULE_DESCRIPTION = `Propose deleting one of the owner's rules (give its ruleId; read_rule shows the rules, their ids and the agents that get them). ${APPROVAL} Every agent that gets the rule, by a role or by hand, loses it.`;
+export const DELETE_RULE_DESCRIPTION = `Propose deleting one of the owner's rules (give its ruleId; read_rule shows the rules, their ids and the agents that get them). ${APPROVAL} Every agent that gets the rule, by a role or by hand, loses it, and a running session of it is told so with the next message it is sent.`;
 
-export const DELETE_RUNBOOK_DESCRIPTION = `Propose deleting one of the owner's runbooks (give its runbookId; read_runbook shows the runbooks, their ids and the agents that get them). ${APPROVAL} Every agent that gets the runbook, by a role or by hand, loses it.`;
+export const DELETE_RUNBOOK_DESCRIPTION = `Propose deleting one of the owner's runbooks (give its runbookId; read_runbook shows the runbooks, their ids and the agents that get them). ${APPROVAL} Every agent that gets the runbook, by a role or by hand, loses it, and a running session of it is told so with the next message it is sent.`;
 
 export const DELETE_ROLE_DESCRIPTION = `Propose deleting one of the owner's roles (give its roleId; read_role shows the roles, who holds each and what it carries). ${APPROVAL} The role leaves every agent, rule and runbook that has it: an agent loses each rule and runbook it got only through that role, and keeps what it has by hand or through another role. The agents, rules and runbooks themselves stay.`;
 

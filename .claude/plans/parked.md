@@ -627,35 +627,24 @@
   tokens with nobody looking.
 - **Trigger** — The first UI screen that shows a session's usage.
 
-## A rule, runbook, agent or wait-cap edit never reaches a resumed session
+## A hub tool's description edit may not reach a resumed session
 
-- **What** — The CLI replays the system prompt and the tool definitions it stored when the session
-  started, so an edit to an ALWAYS rule, a runbook, an agent's definition, or the wait cap written
-  into a hub tool's description reaches only sessions started after it. A resumed session keeps the
-  old text. The hub's context breakdown and its record of what was sent (the system prompt parts
-  startTurn returns) can then claim text the model never saw, and the wait cap is enforced at the
-  new value while the model still reads the old one in the tool's description. Seen in the cache
-  spike: an ALWAYS rule edited between runs caused no cache miss, because nothing in the replayed
-  prompt changed.
-- **Why deferred** — Decided by the owner: a session keeps the rules it started with, and a fresh
-  agent gets the edit (pushing an edit into a running session would rewrite the cached prefix, a
-  full miss on every live session). The condition is that the UI says so clearly: every session
-  shows that it is running on the rules, runbooks and definition it started with, marks itself
-  stale once any of them has been edited since, and the breakdown shows what the session was
-  actually sent, not the current text. The server side is built: agents, rules and runbooks carry
-  `editedAt`, stamped only when their prompt text changes (migration 41), and every session view
-  carries `stale` and `staleItems` (shared/validation/Session.ts). The Sessions page shows the
-  marker: a "Prompt fixed at start" chip that turns amber and names what was edited, and a "stale"
-  tag on the list row. Not built: the breakdown showing what the session was sent, and the wait cap.
-- **Cost later** — Until the UI shows it, an edit the owner makes to fix an agent's behaviour
-  silently does nothing for the sessions already running, and the breakdown misleads whoever reads
-  it. The wait cap in the hub tool's description should say the hub's limit without a number, so the
-  text cannot go out of date. The flag judges a session against what its agent has now: an item
-  detached after the session started and then edited is missed, and one attached after it and then
-  edited is flagged though the session never had it, because what the prompt held at start is not
-  stored (the parts startTurn returns would have to be kept).
-- **Trigger** — The breakdown screen being built, or the first report of an agent ignoring a rule
-  that was edited after its session started.
+- **What** — The CLI replays the system prompt and the tool definitions it stored when a session
+  started (checked on a live session for the system prompt: `git log --grep='frozen at its first
+turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a running session as a
+  note with its next message (`git log --grep='live library'`), but a hub tool's own description is
+  not part of that note. Whether the CLI replays an MCP tool's description, as it replays the system
+  prompt, is not known: the spike showed the tool list updating (a built-in tool added to an agent
+  was usable on the next turn), not a description changing. If it does replay it, an edit to a hub
+  tool's description, or the wait cap written into it, reaches only sessions started after it, and
+  the hub enforces the new cap while the model reads the old one.
+- **Why deferred** — Not verified, and the wait cap's text can be made number-free without knowing:
+  the description can say the hub's limit without a figure, so the text cannot go out of date.
+- **Cost later** — A session started before a description edit may call a tool by its old
+  description, or wait the old cap and be refused at the new one. The check is one live run: edit a
+  hub tool's description between two turns of one session and ask the agent to quote it.
+- **Trigger** — The next edit to a hub tool's description or a limit written into one
+  (`server/modules/claude/tools/`), or the first report of an agent using a tool by its old text.
 
 ## A cleared tool result saved to a file may point at a deleted path
 
@@ -1480,3 +1469,37 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   names, states and lock tooltips still read.
 - **Trigger** — The next change to the Library editor's row layout (`DenseRow` or the Tools, Rules or
   Runbooks tab), or Patrick using the Library on a phone.
+
+## A session from before the live library has no record of what its frozen prompt held
+
+- **What** — A session started before migration 58 has `deliveredLibrary` null. Its first message
+  after the migration stores the library as it stands then and sends no note, so an edit made to its
+  agent's definition, ALWAYS rules, runbook lines or org chart text between its start and that
+  message is never delivered to it (`server/modules/sessions/libraryDelivery.ts`, claimLibrary).
+- **Why deferred** — Nothing stored says what such a session's frozen prompt held: the hub never
+  recorded the parts a turn sent. A note for everything that differs from the library now would
+  repeat the whole prompt, and a guess at what changed would be wrong in both directions.
+- **Cost later** — Those sessions run on the older text until they end; the sessions that matter for
+  testing the library are the ones started after the migration, which start with a record.
+- **Trigger** — None needed: they age out. If Patrick wants one carried, a migration can backfill
+  the record from the `prompt_snapshot` entry the CLI stored in the session's transcript
+  (`sessionMessages`, an attachment whose `systemPrompt` is the text it started with).
+
+## A leader cannot move a running session into another project
+
+- **What** — A session's project is fixed when it starts: it runs in that project's folder, or in a
+  scratch folder emptied after every run when it started with no project. An agent started in
+  scratch that is then attached to a project cannot enter it, and a session cannot leave one for
+  another. The idea: a `change_project` hub tool, attach-granted so only the leaders Patrick ticks
+  get it, limited to projects that agent is attached to, taking effect on the session's next turn
+  (the CLI is confined to one folder at spawn, so the agent ends its turn first). Every other agent
+  stays pinned and is started in its project.
+- **Why deferred** — Patrick has not said build it. The mechanism exists: the folder is chosen at
+  the start of every turn from the session, and a resume does not depend on it
+  (`server/modules/claude/execute.ts`, `sessions/dispatch.ts` sessionCwd).
+- **Cost later** — About a day: the tool and its description, the session's project written on the
+  tool's call, the session list and header showing the new project, and tests including the refusal
+  for a project the agent is not attached to. Until then a research crew that must share files has
+  to be dispatched into one project (the dispatch tool says so).
+- **Trigger** — Patrick says build it, or a second report of an agent unable to see a project it was
+  attached to after its session started.

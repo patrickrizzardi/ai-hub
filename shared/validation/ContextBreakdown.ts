@@ -85,8 +85,8 @@ export const PerUseItemSchema = v.object({
  * `tokens` is that stored text measured on its own (null when the measuring failed). The model reads
  * the body inside the block's tag, wrapped when the prompt is composed; the matching item's
  * `tokens` counts that, with the wrapper and the separator joining it to the part before it.
- * A session stores its blocks when it starts (sessions.lineContext), so a session's breakdown
- * shows what it was sent, not what the chart says now.
+ * A session stores the blocks it was last given (sessions.lineContext), so a session's breakdown
+ * shows what it was sent with its latest message, not what the chart says now.
  */
 export const LineContextBlockSchema = v.object({
   kind: v.string(),

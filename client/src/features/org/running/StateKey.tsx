@@ -5,7 +5,6 @@ import { Tooltip } from '@/components/ui/Tooltip';
 import { MessageSwatch, TIP_MESSAGE } from '../LineKey';
 import { stateInfo } from './runStates';
 import { SessionGlyph } from './SessionGlyph';
-import { StaleMark } from './SessionNode';
 import type { RunState } from './sessionTrees';
 
 const item = 'inline-flex cursor-help items-center gap-1.5 whitespace-nowrap';
@@ -56,14 +55,6 @@ export const StateKey = (): ReactElement => (
         <span tabIndex={0} className={item}>
           <MessageSwatch />
           Message
-        </span>
-      </Tooltip>
-      <Tooltip content="The chart or its rules changed after this session started; it keeps the text it started with.">
-        <span tabIndex={0} className={item}>
-          <span className="inline-grid text-dim">
-            <StaleMark size={12} />
-          </span>
-          Prompt outdated
         </span>
       </Tooltip>
     </Row>

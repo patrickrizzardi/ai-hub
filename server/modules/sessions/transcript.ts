@@ -12,6 +12,7 @@ import {
   REPLY_TOOLS,
   TOOL_OUTPUT_MAX,
 } from '../../../shared/validation/ToolEvent';
+import { withoutLibraryNote } from '../claude/context/libraryNote';
 import { withoutRules } from '../claude/context/relevanceRules';
 import {
   CHILD_SESSION_META,
@@ -69,8 +70,9 @@ import { ownedSession } from './sessions';
  * stands; a change to what is counted renumbers every session (adding thinking did), which the
  * client survives by checking the last entry it holds against the server's (Transcript.ts).
  *
- * A user's text is cut off at the rules block the hub appended for the agent (withoutRules), and the
- * hub's interrupt note in front of it is left out (withoutInterruptNote). The message an interrupt
+ * A user's text is cut off at the library note (withoutLibraryNote) and the rules block (withoutRules)
+ * the hub appended for the agent, and the hub's interrupt note in front of it is left out
+ * (withoutInterruptNote). The message an interrupt
  * starts a turn with is one entry of several text blocks (the note, the messages carried over, the
  * new one), each with its own rules block, so the clean-up is done per block. A message the hub
  * itself sent the agent (the report of a session it dispatched, hubMessage.ts) is flagged `fromHub`
@@ -243,7 +245,8 @@ export const userWords = (texts: Array<unknown>): Words => {
     }
   }
   const { texts: own, interrupted } = withoutInterruptNote(blocks);
-  const cleaned = own.map(withoutRules);
+  // the library note is the last block the hub appends, after the rules block
+  const cleaned = own.map((block) => withoutRules(withoutLibraryNote(block).text));
   return {
     text: cleaned.map((block) => block.text).join('\n\n'),
     rulesAdded: cleaned.some((block) => block.rulesAdded),

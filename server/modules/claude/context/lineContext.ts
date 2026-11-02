@@ -5,6 +5,7 @@ import type { LineContextBlock } from '../../../../shared/validation/ContextBrea
 import { chainOfCommand, consultReach, delegateReach, delegatorReach } from '../../org/reach';
 import { wrapPart } from '../platformPrompt';
 import { measureFixed } from './contextConstants';
+import { lineBlockBody } from './lineBlockBody';
 import { promptSafeOwnerName } from './ownerName';
 import type { ContextPiece } from './piece';
 
@@ -17,10 +18,12 @@ import type { ContextPiece } from './piece';
  * grants no reach to it: reach is the direct lines alone (org/reach.ts). An agent with no seat, or
  * a seat with nothing to say, gets no block.
  *
- * A block is built when a session starts (buildLineContext) and stored with the session
- * (sessions.lineContext) as its title and its markdown body, with no heading that repeats the
- * title. Every turn of the session is sent the stored blocks, and its breakdown shows them, so a
- * chart edit reaches the sessions started after it and no earlier one. The tag a block is wrapped
+ * Blocks are built when a session starts and again with each message it is handed
+ * (buildLineContext), as a title and a markdown body with no heading that repeats the title. The
+ * session's system prompt keeps the blocks it started with (the CLI replays it), so a chart edit
+ * reaches a running session as part of the next message's library note (libraryNote.ts), and the
+ * session stores the blocks it was last given (sessions.lineContext), which its breakdown shows.
+ * The tag a block is wrapped
  * in (BLOCKS) is applied when the prompt is composed (lineContextPieces), never stored, so a block
  * stored before the wrapper existed, whose text begins with a `## <title>` line, comes out the same
  * as a new one, without the heading. Each block's `tokens` is its stored text measured with the
@@ -345,14 +348,6 @@ export const buildLineContext = async (
 const tagOf = (kind: string): string =>
   BLOCKS[kind]?.tag ?? kind.replaceAll(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase();
 
-// A block's body: its stored text without a leading `## <title>` line and the blank line after it.
-// Blocks stored before the tag became the title begin with that line; the tag now says it, so it
-// is dropped when the block is wrapped, and a block stored without it comes through unchanged.
-const bodyOf = ({ title, text }: LineContextBlock): string => {
-  const heading = `## ${title}\n`;
-  return text.startsWith(heading) ? text.slice(heading.length).replace(/^\n+/, '') : text;
-};
-
 // The blocks as the pieces composeContext returns, each wrapped in its tag when composed, so a block
 // stored before the wrapper existed and one stored after it come out the same. The body is the
 // piece's `fixedText`, measured as sent, and its count is not the block's stored `tokens`: a block
@@ -360,7 +355,7 @@ const bodyOf = ({ title, text }: LineContextBlock): string => {
 export const lineContextPieces = (blocks: Array<LineContextBlock>): Array<ContextPiece> =>
   blocks.map((block) => {
     const tag = tagOf(block.kind);
-    const body = bodyOf(block);
+    const body = lineBlockBody(block);
     return {
       part: { source: 'lineContext', kind: block.kind, text: wrapPart(tag, body) },
       label: block.title,

@@ -10,23 +10,6 @@ import { SessionGlyph } from './SessionGlyph';
 import type { RunState } from './sessionTrees';
 import { isFinished } from './sessionTrees';
 
-const STALE_TIP =
-  'Prompt outdated: the chart or its rules changed after this session started. It keeps the text it started with; new sessions get the new text.';
-
-/** The refresh mark of a session whose rules changed after it started. */
-export const StaleMark = ({ size = 11 }: { readonly size?: number }): ReactElement => (
-  <svg
-    viewBox="0 0 12 12"
-    width={size}
-    height={size}
-    aria-hidden="true"
-    className="fill-none stroke-current [stroke-width:1.6] [stroke-linecap:round] [stroke-linejoin:round]"
-  >
-    <path d="M10 6a4 4 0 1 1-1.2-2.8" />
-    <path d="M10 1.8v2.4H7.6" />
-  </svg>
-);
-
 /** How long a session has been going, re-read each second; "now" under a minute. */
 export const Age = ({ since }: { readonly since: string }): ReactElement => {
   const now = useNow();
@@ -84,7 +67,6 @@ export interface SessionNodeProps {
   readonly startedAt: string;
   /** The session's own spend, as dollars; null until the tree that holds its cost has loaded. */
   readonly cost: string | null;
-  readonly stale: boolean;
   /** A project lead: carries the "Lead" badge and a bar along its top edge. */
   readonly lead: boolean;
   /** A session with no project drawn among others (not the chief row): carries the "no project" chip. */
@@ -109,7 +91,6 @@ export const SessionNode = ({
   state,
   startedAt,
   cost,
-  stale,
   lead,
   noProject = false,
   selected,
@@ -174,16 +155,7 @@ export const SessionNode = ({
           {cost ?? ''}
           {noProject ? <Badge size="sm">no project</Badge> : null}
         </span>
-        <span className="inline-flex items-center gap-1">
-          {stale ? (
-            <Tooltip content={STALE_TIP}>
-              <span tabIndex={0} className="inline-grid text-dim">
-                <StaleMark />
-              </span>
-            </Tooltip>
-          ) : null}
-          {stateInfo[state].label}
-        </span>
+        <span className="inline-flex items-center gap-1">{stateInfo[state].label}</span>
       </div>
     </div>
   );

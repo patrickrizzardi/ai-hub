@@ -3349,14 +3349,14 @@ describe("the hub tools in an agent's context breakdown", () => {
   // Medium tier (session start and its breakdown). Bug caught: the hub's text about a seat's
   // delegate lines missing from a started session's prompt, or from its breakdown or its token
   // count; a seat told to end with the closing checklist when its delegator's line has the switch
-  // off, or not told which dispatching agent wants it; or a later chart edit rewriting what a
-  // session already started was sent or granted, whether read from its breakdown or sent again when
-  // it is resumed (text and tools disagreeing). Owner line: a seat with one not told who it reports
-  // to, by the owner's name, or told it before the line is drawn. Wrapper: a block sent outside its
-  // tag, or one stored with its `## title` line (a session started before the tags) sent with the
-  // heading beside the tag, or no longer sent.
+  // off, or not told which dispatching agent wants it; or a later chart edit not reaching a session
+  // already started with its next message (the text as a note, the tools as the ones it is served),
+  // the two disagreeing, or its breakdown not following. Owner line: a seat with one not told who it
+  // reports to, by the owner's name, or told it before the line is drawn. Wrapper: a block sent
+  // outside its tag, or one stored with its `## title` line (a session started before the tags) read
+  // with the heading beside the tag, or no longer read.
   test(
-    'a started session is sent the text about its own delegate lines and keeps it when the chart changes',
+    'a started session is sent the text about its own delegate lines and is told the chart changed with its next message',
     async () => {
       const w = await setUp();
       const breakdownOf = async (sessionId: string): Promise<ContextBreakdown> =>
@@ -3430,20 +3430,32 @@ describe("the hub tools in an agent's context breakdown", () => {
       const second = await startOwn(w.user, w.manager, w.alpha, 'GATE line-second');
       expect(lineText(second)).toContain(`- Tester (agentId ${tester})`);
 
-      const socket = h.connect(w.user);
-      await socket.opened;
-      socket.send({ type: 'send', sessionId: first.sessionId, text: 'GATE line-again' });
-      const resumed = await until(() => runs.find((run) => run.prompt === 'GATE line-again'));
-      await socket.close();
-      // the old-style block comes out as the one wrapped part, its heading not repeated
-      expect(lineText(resumed)).toBe(original);
-      expect(second.options.hubTools?.names).toContain('mcp__hub__consult_agent');
-      expect(resumed.options.hubTools?.names).toEqual(first.options.hubTools?.names);
+      // the old-style block is read as the one wrapped part, its heading not repeated
       const reread = await breakdownOf(first.sessionId);
       expect(reread.lineContext[0]?.text).toBe(`## Agents you can dispatch\n\n${body}`);
       expect(reread.items.find((candidate) => candidate.kind === 'lineContext')?.tokens).toBe(
         item?.tokens,
       );
+
+      const socket = h.connect(w.user);
+      await socket.opened;
+      socket.send({ type: 'send', sessionId: first.sessionId, text: 'GATE line-again' });
+      const resumed = await until(() =>
+        runs.find((run) => String(run.prompt).startsWith('GATE line-again')),
+      );
+      await socket.close();
+      // the chart's change reaches the session as a note with its message, and the tools it is
+      // served follow the chart too
+      expect(String(resumed.prompt)).toContain(
+        'Your org chart text "Agents you can dispatch" now reads:',
+      );
+      expect(String(resumed.prompt)).toContain(`- Tester (agentId ${tester})`);
+      expect(second.options.hubTools?.names).toContain('mcp__hub__consult_agent');
+      expect(first.options.hubTools?.names).not.toContain('mcp__hub__consult_agent');
+      expect(resumed.options.hubTools?.names).toEqual(second.options.hubTools?.names);
+      // and the breakdown shows what it was last given
+      const refreshed = (await breakdownOf(first.sessionId)).lineContext;
+      expect(refreshed.find((block) => block.kind === 'delegate')?.text).toContain('Tester');
       const stored = (await breakdownOf(second.sessionId)).lineContext;
       expect(stored.find((block) => block.kind === 'delegate')?.text).toContain('Tester');
       const { default: User } = await import('../database/models/User');
@@ -3586,8 +3598,9 @@ describe('handing a session over', () => {
       extraAgent(w, 'Helper', ['Read']),
     ]);
     const [bossSeat, helperSeat] = await Promise.all([seat(w.user, boss), seat(w.user, helper)]);
-    // started before its seat had a line, so it holds no dispatcher tools
-    const toolless = await startOwn(w.user, boss, w.alpha, 'ho-boss');
+    // started before its seat had a line: its hub tools are worked out again with each message, so
+    // it can still be handed a session
+    const early = await startOwn(w.user, boss, w.alpha, 'ho-boss');
     await line(w.user, bossSeat, helperSeat);
     const [helped, manager, own, handee, consult, brief, foreign] = await Promise.all([
       startOwn(w.user, helper, w.alpha, 'ho-helped'),
@@ -3609,7 +3622,7 @@ describe('handing a session over', () => {
         text: 'ho-child',
       }),
     );
-    return { w, other, toolless, helped, manager, own, handee, consult, brief, foreign, child };
+    return { w, other, early, helped, manager, own, handee, consult, brief, foreign, child };
   };
   let s: Awaited<ReturnType<typeof seeded>>;
   beforeAll(async () => {
@@ -3624,8 +3637,8 @@ describe('handing a session over', () => {
 
   // High tier (who may reach whom, and a write to a session's parent). Bug caught, one row each: a
   // session handed over that an agent dispatched, or that is not a work session; a receiver that is
-  // not a work session, sits below the session (a loop, itself included), has no delegate line to it
-  // or holds no dispatcher tools; another user's session or receiver told apart from a missing one.
+  // not a work session, sits below the session (a loop, itself included) or has no delegate line to
+  // it; another user's session or receiver told apart from a missing one.
   const refusals: ReadonlyArray<
     readonly [string, () => readonly [number, string, string], string]
   > = [
@@ -3654,11 +3667,6 @@ describe('handing a session over', () => {
       'a receiver with no delegate line to the session',
       () => [s.w.user, s.manager.sessionId, s.own.sessionId],
       "The receiving session's agent has no delegate line to this session's agent in the org chart.",
-    ],
-    [
-      'a receiver holding no dispatcher tools',
-      () => [s.w.user, s.helped.sessionId, s.toolless.sessionId],
-      "The receiving session has no dispatcher tools: it started before its agent's delegate lines were drawn. Start a new session of that agent and hand it this one.",
     ],
   ];
   test.each(refusals)('refuses %s with its reason', async (_why, pick, error) => {
@@ -3713,7 +3721,11 @@ describe('handing a session over', () => {
         },
       ],
     });
-    expect((await listed(s.w.user, s.helped.sessionId)).json).toEqual({ receivers: [] });
+    // a session started before its agent's line was drawn qualifies: the line grants the tools
+    const early = (await listed(s.w.user, s.helped.sessionId)).json.receivers;
+    expect(early.map((receiver: { sessionId: string }) => receiver.sessionId)).toEqual([
+      s.early.sessionId,
+    ]);
     expect((await listed(s.other.user, s.own.sessionId)).status).toBe(404);
   });
 

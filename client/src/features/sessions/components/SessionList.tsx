@@ -7,7 +7,6 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { Icon } from '@/components/ui/Icon';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
-import { NoteTag } from '@/components/ui/NoteTag';
 import { PanelHeader } from '@/components/ui/Panel';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { Spinner } from '@/components/ui/Spinner';
@@ -39,11 +38,6 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
     value: 'failed',
     label: 'Failed',
     tip: 'Idle, and the last run failed or was stopped by the hub’s stall watchdog',
-  },
-  {
-    value: 'stale',
-    label: 'Outdated',
-    tip: 'Running on a rule, runbook or definition edited since it started. A new session gets the edit.',
   },
   { value: 'idle', label: 'Idle', tip: 'No run is open' },
 ];
@@ -115,21 +109,7 @@ const Rows = ({
           <ListItem
             key={session.id}
             leading={<StatusDot status={dot.status} label={dot.label} pulse={dot.pulse} />}
-            title={
-              <>
-                {session.title ?? 'Untitled session'}
-                {session.stale ? (
-                  <span className="ml-2 align-[1px]">
-                    <NoteTag
-                      tone="warn"
-                      tip="Running on the rules, runbooks and definition it started with, and some were edited since. A new session gets the edit."
-                    >
-                      outdated
-                    </NoteTag>
-                  </span>
-                ) : null}
-              </>
-            }
+            title={session.title ?? 'Untitled session'}
             trailing={
               session.lastRunAt === null
                 ? undefined

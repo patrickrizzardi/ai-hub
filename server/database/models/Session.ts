@@ -3,6 +3,7 @@ import { sequelize } from '.';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import type { LineContextBlock } from '../../../shared/validation/ContextBreakdown';
 import type {
+  LibraryItem,
   SessionAttributes,
   SessionCreationAttributes,
   SessionMode,
@@ -23,6 +24,7 @@ export default class Session
   declare readonly contextWindow: number | null;
   declare readonly lineContext: Array<LineContextBlock>;
   declare readonly grantedHubTools: Array<HubToolName>;
+  declare readonly deliveredLibrary: Array<LibraryItem> | null;
   declare readonly mode: SessionMode;
   declare readonly paused: boolean;
   declare readonly handedOver: boolean;
@@ -77,19 +79,27 @@ Session.init(
       type: DataTypes.INTEGER,
       allowNull: true,
     },
-    // What the hub injected about the agent's org chart lines when the session started (migration
-    // 36), written once with the row.
+    // What the hub last told the agent of its org chart lines (migration 36): written with the row
+    // when the session starts, and again whenever a message finds the chart's text changed.
     lineContext: {
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: [],
     },
-    // The hub tools the agent was granted when the session started (migration 38; by its org chart
-    // lines, or by attaching), written once with the row.
+    // The hub tools the agent was last served (migration 38; by its org chart lines, or by
+    // attaching): written with the row when the session starts, and again whenever a message finds
+    // the grant changed.
     grantedHubTools: {
       type: DataTypes.JSONB,
       allowNull: false,
       defaultValue: [],
+    },
+    // What the agent was last told of its library, as items with a hash of each one's text
+    // (migration 58, sessions/libraryDelivery.ts); null until a session from before it gets a
+    // message.
+    deliveredLibrary: {
+      type: DataTypes.JSONB,
+      allowNull: true,
     },
     // work, consult or brief (migrations 37 and 39, shared/validation/Session.ts), written with the
     // row; an approved back brief turns brief to work (sessions/dispatch.ts).

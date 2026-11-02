@@ -27,8 +27,6 @@ const session = (
   lastRunAt: null,
   runCount: 1,
   asking: false,
-  stale: false,
-  staleItems: [],
   pause: 'none',
   handedTo: null,
   noProject: false,

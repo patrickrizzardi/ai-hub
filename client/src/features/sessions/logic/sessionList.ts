@@ -4,7 +4,7 @@ import type { SessionView } from '../api/types';
 import type { ContextFill } from './present';
 import { contextOf } from './present';
 
-export type SessionChip = 'all' | 'live' | 'failed' | 'stale' | 'idle';
+export type SessionChip = 'all' | 'live' | 'failed' | 'idle';
 
 /** A session with the names its row shows, so search and sort read what the user sees. */
 export interface SessionRow {
@@ -23,7 +23,6 @@ const chipMatches: Record<SessionChip, (session: SessionView) => boolean> = {
   live: isLive,
   failed: (session) =>
     !isLive(session) && (session.lastOutcome === 'failed' || session.lastOutcome === 'stalled'),
-  stale: (session) => session.stale,
   idle: (session) => !isLive(session),
 };
 

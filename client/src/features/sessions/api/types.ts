@@ -4,7 +4,6 @@ import type {
   HandoverReceivers,
   SessionTreeEntry,
   SessionView,
-  StaleItem,
 } from '@shared/validation/Session';
 import type { FlowMessage } from '@shared/validation/Socket';
 import type {
@@ -27,7 +26,6 @@ export type {
   SessionEvent,
   SessionTreeEntry,
   SessionView,
-  StaleItem,
 };
 export type {
   Sender,

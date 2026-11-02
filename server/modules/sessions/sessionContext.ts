@@ -8,10 +8,9 @@ import { ownedSession } from './sessions';
 /*
  * A session's context breakdown: GET /api/v1/sessions/:id/context-breakdown. The shape is the
  * agent's own (shared/validation/ContextBreakdown.ts), with the org chart blocks and the hub tools
- * the session stored when it started in place of what the chart says now (context/lineContext.ts,
- * org/reach.ts grantedHubTools), so a chart edit made after the start does not show here. Everything else in it is still read from the
- * agent as it is now: the hub does not yet record a session's rules, runbooks and definition (see
- * the resumed-session entry in .claude/plans/parked.md). A session started with no project is
+ * the session stored when its last message arrived in place of what the chart says now
+ * (context/lineContext.ts, org/reach.ts grantedHubTools), so a chart edit made since shows here
+ * from the session's next message. Everything else in it is read from the agent as it is now. A session started with no project is
  * counted in its scratch folder, the folder its runs work in, instead of its agent's project folders.
  * The session must be the user's own.
  */
