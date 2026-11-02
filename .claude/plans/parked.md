@@ -1258,3 +1258,46 @@
   a resize, spacing that looks cramped around the spinner, error or queued bubble (fix (4) the
   moment it is seen), a chat past about 5,000 entries or a word that feels slow, or a third caller
   of `SessionStream`.
+
+## Task board: review leftovers
+
+- **What** — The end-of-task gate's in-memory `asked` map (`sessions/boardWake.ts`) and the
+  `watchWakes` map (`sessions/reports.ts`) are never cleared for a deleted session; an entry stays
+  until the process restarts.
+- **Why deferred** — An entry is a few numbers per session, and no session-delete path exists to
+  hang the cleanup on.
+- **Cost later** — Slow growth in process memory on a long-running hub; the fix is one `delete` per
+  map from the deletion path, or an expiry.
+- **Trigger** — Session deletion work, or a memory profile showing either map.
+
+- **What** — Card titles and move reasons written by any agent that may edit a card reach the
+  sessions watching it inside a hub message (`boardWakeMessage`). That is a cross-agent injection
+  channel, limited to cards the watcher sees.
+- **Why deferred** — The owner parks non-dire security; the reach is bounded by visibility and the
+  only users are the owner's own agents.
+- **Cost later** — A compromised or misled agent steers a watcher's session through a card it can
+  edit. The fix is to quote card text as data in the message and cap its length, plus a review of
+  what a hub message may carry.
+- **Trigger** — The next security pass on hub messages.
+
+- **What** — `taskWatches.targetId` has no foreign key, because it points at a card or a plan by
+  `targetKind`. A deleted card or plan leaves its watches behind.
+- **Why deferred** — No delete path for cards or plans exists yet (cards are cancelled, not
+  removed), so nothing can orphan a row today.
+- **Cost later** — Orphan watches wake nobody but pile up; the fix is deleting the watches in the
+  same transaction as the card or plan.
+- **Trigger** — The first card or plan delete path.
+
+- **What** — The atomic-accept test in `server/test/board-agent.test.ts` races two accepts in one
+  process and does not check the loser's error kind, so it could pass without the row lock.
+- **Why deferred** — The lock is in `moves.ts` and read-reviewed; a test that proves it needs two
+  connections held open at a barrier, which is its own piece of harness work.
+- **Cost later** — A change that drops the lock stays green until two real sessions accept at once.
+- **Trigger** — The next change to accept (`acceptTask` or `assertMoveAllowed`'s accept branch).
+
+- **What** — Plan-scope watches, the `watch` and `unwatch` tools, and a duplicate default watch
+  have no tests.
+- **Why deferred** — The card-scope watch flow is covered end to end in `board-watch.test.ts`; these
+  paths share its code and were not the review's blockers.
+- **Cost later** — A break in plan-scope matching or in the unique-row handling ships unseen.
+- **Trigger** — The next change to `server/modules/board/watches.ts`.
