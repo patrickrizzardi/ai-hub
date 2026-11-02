@@ -22,7 +22,7 @@ import type {
 import { findGrants, replaceGrants } from '../../modules/board/grants';
 import { moveTask } from '../../modules/board/moves';
 import { createPlan, findPlan, updatePlan } from '../../modules/board/plans';
-import { findBoard, findHistory } from '../../modules/board/reads';
+import { findBoard, findHistory, findWaiting } from '../../modules/board/reads';
 import { createTask, updateTask } from '../../modules/board/tasks';
 import { addTodo, changeTodo, removeTodo } from '../../modules/board/todos';
 import type { AuthedContext } from '../hooks/auth';
@@ -55,6 +55,10 @@ export const registerBoardRoutes = (api: RouteGroup): void => {
     const { project } = v.parse(BoardQuerySchema, ctx.request.query);
     return findBoard(ctx.state.userId, project);
   });
+
+  api.get('/board/waiting', async (ctx: AuthedContext): Promise<Array<TaskView>> =>
+    findWaiting(ctx.state.userId),
+  );
 
   api.get('/board/grants', async (ctx: AuthedContext): Promise<Array<BoardGrantView>> =>
     findGrants(ctx.state.userId),

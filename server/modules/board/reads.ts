@@ -6,7 +6,7 @@ import TaskEvent from '../../database/models/TaskEvent';
 import TaskTodo from '../../database/models/TaskTodo';
 import Agent from '../../database/models/Agent';
 import User from '../../database/models/User';
-import type { BoardView, TaskEventView } from '../../../shared/validation/Board';
+import type { BoardView, TaskEventView, TaskView } from '../../../shared/validation/Board';
 import { BoardError } from './errors';
 import { viewOfPlan, viewOfTodo, viewsOfTasks } from './views';
 
@@ -44,6 +44,19 @@ export const findBoard = async (
     todos: todos.map(viewOfTodo),
   };
 };
+
+// The owner's cards that wait on Patrick (blocked, blockedBy patrick), the one waiting longest last.
+export const findWaiting = async (userId: number): Promise<Array<TaskView>> =>
+  viewsOfTasks(
+    userId,
+    await Task.findAll({
+      where: { userId, status: 'blocked', blockedBy: 'patrick' },
+      order: [
+        ['statusChangedAt', 'DESC'],
+        ['id', 'DESC'],
+      ],
+    }),
+  );
 
 // A card's history, oldest first, each line with the name of who made the change.
 export const findHistory = async (

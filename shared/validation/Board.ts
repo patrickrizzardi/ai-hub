@@ -10,6 +10,7 @@ import * as v from 'valibot';
  * Routes, under /api/v1:
  *   GET    /board?project=<id>|none     BoardView; no param is the global board, `none` only cards
  *                                       with no project
+ *   GET    /board/waiting               TaskView[]: cards blocked on Patrick, newest statusChangedAt first
  *   GET    /tasks/:id/history           TaskEventView[], oldest first
  *   POST   /tasks                       TaskView; TaskCreateSchema
  *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`)

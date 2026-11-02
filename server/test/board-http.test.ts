@@ -79,6 +79,29 @@ test('GET /board reads the global board, one project, and the cards with no proj
   expect(none.tasks.map((task) => task.title)).toEqual(['first']);
   expect(none.plans).toEqual([]);
   expect((await h.api(user, 'GET', `${api}/board?project=abc`)).status).toBe(400);
+
+  // Bug caught: /board/waiting listing a card blocked on a lead, another user's card, or
+  // answering oldest first.
+  const block = async (owner: number, title: string, blockedBy: 'lead' | 'patrick') => {
+    const card = (await h.api(owner, 'POST', `${api}/tasks`, { title })).json;
+    return h.api(owner, 'POST', `${api}/tasks/${card.id}/move`, {
+      version: card.version,
+      to: 'blocked',
+      reason: 'needs a call',
+      blockedBy,
+    });
+  };
+  const stranger = await h.newUser();
+  await block(user, 'older ask', 'patrick');
+  await block(user, 'lead ask', 'lead');
+  await block(stranger, 'not mine', 'patrick');
+  await block(user, 'newer ask', 'patrick');
+  const waiting = await h.api(user, 'GET', `${api}/board/waiting`);
+  expect(waiting.status).toBe(200);
+  expect(v.parse(v.array(TaskViewSchema), waiting.json).map((task) => task.title)).toEqual([
+    'newer ask',
+    'older ask',
+  ]);
 });
 
 // Bug caught: a PATCH that ignores or skips the version check, a 409 body missing `current` or
