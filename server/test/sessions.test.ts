@@ -2629,7 +2629,7 @@ describe("a session's state, runs and tree", () => {
 
       // a turn's usage written for the grandchild (its result reports 10 in all, 3 already
       // recorded) is pushed as the grandchild's row and each ancestor's, and no other session's
-      const { recordUsage } = await import('../modules/claude/usage');
+      const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
       const watching = await opened(h.connect(u.user));
       try {
         const used = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0 };
@@ -2647,6 +2647,7 @@ describe("a session's state, runs and tree", () => {
             },
           } as unknown as Parameters<typeof recordUsage>[0],
           { id: grandchild, accountId },
+          baselineFrom([{ type: 'cost-state', modelUsage: { haiku: { costUSD: 3e-6 } } }]),
         );
         const pushedRow = async (id: string, subtree: number): Promise<unknown> =>
           (

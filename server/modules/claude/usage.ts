@@ -1,5 +1,10 @@
 import { QueryTypes } from 'sequelize';
-import type { ModelUsage, SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
+import type {
+  ModelUsage,
+  SDKResultMessage,
+  SessionStore,
+  SessionStoreEntry,
+} from '@anthropic-ai/claude-agent-sdk';
 import { sequelize } from '../../database/models';
 import Usage from '../../database/models/Usage';
 import { claudeModel } from '../../../shared/validation/Claude';
@@ -63,21 +68,97 @@ const fromModelUsage = (u: ModelUsage): Counts => ({
   webSearchRequests: u.webSearchRequests,
 });
 
-// The session's usage rows so far, summed per family, leaving out this result's own rows so a
-// retried write computes the same numbers it did the first time. Column names are the constants
-// above, never input.
-const recordedTotals = async (
-  sessionId: string,
-  resultUuid: string,
-): Promise<Map<ClaudeModel, Counts>> => {
-  const sums = counters.map((c) => `COALESCE(SUM("${c}"), 0) AS "${c}"`).join(', ');
-  const rows = await sequelize.query<Counts & { model: ClaudeModel }>(
-    `SELECT "model", ${sums} FROM "usage"
-     WHERE "sessionId" = :sessionId AND "resultUuid" <> :resultUuid
-     GROUP BY "model"`,
-    { replacements: { sessionId, resultUuid }, type: QueryTypes.SELECT },
-  );
-  return new Map(rows.map(({ model, ...counts }): [ClaudeModel, Counts] => [model, counts]));
+// What a CLI process had already counted when it started, per family: the totals of the last
+// cost-state entry in the transcript it was handed. Empty for a new session, and for a transcript
+// that saved no totals.
+export type Baseline = Map<ClaudeModel, Counts>;
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const num = (value: unknown): number => (typeof value === 'number' ? value : 0);
+
+// The totals a transcript's last cost-state entry holds. The CLI writes a cost-state entry after a
+// turn, with the same per-model shape a result's modelUsage has, and a resumed process starts
+// counting from the last one it finds. A model id naming no family is left out: the result that
+// carries the same id is refused by modelFamily, which is where that is reported.
+export const baselineFrom = (entries: ReadonlyArray<SessionStoreEntry> | null): Baseline => {
+  const baseline: Baseline = new Map();
+  const last = entries?.findLast((entry) => entry.type === 'cost-state');
+  if (last === undefined || !isRecord(last['modelUsage'])) return baseline;
+  for (const [modelId, raw] of Object.entries(last['modelUsage'])) {
+    if (!isRecord(raw)) continue;
+    const u: ModelUsage = {
+      inputTokens: num(raw['inputTokens']),
+      outputTokens: num(raw['outputTokens']),
+      cacheReadInputTokens: num(raw['cacheReadInputTokens']),
+      cacheCreationInputTokens: num(raw['cacheCreationInputTokens']),
+      thinkingTokens: num(raw['thinkingTokens']),
+      webSearchRequests: num(raw['webSearchRequests']),
+      costUSD: num(raw['costUSD']),
+      contextWindow: 0,
+      maxOutputTokens: 0,
+      ...(typeof raw['canonicalModel'] === 'string'
+        ? { canonicalModel: raw['canonicalModel'] }
+        : {}),
+    };
+    try {
+      const family = modelFamily(u.canonicalModel ?? modelId);
+      baseline.set(family, add(baseline.get(family) ?? zero(), fromModelUsage(u)));
+    } catch {
+      continue;
+    }
+  }
+  return baseline;
+};
+
+// A result's cumulative modelUsage, summed per family.
+const reportedTotals = (result: SDKResultMessage): Baseline => {
+  const reported: Baseline = new Map();
+  for (const [modelId, u] of Object.entries(result.modelUsage)) {
+    const family = modelFamily(u.canonicalModel ?? modelId);
+    reported.set(family, add(reported.get(family) ?? zero(), fromModelUsage(u)));
+  }
+  return reported;
+};
+
+export interface UsageTracker {
+  // the store to give the CLI process, which notes the transcript it is handed
+  store: SessionStore;
+  // records one result of the process (recordUsage), then counts the next one from it
+  record: (
+    result: SDKResultMessage,
+    session: { id: string; accountId: number },
+  ) => ReturnType<typeof recordUsage>;
+}
+
+/*
+ * Tracks what one CLI process has counted, so each of its results is recorded as its own share.
+ * The first result counts from the totals of the transcript the process was handed (noted when the
+ * store loads it), not from the session's latest total: the CLI writes a turn's cost-state a couple
+ * of seconds after its result, so a process started right behind another loads the transcript
+ * before that entry exists and counts from the one before it. A process can yield several
+ * results (a message pushed in its last moments is run as a turn of its own), each cumulative
+ * over the process, so every result after the first counts from the one before it. Every result of
+ * the process goes through record, in order.
+ */
+export const trackUsage = (store: SessionStore): UsageTracker => {
+  let baseline: Baseline = new Map();
+  return {
+    store: {
+      ...store,
+      load: async (key) => {
+        const entries = await store.load(key);
+        if ((key.subpath ?? '') === '') baseline = baselineFrom(entries);
+        return entries;
+      },
+    },
+    record: async (result, session) => {
+      const recorded = await recordUsage(result, session, baseline);
+      baseline = reportedTotals(result);
+      return recorded;
+    },
+  };
 };
 
 // An interrupted turn still yields a result message (error_during_execution, is_error true) whose
@@ -123,11 +204,13 @@ export interface TurnTokens {
  * Writes one usage row per model family for a finished turn and returns this turn's cost and the
  * session's running total, both in micros, and the tokens the turn spent.
  *
- * modelUsage is cumulative, not per turn: a resumed session's result carries the totals its
- * transcript saved, earlier turns included. Each row therefore holds the turn's own share, the
- * reported total minus what this session's earlier rows already hold. When any counter reports
- * less than is already recorded, the SDK's running total has restarted (a zeroed crash result, or
- * a transcript that saved no totals), so the reported numbers are this turn's alone.
+ * modelUsage is cumulative over the CLI process (the SDK: "cumulative across turns", "a resumed
+ * session continues from the totals its transcript saved"), not per turn. Each row therefore holds
+ * the result's own share: the reported total minus the baseline the process started from (see
+ * trackUsage, which also advances it between results), so a result whose process started before the previous turn's totals were saved
+ * is neither inflated nor short. When any counter reports less than the baseline, the process's
+ * running total has restarted (a zeroed crash result, a /clear), so the reported numbers are this
+ * turn's alone.
  *
  * Several model ids can share a family (an alias and its full id, two versions), so they are
  * summed first: the (resultUuid, model) unique key would otherwise keep only one of them.
@@ -137,19 +220,14 @@ export interface TurnTokens {
 export const recordUsage = async (
   result: SDKResultMessage,
   session: { id: string; accountId: number },
+  baseline: Baseline,
 ): Promise<{ turnMicros: number; totalMicros: number; turnTokens: TurnTokens }> => {
-  const reported = new Map<ClaudeModel, Counts>();
-  for (const [modelId, u] of Object.entries(result.modelUsage)) {
-    const family = modelFamily(u.canonicalModel ?? modelId);
-    reported.set(family, add(reported.get(family) ?? zero(), fromModelUsage(u)));
-  }
-
-  const recorded = await recordedTotals(session.id, result.uuid);
+  const reported = reportedTotals(result);
   const rows: Array<UsageCreationAttributes> = [];
   let turnMicros = 0;
   const turnTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   for (const [model, now] of reported) {
-    const before = recorded.get(model) ?? zero();
+    const before = baseline.get(model) ?? zero();
     const restarted = counters.some((c) => now[c] < before[c]);
     const turn = zero();
     for (const c of counters) turn[c] = restarted ? now[c] : now[c] - before[c];

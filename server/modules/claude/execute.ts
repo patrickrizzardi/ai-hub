@@ -5,6 +5,7 @@ import type {
   Query,
   SDKPartialAssistantMessage,
   SDKResultMessage,
+  SessionStore,
   WarmQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
@@ -39,8 +40,8 @@ import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
 import { isCommandLifecycle } from './commandLifecycle';
 import type { CommandLifecycle } from './commandLifecycle';
-import { isCancelledResult, isErrorResult, modelFamily, recordUsage } from './usage';
-import type { TurnTokens } from './usage';
+import { isCancelledResult, isErrorResult, modelFamily, trackUsage } from './usage';
+import type { TurnTokens, UsageTracker } from './usage';
 
 /*
  * SessionRef: which conversation a call belongs to. `id` is a uuid the caller mints for a new
@@ -352,6 +353,8 @@ interface TurnRun {
   closeInput: () => void;
   // whether the turn's abort controller has fired (the cancel backstop or a stall kill)
   aborted: () => boolean;
+  // records a result of the turn's process as its own share (usage.ts trackUsage)
+  record: UsageTracker['record'];
 }
 
 /*
@@ -398,7 +401,7 @@ const finishTurn = async (
   undelivered: TurnResult['undelivered'],
 ): Promise<TurnResult> => {
   const { session, max, emit } = run;
-  const { turnMicros, totalMicros, turnTokens } = await recordUsage(m, session);
+  const { turnMicros, totalMicros, turnTokens } = await run.record(m, session);
   const used = run.context.used();
   if (used === null) {
     // An error before any API call leaves no reading; the session keeps its previous one.
@@ -544,7 +547,7 @@ const spawn = async (
   session: SessionRef,
   { hubTools, readOnlyProject = false, ...options }: Omit<RunOptions, 'context'>,
   settings: Partial<ProjectSettings>,
-  abortController: AbortController,
+  { abortController, store }: { abortController: AbortController; store: SessionStore },
 ): Promise<WarmQuery> =>
   startup({
     options: {
@@ -559,7 +562,7 @@ const spawn = async (
       abortController,
       // resume replays the transcript from the store; otherwise the hub's id names the new one
       ...(session.resume ? { resume: session.id } : { sessionId: session.id }),
-      sessionStore,
+      sessionStore: store,
       ...pinned,
       // the agent process runs confined to its project directory (confine.ts)
       spawnClaudeCodeProcess: confinedSpawn(options.cwd, { readOnly: readOnlyProject }),
@@ -683,7 +686,11 @@ export const startTurn = (
         runId,
         thresholdTokens: limits.cacheMissTokens,
       });
-      const warmup = await spawn(session, sdkOptions, settings, abort);
+      const tracked = trackUsage(sessionStore);
+      const warmup = await spawn(session, sdkOptions, settings, {
+        abortController: abort,
+        store: tracked.store,
+      });
       const response = openQuery(warmup, input);
       const result = await consume(response, {
         session,
@@ -703,6 +710,7 @@ export const startTurn = (
         stalled: () => stalled,
         closeInput,
         aborted: () => abort.signal.aborted,
+        record: tracked.record,
       });
       emit({
         type: 'turnEnd',

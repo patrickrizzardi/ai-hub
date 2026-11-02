@@ -44,24 +44,30 @@ let scripted: Script | null = null;
 // What the fake CLI saw, in order: a script's own marks and every interrupt() it was sent.
 const seen: Array<string> = [];
 
-const fakeStartup = async (): Promise<unknown> => ({
-  close: () => undefined,
-  query: (prompt: AsyncIterable<SDKUserMessage>) =>
-    Object.assign(
-      scripted === null
-        ? (async function* () {
-            for (const message of streamed) yield message;
-          })()
-        : scripted(prompt[Symbol.asyncIterator]()),
-      {
-        close: () => undefined,
-        interrupt: async () => {
-          seen.push('interrupt');
-          return Promise.resolve();
+// When set, called with the options the turn started the CLI with, as the CLI would use them.
+let onStartup: ((options: Record<string, unknown>) => Promise<void>) | null = null;
+
+const fakeStartup = async (args: { options: Record<string, unknown> }): Promise<unknown> => {
+  await onStartup?.(args.options);
+  return {
+    close: () => undefined,
+    query: (prompt: AsyncIterable<SDKUserMessage>) =>
+      Object.assign(
+        scripted === null
+          ? (async function* () {
+              for (const message of streamed) yield message;
+            })()
+          : scripted(prompt[Symbol.asyncIterator]()),
+        {
+          close: () => undefined,
+          interrupt: async () => {
+            seen.push('interrupt');
+            return Promise.resolve();
+          },
         },
-      },
-    ),
-});
+      ),
+  };
+};
 
 beforeAll(async () => {
   db = await startScratchDatabase();
@@ -887,5 +893,48 @@ describe("a turn's tool calls", () => {
     expect(reloaded).toEqual(
       live.filter((event) => !('label' in event) || event.label !== 'dispatch_agent'),
     );
+  });
+});
+
+describe("a turn's usage row", () => {
+  // High tier (money). Bug caught: startTurn recording a resumed process's cumulative modelUsage
+  // against the session's latest total instead of the totals the process was handed, so a turn
+  // started before the previous turn's cost-state was stored was recorded whole.
+  test('holds the result share over the transcript the CLI was handed, not the latest total', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Usage } = await import('../database/models/Usage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const id = crypto.randomUUID();
+    await Session.create({ id, accountId, userId, parentSessionId: null });
+    const cumulative = (cost: number, cacheRead: number): Record<string, unknown> => ({
+      ...used(),
+      inputTokens: 0,
+      outputTokens: 0,
+      cacheReadInputTokens: cacheRead,
+      costUSD: cost,
+    });
+    // the store holds a newer cost-state than the one this process loads, as when the turn before
+    // it has stored its totals after the process started: the fake loads first, then the store grows
+    await sessionStore.append({ projectKey: 'unused', sessionId: id }, [
+      { type: 'cost-state', modelUsage: { [SONNET_5_5]: cumulative(0.5, 700_000) } },
+    ]);
+    onStartup = async (startOptions) => {
+      const store = startOptions['sessionStore'] as typeof sessionStore;
+      await store.load({ projectKey: 'unused', sessionId: id });
+      await sessionStore.append({ projectKey: 'unused', sessionId: id }, [
+        { type: 'cost-state', modelUsage: { [SONNET_5_5]: cumulative(0.9, 900_000) } },
+      ]);
+    };
+    try {
+      streamed = [
+        init(SONNET_5_5),
+        result({ modelUsage: { [SONNET_5_5]: cumulative(0.508, 756_000) } }),
+      ];
+      await run('hello', { accountId, id, resume: true }, options, { emit: () => undefined }).done;
+    } finally {
+      onStartup = null;
+    }
+    const rows = await Usage.findAll({ where: { sessionId: id } });
+    expect(rows.map((r) => [r.costMicros, r.cacheReadTokens])).toEqual([[8_000, 56_000]]);
   });
 });
