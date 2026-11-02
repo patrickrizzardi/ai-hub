@@ -119,6 +119,12 @@
   --animate-line-draw: line-draw 1s linear backwards;
   --animate-node-in: node-in 450ms ease-out 550ms backwards;
   --animate-travel: travel 1.8s linear backwards;
+  /* a session node's edge (docs/mockups/running-alive.html): a light circles a working one, a ring
+     breathes round one that wants you. Rotation and opacity only, so the compositor runs them. */
+  --animate-orbit: orbit 3.84s linear infinite; /* running */
+  --animate-orbit-slow: orbit 7.04s linear infinite; /* waiting on another agent */
+  --animate-breathe-fast: breathe 1.3s ease-in-out infinite; /* needs you */
+  --animate-breathe: breathe 2.6s ease-in-out infinite; /* stalled */
   --radius-box: 4px; /* checkboxes */
 
   @keyframes pulse-dot {
@@ -153,6 +159,22 @@
   @keyframes node-in {
     from {
       opacity: 0;
+    }
+  }
+
+  @keyframes orbit {
+    to {
+      rotate: 360deg;
+    }
+  }
+
+  @keyframes breathe {
+    0%,
+    100% {
+      opacity: 0.12;
+    }
+    50% {
+      opacity: 1;
     }
   }
 

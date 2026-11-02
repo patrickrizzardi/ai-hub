@@ -92,23 +92,25 @@ export const StatesView = ({
         <div className="grid min-h-0 flex-1 content-start gap-[18px] overflow-auto px-5 pt-[18px] pb-7">
           <p className="m-0 max-w-[78ch] text-ui leading-normal text-dim">
             Every session in the Running view is one of these. The dot, the tint and the ring on a
-            node say what is happening; the chevrons on its line say what is being sent. Lines keep
-            their colour by type, blue for delegate and purple for consult, whatever state the
-            session is in.
+            node say what is happening, and so does its edge: a light circling it means the session
+            is working, a ring breathing round it means it wants you. The chevrons on its line say
+            what is being sent. Lines keep their colour by type, blue for delegate and purple for
+            consult, whatever state the session is in. With reduced motion on, the edges stay still.
           </p>
           <Heading>Session states</Heading>
           <Grid>
             <Card title="Running" state="run">
               <p className="m-0">
-                Cyan, pulsing dot. The session is working now. A chevron travels down its line while
-                it is being given a task, and a consult question travels toward the consultant.
+                Cyan, pulsing dot and a light circling the edge. The session is working now. A
+                chevron travels down its line while it is being given a task, and a consult question
+                travels toward the consultant.
               </p>
               <Sample state="run" title="Writing client/state/delete.ts" startedAt={started} />
             </Card>
             <Card title="Waiting on agent" state="wait">
               <p className="m-0">
-                Hollow dim-cyan dot. It is waiting for another agent, not for you: a dispatch still
-                working, or a question it asked.
+                Hollow dim-cyan dot and a slower, dimmer light circling the edge. It is waiting for
+                another agent, not for you: a dispatch still working, or a question it asked.
               </p>
               <Sample
                 state="wait"
@@ -132,9 +134,9 @@ export const StatesView = ({
             </Card>
             <Card title="Needs you" state="need">
               <p className="m-0">
-                Amber dot and tint. Only you can unblock it: a question to you, or a startup back
-                brief waiting for your approval. With an agent as the delegator it reads Waiting on
-                agent instead.
+                Amber dot and tint, and an amber ring breathing fast. Only you can unblock it: a
+                question to you, or a startup back brief waiting for your approval. With an agent as
+                the delegator it reads Waiting on agent instead.
               </p>
               <Sample
                 state="need"
@@ -159,8 +161,8 @@ export const StatesView = ({
             </Card>
             <Card title="Stalled" state="stall">
               <p className="m-0">
-                Amber dashed ring. No activity past the stall timeout. Nothing moves on its line,
-                because nothing is moving.
+                Amber dashed ring, with a red ring breathing slowly round it. No activity past the
+                stall timeout. Nothing moves on its line, because nothing is moving.
               </p>
               <Sample state="stall" title="Stalled: the hub stopped it" startedAt={started} />
             </Card>
