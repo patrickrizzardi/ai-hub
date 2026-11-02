@@ -20,23 +20,59 @@ import { viewOfTask, viewsOfTasks } from './views';
  * commit every changed card is read again and sent as a `task` rowUpdated, so a client sees the
  * committed row and never one a rollback undid. Cards are locked FOR UPDATE by id, the card the
  * request names first, then the cards its side effects touch in id order.
+ *
+ * Every status change the write made, side effects included, and every card a dependency's drop
+ * flagged, is also handed to the onBoardChanges listeners after the commit, in the order made
+ * (sessions/boardWake.ts wakes the watchers with them). A write that rolled back hands over
+ * nothing, and a listener's failure fails no write.
  */
+
+type Actor = MoveActor | { kind: 'hub' };
+
+// What a watcher of a card is woken by: a status change, as made, who made it and why; or the card
+// flagged because a card it depends on fell back below the gate, by that card's mover.
+export type BoardChange = { taskId: number; title: string; planId: number | null; actor: Actor } & (
+  | { kind: 'moved'; from: TaskStatus; to: TaskStatus; note: string | null }
+  | { kind: 'flagged'; dependencyId: number; dependencyStatus: TaskStatus }
+);
 
 export interface Write {
   userId: number;
   transaction: Transaction;
   changed: Set<number>;
+  changes: Array<BoardChange>;
 }
+
+type ChangeListener = (userId: number, changes: ReadonlyArray<BoardChange>) => void;
+
+const changeListeners = new Set<ChangeListener>();
+
+export const onBoardChanges = (listener: ChangeListener): void => {
+  changeListeners.add(listener);
+};
+
+const tellChanges = (userId: number, changes: ReadonlyArray<BoardChange>): void => {
+  if (changes.length === 0) return;
+  for (const listener of changeListeners) {
+    try {
+      listener(userId, changes);
+    } catch (error) {
+      console.error(`A board status listener failed for user ${userId}`, error);
+    }
+  }
+};
 
 export const inBoardTransaction = async <T>(
   userId: number,
   work: (write: Write) => Promise<T>,
 ): Promise<T> => {
   const changed = new Set<number>();
+  const changes: Array<BoardChange> = [];
   const result = await sequelize.transaction(async (transaction) =>
-    work({ userId, transaction, changed }),
+    work({ userId, transaction, changed, changes }),
   );
   await publishTasks(userId, [...changed]);
+  tellChanges(userId, changes);
   return result;
 };
 
@@ -114,7 +150,7 @@ const WORKING: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inRevi
 
 export interface StatusChange {
   to: TaskStatus;
-  actor: MoveActor | { kind: 'hub' };
+  actor: Actor;
   note: string | null;
   blockedBy?: BlockedBy;
   // the session an agent's move into inProgress records on the card
@@ -164,6 +200,16 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     { transaction: write.transaction },
   );
   write.changed.add(task.id);
+  write.changes.push({
+    kind: 'moved',
+    taskId: task.id,
+    title: task.title,
+    planId: task.planId,
+    actor,
+    from,
+    to,
+    note,
+  });
 };
 
 const dependentsOf = async (write: Write, taskId: number): Promise<Array<Task>> => {
@@ -190,7 +236,8 @@ const dependentsOf = async (write: Write, taskId: number): Promise<Array<Task>> 
  *    backlog with triggerFiredAt set, a history line by the hub;
  *  - a card falling from at-the-gate to below it flags each dependent that is working
  *    (dependencyFlag), and a card rising to the gate clears the flag of each dependent whose
- *    dependencies are all at the gate again. Nothing moves; watchers are slice 2's.
+ *    dependencies are all at the gate again. Nothing moves. A flag raised is a change its watchers
+ *    are woken by, made by whoever made the move that raised it (the move setStatus just recorded).
  */
 export const applySideEffects = async (
   write: Write,
@@ -224,10 +271,22 @@ export const applySideEffects = async (
   const was = meetsGate(from, gate);
   const is = meetsGate(to, gate);
   if (was === is) return;
+  const actor = write.changes.findLast((change) => change.taskId === task.id)?.actor ?? {
+    kind: 'hub',
+  };
   for (const dependent of await dependentsOf(write, task.id)) {
     if (was && !is) {
       if (WORKING.includes(dependent.status) && !dependent.dependencyFlag) {
         await bumpFlag(write, dependent, true);
+        write.changes.push({
+          kind: 'flagged',
+          taskId: dependent.id,
+          title: dependent.title,
+          planId: dependent.planId,
+          actor,
+          dependencyId: task.id,
+          dependencyStatus: to,
+        });
       }
     } else if (
       dependent.dependencyFlag &&

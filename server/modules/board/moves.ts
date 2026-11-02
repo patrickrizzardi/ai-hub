@@ -104,3 +104,30 @@ export const acceptTask = async (
   actor: Extract<MoveActor, { kind: 'agent' }>,
   taskId: number,
 ): Promise<TaskView> => performMove(userId, actor, taskId, { to: 'inProgress', via: 'accept' });
+
+export const UNFINISHED_REASON = 'ended without setting a status';
+
+/*
+ * The end-of-task gate's move (sessions/boardWake.ts): the hub blocks a card its session ended
+ * twice without setting a status on, blockedBy lead. Nothing happens, and null is answered, when
+ * the card has meanwhile left inProgress or is held by another session: whoever moved it decided.
+ */
+export const blockUnfinished = async (
+  userId: number,
+  taskId: number,
+  sessionId: string,
+): Promise<TaskView | null> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  return inBoardTransaction(userId, async (write) => {
+    const task = await lockTask(write, taskId);
+    if (task.status !== 'inProgress' || task.acceptedSessionId !== sessionId) return null;
+    await setStatus(write, task, {
+      to: 'blocked',
+      actor: { kind: 'hub' },
+      note: UNFINISHED_REASON,
+      blockedBy: 'lead',
+    });
+    await applySideEffects(write, task, 'inProgress', gate);
+    return viewOfTask(userId, task, write.transaction);
+  });
+};

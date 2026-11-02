@@ -1,4 +1,6 @@
 import Session from '../../database/models/Session';
+import type Task from '../../database/models/Task';
+import { heldCards } from '../board/watches';
 import type { SessionMode } from '../../../shared/validation/Session';
 import type { FlowMessage } from '../../../shared/validation/Socket';
 import type { AgentReport } from '../claude/tools/contract';
@@ -19,9 +21,18 @@ import type { TurnEnded } from './turns';
  *  1. every wait_for_agents or stop_agent call waiting on the session (awaitReport) takes it;
  *  2. otherwise the session's dispatcher, the one that sent it its latest message through the
  *     dispatch tool (reportTo), gets it as a hub message (sessions/hubMessage.ts), which the
- *     dispatcher's ops deliver;
+ *     dispatcher's ops deliver, unless the session holds a task board card (accepted by it and
+ *     still inProgress, board/watches.ts heldCards): the dispatcher watches that card and is woken
+ *     by its status changes instead (boardWake.ts), and stays the session's dispatcher, so the
+ *     first settle after the card has left inProgress reports to it as before;
  *  3. otherwise, for a session no agent dispatched, it is dropped: the user watches it live.
  * A wait that took it clears the dispatcher, so it is never also sent as a hub message.
+ *
+ * Every settle that made a report also tells the onSettledHolding listeners which cards the session
+ * holds as it settles, none included (boardWake.ts's end-of-task gate), whoever took the report.
+ * The cards are read after the settle, so the dispatcher is the one the session had when it settled
+ * and is cleared only if no new message replaced it meanwhile; when the read fails the dispatcher
+ * is sent the report, so a report is never lost to the board.
  *
  * A report handed to a wait, a stop or the dispatcher is one flow (shared/validation/Socket.ts)
  * from the session up to the session that dispatched it, the only session that can address it
@@ -133,21 +144,60 @@ const flowOf = (report: AgentReport): void => {
   });
 };
 
-const hand = (report: AgentReport): void => {
+type HoldingListener = (sessionId: string, cards: ReadonlyArray<Task>) => void;
+
+const holdingListeners = new Set<HoldingListener>();
+
+export const onSettledHolding = (listener: HoldingListener): void => {
+  holdingListeners.add(listener);
+};
+
+// Hands the report to every wait on the session; false when nobody waits.
+const handToWaiters = (report: AgentReport): boolean => {
   const { sessionId } = report;
   const waiting = waiters.get(sessionId);
-  if (waiting !== undefined && waiting.size > 0) {
-    waiters.delete(sessionId);
-    dispatchers.delete(sessionId);
-    for (const waiter of waiting) waiter(report);
-    flowOf(report);
-    return;
-  }
-  const dispatcher = dispatchers.get(sessionId);
+  if (waiting === undefined || waiting.size === 0) return false;
+  waiters.delete(sessionId);
   dispatchers.delete(sessionId);
+  for (const waiter of waiting) waiter(report);
+  flowOf(report);
+  return true;
+};
+
+const wakeDispatcher = (report: AgentReport, dispatcher: Dispatcher | undefined): void => {
   if (dispatcher === undefined) return;
+  if (dispatchers.get(report.sessionId) === dispatcher) dispatchers.delete(report.sessionId);
   dispatcher.wake(report);
   flowOf(report);
+};
+
+// Past the waits: the cards the session holds decide whether its dispatcher is sent the report.
+const handOn = async (report: AgentReport, dispatcher: Dispatcher | undefined): Promise<void> => {
+  const held = await heldCards(report.sessionId).catch((error: unknown) => {
+    console.error(`Reading the cards session ${report.sessionId} holds failed`, error);
+    return null;
+  });
+  if (held === null) {
+    wakeDispatcher(report, dispatcher);
+    return;
+  }
+  for (const listener of holdingListeners) {
+    try {
+      listener(report.sessionId, held);
+    } catch (error) {
+      console.error(`A settle listener failed for session ${report.sessionId}`, error);
+    }
+  }
+  if (held.length === 0) wakeDispatcher(report, dispatcher);
+};
+
+const hand = (report: AgentReport): void => {
+  // the dispatcher as the session settled; a wait that takes the report clears it
+  const dispatcher = dispatchers.get(report.sessionId);
+  const waited = handToWaiters(report);
+  handOn(report, waited ? undefined : dispatcher).catch((error: unknown) => {
+    console.error(`Handing on the report of session ${report.sessionId} failed`, error);
+  });
 };
 
 onTurnEnd((ended) => {

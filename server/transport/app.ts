@@ -2,6 +2,7 @@ import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
 import { watchSessions } from '../modules/sessions/sessions';
 import { isExpectedError, toErrorResponse } from './errors';
@@ -87,5 +88,7 @@ export const createApp = async (): Promise<YinzerFlow> => {
   watchLiveAgents();
   // and a session whose run opens or closes
   watchSessions();
+  // and the task board's watches and its end-of-task gate
+  watchTaskBoard();
   return app;
 };
