@@ -61,7 +61,8 @@ const sameCall = (a: ToolCall, b: ToolCall): boolean => {
     a.name !== b.name ||
     a.label !== b.label ||
     a.startedAt !== b.startedAt ||
-    a.over !== b.over
+    a.over !== b.over ||
+    a.typing !== b.typing
   ) {
     return false;
   }

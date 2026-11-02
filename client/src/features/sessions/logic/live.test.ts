@@ -320,6 +320,22 @@ test('a second announcement of a call names its row instead of adding one', () =
   ]);
 });
 
+const typing = (toolId: string, text: string): LiveAction =>
+  event({ type: 'toolTyping', id: toolId, text });
+const typingOf = (live: LiveSession, toolId: string): string | undefined =>
+  live.items.flatMap((item) =>
+    item.kind === 'tool' && item.call.id === toolId ? [item.call.typing] : [],
+  )[0];
+
+// Bug: what the model is typing stays on a call after the call is whole or answered (a stopped call has only a result), or an event for a call this page never saw invents a row. Tier: Medium (reducer; the live tail of a tool call).
+test('a call shows what the model is typing until the whole call or its result arrives', () => {
+  const typed = run(toolUse('a'), typing('a', 'first'), typing('a', 'first, then more'));
+  expect(typingOf(typed, 'a')).toBe('first, then more');
+  expect(typingOf(run(toolUse('a'), typing('a', 'x'), toolUse('a')), 'a')).toBeUndefined();
+  expect(typingOf(run(toolUse('a'), typing('a', 'x'), toolResult('a')), 'a')).toBeUndefined();
+  expect(run(typing('ghost', 'x')).items).toEqual([]);
+});
+
 // Bug: a message another agent sent (a dispatch brief, a report) never shows until the turn ends and
 // the transcript is read again, or a turn's first message the page sent itself shows twice when its
 // delivery carries its words. Tier: High (reducer; deliveries the page did not send).

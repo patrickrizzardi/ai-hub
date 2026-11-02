@@ -194,6 +194,7 @@ const ToolPart = ({
       tip={tip}
       open={open}
       onOpenChange={setOpen}
+      {...(running && call.typing !== undefined ? { typing: call.typing } : {})}
     >
       {output}
     </ToolEvent>

@@ -29,6 +29,20 @@ export const TOOL_LABEL_MAX = 120;
 export const TOOL_OUTPUT_MAX = 2048;
 
 /*
+ * A tool call's input as the model is still writing it, live only (SessionEvent.ts): `text` is the
+ * end of the string field the model is typing right now (a file's content, a command, a dispatch
+ * brief), cut to its last TOOL_TYPING_MAX characters and replacing any earlier one for the same
+ * call `id`. It is never stored, so a reloaded transcript has no trace of it.
+ */
+export const TOOL_TYPING_MAX = 4000;
+
+export interface ToolTyping {
+  type: 'toolTyping';
+  id: string;
+  text: string;
+}
+
+/*
  * The hub tools whose result is another agent's words, which a person reads whole: wait_for_agents
  * and stop_agent hand back a dispatched agent's report (its closing reply, server/modules/claude/
  * tools/contract.ts reportText), ask_agent the answer its dispatcher wrote. The 2,048-character cut

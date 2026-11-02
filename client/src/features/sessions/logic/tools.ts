@@ -34,6 +34,12 @@ export interface ToolCall {
   /** Null until the result arrives, from whichever source has it first. */
   readonly result: ToolOutcome | null;
   /**
+   * The end of what the model is typing into the call right now, while it writes the call's input
+   * (a file's content, a command, a brief). Live only: set by toolTyping events, gone once the whole
+   * call or its result arrives, and never in a stored transcript.
+   */
+  readonly typing?: string | undefined;
+  /**
    * The turn the call belonged to has ended. A call with no result in a turn that is over will
    * never get one (the run was killed), however busy the session is with a later turn.
    */

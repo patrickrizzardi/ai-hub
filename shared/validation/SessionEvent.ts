@@ -1,4 +1,4 @@
-import type { ToolResult, ToolUse } from './ToolEvent';
+import type { ToolResult, ToolTyping, ToolUse } from './ToolEvent';
 import type { Sender } from './Transcript';
 
 /*
@@ -77,6 +77,14 @@ import type { Sender } from './Transcript';
  *                   values, so a client that reloads shows what the live view showed. A call stopped
  *                   by a cancel or an interrupt ends with the toolResult the CLI writes for the stop
  *                   (ok false), or with none when the run was killed
+ * toolTyping        what the model is typing into a call while it writes the call's input: the end
+ *                   of the string field it is in the middle of (ToolEvent.ts), for the call `id`.
+ *                   Sent between the two toolUse announcements, at most four times a second, each
+ *                   one replacing the last, so a client shows the latest and a dropped frame costs
+ *                   nothing. The whole toolUse that follows ends it; so does the call's toolResult
+ *                   (a call stopped mid-typing has only a result). Text typed in the last quarter
+ *                   second before the pause is not sent until the model types again, or the whole
+ *                   call lands. Not stored: a reloaded transcript has none
  * error             the turn failed before or without a result and nothing was persisted for it;
  *                   `message` is safe to show a user
  *
@@ -118,6 +126,7 @@ export type SessionEventBody =
     }
   | ToolUse
   | ToolResult
+  | ToolTyping
   | { type: 'nudge'; kind: 'run' | 'context'; text: string }
   | { type: 'turnInterrupted' }
   | { type: 'error'; message: string };

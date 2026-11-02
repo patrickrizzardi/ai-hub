@@ -1,6 +1,11 @@
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
-import { outputMaxFor, TOOL_LABEL_MAX } from '../../../shared/validation/ToolEvent';
-import type { ToolResult, ToolUse } from '../../../shared/validation/ToolEvent';
+import {
+  outputMaxFor,
+  TOOL_LABEL_MAX,
+  TOOL_TYPING_MAX,
+} from '../../../shared/validation/ToolEvent';
+import type { ToolResult, ToolTyping, ToolUse } from '../../../shared/validation/ToolEvent';
+import { typedText } from './typedText';
 
 /*
  * The tool calls of a session's main conversation as toolUse and toolResult events
@@ -137,6 +142,8 @@ export interface ToolTracker {
   note: (message: SDKMessage) => void;
 }
 
+const TYPING_INTERVAL_MS = 250;
+
 /*
  * One turn's tool events, live: a toolUse for each tool_use block of a main-loop assistant message,
  * a toolResult for each tool_result block of a main-loop user message. Messages of a subagent
@@ -148,10 +155,46 @@ export interface ToolTracker {
  * seconds writing a long input (a dispatch brief), and the assistant message holding the call comes
  * only once the input is whole. That message announces it again under the same id with its label
  * and the CLI's time (shared/validation/SessionEvent.ts).
+ *
+ * Between the two, the pieces of the input the stream delivers are joined per call and the text the
+ * model is typing (typedText.ts) goes out as a toolTyping, its last TOOL_TYPING_MAX characters, at
+ * most once per TYPING_INTERVAL_MS and only when it changed. The limit is a leading edge: the
+ * model's last moments before a pause can wait for its next piece or for the whole call, which
+ * takes the place of any toolTyping. `now` is the clock, a parameter so a test moves it.
  */
-export const createToolTracker = (emit: (event: ToolUse | ToolResult) => void): ToolTracker => {
+export const createToolTracker = (
+  emit: (event: ToolUse | ToolResult | ToolTyping) => void,
+  now: () => number = Date.now,
+): ToolTracker => {
   let cwd: string | null = null;
   const open = new Map<string, { name: string; startedAt: string }>();
+  // calls whose input is being written, by the index of their content block in the model's message
+  const typing = new Map<
+    number,
+    { id: string; json: string; sentAt: number; sent: string | null }
+  >();
+  const noteTyping = (event: Extract<SDKMessage, { type: 'stream_event' }>['event']): void => {
+    if (event.type === 'message_start') {
+      typing.clear();
+    } else if (event.type === 'content_block_start' && event.content_block.type === 'tool_use') {
+      typing.set(event.index, { id: event.content_block.id, json: '', sentAt: 0, sent: null });
+    } else if (event.type === 'content_block_stop') {
+      typing.delete(event.index);
+    } else if (event.type === 'content_block_delta' && event.delta.type === 'input_json_delta') {
+      const call = typing.get(event.index);
+      if (call === undefined) return;
+      call.json += event.delta.partial_json;
+      const at = now();
+      if (at - call.sentAt < TYPING_INTERVAL_MS) return;
+      const text = typedText(call.json);
+      if (text === null) return;
+      const tail = text.length > TOOL_TYPING_MAX ? text.slice(-TOOL_TYPING_MAX) : text;
+      if (tail === call.sent) return;
+      call.sentAt = at;
+      call.sent = tail;
+      emit({ type: 'toolTyping', id: call.id, text: tail });
+    }
+  };
   // a main-loop call whose block has just started: its name is known, its input not yet written
   const announceBegun = (event: Extract<SDKMessage, { type: 'stream_event' }>['event']): void => {
     if (event.type !== 'content_block_start' || event.content_block.type !== 'tool_use') return;
@@ -186,7 +229,10 @@ export const createToolTracker = (emit: (event: ToolUse | ToolResult) => void): 
       return;
     }
     if (message.type === 'stream_event') {
-      if (message.parent_tool_use_id === null) announceBegun(message.event);
+      if (message.parent_tool_use_id === null) {
+        announceBegun(message.event);
+        noteTyping(message.event);
+      }
       return;
     }
     if (message.type === 'assistant') {

@@ -308,7 +308,7 @@ const acked = (s: LiveSession, id: string): LiveSession => {
 /**
  * A tool call started: a row for it, with no result yet. A call is announced as the model begins
  * writing it and again once it is whole (SessionEvent.ts): the second announcement names the row's
- * step and keeps its place and its start.
+ * step and keeps its place and its start, and ends what the model was shown typing into it.
  */
 const toolStarted = (
   s: LiveSession,
@@ -321,7 +321,10 @@ const toolStarted = (
       ...running(s, at),
       items: s.items.map((item) =>
         item === held && item.kind === 'tool'
-          ? { ...item, call: { ...item.call, name: event.name, label: event.label } }
+          ? {
+              ...item,
+              call: { ...item.call, name: event.name, label: event.label, typing: undefined },
+            }
           : item,
       ),
     };
@@ -339,6 +342,32 @@ const toolStarted = (
       over: false,
     },
   }));
+};
+
+/**
+ * The model is typing into a call: its latest text replaces the last, on a call that is held and
+ * has no result. Anything else (a call this page never saw begin, one already answered) is left
+ * out rather than given a row of its own.
+ */
+const toolTyped = (
+  s: LiveSession,
+  event: Extract<SessionEvent, { type: 'toolTyping' }>,
+  at: number,
+): LiveSession => {
+  const held = s.items.find(
+    (item) => item.kind === 'tool' && item.call.id === event.id && item.call.result === null,
+  );
+  if (held === undefined) {
+    return s;
+  }
+  return {
+    ...running(s, at),
+    items: s.items.map((item) =>
+      item === held && item.kind === 'tool'
+        ? { ...item, call: { ...item.call, typing: event.text } }
+        : item,
+    ),
+  };
 };
 
 /**
@@ -361,7 +390,7 @@ const toolAnswered = (
     results: { ...s.results, [event.id]: { turn: s.turn, outcome } },
     items: s.items.map((item) =>
       item.kind === 'tool' && item.call.id === event.id
-        ? { ...item, call: { ...item.call, result: outcome } }
+        ? { ...item, call: { ...item.call, result: outcome, typing: undefined } }
         : item,
     ),
   };
@@ -471,6 +500,8 @@ const onEvent = (s: LiveSession, event: SessionEvent, at: number): LiveSession =
       );
     case 'toolUse':
       return toolStarted(s, event, at);
+    case 'toolTyping':
+      return toolTyped(s, event, at);
     case 'toolResult':
       return toolAnswered(s, event, at);
     case 'turnEnd': {

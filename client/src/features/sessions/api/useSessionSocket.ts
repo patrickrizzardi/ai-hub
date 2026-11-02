@@ -28,6 +28,7 @@ const eventTypes: ReadonlySet<string> = new Set([
   'turnInterrupted',
   'toolUse',
   'toolResult',
+  'toolTyping',
   'nudge',
   'error',
 ]);

@@ -1,4 +1,5 @@
 import type { ReactElement, ReactNode } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -37,9 +38,13 @@ export const OutputText = ({
   readonly children: ReactNode;
 }): ReactElement => <span className={outputTones[tone]}>{children}</span>;
 
+// How far from the bottom a live well still counts as following the end of the text.
+const FOLLOW_SLACK_PX = 8;
+
 /**
  * A tool's output as a dark mono well that scrolls inside itself. `live` ends it with a blinking
- * cursor: the tool is still writing.
+ * cursor, the tool is still writing, and keeps the well at the end of the text as it grows until
+ * the reader scrolls up, and again once they scroll back down.
  */
 export const ToolOutput = ({
   live = false,
@@ -47,19 +52,34 @@ export const ToolOutput = ({
 }: {
   readonly live?: boolean;
   readonly children: ReactNode;
-}): ReactElement => (
-  // focusable so a keyboard user can scroll long output
-  <div
-    tabIndex={0}
-    className={cx(
-      'mt-0.5 mb-2 ml-[34px] max-h-[210px] overflow-auto rounded-control bg-bg px-3 py-2.5 font-mono text-label leading-[1.6] break-words whitespace-pre-wrap text-dim ring-1 ring-line ring-inset',
-      live &&
-        "after:inline-block after:h-[1.1em] after:w-[7px] after:animate-caret after:bg-acc after:align-[-3px] after:content-['']",
-    )}
-  >
-    {children}
-  </div>
-);
+}): ReactElement => {
+  const well = useRef<HTMLDivElement>(null);
+  const following = useRef(true);
+  useLayoutEffect(() => {
+    const element = well.current;
+    if (live && following.current && element !== null) {
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [live, children]);
+  return (
+    // focusable so a keyboard user can scroll long output
+    <div
+      ref={well}
+      tabIndex={0}
+      onScroll={(event) => {
+        const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
+        following.current = scrollHeight - scrollTop - clientHeight <= FOLLOW_SLACK_PX;
+      }}
+      className={cx(
+        'mt-0.5 mb-2 ml-[34px] max-h-[210px] overflow-auto rounded-control bg-bg px-3 py-2.5 font-mono text-label leading-[1.6] break-words whitespace-pre-wrap text-dim ring-1 ring-line ring-inset',
+        live &&
+          "after:inline-block after:h-[1.1em] after:w-[7px] after:animate-caret after:bg-acc after:align-[-3px] after:content-['']",
+      )}
+    >
+      {children}
+    </div>
+  );
+};
 
 /**
  * A tool output that is another agent's words: each part's status line ("Session …: finished. Ran
@@ -99,6 +119,11 @@ interface ToolEventProps {
   readonly tip: string;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /**
+   * What the model is typing into the call right now (the end of it), shown under the line, folded
+   * or not, in a live well that follows it. Absent once the call is whole.
+   */
+  readonly typing?: string;
   /** The output, as a `ToolOutput`. */
   readonly children?: ReactNode;
 }
@@ -114,10 +139,15 @@ export const ToolEvent = ({
   tip,
   open,
   onOpenChange,
+  typing,
   children,
 }: ToolEventProps): ReactElement => {
   const iconName = toolIcons[tool];
   const figures = result === undefined ? duration : `${result} · ${duration}`;
+  let body: ReactNode = open ? children : null;
+  if (typing !== undefined) {
+    body = <ToolOutput live>{typing}</ToolOutput>;
+  }
   return (
     <EventRow
       icon={
@@ -151,7 +181,7 @@ export const ToolEvent = ({
       open={open}
       onOpenChange={onOpenChange}
     >
-      {open ? children : null}
+      {body}
     </EventRow>
   );
 };
