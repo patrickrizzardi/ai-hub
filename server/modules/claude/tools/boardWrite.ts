@@ -63,7 +63,7 @@ const updateInput = {
     )
     .optional()
     .describe(
-      "The acceptance checks, whole, replacing the list; [] removes them. Up to 20, each 1 to 4000 characters. A command runs with sh against a frozen, read-only copy of the project's files as they were when the card was moved to done (ignored files left out, the project's own node_modules available), with no network and a 10 minute limit. Only a lead of the assignee may set them",
+      "The acceptance checks, whole, replacing the list; [] removes them. Up to 20, each 1 to 4000 characters. A command runs with sh against a frozen, read-only copy of the project's files as they were when the card was moved to done (ignored files left out, the project's own node_modules copied in, and no git history, so a command that runs git fails), with no network and a 10 minute limit. Only a lead of the assignee may set them",
     ),
   highRisk: z
     .boolean()

@@ -24,11 +24,14 @@ import {
  *   POST   /tasks                       TaskView; TaskCreateSchema
  *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`); `trigger`
  *                                       is text, cardDone, date or fileChange (TaskTriggerSchema);
- *                                       `checks` replaces the acceptance checks, and the exitTest
- *                                       of a card with checks is the hub's, refused here (400);
- *                                       `checks: []` with an exitTest keeps that exitTest. A
- *                                       project the card's assignee is not attached to is refused
- *                                       (400), here and on POST
+ *                                       `checks` replaces the acceptance checks (`[]` removes
+ *                                       them). Refused (400) on a card that has checks, or gets
+ *                                       them in the same request: an `exitTest` (the hub writes it
+ *                                       from the checks; with `checks: []` the exitTest sent is
+ *                                       kept), and a `projectId`, `assignedAgentId` or `checks`
+ *                                       that leaves the assignee not attached to the card's
+ *                                       project. `highRiskReason` without `highRisk: true` is a
+ *                                       400 on any card
  *   POST   /tasks/:id/move              TaskView; TaskMoveSchema (carries `version`)
  *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema

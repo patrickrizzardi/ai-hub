@@ -3,8 +3,8 @@ import * as v from 'valibot';
 /*
  * Acceptance checks (migration 66; server/modules/board/checks.ts, server/modules/checks/): what
  * proves a card done. A `command` is run by the hub against a frozen copy of the card's project
- * tree, sandboxed with no network and read-only, and passes on exit 0; a `human` look is the owner's, who
- * approves the card once its commands pass. Only a lead of the card's assignee or the owner sets
+ * tree (its files, with no git history), sandboxed with no network and read-only, and passes on
+ * exit 0; a `human` look is the owner's, who approves the card once its commands pass. Only a lead of the card's assignee or the owner sets
  * them, and a card with checks reaches done only through them (moves.ts).
  */
 export const checkKinds = ['command', 'human'] as const;
