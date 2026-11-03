@@ -128,6 +128,11 @@ interface Wait {
   stored: StoredIntent | StoredOverlap | StoredCommand;
 }
 
+// An answer stored before the wake was recorded said only whether the card waited for the lead's
+// next run (nextRun true) or a running session was woken (false).
+const legacyWake = (nextRun: boolean | undefined): LeadWake =>
+  nextRun === false ? 'running' : 'none';
+
 // The answer the session waits on: one that stands, filed a card, and is not approved yet.
 const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
   for (const { key, on } of WAITS) {
@@ -139,7 +144,7 @@ const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
         on,
         taskId: stored.taskId,
         by: stored.confirmBy ?? 'patrick',
-        wake: stored.confirmBy === 'lead' ? (stored.wake ?? 'none') : null,
+        wake: stored.confirmBy === 'lead' ? (stored.wake ?? legacyWake(stored.nextRun)) : null,
         stored,
       };
     }
@@ -411,8 +416,9 @@ const inSession = async (
   });
   publishTodos(caller.userId, todos);
   for (const plan of plans) publishPlan(caller.userId, plan);
-  // after the board has told its watchers, so a session started here is not also woken by the move
-  // that filed the card it was started for; each step answers its own failure
+  // after the write commits; the board's own wake of its watchers is not awaited, so a session
+  // started here usually, not provably, comes after it and is not also woken by the move that filed
+  // its card; each step answers its own failure
   for (const next of afterWrite) await next();
   return withShown(caller, step);
 };

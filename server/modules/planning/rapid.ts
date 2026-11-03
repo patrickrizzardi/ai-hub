@@ -200,7 +200,7 @@ const fileForLeader = async (
     kind: 'task',
     id: task.id,
   });
-  const woken = await wakeLeads(ctx, leads, task.id);
+  const woken = await wakeLeads(ctx, leads, { id: task.id, projectId: task.projectId });
   // a start that fails after the commit amends what the caller is told
   const told: Extract<PlanOutcome, { kind: 'awaiting' }> = {
     kind: 'awaiting',

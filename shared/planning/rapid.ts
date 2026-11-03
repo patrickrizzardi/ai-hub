@@ -95,6 +95,8 @@ export interface StoredOverlap extends OverlapAnswer {
   confirmBy?: 'lead' | 'patrick';
   // how the hub woke the lead for the card; none: it waits for a lead's next run
   wake?: LeadWake;
+  // stored before wake existed: true when the card waited for a lead's next run
+  nextRun?: boolean;
   approved?: boolean;
 }
 
@@ -294,6 +296,8 @@ export interface StoredCommand {
   taskId?: number;
   confirmBy?: 'lead' | 'patrick';
   wake?: LeadWake;
+  // stored before wake existed: true when the card waited for a lead's next run
+  nextRun?: boolean;
   approved?: boolean;
 }
 

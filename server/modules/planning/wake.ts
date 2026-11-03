@@ -25,19 +25,19 @@ const WAITS_ON: Record<PlanWait, string> = {
 //  - running: every running session of a lead, and the run that dispatched the caller when it is a
 //    lead's, each watching the card, so the hub's move into blocked wakes it now;
 //  - with none running, ONE lead, the caller's nearest (leadsOf order), woken the same way through
-//    its most recent session in the caller's project: it watches the card, and the wake (a hub
+//    its most recent work session in the card's project: it watches the card, and the wake (a hub
 //    message, which resumes an idle stored session and is held for a paused one) goes out as the
 //    write commits (resumed);
-//  - a lead with no session in the project is started one after the write (startLead), so the
+//  - a lead with no work session in the project is started one after the write (startLead), so the
 //    answer is started here and the caller's outcome is amended if the start fails.
 export const wakeLeads = async (
   ctx: SessionWrite,
   leads: ReadonlyArray<number>,
-  taskId: number,
+  card: { id: number; projectId: number | null },
 ): Promise<{ wake: LeadWake; lead: number; projectId: number | null }> => {
   const { write, caller } = ctx;
   const run = await Session.findOne({
-    attributes: ['parentSessionId', 'projectId'],
+    attributes: ['parentSessionId'],
     where: { id: caller.sessionId, userId: caller.userId },
     transaction: write.transaction,
   });
@@ -50,12 +50,13 @@ export const wakeLeads = async (
           transaction: write.transaction,
         });
   const watch = async (sessionId: string): Promise<void> =>
-    watchInWrite(write.transaction, caller.userId, sessionId, { kind: 'task', id: taskId });
+    watchInWrite(write.transaction, caller.userId, sessionId, { kind: 'task', id: card.id });
   const running = new Set(leads.flatMap((lead) => runningSessionsOf(lead)));
   if (parent?.agentId !== null && parent?.agentId !== undefined && leads.includes(parent.agentId)) {
     running.add(parent.id);
   }
-  const projectId = run?.projectId ?? null;
+  // the project the card is filed in: where the lead's session is looked for and a new one started
+  const { projectId } = card;
   const [nearest] = leads;
   if (nearest === undefined) throw new Error('A card for a lead needs a lead');
   if (running.size > 0) {
@@ -64,7 +65,9 @@ export const wakeLeads = async (
   }
   const latest = await Session.findOne({
     attributes: ['id'],
-    where: { userId: caller.userId, agentId: nearest, projectId },
+    // only a work session can act on the card: a consult session has no hub tools and a brief one
+    // is refused them until approved
+    where: { userId: caller.userId, agentId: nearest, projectId, mode: 'work' },
     order: [
       ['updatedAt', 'DESC'],
       ['id', 'ASC'],
@@ -137,16 +140,25 @@ export const startLead = async (
   } catch (error) {
     console.error(`Starting a session of lead ${started.lead} for card ${card.id} failed`, error);
     outcome.wake = 'none';
-    await sequelize.query(
-      `UPDATE "planAnswers" SET "answer" = jsonb_set("answer", '{wake}', '"none"')
-       WHERE "planSessionId" = :planSessionId AND "userId" = :userId AND "questionKey" = :key`,
-      {
-        replacements: {
-          planSessionId: ctx.session.id,
-          userId: caller.userId,
-          key: WAIT_KEYS[filing.on],
+    try {
+      await sequelize.query(
+        `UPDATE "planAnswers" SET "answer" = jsonb_set("answer", '{wake}', '"none"')
+         WHERE "planSessionId" = :planSessionId AND "userId" = :userId AND "questionKey" = :key
+           AND ("answer"->>'taskId')::int = :taskId`,
+        {
+          replacements: {
+            planSessionId: ctx.session.id,
+            userId: caller.userId,
+            key: WAIT_KEYS[filing.on],
+            taskId: card.id,
+          },
         },
-      },
-    );
+      );
+    } catch (rewriteError) {
+      console.error(
+        `Storing that no session was started for card ${card.id} failed; the stored answer still says started`,
+        rewriteError,
+      );
+    }
   }
 };
