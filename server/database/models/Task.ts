@@ -1,8 +1,9 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
+import type { TaskBackbrief } from '../../../shared/validation/Backbrief';
 import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migrations 52, 54, 64, 66 and 67; shared/validation/Board.ts).
+// A card on the task board (migrations 52, 54, 64, 66, 67 and 68; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
@@ -34,6 +35,8 @@ export interface TaskAttributes {
   highRiskReason: string | null;
   // the planning session that filed this card for its leader (migration 67), set by the hub only
   planSessionId: number | null;
+  // the latest backbrief its worker accepted it with (migration 68), set by the hub only
+  backbrief: TaskBackbrief | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -69,6 +72,7 @@ export default class Task
   declare readonly highRisk: boolean;
   declare readonly highRiskReason: string | null;
   declare readonly planSessionId: number | null;
+  declare readonly backbrief: TaskBackbrief | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -104,6 +108,7 @@ Task.init(
     highRisk: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     highRiskReason: { type: DataTypes.TEXT, allowNull: true },
     planSessionId: { type: DataTypes.BIGINT, allowNull: true },
+    backbrief: { type: DataTypes.JSONB, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
