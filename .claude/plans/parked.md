@@ -1960,3 +1960,38 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — An extra lead run per collision, billed to the owner.
 - **Trigger** — A lead seen with two hub-started sessions from the same minute, or parallel planners
   in one project becoming normal.
+
+## Acceptance check runs: review leftovers from execution slice 1
+
+- **What** — From the phase 2 reviews of the hub-run acceptance checks
+  (`server/modules/board/checks.ts`, `server/modules/checks/`), none a blocker. (1) The owner's
+  approval of a card the hub blocked on them after a passing run (a human look or high risk) moves
+  it to done without naming the tree again, so files changed between the run and the approval are
+  not what was checked. (2) The two-run cap (`MAX_CONCURRENT_RUNS`) is global across users and the
+  waiting queue has no bound, and the check sandbox has no memory, PID or disk limit, as an agent's
+  own Bash call has none; the frozen copy of the tree takes the project's size in the hub's temp
+  directory per running run. (3) A card's dependents start once it reaches needsReview under a
+  `needsReview` dependency gate, while its checks may still fail. (4) A run that finishes after its
+  card left needsReview and came back by moves that start no run (the owner moves it out, the worker
+  moves it to needsReview) is still the card's latest, so it settles the card on what it checked
+  before. (5) `replaceChecks` writes up to 20 checks one statement at a time. (6) The dependency
+  folders a run binds (`checks/run.ts` `dependencyFolders`) are checked to be real directories
+  reached through no symlink, then bound by path, so a worker that swaps a folder on the way for a
+  symlink in the moment between the check and bwrap's mount binds that target into the check,
+  read-only.
+- **Why deferred** — The owner is the only user and every agent is his; (1) is his own decision on a
+  card he looks at, (2) and (6) need a worker already acting against its owner, (3) is how the
+  configured gate reads today, (4) needs an owner move in the middle of a run, and (5) is 20 rows at
+  most. Each fix is new machinery (a tree check at approval, per-user queues and cgroup limits, a
+  gate that waits on a run, a run id on the move, a bulk upsert, an fd-based bind) for no case seen.
+- **Cost later** — (1) A card approved on files nobody checked; (2) one user's runs starving
+  another's, a check exhausting the container's memory, PIDs or disk; (3) dependents started on work
+  that fails its checks; (4) a card moved by a run that checked an earlier state; (5) a slower
+  checks edit; (6) a file the hub user can read reaching a check's output. Fixes: re-name the tree
+  at approval and send it back on a change; per-user caps and bwrap under a cgroup; a gate that
+  counts a running card below needsReview; tie settling to the move that started the run; one
+  `bulkCreate` with `updateOnDuplicate`; open each folder without following links and bind the
+  descriptor (`--ro-bind-fd`).
+- **Trigger** — A second real user, a check run seen exhausting the container, a dependent seen
+  starting on a card whose checks then failed, the first owner move into needsReview that skips the
+  gate, a profile showing `replaceChecks`, or any deploy beyond the local compose stack.
