@@ -1711,7 +1711,16 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   never answers, as the request has no timeout (a timeout in `makeRequest`, or an unlock after a
   delay). (10) A 5xx on the attach reads "not confirmed, check before trying again" beside a Try
   again button, although retrying an attach is safe; and the composer hint "Enter new line · Ctrl +
-  Enter sends" is hidden in a centre column under 700 px.
+  Enter sends" is hidden in a centre column under 700 px. (11) Small looks the third visual review
+  left against `docs/mockups/project-page.html`: the chat's Pause button has no border; the header
+  forces Open in Editor onto a second row above 520 px, where the mockup wraps naturally, so at 2560
+  px the design's one-row header is a row taller; no minimap on the phone's org chart and extra key
+  text above the chart at 400 px; an unlisted "Attach agents in the Library" link beside Talk to
+  lead in the ready panel; the Activity footer may sit cut off at 2560 x 1440 (seen in a screenshot,
+  not confirmed). The final-build screenshots were taken about a minute before the last save of
+  `LeadChat.tsx` (the shots already show the committed chat sizing, so the save was probably the
+  validate run's formatter, not proven); `final-tools/final.mjs` sits in the session scratchpad and
+  goes with it, so a later re-shoot needs the script rebuilt.
 - **Why deferred** — None ships wrong for the single owner; each is a small, separate change.
 - **Cost later** — A typo'd project name stays; a keyboard or screen-reader user meets the gaps; a
   regression in the cache wiring or the rail's state priority passes the suite; a long session
