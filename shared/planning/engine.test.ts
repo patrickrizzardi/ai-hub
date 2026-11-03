@@ -6,6 +6,7 @@ import {
   isFinished,
   openQuestions,
   reopenedBy,
+  reopenedByAnswer,
 } from './engine';
 import type { AnswerStates } from './engine';
 
@@ -175,6 +176,49 @@ describe('the rapid operational sequence', () => {
   ] as const)('%s', (_name, states, current, finished) => {
     expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
     expect(isFinished('rapid', states)).toBe(finished);
+  });
+
+  // Bug caught: a question asked, or answerable by key, while a question it is built on is deferred,
+  // so O10's checks are written against cards O9 has not settled, or O9's against spikes O7 has not
+  // (a skipped O7 waits on the O6 that decides whether it is asked); an answer to a deferred
+  // question that leaves standing what an older session answered on top of it.
+  test.each([
+    [
+      'a deferred O9 skips O10, built on it, for O11',
+      toO6(NONE, SEAMS(false), { O8: answered({}), O9: deferred }),
+      'O11',
+      'O10',
+      'built on O9',
+    ],
+    [
+      'a deferred O6 skips O7, not asked yet, and O9 that waits on O6 through it',
+      toO6(NONE, SEAMS(false), { O6: deferred, O8: answered({}) }),
+      'O11',
+      'O9',
+      'built on O6',
+    ],
+    [
+      'a deferred O7 holds O9 back, and O9 is not answerable by key',
+      toO6(UNKNOWN, SEAMS(false), { O7: deferred, O8: answered({}) }),
+      'O11',
+      'O9',
+      'built on O7',
+    ],
+  ] as const)('%s', (_name, states, current, blocked, why) => {
+    expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
+    const refused = answerable('rapid', states, blocked);
+    expect('refused' in refused ? refused.refused : refused.key).toContain(why);
+  });
+
+  test('answering a deferred O7 by key reopens the O9 and O10 an older session answered on it', () => {
+    const states = toO6(UNKNOWN, SEAMS(false), {
+      O7: deferred,
+      O8: answered({}),
+      O9: answered({}),
+      O10: answered({}),
+    });
+    expect(reopenedByAnswer('rapid', states, 'O7')).toEqual(['O9', 'O10']);
+    expect(reopenedByAnswer('rapid', states, 'O8')).toEqual([]);
   });
 
   // Bug caught: a revisit that stops at an answer already reopened, leaving the answers built on

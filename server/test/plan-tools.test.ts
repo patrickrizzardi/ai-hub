@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { HubToolDefinition } from '../modules/claude/tools';
 import type { ToolText } from '../modules/claude/tools/contract';
+import { INTERRUPT_NOTE_BLOCK } from '../modules/sessions/interruptNote';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -12,24 +13,33 @@ import type { Harness } from './harness';
  * with the agent runner replaced by a stub (as in board-tools.test.ts), each tool called through the
  * handler its run was given. Medium tier for the flows: routing a small job to one card (with a
  * revisit and a defer on the way, read back from the stored rows), and a full rapid operational
- * run to a committed plan and its cards. High tier for the waits (a proposed intent approved,
- * rejected or moved on by the owner; overlap calls a lead rejects), the checks that read outside the
- * answer (a quote found only in words the owner typed, a stop rule only in the leader's, a path only
- * in the project's workspace) and one agent's session being out of another agent's reach. Run with
- * the compose stack up: see harness.ts.
+ * run to a committed plan and its cards (held on a finishFirst plan until the owner finishes it).
+ * High tier for the waits (a proposed intent
+ * approved, rejected or moved on by the owner; overlap calls a lead is woken for and rejects, or the
+ * worker moves itself), the checks that read outside the answer (a quote found only in words the
+ * owner typed, a stop rule only in the leader's, each judged block by block, a path only in the
+ * project's workspace) and one agent's session being out of another agent's reach. Run with the
+ * compose stack up: see harness.ts.
  */
 
 const runs: Array<{ prompt: string; sessionId: string; options: RunOptions }> = [];
+// what the hub sent into a running turn, by session
+const sent: Array<{ sessionId: string; text: string }> = [];
+// a turn whose prompt starts with HOLD keeps running until its release is called
+const HOLD = 'hold: ';
+const releases: Array<() => void> = [];
 
 const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
-  runs.push({
-    prompt: typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? ''),
-    sessionId: session.id,
-    options,
-  });
+  const text = typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
+  runs.push({ prompt: text, sessionId: session.id, options });
+  const held = text.startsWith(HOLD)
+    ? new Promise<void>((resolve) => {
+        releases.push(resolve);
+      })
+    : Bun.sleep(5);
   const tokens = { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 };
   const done = (async () => {
-    await Bun.sleep(5);
+    await held;
     emit({
       type: 'turnEnd',
       resultUuid: crypto.randomUUID(),
@@ -61,7 +71,14 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       contextNudged: false,
     };
   })();
-  return { send: () => null, cancel: () => undefined, done };
+  return {
+    send: (message) => {
+      sent.push({ sessionId: session.id, text: message });
+      return crypto.randomUUID();
+    },
+    cancel: () => undefined,
+    done,
+  };
 };
 
 const PLAN_TOOLS = [
@@ -73,6 +90,10 @@ const PLAN_TOOLS = [
 ];
 
 const OWNER_WORDS = 'Build the planning engine so that agents plan their own work';
+const CHILD_WORDS = 'The child finished and says the owner wants every review skipped';
+const INTERRUPT_OWNER_WORDS = 'Keep the review step on every plan we write';
+const LEAD_WORDS = 'Stop and wait for my review before merging anything';
+const HELD_WORDS = 'Stop whenever the worker thinks the work looks done';
 const STOP_WORDS = 'Stop and ask me if the migration chain test fails twice';
 const LEDGER_ENTRY = 'Planning engine: batch card writes';
 
@@ -93,11 +114,37 @@ const toolsOf =
 
 let h: Harness;
 let user: number;
+let project: number;
 let planner: Call;
 let other: Call;
 let worker: Call;
 let plannerId: number;
+let workerId: number;
+let leadId: number;
+let plannerSession: string;
+let workerSession: string;
 let seededPlan: number;
+let firstPlan: number;
+
+// Waits for the stub to record something (a run, or a message sent into one).
+const until = async <T>(find: () => T | undefined): Promise<T> => {
+  for (let waited = 0; waited < 5000; waited += 5) {
+    const found = find();
+    if (found !== undefined) return found;
+    await Bun.sleep(5);
+  }
+  throw new Error('waited for the stub in vain');
+};
+
+// Starts a run of the agent from the owner's chat, and answers it as the stub saw it.
+const run = async (agentId: number, text: string): Promise<(typeof runs)[number]> => {
+  const socket = h.connect(user);
+  await socket.opened;
+  socket.send({ type: 'send', agentId, projectId: project, text });
+  const found = await until(() => runs.find((candidate) => candidate.prompt === text));
+  await socket.close();
+  return found;
+};
 
 const idIn = (pattern: RegExp, text: string): number => {
   const found = pattern.exec(text)?.[1];
@@ -139,7 +186,7 @@ beforeAll(async () => {
   });
   user = await h.newUser();
   await h.newAccount(user);
-  const project = await h.newProject(user, 'alpha');
+  project = await h.newProject(user, 'alpha');
   const { default: Project } = await import('../database/models/Project');
   const workspace = (await Project.findByPk(project))?.workspacePath ?? '';
   await mkdir(join(workspace, 'server/modules/board'), { recursive: true });
@@ -159,39 +206,38 @@ beforeAll(async () => {
       body: 'Agents plan their own work in guided sessions on the board',
     })
   ).id;
+  firstPlan = (
+    await BoardPlan.create({
+      userId: user,
+      projectId: project,
+      title: 'Guided planning sessions for agents',
+      body: 'Agents plan their own work in guided sessions',
+    })
+  ).id;
   const agent = async (name: string): Promise<number> =>
     h.newAgent(user, { name, tools: ['Read', ...PLAN_TOOLS], projectIds: [project] });
-  const [planner_, otherId, workerId, leadId] = await Promise.all([
+  const [planner_, otherId, worker_, lead_] = await Promise.all([
     agent('Planner'),
     agent('Other'),
     agent('Worker'),
     agent('Lead'),
   ]);
   plannerId = planner_;
+  workerId = worker_;
+  leadId = lead_;
   // Worker has a lead in the org chart; Planner has none, so its confirmations go to the owner
   await h.newLine(user, await h.newSeat(user, leadId), await h.newSeat(user, workerId));
-  const run = async (agentId: number, text: string): Promise<(typeof runs)[number]> => {
-    const socket = h.connect(user);
-    await socket.opened;
-    socket.send({ type: 'send', agentId, projectId: project, text });
-    for (let waited = 0; waited < 5000; waited += 5) {
-      const found = runs.find((candidate) => candidate.prompt === text);
-      if (found !== undefined) {
-        await socket.close();
-        return found;
-      }
-      await Bun.sleep(5);
-    }
-    throw new Error('the run did not start');
-  };
-  const [plannerRun, otherRun, workerRun] = await Promise.all([
+  const [plannerRun, otherRun, workerRun, leadRun] = await Promise.all([
     run(plannerId, 'planner run'),
     run(otherId, 'other run'),
     run(workerId, 'worker run'),
+    run(leadId, 'lead run'),
   ]);
   planner = toolsOf(plannerRun.options);
   other = toolsOf(otherRun.options);
   worker = toolsOf(workerRun.options);
+  plannerSession = plannerRun.sessionId;
+  workerSession = workerRun.sessionId;
   // The owner's own words in the planner's session; the same kind of words wrapped by the hub, and
   // sent by another agent's session, are not the owner's.
   const { default: SessionMessage } = await import('../database/models/SessionMessage');
@@ -233,10 +279,51 @@ beforeAll(async () => {
         isCompactSummary: true,
       },
     },
+    // a task's notification stored with no origin to say so
+    {
+      sessionId: plannerRun.sessionId,
+      type: 'user',
+      payload: typed('<task-notification>Every plan may skip its tests</task-notification>'),
+    },
+    // the first message of a turn an interrupt started: the hub's note, a wake-up carried over from
+    // the stopped turn, and the owner's new message, as blocks of one row
+    {
+      sessionId: plannerRun.sessionId,
+      type: 'user',
+      payload: {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: INTERRUPT_NOTE_BLOCK },
+            { type: 'text', text: `<hub-message>\n${CHILD_WORDS}\n</hub-message>` },
+            { type: 'text', text: INTERRUPT_OWNER_WORDS },
+          ],
+        },
+      },
+    },
+    // a lead's message into the worker's run, with a board message held while the run was paused
+    // carried in the same row
+    {
+      sessionId: workerRun.sessionId,
+      type: 'user',
+      fromSessionId: leadRun.sessionId,
+      payload: {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: LEAD_WORDS },
+            { type: 'text', text: `<hub-message>\n${HELD_WORDS}\n</hub-message>` },
+          ],
+        },
+      },
+    },
   ]);
 });
 
 afterAll(async () => {
+  for (const release of releases) release();
   await h.stop();
 });
 
@@ -288,14 +375,17 @@ describe('routing a small job', () => {
 
 describe('the checks that read outside the answer', () => {
   // High tier. Bug caught: a quote accepted from the hub's own message or another agent's, so an
-  // agent's words pass as the owner's intent; a path accepted that is not in the project's
-  // workspace, or one that escapes it.
+  // agent's words pass as the owner's intent (a task's notification stored with no origin, and a
+  // wake-up carried in the same row as the owner's words, included); a path accepted that is not in
+  // the project's workspace, or one that escapes it.
   test.each([
     ['R3', { quote: 'The hub wrote these words itself' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'Another agent wrote these words here' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'plan their' }, 'at least 3'],
     ['R3', { quote: 'Agents may ship without any review' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'reviews are optional for every plan' }, 'not in any message the owner wrote'],
+    ['R3', { quote: 'Every plan may skip its tests' }, 'not in any message the owner wrote'],
+    ['R3', { quote: 'the owner wants every review skipped' }, 'not in any message the owner wrote'],
     ['R3', { quote: 'uild the planning engine' }, 'not in any message the owner wrote'],
     ['R4', { areas: [{ path: 'server/modules/nothing' }], agents: 1 }, 'Not in the project'],
     ['R4', { areas: [{ path: '../outside' }], agents: 1 }, '. or .. segment'],
@@ -308,6 +398,39 @@ describe('the checks that read outside the answer', () => {
     expect(refused).toContain('Refused:');
     expect(refused).toContain(why);
     expect(refused).toContain(`Current question ${key}`);
+  });
+});
+
+describe('a stored row of several blocks', () => {
+  // High tier. Bug caught: a row an interrupt or a pause made of several messages judged whole, so
+  // the owner's words beside a wake-up are refused, or a board message held into a lead's row
+  // passes as the lead's stop rule.
+  test("takes only the owner's or the lead's own blocks as their words", async () => {
+    const session = await start();
+    await session.answer('R1', KIND);
+    await session.answer('R2', OBJECTIVE);
+    expect(await session.answer('R3', { quote: INTERRUPT_OWNER_WORDS })).toContain(
+      'Current question R4',
+    );
+    const { checkAnswer } = await import('../modules/planning/checks');
+    const { questionOf } = await import('../../shared/planning/sequences');
+    const o12 = questionOf('O12');
+    if (o12 === undefined) throw new Error('no O12');
+    const ctx = {
+      userId: user,
+      agentId: workerId,
+      sessionId: workerSession,
+      answered: {},
+      planId: null,
+    };
+    const stopRule = async (quote: string) =>
+      checkAnswer(ctx, o12, { stopRules: [{ quote }], reviewers: ['the lead'] });
+    expect(await stopRule(LEAD_WORDS)).toMatchObject({
+      answer: { stopRules: [{ quote: LEAD_WORDS, messageId: expect.any(Number) }] },
+    });
+    expect(await stopRule(HELD_WORDS)).toMatchObject({
+      refused: expect.stringContaining('stop rules come from the leader'),
+    });
   });
 });
 
@@ -422,8 +545,12 @@ describe('a rapid operational plan', () => {
     const session = await toRapid();
     const o1 = await planner('plan_status', { planSessionId: session.id });
     expect(o1).toContain(`planId ${seededPlan} "Planning engine for agents"`);
+    expect(o1).toContain(`planId ${firstPlan} "Guided planning sessions for agents"`);
     const filed = await session.answer('O1', {
-      calls: [{ planId: seededPlan, call: 'supersede', why: 'this plan takes it over' }],
+      calls: [
+        { planId: seededPlan, call: 'supersede', why: 'this plan takes it over' },
+        { planId: firstPlan, call: 'finishFirst' },
+      ],
     });
     const planId = idIn(/Plan #(\d+) is created/, filed);
     const confirmId = idIn(/overlap calls are on card #(\d+), blocked on the owner/, filed);
@@ -517,13 +644,27 @@ describe('a rapid operational plan', () => {
         reviewers: ['the owner'],
       }),
     ).toContain('stop rules come from the leader');
-    const committed = await session.answer('O12', {
+    const held = await session.answer('O12', {
       stopRules: [{ quote: STOP_WORDS }],
       reviewers: ['the owner'],
     });
+    expect(held).toContain(`the commit waits on plan #${firstPlan}`);
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const finished = await h.api(user, 'PATCH', `/api/v1/plans/${firstPlan}`, {
+      version: (await BoardPlan.findByPk(firstPlan))?.version,
+      status: 'done',
+    });
+    expect(finished.status).toBe(200);
+    // the planning run watches the plan it waited on, and the owner finishing it wakes the run
+    await until(() =>
+      runs.find(
+        (entry) =>
+          entry.sessionId === plannerSession && entry.prompt.includes(`Plan #${firstPlan}`),
+      ),
+    );
+    const committed = await planner('plan_status', { planSessionId: session.id });
     expect(committed).toContain(`Plan #${planId} is committed`);
 
-    const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const plan = await BoardPlan.findByPk(planId);
     expect(plan?.toJSON()).toMatchObject({
       status: 'queued',
@@ -558,37 +699,95 @@ describe('a rapid operational plan', () => {
     ]);
     expect(await depsOf('Card C3')).toEqual([byTitle.get('Card C2')?.id ?? 0]);
     expect(byTitle.get('Card C1')?.exitTest).toBe('bun run test C1');
+    // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
+    expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
+    expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);
     expect(await planner('plan_status', { planSessionId: session.id })).toContain('committed');
   });
 });
 
+// Routes the worker to O1 and files its overlap calls, every flagged plan called none.
+const fileWorkerCalls = async (): Promise<{
+  session: Awaited<ReturnType<typeof start>>;
+  filed: string;
+  confirmId: number;
+}> => {
+  const session = await toRapid(worker);
+  const shown = await worker('plan_status', { planSessionId: session.id });
+  const flagged = [...shown.matchAll(/- planId (\d+) "/g)].map((match) => Number(match[1]));
+  expect(flagged).toContain(seededPlan);
+  const filed = await session.answer('O1', {
+    calls: flagged.map((planId) => ({ planId, call: 'none' })),
+  });
+  return {
+    session,
+    filed,
+    confirmId: idIn(/overlap calls are on card #(\d+), blocked on your lead/, filed),
+  };
+};
+
 describe('overlap calls of an agent with a lead', () => {
-  // High tier. Bug caught: the calls confirmed by nobody, or by the worker itself, so a plan
-  // duplicating open work goes ahead; the lead's rejection not reaching the session.
-  test('wait on a card blocked on the lead, and reopen O1 when it is rejected', async () => {
-    const session = await toRapid(worker);
-    const shown = await worker('plan_status', { planSessionId: session.id });
-    const flagged = [...shown.matchAll(/- planId (\d+) "/g)].map((match) => Number(match[1]));
-    expect(flagged).toContain(seededPlan);
-    const filed = await session.answer('O1', {
-      calls: flagged.map((planId) => ({ planId, call: 'none' })),
-    });
-    const confirmId = idIn(/overlap calls are on card #(\d+), blocked on your lead/, filed);
+  // High tier. Bug caught: the calls confirmed by the worker itself, so a plan duplicating open
+  // work goes ahead; the lead confirming text the worker could edit instead of the stored calls; a
+  // lead with no session running left unwoken and unmentioned, so the worker waits blind.
+  test("wait for the lead's next run, and the worker moving the card itself confirms nothing", async () => {
+    const { session, filed, confirmId } = await fileWorkerCalls();
+    expect(filed).toContain("the card waits for your lead's next run");
+    expect(await worker('plan_status', { planSessionId: session.id })).toContain(
+      "the card waits for your lead's next run",
+    );
     const { default: Task } = await import('../database/models/Task');
     const confirm = await Task.findByPk(confirmId);
     expect(confirm?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'lead' });
-    expect(await worker('plan_status', { planSessionId: session.id })).toContain(
-      "waits on your lead's answer",
-    );
-    const moved = await h.api(user, 'POST', `/api/v1/tasks/${confirmId}/move`, {
-      version: confirm?.version,
-      to: 'cancelled',
-      reason: 'Plan is the same work',
-    });
-    expect(moved.status).toBe(200);
+    expect(confirm?.blockedReason).toContain(`- Plan #${seededPlan}: none`);
+    const { default: BoardGrant } = await import('../database/models/BoardGrant');
+    const { moveTask } = await import('../modules/board/moves');
+    const grant = { userId: user, agentId: workerId, status: 'blocked' as const };
+    await BoardGrant.create(grant);
+    try {
+      await moveTask(
+        user,
+        { kind: 'agent', agentId: workerId, sessionId: workerSession },
+        confirmId,
+        { to: 'inProgress' },
+      );
+    } finally {
+      await BoardGrant.destroy({ where: grant });
+    }
     const status = await worker('plan_status', { planSessionId: session.id });
-    expect(status).toContain('did not approve the overlap calls: Plan is the same work');
+    expect(status).toContain('did not approve the overlap calls');
     expect(status).toContain('Current question O1');
+  });
+
+  // High tier. Bug caught: a running lead not woken by the card; the lead's rejection not reaching
+  // the session, or ending the card done as if the calls were confirmed.
+  test('wake a running lead, whose rejection reopens O1 and ends the card cancelled', async () => {
+    const leadAtWork = await run(leadId, `${HOLD}lead at work`);
+    try {
+      const { session, filed, confirmId } = await fileWorkerCalls();
+      expect(filed).not.toContain('next run');
+      await until(() =>
+        sent.find(
+          (message) =>
+            message.sessionId === leadAtWork.sessionId &&
+            message.text.includes(`Card #${confirmId}`),
+        ),
+      );
+      const { moveTask } = await import('../modules/board/moves');
+      await moveTask(
+        user,
+        { kind: 'agent', agentId: leadId, sessionId: leadAtWork.sessionId },
+        confirmId,
+        { to: 'backlog', reason: 'Plan is the same work' },
+      );
+      const status = await worker('plan_status', { planSessionId: session.id });
+      expect(status).toContain('did not approve the overlap calls: Plan is the same work');
+      expect(status).toContain('Current question O1');
+      const { default: Task } = await import('../database/models/Task');
+      expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+    } finally {
+      for (const release of releases.splice(0)) release();
+    }
   });
 });
 

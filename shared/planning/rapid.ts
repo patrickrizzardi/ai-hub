@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
-import { ShortText, Text } from './answers';
+import { ShortText, Text, UnknownsAnswerSchema } from './answers';
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
@@ -57,6 +57,9 @@ export const RAPID_CAPS = {
 // The longest a spike's time box may be: one week, in minutes.
 export const SPIKE_TIME_BOX_MAX = 7 * 24 * 60;
 
+// The most a plan's budget may name, in minutes and in US dollars.
+export const BUDGET_MAX = 1_000_000;
+
 // The default leader triggers (the decisions doc, "Execution"): where the plan's commandSignal
 // paragraph starts when O12 names none.
 export const DEFAULT_TRIGGERS = [
@@ -89,6 +92,8 @@ export interface StoredOverlap extends OverlapAnswer {
   taskId?: number;
   // who the confirmation card waits on: the agent's lead, or the owner when no seat leads it
   confirmBy?: 'lead' | 'patrick';
+  // no session of a lead was running to wake as the card was filed: it waits for a lead's next run
+  nextRun?: boolean;
   approved?: boolean;
 }
 
@@ -243,8 +248,8 @@ export type AcceptanceAnswer = v.InferOutput<typeof AcceptanceAnswerSchema>;
 // out of scope.
 export const SupportAnswerSchema = v.strictObject({
   budget: v.strictObject({
-    minutes: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(1_000_000)),
-    costUsd: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(1_000_000))),
+    minutes: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(BUDGET_MAX)),
+    costUsd: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(BUDGET_MAX))),
   }),
   tools: list(ShortText, RAPID_CAPS.supportItems),
   environments: list(
@@ -369,6 +374,16 @@ export const foundationProblem = (answer: FoundationAnswer): string | null => {
 // The O6 seams that are unproven, by name; each needs a spike.
 export const unprovenSeams = (foundation: FoundationAnswer | undefined): Array<string> =>
   (foundation?.seams ?? []).filter((seam) => seam.unproven === true).map((seam) => seam.seam);
+
+// Whether O7 is asked: R6 lists an unknown or O6 an unproven seam (sequences.ts O7 `when`).
+export const spikesNeeded = (answered: Readonly<Record<string, unknown>>): boolean => {
+  const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
+  const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
+  return (
+    (unknowns.success && (unknowns.output.items?.length ?? 0) > 0) ||
+    (foundation.success && unprovenSeams(foundation.output).length > 0)
+  );
+};
 
 // O7: every R6 unknown (1 to `unknowns`) and every unproven seam has a spike, each spike covers one
 // that exists, keys are unique, and each exit question is a question.
@@ -583,4 +598,55 @@ export const commandProblem = (answer: CommandAnswer): string | null => {
   }
   if (answer.reviewers.length === 0) return 'Name who reviews';
   return null;
+};
+
+/*
+ * The checks across answers, run again on the answers that stand as the plan commits (server
+ * planning/rapid.ts finishRapid), since each was checked against the answers standing when it was
+ * given: every unknown and unproven seam has a spike (O7, when it is asked), every dependency and
+ * spike wait names a card or spike that exists, every spike blocks a card and every fired parked
+ * entry is taken on (O9), and every card has an acceptance check (O10). Answers the question whose
+ * answer no longer fits and why, or null when the plan may commit.
+ */
+export const commitProblem = (
+  answered: Readonly<Record<string, unknown>>,
+): { key: string; why: string } | null => {
+  const shaped = <T>(
+    key: string,
+    schema: v.GenericSchema<unknown, T>,
+  ): T | { key: string; why: string } => {
+    const result = v.safeParse(schema, answered[key]);
+    return result.success ? result.output : { key, why: `${key} has no answer that stands` };
+  };
+  const failed = (value: unknown): value is { key: string; why: string } =>
+    typeof value === 'object' && value !== null && 'why' in value;
+  let spikeKeys: Array<string> = [];
+  if (spikesNeeded(answered)) {
+    const spikes = shaped('O7', SpikesAnswerSchema);
+    if (failed(spikes)) return spikes;
+    const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
+    const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
+    const why = spikesProblem(spikes, {
+      unknowns: unknowns.success ? (unknowns.output.items?.length ?? 0) : 0,
+      seams: unprovenSeams(foundation.success ? foundation.output : undefined),
+    });
+    if (why !== null) return { key: 'O7', why };
+    spikeKeys = spikes.spikes.map((spike) => spike.key);
+  }
+  const parked = shaped('O2', ParkedAnswerSchema);
+  if (failed(parked)) return parked;
+  const cards = shaped('O9', CardsAnswerSchema);
+  if (failed(cards)) return cards;
+  const cardsWhy = cardsProblem(cards, {
+    spikeKeys,
+    fired: parked.marks.filter((mark) => mark.mark === 'fired').map((mark) => mark.entry),
+  });
+  if (cardsWhy !== null) return { key: 'O9', why: cardsWhy };
+  const acceptance = shaped('O10', AcceptanceAnswerSchema);
+  if (failed(acceptance)) return acceptance;
+  const acceptanceWhy = acceptanceProblem(
+    acceptance,
+    cards.cards.map((card) => card.key),
+  );
+  return acceptanceWhy === null ? null : { key: 'O10', why: acceptanceWhy };
 };

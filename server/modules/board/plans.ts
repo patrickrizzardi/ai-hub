@@ -8,6 +8,7 @@ import type {
   BoardPlanCreate,
   BoardPlanPageView,
   BoardPlanUpdate,
+  TaskStatus,
 } from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
 import { publishRowUpdated } from '../library/rowUpdated';
@@ -22,7 +23,8 @@ import { defined } from './write';
  * intent came from), renders `body` from the paragraphs when the plan has them, and, for an edit,
  * locks the row, checks `version` (409 with the current plan) and bumps it. It then publishes the
  * plan, without its body or record fields, as a rowUpdated `boardPlan` (a client refetches the plan
- * page, GET /plans/:id, when it shows one); the writer is answered with the page.
+ * page, GET /plans/:id, when it shows one); the writer is answered with the page. An edit that moves
+ * a plan into done or cancelled is told to the onPlanFinished listeners after the commit.
  *
  * The shapes and the pairings inside one body (a quoted intent with its message, style fields with
  * their style) are checked by the shared schemas before a write gets here.
@@ -204,15 +206,16 @@ const lockPlanLinks = async (
 /*
  * Writes `fields` onto the user's plan inside the caller's transaction: the link lock, the row lock,
  * the reference checks and the version bump of an edit. `version`, when given, must match the row
- * (409 with the current plan otherwise); the planning module writes its own plan row with none. The
- * caller publishes the plan once its transaction commits.
+ * (409 with the current plan otherwise); the planning module writes its own plan row with none.
+ * Answers the plan and the status it had before. The caller publishes the plan once its
+ * transaction commits.
  */
 export const writePlan = async (
   transaction: Transaction,
   userId: number,
   id: number,
   { version, fields }: { version?: number; fields: PlanFields },
-): Promise<BoardPlan> => {
+): Promise<{ plan: BoardPlan; from: TaskStatus }> => {
   await lockPlanLinks(userId, fields, transaction);
   const locked = await BoardPlan.findOne({
     where: { id, userId },
@@ -224,11 +227,41 @@ export const writePlan = async (
     throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
   }
   await assertReferences(userId, id, fields, transaction);
+  const from = locked.status;
   await locked.update(
     { ...columnsOf(fields, locked), version: locked.version + 1 },
     { transaction },
   );
-  return locked;
+  return { plan: locked, from };
+};
+
+// A plan an edit moved into done or cancelled, told once the edit has committed.
+export interface FinishedPlan {
+  id: number;
+  title: string;
+  status: TaskStatus;
+}
+
+type PlanFinishedListener = (userId: number, plan: FinishedPlan) => void;
+
+const planFinishedListeners = new Set<PlanFinishedListener>();
+
+// sessions/boardWake.ts wakes the sessions watching the plan; a listener's failure fails no edit.
+export const onPlanFinished = (listener: PlanFinishedListener): void => {
+  planFinishedListeners.add(listener);
+};
+
+const FINISHED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
+
+const tellFinished = (userId: number, plan: BoardPlan, from: TaskStatus): void => {
+  if (!FINISHED.includes(plan.status) || FINISHED.includes(from)) return;
+  for (const listener of planFinishedListeners) {
+    try {
+      listener(userId, { id: plan.id, title: plan.title, status: plan.status });
+    } catch (error) {
+      console.error(`A plan listener failed for user ${userId}`, error);
+    }
+  }
 };
 
 export const updatePlan = async (
@@ -237,10 +270,11 @@ export const updatePlan = async (
   input: BoardPlanUpdate,
 ): Promise<BoardPlanPageView> => {
   const { version, ...fields } = input;
-  const plan = await sequelize.transaction(async (transaction) =>
+  const { plan, from } = await sequelize.transaction(async (transaction) =>
     writePlan(transaction, userId, id, { version, fields }),
   );
   publishPlan(userId, plan);
+  tellFinished(userId, plan, from);
   return pageOfPlan(plan);
 };
 

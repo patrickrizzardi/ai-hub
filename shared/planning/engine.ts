@@ -8,11 +8,16 @@ import type { Answered, Question, SequenceName } from './sequences';
  * is, and the rules are tested without a database.
  *
  * An answer row is answered (it stands), deferred (skipped for now, still needed), or reopened (it
- * stood, and a revisit sent it back). The current question is the first question of the session's
- * sequence, in order, whose branch condition holds and that has no row or a reopened one. A
- * deferred question is not current again by itself: it waits until it is answered by its key. A
- * sequence is finished when none of its questions whose condition holds is open (no row, deferred
- * or reopened); only then may it commit.
+ * stood, and a revisit sent it back). A question is ready when every question in its dependsOn
+ * stands: answered, or not asked (its condition is false) with its own dependencies ready, so a
+ * question that waits on a skipped one waits on what that one waits on (O9 on O7 on O6). The current
+ * question is the first question of the session's sequence, in order, whose branch condition holds,
+ * that has no row or a reopened one, and that is ready; so deferring a question skips past the
+ * questions built on it to the next one that is not. A deferred question is not current again by
+ * itself: it waits until it is answered by its key, which only a ready question may be. Answering a
+ * question reopens every answer that stands on it, directly or through others. A sequence is
+ * finished when none of its questions whose condition holds is open (no row, deferred or reopened);
+ * only then may it commit.
  */
 
 export const answerStatuses = ['answered', 'deferred', 'reopened'] as const;
@@ -48,9 +53,29 @@ export const openQuestions = (
   );
 };
 
-export const currentQuestion = (sequence: SequenceName, states: AnswerStates): Question | null =>
-  openQuestions(sequence, states).find((question) => states[question.key]?.status !== 'deferred') ??
-  null;
+/*
+ * The questions `question` waits on: each question of its dependsOn that does not stand yet, and for
+ * one that is not asked (its condition is false), what that one waits on instead. Empty when the
+ * question is ready.
+ */
+const waitsOn = (question: Question, states: AnswerStates, answered: Answered): Array<string> =>
+  question.dependsOn.flatMap((key) => {
+    if (states[key]?.status === 'answered') return [];
+    const dependency = questionOf(key);
+    if (dependency === undefined) return [];
+    return applies(dependency, answered) ? [key] : waitsOn(dependency, states, answered);
+  });
+
+export const currentQuestion = (sequence: SequenceName, states: AnswerStates): Question | null => {
+  const answered = answeredOf(states);
+  return (
+    openQuestions(sequence, states).find(
+      (question) =>
+        states[question.key]?.status !== 'deferred' &&
+        waitsOn(question, states, answered).length === 0,
+    ) ?? null
+  );
+};
 
 export const isFinished = (sequence: SequenceName, states: AnswerStates): boolean =>
   openQuestions(sequence, states).length === 0;
@@ -73,7 +98,7 @@ const named = (sequence: SequenceName, key: string): Question | Refusal => {
 const currentText = (current: Question | null): string =>
   current === null ? 'no question is current' : `the current question is ${current.key}`;
 
-// The question an answer may be given to: the current one, or one that was deferred.
+// The question an answer may be given to: the current one, or one that was deferred and is ready.
 export const answerable = (
   sequence: SequenceName,
   states: AnswerStates,
@@ -84,7 +109,13 @@ export const answerable = (
   const current = currentQuestion(sequence, states);
   if (current?.key === key) return question;
   if (openQuestions(sequence, states).some((open) => open.key === key)) {
-    // open but not current: deferred, so it may be answered by its key
+    const waiting = waitsOn(question, states, answeredOf(states));
+    if (waiting.length > 0) {
+      return {
+        refused: `${key} is built on ${waiting.join(', ')}, which ${waiting.length === 1 ? 'does' : 'do'} not stand yet: answer ${waiting.length === 1 ? 'it' : 'them'} first, and ${currentText(current)}`,
+      };
+    }
+    // open, ready and not current: deferred, so it may be answered by its key
     if (states[key]?.status === 'deferred') return question;
   }
   if (states[key]?.status === 'answered') {
@@ -106,6 +137,20 @@ export const deferrable = (
   const current = currentQuestion(sequence, states);
   if (current?.key === key) return question;
   return { refused: `Only the current question can be deferred, and ${currentText(current)}` };
+};
+
+// The questions of the sequence built on `key`, directly or through others, in order of reaching.
+const builtOn = (sequence: SequenceName, key: string): Array<string> => {
+  const reached = [key];
+  // the loop reaches the keys it appends, so dependents of dependents are walked too
+  for (const from of reached) {
+    for (const candidate of questionsIn(sequence)) {
+      if (candidate.dependsOn.includes(from) && !reached.includes(candidate.key)) {
+        reached.push(candidate.key);
+      }
+    }
+  }
+  return reached.slice(1);
 };
 
 /*
@@ -131,17 +176,21 @@ export const reopenedBy = (
           : `${key} has not been answered or deferred yet, so there is nothing to revisit`,
     };
   }
-  const reached = [key];
-  // the loop reaches the keys it appends, so dependents of dependents are walked too
-  for (const from of reached) {
-    for (const candidate of questionsIn(sequence)) {
-      if (candidate.dependsOn.includes(from) && !reached.includes(candidate.key)) {
-        reached.push(candidate.key);
-      }
-    }
-  }
-  return reached.filter((reachedKey) => {
+  return [key, ...builtOn(sequence, key)].filter((reachedKey) => {
     const reachedStatus = states[reachedKey]?.status;
     return reachedStatus === 'answered' || reachedStatus === 'deferred';
   });
 };
+
+/*
+ * The answers an answer to `key` reopens: every question built on it, directly or through others,
+ * that stands. A ready question has nothing standing on it in a session the engine drove (what is
+ * built on a question waits for it), so this reopens only what a session's older rows let through:
+ * an answer given while what it is built on was deferred.
+ */
+export const reopenedByAnswer = (
+  sequence: SequenceName,
+  states: AnswerStates,
+  key: string,
+): Array<string> =>
+  builtOn(sequence, key).filter((reachedKey) => states[reachedKey]?.status === 'answered');

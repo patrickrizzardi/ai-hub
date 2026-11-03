@@ -139,6 +139,10 @@ one of these holds:
 
 - **Dependency drop:** a dependency falling below the gate sets `dependencyFlag` on accepted
   dependents and wakes their watchers. Nothing moves.
+- **Planned dependents:** a card a committed plan made with dependencies waits in the backlog with
+  `queueWhenReady` set; when the last of its dependencies reaches the gate (or an edit leaves it
+  waiting on nothing), the hub moves it to queued, its history line naming that dependency. Any
+  status change clears the flag, so a card someone moved stays where they put it.
 - **Parked trigger:** a `cardDone` trigger fires when its card reaches done (at once if it is done
   when set). A `date` trigger fires once `at` has come (at once if it is past when set). A
   `fileChange` trigger fires when a commit touching its path is on the main branch of the card's
@@ -188,7 +192,8 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
 
 - **Wake on change:** a watcher session is woken, by a message into it, on every status change of
   a watched task or of any task in a watched plan. The message names the card, its old and new
-  status, the reason, and who moved it.
+  status, the reason, and who moved it. A plan's watchers are also woken when the owner moves the
+  plan itself into done or cancelled.
 - **Default watch:** when a dispatcher sends a session a message about a card it has assigned, the
   dispatcher watches that card, or its plan if its `defaultWatch` is plan, unless it already
   watches it.

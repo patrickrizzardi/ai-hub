@@ -58,12 +58,13 @@ import type { PlanContext } from './reads';
  * question's check). Every answer is first parsed against its question's shape; then the check of
  * its kind runs, the pure ones from shared/planning/checks.ts and rapid.ts, and these that look
  * outside the answer (reads.ts):
- *  - intent (R3): a quote must be the owner's own words, found in a message the owner typed in one
- *    of this user's sessions (a stored user message with no sending session, not a task
- *    notification or compaction summary (sessions/transcript.ts typedByOwner), that the hub did not
- *    wrap as its own, read without the rules and notes the hub appended, as a transcript shows it),
- *    on word boundaries. Whitespace may differ; nothing else may. The answer is stored with that
- *    message's id.
+ *  - intent (R3): a quote must be the owner's own words, found in one block of a message the owner
+ *    typed in one of this user's sessions (a stored user message with no sending session, not a task
+ *    notification or compaction summary (sessions/transcript.ts typedByOwner), read without the
+ *    rules and notes the hub appended, as a transcript shows it, and without its blocks that the hub
+ *    wrapped as its own or that are a task's notification (transcript.ts hubBlock)), on word
+ *    boundaries. Whitespace may differ; nothing else may. The answer is stored with that message's
+ *    id.
  *  - areas (R4), situation (O3) and cards (O9): every path must exist in the workspace of the
  *    caller's session's project, resolved inside it (a path whose real location is outside the
  *    workspace counts as missing).
@@ -73,7 +74,7 @@ import type { PlanContext } from './reads';
  *    parent's are carried word for word (whitespace may differ).
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
  *  - command (O12): each stop rule is quoted from a message the owner typed, or one a session of an
- *    agent that leads the caller sent into the caller's run.
+ *    agent that leads the caller sent into the caller's run, judged block by block the same way.
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
 
@@ -160,8 +161,7 @@ export const findOwnerQuote = async (userId: number, quote: string): Promise<num
   for (const row of rows) {
     const texts = textsOf(row.payload);
     if (texts === null) continue;
-    const words = userWords(texts);
-    if (!words.fromHub && wanted.test(squeezed(words.text))) return row.id;
+    if (userWords(texts).typed.some((block) => wanted.test(squeezed(block)))) return row.id;
   }
   return null;
 };
@@ -308,14 +308,13 @@ const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {
   );
 });
 
-// The words of a stored user message a lead's session sent, without the hub's notes; null for a
-// message the hub wrapped as its own.
-const leadWords = (payload: Record<string, unknown>): string | null => {
-  if (payload['isMeta'] === true || payload['isSidechain'] === true) return null;
+// The blocks of a stored user message a lead's session sent that the lead typed, each without the
+// hub's notes; none for a block the hub wrapped as its own or a task's notification (a message held
+// for the run while it was paused is a block of the lead's row too: transcript.ts hubBlock).
+const leadWords = (payload: Record<string, unknown>): Array<string> => {
+  if (payload['isMeta'] === true || payload['isSidechain'] === true) return [];
   const texts = messageTexts(payload);
-  if (texts === null) return null;
-  const words = userWords(texts);
-  return words.fromHub ? null : squeezed(words.text);
+  return texts === null ? [] : userWords(texts).typed.map(squeezed);
 };
 
 const checkCommand = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
@@ -333,10 +332,9 @@ const checkCommand = async (ctx: CheckContext, raw: unknown): Promise<Checked> =
     const pattern = quotePattern(rule.quote);
     const messageId =
       (await findOwnerQuote(ctx.userId, rule.quote)) ??
-      (await findLeadQuote(ctx, (payload) => {
-        const words = leadWords(payload);
-        return words !== null && pattern.test(words);
-      }));
+      (await findLeadQuote(ctx, (payload) =>
+        leadWords(payload).some((block) => pattern.test(block)),
+      ));
     if (messageId === null) {
       return {
         refused: `Stop rule ${index + 1} is not in any message the owner typed or your lead sent you: stop rules come from the leader, never the worker. Ask your lead for them and quote their words exactly (only whitespace may differ)`,

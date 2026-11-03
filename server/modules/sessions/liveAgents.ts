@@ -31,6 +31,11 @@ export const onLiveChange = (listener: LiveListener): void => {
 
 export const isAgentLive = (agentId: number): boolean => live.has(agentId);
 
+// The agent's sessions with a turn running now, by id.
+export const runningSessionsOf = (agentId: number): Array<string> => [
+  ...(live.get(agentId)?.sessions ?? []),
+];
+
 export interface RunningSession {
   sessionId: string;
   userId: number;

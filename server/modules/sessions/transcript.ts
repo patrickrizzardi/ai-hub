@@ -76,7 +76,8 @@ import { ownedSession } from './sessions';
  * starts a turn with is one entry of several text blocks (the note, the messages carried over, the
  * new one), each with its own rules block, so the clean-up is done per block. A message the hub
  * itself sent the agent (the report of a session it dispatched, hubMessage.ts) is flagged `fromHub`
- * and shown without its wrapping, so it is never taken for the user's words. A user message's
+ * and shown without its wrapping, so it is never taken for the user's words; an entry of several
+ * blocks is flagged when every block is the hub's or a task's (hubBlock). A user message's
  * `from` is the session the row records as its sender (fromSessionId, written by the session store
  * from the hub's note), else the hub for a message it wrapped or one the owner did not type (a
  * background task's notification, a compaction summary: typedByOwner), else the owner: rows stored
@@ -234,8 +235,24 @@ interface Words {
   text: string;
   rulesAdded: boolean;
   interrupted: boolean;
+  // every block is the hub's or a background task's (hubBlock)
   fromHub: boolean;
+  // the blocks someone typed, each without the hub's additions: what a quote of the owner's or a
+  // lead's words is looked for in (planning/checks.ts)
+  typed: Array<string>;
 }
+
+const TASK_NOTIFICATION = '<task-notification>';
+
+/*
+ * Whether one text block of a user entry is not words someone typed: a message the hub wrapped as
+ * its own (a wake-up with a dispatched session's report, a board message, a nudge: hubMessage.ts),
+ * or a background task's notification, which the CLI may store with no origin to say so. A row that
+ * starts a turn after an interrupt or a resume carries several messages as blocks of one entry, so
+ * each block is judged by itself: the owner's text beside a wake-up is theirs, the wake-up is not.
+ */
+export const hubBlock = (text: string): boolean =>
+  withoutHubMessage(text).fromHub || text.trimStart().startsWith(TASK_NOTIFICATION);
 
 // A user message's own words: no hub note, and each block without the rules appended to it; a hub
 // message is one block, its text without the wrapping. The live messageDelivered reads a message
@@ -246,17 +263,19 @@ export const userWords = (texts: Array<unknown>): Words => {
   if (blocks.length === 1 && only !== undefined) {
     const hub = withoutHubMessage(only);
     if (hub.fromHub) {
-      return { text: hub.text, rulesAdded: false, interrupted: false, fromHub: true };
+      return { text: hub.text, rulesAdded: false, interrupted: false, fromHub: true, typed: [] };
     }
   }
   const { texts: own, interrupted } = withoutInterruptNote(blocks);
   // the library note is the last block the hub appends, after the rules block
   const cleaned = own.map((block) => withoutRules(withoutLibraryNote(block).text));
+  const typed = cleaned.filter((block) => !hubBlock(block.text)).map((block) => block.text);
   return {
     text: cleaned.map((block) => block.text).join('\n\n'),
     rulesAdded: cleaned.some((block) => block.rulesAdded),
     interrupted,
-    fromHub: false,
+    fromHub: cleaned.length > 0 && typed.length === 0,
+    typed,
   };
 };
 
@@ -266,9 +285,10 @@ export const userWords = (texts: Array<unknown>): Words => {
  * is not a compaction summary. The CLI also stores as `user` entries text the owner never typed:
  * background task notifications (origin.kind "task-notification", whose summary carries the command
  * description the agent chose) and the summary that replaces a compacted conversation, which the
- * model wrote. Only an entry this answers true for is the owner's words: the transcript labels the
- * rest as the hub's (senderOf), and the planning tool never takes them as a quote of the owner
- * (planning/checks.ts).
+ * model wrote. Only an entry this answers true for is the owner's words, and of it only the blocks
+ * userWords keeps as typed: the transcript labels the rest as the hub's (senderOf), a message folded
+ * into a running turn (midTurn) included, and the planning tool never takes them as a quote of the
+ * owner (planning/checks.ts).
  */
 export const typedByOwner = (entry: { origin?: unknown; isCompactSummary?: unknown }): boolean => {
   if (entry.isCompactSummary === true) return false;
@@ -307,7 +327,7 @@ const messageOf = (row: Row, index: number): Entry | null => {
       fromHub: false,
     };
   }
-  const words = userWords(row.texts);
+  const { typed: _typed, ...words } = userWords(row.texts);
   return {
     type: 'message',
     index,
@@ -318,8 +338,7 @@ const messageOf = (row: Row, index: number): Entry | null => {
     from: senderOf(
       row.fromSessionId,
       words.fromHub,
-      row.midTurn === true ||
-        typedByOwner({ origin: row.origin, isCompactSummary: row.isCompactSummary }),
+      typedByOwner({ origin: row.origin, isCompactSummary: row.isCompactSummary }),
     ),
   };
 };

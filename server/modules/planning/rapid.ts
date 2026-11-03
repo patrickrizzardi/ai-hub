@@ -11,6 +11,7 @@ import {
   AcceptanceAnswerSchema,
   ApproachAnswerSchema,
   CardsAnswerSchema,
+  commitProblem,
   DEFAULT_TRIGGERS,
   dependencyOrder,
   FoundationAnswerSchema,
@@ -18,6 +19,7 @@ import {
   MissionAnswerSchema,
   ParkedAnswerSchema,
   SituationAnswerSchema,
+  spikesNeeded,
   SpikesAnswerSchema,
   SupportAnswerSchema,
 } from '../../../shared/planning/rapid';
@@ -38,7 +40,8 @@ import { insertPlan, writePlan } from '../board/plans';
 import { insertTask, linkPlannedTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import { watchInWrite } from '../board/watches';
-import type { FinishContext } from './finish';
+import { runningSessionsOf } from '../sessions/liveAgents';
+import type { FinishContext, SessionWrite } from './finish';
 import { leadsOf, planTitleOf } from './reads';
 import { CARD_STEPS, clipped } from './steps';
 
@@ -50,16 +53,24 @@ import { CARD_STEPS, clipped } from './steps';
  *    from R2, and the plan a supersede call names), or sets that link on a later answer. When
  *    anything was flagged, the calls go on a card for the caller's lead to confirm, blocked on lead
  *    (board/moves.ts fileForLead), or on the owner through the approval flow when no seat leads the
- *    caller, and the session waits (sessions.ts settle takes the answer in).
- *  - The commit (finishRapid), once nothing the sequence needs is open: held while a plan O1 called
- *    finishFirst is neither done nor cancelled; otherwise it creates a card per spike and per card,
- *    each in the plan and the caller's project, assigned to its owner when the owner is an agent the
- *    caller leads (an agent cannot assign itself, so a card the caller owns is left unassigned, as
- *    the card route leaves its card), with its acceptance checks as the exit test, its dependencies
- *    (each spike it waits on, each card it depends on), and its steps; cards that wait on nothing are
- *    queued together and the rest wait in the backlog. It then writes the plan row: every
- *    paragraph rendered from the answers, the measures, the budget, the level, style, intent and
- *    links, and status queued. The session is committed.
+ *    caller, and the session waits (sessions.ts settle takes the answer in). The calls are the card's
+ *    blocked reason, written by the hub from the stored answer. Every running session of a lead, and
+ *    the run that dispatched the caller when it is a lead's, watches the card, so the filing wakes
+ *    it; with none, the card waits for a lead's next run, and the stored answer says so (nextRun).
+ *  - The commit (finishRapid), once nothing the sequence needs is open: the checks across answers
+ *    run again (shared/planning/rapid.ts commitProblem), and an answer that no longer fits is
+ *    reopened with why instead. Then it is held while a plan O1 called finishFirst is neither done
+ *    nor cancelled, the planning run watching that plan so the owner finishing it wakes the run
+ *    (sessions/boardWake.ts). Otherwise it creates a card per spike and per card, each in the plan
+ *    and the caller's project, assigned to its owner when the owner is an agent the caller leads (an
+ *    agent cannot assign itself, so a card the caller owns is left unassigned, as the card route
+ *    leaves its card), with its acceptance checks as the exit test (a spike's: its exit questions),
+ *    its dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
+ *    one answer line per exit question); cards that wait on nothing are queued together and the rest
+ *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
+ *    dependency gate (board/tasks.ts linkPlannedTask). It then writes the plan row: every paragraph
+ *    rendered from the answers, the measures, the budget, the level, style, intent and links, and
+ *    status queued. The session is committed.
  */
 
 type Paragraph = Array<string | null>;
@@ -70,7 +81,7 @@ const bulleted = (items: ReadonlyArray<string>, none: string): string =>
   items.length === 0 ? none : items.map((item) => `- ${item}`).join('\n');
 
 // The projectId of the caller's run.
-const runProject = async (ctx: FinishContext): Promise<number | null> =>
+const runProject = async (ctx: SessionWrite): Promise<number | null> =>
   (
     await Session.findOne({
       attributes: ['projectId'],
@@ -100,82 +111,95 @@ const missionLines = (answered: Answered): Paragraph => {
       ];
 };
 
-const confirmNotes = (
-  sessionId: number,
-  plan: BoardPlan,
-  answer: OverlapAnswer,
-  by: string,
-): string =>
+// The calls as the hub writes them into the card's blocked reason, from the stored answer: the text
+// the leader confirms, which no agent can edit (a card's fields can be edited by its assignee and
+// its creator, the planner; its blocked reason only by a move, and the planner cannot move it).
+const callsText = (answer: OverlapAnswer): string =>
   [
-    `Planning session ${sessionId}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made these calls:`,
-    '',
+    'Confirm or reject these overlap calls:',
     ...answer.calls.map(
       (call) =>
         `- Plan #${call.planId}: ${call.call}${call.why === undefined ? '' : ` (${call.why})`}`,
     ),
-    '',
-    by === 'lead'
-      ? 'To confirm the calls, move this card to inProgress. To reject them, move it to cancelled (or anywhere but inProgress) with a reason: the agent answers the overlap question again with your reason.'
-      : 'Approve to confirm the calls. Reject with a note to send the agent back to answer the overlap question again; the note reaches the agent.',
   ].join('\n');
 
-// Files the overlap calls for confirmation and makes the session wait; answers who confirms.
+const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'): string =>
+  [
+    `Planning session ${sessionId}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made calls on them. The calls are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say.`,
+    '',
+    by === 'lead'
+      ? 'To confirm the calls, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the overlap question again with your reason, and the hub ends the card cancelled.'
+      : 'Approve to confirm the calls. Reject with a note to send the agent back to answer the overlap question again; the note reaches the agent. Any other move withdraws the question, and the agent answers it again.',
+  ].join('\n');
+
+// The sessions woken by the card as it is filed for the caller's lead: every running session of a
+// lead, and the run that dispatched the caller when it is a lead's. Each watches the card, so the
+// hub's move into blocked wakes it now and the card's later moves wake it again.
+const wakeLeads = async (
+  ctx: SessionWrite,
+  leads: ReadonlyArray<number>,
+  taskId: number,
+): Promise<number> => {
+  const { write, caller } = ctx;
+  const run = await Session.findOne({
+    attributes: ['parentSessionId'],
+    where: { id: caller.sessionId, userId: caller.userId },
+    transaction: write.transaction,
+  });
+  const parent =
+    run?.parentSessionId === null || run?.parentSessionId === undefined
+      ? null
+      : await Session.findOne({
+          attributes: ['id', 'agentId'],
+          where: { id: run.parentSessionId, userId: caller.userId },
+          transaction: write.transaction,
+        });
+  const woken = new Set(leads.flatMap((lead) => runningSessionsOf(lead)));
+  if (parent?.agentId !== null && parent?.agentId !== undefined && leads.includes(parent.agentId)) {
+    woken.add(parent.id);
+  }
+  for (const sessionId of woken) {
+    await watchInWrite(write.transaction, caller.userId, sessionId, { kind: 'task', id: taskId });
+  }
+  return woken.size;
+};
+
+// Files the overlap calls for confirmation and makes the session wait; answers who confirms, and
+// whether a lead was woken (false: the card waits for a lead's next run).
 const fileConfirmation = async (
-  ctx: FinishContext,
+  ctx: SessionWrite,
   plan: BoardPlan,
   answer: OverlapAnswer,
-): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick' }> => {
+): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; nextRun: boolean }> => {
   const { write, caller, session } = ctx;
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const leads = await leadsOf(caller.userId, caller.agentId);
   const confirmBy = leads.length === 0 ? 'patrick' : 'lead';
   const task = await insertTask(write, actor, {
     title: clipped(`Confirm overlap calls: ${plan.title}`),
-    notes: confirmNotes(session.id, plan, answer, confirmBy),
+    notes: confirmNotes(session.id, plan, confirmBy),
     projectId: plan.projectId,
     planId: plan.id,
   });
+  let nextRun = false;
   if (confirmBy === 'patrick') {
-    await fileForOwner(write, actor, task, 'Confirm or reject the overlap calls');
+    await fileForOwner(write, actor, task, callsText(answer));
   } else {
-    await fileForLead(write, actor, task, 'Confirm or reject the overlap calls');
+    await fileForLead(write, actor, task, callsText(answer));
     await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
       kind: 'task',
       id: task.id,
     });
-    // the run that dispatched the caller, when a lead's, is woken by the card too
-    const run = await Session.findOne({
-      attributes: ['parentSessionId'],
-      where: { id: caller.sessionId, userId: caller.userId },
-      transaction: write.transaction,
-    });
-    const parent =
-      run?.parentSessionId === null || run?.parentSessionId === undefined
-        ? null
-        : await Session.findOne({
-            attributes: ['id', 'agentId'],
-            where: { id: run.parentSessionId, userId: caller.userId },
-            transaction: write.transaction,
-          });
-    if (
-      parent?.agentId !== null &&
-      parent?.agentId !== undefined &&
-      leads.includes(parent.agentId)
-    ) {
-      await watchInWrite(write.transaction, caller.userId, parent.id, {
-        kind: 'task',
-        id: task.id,
-      });
-    }
+    nextRun = (await wakeLeads(ctx, leads, task.id)) === 0;
   }
   await ctx.bump({ status: 'awaiting' });
-  ctx.outcomes.push({ kind: 'awaiting', on: 'overlap', taskId: task.id, by: confirmBy });
-  return { taskId: task.id, confirmBy };
+  ctx.outcomes.push({ kind: 'awaiting', on: 'overlap', taskId: task.id, by: confirmBy, nextRun });
+  return { taskId: task.id, confirmBy, nextRun };
 };
 
 // O1: creates or updates the plan row, and files the calls for confirmation when there are any.
 export const recordOverlap = async (
-  ctx: FinishContext,
+  ctx: SessionWrite,
   answered: Answered,
   answer: OverlapAnswer,
 ): Promise<StoredOverlap> => {
@@ -185,7 +209,7 @@ export const recordOverlap = async (
     ? createRow(ctx, answered, supersedesPlanId)
     : writePlan(write.transaction, caller.userId, session.planId, {
         fields: { supersedesPlanId },
-      }));
+      }).then(({ plan: written }) => written));
   ctx.plans.push(plan);
   if (answer.calls.length === 0) return { calls: answer.calls };
   return { calls: answer.calls, ...(await fileConfirmation(ctx, plan, answer)) };
@@ -193,7 +217,7 @@ export const recordOverlap = async (
 
 // O1's first answer: the plan row.
 const createRow = async (
-  ctx: FinishContext,
+  ctx: SessionWrite,
   answered: Answered,
   supersedesPlanId: number | null,
 ): Promise<BoardPlan> => {
@@ -426,6 +450,9 @@ const cardInput = (
       '',
       `**Outcome**: ${card.outcome}`,
       `**Touches**: ${card.touches.map((touch) => touch.path ?? touch.system ?? '').join(', ')}`,
+      deps.length === 0 && waits.length === 0
+        ? null
+        : 'The hub queues this card once every card it waits on reaches the dependency gate.',
       deps.length === 0
         ? null
         : `**Depends on**:\n${bulleted(
@@ -447,16 +474,20 @@ const cardInput = (
     exitTest: acceptance.join('\n'),
     steps: CARD_STEPS,
     dependsOn: [
-      ...waits.flatMap((key) => {
-        const id = created.spikes.get(key);
-        return id === undefined ? [] : [id];
-      }),
-      ...deps.flatMap((dep) => {
-        const id = created.cards.get(dep.card);
-        return id === undefined ? [] : [id];
-      }),
+      ...waits.map((key) => createdId(created.spikes, key, card.key)),
+      ...deps.map((dep) => createdId(created.cards, dep.card, card.key)),
     ],
   };
+};
+
+// The card made for a spike or card key; a key with none is a commit the checks should have
+// refused (shared/planning/rapid.ts commitProblem), and stops it rather than dropping the link.
+const createdId = (made: ReadonlyMap<string, number>, key: string, from: string): number => {
+  const id = made.get(key);
+  if (id === undefined) {
+    throw new Error(`Card ${from} waits on ${key}, which the commit did not make`);
+  }
+  return id;
 };
 
 // The plans O1 called finishFirst that are neither done nor cancelled.
@@ -484,8 +515,21 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   const answered = Object.fromEntries(
     ctx.rows.filter((row) => row.status === 'answered').map((row) => [row.questionKey, row.answer]),
   );
+  const problem = commitProblem(answered);
+  if (problem !== null) {
+    await ctx.reopen(problem.key, `The commit was refused: ${problem.why}`);
+    ctx.outcomes.push({ kind: 'commitRefused', key: problem.key, why: problem.why });
+    return;
+  }
   const held = await unfinishedFirst(ctx, answered);
   if (held.length > 0) {
+    // the planning run watches each plan, so it is woken when the plan is done or cancelled
+    for (const planId of held) {
+      await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
+        kind: 'plan',
+        id: planId,
+      });
+    }
     ctx.outcomes.push({ kind: 'held', planIds: held });
     return;
   }
@@ -495,8 +539,9 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     transaction: write.transaction,
   });
   if (plan === null) throw new Error(`Plan session ${session.id}'s plan is gone`);
-  const spikes = v.safeParse(SpikesAnswerSchema, answered['O7']);
-  const spikePlans = spikes.success ? spikes.output.spikes : [];
+  const spikePlans = spikesNeeded(answered)
+    ? v.parse(SpikesAnswerSchema, answered['O7']).spikes
+    : [];
   const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
   const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
   const created: Created = { spikes: new Map(), cards: new Map() };
@@ -520,7 +565,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   };
   const intent = intentOf(answered);
   const overlap = answered['O1'] as StoredOverlap;
-  const written = await writePlan(write.transaction, caller.userId, plan.id, {
+  const { plan: written } = await writePlan(write.transaction, caller.userId, plan.id, {
     fields: {
       status: 'queued',
       level: 'operational',

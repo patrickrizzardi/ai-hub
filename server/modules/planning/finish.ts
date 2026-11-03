@@ -43,7 +43,8 @@ export interface PlanCaller {
   sessionId: string;
 }
 
-export interface FinishContext {
+// One write on a locked session, as sessions.ts hands it to the code that records an answer.
+export interface SessionWrite {
   write: Write;
   caller: PlanCaller;
   session: PlanSession;
@@ -54,6 +55,12 @@ export interface FinishContext {
   plans: Array<BoardPlan>;
   // writes these columns on the session and bumps its version
   bump: (values: Partial<PlanSessionAttributes>) => Promise<void>;
+}
+
+export interface FinishContext extends SessionWrite {
+  // reopens the answer to `key`, and the answers built on it, with why; for a finisher that finds
+  // an answer it cannot finish with
+  reopen: (key: string, why: string) => Promise<void>;
 }
 
 export const answeredIn = (rows: ReadonlyArray<PlanAnswer>): Answered =>

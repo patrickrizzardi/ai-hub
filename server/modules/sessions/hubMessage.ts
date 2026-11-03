@@ -234,6 +234,15 @@ export const BOARD_WAKE_GUIDANCE =
 export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
   [OPEN, BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE, CLOSE].join('\n');
 
+// A watcher of a plan, when the owner moves the plan itself into done or cancelled (boardWake.ts).
+export const planWakeMessage = (plan: { id: number; title: string; status: string }): string =>
+  [
+    OPEN,
+    `Plan #${plan.id} "${plan.title}", which you watch, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
+    'A planning session whose commit waited on this plan goes on with plan_status. unwatch stops these messages for the plan.',
+    CLOSE,
+  ].join('\n');
+
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
   [
     OPEN,

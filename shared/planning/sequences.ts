@@ -1,4 +1,4 @@
-import * as v from 'valibot';
+import type * as v from 'valibot';
 import type { OpordParagraph } from '../validation/Board';
 import {
   AreasAnswerSchema,
@@ -21,8 +21,8 @@ import {
   ParkedAnswerSchema,
   SituationAnswerSchema,
   SpikesAnswerSchema,
+  spikesNeeded,
   SupportAnswerSchema,
-  unprovenSeams,
 } from './rapid';
 import { routeOf } from './route';
 
@@ -286,14 +286,7 @@ export const questions: ReadonlyArray<Question> = [
     schema: SpikesAnswerSchema,
     check: 'spikes',
     dependsOn: ['O6'],
-    when: (answered) => {
-      const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
-      const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
-      return (
-        (unknowns.success && (unknowns.output.items?.length ?? 0) > 0) ||
-        (foundation.success && unprovenSeams(foundation.output).length > 0)
-      );
-    },
+    when: spikesNeeded,
   },
   {
     key: 'O8',

@@ -9,6 +9,7 @@ import {
   isFinished,
   openQuestions,
   reopenedBy,
+  reopenedByAnswer,
 } from '../../../shared/planning/engine';
 import type { AnswerStates } from '../../../shared/planning/engine';
 import { routeOf } from '../../../shared/planning/route';
@@ -69,8 +70,16 @@ import type { PlanContext } from './reads';
  * agent's run (sessions/boardWake.ts: the owner's answer to the asker, a lead's move to the watching
  * session); the next call of any planning tool on the session reads it (ownerDecision,
  * leadDecision): approved, the answer stands and the card is closed as done; rejected, the answer
- * and those built on it reopen with the note and the card is closed too; moved on without a
- * decision, they reopen and the card is left where it was put.
+ * and those built on it reopen with the note and the card is closed too (done after the owner's
+ * rejection, which is their answer; cancelled after a lead's, which is a move away from
+ * inProgress); moved on without a decision, or by someone who cannot confirm, they reopen and the
+ * card is left where it was put. What is approved or confirmed is the stored answer, which the card
+ * shows in its blocked reason, written by the hub (rapid.ts callsText, fileIntent here).
+ *
+ * Questions wait for what they are built on (shared/planning/engine.ts): an answer is refused while
+ * a question it depends on does not stand, and an answer reopens the answers built on it. A finisher
+ * that finds the answers no longer agree (the rapid commit's checks) reopens the one that does not
+ * fit, with why, instead of committing.
  *
  * plan_status (readSession) is a write too: it takes in a decided wait, and finishes a sequence
  * whose questions are all answered, which retries a rapid commit held on a finishFirst plan.
@@ -104,6 +113,7 @@ interface Wait {
   on: PlanWait;
   taskId: number;
   by: 'lead' | 'patrick';
+  nextRun: boolean;
   stored: StoredIntent | StoredOverlap;
 }
 
@@ -113,7 +123,14 @@ const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
     const row = rows.find((candidate) => candidate.questionKey === key);
     const stored = row?.answer as (StoredIntent & StoredOverlap) | null | undefined;
     if (row?.status === 'answered' && stored?.taskId !== undefined && stored.approved !== true) {
-      return { key, on, taskId: stored.taskId, by: stored.confirmBy ?? 'patrick', stored };
+      return {
+        key,
+        on,
+        taskId: stored.taskId,
+        by: stored.confirmBy ?? 'patrick',
+        nextRun: stored.nextRun ?? false,
+        stored,
+      };
     }
   }
   return null;
@@ -125,7 +142,9 @@ const awaitingOf = (
   rows: ReadonlyArray<PlanAnswer>,
 ): PlanSessionView['awaiting'] => {
   const wait = session.status === 'awaiting' ? waitOf(rows) : null;
-  return wait === null ? null : { taskId: wait.taskId, on: wait.on, by: wait.by };
+  return wait === null
+    ? null
+    : { taskId: wait.taskId, on: wait.on, by: wait.by, nextRun: wait.nextRun };
 };
 
 export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): PlanSessionView => {
@@ -213,7 +232,8 @@ const bump = async (pass: Pass, values: Partial<PlanSessionAttributes> = {}): Pr
 };
 
 // Finishes the session's sequence while nothing it needs is open; a finisher that moves the session
-// to the next sequence has that one checked too.
+// to the next sequence has that one checked too. A finisher that refuses an answer reopens it, and
+// those built on it, with why.
 const advance = async (pass: Pass): Promise<void> => {
   for (;;) {
     const { session } = pass;
@@ -222,7 +242,18 @@ const advance = async (pass: Pass): Promise<void> => {
     const sequence: SequenceName = session.sequence;
     if (!isFinished(sequence, statesOf(rows))) return;
     const before = session.sequence;
-    await finishers[sequence]({ ...pass, rows, bump: async (values) => bump(pass, values) });
+    await finishers[sequence]({
+      ...pass,
+      rows,
+      bump: async (values) => bump(pass, values),
+      reopen: async (key, why) => {
+        const keys = reopenedBy(sequence, statesOf(rows), key);
+        await reopen(pass, rows, Array.isArray(keys) ? keys : [key], (reopened) =>
+          reopened === key ? why : `Reopened because ${key} was reopened`,
+        );
+        await bump(pass);
+      },
+    });
     if (session.sequence === before) return;
   }
 };
@@ -270,7 +301,12 @@ const settle = async (pass: Pass): Promise<void> => {
       { session, rows, key: wait.key },
       { status: 'answered', answer: { ...wait.stored, approved: true }, note: null },
     );
-    await closeFiled(write, wait.taskId, `Approved; planning session ${session.id} goes on`);
+    await closeFiled(
+      write,
+      wait.taskId,
+      `Approved; planning session ${session.id} goes on`,
+      'done',
+    );
     await bump(pass, { status: 'open' });
     pass.outcomes.push({ kind: 'decided', on: wait.on, by: wait.by, approved: true, note: null });
     await advance(pass);
@@ -278,18 +314,24 @@ const settle = async (pass: Pass): Promise<void> => {
   }
   const keys = reopenedBy(session.sequence, statesOf(rows), wait.key);
   const note = answer.note === null ? '' : `: ${answer.note}`;
-  const why =
-    answer.state === 'decided'
-      ? `${who} rejected the ${what}${note}`
-      : `${who === 'Your lead' ? 'The card' : 'The owner'} moved the approval card on without deciding${note}`;
+  let why = `${who} rejected the ${what}${note}`;
+  if (answer.state === 'withdrawn') {
+    why =
+      wait.by === 'lead'
+        ? `The confirmation card was moved by someone other than your lead or the owner, which confirms nothing; it stays where it was put`
+        : `The owner moved the approval card on without deciding${note}`;
+  }
   await reopen(pass, rows, Array.isArray(keys) ? keys : [wait.key], (key) =>
     key === wait.key ? why : `Reopened because ${wait.key} was reopened`,
   );
   if (answer.state === 'decided') {
+    // the owner's rejection is their answer to the card, which ends done; a lead rejects by moving
+    // the card anywhere but inProgress, which ends it cancelled
     await closeFiled(
       write,
       wait.taskId,
       `Rejected; planning session ${session.id} reopened ${wait.key}`,
+      wait.by === 'lead' ? 'cancelled' : 'done',
     );
   }
   await bump(pass, { status: 'open' });
@@ -442,17 +484,21 @@ const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> =
   const task = await insertTask(write, actor, {
     title: title.length > 300 ? `${title.slice(0, 299)}…` : title,
     notes: [
-      `Planning session ${session.id} proposes this intent for its plan and waits on your answer:`,
-      '',
-      proposal,
+      `Planning session ${session.id} proposes an intent for its plan and waits on your answer. The proposal is this card's blocked reason, which the hub wrote from the answer the session stored; what you approve is that stored proposal, whatever the title and these notes say.`,
       '',
       "Approve it to make it the plan's intent. Reject it with a note to send the agent back to write the intent again; the note reaches the agent.",
     ].join('\n'),
     projectId: run?.projectId ?? null,
   });
-  await fileForOwner(write, actor, task, 'Approve or reject the proposed intent');
+  await fileForOwner(write, actor, task, `Approve or reject this proposed intent: ${proposal}`);
   await bump(pass, { status: 'awaiting' });
-  pass.outcomes.push({ kind: 'awaiting', on: 'intent', taskId: task.id, by: 'patrick' });
+  pass.outcomes.push({
+    kind: 'awaiting',
+    on: 'intent',
+    taskId: task.id,
+    by: 'patrick',
+    nextRun: false,
+  });
   return { proposal, taskId: task.id };
 };
 
@@ -513,6 +559,12 @@ export const answerQuestion = async (
       pass.write,
       { session: pass.session, rows, key },
       { status: 'answered', answer, note: null },
+    );
+    await reopen(
+      pass,
+      rows,
+      reopenedByAnswer(pass.session.sequence, statesOf(rows), key),
+      () => `Reopened because ${key}, which it is built on, was answered`,
     );
     if (pass.session.status === 'open') await bump(pass);
     await advance(pass);

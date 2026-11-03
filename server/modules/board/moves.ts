@@ -3,6 +3,7 @@ import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import Task from '../../database/models/Task';
 import TaskTodo from '../../database/models/TaskTodo';
+import { delegatorReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
@@ -331,9 +332,14 @@ export const ownerDecision = async (write: Write, taskId: number): Promise<Owner
   return { state: 'withdrawn', note: left?.note ?? null };
 };
 
-// Moves a card the planning module filed to done once its decision is taken in, as the hub, unless
-// it is done or cancelled already. Inside the caller's write; the card is locked first.
-export const closeFiled = async (write: Write, taskId: number, note: string): Promise<void> => {
+// Moves a card the planning module filed to done or cancelled once its decision is taken in, as the
+// hub, unless it is done or cancelled already. Inside the caller's write; the card is locked first.
+export const closeFiled = async (
+  write: Write,
+  taskId: number,
+  note: string,
+  to: 'done' | 'cancelled',
+): Promise<void> => {
   const task = await Task.findOne({
     where: { id: taskId, userId: write.userId },
     transaction: write.transaction,
@@ -342,7 +348,7 @@ export const closeFiled = async (write: Write, taskId: number, note: string): Pr
   if (task === null || task.status === 'done' || task.status === 'cancelled') return;
   const { taskDependencyGate: gate } = await hubSettings();
   const from = task.status;
-  await setStatus(write, task, { to: 'done', actor: { kind: 'hub' }, note });
+  await setStatus(write, task, { to, actor: { kind: 'hub' }, note });
   await applySideEffects(write, task, from, gate);
 };
 
@@ -376,10 +382,10 @@ export const fileForLead = async (
 
 /*
  * How a card filed with fileForLead was answered, read from the card and its history: still blocked
- * is waiting; moved to inProgress by the owner or by an agent other than the asking one (the board
- * lets only a lead, or a holder of a grant on blocked, move it) is a confirmation; any other move
- * out of blocked by them is a rejection, its history line the note. A move by the asking agent
- * itself confirms nothing and withdraws the question.
+ * is waiting; moved to inProgress by the owner or by one of the asking agent's leads (an agent whose
+ * seat delegates to its seat, org/reach.ts delegatorReach) is a confirmation; any other move out of
+ * blocked by them is a rejection, its history line the note. A move by anyone else (the asking agent
+ * itself, or an agent moving it with a grant on blocked) confirms nothing and withdraws the question.
  */
 export const leadDecision = async (
   write: Write,
@@ -398,9 +404,15 @@ export const leadDecision = async (
     order: [['id', 'DESC']],
     transaction: write.transaction,
   });
+  const leads = (await delegatorReach(write.userId, askingAgentId)).targets.map(
+    (target) => target.agentId,
+  );
   const byLeader =
     left?.actorKind === 'owner' ||
-    (left?.actorKind === 'agent' && left.actorAgentId !== askingAgentId);
+    (left?.actorKind === 'agent' &&
+      left.actorAgentId !== null &&
+      left.actorAgentId !== askingAgentId &&
+      leads.includes(left.actorAgentId));
   if (left === null || !byLeader) {
     return {
       state: 'withdrawn',

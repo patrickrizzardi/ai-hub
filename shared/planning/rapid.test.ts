@@ -3,6 +3,7 @@ import { entriesFor, ledgerEntries, similarPlans } from './ledger';
 import {
   approachProblem,
   cardsProblem,
+  commitProblem,
   measuresProblem,
   overlapProblem,
   spikesProblem,
@@ -181,5 +182,77 @@ describe('what O1 flags and O2 lists', () => {
         (entry) => entry.heading,
       ),
     ).toEqual(['Batch writes', 'Board UI']);
+  });
+});
+
+describe('the commit', () => {
+  const FIRED = 'Batch card writes';
+  // R6 with one unknown, O2 with one fired entry, O7 spiking the unknown, O9 with C1 waiting on the
+  // spike and taking the entry and C2 depending on C1, and O10 checking both
+  const standing = (changes: Record<string, unknown> = {}): Record<string, unknown> => ({
+    R6: { items: [{ question: 'Does it scale?', searched: [{ where: 'code', what: 'x' }] }] },
+    O2: { marks: [{ entry: FIRED, mark: 'fired' }] },
+    O6: { seams: [{ seam: 'schema', proven: 'a test' }], sharedState: 'none' },
+    O7: { spikes: [spike('S1', { unknown: 1 })] },
+    O9: {
+      cards: [
+        card('C1', { waitsOn: ['S1'], fromParked: [FIRED] }),
+        card('C2', { dependsOn: [{ card: 'C1', reason: 'output', why: 'x' }] }),
+      ],
+    },
+    O10: {
+      checks: [
+        { card: 'C1', checks: ['a'] },
+        { card: 'C2', checks: ['b'] },
+      ],
+    },
+    ...changes,
+  });
+
+  // High tier. Bug caught: a plan committed from answers that no longer agree with each other (one
+  // checked against answers that changed after it): a card with no acceptance check, a dependency
+  // on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a
+  // fired parked entry nobody takes on, an unknown with no spike.
+  test.each([
+    ['answers that agree commit', standing(), null],
+    [
+      'a card O10 does not check refuses at O10',
+      standing({ O10: { checks: [{ card: 'C1', checks: ['a'] }] } }),
+      ['O10', 'Card C2 has no acceptance check'],
+    ],
+    [
+      'a dependency on a card O9 no longer has refuses at O9',
+      standing({
+        O9: {
+          cards: [
+            card('C1', { waitsOn: ['S1'], fromParked: [FIRED] }),
+            card('C2', { dependsOn: [{ card: 'C9', reason: 'output', why: 'x' }] }),
+          ],
+        },
+      }),
+      ['O9', 'depends on C9'],
+    ],
+    [
+      'a spike no card waits on refuses at O9',
+      standing({ O9: { cards: [card('C1', { fromParked: [FIRED] })] } }),
+      ['O9', 'Spike S1 blocks no card'],
+    ],
+    [
+      'a fired entry no card takes on refuses at O9',
+      standing({ O9: { cards: [card('C1', { waitsOn: ['S1'] })] } }),
+      ['O9', `"${FIRED}" joins the scope`],
+    ],
+    [
+      'an unknown with no spike refuses at O7',
+      standing({ O7: { spikes: [] } }),
+      ['O7', 'R6 unknown 1 has no spike'],
+    ],
+  ] as const)('%s', (_name, answered, refused) => {
+    const problem = commitProblem(answered);
+    if (refused === null) expect(problem).toBeNull();
+    else {
+      expect(problem?.key).toBe(refused[0]);
+      expect(problem?.why).toContain(refused[1]);
+    }
   });
 });

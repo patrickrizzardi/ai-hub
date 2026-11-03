@@ -54,8 +54,9 @@ export interface PlanSessionView {
   // far point to is `route`
   routedTo: Route | null;
   route: Route | null;
-  // the card the session waits on while it is awaiting, what it waits for, and on whom
-  awaiting: { taskId: number; on: PlanWait; by: 'lead' | 'patrick' } | null;
+  // the card the session waits on while it is awaiting, what it waits for, on whom, and whether
+  // it waits for a lead's next run (no session of a lead was running to wake as it was filed)
+  awaiting: { taskId: number; on: PlanWait; by: 'lead' | 'patrick'; nextRun: boolean } | null;
   answers: Array<PlanAnswerView>;
   current: PlanQuestionView | null;
   // the questions still needed: deferred, reopened, or not reached yet, in order
@@ -69,7 +70,7 @@ export interface PlanSessionView {
 export type PlanWait = 'intent' | 'overlap';
 
 export type PlanOutcome =
-  | { kind: 'awaiting'; on: PlanWait; taskId: number; by: 'lead' | 'patrick' }
+  | { kind: 'awaiting'; on: PlanWait; taskId: number; by: 'lead' | 'patrick'; nextRun: boolean }
   | {
       kind: 'decided';
       on: PlanWait;
@@ -80,6 +81,8 @@ export type PlanOutcome =
   | { kind: 'planCreated'; planId: number }
   // the rapid commit waits on plans O1 called finishFirst that are still open
   | { kind: 'held'; planIds: Array<number> }
+  // the rapid commit found an answer that no longer fits the others, and reopened it
+  | { kind: 'commitRefused'; key: string; why: string }
   | { kind: 'committed'; planId: number; taskIds: Array<number> }
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
