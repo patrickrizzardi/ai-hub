@@ -326,7 +326,8 @@ export const approvalSession = async (write: Write, taskId: number): Promise<str
 export interface RunOutcome {
   // the tree the run checked (null when it could not be named)
   tree: string | null;
-  // the workspace's dependency folders the checks ran with, relative to it (checks/run.ts)
+  // the workspace's ignored dependency folders copied into the snapshot the checks ran against,
+  // relative to it (checks/snapshot.ts)
   dependencies: Array<string>;
   results: Array<CheckResult>;
   // why the run could not run; null when it ran
@@ -376,7 +377,7 @@ const approvalText = (
 const withDependencies = (note: string, outcome: RunOutcome): string =>
   outcome.dependencies.length === 0
     ? note
-    : `${note}\nThe checks ran with the workspace's own ${outcome.dependencies.join(', ')}, which git ignores, so they are not part of tree ${short(outcome.tree)}.`;
+    : `${note}\nThe checks ran with a copy of the workspace's own ${outcome.dependencies.map(inlineCode).join(', ')}, taken with the tree; git ignores them, so they are not part of tree ${short(outcome.tree)}.`;
 
 // Whether the card's project and command checks are still the ones the run recorded at its start.
 const sameAsRecorded = async (write: Write, task: Task, run: CheckRun): Promise<boolean> => {

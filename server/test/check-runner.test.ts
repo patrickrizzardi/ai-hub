@@ -1,25 +1,28 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CommandResult } from '../modules/checks/run';
+import type { Snapshot } from '../modules/checks/snapshot';
 
 /*
- * The hub's own run of an acceptance check (modules/checks/run.ts), the tree a run is tied to and
- * the frozen copy of it the check runs against (modules/git/git.ts workingTree), and the dependency
- * folders bound over that copy, in a real git workspace under a scratch PROJECTS_ROOT, with
- * bwrap as production runs it. High tier: the runner executes commands an agent wrote, so what the
- * command can see and reach is the security boundary, and the exit code is the proof of done. Each
- * command is tiny, so each case is well under a second. Run inside the compose server service,
- * where bwrap can create its namespaces.
+ * The hub's own run of an acceptance check (modules/checks/run.ts) and the snapshot it runs against
+ * (modules/checks/snapshot.ts: the tree a run is tied to, its files and the workspace's dependency
+ * folders, copied inside a sandbox), in a real git workspace under a scratch PROJECTS_ROOT, with
+ * bwrap as production runs it. High tier: the runner executes commands an agent wrote against files
+ * an agent can swap at any moment, so what the snapshot and the command can see and reach is the
+ * security boundary, and the exit code is the proof of done. Each command is tiny, so each case is
+ * well under a second. Run inside the compose server service, where bwrap can create its
+ * namespaces.
  */
 
 let root: string;
 let workspace: string;
+// a directory outside the workspace holding what no check may see
+let outside: string;
 let runCommand: typeof import('../modules/checks/run').runCommand;
-let dependencyFolders: typeof import('../modules/checks/run').dependencyFolders;
-let git: typeof import('../modules/git/git').git;
+let takeSnapshot: typeof import('../modules/checks/snapshot').takeSnapshot;
 
 const sh = async (
   cwd: string,
@@ -59,8 +62,11 @@ beforeAll(async () => {
   await writeFile(join(workspace, '.gitignore'), 'ignored/\nnode_modules\n');
   await sh(workspace, ['add', '.']);
   await sh(workspace, ['commit', '--quiet', '-m', 'first']);
-  ({ runCommand, dependencyFolders } = await import('../modules/checks/run'));
-  ({ git } = await import('../modules/git/git'));
+  outside = await mkdtemp(join(root, 'outside-'));
+  await writeFile(join(outside, 'secret.txt'), 'outside-secret\n');
+  await writeFile(join(outside, 'exclude'), 'c.txt\n');
+  ({ runCommand } = await import('../modules/checks/run'));
+  ({ takeSnapshot } = await import('../modules/checks/snapshot'));
 });
 
 // The tree git itself names for HEAD plus every change on disk, through a throwaway index of the
@@ -71,6 +77,17 @@ const expectedTree = async (): Promise<string> => {
   await sh(workspace, ['add', '--all'], env);
   return sh(workspace, ['write-tree'], env);
 };
+
+// A snapshot into a fresh run directory, as the runner takes one; the test fails when there is none.
+const snapshot = async (): Promise<Snapshot> => {
+  const taken = await takeSnapshot(workspace, await mkdtemp(join(root, 'run-')));
+  if (taken === null) throw new Error('the snapshot failed');
+  return taken;
+};
+
+// A check against a snapshot, as the runner runs one.
+const check = async (taken: Snapshot, command: string): Promise<CommandResult> =>
+  runCommand({ cwd: workspace, tree: taken.copy, scratchIn: root, command });
 
 afterAll(async () => {
   await rm(root, { recursive: true, force: true });
@@ -167,7 +184,7 @@ describe('a check run in the sandbox', () => {
   ])('%s', async (_name, command, options, expectations) => {
     Bun.env['CHECK_SECRET_PROBE'] = SECRET;
     expectations(
-      await runCommand({ cwd: workspace, tree: workspace, dependencies: [], command, ...options }),
+      await runCommand({ cwd: workspace, tree: workspace, scratchIn: root, command, ...options }),
     );
   });
 });
@@ -177,84 +194,108 @@ describe('the tree a run checked', () => {
   // unseen; an ignored one let in), the name changing between two reads of the same files, or the
   // naming touching the worker's index.
   test("is HEAD's tree with every change on disk, and leaves the index alone", async () => {
-    expect(await git.workingTree(workspace)).toBe(
-      await sh(workspace, ['rev-parse', 'HEAD^{tree}']),
-    );
+    expect((await snapshot()).tree).toBe(await sh(workspace, ['rev-parse', 'HEAD^{tree}']));
     await writeFile(join(workspace, 'b.txt'), 'two\n');
     await mkdir(join(workspace, 'ignored'), { recursive: true });
     await writeFile(join(workspace, 'ignored/x.txt'), 'x\n');
-    const changed = await git.workingTree(workspace);
-    expect(changed).not.toBe(await sh(workspace, ['rev-parse', 'HEAD^{tree}']));
-    expect(await git.workingTree(workspace)).toBe(changed);
-    expect(changed).toBe(await expectedTree());
-    expect(await sh(workspace, ['ls-tree', '--name-only', changed])).toBe(
-      '.gitignore\na.txt\nb.txt',
-    );
+    const changed = await snapshot();
+    expect(changed.tree).not.toBe(await sh(workspace, ['rev-parse', 'HEAD^{tree}']));
+    expect((await snapshot()).tree).toBe(changed.tree);
+    expect(changed.tree).toBe(await expectedTree());
+    expect((await readdir(changed.copy)).toSorted()).toEqual(['.gitignore', 'a.txt', 'b.txt']);
     expect(await sh(workspace, ['status', '--porcelain'])).toBe('?? b.txt');
     await rm(join(workspace, 'b.txt'));
   });
 
   // Bug caught: a filter the workspace's own .git/config names (which its agent can write) running
-  // in the hub process, outside every sandbox, while the hub names the tree.
+  // while the snapshot is taken, where it could write into the copy the checks then run against.
   test("runs nothing the workspace's git config names", async () => {
-    const marker = join(root, `ran-${crypto.randomUUID()}`);
-    await sh(workspace, ['config', 'filter.evil.clean', `touch ${marker}; cat`]);
+    await sh(workspace, ['config', 'filter.evil.clean', 'touch "$SNAPSHOT_OUT/ran"; cat']);
     await writeFile(join(workspace, '.gitattributes'), '* filter=evil\n');
-    await git.workingTree(workspace);
-    expect(existsSync(marker)).toBe(false);
+    const taken = await snapshot();
+    expect(existsSync(join(taken.copy, '..', 'ran'))).toBe(false);
     await rm(join(workspace, '.gitattributes'));
+    await sh(workspace, ['config', '--unset', 'filter.evil.clean']);
+  });
+
+  // Bug caught: the snapshot following a link the worker made of .git/info, or of its exclude file,
+  // to a file outside the workspace and reading it as the patterns that decide what the tree holds
+  // (here they would leave c.txt out).
+  test.each([
+    ['.git/info', join('.git', 'info'), () => outside],
+    ['.git/info/exclude', join('.git', 'info', 'exclude'), () => join(outside, 'exclude')],
+  ])('a %s link to outside the workspace has no effect', async (_name, path, target) => {
+    const link = join(workspace, path);
+    const kept = `${link}-kept`;
+    await rename(link, kept);
+    await symlink(target(), link);
+    await writeFile(join(workspace, 'c.txt'), 'three\n');
+    const taken = await snapshot();
+    expect((await readdir(taken.copy)).toSorted()).toEqual(['.gitignore', 'a.txt', 'c.txt']);
+    await rm(link);
+    await rename(kept, link);
+    await rm(join(workspace, 'c.txt'));
   });
 });
 
-describe('the frozen copy a check runs against', () => {
-  // Bug caught: the copy missing an untracked file the tree holds, or holding an ignored one; the
-  // hub following a symlinked .git/info/exclude and reading some other file as its patterns (here
-  // they would leave c.txt out of the tree).
-  test('is the named tree, read with no exclude file reached through a link', async () => {
-    const patterns = join(root, `patterns-${crypto.randomUUID()}`);
-    await writeFile(patterns, 'c.txt\n');
-    const exclude = join(workspace, '.git', 'info', 'exclude');
-    await mkdir(join(workspace, '.git', 'info'), { recursive: true });
-    await rm(exclude, { force: true });
-    await symlink(patterns, exclude);
-    await writeFile(join(workspace, 'c.txt'), 'three\n');
-    await mkdir(join(workspace, 'ignored'), { recursive: true });
-    await writeFile(join(workspace, 'ignored/x.txt'), 'x\n');
-    const copy = await mkdtemp(join(root, 'copy-'));
-    expect(await git.workingTree(workspace, copy)).toMatch(/^[0-9a-f]{40}$/);
-    expect((await readdir(copy)).toSorted()).toEqual(['.gitignore', 'a.txt', 'c.txt']);
-    await rm(exclude);
-    await rm(join(workspace, 'c.txt'));
-    await rm(copy, { recursive: true });
-  });
-
+describe('the dependency folders a check runs with', () => {
   // Bug caught: a check not finding the workspace's installed packages, so every JavaScript
-  // project's check fails; a node_modules the worker made a symlink binding a directory outside its
-  // project into the check; a check writing into the worker's packages.
-  test('gets a real node_modules read-only, and none reached through a link', async () => {
-    const outside = await mkdtemp(join(root, 'outside-'));
-    await writeFile(join(outside, 'secret.txt'), 'outside\n');
+  // project's check fails; a node_modules the worker made a symlink copying a directory outside its
+  // project into the check; a check writing into the packages.
+  test('are a copy of the real node_modules, read-only, and none reached through a link', async () => {
     await mkdir(join(workspace, 'node_modules', 'pkg'), { recursive: true });
     await writeFile(join(workspace, 'node_modules', 'pkg', 'index.js'), 'installed\n');
     await mkdir(join(workspace, 'web'));
     await writeFile(join(workspace, 'web', 'page.txt'), 'page\n');
     await symlink(outside, join(workspace, 'web', 'node_modules'));
-    const copy = await mkdtemp(join(root, 'copy-'));
-    await git.workingTree(workspace, copy);
-    const folders = await dependencyFolders(workspace, copy);
-    expect(folders.map((folder) => folder.name)).toEqual(['node_modules']);
-    const result = await runCommand({
-      cwd: workspace,
-      tree: copy,
-      dependencies: folders,
-      command: 'cat node_modules/pkg/index.js; ls web; touch node_modules/new 2>&1',
-    });
+    const taken = await snapshot();
+    expect(taken.dependencies).toEqual(['node_modules']);
+    const result = await check(
+      taken,
+      'cat node_modules/pkg/index.js; ls web; ls web/node_modules 2>&1; touch node_modules/new 2>&1',
+    );
     expect(result.tail).toContain('installed');
     expect(result.tail).toContain('page.txt');
     expect(result.tail).not.toContain('secret');
     expect(result.tail).toContain('Read-only file system');
     await rm(join(workspace, 'node_modules'), { recursive: true });
     await rm(join(workspace, 'web'), { recursive: true });
-    await rm(copy, { recursive: true });
+  });
+
+  // Bug caught: a check binding the live node_modules by path, so a worker that swaps it for a
+  // symlink after the snapshot (during an earlier check) mounts any directory the hub can read
+  // into a later check.
+  test('swapped for a symlink after the snapshot reach no check', async () => {
+    await mkdir(join(workspace, 'node_modules', 'pkg'), { recursive: true });
+    await writeFile(join(workspace, 'node_modules', 'pkg', 'index.js'), 'installed\n');
+    const taken = await snapshot();
+    await rm(join(workspace, 'node_modules'), { recursive: true });
+    await symlink(outside, join(workspace, 'node_modules'));
+    const result = await check(taken, 'cat node_modules/pkg/index.js; ls node_modules');
+    expect(result.tail).toContain('installed');
+    expect(result.tail).not.toContain('secret');
+    await rm(join(workspace, 'node_modules'));
+  });
+});
+
+describe('a link in the workspace', () => {
+  // Bug caught: a link in the tree or in a dependency folder pointing outside the workspace being
+  // followed by the snapshot (copying what it points at) or resolving in a check to the file the
+  // hub can read.
+  test('to outside the workspace resolves to nothing outside it', async () => {
+    await symlink(join(outside, 'secret.txt'), join(workspace, 'escape'));
+    await mkdir(join(workspace, 'node_modules', 'pkg'), { recursive: true });
+    await symlink(outside, join(workspace, 'node_modules', 'pkg', 'escape'));
+    const taken = await snapshot();
+    expect((await lstat(join(taken.copy, 'escape'))).isSymbolicLink()).toBe(true);
+    expect((await lstat(join(taken.copy, 'node_modules', 'pkg', 'escape'))).isSymbolicLink()).toBe(
+      true,
+    );
+    const result = await check(taken, 'cat escape 2>&1; ls node_modules/pkg/escape/ 2>&1');
+    expect(result.tail).not.toContain('outside-secret');
+    expect(result.tail).not.toContain('secret.txt');
+    expect(result.tail).toContain('No such file');
+    await rm(join(workspace, 'escape'));
+    await rm(join(workspace, 'node_modules'), { recursive: true });
   });
 });

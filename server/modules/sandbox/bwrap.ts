@@ -6,25 +6,27 @@ import { join } from 'node:path';
 
 /*
  * The bubblewrap recipe every process the hub runs on a project's behalf is confined by: an agent's
- * whole CLI (claude/confine.ts) and an acceptance check's command (checks/run.ts). One recipe, so
- * a check can reach nothing an agent's own Bash call cannot.
+ * whole CLI (claude/confine.ts), the snapshot of a workspace an acceptance check run takes
+ * (checks/snapshot.ts) and a check's command (checks/run.ts). One recipe, so no hub-run process
+ * reaches anything an agent's own Bash call cannot.
  *
  * Inside, the process sees:
- *  - its project directory, at the same path as outside, and nothing else under the workspaces
- *    root: read-write, or read-only when asked, so a write into it then fails in the kernel. What is
- *    bound there is the project directory itself, or another directory the caller names in its
- *    place (an acceptance check's frozen copy of the project's tree), with read-only directories
- *    the caller names bound over paths inside it (the project's own dependency folders);
+ *  - its project directory, at the same path as outside: read-write, or read-only when asked, so
+ *    a write into it then fails in the kernel. What is bound there is the project directory itself,
+ *    or another directory the caller names in its place (an acceptance check's frozen copy of the
+ *    project's tree, checks/snapshot.ts);
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the extra paths its caller binds at their own path (the agent's CLI binary, read-only, and the
- *    SDK's resume directory);
+ *    SDK's resume directory; a check run's snapshot directory, read-write, while the snapshot is
+ *    taken);
  *  - its own HOME and /tmp: two directories of a per-launch scratch directory (newScratch);
  *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
  *    and its environment included;
- *  - nothing else, and the sandbox's own root is read-only, so a write outside the project, HOME
- *    and /tmp fails.
- * The network is shared with the hub for an agent, and absent for a check (`network: 'none'`: only
+ *  - nothing else (no other project and no other scratch directory), and the sandbox's own root is
+ *    read-only, so a write outside the project, HOME, /tmp and the caller's writable binds fails.
+ * The network is shared with the hub for an agent, and absent for a snapshot or a check
+ * (`network: 'none'`: only
  * a loopback of its own, so no compose service, database included, and no outside host is
  * reachable). The OS user stays the same (bun), in a user namespace of its own with every capability
  * dropped and no further namespace creatable inside it.
@@ -41,9 +43,6 @@ export interface SandboxSpec {
   cwd: string;
   // what is bound at cwd: cwd itself when left out
   source?: string;
-  // read-only directories bound over paths inside cwd, after it; each path must already exist in
-  // what is bound at cwd, as the mount point
-  inside?: ReadonlyArray<{ source: string; path: string }>;
   // true mounts the project directory read-only
   readOnly: boolean;
   // 'shared': the hub's network; 'none': a network namespace of its own with loopback only
@@ -61,7 +60,6 @@ export interface SandboxSpec {
 export const sandboxArgs = ({
   cwd,
   source = cwd,
-  inside = [],
   readOnly,
   network,
   home,
@@ -114,7 +112,6 @@ export const sandboxArgs = ({
   readOnly ? '--ro-bind' : '--bind',
   source,
   cwd,
-  ...inside.flatMap(({ source: from, path }) => ['--ro-bind', from, path]),
   // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
   // else fails instead of landing in a throwaway directory the process then believes was written
   '--remount-ro',
@@ -125,10 +122,10 @@ export const sandboxArgs = ({
   command,
 ];
 
-// A fresh scratch directory under the hub's temp dir, with the home and tmp directories a sandbox
-// binds in. The caller removes it (dropScratch) when the process has exited.
-export const newScratch = (prefix: string): string => {
-  const scratch = mkdtempSync(join(tmpdir(), prefix));
+// A fresh scratch directory under `parent` (the hub's temp dir unless given), with the home and tmp
+// directories a sandbox binds in. The caller removes it (dropScratch) when the process has exited.
+export const newScratch = (prefix: string, parent: string = tmpdir()): string => {
+  const scratch = mkdtempSync(join(parent, prefix));
   mkdirSync(join(scratch, 'home'));
   mkdirSync(join(scratch, 'tmp'));
   return scratch;

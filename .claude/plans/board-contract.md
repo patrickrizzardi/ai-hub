@@ -189,17 +189,22 @@ one of these holds:
   versions, commands) as it starts, and uses only those. A card already in needsReview gets the
   "Acceptance checks running" line as a note, not a needsReview → needsReview move, so no watcher is
   woken by it.
-- **Running:** at most two runs at once across the hub. A run names the workspace's tree first
-  (HEAD's tree plus every change on disk, untracked files included and ignored ones not, hashed
-  into a scratch repository so the worker's index and `.git` are untouched; `.git/info/exclude`
-  counts only when it is a regular file) and writes that tree's files into a scratch directory, the
-  frozen copy. It then runs every command check in order with `sh -c` in the agents' bubblewrap
-  sandbox, the frozen copy bound read-only at the workspace's path, the workspace's own
-  `node_modules` folders (at the root and one folder down, real directories reached through no
-  symlink, and only where the tree has none) bound read-only over it, with no network, an
-  environment of PATH, HOME and LANG only, a fresh HOME and /tmp, and a 10-minute limit after which
-  it is killed. Ignored files and anything the worker changes after the tree is named never reach
-  a check. The runner takes no run until the runs a restart left `running` are queued again, first.
+- **Running:** at most two runs at once across the hub. A run first takes a snapshot of the
+  workspace, inside the agents' bubblewrap sandbox with the workspace bound read-only, the run's
+  scratch directory read-write, no network and a fixed environment, so the hub process reads
+  nothing in the workspace by path and any link resolves inside that view. The snapshot names the
+  tree (HEAD's tree plus every change on disk, untracked files included and ignored ones not,
+  hashed into a scratch repository so the worker's index and `.git` are untouched;
+  `.git/info/exclude` counts when it is a regular file), writes that tree's files into the scratch
+  directory, the frozen copy, and copies in the workspace's own `node_modules` folders (at the root
+  and one folder down, real directories, only where the tree has none), links kept as links. The
+  run then runs every command check in order with `sh -c` in the same sandbox, the frozen copy
+  alone bound read-only at the workspace's path (no git history, so a check that runs git fails),
+  with no network, an environment of PATH, HOME and LANG only, a fresh HOME and /tmp, and a
+  10-minute limit after which it is killed. Ignored files, and anything the worker changes or swaps
+  after the snapshot, never reach a check. The scratch directory lives under the workspaces'
+  scratch root and is removed when the run ends, or at the next start after a crash. The runner
+  takes no run until the runs a restart left `running` are queued again, first.
 - **Settling:** the result is recorded, and if the run is still the card's latest and the card is
   still in needsReview, the hub moves it: the card's command checks or project are no longer the
   ones the run recorded → inProgress (the run proves nothing about the current ones); every command
@@ -208,7 +213,8 @@ one of these holds:
   run; a command failed → inProgress, the history note naming the failing check with its output
   tail, fenced and labelled as the check's output; the run could not run (no ready workspace, no
   readable repository), or its result could not be recorded → blocked, `blockedBy: lead`. A note
-  says when the checks ran with the workspace's `node_modules`, which are not part of the tree.
+  says when the checks ran with a copy of the workspace's `node_modules`, which are not part of the
+  tree.
 - **Check output is untrusted:** wherever a check's output appears (a history note, a hub message,
   `read_task`) it is fenced and labelled as what the command printed, and every hub message removes
   `hub-message` tags from all it carries, so output cannot end the hub's block or open one.

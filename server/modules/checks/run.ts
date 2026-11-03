@@ -1,5 +1,3 @@
-import { lstat, mkdir, readdir, realpath } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
 import { CHECK_TAIL_MAX } from '../../../shared/validation/Checks';
 import { isWorkspacePath } from '../projects/workspace';
 import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
@@ -9,13 +7,13 @@ import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
 /*
  * Runs one acceptance check's command for the hub: `/bin/sh -c <command>` inside the sandbox every
  * agent runs in (sandbox/bwrap.ts), at the card's project workspace's path, tightened for a check:
- *  - what is bound there is not the workspace but a frozen copy of the tree the run named
- *    (git.ts workingTree), read-only, so the check sees exactly that tree: no ignored file (a
- *    hidden .env, say), and no edit the worker makes while it runs. A check can neither dirty the
- *    worker's tree nor change the tree it is checking (a test that writes into its own directory
- *    fails here, as it is a check of that tree and not a build step);
- *  - the workspace's own dependency folders (dependencyFolders), which are ignored and so not in
- *    the tree, are bound read-only over the copy, so a test run finds its installed packages;
+ *  - what is bound there is not the workspace but the run's snapshot (checks/snapshot.ts): a frozen
+ *    copy of the tree the run named, with the workspace's ignored dependency folders copied in so a
+ *    test run finds its installed packages, read-only. Nothing of the live workspace is bound, so
+ *    the check sees exactly that copy: no other ignored file (a hidden .env, say), no git history
+ *    (a check that runs git fails), and no edit or link swap the worker makes while it runs. A
+ *    check can neither dirty the worker's tree nor change the copy it is checking (a test that
+ *    writes into its own directory fails here, as it is a check of that tree and not a build step);
  *  - no network: a network namespace of its own, so a check is a proof of the tree alone, and the
  *    compose services, the database included, are out of reach;
  *  - an environment of PATH, HOME and LANG only, built here and never copied from the hub's, which
@@ -41,66 +39,6 @@ export const CHECK_TIMEOUT_MS = 10 * 60_000;
 // HOME inside the sandbox; a fresh directory per check is bound there.
 const CHECK_HOME = '/home/check';
 
-// The folder a JavaScript project installs its packages into, ignored by git and so never in a tree.
-const DEPENDENCY_FOLDER = 'node_modules';
-
-export interface DependencyFolder {
-  // where it is in the workspace, the directory bound
-  source: string;
-  // where the check sees it: the same path, over the frozen copy
-  path: string;
-  // relative to the workspace, for the run's history line
-  name: string;
-}
-
-const isRealDirectory = async (path: string): Promise<boolean> =>
-  lstat(path).then(
-    (stats) => stats.isDirectory(),
-    () => false,
-  );
-
-const isMissing = async (path: string): Promise<boolean> =>
-  lstat(path).then(
-    () => false,
-    () => true,
-  );
-
-/*
- * The workspace's node_modules folders a check run binds over its frozen copy (`copy`): the one at
- * the root and those one folder down (a package per folder, as a client and a server). A folder is
- * bound only when it is a real directory reached through no symlink, so a worker cannot point the
- * hub at a directory outside its project; and only when the tree has no such folder of its own,
- * whose files stand. The mount point each needs is made in the copy here.
- */
-export const dependencyFolders = async (
-  workspace: string,
-  copy: string,
-): Promise<Array<DependencyFolder>> => {
-  const entries = await readdir(workspace, { withFileTypes: true }).catch(() => []);
-  const names = [
-    DEPENDENCY_FOLDER,
-    ...entries
-      .filter(
-        (entry) =>
-          entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== DEPENDENCY_FOLDER,
-      )
-      .map((entry) => join(entry.name, DEPENDENCY_FOLDER)),
-  ];
-  const root = await realpath(workspace);
-  const found: Array<DependencyFolder> = [];
-  for (const name of names) {
-    const source = join(workspace, name);
-    if (!(await isRealDirectory(source))) continue;
-    // a symlinked folder on the way there would lead outside the project
-    if ((await realpath(source).catch(() => null)) !== join(root, name)) continue;
-    if (!(await isRealDirectory(join(copy, dirname(name))))) continue;
-    if (!(await isMissing(join(copy, name)))) continue;
-    await mkdir(join(copy, name));
-    found.push({ source, path: source, name });
-  }
-  return found;
-};
-
 export interface CommandResult {
   // null when a signal ended it
   exitCode: number | null;
@@ -123,21 +61,21 @@ const drain = async (
 export const runCommand = async ({
   cwd,
   tree,
-  dependencies,
+  scratchIn,
   command,
   timeoutMs = CHECK_TIMEOUT_MS,
 }: {
   // the workspace's path, where the check runs
   cwd: string;
-  // the directory bound at cwd, read-only: the frozen copy of the tree the run checks
+  // the directory bound at cwd, read-only: the snapshot's copy the run checks
   tree: string;
-  // bound read-only over it (dependencyFolders)
-  dependencies: ReadonlyArray<DependencyFolder>;
+  // the directory the check's own HOME and /tmp are made in: the run's scratch directory
+  scratchIn: string;
   command: string;
   timeoutMs?: number;
 }): Promise<CommandResult> => {
   if (!isWorkspacePath(cwd)) throw new Error('A check runs only in a project workspace');
-  const scratch = newScratch('check-');
+  const scratch = newScratch('check-', scratchIn);
   const started = performance.now();
   let tail = '';
   const take = (text: string): void => {
@@ -150,7 +88,6 @@ export const runCommand = async ({
         ...sandboxArgs({
           cwd,
           source: tree,
-          inside: dependencies.map(({ source, path }) => ({ source, path })),
           readOnly: true,
           network: 'none',
           home: CHECK_HOME,

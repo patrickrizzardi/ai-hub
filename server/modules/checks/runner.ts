@@ -1,35 +1,36 @@
-import { mkdir, mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import type { CheckResult } from '../../../shared/validation/Checks';
 import Project from '../../database/models/Project';
 import { interruptedRuns, recordTree, runPlan, settleRun } from '../board/checks';
 import type { RunOutcome } from '../board/checks';
 import { onCheckRunsQueued } from '../board/write';
-import { GitError } from '../git/errors';
-import { git } from '../git/git';
 import { launchCwd } from '../projects/launch';
+import { makeCheckRunScratch } from '../projects/workspace';
 import { dropScratch } from '../sandbox/bwrap';
-import { dependencyFolders, runCommand } from './run';
+import { runCommand } from './run';
+import { takeSnapshot } from './snapshot';
 
 /*
  * Runs the acceptance check runs the board starts (board/checks.ts startRun), at most
  * MAX_CONCURRENT_RUNS at once across the hub; the rest wait in order. One run uses only what it
  * recorded when it started: the card's project then, and its command checks then (runPlan). In
  * that project's workspace (projects/launch.ts launchCwd: a ready project's own directory) it:
- *  1. names the tree it checks (git.ts workingTree) and writes that tree's files into a scratch
- *     directory, the frozen copy, then records the tree on the run, before anything runs;
- *  2. runs each command check in order against the frozen copy (run.ts), with the workspace's own
- *     dependency folders bound over it (run.ts dependencyFolders), every one of them, failing or
- *     not, so the result lists them all;
+ *  1. takes a snapshot of the workspace inside a sandbox (snapshot.ts): names the tree it checks and
+ *     writes that tree's files, with the workspace's ignored dependency folders, into the run's
+ *     scratch directory, the frozen copy; then records the tree on the run, before anything runs;
+ *  2. runs each command check in order against the frozen copy alone (run.ts), every one of them,
+ *     failing or not, so the result lists them all;
  *  3. hands the outcome to the board (settleRun), which records it and moves the card.
+ * The hub process itself reads nothing in the workspace by path, so no link the worker swaps in
+ * leads it anywhere. The run's scratch directory lives under the workspaces' scratch root
+ * (projects/workspace.ts makeCheckRunScratch), removed when the run ends and swept at start-up.
  * A card with no ready workspace, or whose tree cannot be read, settles as an error with why, and
  * so does a run whose settling itself fails, so no run stays running.
  *
  * The queue is process memory. The runner takes no run until rerunInterrupted has queued every run
  * a previous process left `running` (createApp calls it at start), so those go first and none is
  * queued twice; no card waits in needsReview on a run nobody runs. Nothing here throws to its
- * caller: a failure is logged and settled as an error.
+ * caller: a failure is logged and settled as an error. A failure is logged by its message alone:
+ * a database error carries the query's parameters, which hold the checks' output.
  */
 
 // Each run holds a sandbox and a test process; two keeps a busy board from starving the hub.
@@ -49,14 +50,9 @@ const errorOutcome = (error: string): RunOutcome => ({
   error,
 });
 
-const treeOf = async (cwd: string, copyTo: string): Promise<string | null> => {
-  try {
-    return await git.workingTree(cwd, copyTo);
-  } catch (error) {
-    if (!(error instanceof GitError)) console.error(`Naming the tree of ${cwd} failed`, error);
-    return null;
-  }
-};
+// What is logged of a failure: its message, never the error whole (see the header).
+const messageOf = (error: unknown): string =>
+  error instanceof Error ? error.message : String(error);
 
 const outcomeOf = async (userId: number, runId: number): Promise<RunOutcome | null> => {
   const plan = await runPlan(userId, runId);
@@ -70,27 +66,29 @@ const outcomeOf = async (userId: number, runId: number): Promise<RunOutcome | nu
         });
   const cwd = project === null ? null : await launchCwd(project);
   if (cwd === null) return errorOutcome('the card is not in a project whose workspace is ready');
-  const scratch = await mkdtemp(join(tmpdir(), 'check-run-'));
+  const scratch = makeCheckRunScratch();
   try {
-    const copy = join(scratch, 'tree');
-    await mkdir(copy);
-    const tree = await treeOf(cwd, copy);
-    if (tree === null) {
+    const snapshot = await takeSnapshot(cwd, scratch);
+    if (snapshot === null) {
       return errorOutcome("the project's workspace is not a git repository the hub can read");
     }
-    await recordTree(userId, runId, tree);
-    const dependencies = await dependencyFolders(cwd, copy);
+    await recordTree(userId, runId, snapshot.tree);
     const results: Array<CheckResult> = [];
     for (const command of plan.commands) {
       results.push({
         checkId: command.checkId,
         run: command.run,
-        ...(await runCommand({ cwd, tree: copy, dependencies, command: command.run })),
+        ...(await runCommand({
+          cwd,
+          tree: snapshot.copy,
+          scratchIn: scratch,
+          command: command.run,
+        })),
       });
     }
     return {
-      tree,
-      dependencies: dependencies.map((folder) => folder.name),
+      tree: snapshot.tree,
+      dependencies: snapshot.dependencies,
       results,
       error: null,
     };
@@ -101,7 +99,7 @@ const outcomeOf = async (userId: number, runId: number): Promise<RunOutcome | nu
 
 const execute = async (userId: number, runId: number): Promise<void> => {
   const outcome = await outcomeOf(userId, runId).catch((error: unknown) => {
-    console.error(`Check run ${runId} of user ${userId} failed`, error);
+    console.error(`Check run ${runId} of user ${userId} failed: ${messageOf(error)}`);
     return errorOutcome('the hub failed while running the checks');
   });
   if (outcome === null) return;
@@ -109,7 +107,7 @@ const execute = async (userId: number, runId: number): Promise<void> => {
     await settleRun(userId, runId, outcome);
   } catch (error) {
     // the result could not be recorded: the run settles as an error instead of staying running
-    console.error(`Settling check run ${runId} of user ${userId} failed`, error);
+    console.error(`Settling check run ${runId} of user ${userId} failed: ${messageOf(error)}`);
     await settleRun(userId, runId, errorOutcome('the hub failed while recording the result'));
   }
 };
@@ -122,7 +120,9 @@ const pump = (): void => {
   active += 1;
   execute(next.userId, next.runId)
     .catch((error: unknown) => {
-      console.error(`Settling check run ${next.runId} of user ${next.userId} failed`, error);
+      console.error(
+        `Settling check run ${next.runId} of user ${next.userId} failed: ${messageOf(error)}`,
+      );
     })
     .finally(() => {
       active -= 1;
