@@ -1837,3 +1837,15 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
   `sessions/transcript.ts` or `hubMessage.ts`.
+
+## A confirmation card filed for an idle lead waits until someone starts the lead
+
+- **What** — `wakeLeads` (`server/modules/planning/rapid.ts`) wakes only a lead's running sessions.
+  An owner-started planner has no dispatching lead, so its O1 overlap and O12 stop-rule confirmation
+  cards sit until the owner starts the lead by hand; `plan_status` says so.
+- **Why deferred** — Starting an agent run on its own spends money and acts without the owner; that
+  is the owner's call, asked at the decoy rerun.
+- **Cost later** — Every owner-started plan with a lead stalls twice (O1 when overlap is flagged, and
+  O12) until the owner notices.
+- **Trigger** — The owner's answer on auto-starting an idle lead, or a planning session found
+  stalled on a lead card.
