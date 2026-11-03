@@ -11,4 +11,4 @@ server/storage/
 test-results/
 playwright-report/
 .env.birth-staging.*
-worktrees*
+.claude/worktrees/*

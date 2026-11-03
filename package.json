@@ -23,7 +23,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "spell:check": "cspell .",
-    "validate": "bun run lint && bun run format && bun run --parallel spell:check type-check type-check:client",
+    "validate": "bun run --parallel lint format spell:check type-check type-check:client",
     "dev:client": "bun run --cwd client dev",
     "type-check:client": "bun run --cwd client type-check"
   },
