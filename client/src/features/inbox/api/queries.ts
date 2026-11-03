@@ -10,8 +10,7 @@ import { libraryKeys } from '@/features/library/api/cache';
 import { inBackground } from '@/lib/background';
 import { conflictCard } from '@/lib/failure';
 
-import type { ApiError } from '../../library/api/http';
-import { useRequest } from '../../library/api/http';
+import { ApiError, useRequest } from '../../library/api/http';
 import type { Answered } from '../logic/waiting';
 import { inboxKeys, swapChange } from './cache';
 import { applyLesson } from './lessonCache';
@@ -226,10 +225,10 @@ const LessonConflictSchema = v.object({ error: v.string(), current: LessonViewSc
 
 /** The lesson a 409 carries, when the failure is a lesson's conflict. */
 export const lessonConflict = (error: unknown): LessonView | null => {
-  if (!(error instanceof Error) || !('status' in error) || error.status !== 409) {
+  if (!(error instanceof ApiError) || error.status !== 409) {
     return null;
   }
-  const parsed = v.safeParse(LessonConflictSchema, 'body' in error ? error.body : null);
+  const parsed = v.safeParse(LessonConflictSchema, error.body);
   return parsed.success ? parsed.output.current : null;
 };
 

@@ -49,7 +49,17 @@ const lay = (
  */
 export const applyLesson = (client: QueryClient, lesson: LessonView): void => {
   const seen = client.getQueryData<Record<number, LessonView>>(inboxKeys.lessonsSeen) ?? {};
-  const held = seen[lesson.id];
+  // the newest version known anywhere: the seen map, or either list a read filled
+  const known = [
+    seen[lesson.id],
+    ...(client.getQueryData<Array<LessonView>>(inboxKeys.lessonsOpen) ?? []),
+    ...(client.getQueryData<Array<LessonView>>(inboxKeys.lessonsDecided) ?? []),
+  ].filter((one) => one?.id === lesson.id);
+  const held = known.reduce<LessonView | undefined>(
+    (top, one) =>
+      one !== undefined && (top === undefined || one.version > top.version) ? one : top,
+    undefined,
+  );
   if (held !== undefined && held.version > lesson.version) {
     return;
   }

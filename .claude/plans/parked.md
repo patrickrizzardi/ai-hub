@@ -1701,3 +1701,14 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   at commit, not on the DELETE.
 - **Trigger** — The first plan or user delete path, a new plan write path, or running migration 62
   against a database with live sessions.
+
+## Decided lessons filter on the client
+
+- **What** — The Inbox's Decided list reads every archived lesson (`GET /lessons?status=archived`)
+  and keeps the ones with `reviewedByKind === 'owner'` on the client; the lessons route has no
+  reviewer filter.
+- **Why deferred** — Archived lessons are few today, and the filter is a backend route change owned
+  by the backend session, not this client build.
+- **Cost later** — One query param plus a where clause on `GET /lessons`, then the client drops its
+  filter in `useDismissedLessons`.
+- **Trigger** — Archived lessons passing about 200, or the next edit to the lessons route.

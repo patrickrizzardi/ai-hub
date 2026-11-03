@@ -59,12 +59,11 @@ export const InboxPage = (): ReactElement => {
     entries.filter((entry) => entry.status === 'pending').map((entry) => entry.id),
   );
 
-  let listProblem: string | null = null;
-  if (cards.isError) {
-    listProblem = 'The cards waiting on you did not load.';
-  } else if (lessons.isError || dismissed.isError) {
-    listProblem = 'The lessons waiting on you did not load.';
-  }
+  const problems = [
+    cards.isError ? 'The cards waiting on you did not load.' : null,
+    lessons.isError || dismissed.isError ? 'The lessons waiting on you did not load.' : null,
+  ].filter((problem) => problem !== null);
+  const listProblem = problems.length === 0 ? null : problems.join(' ');
 
   const [selected, setSelected] = useState<Selected | null>(null);
   const [view, setView] = useState<'list' | 'detail'>('list');

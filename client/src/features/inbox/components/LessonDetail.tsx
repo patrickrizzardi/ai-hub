@@ -215,6 +215,13 @@ export const LessonDetail = ({
     }
   }, [dismissing]);
 
+  // the confirmation and the stale notice sit at the top; the reason box scrolled the body away
+  useEffect(() => {
+    if ((fresh || stale) && bodyRef.current !== null) {
+      bodyRef.current.scrollTop = 0;
+    }
+  }, [fresh, stale]);
+
   useEffect(() => {
     if (focusTitle) {
       titleRef.current?.focus();
