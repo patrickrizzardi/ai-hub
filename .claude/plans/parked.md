@@ -1716,26 +1716,26 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   lead in the ready panel. The final-build screenshots were taken about a minute before the last save of
   `LeadChat.tsx` (the shots already show the committed chat sizing, so the save was probably the
   validate run's formatter, not proven); `final-tools/final.mjs` sits in the session scratchpad and
-  goes with it, so a later re-shoot needs the script rebuilt. (12) At the default chat height (2560 x
-  1440 gives the chat and Activity about 490 px) the agent list sits at its three-row floor and its
-  splitter cannot move, because the column holds no more than the list's floor plus the stream's;
-  it moves once the chat's own grip makes the column taller. A taller default chat beside Activity
-  would give it room, and is a layout change against the approved mockup. Two older grips are still
+  goes with it, so a later re-shoot needs the script rebuilt. (12) Two older grips are still
   hand-written beside the shared `ui/Splitter`: the session pane's tree grip
   (`sessions/components/AgentPane.tsx` SplitGrip, in percent) and the text box grip
-  (`ui/TextArea.tsx`). (13) The Library's bulk role edit of rules or runbooks still lets a project
+  (`ui/TextArea.tsx`). Beside Activity the chat now opens at up to 760 px (62% of the column), which
+  gives the agent list's splitter 256 px of travel at 2560 x 1440 but only 33 px at 1920 x 1080; the
+  chat's own grip still makes more room there. (13) The Library's bulk role edit of rules or runbooks still lets a project
   item be ticked; adding a role to it is refused by the server (409, its own message shown in the
   review), where the list could leave project items unticked.
 - **Why deferred** — None ships wrong for the single owner; each is a small, separate change.
 - **Cost later** — A typo'd project name stays; a keyboard or screen-reader user meets the gaps; a
   regression in the cache wiring or the rail's state priority passes the suite; a long session
   holds one small cached mutation per attach; a POST that hangs leaves the dialog shut only by a
-  reload; a 5xx attach reads as riskier than it is; the agent list cannot be resized until the chat
-  is made taller; a bulk role edit that includes a project item is refused whole.
+  reload; a 5xx attach reads as riskier than it is; two grips drift from the shared splitter's
+  keys and look, and at 1080p the agent list barely resizes until the chat is dragged taller; a bulk
+  role edit that includes a project item is refused whole.
 - **Trigger** — The first request to rename or remove a project, a second user, or the next edit to
   `projects/NewProjectDialog.tsx`, `projects/projectActivity.ts`, `projects/createProject.ts` or
-  `makeRequest` in `library/api/http.tsx`; for (12), the next change to the chat's default height
-  or to `AgentPane.tsx` or `TextArea.tsx`'s grips; for (13), the next edit to `BulkItemEditor.tsx`.
+  `makeRequest` in `library/api/http.tsx`; for (12), the next edit to `AgentPane.tsx` or
+  `TextArea.tsx`'s grips, or a report that the agent list cannot be resized at 1920 x 1080; for
+  (13), the next edit to `BulkItemEditor.tsx`.
 
 ## Decided lessons filter on the client
 
@@ -1829,3 +1829,68 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   the agent save (`library/agents.ts`); (ii) the next edit to join-preview; (iii) the next edit to
   `read_agent` (`claude/tools/readAgent.ts`); (iv) the next edit to `sessions/libraryDelivery.ts`'s
   note or to `claude/tools/changeProject.ts`.
+
+## Project rules: review notes
+
+- **What** — Notes the seven-seat review of the project rules and runbooks build left (commits
+  d37b052 and 1fb5c71), none a blocker. Each item has its own trigger below.
+  (1) Moving a global item into a project while an agent excludes it is refused with "Detach it from
+  them first", but the item page cannot show which agent excludes it (`ItemSide` lists only the
+  agents that get the item), and the editor does not warn before Save that hand attachments block
+  the move.
+  (2) Saving a new project item from the project's Library tab lands on the Library page with no way
+  back to the project (`go()` drops `projectId`).
+  (3) The notice that a move into a project clears the item's roles shows only for a saved global
+  item and does not name the roles; a stale `?projectId=` reads "No such project" without saying to
+  change the Project field.
+  (4) The Library page's own New ignores the active "Show rules from" project scope, so a rule made
+  while ai-hub is picked starts global.
+  (5) Accessibility: the `Splitter`'s resting grip is about 1.2:1 against the panel (the composer's
+  grip has the same style); a double-click reset has no keyboard equivalent (Enter could reset);
+  modifier keys such as Alt+Left are swallowed by its key handler; the hit target is 9 px; pointer
+  down takes any mouse button; the locked checkbox's explanation lives only in a tooltip on a
+  disabled control; the editor's notice that Roles swapped for Project is not announced; the remove
+  dialog's counts load after it opens.
+  (6) Migration 65's chain-test step never runs the down over an item that has a project (wants a
+  `beforeDown` that sets `projectId` outside a probe and an `afterDown` that checks both rows
+  survive); the down does not log how many items lost their project or say to deploy the older code
+  first; the header's claim that a project item reaches no agent can be false while a racing hand
+  link exists (item (i) of "Project-scoped rules: server leftovers").
+  (7) Test gaps: the refusal table has no runbook rows (runbook create with roles, update from
+  attached or excluded, bulk roles, `write_runbook`'s project refusal); nothing tests that
+  `continueSession` passes `session.projectId`, or that the `change_project` swap keeps or drops
+  project items on the next message (the library note on a move is item (iv) of the server
+  leftovers); `read_rule` and `read_runbook`'s project text, and the context breakdown of a project
+  session, are untested; the `Splitter` test is labelled High tier though it is layout (Low) and its
+  pointer wiring is untested; the `ProjectsPage` test pins request counts.
+  (8) Code notes: (a) a message that arrives in the last seconds of a turn that calls
+  `change_project` can get the old project's relevance rule or note once (`dispatch.ts` hand-over
+  against prepare); (b) `assertProjectOwned` is a plain count, so a project deleted mid-save answers
+  500 instead of 404, and its header comment claims more; (c) `loadRelevanceRules` re-reads rows
+  `readLibrary` just loaded, two extra queries per message; (d) a pending change request saved
+  before migration 65 has no `projectId` in its base, so a later move into a project does not mark
+  it stale; (e) a GLOB or RELEVANCE rule already injected stays in the conversation after
+  `change_project`, and nothing tells the agent it no longer applies (the same class exists for a
+  detached global rule).
+  (9) Visual: the project Library's sort row lacks the mockup's "Sort" label; plan names truncate in
+  the narrow plan strip; the phone nav clips "Library" to "Li" (global chrome, not this build).
+- **Why deferred** — None ships wrong for the single owner or breaks the build: each is a confusing
+  message, a missing link back, a test gap, a one-message race, two extra queries, or a small look,
+  and the delivery rule keeps notes out of fix rounds.
+- **Cost later** — (1)-(4) an owner who hits a refusal or loses his place has to work out the next
+  step; (5) a keyboard or low-vision user meets each gap; (6) a broken down migration for project
+  items ships unseen, and a rollback loses projects silently; (7) a regression in runbook refusals,
+  a session's project on continue, or the swap ships unseen; (8a) one message gets the wrong
+  project's rule, (8b) a misleading 500, (8c) per-message query cost, (8d) an approved change can
+  undo a move, (8e) an agent keeps following a rule that no longer applies; (9) small looks against
+  the mockup.
+- **Trigger** — (1) the next edit to `ItemEditor` or `ItemSide`, or a report of the refusal
+  confusing him; (2) the next edit to `ItemEditor`'s `onCreated` or the New flow; (3) the next edit
+  to `ItemEditor`'s `RolesField` or `ProjectField`; (4) the next edit to `LibrarySidebar`'s
+  `ScopePicker`; (5) the next edit to `ui/Splitter.tsx`, or the touch and accessibility pass; (6)
+  the next edit to migration 65's step (`server/migration-tests/steps/65-project-library.ts`), or
+  the first rollback of migration 65; (7) the next edit to `dispatch.ts`'s `continueSession` or
+  `change_project` handling, or to the refusal paths in `library/projectItems.ts`; (8a) and (8c) the
+  next edit to `dispatch.ts`'s message path, (8b) the next edit to `projectItems.ts`, (8d) the first
+  report of a stale approved change, (8e) the first `change_project` used in a real project
+  session; (9) the next edit to `ProjectLibrary`'s sort bar or to the phone nav.
