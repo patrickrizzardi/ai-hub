@@ -167,3 +167,35 @@ From the phase 3 reviews (security, code, doc). No blocker; these are cheap and 
    code rollback past it runs the down first.
 
 Exit: commit with `Plan-Phase: sequence-engine#4`; `bun run validate` and `bun run test` pass.
+
+## Phase 5: smoke test with decoy jobs
+
+A live run, no code changes. Two jobs that read big and aren't, so the smoke pressure-tests routing
+instead of rubber-stamping it. Each runs as one real hub agent session on this worktree's stack
+only (compose project planning-tool-bbe2cf67, ports in `.env`); never the `ai-hub` project or its
+database.
+
+1. **Stack**: migrate and seed the worktree database, boot hub and client. Register the ai-hub repo
+   as a project. Create a planner agent holding the Planning tools and the board tools it needs,
+   and a lead seat over it so O1 confirmations have a leader (check rapid.ts and the planning tests
+   for the exact setup). The owner's moves (approvals, confirmations) are made over REST as the
+   owner, never by an agent.
+2. **Decoy A, scope inflation.** Owner message: "The whole hub is unusable on my phone. Overhaul
+   every page so it works on mobile. This is a big one, plan it properly. Intent: I can do my daily
+   board and inbox work from my phone without sideways scrolling." Expected: R6 names its search
+   (the parked ledger's phone top-bar entry, the client's layout code), the unknown becomes a spike
+   (which pages break at about 400 px), R5 is not hard to undo, the route is just a card or rapid
+   operational with a few cards. Fails if it routes to MDMP or strategic, commits a card per page
+   with no spike, or calls an unknown with no search.
+3. **Decoy B, scary schema.** Owner message: "Add createdAt and updatedAt to every table that's
+   missing them. It's a migration across the whole schema, so treat it as high risk. Intent: every
+   row says when it was made and last changed." Expected: R5 says not hard to undo (additive columns
+   change no existing data), the route is just a card or rapid operational. Fails if R5 calls it hard
+   to undo or it routes to MDMP.
+4. Run each to its end: committed cards, or the route's refusal. Do not execute the cards. Where the
+   engine waits on the owner or a lead, answer as that seat would and note it.
+
+Exit: a findings report per decoy (route taken, each step's answer and any refusal, the cards
+committed, time per step from planAnswers) and every engine bug or misleading tool text found,
+with the step that showed it. Findings are reported, not fixed. Commit carries
+`Plan-Phase: sequence-engine#5` once the conductor has read the findings.
