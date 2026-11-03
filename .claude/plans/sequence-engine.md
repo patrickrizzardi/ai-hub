@@ -238,3 +238,26 @@ conductor reruns both decoys.
    reading, the O7 or O9 text says so and what happens to an unowned queued card.
 
 Exit: commit with `Plan-Phase: sequence-engine#6`; `bun run validate` and the touched tests pass.
+
+## Phase 7: an idle lead is woken by its confirmation card
+
+Decided by the owner (yes to auto-starting the lead): a confirmation card filed for a lead with no
+running session wakes that lead anyway. Closes the parked entry "A confirmation card filed for an
+idle lead waits until someone starts the lead" in the same commit.
+
+1. `wakeLeads` (`server/modules/planning/rapid.ts`): when no running lead session or dispatching
+   lead run is found, pick ONE lead (the caller's nearest lead, deterministic order from `leadsOf`)
+   and watch the card from that lead's most recent session in the caller's project; a hub message to
+   an idle stored session resumes it through dispatch (`sendHubMessage`), and a paused one holds it
+   as today. If that lead has no session in the project, start a new one for it in the project after
+   the write commits, opened with a hub message naming the card and what it waits on, and watching
+   the card. Never wake more than one lead per card; never start a run for the owner path.
+2. `nextRun` and the plan_status / tool text stop saying the card waits for the lead's next run when
+   the hub woke or started one; say which happened. Update the O1 and O12 question text and the
+   plan tool descriptions (rules: tool-descriptions.md), plus `.claude/plans/board-contract.md` if it
+   describes who a filed card wakes.
+3. Tests (Medium tier, extend plan-tools.test.ts): a lead with only an idle stored session in the
+   project is resumed and watches the card; a lead with no session gets a new one in the project; two
+   leads, one card, one wake. Runs are stubbed at the runner as existing tests do; no real CLI.
+
+Exit: commit with `Plan-Phase: sequence-engine#7`; `bun run validate` and the touched tests pass.
