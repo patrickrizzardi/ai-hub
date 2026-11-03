@@ -90,7 +90,7 @@ to prove the foundation can hold every style before any style is built.
 | Operational | Research | A question to answer, not a thing to build | Hypothesis, variables, measurement, kill criteria | Hypothesis, method, kill criteria, findings slot |
 | Operational | Simulation | A model whose output must match reality | Research steps plus reference data and validation | Reference data, validation method, tolerance |
 | Operational | Marketing brief | A campaign | Audience, message, channel, measures | Brief, measures |
-| Tactical | Troop leading procedures | A card or small set of cards | Receive, plan, backbrief, check, execute | Card steps, acceptance checks, backbrief |
+| Tactical | Troop leading procedures | One card | Receive, plan, backbrief, check, execute | The card's steps (the board's existing checklist), acceptance checks, backbrief |
 | Tactical | Sprint | A batch of cards in a time box | Pick cards to fit the box, run, review | Card set, box end |
 | Tactical | Spike | An unknown blocks a card | Exit questions, predicted answer, time box, fallback | Findings, snippet reference, outside check |
 | Any | Recon | Before planning, or alone | Terrain, constraints, hazards, prior art | Recon report attached to the plan or card |
@@ -190,9 +190,13 @@ to prove the foundation can hold every style before any style is built.
   dependency that moved), starts from a fresh restatement of the intent and the current state, and
   uses the steps of the Army's rapid in-execution decision process.
 - **After action review closes every plan**: what was planned, what happened, why they differ,
-  what to keep and what to change, read against the run's records. A lesson is stored (in the
-  parked ledger or for the next plan) only once the leader approves it, since unchecked
-  self-written lessons gave no gain and wrong ones were copied forward.
+  what to keep and what to change, read against the run's records.
+- **Lessons live in the database**, so none is ever lost: one row per lesson with its plan, its
+  text, who wrote it, and a status (pending, approved, acted on, archived). The after action review
+  writes them through a tool, as pending. A lesson counts (is shown to planners, feeds the next
+  plan) only once the leader approves it, since unchecked self-written lessons gave no gain and
+  wrong ones were copied forward. A page for sorting, acting on and archiving lessons comes later
+  (parked); how lessons get used beyond that is parked too.
 - **Budgets.** Each plan carries a time and cost budget; going over is a declared trigger.
 - **Military execution is the inspiration**, adapted per style.
 
@@ -205,7 +209,8 @@ to prove the foundation can hold every style before any style is built.
 1. **Grid**: one page, one line per level and style naming what is distinctive, to prove the
    foundation holds all of them.
 2. **Foundation**: plan rows gain level, parent, supersedes link, style and structured paragraphs,
-   plus a table for each guided session's state and the reference-class log.
+   plus a table for each guided session's state, the reference-class log, and the lessons table
+  with the tool that writes after action review lessons to it.
 3. **Smoke test**: the routing sequence and the rapid operational sequence with its spike step, run
    on one real ai-hub job. It shows the tool works end to end; it measures nothing, since one job
    can't separate the tool's effect from the job's. Measurement comes from the reference-class log

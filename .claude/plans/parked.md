@@ -1626,3 +1626,14 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — One agent with Bash and a bad step can destroy work the tools can't restore.
 - **Trigger** — The first agent given write access to anything outside its own worktree or
   scratch database, or the execution tool's design reaching destructive steps.
+
+## Lessons have no page and no use beyond being stored
+
+- **What** — After action review lessons are saved as database rows (pending, approved, acted on,
+  archived), but there is no page to sort, act on or archive them, and nothing decides how an
+  approved lesson changes later work beyond being shown to planners.
+- **Why deferred** — The owner's call: store lessons now so none are lost, and design the review
+  page and how lessons get used once real lessons exist to design against.
+- **Cost later** — Lessons pile up unread; the stored rows lose nothing while they wait.
+- **Trigger** — The first lessons written by real after action reviews, or the owner wanting to
+  review them.
