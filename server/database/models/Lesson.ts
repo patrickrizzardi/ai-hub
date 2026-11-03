@@ -1,0 +1,92 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type {
+  ChangeTargetKind,
+  LessonReviewerKind,
+  LessonStatus,
+} from '../../../shared/validation/Lesson';
+
+// One lesson from an after action review (migration 61; shared/validation/Lesson.ts).
+export interface LessonAttributes {
+  id: number;
+  userId: number;
+  class: string;
+  cause: string;
+  appliesWhen: string;
+  changeTargetKind: ChangeTargetKind;
+  changeTarget: string;
+  endState: string;
+  cost: string | null;
+  instanceTaskId: number | null;
+  instanceSessionId: string | null;
+  status: LessonStatus;
+  statusReason: string | null;
+  writtenByAgentId: number | null;
+  reviewedByKind: LessonReviewerKind | null;
+  reviewedByAgentId: number | null;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+type LessonCreation = Partial<LessonAttributes> &
+  Pick<
+    LessonAttributes,
+    'userId' | 'class' | 'cause' | 'appliesWhen' | 'changeTargetKind' | 'changeTarget' | 'endState'
+  >;
+
+export default class Lesson
+  extends Model<LessonAttributes, LessonCreation>
+  implements LessonAttributes
+{
+  declare readonly id: number;
+  declare readonly userId: number;
+  declare readonly class: string;
+  declare readonly cause: string;
+  declare readonly appliesWhen: string;
+  declare readonly changeTargetKind: ChangeTargetKind;
+  declare readonly changeTarget: string;
+  declare readonly endState: string;
+  declare readonly cost: string | null;
+  declare readonly instanceTaskId: number | null;
+  declare readonly instanceSessionId: string | null;
+  declare readonly status: LessonStatus;
+  declare readonly statusReason: string | null;
+  declare readonly writtenByAgentId: number | null;
+  declare readonly reviewedByKind: LessonReviewerKind | null;
+  declare readonly reviewedByAgentId: number | null;
+  declare readonly version: number;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
+}
+
+Lesson.init(
+  {
+    id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
+    userId: { type: DataTypes.BIGINT, allowNull: false },
+    class: { type: DataTypes.TEXT, allowNull: false },
+    cause: { type: DataTypes.TEXT, allowNull: false },
+    appliesWhen: { type: DataTypes.TEXT, allowNull: false },
+    changeTargetKind: { type: DataTypes.TEXT, allowNull: false },
+    changeTarget: { type: DataTypes.TEXT, allowNull: false },
+    endState: { type: DataTypes.TEXT, allowNull: false },
+    cost: { type: DataTypes.TEXT, allowNull: true },
+    // with userId, composite keys to tasks, sessions and agents, so each is the user's own
+    instanceTaskId: { type: DataTypes.BIGINT, allowNull: true },
+    instanceSessionId: { type: DataTypes.UUID, allowNull: true },
+    status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'pending' },
+    statusReason: { type: DataTypes.TEXT, allowNull: true },
+    writtenByAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    reviewedByKind: { type: DataTypes.TEXT, allowNull: true },
+    reviewedByAgentId: { type: DataTypes.BIGINT, allowNull: true },
+    version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
+    createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  {
+    modelName: 'Lesson', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'lessons',
+    timestamps: true,
+    sequelize,
+  },
+);

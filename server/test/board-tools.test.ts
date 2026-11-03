@@ -9,9 +9,11 @@ import type { Harness } from './harness';
  * The board's hub tools as an agent calls them: the real app, database, dispatch and hub tool path,
  * with the agent runner replaced by a stub (harness.ts, as in hub-tools.test.ts), each tool called
  * through the handler its run was given, bound to the session that run belongs to. Medium tier: two
- * flows of a lead and its worker through the seven tools, with the refusals a caller handles
- * differently along the way. The rules the tools call are tested once, in board-agent.test.ts. Run
- * with the compose stack up: see harness.ts.
+ * flows of a lead and its worker through the seven card and plan tools, with the refusals a caller
+ * handles differently along the way. The rules the tools call are tested once, in
+ * board-agent.test.ts. The lesson tools and the owner's /lessons routes get one flow (Medium) and
+ * their authorization negatives (High) here, since no other file runs lessons. Run with the compose
+ * stack up: see harness.ts.
  */
 
 const runs: Array<{ prompt: string; options: RunOptions }> = [];
@@ -65,6 +67,8 @@ const BOARD_TOOLS = [
   'mcp__hub__update_task',
   'mcp__hub__create_task',
   'mcp__hub__create_plan',
+  'mcp__hub__record_lesson',
+  'mcp__hub__review_lesson',
 ];
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
@@ -247,5 +251,98 @@ describe('the board tools', () => {
     const id = await takeCard();
     await w.worker('accept_task', { id });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
+  });
+});
+
+describe('lessons', () => {
+  const lesson = (fromPlanId: number, n: number): Record<string, unknown> => ({
+    class: `Parallel agents with no shared schema diverge (${n})`,
+    cause: 'The split came before the schema step',
+    appliesWhen: 'Two or more agents write one contract',
+    changeTargetKind: 'planQuestion',
+    changeTarget: 'Operational: ask for the shared schema before the split',
+    endState: 'The question is in the rapid sequence',
+    fromPlanId,
+  });
+  const newPlan = async (title: string): Promise<number> =>
+    Number(/Plan (\d+)/.exec(textOf(await w.lead('create_plan', { title })))?.[1]);
+  const idOf = (text: string): number => Number(/Lesson (\d+)/.exec(text)?.[1]);
+  const lessonUrl = (id: number): string => `/api/v1/lessons/${id}`;
+
+  // Medium tier. Bug caught: a fourth lesson on one plan stored as pending (the three-lesson
+  // default not held); an archive with no reason let through; an archived lesson gone from the
+  // owner's reads or read without its reason; an owner edit against a stale version overwriting
+  // the lead's review; an agent's lesson write never reaching the owner's open clients.
+  test('four lessons on one plan park the fourth, a lead reviews them, the owner applies one', async () => {
+    const { user, worker, lead } = w;
+    const plan = await newPlan('Reviewed');
+    const socket = h.connect(user);
+    await socket.opened;
+    const recorded: Array<string> = [];
+    for (const n of [1, 2, 3, 4])
+      recorded.push(textOf(await worker('record_lesson', lesson(plan, n))));
+    expect(recorded.map((text) => text.includes('recorded as pending'))).toEqual([
+      true,
+      true,
+      true,
+      false,
+    ]);
+    expect(recorded[3]).toContain(`recorded as parked: plan ${plan} already had 3 lessons`);
+    const [kept, archived] = recorded.map(idOf);
+    await socket.next(
+      (m) => m.kind === 'lesson' && m.row.id === kept && m.row.status === 'pending',
+    );
+    await socket.close();
+    expect(textOf(await lead('review_lesson', {}))).toContain(
+      `Lesson ${idOf(recorded[3] ?? '')} (parked`,
+    );
+
+    const bare = await lead('review_lesson', { lessonId: archived, status: 'archived' });
+    expect(textOf(bare)).toContain('needs a reason');
+    await lead('review_lesson', { lessonId: archived, status: 'archived', reason: 'An instance' });
+    expect(textOf(await lead('review_lesson', { lessonId: kept, status: 'approved' }))).toContain(
+      `Lesson ${kept} is now approved`,
+    );
+    const read = await h.api(user, 'GET', lessonUrl(archived ?? 0));
+    expect(read.json).toMatchObject({
+      status: 'archived',
+      statusReason: 'An instance',
+      fromPlanId: plan,
+    });
+    const listed = await h.api(user, 'GET', `/api/v1/lessons?plan=${plan}&status=archived`);
+    expect(listed.json.map((row: { id: number }) => row.id)).toEqual([archived]);
+
+    const approved = await h.api(user, 'GET', lessonUrl(kept ?? 0));
+    expect(approved.json).toMatchObject({ reviewedByKind: 'agent', version: 2 });
+    const stale = await h.api(user, 'PATCH', lessonUrl(kept ?? 0), {
+      version: 1,
+      status: 'applied',
+    });
+    expect(stale.status).toBe(409);
+    expect(stale.json.current).toMatchObject({ id: kept, status: 'approved', version: 2 });
+    const applied = await h.api(user, 'PATCH', lessonUrl(kept ?? 0), {
+      version: 2,
+      status: 'applied',
+    });
+    expect(applied.json).toMatchObject({ status: 'applied', reviewedByKind: 'owner', version: 3 });
+  });
+
+  // High tier (authorization). Bug caught: an agent reviewing a lesson whose writer it does not
+  // lead (here the worker reviewing its own lead's), so a writer's report can bury the lesson; or
+  // another user reading or moving the owner's lesson through /lessons/:id.
+  test('a lesson is refused to an agent that does not lead its writer, and to another user', async () => {
+    const plan = await newPlan('Led');
+    const id = idOf(textOf(await w.lead('record_lesson', lesson(plan, 1))));
+    const refused = await w.worker('review_lesson', { lessonId: id, status: 'approved' });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toContain('written by an agent you lead');
+    const stranger = await h.newUser();
+    expect((await h.api(stranger, 'GET', lessonUrl(id))).status).toBe(404);
+    const moved = await h.api(stranger, 'PATCH', lessonUrl(id), { version: 1, status: 'approved' });
+    expect(moved.status).toBe(404);
+    expect((await h.api(w.user, 'GET', lessonUrl(id))).json).toMatchObject({
+      status: 'pending',
+      version: 1,
+    });
   });
 });

@@ -6,6 +6,7 @@ import {
   TaskTodoViewSchema,
   TaskViewSchema,
 } from './Board';
+import { LessonViewSchema } from './Lesson';
 import { LibraryChangeEntrySchema } from './LibraryChange';
 import { OrgChartViewSchema } from './Org';
 import { PlanLimitsSchema } from './PlanLimits';
@@ -73,6 +74,9 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     kind: v.literal('boardPlan'),
     row: BoardPlanViewSchema,
   }),
+  // a lesson recorded by an agent, or reviewed by an agent or the owner (Lesson.ts LessonView, the
+  // row GET /api/v1/lessons/:id answers with)
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('lesson'), row: LessonViewSchema }),
   // the whole org chart, the shape GET /api/v1/org answers with, after an approved write_org request
   // changed it from the Inbox: the one chart write that is not the client's own
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('orgChart'), row: OrgChartViewSchema }),

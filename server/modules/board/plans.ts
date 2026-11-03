@@ -1,7 +1,14 @@
-import BoardPlan from '../../database/models/BoardPlan';
-import Project from '../../database/models/Project';
+import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
-import type { BoardPlanPageView, TaskStatus } from '../../../shared/validation/Board';
+import BoardPlan from '../../database/models/BoardPlan';
+import type { BoardPlanAttributes } from '../../database/models/BoardPlan';
+import Project from '../../database/models/Project';
+import { renderPlanBody } from '../../../shared/validation/Board';
+import type {
+  BoardPlanCreate,
+  BoardPlanPageView,
+  BoardPlanUpdate,
+} from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { BoardError } from './errors';
@@ -9,18 +16,19 @@ import { pageOfPlan, viewOfPlan } from './views';
 import { defined } from './write';
 
 /*
- * Board plans: a row (title, project, status, markdown body) that groups cards. Every write is
- * one transaction that locks the row, checks `version` (409 with the current plan) and bumps it,
- * then publishes the plan, without its body, as a rowUpdated `boardPlan` (a client refetches the
- * plan page, GET /plans/:id, when it shows one); the writer is answered with the page, body included.
+ * Board plans: a row (title, project, status, markdown body and the plan record's fields,
+ * shared/validation/Board.ts) that groups cards. Every write is one transaction that checks what the
+ * body names is the user's own (its project, its parent and superseded plans, the message a quoted
+ * intent came from), renders `body` from the paragraphs when the plan has them, and, for an edit,
+ * locks the row, checks `version` (409 with the current plan) and bumps it. It then publishes the
+ * plan, without its body or record fields, as a rowUpdated `boardPlan` (a client refetches the plan
+ * page, GET /plans/:id, when it shows one); the writer is answered with the page.
+ *
+ * The shapes and the pairings inside one body (a quoted intent with its message, style fields with
+ * their style) are checked by the shared schemas before a write gets here.
  */
 
-interface PlanFields {
-  title?: string | undefined;
-  status?: TaskStatus | undefined;
-  projectId?: number | null | undefined;
-  body?: string | undefined;
-}
+type PlanFields = Omit<BoardPlanUpdate, 'version'>;
 
 const assertProject = async (
   userId: number,
@@ -33,13 +41,117 @@ const assertProject = async (
   }
 };
 
+type PlanLink = 'parentPlanId' | 'supersedesPlanId';
+
+const LINK_NAMES: Record<PlanLink, string> = {
+  parentPlanId: 'parent plan',
+  supersedesPlanId: 'superseded plan',
+};
+
+/*
+ * Refuses a link to a plan that is not the user's, or, for an existing plan, one whose chain along
+ * the same link leads back to it (a plan its own grandparent). The database refuses a plan naming
+ * itself; the chain is walked here, once per write that sets the link.
+ */
+const assertLink = async (
+  {
+    userId,
+    planId,
+    transaction,
+  }: { userId: number; planId: number | null; transaction: Transaction },
+  link: PlanLink,
+  target: number | null | undefined,
+): Promise<void> => {
+  if (target === undefined || target === null) return;
+  if (target === planId) {
+    throw new BoardError(`A plan cannot be its own ${LINK_NAMES[link]}`, 'invalid');
+  }
+  if ((await BoardPlan.count({ where: { id: target, userId }, transaction })) === 0) {
+    throw new BoardError(`Plan ${target} does not exist`, 'invalid');
+  }
+  if (planId === null) return;
+  const loop = await sequelize.query(
+    `WITH RECURSIVE "chain" ("id") AS (
+       SELECT CAST(:target AS BIGINT)
+       UNION
+       SELECT p."${link}" FROM "boardPlans" p JOIN "chain" c ON p."id" = c."id"
+        WHERE p."userId" = :userId AND p."${link}" IS NOT NULL
+     )
+     SELECT 1 FROM "chain" WHERE "id" = :planId LIMIT 1`,
+    { replacements: { userId, target, planId }, type: QueryTypes.SELECT, transaction },
+  );
+  if (loop.length > 0) {
+    throw new BoardError(
+      `Plan ${target} leads back to this plan through its own ${LINK_NAMES[link]}`,
+      'invalid',
+    );
+  }
+};
+
+// A quoted intent's message must be a stored transcript entry in one of the user's own sessions.
+const assertIntentMessage = async (
+  userId: number,
+  messageId: number | null | undefined,
+  transaction: Transaction,
+): Promise<void> => {
+  if (messageId === undefined || messageId === null) return;
+  const found = await sequelize.query(
+    `SELECT 1 FROM "sessionMessages" m JOIN "sessions" s ON s."id" = m."sessionId"
+      WHERE m."id" = :messageId AND s."userId" = :userId`,
+    { replacements: { userId, messageId }, type: QueryTypes.SELECT, transaction },
+  );
+  if (found.length === 0) throw new BoardError(`Message ${messageId} does not exist`, 'invalid');
+};
+
+const assertReferences = async (
+  userId: number,
+  planId: number | null,
+  input: PlanFields,
+  transaction: Transaction,
+): Promise<void> => {
+  await assertProject(userId, input.projectId, transaction);
+  const write = { userId, planId, transaction };
+  await assertLink(write, 'parentPlanId', input.parentPlanId);
+  await assertLink(write, 'supersedesPlanId', input.supersedesPlanId);
+  await assertIntentMessage(userId, input.intentMessageId, transaction);
+};
+
+/*
+ * The columns a write sets, from its body and the plan as it stands (undefined for a create): the
+ * body rendered from the paragraphs the plan will have, and the style fields cleared when the style
+ * changes without new ones. A body sent while the plan has paragraphs is refused rather than
+ * silently replaced by the rendered one.
+ */
+const columnsOf = (
+  input: PlanFields,
+  current: BoardPlan | undefined,
+): Partial<BoardPlanAttributes> => {
+  const paragraphs =
+    input.paragraphs === undefined ? (current?.paragraphs ?? null) : input.paragraphs;
+  if (paragraphs !== null && input.body !== undefined) {
+    throw new BoardError(
+      'This plan has paragraphs, so its body is rendered from them: change the paragraphs, or set paragraphs to null to write the body by hand',
+      'invalid',
+    );
+  }
+  const styleChanged = input.style !== undefined && input.style !== (current?.style ?? null);
+  return {
+    ...defined(input),
+    ...(paragraphs === null ? {} : { body: renderPlanBody(paragraphs) }),
+    ...(styleChanged && input.styleFields === undefined ? { styleFields: null } : {}),
+  };
+};
+
 export const createPlan = async (
   userId: number,
-  input: PlanFields & { title: string },
+  input: BoardPlanCreate,
 ): Promise<BoardPlanPageView> => {
   const plan = await sequelize.transaction(async (transaction) => {
-    await assertProject(userId, input.projectId, transaction);
-    return BoardPlan.create({ ...defined(input), userId, title: input.title }, { transaction });
+    await assertReferences(userId, null, input, transaction);
+    return BoardPlan.create(
+      { ...columnsOf(input, undefined), userId, title: input.title },
+      { transaction },
+    );
   });
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
   return pageOfPlan(plan);
@@ -48,7 +160,7 @@ export const createPlan = async (
 export const updatePlan = async (
   userId: number,
   id: number,
-  input: PlanFields & { version: number },
+  input: BoardPlanUpdate,
 ): Promise<BoardPlanPageView> => {
   const plan = await sequelize.transaction(async (transaction) => {
     const locked = await BoardPlan.findOne({
@@ -60,9 +172,12 @@ export const updatePlan = async (
     if (locked.version !== input.version) {
       throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
     }
-    await assertProject(userId, input.projectId, transaction);
     const { version: _version, ...fields } = input;
-    await locked.update({ ...defined(fields), version: locked.version + 1 }, { transaction });
+    await assertReferences(userId, id, fields, transaction);
+    await locked.update(
+      { ...columnsOf(fields, locked), version: locked.version + 1 },
+      { transaction },
+    );
     return locked;
   });
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });

@@ -64,7 +64,9 @@
     "dfly", // the prefix of Dragonfly's environment-variable flags (`DFLY_requirepass`)
     "dragonflydb", // the Dragonfly image's registry path
     "fkey", // Postgres's default name suffix for a foreign key constraint
+    "mdmp", // the military decision-making process, a plan style (shared/validation/Board.ts planStyles)
     "openvscode", // openvscode-server, the in-browser editor (docs/design/ui-standards.md)
+    "opord", // an operation order, the shape of a plan's paragraphs (shared/validation/Board.ts)
     "fsmonitor", // git's core.fsmonitor and diff's --no-textconv, which the workspace reads switch off (git.ts)
     "textconv",
     "fsecret", // what `%2fsecret` leaves once the encoded slash is cut (a hook-matching example)

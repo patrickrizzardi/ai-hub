@@ -20,7 +20,8 @@ import type { HubToolName } from './Claude';
  *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
  *   DELETE /todos/:id                   TaskTodoRemoved
- *   GET    /plans/:id                   BoardPlanPageView: the plan with its markdown body
+ *   GET    /plans/:id                   BoardPlanPageView: the plan with its markdown body and
+ *                                       its record fields (see "The plan record" below)
  *   POST   /plans                       BoardPlanPageView; BoardPlanCreateSchema
  *   PATCH  /plans/:id                   BoardPlanPageView; BoardPlanUpdateSchema (carries `version`)
  *   GET    /board/grants                BoardGrantView[]
@@ -47,8 +48,20 @@ import type { HubToolName } from './Claude';
  * fileChange trigger needs the card to be in a project whose workspace is ready (400 otherwise),
  * and a card holding one refuses a projectId change that does not also set or clear the trigger.
  *
+ * The plan record (migration 61): a plan has a level, a style and a rigor, a parent plan and the
+ * plan it supersedes (each one of the user's plans, never itself, and never one that leads back to
+ * it through the same link: 400), the OPORD paragraphs, its intent's source, its style's own
+ * fields, its measures and its budget. When a plan has paragraphs, the server renders `body` from
+ * them on every write (renderPlanBody), so a reader has one field to read, and a body sent with
+ * paragraphs in place is a 400; a plan with no paragraphs keeps the body it was given. Setting
+ * paragraphs to null leaves the last rendered body as a hand-written one. intentSource and
+ * intentMessageId travel together: 'quoted' needs the id of the stored message the intent was
+ * quoted from (one in the user's own sessions), and 'approved' or null takes none. styleFields
+ * travels with `style` and is checked against that style's schema (planStyles); changing the
+ * style without sending styleFields clears them.
+ *
  * Socket: rowUpdated kinds task (TaskView), taskTodo (TaskTodoView), taskTodoRemoved
- * (TaskTodoRemoved) and boardPlan (BoardPlanView, without the body), for every row a write changed, including the
+ * (TaskTodoRemoved) and boardPlan (BoardPlanView, without the body or the page's record fields), for every row a write changed, including the
  * rows a move changed as a side effect (RowUpdated.ts).
  */
 
@@ -244,12 +257,168 @@ export const TaskTodoUpdateSchema = v.pipe(
   v.check((body) => Object.keys(body).length > 0, 'Name at least one field to change'),
 );
 
-export const BoardPlanCreateSchema = v.strictObject({
-  title: TitleSchema,
-  status: v.optional(StatusSchema),
-  projectId: v.optional(v.nullable(IdSchema)),
-  body: v.optional(NotesSchema),
+export const planLevels = ['strategic', 'operational', 'tactical'] as const;
+export const planRigors = ['standard', 'precision'] as const;
+export const intentSources = ['quoted', 'approved'] as const;
+export const measureKinds = ['effectiveness', 'performance'] as const;
+
+export type PlanLevel = (typeof planLevels)[number];
+export type PlanRigor = (typeof planRigors)[number];
+export type IntentSource = (typeof intentSources)[number];
+export type MeasureKind = (typeof measureKinds)[number];
+
+/*
+ * The plan styles (.claude/plans/planning-tool-decisions.md, "Level and style grid"), each with the
+ * level it runs at and the schema of its own fields (styleFields). A style is added here as data;
+ * its fields schema is written when the style itself is designed and built, and until then the
+ * style takes no fields (styleFields must be null). Routing, recon and the after action review are
+ * sequences that write to a plan, not styles a plan has, so they are not listed.
+ */
+interface PlanStyleEntry {
+  level: PlanLevel;
+  fields: v.GenericSchema<unknown, Record<string, unknown>> | null;
+}
+
+export const planStyles = {
+  designThinking: { level: 'strategic', fields: null },
+  preMortem: { level: 'strategic', fields: null },
+  okr: { level: 'strategic', fields: null },
+  rapid: { level: 'operational', fields: null },
+  mdmp: { level: 'operational', fields: null },
+  shapeUp: { level: 'operational', fields: null },
+  wardley: { level: 'operational', fields: null },
+  research: { level: 'operational', fields: null },
+  simulation: { level: 'operational', fields: null },
+  marketing: { level: 'operational', fields: null },
+  troopLeading: { level: 'tactical', fields: null },
+  sprint: { level: 'tactical', fields: null },
+  spike: { level: 'tactical', fields: null },
+} as const satisfies Record<string, PlanStyleEntry>;
+
+export type PlanStyle = keyof typeof planStyles;
+
+const planStyleNames = Object.keys(planStyles) as Array<PlanStyle>;
+
+// The OPORD paragraphs in the order a plan is filled and its body is rendered, with each heading.
+export const opordParagraphs = [
+  ['situation', 'Situation'],
+  ['mission', 'Mission'],
+  ['intent', 'Intent'],
+  ['execution', 'Execution'],
+  ['support', 'Support'],
+  ['commandSignal', 'Command and signal'],
+] as const;
+
+export type OpordParagraph = (typeof opordParagraphs)[number][0];
+
+const ParagraphTextSchema = v.pipe(v.string(), v.maxLength(50_000));
+
+// Every paragraph is optional: a plan is filled one paragraph at a time.
+export const PlanParagraphsSchema = v.strictObject({
+  situation: v.optional(ParagraphTextSchema),
+  mission: v.optional(ParagraphTextSchema),
+  intent: v.optional(ParagraphTextSchema),
+  execution: v.optional(ParagraphTextSchema),
+  support: v.optional(ParagraphTextSchema),
+  commandSignal: v.optional(ParagraphTextSchema),
 });
+
+export type PlanParagraphs = v.InferOutput<typeof PlanParagraphsSchema>;
+
+/*
+ * A plan's markdown body rendered from its paragraphs: one "## Heading" section per paragraph that
+ * holds text, in OPORD order, separated by a blank line. A paragraph that is missing or only
+ * whitespace is left out, so a plan with no text in any paragraph renders an empty body.
+ */
+export const renderPlanBody = (paragraphs: PlanParagraphs): string =>
+  opordParagraphs
+    .flatMap(([key, heading]) => {
+      const text = paragraphs[key]?.trim() ?? '';
+      return text === '' ? [] : [`## ${heading}\n\n${text}`];
+    })
+    .join('\n\n');
+
+export const PlanMeasureSchema = v.strictObject({
+  kind: v.picklist(measureKinds),
+  text: ShortTextSchema,
+});
+
+export type PlanMeasure = v.InferOutput<typeof PlanMeasureSchema>;
+
+const PlanMeasuresSchema = v.pipe(v.array(PlanMeasureSchema), v.maxLength(50));
+
+const StyleFieldsSchema = v.record(v.string(), v.unknown());
+
+// The plan record's fields as a create or a PATCH takes them; null clears a nullable one.
+const planRecordEntries = {
+  level: v.optional(v.nullable(v.picklist(planLevels))),
+  style: v.optional(v.nullable(v.picklist(planStyleNames))),
+  rigor: v.optional(v.picklist(planRigors)),
+  parentPlanId: v.optional(v.nullable(IdSchema)),
+  supersedesPlanId: v.optional(v.nullable(IdSchema)),
+  paragraphs: v.optional(v.nullable(PlanParagraphsSchema)),
+  intentSource: v.optional(v.nullable(v.picklist(intentSources))),
+  intentMessageId: v.optional(v.nullable(IdSchema)),
+  styleFields: v.optional(v.nullable(StyleFieldsSchema)),
+  measures: v.optional(PlanMeasuresSchema),
+  budgetMinutes: v.optional(v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(0)))),
+  budgetCostUsd: v.optional(
+    v.nullable(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(1_000_000))),
+  ),
+};
+
+interface PlanRecordBody {
+  intentSource?: IntentSource | null | undefined;
+  intentMessageId?: number | null | undefined;
+  style?: PlanStyle | null | undefined;
+  styleFields?: Record<string, unknown> | null | undefined;
+}
+
+// Why the intent fields of a body do not fit together, or null when they do.
+const intentProblem = ({ intentSource, intentMessageId }: PlanRecordBody): string | null => {
+  const hasMessage = intentMessageId !== undefined && intentMessageId !== null;
+  if (intentSource === 'quoted' && !hasMessage) {
+    return 'A quoted intent needs intentMessageId, the stored owner message it was quoted from';
+  }
+  if (hasMessage && intentSource !== 'quoted') {
+    return "intentMessageId goes only with intentSource 'quoted', in the same request";
+  }
+  return null;
+};
+
+// Why the style fields of a body do not fit its style, or null when they do.
+const styleFieldsProblem = ({ style, styleFields }: PlanRecordBody): string | null => {
+  if (styleFields === undefined || styleFields === null) return null;
+  if (style === undefined || style === null) {
+    return 'styleFields needs the style they belong to, in the same request';
+  }
+  const { fields } = planStyles[style] as PlanStyleEntry;
+  if (fields === null) return `The ${style} style takes no styleFields yet`;
+  const parsed = v.safeParse(fields, styleFields);
+  return parsed.success
+    ? null
+    : `styleFields do not fit the ${style} style: ${parsed.issues[0].message}`;
+};
+
+export const BoardPlanCreateSchema = v.pipe(
+  v.strictObject({
+    title: TitleSchema,
+    status: v.optional(StatusSchema),
+    projectId: v.optional(v.nullable(IdSchema)),
+    body: v.optional(NotesSchema),
+    ...planRecordEntries,
+  }),
+  v.check(
+    (body) => intentProblem(body) === null,
+    (issue) => intentProblem(issue.input) ?? 'Invalid intent',
+  ),
+  v.check(
+    (body) => styleFieldsProblem(body) === null,
+    (issue) => styleFieldsProblem(issue.input) ?? 'Invalid styleFields',
+  ),
+);
+
+export type BoardPlanCreate = v.InferOutput<typeof BoardPlanCreateSchema>;
 
 export const BoardPlanUpdateSchema = v.pipe(
   v.strictObject({
@@ -258,9 +427,20 @@ export const BoardPlanUpdateSchema = v.pipe(
     status: v.optional(StatusSchema),
     projectId: v.optional(v.nullable(IdSchema)),
     body: v.optional(NotesSchema),
+    ...planRecordEntries,
   }),
   v.check((body) => Object.keys(body).length > 1, 'Name at least one field to change'),
+  v.check(
+    (body) => intentProblem(body) === null,
+    (issue) => intentProblem(issue.input) ?? 'Invalid intent',
+  ),
+  v.check(
+    (body) => styleFieldsProblem(body) === null,
+    (issue) => styleFieldsProblem(issue.input) ?? 'Invalid styleFields',
+  ),
 );
+
+export type BoardPlanUpdate = v.InferOutput<typeof BoardPlanUpdateSchema>;
 
 export const BoardGrantSchema = v.strictObject({ agentId: IdSchema, status: StatusSchema });
 
@@ -388,6 +568,12 @@ export const BoardPlanViewSchema = v.object({
   projectId: v.nullable(v.number()),
   title: v.string(),
   status: StatusSchema,
+  level: v.nullable(v.picklist(planLevels)),
+  // a planStyles name; a string, so a plan whose style has since left the list still reads
+  style: v.nullable(v.string()),
+  rigor: v.picklist(planRigors),
+  parentPlanId: v.nullable(v.number()),
+  supersedesPlanId: v.nullable(v.number()),
   version: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
@@ -395,11 +581,20 @@ export const BoardPlanViewSchema = v.object({
 
 export type BoardPlanView = v.InferOutput<typeof BoardPlanViewSchema>;
 
-// One plan with its markdown body: what GET /plans/:id and the plan writes answer. The board list
-// and the socket's boardPlan frame carry the light shape above, so a client fetches the page on demand.
+// One plan with its markdown body and record fields: what GET /plans/:id and the plan writes
+// answer. The board list and the socket's boardPlan frame carry the light shape above, so a client
+// fetches the page on demand.
 export const BoardPlanPageViewSchema = v.object({
   ...BoardPlanViewSchema.entries,
   body: v.string(),
+  paragraphs: v.nullable(PlanParagraphsSchema),
+  intentSource: v.nullable(v.picklist(intentSources)),
+  // the stored message a quoted intent came from; null once that message is deleted
+  intentMessageId: v.nullable(v.number()),
+  styleFields: v.nullable(StyleFieldsSchema),
+  measures: v.array(PlanMeasureSchema),
+  budgetMinutes: v.nullable(v.number()),
+  budgetCostUsd: v.nullable(v.number()),
 });
 
 export type BoardPlanPageView = v.InferOutput<typeof BoardPlanPageViewSchema>;

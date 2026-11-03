@@ -8,6 +8,7 @@ import type {
   TaskView,
 } from '../../../../shared/validation/Board';
 import type { HubToolName } from '../../../../shared/validation/Claude';
+import type { LessonView } from '../../../../shared/validation/Lesson';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { TodoChanges } from '../../board/todos';
 import type {
@@ -401,6 +402,27 @@ export interface HubOps {
     projectId?: number | null | undefined;
     body?: string | undefined;
   }) => Promise<BoardPlanPageView>;
+  // records a lesson written by the caller's agent, pending (or parked past the plan's third)
+  lessonRecord: (input: {
+    class: string;
+    cause: string;
+    appliesWhen: string;
+    changeTargetKind: string;
+    changeTarget: string;
+    endState: string;
+    cost?: string | undefined;
+    fromPlanId: number;
+    instanceTaskId?: number | undefined;
+    instanceSessionId?: string | undefined;
+  }) => Promise<LessonView>;
+  // approves or archives a lesson written by an agent the caller leads
+  lessonReview: (request: {
+    id: number;
+    status: 'approved' | 'archived';
+    reason?: string | undefined;
+  }) => Promise<LessonView>;
+  // the pending and parked lessons the caller may review
+  lessonsReviewable: () => Promise<Array<LessonView>>;
   // the caller's session's watches; true when the watch was added or removed, false when it
   // already was or was not there
   taskWatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
@@ -439,6 +461,9 @@ export type OpsMadeElsewhere =
   | 'taskUpdate'
   | 'taskCreate'
   | 'planCreate'
+  | 'lessonRecord'
+  | 'lessonReview'
+  | 'lessonsReviewable'
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld';

@@ -1,8 +1,15 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { TaskStatus } from '../../../shared/validation/Board';
+import type {
+  IntentSource,
+  PlanLevel,
+  PlanMeasure,
+  PlanParagraphs,
+  PlanRigor,
+  TaskStatus,
+} from '../../../shared/validation/Board';
 
-// A plan row on the task board (migration 52; shared/validation/Board.ts).
+// A plan row on the task board (migrations 52 and 61; shared/validation/Board.ts).
 export interface BoardPlanAttributes {
   id: number;
   userId: number;
@@ -10,6 +17,19 @@ export interface BoardPlanAttributes {
   title: string;
   status: TaskStatus;
   body: string;
+  level: PlanLevel | null;
+  style: string | null;
+  rigor: PlanRigor;
+  parentPlanId: number | null;
+  supersedesPlanId: number | null;
+  paragraphs: PlanParagraphs | null;
+  intentSource: IntentSource | null;
+  intentMessageId: number | null;
+  styleFields: Record<string, unknown> | null;
+  measures: Array<PlanMeasure>;
+  budgetMinutes: number | null;
+  // NUMERIC, which the pg driver reads as text; the board's view turns it into a number
+  budgetCostUsd: string | number | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -28,6 +48,18 @@ export default class BoardPlan
   declare readonly title: string;
   declare readonly status: TaskStatus;
   declare readonly body: string;
+  declare readonly level: PlanLevel | null;
+  declare readonly style: string | null;
+  declare readonly rigor: PlanRigor;
+  declare readonly parentPlanId: number | null;
+  declare readonly supersedesPlanId: number | null;
+  declare readonly paragraphs: PlanParagraphs | null;
+  declare readonly intentSource: IntentSource | null;
+  declare readonly intentMessageId: number | null;
+  declare readonly styleFields: Record<string, unknown> | null;
+  declare readonly measures: Array<PlanMeasure>;
+  declare readonly budgetMinutes: number | null;
+  declare readonly budgetCostUsd: string | number | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -42,6 +74,19 @@ BoardPlan.init(
     title: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'backlog' },
     body: { type: DataTypes.TEXT, allowNull: false, defaultValue: '' },
+    level: { type: DataTypes.TEXT, allowNull: true },
+    style: { type: DataTypes.TEXT, allowNull: true },
+    rigor: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'standard' },
+    // with userId, composite keys to boardPlans, so each is the user's own plan
+    parentPlanId: { type: DataTypes.BIGINT, allowNull: true },
+    supersedesPlanId: { type: DataTypes.BIGINT, allowNull: true },
+    paragraphs: { type: DataTypes.JSONB, allowNull: true },
+    intentSource: { type: DataTypes.TEXT, allowNull: true },
+    intentMessageId: { type: DataTypes.BIGINT, allowNull: true },
+    styleFields: { type: DataTypes.JSONB, allowNull: true },
+    measures: { type: DataTypes.JSONB, allowNull: false, defaultValue: [] },
+    budgetMinutes: { type: DataTypes.INTEGER, allowNull: true },
+    budgetCostUsd: { type: DataTypes.DECIMAL, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

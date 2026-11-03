@@ -1,0 +1,293 @@
+import { Op } from 'sequelize';
+import type { Transaction, WhereOptions } from 'sequelize';
+import { sequelize } from '../../database/models';
+import BoardPlan from '../../database/models/BoardPlan';
+import Lesson from '../../database/models/Lesson';
+import type { LessonAttributes } from '../../database/models/Lesson';
+import LessonPlan from '../../database/models/LessonPlan';
+import Session from '../../database/models/Session';
+import { LESSONS_PER_PLAN } from '../../../shared/validation/Lesson';
+import type {
+  LessonRecord,
+  LessonReview,
+  LessonStatus,
+  LessonUpdate,
+  LessonView,
+} from '../../../shared/validation/Lesson';
+import { publishRowUpdated } from '../library/rowUpdated';
+import { delegateReach } from '../org/reach';
+import { BoardError } from './errors';
+import { assertSees } from './visibility';
+
+/*
+ * Lessons (shared/validation/Lesson.ts has the shapes, the statuses and who may move them).
+ *
+ * record: an agent writes one lesson with its `from` plan link in one transaction, so a lesson
+ * never exists without the plan it came from (the database refuses a second `from` link). The plan
+ * row is locked first, so two lessons recorded at once on one plan count each other: the fourth and
+ * later on a plan are stored as parked. The card it came from must be one the agent sees, and the
+ * session one of the user's.
+ *
+ * review: an agent approves or archives a pending or parked lesson written by an agent it leads
+ * (its delegate lines reach the writer, org/reach.ts delegateReach); the owner moves a lesson by
+ * the moves in Lesson.ts, against the version it read. Each write locks the lesson, bumps its
+ * version and records who reviewed it. A move the lesson's status cannot take is a 409 with the
+ * current lesson, and so is a stale version.
+ *
+ * Every write publishes the lesson as a rowUpdated `lesson` once its transaction has committed.
+ * Nothing here deletes a lesson.
+ */
+
+export interface LessonWriter {
+  agentId: number;
+}
+
+type Reviewer = { kind: 'owner' } | { kind: 'agent'; agentId: number };
+
+// The statuses each status may move to, by who moves it.
+const AGENT_MOVES: Partial<Record<LessonStatus, ReadonlyArray<LessonStatus>>> = {
+  pending: ['approved', 'archived'],
+  parked: ['approved', 'archived'],
+};
+
+const OWNER_MOVES: Partial<Record<LessonStatus, ReadonlyArray<LessonStatus>>> = {
+  pending: ['approved', 'archived'],
+  parked: ['approved', 'archived'],
+  approved: ['archived', 'applied'],
+  archived: ['approved'],
+};
+
+const PARKED_REASON = `Its plan already had ${LESSONS_PER_PLAN} lessons, so this one was stored as parked`;
+
+// The lessons as views, in the order given, with their plan links read once for all of them.
+const viewsOf = async (
+  userId: number,
+  lessons: ReadonlyArray<Lesson>,
+  transaction?: Transaction,
+): Promise<Array<LessonView>> => {
+  if (lessons.length === 0) return [];
+  const links = await LessonPlan.findAll({
+    where: { userId, lessonId: { [Op.in]: lessons.map((lesson) => lesson.id) } },
+    order: [['planId', 'ASC']],
+    ...(transaction === undefined ? {} : { transaction }),
+  });
+  return lessons.map((lesson) => {
+    const own = links.filter((link) => link.lessonId === lesson.id);
+    const from = own.find((link) => link.kind === 'from');
+    if (from === undefined) throw new Error(`Lesson ${lesson.id} has no from plan`);
+    return {
+      id: lesson.id,
+      userId: lesson.userId,
+      class: lesson.class,
+      cause: lesson.cause,
+      appliesWhen: lesson.appliesWhen,
+      changeTargetKind: lesson.changeTargetKind,
+      changeTarget: lesson.changeTarget,
+      endState: lesson.endState,
+      cost: lesson.cost,
+      instanceTaskId: lesson.instanceTaskId,
+      instanceSessionId: lesson.instanceSessionId,
+      status: lesson.status,
+      statusReason: lesson.statusReason,
+      writtenByAgentId: lesson.writtenByAgentId,
+      reviewedByKind: lesson.reviewedByKind,
+      reviewedByAgentId: lesson.reviewedByAgentId,
+      fromPlanId: from.planId,
+      appliedPlanIds: own.filter((link) => link.kind === 'applied').map((link) => link.planId),
+      version: lesson.version,
+      createdAt: lesson.createdAt.toISOString(),
+      updatedAt: lesson.updatedAt.toISOString(),
+    };
+  });
+};
+
+const viewOf = async (
+  userId: number,
+  lesson: Lesson,
+  transaction?: Transaction,
+): Promise<LessonView> => {
+  const [view] = await viewsOf(userId, [lesson], transaction);
+  if (view === undefined) throw new Error('A lesson has no view');
+  return view;
+};
+
+const publish = (userId: number, row: LessonView): void => {
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'lesson', row });
+};
+
+export const recordLesson = async (
+  userId: number,
+  writer: LessonWriter,
+  input: LessonRecord,
+): Promise<LessonView> => {
+  const view = await sequelize.transaction(async (transaction) => {
+    const plan = await BoardPlan.findOne({
+      attributes: ['id'],
+      where: { id: input.fromPlanId, userId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (plan === null) throw new BoardError(`Plan ${input.fromPlanId} not found`, 'invalid');
+    if (input.instanceTaskId !== undefined && input.instanceTaskId !== null) {
+      await assertSees(userId, writer.agentId, input.instanceTaskId);
+    }
+    if (input.instanceSessionId !== undefined && input.instanceSessionId !== null) {
+      const sessions = await Session.count({
+        where: { id: input.instanceSessionId, userId },
+        transaction,
+      });
+      if (sessions === 0) {
+        throw new BoardError(`Session ${input.instanceSessionId} not found`, 'invalid');
+      }
+    }
+    const earlier = await LessonPlan.count({
+      where: { userId, planId: plan.id, kind: 'from' },
+      transaction,
+    });
+    const parked = earlier >= LESSONS_PER_PLAN;
+    const { fromPlanId: _from, ...fields } = input;
+    const lesson = await Lesson.create(
+      {
+        ...fields,
+        cost: fields.cost ?? null,
+        instanceTaskId: fields.instanceTaskId ?? null,
+        instanceSessionId: fields.instanceSessionId ?? null,
+        userId,
+        writtenByAgentId: writer.agentId,
+        status: parked ? 'parked' : 'pending',
+        statusReason: parked ? PARKED_REASON : null,
+      },
+      { transaction },
+    );
+    await LessonPlan.create(
+      { lessonId: lesson.id, planId: plan.id, userId, kind: 'from' },
+      { transaction },
+    );
+    return viewOf(userId, lesson, transaction);
+  });
+  publish(userId, view);
+  return view;
+};
+
+const reviewerColumns = (reviewer: Reviewer): Partial<LessonAttributes> => ({
+  reviewedByKind: reviewer.kind,
+  reviewedByAgentId: reviewer.kind === 'agent' ? reviewer.agentId : null,
+});
+
+// Locks the lesson, checks the version when one is given and the move, and writes it.
+const moveLesson = async (
+  userId: number,
+  id: number,
+  reviewer: Reviewer,
+  change: { status: LessonStatus; reason?: string | undefined; version?: number | undefined },
+): Promise<LessonView> => {
+  const view = await sequelize.transaction(async (transaction) => {
+    const lesson = await Lesson.findOne({
+      where: { id, userId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (lesson === null) throw new BoardError('Lesson not found', 'notFound');
+    if (reviewer.kind === 'agent' && !(await leads(userId, reviewer.agentId, lesson))) {
+      throw new BoardError(
+        `You may review only a lesson written by an agent you lead, and lesson ${id} was not`,
+        'invalid',
+      );
+    }
+    const current = async (): Promise<LessonView> => viewOf(userId, lesson, transaction);
+    if (change.version !== undefined && lesson.version !== change.version) {
+      throw new BoardError('This lesson changed since you loaded it', 'conflict', await current());
+    }
+    const moves = (reviewer.kind === 'owner' ? OWNER_MOVES : AGENT_MOVES)[lesson.status] ?? [];
+    if (!moves.includes(change.status)) {
+      throw new BoardError(
+        `Lesson ${id} is ${lesson.status}, so it cannot be moved to ${change.status}`,
+        'conflict',
+        await current(),
+      );
+    }
+    await lesson.update(
+      {
+        status: change.status,
+        statusReason: change.reason ?? null,
+        ...reviewerColumns(reviewer),
+        version: lesson.version + 1,
+      },
+      { transaction },
+    );
+    return current();
+  });
+  publish(userId, view);
+  return view;
+};
+
+// Whether the agent's delegate lines reach the lesson's writer. A lesson whose writer is gone has
+// no lead to review it; the owner still can.
+const leads = async (userId: number, agentId: number, lesson: Lesson): Promise<boolean> => {
+  if (lesson.writtenByAgentId === null) return false;
+  const { targets } = await delegateReach(userId, agentId);
+  return targets.some((target) => target.agentId === lesson.writtenByAgentId);
+};
+
+export const reviewLessonAsAgent = async (
+  userId: number,
+  agentId: number,
+  id: number,
+  review: LessonReview,
+): Promise<LessonView> => moveLesson(userId, id, { kind: 'agent', agentId }, review);
+
+export const updateLesson = async (
+  userId: number,
+  id: number,
+  update: LessonUpdate,
+): Promise<LessonView> => moveLesson(userId, id, { kind: 'owner' }, update);
+
+// The pending and parked lessons written by the agents this agent leads, oldest first.
+export const reviewableLessons = async (
+  userId: number,
+  agentId: number,
+): Promise<Array<LessonView>> => {
+  const writers = (await delegateReach(userId, agentId)).targets.map((target) => target.agentId);
+  if (writers.length === 0) return [];
+  const lessons = await Lesson.findAll({
+    where: {
+      userId,
+      status: { [Op.in]: ['pending', 'parked'] },
+      writtenByAgentId: { [Op.in]: writers },
+    },
+    order: [['id', 'ASC']],
+  });
+  return viewsOf(userId, lessons);
+};
+
+// The user's lessons, newest first; `planId` matches a lesson linked to that plan either way.
+export const findLessons = async (
+  userId: number,
+  filter: { status?: LessonStatus | undefined; planId?: number | undefined },
+): Promise<Array<LessonView>> => {
+  const where: WhereOptions = {
+    userId,
+    ...(filter.status === undefined ? {} : { status: filter.status }),
+  };
+  if (filter.planId !== undefined) {
+    const linked = await LessonPlan.findAll({
+      attributes: ['lessonId'],
+      where: { userId, planId: filter.planId },
+    });
+    Object.assign(where, { id: { [Op.in]: linked.map((link) => link.lessonId) } });
+  }
+  const lessons = await Lesson.findAll({
+    where,
+    order: [
+      ['createdAt', 'DESC'],
+      ['id', 'DESC'],
+    ],
+  });
+  return viewsOf(userId, lessons);
+};
+
+export const findLesson = async (userId: number, id: number): Promise<LessonView> => {
+  const lesson = await Lesson.findOne({ where: { id, userId } });
+  if (lesson === null) throw new BoardError('Lesson not found', 'notFound');
+  return viewOf(userId, lesson);
+};

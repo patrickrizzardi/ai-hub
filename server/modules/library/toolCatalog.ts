@@ -92,6 +92,16 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Board Create Plan',
     description: 'Adds a plan that groups cards',
   },
+  mcp__hub__record_lesson: {
+    category: 'board',
+    label: 'Board Record Lesson',
+    description: "Records a lesson from a plan's after action review, pending a lead's approval",
+  },
+  mcp__hub__review_lesson: {
+    category: 'board',
+    label: 'Board Review Lesson',
+    description: 'Approves or archives a lesson written by an agent this one leads',
+  },
   mcp__hub__watch: {
     category: 'board',
     label: 'Board Watch',

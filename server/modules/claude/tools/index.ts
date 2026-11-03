@@ -13,6 +13,7 @@ import { acceptTaskTool, moveTaskTool } from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
 import { createPlanTool, createTaskTool, updateTaskTool } from './boardWrite';
+import { recordLessonTool, reviewLessonTool } from './lessons';
 import { HubToolError } from './contract';
 import type { HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
@@ -95,6 +96,8 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__read_rule: (ops) => asMember(readRuleTool(ops)),
   mcp__hub__read_runbook: (ops) => asMember(readRunbookTool(ops)),
   mcp__hub__read_task: (ops) => asMember(readTaskTool(ops)),
+  mcp__hub__record_lesson: (ops) => asMember(recordLessonTool(ops)),
+  mcp__hub__review_lesson: (ops) => asMember(reviewLessonTool(ops)),
   mcp__hub__resume_agent: (ops) => asMember(resumeAgentTool(ops)),
   mcp__hub__stop_agent: (ops) => asMember(stopAgentTool(ops)),
   mcp__hub__unwatch: (ops) => asMember(unwatchTool(ops)),
@@ -184,6 +187,9 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskUpdate: notForUse,
       taskCreate: notForUse,
       planCreate: notForUse,
+      lessonRecord: notForUse,
+      lessonReview: notForUse,
+      lessonsReviewable: notForUse,
       taskWatch: notForUse,
       taskUnwatch: notForUse,
       watchHeld: notForUse,

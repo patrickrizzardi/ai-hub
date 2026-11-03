@@ -5,9 +5,11 @@ import {
   TaskFieldsSchema,
 } from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
+import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
 import { readBoardAs, readTaskAs } from '../board/agentReads';
 import { BoardError } from '../board/errors';
+import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
 import { acceptTask, moveTask } from '../board/moves';
 import { createPlan } from '../board/plans';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
@@ -19,7 +21,7 @@ import { stillGranted } from './hubGrant';
 
 /*
  * The hub operations behind the task board tools (claude/tools/boardRead.ts, boardMoves.ts,
- * boardWrite.ts), bound to the calling session's user, agent and session, which are the actor of
+ * boardWrite.ts) and the lesson tools (claude/tools/lessons.ts), bound to the calling session's user, agent and session, which are the actor of
  * every write: the identity comes from the run, never from the tool's arguments. Each tool is
  * granted by attaching it to the agent (org/reach.ts grantedHubTools) and every call checks the
  * grant again first (hubGrant.ts), then asks the board module, which decides what the agent sees
@@ -103,6 +105,9 @@ export const boardOps = (
   | 'taskUpdate'
   | 'taskCreate'
   | 'planCreate'
+  | 'lessonRecord'
+  | 'lessonReview'
+  | 'lessonsReviewable'
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld'
@@ -156,6 +161,16 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__create_plan', async () =>
         createPlan(userId, v.parse(BoardPlanCreateSchema, input)),
       ),
+    lessonRecord: async (input) =>
+      guarded(caller, 'mcp__hub__record_lesson', async () =>
+        recordLesson(userId, { agentId }, v.parse(LessonRecordSchema, input)),
+      ),
+    lessonReview: async ({ id, ...review }) =>
+      guarded(caller, 'mcp__hub__review_lesson', async () =>
+        reviewLessonAsAgent(userId, agentId, id, v.parse(LessonReviewSchema, review)),
+      ),
+    lessonsReviewable: async () =>
+      guarded(caller, 'mcp__hub__review_lesson', async () => reviewableLessons(userId, agentId)),
     taskWatch: async (target) =>
       guarded(caller, 'mcp__hub__watch', async () => watchAs(userId, agentId, sessionId, target)),
     taskUnwatch: async (target) =>

@@ -36,6 +36,11 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
   projectId: plan.projectId,
   title: plan.title,
   status: plan.status,
+  level: plan.level,
+  style: plan.style,
+  rigor: plan.rigor,
+  parentPlanId: plan.parentPlanId,
+  supersedesPlanId: plan.supersedesPlanId,
   version: plan.version,
   createdAt: plan.createdAt.toISOString(),
   updatedAt: plan.updatedAt.toISOString(),
@@ -44,6 +49,13 @@ export const viewOfPlan = (plan: BoardPlan): BoardPlanView => ({
 export const pageOfPlan = (plan: BoardPlan): BoardPlanPageView => ({
   ...viewOfPlan(plan),
   body: plan.body,
+  paragraphs: plan.paragraphs,
+  intentSource: plan.intentSource,
+  intentMessageId: plan.intentMessageId,
+  styleFields: plan.styleFields,
+  measures: plan.measures,
+  budgetMinutes: plan.budgetMinutes,
+  budgetCostUsd: plan.budgetCostUsd === null ? null : Number(plan.budgetCostUsd),
 });
 
 type BlockedByActor = NonNullable<TaskView['blockedByActor']>;

@@ -77,26 +77,27 @@ proposals until built.
 One line per style: when it runs, what is distinctive about it, and what it writes. Its only job is
 to prove the foundation can hold every style before any style is built.
 
-| Level | Style | Runs when | Distinctive steps | Writes |
-|---|---|---|---|---|
-| Any | Routing | Every time, first | Teams involved, reversibility, unknowns, size | Level, style, rigor; may end at "no plan, just a card" |
-| Strategic | Design thinking | The problem itself is unclear | Who hurts and how, define the problem, ideas, scope of a first prototype | Situation, intent, end state, lines of effort |
-| Strategic | Pre-mortem | A hard-to-undo bet | Assume it failed, list why, guard each reason | Risks with guards, attached to the chosen plan |
-| Strategic | OKR format | Always at strategic, as the goal shape | Objective plus measurable key results | Measures of effectiveness |
-| Operational | Rapid (default) | Most deliverables | Mission, one course of action (two if hard to undo), quick check, go | Execution, support, cards |
-| Operational | MDMP | Large or hard-to-undo work | Mission analysis, two or more courses of action from separate contexts, compare, decide | Execution, support, cards, the rejected options |
-| Operational | Shape Up | Fixed time, flexible scope | Appetite, rough solution, rabbit holes, what is out | Appetite, cut list; acceptance checks never cut |
-| Operational | Wardley mapping | Build versus buy, or where the value sits | Users, needs, components by maturity | Component map, build/buy/reuse calls |
-| Operational | Research | A question to answer, not a thing to build | Hypothesis, variables, measurement, kill criteria | Hypothesis, method, kill criteria, findings slot |
-| Operational | Simulation | A model whose output must match reality | Research steps plus reference data and validation | Reference data, validation method, tolerance |
-| Operational | Marketing brief | A campaign | Audience, message, channel, measures | Brief, measures |
-| Tactical | Troop leading procedures | One card | Receive, plan, backbrief, check, execute | The card's steps (the board's existing checklist), acceptance checks, backbrief |
-| Tactical | Sprint | A batch of cards in a time box | Pick cards to fit the box, run, review | Card set, box end |
-| Tactical | Spike | An unknown blocks a card | Exit questions, predicted answer, time box, fallback | Findings, snippet reference, outside check |
-| Any | Recon | Before planning, or alone | Terrain, constraints, hazards, prior art | Recon report attached to the plan or card |
-| Any | After action review | A plan closes | Supposed to happen and what happened from records, causes quoted from the run, sustain, change | Up to three lessons (or zero with a reason), pending leader approval |
+| Level       | Style                    | Runs when                                  | Distinctive steps                                                                              | Writes                                                                          |
+| ----------- | ------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| Any         | Routing                  | Every time, first                          | Teams involved, reversibility, unknowns, size                                                  | Level, style, rigor; may end at "no plan, just a card"                          |
+| Strategic   | Design thinking          | The problem itself is unclear              | Who hurts and how, define the problem, ideas, scope of a first prototype                       | Situation, intent, end state, lines of effort                                   |
+| Strategic   | Pre-mortem               | A hard-to-undo bet                         | Assume it failed, list why, guard each reason                                                  | Risks with guards, attached to the chosen plan                                  |
+| Strategic   | OKR format               | Always at strategic, as the goal shape     | Objective plus measurable key results                                                          | Measures of effectiveness                                                       |
+| Operational | Rapid (default)          | Most deliverables                          | Mission, one course of action (two if hard to undo), quick check, go                           | Execution, support, cards                                                       |
+| Operational | MDMP                     | Large or hard-to-undo work                 | Mission analysis, two or more courses of action from separate contexts, compare, decide        | Execution, support, cards, the rejected options                                 |
+| Operational | Shape Up                 | Fixed time, flexible scope                 | Appetite, rough solution, rabbit holes, what is out                                            | Appetite, cut list; acceptance checks never cut                                 |
+| Operational | Wardley mapping          | Build versus buy, or where the value sits  | Users, needs, components by maturity                                                           | Component map, build/buy/reuse calls                                            |
+| Operational | Research                 | A question to answer, not a thing to build | Hypothesis, variables, measurement, kill criteria                                              | Hypothesis, method, kill criteria, findings slot                                |
+| Operational | Simulation               | A model whose output must match reality    | Research steps plus reference data and validation                                              | Reference data, validation method, tolerance                                    |
+| Operational | Marketing brief          | A campaign                                 | Audience, message, channel, measures                                                           | Brief, measures                                                                 |
+| Tactical    | Troop leading procedures | One card                                   | Receive, plan, backbrief, check, execute                                                       | The card's steps (the board's existing checklist), acceptance checks, backbrief |
+| Tactical    | Sprint                   | A batch of cards in a time box             | Pick cards to fit the box, run, review                                                         | Card set, box end                                                               |
+| Tactical    | Spike                    | An unknown blocks a card                   | Exit questions, predicted answer, time box, fallback                                           | Findings, snippet reference, outside check                                      |
+| Any         | Recon                    | Before planning, or alone                  | Terrain, constraints, hazards, prior art                                                       | Recon report attached to the plan or card                                       |
+| Any         | After action review      | A plan closes                              | Supposed to happen and what happened from records, causes quoted from the run, sustain, change | Up to three lessons (or zero with a reason), pending leader approval            |
 
 **What the grid says the foundation must hold**
+
 - **Rigor is a modifier, not a style.** Precision applies to research, simulation or any build
   (orbital mechanics in a game that only needs erosion to look right), so it is a column on the
   plan (`standard` or `precision`), not a row in the grid.
@@ -192,12 +193,12 @@ to prove the foundation can hold every style before any style is built.
 - **After action review closes every plan**, run by a tool through the Army's four questions
   (evidence: `research/2026-11-03-academic-agent-aar-lessons.md`; reviews fail between the lesson
   and the change, and agents misjudge causes and copy wrong lessons forward):
-  1. *What was supposed to happen*: filled by the tool from the plan's intent, measures and budget.
-  2. *What happened*: filled by the tool from the run's records (actual time and cost, fix rounds,
+  1. _What was supposed to happen_: filled by the tool from the plan's intent, measures and budget.
+  2. _What happened_: filled by the tool from the run's records (actual time and cost, fix rounds,
      failed checks, blocked events, replans). The agent only annotates.
-  3. *Why it differed*: for each gap, the contributing causes, each quoting the failing step from
+  3. _Why it differed_: for each gap, the contributing causes, each quoting the failing step from
      the run's records. The tool refuses a quote it can't find there.
-  4. *Sustain and change*: what worked that isn't standard yet, and the lessons.
+  4. _Sustain and change_: what worked that isn't standard yet, and the lessons.
 - **A lesson is a class, not an instance**: "parallel agents with no shared schema diverge and
   cost fix rounds", never "an agent forgot a type". Each lesson states the class, its cause, when it
   applies (the conditions, so it isn't applied where it doesn't fit), a link to the instance it
@@ -229,7 +230,7 @@ to prove the foundation can hold every style before any style is built.
    foundation holds all of them.
 2. **Foundation**: plan rows gain level, parent, supersedes link, style and structured paragraphs,
    plus a table for each guided session's state, the reference-class log, and the lessons table
-  with the tool that writes after action review lessons to it.
+   with the tool that writes after action review lessons to it.
 3. **Smoke test**: the routing sequence and the rapid operational sequence with its spike step, run
    on one real ai-hub job. It shows the tool works end to end; it measures nothing, since one job
    can't separate the tool's effect from the job's. Measurement comes from the reference-class log

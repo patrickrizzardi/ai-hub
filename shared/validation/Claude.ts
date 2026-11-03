@@ -37,7 +37,7 @@ export const claudeTools = [
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan, watch,
- * unwatch;
+ * unwatch), and record and review after action review lessons (record_lesson, review_lesson;
  * server/modules/board/). Each
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
@@ -68,7 +68,9 @@ export const hubTools = [
   'mcp__hub__read_rule',
   'mcp__hub__read_runbook',
   'mcp__hub__read_task',
+  'mcp__hub__record_lesson',
   'mcp__hub__resume_agent',
+  'mcp__hub__review_lesson',
   'mcp__hub__stop_agent',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
@@ -111,6 +113,8 @@ export const attachedHubTools = [
   'mcp__hub__read_rule',
   'mcp__hub__read_runbook',
   'mcp__hub__read_task',
+  'mcp__hub__record_lesson',
+  'mcp__hub__review_lesson',
   'mcp__hub__unwatch',
   'mcp__hub__update_task',
   'mcp__hub__view_org',

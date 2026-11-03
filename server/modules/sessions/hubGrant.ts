@@ -32,6 +32,8 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__create_plan',
   'mcp__hub__watch',
   'mcp__hub__unwatch',
+  'mcp__hub__record_lesson',
+  'mcp__hub__review_lesson',
 ];
 
 // The tools the agent's board settings can grant as well (Board.ts boardHeldTools).

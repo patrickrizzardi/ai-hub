@@ -1,6 +1,9 @@
 ---
 status: active
+sessions:
+  - session_01PsoDbfEEB75RRu4JkDvFLq
 ---
+
 # Planning foundation: plan record and lessons
 
 ## Situation
@@ -12,6 +15,7 @@ The guided-session tables (sequence state, answers) are not in this phase: their
 the sequence engine that writes them, which is the next slice.
 
 ### Foundation
+
 - boardPlans table, PATCH /plans/:id with `version`, rowUpdated boardPlan frames: proven by
   server/test/board-*.test.ts.
 - Migration chain and step files: proven by `bun run test:migrations` (server/migration-tests).
@@ -22,6 +26,7 @@ the sequence engine that writes them, which is the next slice.
   write by another actor.
 
 ### Parked
+
 - `## The plan page: plans, artifacts and notes as linked pages in the hub` fired (planning work
   started). Not built here: it is its own deliverable with its own mockup. This phase keeps
   `body` as the plan's rendered markdown so the page has one field to read.
@@ -32,6 +37,7 @@ the sequence engine that writes them, which is the next slice.
 ## Phase 1: plan record and lessons
 
 ### 1. Migration 61 (server/database/migrations/61-planning-foundation.ts, plus its step file)
+
 - **boardPlans gains**, all nullable or defaulted so existing rows and the existing create_plan
   path keep working:
   - `level` TEXT, CHECK in (strategic, operational, tactical), nullable;
@@ -57,6 +63,7 @@ the sequence engine that writes them, which is the next slice.
   tested).
 
 ### 2. Shared schemas (shared/validation/Board.ts or a new shared/validation/Lesson.ts)
+
 - Plan create/update schemas and views carry the new fields. `paragraphs` and `measures` validated;
   `intentSource` 'quoted' requires `intentMessageId`. The light BoardPlanView adds level, style,
   rigor, parentPlanId, supersedesPlanId; the page view adds the rest.
@@ -66,6 +73,7 @@ the sequence engine that writes them, which is the next slice.
 - Lesson create/review schemas and LessonView (with its from and applied plan ids).
 
 ### 3. Lessons: tools and routes
+
 - **record_lesson** (hub tool, attach-granted, "Task board" catalog group): writes one pending
   lesson from a plan's after action review. Requires class, cause, appliesWhen, change target kind
   and target, endState, the `from` plan id (a plan the agent can see), optional cost, task and
@@ -83,6 +91,7 @@ the sequence engine that writes them, which is the next slice.
   catalog group; update the comment that lists hub tools.
 
 ## Tests (rules/testing.md; name the bug and tier on each test)
+
 - Migration: the step file declares what it adds; `bun run test:migrations` passes (High tier).
 - Lessons authz (High): review_lesson refused for an agent that doesn't lead the writer; one
   cross-user negative on GET/PATCH /lessons/:id.
@@ -97,6 +106,7 @@ the sequence engine that writes them, which is the next slice.
   database.
 
 ## Exit
+
 - Commits on branch planning-tool, staged by name, gitmoji conventional style like the log, the
   last one carrying `Plan-Phase: planning-foundation#1`.
 - `bun run validate`, the touched test files, and `bun run test:migrations` pass in the server

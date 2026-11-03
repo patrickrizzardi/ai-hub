@@ -516,6 +516,90 @@ describe('plans', () => {
   test("another user's plan page answers 404", async () => {
     expect((await h.api(seed.stranger, 'GET', `${api}/plans/${seed.ownerPlan}`)).status).toBe(404);
   });
+
+  // Bug caught: a plan with paragraphs keeping a stale or hand-written body, so a reader of `body`
+  // sees something other than the paragraphs; or a body sent beside them silently dropped.
+  test('paragraphs render the body in OPORD order, and a body sent beside them answers 400', async () => {
+    const user = await h.newUser();
+    const plan = await newPlan(user);
+    const written = await h.api(user, 'PATCH', `${api}/plans/${plan.id}`, {
+      version: 1,
+      paragraphs: { intent: 'Ship it whole', situation: 'The board exists' },
+    });
+    expect(v.parse(BoardPlanPageViewSchema, written.json).body).toBe(
+      '## Situation\n\nThe board exists\n\n## Intent\n\nShip it whole',
+    );
+    const handWritten = await h.api(user, 'PATCH', `${api}/plans/${plan.id}`, {
+      version: 2,
+      body: 'by hand',
+    });
+    expect([handWritten.status, handWritten.json.error]).toEqual([
+      400,
+      expect.stringContaining('rendered'),
+    ]);
+  });
+
+  // High tier for the second half (untrusted input naming another user's row). Bug caught: a plan
+  // recorded as quoting the owner with no message to check the quote against; or a quote pointed
+  // at a message in another user's session.
+  test('a quoted intent needs a message of the user own sessions', async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const messageOf = async (owner: number): Promise<number> => {
+      const sessionId = crypto.randomUUID();
+      await Session.create({ id: sessionId, accountId: await h.newAccount(owner), userId: owner });
+      return (await SessionMessage.create({ sessionId, type: 'user', payload: {} })).id;
+    };
+    const user = await h.newUser();
+    const plan = await newPlan(user);
+    const quote = (intentMessageId?: number) =>
+      h.api(user, 'PATCH', `${api}/plans/${plan.id}`, {
+        version: 1,
+        intentSource: 'quoted',
+        ...(intentMessageId === undefined ? {} : { intentMessageId }),
+      });
+    expect((await quote()).status).toBe(400);
+    const theirs = await quote(await messageOf(seed.stranger));
+    expect([theirs.status, theirs.json.error]).toEqual([
+      400,
+      expect.stringContaining('does not exist'),
+    ]);
+    const mine = await messageOf(user);
+    expect((await quote(mine)).json).toMatchObject({
+      intentSource: 'quoted',
+      intentMessageId: mine,
+    });
+  });
+
+  // Bug caught: a parent or superseded plan not stored or not read back on the board list; a plan
+  // linked to another user's plan; a parent chain that loops back to the plan.
+  test('parent and supersedes links round-trip, and a loop or a stranger plan answers 400', async () => {
+    const user = await h.newUser();
+    const [older, newer] = [await newPlan(user), await newPlan(user)];
+    const linked = await h.api(user, 'PATCH', `${api}/plans/${newer.id}`, {
+      version: 1,
+      parentPlanId: older.id,
+      supersedesPlanId: older.id,
+    });
+    expect(linked.json).toMatchObject({ parentPlanId: older.id, supersedesPlanId: older.id });
+    const board = v.parse(BoardViewSchema, (await h.api(user, 'GET', `${api}/board`)).json);
+    expect(board.plans.find((row) => row.id === newer.id)).toMatchObject({
+      parentPlanId: older.id,
+    });
+    const loop = await h.api(user, 'PATCH', `${api}/plans/${older.id}`, {
+      version: 1,
+      parentPlanId: newer.id,
+    });
+    expect([loop.status, loop.json.error]).toEqual([400, expect.stringContaining('leads back')]);
+    const theirs = await h.api(user, 'PATCH', `${api}/plans/${older.id}`, {
+      version: 1,
+      supersedesPlanId: seed.ownerPlan,
+    });
+    expect([theirs.status, theirs.json.error]).toEqual([
+      400,
+      expect.stringContaining('does not exist'),
+    ]);
+  });
 });
 
 describe('PUT /board/grants', () => {
