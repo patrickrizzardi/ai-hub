@@ -40,6 +40,11 @@ const chips: ReadonlyArray<{ value: SessionChip; label: string; tip?: string }> 
     tip: 'Idle, and the last run failed or was stopped by the hub’s stall watchdog',
   },
   { value: 'idle', label: 'Idle', tip: 'No run is open' },
+  {
+    value: 'retired',
+    label: 'Retired',
+    tip: 'Sessions you set aside. They are in no other filter; sending one a message brings it back.',
+  },
 ];
 
 const dotFor = (session: SessionView): { status: DotStatus; label: string; pulse: boolean } => {

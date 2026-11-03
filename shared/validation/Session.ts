@@ -79,6 +79,10 @@ export const SessionSchema = v.object({
   // every run (server/modules/projects/workspace.ts). False for every other session, an orphan included: a session whose projectId is
   // null because its project was deleted, which cannot be resumed.
   noProject: v.boolean(),
+  // True while the owner has set the session aside (migration 60, PATCH /sessions/:id): the Sessions
+  // list keeps it out of every filter but Retired. Nothing else changes: it keeps running and
+  // reporting, and the next message sent to it clears the flag.
+  retired: v.boolean(),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -101,6 +105,7 @@ export type SessionCreationAttributes = Optional<
   | 'paused'
   | 'handedOver'
   | 'noProject'
+  | 'retired'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -242,6 +247,34 @@ export const HandoverBodySchema = v.object({
 });
 
 export type HandoverBody = v.InferOutput<typeof HandoverBodySchema>;
+
+/*
+ * PATCH /api/v1/sessions/:id, the owner's edit of their own session, answering the session's view.
+ * `title` renames it (trimmed, 1 to 200 characters; later turns run under the new name) and
+ * `retired` sets it aside or brings it back. A field left out stays as it is, and a body with
+ * neither is refused. Neither touches updatedAt, which stays the session's last activity.
+ */
+export const SESSION_TITLE_MAX = 200;
+
+export const SessionEditBodySchema = v.pipe(
+  v.strictObject({
+    title: v.optional(
+      v.pipe(
+        v.string(),
+        v.trim(),
+        v.nonEmpty('A session needs a name'),
+        v.maxLength(SESSION_TITLE_MAX, `The name is longer than ${SESSION_TITLE_MAX} characters`),
+      ),
+    ),
+    retired: v.optional(v.boolean('retired must be true or false')),
+  }),
+  v.check(
+    (body) => body.title !== undefined || body.retired !== undefined,
+    'Send a title, retired, or both',
+  ),
+);
+
+export type SessionEditBody = v.InferOutput<typeof SessionEditBodySchema>;
 
 export const HandoverReceiverSchema = v.object({
   sessionId: v.pipe(v.string(), v.uuid()),

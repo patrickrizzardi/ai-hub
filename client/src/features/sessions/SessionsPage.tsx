@@ -122,7 +122,12 @@ export const SessionsPage = (): ReactElement => {
       names.handedToName(session),
     ),
   );
-  const [newest] = sortedBy(rows, sessionColumns, { key: 'recent', direction: 'desc' });
+  // the session opened by default is the newest one not set aside
+  const [newest] = sortedBy(
+    rows.filter((row) => !row.session.retired),
+    sessionColumns,
+    { key: 'recent', direction: 'desc' },
+  );
   const shownId = params.get('id') ?? newest?.session.id ?? null;
   // while a draft is open no session is
   const selectedId = draft === null ? shownId : null;

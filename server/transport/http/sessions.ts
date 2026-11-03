@@ -10,6 +10,7 @@ import {
   handOverSession,
   takeBackSession,
 } from '../../modules/sessions/handover';
+import { editSession } from '../../modules/sessions/sessionEdit';
 import { findSessionRequests } from '../../modules/sessions/requests';
 import { findSessionContext } from '../../modules/sessions/sessionContext';
 import { findSessionRuns } from '../../modules/sessions/runs';
@@ -25,7 +26,7 @@ import type { SessionRuns } from '../../../shared/validation/Run';
 import type { Transcript } from '../../../shared/validation/Transcript';
 import type { AuthedContext } from '../hooks/auth';
 
-// /sessions: read only, but for the hand-over. A session is created by its first message on the
+// /sessions: read only, but for the hand-over and the owner's edit (PATCH /sessions/:id renames or retires one). A session is created by its first message on the
 // websocket (modules/sessions/dispatch.ts), and this is where a client reloads what it missed while
 // away: the conversation so far, in pages, at /sessions/:id/messages. Every session view carries
 // its state and its last run's outcome (shared/validation/Session.ts). /sessions?topLevel=true
@@ -46,6 +47,11 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
 
   api.get('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
     findSession(ctx.state.userId, ctx.request.params?.['id'] ?? ''),
+  );
+
+  // rename and retire, the owner's own bookkeeping (modules/sessions/sessionEdit.ts)
+  api.patch('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
+    editSession(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
   );
 
   api.get('/sessions/:id/children', async (ctx: AuthedContext): Promise<Array<SessionView>> =>

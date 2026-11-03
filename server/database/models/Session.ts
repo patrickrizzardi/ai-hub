@@ -29,6 +29,7 @@ export default class Session
   declare readonly paused: boolean;
   declare readonly handedOver: boolean;
   declare readonly noProject: boolean;
+  declare readonly retired: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -125,6 +126,13 @@ Session.init(
     // True for a session its owner started with no project (migration 45, sessions/dispatch.ts),
     // written once with the row.
     noProject: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    // True while the owner has set the session aside (migration 60, sessions/sessionEdit.ts); the
+    // next message to it clears it (sessions/dispatch.ts).
+    retired: {
       type: DataTypes.BOOLEAN,
       allowNull: false,
       defaultValue: false,

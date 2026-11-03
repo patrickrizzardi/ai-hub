@@ -30,6 +30,7 @@ const session = (
   pause: 'none',
   handedTo: null,
   noProject: false,
+  retired: false,
 });
 
 /** A session with no project, as the hub marks it, dispatched (or asked, in `consult` mode) by `parent`. */

@@ -666,6 +666,39 @@ test('hand a session over with a note, then take it back: the header swaps with 
   expect(getReads(server)).toBe(readsBefore);
 });
 
+// Bug: a rename that does not reach the header and the list row, a retired session still listed under All (or missing from Retired), or Bring back that does not return it. Tier: Medium (the owner's session bookkeeping flow).
+test('rename a session, retire it out of All into Retired, and bring it back', async () => {
+  const user = userEvent.setup();
+  const server = fakeSessionsServer();
+  render(<SessionsHarness transport={server.transport} entry={`/sessions?id=${rootId}`} />);
+  // the agent tree on the right names the session too, so the list is asked for by its name
+  const listed = (name: RegExp): HTMLElement | null =>
+    within(screen.getByRole('region', { name: 'Sessions' })).queryByRole('option', { name });
+  await screen.findByRole('button', { name: 'Rename' });
+  expect(listed(/Wire session sockets/)).not.toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Rename' }));
+  const field = screen.getByRole('textbox', { name: 'Session name' });
+  await user.clear(field);
+  await user.type(field, 'Plan two');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await screen.findByRole('button', { name: 'Rename' });
+  expect(listed(/Plan two/)).not.toBeNull();
+  expect(server.requests.at(-1)).toEqual({ method: 'PATCH', path: `/sessions/${rootId}` });
+
+  await user.click(screen.getByRole('button', { name: 'Retire' }));
+  await screen.findByRole('button', { name: 'Bring back' });
+  expect(listed(/Plan two/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^Retired/ }));
+  expect(listed(/Plan two/)).not.toBeNull();
+
+  await user.click(screen.getByRole('button', { name: 'Bring back' }));
+  await screen.findByRole('button', { name: 'Retire' });
+  expect(listed(/Plan two/)).toBeNull();
+  await user.click(screen.getByRole('button', { name: /^All/ }));
+  expect(listed(/Plan two/)).not.toBeNull();
+});
+
 // Bug: a refused hand-over closes the dialog or clears the note, so the owner retypes it and never learns why. Tier: Medium (the one error state a caller handles differently).
 test('a refused hand-over shows the server reason under the buttons and keeps the note', async () => {
   const user = userEvent.setup();

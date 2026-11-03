@@ -68,6 +68,7 @@ export const sessionEntry = (
   asking: false,
   pause: 'none',
   handedTo: null,
+  retired: false,
   noProject: false,
   ownCostMicros: 420_000,
   subtreeCostMicros: 1_420_000,
@@ -307,6 +308,24 @@ export const fakeSessionsServer = (
     // the receiver is a top-level session of its own, so it has a tree like any other
     if (path === `/sessions/${receiverId}/tree`) {
       return json([receiver]);
+    }
+    // the owner's rename and retire answer the session's view, as the hub does
+    if (method === 'PATCH' && path === `/sessions/${rootId}`) {
+      const edit = JSON.parse(typeof requestBody === 'string' ? requestBody : '{}') as {
+        title?: string;
+        retired?: boolean;
+      };
+      const [root] = tree;
+      if (root === undefined) {
+        return undefined;
+      }
+      const { ownCostMicros, subtreeCostMicros, ...view } = {
+        ...root,
+        ...(edit.title === undefined ? {} : { title: edit.title }),
+        ...(edit.retired === undefined ? {} : { retired: edit.retired }),
+      };
+      tree[0] = { ...view, ownCostMicros, subtreeCostMicros };
+      return json(view);
     }
     const match = /^\/sessions\/([^/]+)\/handover(-receivers)?$/.exec(path);
     if (match?.[1] !== rootId) {

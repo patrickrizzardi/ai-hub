@@ -2693,6 +2693,79 @@ describe("a session's state, runs and tree", () => {
   );
 });
 
+describe('renaming and retiring a session', () => {
+  let owner: { user: number; projectId: number; agentId: number };
+  let other: number;
+  let socket: SocketClient;
+  let sessionId: string;
+
+  beforeAll(async () => {
+    owner = await setUpUser();
+    other = (await setUpUser()).user;
+    socket = await opened(h.connect(owner.user));
+    sessionId = await startSession(socket, owner.agentId, owner.projectId);
+  }, LIVENESS);
+
+  afterAll(async () => {
+    await socket.close();
+  });
+
+  const view = async (): Promise<SessionView> =>
+    v.parse(
+      SessionViewSchema,
+      (await h.api(owner.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
+    );
+
+  // Medium tier (an endpoint), with the authorization negative. Bug caught: a rename or a retire
+  // that is not saved or not returned as the session's view, a body with a blank name or no field
+  // accepted, another user able to edit the session, a retire that bumps updatedAt (the session's
+  // last activity, which orders the list), and a message to a retired session that leaves it
+  // retired, so the user talks to a session the default list still hides.
+  test(
+    'renames and retires a session, refuses bad edits, and a message brings it back',
+    async () => {
+      const before = await view();
+      expect(before.retired).toBe(false);
+
+      const renamed = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, {
+        title: '  Billing export fix  ',
+      });
+      expect(renamed.status).toBe(200);
+      expect([renamed.json.title, renamed.json.retired]).toEqual(['Billing export fix', false]);
+
+      const retired = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, {
+        retired: true,
+      });
+      expect([retired.status, retired.json.title, retired.json.retired]).toEqual([
+        200,
+        'Billing export fix',
+        true,
+      ]);
+      expect((await view()).updatedAt).toBe(before.updatedAt);
+
+      for (const body of [{}, { title: '   ' }, { title: 'x'.repeat(201) }, { retired: 'yes' }]) {
+        expect(
+          (await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, body)).status,
+        ).toBe(400);
+      }
+      const stranger = await h.api(other, 'PATCH', `/api/v1/sessions/${sessionId}`, {
+        title: 'mine now',
+      });
+      expect(stranger.status).toBe(404);
+      expect([(await view()).title, (await view()).retired]).toEqual(['Billing export fix', true]);
+
+      socket.send({ type: 'send', sessionId, text: 'are you there' });
+      await socket.next(
+        (m) =>
+          m.type === 'turnEnd' &&
+          socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
+      );
+      expect([(await view()).retired, (await view()).title]).toEqual([false, 'Billing export fix']);
+    },
+    LIVENESS,
+  );
+});
+
 describe('the model-call summary', () => {
   // Medium tier (an endpoint), with the authorization negative. Bug caught: the summary counting
   // another user's calls, a since filter ignored, or an aggregate wrong (timeouts in the pick rate,

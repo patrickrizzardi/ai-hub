@@ -4,7 +4,7 @@ import type { SessionView } from '../api/types';
 import type { ContextFill } from './present';
 import { contextOf } from './present';
 
-export type SessionChip = 'all' | 'live' | 'failed' | 'idle';
+export type SessionChip = 'all' | 'live' | 'failed' | 'idle' | 'retired';
 
 /** A session with the names its row shows, so search and sort read what the user sees. */
 export interface SessionRow {
@@ -18,12 +18,16 @@ export interface SessionRow {
 
 const isLive = (session: SessionView): boolean => session.state !== 'idle';
 
+// A retired session shows under Retired and under no other filter, All included.
 const chipMatches: Record<SessionChip, (session: SessionView) => boolean> = {
-  all: () => true,
-  live: isLive,
+  all: (session) => !session.retired,
+  live: (session) => !session.retired && isLive(session),
   failed: (session) =>
-    !isLive(session) && (session.lastOutcome === 'failed' || session.lastOutcome === 'stalled'),
-  idle: (session) => !isLive(session),
+    !session.retired &&
+    !isLive(session) &&
+    (session.lastOutcome === 'failed' || session.lastOutcome === 'stalled'),
+  idle: (session) => !session.retired && !isLive(session),
+  retired: (session) => session.retired,
 };
 
 export const chipCount = (rows: ReadonlyArray<SessionRow>, chip: SessionChip): number =>

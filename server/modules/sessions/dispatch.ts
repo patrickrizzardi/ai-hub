@@ -609,6 +609,11 @@ const continueSession = async (
       await session.update({ mode });
       publishSessionUpdated(userId, session.id);
     }
+    // a message to a retired session brings it back (sessionEdit.ts); updatedAt stays the last activity
+    if (session.retired) {
+      await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
+      publishSessionUpdated(userId, session.id);
+    }
     // The library as it stands for this message: the hub tools and org chart text are worked out
     // again, as the definition, rules and runbooks are read again, and what differs from what the
     // session was last told goes with the message (libraryDelivery.ts).

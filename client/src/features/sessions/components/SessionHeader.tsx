@@ -6,9 +6,10 @@ import { PanelHeader } from '@/components/ui/Panel';
 import { StatusDot } from '@/components/ui/StatusDot';
 
 import type { Agent } from '../../library/api/types';
-import { useTakeBack } from '../api/queries';
+import { useEditSession, useTakeBack } from '../api/queries';
 import type { SessionView } from '../api/types';
 import { HandoverControls } from './HandoverControls';
+import { SessionEditControls } from './SessionEditControls';
 
 interface SessionHeaderProps {
   readonly session: SessionView;
@@ -39,6 +40,7 @@ export const SessionHeader = ({
   known,
 }: SessionHeaderProps): ReactElement => {
   const takeBack = useTakeBack();
+  const edit = useEditSession();
   return (
     <>
       <PanelHeader
@@ -58,6 +60,7 @@ export const SessionHeader = ({
             {agent.defaultModel} · {agent.defaultEffort}
           </Badge>
         )}
+        {session.retired ? <Badge>Retired</Badge> : null}
         {live ? (
           <Badge tone="ok">
             <StatusDot status="ok" label="running" />
@@ -68,6 +71,14 @@ export const SessionHeader = ({
         ) : null}
         {/* last in the wrapping row and pushed right, so a phone gives it a line of its own */}
         <span className="ml-auto flex flex-wrap items-center gap-1.5">
+          <SessionEditControls
+            // a rename in progress belongs to the session it was started on
+            key={session.id}
+            session={session}
+            onEdit={async (change) => edit.mutateAsync({ sessionId: session.id, ...change })}
+            pending={edit.isPending}
+            error={edit.error}
+          />
           <HandoverControls
             session={session}
             handedToName={handedToName}

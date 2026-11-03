@@ -182,3 +182,23 @@ export const useTakeBack = (): UseMutationResult<SessionView, ApiError, string> 
     onSuccess: (session) => swapSessionView(client, session),
   });
 };
+
+export interface SessionEdit {
+  readonly sessionId: string;
+  readonly title?: string;
+  readonly retired?: boolean;
+}
+
+/**
+ * Renames a session or sets it aside (PATCH /sessions/:id); the answer is the session's row,
+ * swapped into the caches as for a hand-over. A refusal (a blank name) lands in `error`.
+ */
+export const useEditSession = (): UseMutationResult<SessionView, ApiError, SessionEdit> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ sessionId, ...body }) =>
+      request<SessionView>('PATCH', `/sessions/${sessionId}`, body),
+    onSuccess: (session) => swapSessionView(client, session),
+  });
+};

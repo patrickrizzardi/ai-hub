@@ -41,6 +41,7 @@ const toView = (session: Session, activity: RunActivity | undefined): SessionVie
   agentId: session.agentId,
   projectId: session.projectId,
   noProject: session.noProject,
+  retired: session.retired,
   parentSessionId: session.parentSessionId,
   contextTokens: session.contextTokens,
   contextWindow: session.contextWindow,
