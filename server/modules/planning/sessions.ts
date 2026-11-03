@@ -12,27 +12,36 @@ import {
 } from '../../../shared/planning/engine';
 import type { AnswerStates } from '../../../shared/planning/engine';
 import { routeOf } from '../../../shared/planning/route';
-import { questions } from '../../../shared/planning/sequences';
+import { OverlapAnswerSchema } from '../../../shared/planning/rapid';
+import type { StoredOverlap } from '../../../shared/planning/rapid';
+import { questionOf, questions } from '../../../shared/planning/sequences';
 import type { SequenceName } from '../../../shared/planning/sequences';
 import type { TaskTodoView } from '../../../shared/validation/Board';
 import type {
   PlanOutcome,
   PlanSessionView,
+  PlanShown,
   PlanStep,
+  PlanWait,
 } from '../../../shared/validation/PlanSession';
+import type BoardPlan from '../../database/models/BoardPlan';
 import PlanAnswer from '../../database/models/PlanAnswer';
 import type { PlanAnswerAttributes } from '../../database/models/PlanAnswer';
 import PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import Session from '../../database/models/Session';
-import { closeFiled, fileForOwner, ownerDecision } from '../board/moves';
+import { closeFiled, fileForOwner, leadDecision, ownerDecision } from '../board/moves';
+import { publishPlan } from '../board/plans';
 import { insertTask } from '../board/tasks';
 import { publishTodos } from '../board/todos';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
 import { checkAnswer } from './checks';
-import { finishers } from './finish';
+import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
+import { recordOverlap } from './rapid';
+import { overlapFlags, parkedFor } from './reads';
+import type { PlanContext } from './reads';
 
 /*
  * Guided planning sessions: the rows behind plan_start, plan_answer, plan_defer, plan_revisit and
@@ -53,12 +62,18 @@ import type { PlanCaller } from './finish';
  * revisedAt whenever it changed since (re-answered, deferred, reopened, or a proposed intent
  * approved).
  *
- * R3's proposal: the session files a card "Approve intent: <text>" blocked on the owner
- * (board/moves.ts fileForOwner) and waits (status awaiting). The owner's decision on that card wakes
- * the agent's run (sessions/boardWake.ts); the next call of any planning tool on the session reads
- * the decision (ownerDecision): approved, R3 stands and the card is closed as done; rejected, R3
- * reopens with the owner's note and the card is closed too; moved on without a decision, R3
- * reopens and the card is left where the owner put it.
+ * Waits: R3's proposal files a card "Approve intent: <text>" blocked on the owner (board/moves.ts
+ * fileForOwner), and O1's calls, when anything was flagged, a card for the caller's lead to confirm
+ * (rapid.ts recordOverlap: blocked on lead, or on the owner when no seat leads the caller). The
+ * session waits (status awaiting) on that card, whose id the answer stores. The answer wakes the
+ * agent's run (sessions/boardWake.ts: the owner's answer to the asker, a lead's move to the watching
+ * session); the next call of any planning tool on the session reads it (ownerDecision,
+ * leadDecision): approved, the answer stands and the card is closed as done; rejected, the answer
+ * and those built on it reopen with the note and the card is closed too; moved on without a
+ * decision, they reopen and the card is left where it was put.
+ *
+ * plan_status (readSession) is a write too: it takes in a decided wait, and finishes a sequence
+ * whose questions are all answered, which retries a rapid commit held on a finishFirst plan.
  */
 
 export class PlanningError extends Error {
@@ -78,9 +93,39 @@ const loadRows = async (write: Write, session: PlanSession): Promise<Array<PlanA
     transaction: write.transaction,
   });
 
-const intentOf = (rows: ReadonlyArray<PlanAnswer>): StoredIntent | null => {
-  const row = rows.find((candidate) => candidate.questionKey === 'R3');
-  return row === undefined || row.answer === null ? null : (row.answer as StoredIntent);
+// The answers that can wait on a card, and what each waits for.
+const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
+  { key: 'R3', on: 'intent' },
+  { key: 'O1', on: 'overlap' },
+];
+
+interface Wait {
+  key: string;
+  on: PlanWait;
+  taskId: number;
+  by: 'lead' | 'patrick';
+  stored: StoredIntent | StoredOverlap;
+}
+
+// The answer the session waits on: one that stands, filed a card, and is not approved yet.
+const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
+  for (const { key, on } of WAITS) {
+    const row = rows.find((candidate) => candidate.questionKey === key);
+    const stored = row?.answer as (StoredIntent & StoredOverlap) | null | undefined;
+    if (row?.status === 'answered' && stored?.taskId !== undefined && stored.approved !== true) {
+      return { key, on, taskId: stored.taskId, by: stored.confirmBy ?? 'patrick', stored };
+    }
+  }
+  return null;
+};
+
+// What an awaiting session waits on, for its view.
+const awaitingOf = (
+  session: PlanSession,
+  rows: ReadonlyArray<PlanAnswer>,
+): PlanSessionView['awaiting'] => {
+  const wait = session.status === 'awaiting' ? waitOf(rows) : null;
+  return wait === null ? null : { taskId: wait.taskId, on: wait.on, by: wait.by };
 };
 
 export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): PlanSessionView => {
@@ -97,7 +142,7 @@ export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): P
     status: session.status,
     routedTo: session.routedTo,
     route: routeOf(answeredOf(states))?.route ?? null,
-    awaitingTaskId: session.status === 'awaiting' ? (intentOf(rows)?.taskId ?? null) : null,
+    awaiting: awaitingOf(session, rows),
     answers: rows
       .toSorted(
         (a, b) => (ORDER.get(a.questionKey) ?? Infinity) - (ORDER.get(b.questionKey) ?? Infinity),
@@ -113,7 +158,13 @@ export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): P
     current:
       current === null
         ? null
-        : { key: current.key, title: current.title, ask: current.ask, shape: current.shape },
+        : {
+            key: current.key,
+            title: current.title,
+            ask: current.ask,
+            shape: current.shape,
+            shown: null,
+          },
     open: live ? openQuestions(session.sequence, states).map((question) => question.key) : [],
     version: session.version,
     createdAt: session.createdAt.toISOString(),
@@ -151,6 +202,7 @@ interface Pass {
   session: PlanSession;
   outcomes: Array<PlanOutcome>;
   todos: Array<TaskTodoView>;
+  plans: Array<BoardPlan>;
 }
 
 const bump = async (pass: Pass, values: Partial<PlanSessionAttributes> = {}): Promise<void> => {
@@ -195,47 +247,59 @@ const reopen = async (
   }
 };
 
-// Takes in the owner's answer to a proposed intent, when one has come.
+// Takes in the answer to the card the session waits on, when one has come.
 const settle = async (pass: Pass): Promise<void> => {
-  const { write, session } = pass;
+  const { write, session, caller } = pass;
   const rows = await loadRows(write, session);
-  const intent = intentOf(rows);
-  if (intent?.taskId === undefined) {
+  const wait = waitOf(rows);
+  if (wait === null) {
     // nothing to wait on (the answer row went missing): the session goes on
     await bump(pass, { status: 'open' });
     return;
   }
-  const answer = await ownerDecision(write, intent.taskId);
+  const answer =
+    wait.by === 'lead'
+      ? await leadDecision(write, wait.taskId, caller.agentId)
+      : await ownerDecision(write, wait.taskId);
   if (answer.state === 'waiting') return;
+  const what = wait.on === 'intent' ? 'proposed intent' : 'overlap calls';
+  const who = wait.by === 'lead' ? 'Your lead' : 'The owner';
   if (answer.state === 'decided' && answer.decision === 'approved') {
     await putAnswer(
       write,
-      { session, rows, key: 'R3' },
-      {
-        status: 'answered',
-        answer: { ...intent, approved: true } satisfies StoredIntent,
-        note: null,
-      },
+      { session, rows, key: wait.key },
+      { status: 'answered', answer: { ...wait.stored, approved: true }, note: null },
     );
-    await closeFiled(write, intent.taskId, `Approved; planning session ${session.id} goes on`);
+    await closeFiled(write, wait.taskId, `Approved; planning session ${session.id} goes on`);
     await bump(pass, { status: 'open' });
-    pass.outcomes.push({ kind: 'decided', approved: true, note: null });
+    pass.outcomes.push({ kind: 'decided', on: wait.on, by: wait.by, approved: true, note: null });
     await advance(pass);
     return;
   }
-  const keys = reopenedBy(session.sequence, statesOf(rows), 'R3');
+  const keys = reopenedBy(session.sequence, statesOf(rows), wait.key);
+  const note = answer.note === null ? '' : `: ${answer.note}`;
   const why =
     answer.state === 'decided'
-      ? `The owner rejected the proposed intent${answer.note === null ? '' : `: ${answer.note}`}`
-      : `The owner moved the approval card on without deciding${answer.note === null ? '' : `: ${answer.note}`}`;
-  await reopen(pass, rows, Array.isArray(keys) ? keys : ['R3'], (key) =>
-    key === 'R3' ? why : 'Reopened because R3 was reopened',
+      ? `${who} rejected the ${what}${note}`
+      : `${who === 'Your lead' ? 'The card' : 'The owner'} moved the approval card on without deciding${note}`;
+  await reopen(pass, rows, Array.isArray(keys) ? keys : [wait.key], (key) =>
+    key === wait.key ? why : `Reopened because ${wait.key} was reopened`,
   );
   if (answer.state === 'decided') {
-    await closeFiled(write, intent.taskId, `Rejected; planning session ${session.id} reopened R3`);
+    await closeFiled(
+      write,
+      wait.taskId,
+      `Rejected; planning session ${session.id} reopened ${wait.key}`,
+    );
   }
   await bump(pass, { status: 'open' });
-  pass.outcomes.push({ kind: 'decided', approved: false, note: answer.note });
+  pass.outcomes.push({
+    kind: 'decided',
+    on: wait.on,
+    by: wait.by,
+    approved: false,
+    note: answer.note,
+  });
 };
 
 // Why a session that is not open takes no change, or null when it is open.
@@ -247,8 +311,10 @@ const closedText = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): stri
     return `Plan session ${session.id} was abandoned; plan_start opens a new one`;
   }
   if (session.status === 'awaiting') {
-    const taskId = intentOf(rows)?.taskId;
-    return `Plan session ${session.id} waits on the owner's answer to card #${taskId ?? '?'}, the proposed intent. You are woken with the answer; then call plan_status to go on`;
+    const wait = waitOf(rows);
+    const whose = wait?.by === 'lead' ? "your lead's" : "the owner's";
+    const what = wait?.on === 'overlap' ? 'the overlap calls' : 'the proposed intent';
+    return `Plan session ${session.id} waits on ${whose} answer to card #${wait?.taskId ?? '?'}, ${what}. You are woken with the answer; then call plan_status to go on`;
   }
   return null;
 };
@@ -271,9 +337,10 @@ const inSession = async (
   work: (pass: Pass, rows: Array<PlanAnswer>) => Promise<string | null>,
 ): Promise<PlanStep> => {
   const todos: Array<TaskTodoView> = [];
+  const plans: Array<BoardPlan> = [];
   const step = await inBoardTransaction(caller.userId, async (write) => {
     const session = await findOwn(caller, id, write);
-    const pass: Pass = { write, caller, session, outcomes: [], todos };
+    const pass: Pass = { write, caller, session, outcomes: [], todos, plans };
     if (session.status === 'awaiting') await settle(pass);
     const refused = await work(pass, await loadRows(write, session));
     return {
@@ -283,7 +350,43 @@ const inSession = async (
     };
   });
   publishTodos(caller.userId, todos);
-  return step;
+  for (const plan of plans) publishPlan(caller.userId, plan);
+  return withShown(caller, step);
+};
+
+const contextOf = (caller: PlanCaller, view: PlanSessionView): PlanContext => ({
+  ...caller,
+  answered: Object.fromEntries(
+    view.answers
+      .filter((row) => row.status === 'answered')
+      .map((row) => [row.questionKey, row.answer]),
+  ),
+  planId: view.planId,
+});
+
+// What the hub shows with the current question, worked out after the write (reads.ts).
+const shownFor = async (caller: PlanCaller, view: PlanSessionView): Promise<PlanShown | null> => {
+  const shows = view.current === null ? undefined : questionOf(view.current.key)?.shows;
+  if (shows === undefined) return null;
+  const ctx = contextOf(caller, view);
+  if (shows === 'overlap') {
+    const flags = await overlapFlags(ctx);
+    return {
+      kind: 'overlap',
+      flags: flags.map((flag) => ({ planId: flag.id, title: flag.title, shared: flag.shared })),
+    };
+  }
+  const parked = await parkedFor(ctx);
+  return 'unavailable' in parked
+    ? { kind: 'unavailable', why: parked.unavailable }
+    : { kind: 'parked', entries: parked.entries.map((entry) => entry.heading) };
+};
+
+const withShown = async (caller: PlanCaller, step: PlanStep): Promise<PlanStep> => {
+  const { current } = step.session;
+  if (current === null) return step;
+  const shown = await shownFor(caller, step.session);
+  return { ...step, session: { ...step.session, current: { ...current, shown } } };
 };
 
 export const startSession = async (caller: PlanCaller): Promise<PlanStep> => {
@@ -293,12 +396,15 @@ export const startSession = async (caller: PlanCaller): Promise<PlanStep> => {
     sessionId: caller.sessionId,
     sequence: 'routing',
   });
-  return { session: viewOf(session, []), refused: null, outcomes: [] };
+  return withShown(caller, { session: viewOf(session, []), refused: null, outcomes: [] });
 };
 
 // The session as it stands, with any owner's answer it waited on taken in.
 export const readSession = async (caller: PlanCaller, id: number): Promise<PlanStep> =>
-  inSession(caller, id, async () => Promise.resolve(null));
+  inSession(caller, id, async (pass) => {
+    await advance(pass);
+    return null;
+  });
 
 // The agent's open and waiting sessions, newest first.
 export const listSessions = async (caller: PlanCaller): Promise<Array<PlanSessionView>> => {
@@ -346,8 +452,28 @@ const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> =
   });
   await fileForOwner(write, actor, task, 'Approve or reject the proposed intent');
   await bump(pass, { status: 'awaiting' });
-  pass.outcomes.push({ kind: 'awaiting', taskId: task.id });
+  pass.outcomes.push({ kind: 'awaiting', on: 'intent', taskId: task.id, by: 'patrick' });
   return { proposal, taskId: task.id };
+};
+
+// What an answer of `key` records beyond its row: R3's proposal files its approval card, and O1
+// writes the plan row and files its calls (rapid.ts recordOverlap).
+const recordAnswer = async (
+  pass: Pass,
+  rows: ReadonlyArray<PlanAnswer>,
+  key: string,
+  checked: unknown,
+): Promise<unknown> => {
+  const intent = v.safeParse(v.object({ proposal: v.string() }), checked);
+  if (key === 'R3' && intent.success) return fileIntent(pass, intent.output.proposal);
+  if (key === 'O1') {
+    return recordOverlap(
+      { ...pass, rows, bump: async (values) => bump(pass, values) },
+      answeredIn(rows),
+      v.parse(OverlapAnswerSchema, checked),
+    );
+  }
+  return checked;
 };
 
 export const answerQuestion = async (
@@ -360,7 +486,10 @@ export const answerQuestion = async (
   const refuse = (refused: string): PlanStep => ({ ...before, refused });
   if (before.session.status !== 'open') {
     return inSession(caller, id, async (pass, rows) =>
-      Promise.resolve(closedText(pass.session, rows)),
+      Promise.resolve(
+        closedText(pass.session, rows) ??
+          'The session reopened while your answer was on its way; nothing was saved. Read the question below and answer again',
+      ),
     );
   }
   const states = Object.fromEntries(
@@ -371,7 +500,7 @@ export const answerQuestion = async (
   );
   const question = answerable(before.session.sequence, states, key);
   if ('refused' in question) return refuse(question.refused);
-  const checked = await checkAnswer(caller, question, raw);
+  const checked = await checkAnswer(contextOf(caller, before.session), question, raw);
   if ('refused' in checked) return refuse(`${key} refused: ${checked.refused}`);
   return inSession(caller, id, async (pass, rows) => {
     const closed = closedText(pass.session, rows);
@@ -379,11 +508,7 @@ export const answerQuestion = async (
     if (pass.session.version !== before.session.version) {
       return 'The session changed while your answer was being checked; nothing was saved. Read plan_status and answer again';
     }
-    const intent = v.safeParse(v.object({ proposal: v.string() }), checked.answer);
-    const answer =
-      key === 'R3' && intent.success
-        ? await fileIntent(pass, intent.output.proposal)
-        : checked.answer;
+    const answer = await recordAnswer(pass, rows, key, checked.answer);
     await putAnswer(
       pass.write,
       { session: pass.session, rows, key },

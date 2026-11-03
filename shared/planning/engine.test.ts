@@ -127,3 +127,64 @@ describe('what each move may do', () => {
     expect(isFinished('routing', reopened)).toBe(false);
   });
 });
+
+describe('the rapid operational sequence', () => {
+  const UNKNOWN = {
+    items: [{ question: 'Does it scale?', searched: [{ where: 'code', what: 'x' }] }],
+  };
+  const SEAMS = (unproven: boolean) => ({
+    seams: [unproven ? { seam: 'schema', unproven: true } : { seam: 'schema', proven: 'a test' }],
+    sharedState: 'none',
+  });
+  // routing settled for rapid, and O1 to O6 answered with `foundation`
+  const toO6 = (
+    unknowns: unknown,
+    foundation: unknown,
+    extra: AnswerStates = {},
+  ): AnswerStates => ({
+    ...routed({ areas: [{ system: 'a' }, { system: 'b' }], agents: 1 }, NONE),
+    R6: answered(unknowns),
+    O1: answered({ calls: [] }),
+    O2: answered({ marks: [] }),
+    O3: answered({}),
+    O4: answered({}),
+    O5: answered({}),
+    O6: answered(foundation),
+    ...extra,
+  });
+
+  // Bug caught: spikes asked when nothing is unknown, or skipped when an unknown or an unproven seam
+  // needs one; the plan committing with a needed question deferred.
+  test.each([
+    ['no unknown and every seam proven skips O7 for O8', toO6(NONE, SEAMS(false)), 'O8', false],
+    ['an R6 unknown asks O7', toO6(UNKNOWN, SEAMS(false)), 'O7', false],
+    ['an unproven seam asks O7', toO6(NONE, SEAMS(true)), 'O7', false],
+    [
+      'everything answered but a deferred O5: nothing current, and no commit',
+      toO6(NONE, SEAMS(false), {
+        O5: deferred,
+        O8: answered({}),
+        O9: answered({}),
+        O10: answered({}),
+        O11: answered({}),
+        O12: answered({}),
+      }),
+      null,
+      false,
+    ],
+  ] as const)('%s', (_name, states, current, finished) => {
+    expect(currentQuestion('rapid', states)?.key ?? null).toBe(current);
+    expect(isFinished('rapid', states)).toBe(finished);
+  });
+
+  // Bug caught: a revisit that stops at an answer already reopened, leaving the answers built on
+  // that one standing (O6, then O7 reopened, then O9 answered by key after a defer, and O10 on O9).
+  test('revisiting O6 reopens what stands on it through an already reopened O7', () => {
+    const states = toO6(UNKNOWN, SEAMS(true), {
+      O7: { status: 'reopened', answer: {} },
+      O9: answered({}),
+      O10: answered({}),
+    });
+    expect(reopenedBy('rapid', states, 'O6')).toEqual(['O6', 'O9', 'O10']);
+  });
+});

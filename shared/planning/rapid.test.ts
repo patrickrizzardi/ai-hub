@@ -1,0 +1,185 @@
+import { describe, expect, test } from 'bun:test';
+import { entriesFor, ledgerEntries, similarPlans } from './ledger';
+import {
+  approachProblem,
+  cardsProblem,
+  measuresProblem,
+  overlapProblem,
+  spikesProblem,
+} from './rapid';
+import type { CardPlan, SpikePlan } from './rapid';
+
+/*
+ * The rapid operational answers' pure checks (High tier: validators whose miss commits a plan with a
+ * dependency loop, two cards writing the same files at once, an unknown nobody spikes, or a
+ * flagged plan nobody answered) and what the hub flags and lists with O1 and O2. The checks that
+ * read the board, the workspace or the leader's messages are tested through the tools
+ * (server/test/plan-tools.test.ts).
+ */
+
+const card = (key: string, extra: Partial<CardPlan> = {}): CardPlan => ({
+  key,
+  title: `Card ${key}`,
+  owner: 1,
+  outcome: 'done',
+  touches: [{ path: `src/${key}` }],
+  ...extra,
+});
+
+const spike = (key: string, covers: SpikePlan['covers']): SpikePlan => ({
+  key,
+  covers,
+  title: 'spike',
+  owner: 1,
+  exitQuestions: ['Does it hold?'],
+  predicted: 'yes',
+  timeBoxMinutes: 30,
+  fallback: 'park it',
+});
+
+const NO_CONTEXT = { spikeKeys: [], fired: [] };
+
+describe('O9 cards', () => {
+  // Bug caught: a dependency loop committed, which no card can ever start; two cards with no order
+  // writing the same file in parallel; a dependency or spike wait on a key that is not there; a
+  // spike nothing waits on; a fired parked entry left out of the scope; a card too big to finish.
+  test.each([
+    ['independent cards pass', [card('A'), card('B')], NO_CONTEXT, null],
+    [
+      'a loop through two cards is refused',
+      [
+        card('A', { dependsOn: [{ card: 'B', reason: 'output', why: 'x' }] }),
+        card('B', { dependsOn: [{ card: 'A', reason: 'output', why: 'x' }] }),
+      ],
+      NO_CONTEXT,
+      'loop',
+    ],
+    [
+      'two cards on one folder with no order are refused',
+      [
+        card('A', { touches: [{ path: 'src/x' }] }),
+        card('B', { touches: [{ path: 'src/x/y.ts' }] }),
+      ],
+      NO_CONTEXT,
+      'both touch src/x',
+    ],
+    [
+      'two cards on one file ordered through a third pass',
+      [
+        card('A', { touches: [{ path: 'src/x.ts' }] }),
+        card('M', { dependsOn: [{ card: 'A', reason: 'output', why: 'x' }] }),
+        card('B', {
+          touches: [{ path: 'src/x.ts' }],
+          dependsOn: [{ card: 'M', reason: 'output', why: 'x' }],
+        }),
+      ],
+      NO_CONTEXT,
+      null,
+    ],
+    [
+      'a dependency on a key that is not a card is refused',
+      [card('A', { dependsOn: [{ card: 'Z', reason: 'output', why: 'x' }] })],
+      NO_CONTEXT,
+      'not a card',
+    ],
+    [
+      'a spike nothing waits on is refused',
+      [card('A')],
+      { spikeKeys: ['S1'], fired: [] },
+      'blocks no card',
+    ],
+    [
+      'a fired entry no card takes on is refused',
+      [card('A')],
+      { spikeKeys: [], fired: ['Old debt'] },
+      'joins the scope',
+    ],
+    [
+      'a card touching more areas than the cap is refused',
+      [card('A', { touches: Array.from({ length: 7 }, (_, i) => ({ path: `p${i}` })) })],
+      NO_CONTEXT,
+      'split it',
+    ],
+  ] as const)('%s', (_name, cards, context, expected) => {
+    const problem = cardsProblem({ cards: [...cards] }, context);
+    if (expected === null) expect(problem).toBeNull();
+    else expect(problem).toContain(expected);
+  });
+});
+
+describe('the other rapid checks', () => {
+  // Bug caught: an R6 unknown or unproven seam with no spike; one approach accepted for hard-to-undo
+  // work; a plan with no measure of performance; a flagged plan left unanswered, or two plans
+  // superseded where the record holds one.
+  test.each([
+    [
+      'an unknown with no spike is refused',
+      spikesProblem({ spikes: [spike('S1', { unknown: 1 })] }, { unknowns: 2, seams: [] }),
+      'unknown 2 has no spike',
+    ],
+    [
+      'an unproven seam with no spike is refused',
+      spikesProblem({ spikes: [] }, { unknowns: 0, seams: ['schema'] }),
+      '"schema" has no spike',
+    ],
+    [
+      'one approach for hard-to-undo work is refused',
+      approachProblem({ approaches: [{ name: 'a', tradeoffs: 't' }], pick: 'a', why: 'w' }, true),
+      'at least two',
+    ],
+    [
+      'one approach for easy work passes',
+      approachProblem({ approaches: [{ name: 'a' }], pick: 'a', why: 'w' }, false),
+      null,
+    ],
+    [
+      'measures with no performance measure are refused',
+      measuresProblem({ measures: [{ kind: 'effectiveness', text: 'it works' }] }),
+      'performance',
+    ],
+    [
+      'a flagged plan with no call is refused',
+      overlapProblem({ calls: [{ planId: 1, call: 'none' }] }, [1, 2]),
+      'missing: plan 2',
+    ],
+    [
+      'two superseded plans are refused',
+      overlapProblem(
+        {
+          calls: [
+            { planId: 1, call: 'supersede' },
+            { planId: 2, call: 'supersede' },
+          ],
+        },
+        [1, 2],
+      ),
+      'at most one',
+    ],
+  ] as const)('%s', (_name, problem, expected) => {
+    if (expected === null) expect(problem).toBeNull();
+    else expect(problem).toContain(expected);
+  });
+});
+
+describe('what O1 flags and O2 lists', () => {
+  // Bug caught: a plan doing the same work not flagged, or an unrelated one flagged, so the leader
+  // confirms noise; a ledger entry for a file inside an area missed, or one for another area listed.
+  test('similar open plans are flagged and unrelated ones are not', () => {
+    const flags = similarPlans('Build the planning engine so agents plan their own work', [
+      { id: 1, title: 'Planning engine', body: 'Agents plan their own work through the engine' },
+      { id: 2, title: 'Dark mode', body: 'Swap the colours of the settings page' },
+    ]);
+    expect(flags.map((flag) => flag.id)).toEqual([1]);
+  });
+
+  test('ledger entries naming an area are listed, others are not', () => {
+    const entries = ledgerEntries(
+      '# Parked\n\n## Batch writes\n\nIn server/modules/board/tasks.ts.\n\n## Lighting\n\nThe sun.\n\n## Board UI\n\nThe Task Board page.\n',
+    );
+    expect(
+      entriesFor(entries, [{ path: 'server/modules/board' }, { system: 'task board' }]).map(
+        (entry) => entry.heading,
+      ),
+    ).toEqual(['Batch writes', 'Board UI']);
+  });
+});

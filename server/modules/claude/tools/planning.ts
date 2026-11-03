@@ -1,35 +1,68 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { MIN_ACTION_WORDS, MIN_QUOTE_WORDS } from '../../../../shared/planning/checks';
+import {
+  AGENTS_MAX,
+  AREAS_MAX,
+  DELIVERABLES_MAX,
+  HARD_TO_UNDO_MAX,
+  SEARCHED_MAX,
+  SHORT_TEXT_MAX,
+  TEXT_MAX,
+  UNKNOWNS_MAX,
+} from '../../../../shared/planning/answers';
+import {
+  MIN_ACTION_WORDS,
+  MIN_QUOTE_WORDS,
+  QUOTE_CANDIDATES,
+} from '../../../../shared/planning/checks';
+import { OVERLAP_MIN_SHARE, OVERLAP_MIN_SHARED } from '../../../../shared/planning/ledger';
+import { RAPID_CAPS, SPIKE_TIME_BOX_MAX } from '../../../../shared/planning/rapid';
 import { LARGE_AGENTS, LARGE_AREAS } from '../../../../shared/planning/route';
+import { questions, questionsIn } from '../../../../shared/planning/sequences';
+import type { SequenceName } from '../../../../shared/planning/sequences';
 import type {
   PlanOutcome,
   PlanSessionView,
+  PlanShown,
   PlanStep,
 } from '../../../../shared/validation/PlanSession';
+import { TITLE_MAX } from '../../planning/steps';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
 /*
  * plan_start, plan_answer, plan_defer, plan_revisit and plan_status: an agent's guided planning
  * session (planning/sessions.ts), which asks the planning questions one at a time
- * (shared/planning/sequences.ts), checks each answer, and routes the work. Granted by attaching each
- * to the agent (shared/validation/Claude.ts attachedHubTools). Every answer names the session's
- * state and the question to answer next, so the agent never has to remember where it was.
+ * (shared/planning/sequences.ts), checks each answer, routes the work, and writes the plan. Granted
+ * by attaching each to the agent (shared/validation/Claude.ts attachedHubTools). Every answer names
+ * the session's state and the question to answer next, so the agent never has to remember where it
+ * was. The question lists and the caps in the descriptions come from the code that asks and checks
+ * them.
  */
 
-export const PLAN_START_DESCRIPTION = `Open a guided planning session for a piece of work and get its first question. The session asks the routing questions one at a time (R1 kind, R2 objective, R3 intent, R4 size, R5 hard to undo, R6 unknowns), checks each answer, and routes the work: one area, one agent, no unknowns and nothing hard to undo becomes one card on the task board with no plan; anything bigger goes on to rapid operational planning, whose questions the hub does not have yet, so the session waits there. Large work (${LARGE_AREAS} areas or ${LARGE_AGENTS} agents or more) that is hard to undo would use MDMP, an unclear problem or several deliverables strategic planning, and a question, simulation or campaign its own style; none of those is built, so the session records the route and offers rapid operational instead. Answers at once with the session's planSessionId and the first question. The session is stored and belongs to your agent: only runs of your agent can continue it, in this run or a later one. plan_answer answers, plan_defer skips a question for now, plan_revisit goes back, plan_status reads where a session is. A session cannot be deleted.`;
+const keysOf = (sequence: SequenceName): string =>
+  questionsIn(sequence)
+    .map((question) => `${question.key} ${question.title.toLowerCase()}`)
+    .join(', ');
 
-export const PLAN_ANSWER_DESCRIPTION = `Answer a question of one of your planning sessions: the current one, or one you deferred, named by its key. The answer is a JSON object in the shape the question shows. The hub checks it before saving anything: the shape; R2: each exit test's does names an action in at least ${MIN_ACTION_WORDS} words; R3: a quote must be at least ${MIN_QUOTE_WORDS} of the owner's own words, found exactly (only whitespace may differ) in a message the owner wrote in one of their sessions, while a proposal files a card "Approve intent: ..." blocked on the owner, and the session waits until they answer it (you are woken with the answer; then call plan_status); R4: every path must exist in the workspace of your session's project, relative to the repository root (a session with no project may name systems only); R5 and R6: a list, or none: true; each R6 unknown is a question ending in ? that lists where you searched and what for. A refused answer saves nothing and comes back with why and the question again. A passing answer is saved with its time, and the answer is the next question. The last routing answer routes the work: for a single card, the hub creates it in the backlog as your card, unassigned, in your session's project, with the exit test as its acceptance check and the steps work and right, and the session is committed. A question already answered is changed with plan_revisit first. Refused while the session waits on the owner, and once it is committed or abandoned.`;
+const CAPS = `Text fields hold up to ${TEXT_MAX} characters, names and titles up to ${SHORT_TEXT_MAX}`;
+
+export const PLAN_START_DESCRIPTION = `Open a guided planning session for a piece of work and get its first question. The session asks the routing questions one at a time (${keysOf('routing')}; R7 only when the route is one the hub has no questions for), checks each answer, and routes the work. One area, one agent, no unknowns and nothing hard to undo becomes one card on the task board with no plan. Anything bigger goes on to the rapid operational questions (${keysOf('rapid')}; O7 only when R6 lists unknowns or O6 an unproven seam), whose last answer commits the plan: the plan row is written and its cards land on the board. Large work (${LARGE_AREAS} areas or ${LARGE_AGENTS} agents or more) that is hard to undo routes to MDMP, an unclear problem or several deliverables to strategic planning, and a question, simulation or campaign to its own style; the hub has no questions for those, so the session records the route and asks R7: plan it with rapid operational instead, or stop. Answers at once with the session's planSessionId and the first question. The session is stored and belongs to your agent: only runs of your agent can continue it, in this run or a later one. plan_answer answers, plan_defer skips a question for now, plan_revisit goes back, plan_status reads where a session is. A session cannot be deleted.`;
+
+export const PLAN_ANSWER_DESCRIPTION = `Answer a question of one of your planning sessions: the current one, or one you deferred, named by its key. The answer is a JSON object in the shape the question shows; ${CAPS}. The hub checks it before saving anything. Routing: R2 has up to ${DELIVERABLES_MAX} deliverables, and each exit test's does names an action in at least ${MIN_ACTION_WORDS} words. R3: a quote must be at least ${MIN_QUOTE_WORDS} of the owner's own words, found exactly (only whitespace may differ, starting and ending on word boundaries) in a message the owner typed in one of their own sessions; text from another agent's session, a subagent, a background task's notification, a compaction summary or a message the hub wrapped never counts, and only the newest ${QUOTE_CANDIDATES} owner messages holding the quote's longest word are searched. A proposal instead files a card "Approve intent: ..." blocked on the owner, and the session waits until they answer it (you are woken with the answer; then call plan_status). R4: up to ${AREAS_MAX} areas and 1 to ${AGENTS_MAX} agents; every path must exist in the workspace of your session's project, relative to the repository root; a path with a . or .. segment, a backslash or a leading / is refused, and so is one that is a symlink resolving outside the workspace; a session whose project workspace is not ready may name systems only, or move with change_project. R5 (up to ${HARD_TO_UNDO_MAX} items) and R6 (up to ${UNKNOWNS_MAX} unknowns, each with up to ${SEARCHED_MAX} searches): a list, or none: true; an empty list is refused; each R6 unknown is a question ending in ? that lists where you searched and what for. Rapid operational: O1 calls every plan the hub flagged (open plans of your project sharing at least ${OVERLAP_MIN_SHARED} and ${Math.round(OVERLAP_MIN_SHARE * 100)}% of this plan's words), at most one superseded; the plan row is created then, and when anything was flagged the calls go on a card blocked on your lead (blocked on the owner when no seat leads you) and the session waits until it is answered: moved to inProgress confirms, any other move rejects with its reason. O2 marks every listed parked-ledger entry. O3 and O9 paths must exist like R4's. O4's parent plan must be one of the owner's plans, and its intent and its parent's must appear word for word in carriedIntent. O5 needs a measure of effectiveness and one of performance. O6 needs at least one seam, each proven, unproven or notApplicable. O7 needs a spike for every R6 unknown and unproven seam, each exit question ending in ?, a time box of 1 to ${SPIKE_TIME_BOX_MAX} minutes. O8 needs at least two approaches with tradeoffs when R5 is not none, and the pick among them. O9: up to ${RAPID_CAPS.cards} cards; every owner (O7's too) is you or an agent you lead; a card touching more than ${RAPID_CAPS.cardTouches} areas is refused (split it); every dependency names a card and its reason; dependencies have no loops; two cards touching the same path depend on each other or are split; every spike blocks a card; every fired parked entry is taken on by a card. O10 needs at least one check for every card. O11 needs the budget in minutes, and each environment says how it is made fresh and thrown away. O12's stop rules (up to ${RAPID_CAPS.stopRules}) are each quoted, at least ${MIN_QUOTE_WORDS} words, from a message the owner typed or one your lead sent into this run. A refused answer saves nothing and comes back with why and the question again. A passing answer is saved with its time, and the answer is the next question. The last routing answer routes the work: for a single card, the hub creates it in the backlog as your card, unassigned, in your session's project, its title clipped to ${TITLE_MAX} characters, with the exit test as its acceptance check and the steps work and right, and the session is committed. The last rapid answer commits the plan: each spike and card becomes a card in the plan and your project, assigned to its owner when that is an agent you lead and left unassigned when it is you, with its acceptance checks as its exit test, a dependency on each spike it waits on and card it depends on, and its steps (work and right; a spike's exit questions); cards with no dependency are queued together and the rest wait in the backlog; then the plan row gets every paragraph, the measures, the budget and status queued. While a plan O1 called finishFirst is neither done nor cancelled, the commit is held: plan_status retries it. A question already answered is changed with plan_revisit first. Refused once the session is committed or abandoned, and while it waits on a card, until the answer comes: the next plan call takes it in.`;
 
 export const PLAN_DEFER_DESCRIPTION =
-  'Skip the current question of one of your planning sessions for now: it stays needed, and the session moves on to the next question. Answer it later with plan_answer and its key; routing does not finish, and no card is made, while a question it needs is deferred. Only the current question can be deferred. Answers at once with the next question. Refused while the session waits on the owner, and once it is committed or abandoned.';
+  'Skip the current question of one of your planning sessions for now: it stays needed, and the session moves on to the next question. Answer it later with plan_answer and its key; a sequence does not finish (no card is made, no plan committed) while a question it needs is deferred. Only the current question can be deferred. Answers at once with the next question, or with no current question when every open question is deferred. Refused once the session is committed or abandoned, and while it waits on a card, until the answer comes: the next plan call takes it in.';
 
-export const PLAN_REVISIT_DESCRIPTION =
-  'Reopen an answered or deferred question of one of your planning sessions, and every answer built on it (R7, the route choice, is built on R1, R2, R4, R5 and R6). Reopened questions keep their old answer to read, and are asked again in order, earliest first; answer each with plan_answer. Only questions of the sequence the session is on can be revisited: once routing has moved the session on, start a new session with plan_start. Answers at once with the session and its current question. Refused while the session waits on the owner, and once it is committed or abandoned.';
+const BUILT_ON = questions
+  .filter((question) => question.dependsOn.length > 0)
+  .map((question) => `${question.key} on ${question.dependsOn.join(', ')}`)
+  .join('; ');
+
+export const PLAN_REVISIT_DESCRIPTION = `Reopen an answered or deferred question of one of your planning sessions, and every answer built on it, directly or through other answers (${BUILT_ON}). Reopened questions keep their old answer to read, and are asked again in order, earliest first; answer each with plan_answer. Only questions of the sequence the session is on can be revisited: once routing has moved the session on to the rapid questions, a routing answer is settled, and changing it takes a new session with plan_start. Answers at once with the session and its current question. Refused once the session is committed or abandoned, and while it waits on a card, until the answer comes: the next plan call takes it in.`;
 
 export const PLAN_STATUS_DESCRIPTION =
-  "Read one of your planning sessions: its sequence and status, every answer with its time and status, what is still needed, the route the answers point to, and the current question. If the session waited on the owner's answer to a proposed intent and that answer has come, it is taken in first: approved, R3 stands and the approval card is closed; rejected, R3 reopens with the owner's note. Leave planSessionId out to list your open and waiting sessions, newest first, up to 20. Changes nothing else.";
+  'Read one of your planning sessions: its sequence and status, every answer with its time and status, what is still needed, the route the answers point to, the current question with what the hub shows with it, and the plan and cards it made. With planSessionId it also writes what is due: if the session waited on a card (a proposed intent the owner answers, overlap calls your lead confirms) and the answer has come, it is taken in first (approved: the answer stands and the card is closed; rejected: that answer and those built on it reopen with the note, and the card is closed; moved on without a decision: they reopen and the card is left where it was put), and a sequence whose questions are all answered is finished, which can end routing at a card it creates, move the session to the rapid questions, or commit a rapid plan with its cards (a commit held on a finishFirst plan is retried). Leave planSessionId out to list your open and waiting sessions, newest first, up to 20, which changes nothing.';
 
 const id = z.number().int().positive();
 const SESSION = 'The planning session, by the planSessionId plan_start or plan_status gave';
@@ -58,32 +91,64 @@ const SEQUENCE_NAMES: Record<PlanSessionView['sequence'], string> = {
   rapid: 'rapid operational',
 };
 
+const WAIT_TEXT = { intent: 'proposed intent', overlap: 'overlap calls' } as const;
+
 const outcomeText = (outcome: PlanOutcome, session: PlanSessionView): string => {
   switch (outcome.kind) {
     case 'awaiting':
-      return `Your proposed intent is on card #${outcome.taskId}, blocked on the owner. The session waits: you are woken when the owner answers; then call plan_status with planSessionId ${session.id}.`;
-    case 'decided':
+      return `Your ${WAIT_TEXT[outcome.on]} ${outcome.on === 'intent' ? 'is' : 'are'} on card #${outcome.taskId}, blocked on ${outcome.by === 'lead' ? 'your lead' : 'the owner'}. The session waits: you are woken when the card is answered; then call plan_status with planSessionId ${session.id}.`;
+    case 'decided': {
+      const who = outcome.by === 'lead' ? 'Your lead' : 'The owner';
+      const key = outcome.on === 'intent' ? 'R3' : 'O1';
       return outcome.approved
-        ? 'The owner approved the proposed intent; R3 stands.'
-        : `The owner did not approve the proposed intent${outcome.note === null ? '' : `: ${outcome.note}`}. R3 is reopened: quote the owner, or propose again.`;
+        ? `${who} approved the ${WAIT_TEXT[outcome.on]}; ${key} stands.`
+        : `${who} did not approve the ${WAIT_TEXT[outcome.on]}${outcome.note === null ? '' : `: ${outcome.note}`}. ${outcome.on === 'intent' ? 'R3 is reopened: quote the owner, or propose again.' : 'O1 is reopened: call the flagged plans again.'}`;
+    }
     case 'card':
       return `Routing ended at one card: card #${outcome.taskId} is in the backlog as your card, with the exit test as its acceptance check and the steps work and right. Assign and queue it as create_task describes. This session is committed.`;
     case 'sequence':
-      return outcome.built
-        ? `The work goes on to ${SEQUENCE_NAMES[outcome.sequence]} planning.`
-        : `The work goes on to ${SEQUENCE_NAMES[outcome.sequence]} planning, whose questions the hub does not have yet: the session waits at that sequence. Route recorded: ${session.routedTo ?? 'none'}.`;
+      return `The work goes on to ${SEQUENCE_NAMES[outcome.sequence]} planning. Route recorded: ${session.routedTo ?? 'none'}.`;
     case 'abandoned':
       return `The session is abandoned at the route choice. Route recorded: ${session.routedTo ?? 'none'}.`;
+    case 'planCreated':
+      return `Plan #${outcome.planId} is created; the rest of the answers fill it.`;
+    case 'held':
+      return `Every question is answered, and the commit waits on ${outcome.planIds.map((planId) => `plan #${planId}`).join(', ')}, which O1 called finishFirst: once each is done or cancelled, call plan_status to commit.`;
+    case 'committed':
+      return `Plan #${outcome.planId} is committed and queued, with cards ${outcome.taskIds.map((taskId) => `#${taskId}`).join(', ')}: cards with no dependency are queued, the rest wait in the backlog for theirs. This session is committed.`;
     default:
       return '';
   }
 };
 
+const shownText = (shown: PlanShown | null): Array<string> => {
+  if (shown === null) return [];
+  if (shown.kind === 'unavailable') return [`Cannot show what this question needs: ${shown.why}`];
+  if (shown.kind === 'overlap') {
+    return shown.flags.length === 0
+      ? ['Similar open plans: none flagged; answer {"calls": []}.']
+      : [
+          'Similar open plans, each needing a call:',
+          ...shown.flags.map(
+            (flag) => `- planId ${flag.planId} "${flag.title}" (shares: ${flag.shared.join(', ')})`,
+          ),
+        ];
+  }
+  return shown.entries.length === 0
+    ? ['Parked ledger entries for these areas: none; answer {"marks": []}.']
+    : [
+        'Parked ledger entries for these areas, each needing a mark:',
+        ...shown.entries.map((entry) => `- ${entry}`),
+      ];
+};
+
 const sessionText = (session: PlanSessionView): Array<string> => [
-  `Plan session ${session.id}: ${SEQUENCE_NAMES[session.sequence]} questions, ${session.status}, version ${session.version}.${session.routedTo === null ? '' : ` Routed to ${session.routedTo}.`}${session.taskId === null ? '' : ` Card #${session.taskId}.`}`,
-  ...(session.awaitingTaskId === null
+  `Plan session ${session.id}: ${SEQUENCE_NAMES[session.sequence]} questions, ${session.status}, version ${session.version}.${session.routedTo === null ? '' : ` Routed to ${session.routedTo}.`}${session.taskId === null ? '' : ` Card #${session.taskId}.`}${session.planId === null ? '' : ` Plan #${session.planId}.`}`,
+  ...(session.awaiting === null
     ? []
-    : [`Waiting on the owner's answer to card #${session.awaitingTaskId}.`]),
+    : [
+        `It waits on ${session.awaiting.by === 'lead' ? "your lead's" : "the owner's"} answer to card #${session.awaiting.taskId}, the ${WAIT_TEXT[session.awaiting.on]}; you are woken when it comes.`,
+      ]),
   ...(session.answers.length === 0
     ? []
     : [
@@ -100,6 +165,7 @@ const sessionText = (session: PlanSessionView): Array<string> => [
     : [
         `Current question ${session.current.key} (${session.current.title}): ${session.current.ask}`,
         `Answer shape: ${session.current.shape}`,
+        ...shownText(session.current.shown),
         `Answer with plan_answer: planSessionId ${session.id}, questionKey "${session.current.key}", answer.`,
       ]),
 ];

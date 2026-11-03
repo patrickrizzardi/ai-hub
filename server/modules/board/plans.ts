@@ -28,7 +28,7 @@ import { defined } from './write';
  * their style) are checked by the shared schemas before a write gets here.
  */
 
-type PlanFields = Omit<BoardPlanUpdate, 'version'>;
+export type PlanFields = Omit<BoardPlanUpdate, 'version'>;
 
 const assertProject = async (
   userId: number,
@@ -147,18 +147,34 @@ const columnsOf = (
   };
 };
 
+// Creates a plan inside the caller's transaction, after the checks of the file header; the caller
+// publishes it once its transaction commits (publishPlan). The planning module's sessions create
+// their plan row this way, in the session's own write.
+export const insertPlan = async (
+  transaction: Transaction,
+  userId: number,
+  input: BoardPlanCreate,
+): Promise<BoardPlan> => {
+  await assertReferences(userId, null, input, transaction);
+  return BoardPlan.create(
+    { ...columnsOf(input, undefined), userId, title: input.title },
+    { transaction },
+  );
+};
+
+// Tells the user's clients a plan changed, without its body or record fields.
+export const publishPlan = (userId: number, plan: BoardPlan): void => {
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+};
+
 export const createPlan = async (
   userId: number,
   input: BoardPlanCreate,
 ): Promise<BoardPlanPageView> => {
-  const plan = await sequelize.transaction(async (transaction) => {
-    await assertReferences(userId, null, input, transaction);
-    return BoardPlan.create(
-      { ...columnsOf(input, undefined), userId, title: input.title },
-      { transaction },
-    );
-  });
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  const plan = await sequelize.transaction(async (transaction) =>
+    insertPlan(transaction, userId, input),
+  );
+  publishPlan(userId, plan);
   return pageOfPlan(plan);
 };
 
@@ -185,31 +201,46 @@ const lockPlanLinks = async (
   });
 };
 
+/*
+ * Writes `fields` onto the user's plan inside the caller's transaction: the link lock, the row lock,
+ * the reference checks and the version bump of an edit. `version`, when given, must match the row
+ * (409 with the current plan otherwise); the planning module writes its own plan row with none. The
+ * caller publishes the plan once its transaction commits.
+ */
+export const writePlan = async (
+  transaction: Transaction,
+  userId: number,
+  id: number,
+  { version, fields }: { version?: number; fields: PlanFields },
+): Promise<BoardPlan> => {
+  await lockPlanLinks(userId, fields, transaction);
+  const locked = await BoardPlan.findOne({
+    where: { id, userId },
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (locked === null) throw new BoardError('Plan not found', 'notFound');
+  if (version !== undefined && locked.version !== version) {
+    throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
+  }
+  await assertReferences(userId, id, fields, transaction);
+  await locked.update(
+    { ...columnsOf(fields, locked), version: locked.version + 1 },
+    { transaction },
+  );
+  return locked;
+};
+
 export const updatePlan = async (
   userId: number,
   id: number,
   input: BoardPlanUpdate,
 ): Promise<BoardPlanPageView> => {
-  const plan = await sequelize.transaction(async (transaction) => {
-    await lockPlanLinks(userId, input, transaction);
-    const locked = await BoardPlan.findOne({
-      where: { id, userId },
-      transaction,
-      lock: transaction.LOCK.UPDATE,
-    });
-    if (locked === null) throw new BoardError('Plan not found', 'notFound');
-    if (locked.version !== input.version) {
-      throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
-    }
-    const { version: _version, ...fields } = input;
-    await assertReferences(userId, id, fields, transaction);
-    await locked.update(
-      { ...columnsOf(fields, locked), version: locked.version + 1 },
-      { transaction },
-    );
-    return locked;
-  });
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  const { version, ...fields } = input;
+  const plan = await sequelize.transaction(async (transaction) =>
+    writePlan(transaction, userId, id, { version, fields }),
+  );
+  publishPlan(userId, plan);
   return pageOfPlan(plan);
 };
 

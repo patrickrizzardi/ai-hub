@@ -152,6 +152,17 @@ const setDependencies = async (
   );
 };
 
+// Replaces a card's dependencies inside the caller's write, with the existence and cycle checks
+// and no agent's sight: for the cards a plan session creates in one write (planning/), whose
+// dependencies are cards that same write made, before any sight read could see them.
+export const linkPlannedTask = async (
+  write: Write,
+  task: Task,
+  dependsOn: ReadonlyArray<number>,
+): Promise<void> => {
+  await setDependencies(write, task, dependsOn);
+};
+
 // Creates a card inside the caller's write, after the checks of the file header, and answers the
 // row; the planning module (planning/) creates the cards a plan session makes this way, in the
 // same transaction as the session's own write.

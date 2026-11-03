@@ -1,4 +1,5 @@
 import { QueryTypes } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -48,6 +49,22 @@ const addWatch = async (
     { replacements: { userId, sessionId, kind, id }, type: QueryTypes.SELECT },
   );
   return rows.length > 0;
+};
+
+// Watches a card or plan as the session inside the caller's transaction, for a card the hub files
+// on the session's behalf (board/moves.ts fileForLead); a watch already there stays one watch.
+export const watchInWrite = async (
+  transaction: Transaction,
+  userId: number,
+  sessionId: string,
+  { kind, id }: WatchTarget,
+): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO "taskWatches" ("userId", "watcherSessionId", "targetKind", "targetId")
+     VALUES (:userId, :sessionId, :kind, :id)
+     ON CONFLICT ("watcherSessionId", "targetKind", "targetId") DO NOTHING`,
+    { replacements: { userId, sessionId, kind, id }, transaction },
+  );
 };
 
 // Watches the card or plan as the agent's session; false when it already did. A card the agent

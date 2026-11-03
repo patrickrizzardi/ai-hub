@@ -111,7 +111,9 @@ export const deferrable = (
 /*
  * The keys a revisit of `key` reopens: the question itself, which must stand or have been deferred,
  * and every question that depends on it, directly or through others, that stands or was deferred.
- * A question with no row, or one already reopened, is left as it is.
+ * The walk goes through every dependent whatever its state, so a question that stands on a reopened
+ * or unanswered one (A, then B reopened, then C answered by key after a defer) reopens too; a
+ * question with no row, or one already reopened, is left as it is.
  */
 export const reopenedBy = (
   sequence: SequenceName,
@@ -129,19 +131,17 @@ export const reopenedBy = (
           : `${key} has not been answered or deferred yet, so there is nothing to revisit`,
     };
   }
-  const reopened = [key];
-  // the loop reaches the keys it appends, so dependents of dependents reopen too
-  for (const from of reopened) {
+  const reached = [key];
+  // the loop reaches the keys it appends, so dependents of dependents are walked too
+  for (const from of reached) {
     for (const candidate of questionsIn(sequence)) {
-      const candidateStatus = states[candidate.key]?.status;
-      if (
-        candidate.dependsOn.includes(from) &&
-        !reopened.includes(candidate.key) &&
-        (candidateStatus === 'answered' || candidateStatus === 'deferred')
-      ) {
-        reopened.push(candidate.key);
+      if (candidate.dependsOn.includes(from) && !reached.includes(candidate.key)) {
+        reached.push(candidate.key);
       }
     }
   }
-  return reopened;
+  return reached.filter((reachedKey) => {
+    const reachedStatus = states[reachedKey]?.status;
+    return reachedStatus === 'answered' || reachedStatus === 'deferred';
+  });
 };

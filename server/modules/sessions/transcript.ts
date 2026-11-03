@@ -78,8 +78,9 @@ import { ownedSession } from './sessions';
  * itself sent the agent (the report of a session it dispatched, hubMessage.ts) is flagged `fromHub`
  * and shown without its wrapping, so it is never taken for the user's words. A user message's
  * `from` is the session the row records as its sender (fromSessionId, written by the session store
- * from the hub's note), else the hub for a message it wrapped, else the owner: rows stored before
- * senders were recorded read the same way, with no session.
+ * from the hub's note), else the hub for a message it wrapped or one the owner did not type (a
+ * background task's notification, a compaction summary: typedByOwner), else the owner: rows stored
+ * before senders were recorded read the same way, with no session.
  */
 
 // One input field a label is made from (toolEvents.ts LABEL_FIELDS), cut as the label cuts it;
@@ -108,6 +109,7 @@ WITH "stored" AS MATERIALIZED (
     AND "payload"->'isSidechain' IS DISTINCT FROM 'true'::jsonb
 ), "entries" AS (
   SELECT "id", "timestamp", "fromSessionId",
+    "payload"->'origin' AS "origin", "payload"->'isCompactSummary' AS "isCompactSummary",
     CASE WHEN "type" = 'attachment' THEN 'user' ELSE "type" END AS "role",
     ("type" = 'attachment') AS "midTurn",
     CASE
@@ -165,7 +167,7 @@ WITH "stored" AS MATERIALIZED (
   WHERE "type" = 'user' AND "block"->>'type' = 'tool_result'
 ), "items" AS (
   SELECT "id", 0::bigint AS "ord", 'message' AS "kind", "role", "midTurn", "texts", "timestamp",
-    "fromSessionId", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
+    "fromSessionId", "origin", "isCompactSummary", NULL::text AS "toolId", NULL::text AS "name", NULL::jsonb AS "input",
     NULL::text AS "cwd", NULL::boolean AS "isError", NULL::text AS "output",
     NULL::text AS "childSessionId", NULL::text AS "useTimestamp", NULL::text AS "useName"
   FROM "entries"
@@ -174,19 +176,19 @@ WITH "stored" AS MATERIALIZED (
     WHERE jsonb_typeof("t") = 'string' AND trim("t" #>> '{}') <> ''
   )
   UNION ALL
-  SELECT "id", "ord", 'toolUse', NULL, NULL, NULL, "timestamp", NULL, "toolId", "name", "input",
+  SELECT "id", "ord", 'toolUse', NULL, NULL, NULL, "timestamp", NULL, NULL, NULL, "toolId", "name", "input",
     "cwd", NULL, NULL, NULL, NULL, NULL
   FROM "uses"
   UNION ALL
   SELECT "results"."id", "results"."ord", 'toolResult', NULL, NULL, NULL, "results"."timestamp",
-    NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
+    NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
       THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END),
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name"
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
   SELECT "id", "ord", 'thinking', NULL, NULL, jsonb_build_array("block"->'thinking'), "timestamp",
-    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
   FROM "blocks"
   WHERE "type" = 'assistant' AND "block"->>'type' = 'thinking'
     AND trim(COALESCE("block"->>'thinking', '')) <> ''
@@ -209,6 +211,9 @@ interface Row {
   texts: Array<unknown> | null;
   timestamp: string | null;
   fromSessionId: string | null;
+  // the entry's origin and compaction flag as the CLI wrote them (typedByOwner)
+  origin: unknown;
+  isCompactSummary: unknown;
   toolId: string | null;
   name: string | null;
   input: Record<string, unknown> | null;
@@ -255,11 +260,32 @@ export const userWords = (texts: Array<unknown>): Words => {
   };
 };
 
+/*
+ * Whether a stored `user` entry was typed by the owner, from the fields the CLI writes on it: its
+ * origin is the human (origin.kind "human"), or it has no origin (CLIs older than the field), and it
+ * is not a compaction summary. The CLI also stores as `user` entries text the owner never typed:
+ * background task notifications (origin.kind "task-notification", whose summary carries the command
+ * description the agent chose) and the summary that replaces a compacted conversation, which the
+ * model wrote. Only an entry this answers true for is the owner's words: the transcript labels the
+ * rest as the hub's (senderOf), and the planning tool never takes them as a quote of the owner
+ * (planning/checks.ts).
+ */
+export const typedByOwner = (entry: { origin?: unknown; isCompactSummary?: unknown }): boolean => {
+  if (entry.isCompactSummary === true) return false;
+  const { origin } = entry;
+  if (origin === undefined || origin === null) return true;
+  return typeof origin === 'object' && (origin as Record<string, unknown>)['kind'] === 'human';
+};
+
 // Who sent a user message: the session the row records, else the hub when it wrapped the message
-// as its own, else the owner.
-export const senderOf = (fromSessionId: string | null, fromHub: boolean): Sender => {
+// as its own or the owner did not type it (typedByOwner), else the owner.
+export const senderOf = (
+  fromSessionId: string | null,
+  fromHub: boolean,
+  ownerTyped = true,
+): Sender => {
   if (fromSessionId !== null) return { kind: 'session', sessionId: fromSessionId };
-  return fromHub ? { kind: 'hub' } : { kind: 'user' };
+  return fromHub || !ownerTyped ? { kind: 'hub' } : { kind: 'user' };
 };
 
 type Entry = Transcript['messages'][number];
@@ -289,7 +315,12 @@ const messageOf = (row: Row, index: number): Entry | null => {
     ...words,
     timestamp,
     midTurn,
-    from: senderOf(row.fromSessionId, words.fromHub),
+    from: senderOf(
+      row.fromSessionId,
+      words.fromHub,
+      row.midTurn === true ||
+        typedByOwner({ origin: row.origin, isCompactSummary: row.isCompactSummary }),
+    ),
   };
 };
 

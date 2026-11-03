@@ -7,11 +7,11 @@ import {
 import type { StoredIntent } from '../../../shared/planning/answers';
 import { routeOf } from '../../../shared/planning/route';
 import type { Routed } from '../../../shared/planning/route';
-import { questionsIn } from '../../../shared/planning/sequences';
 import type { Answered, SequenceName } from '../../../shared/planning/sequences';
 import { TaskCreateSchema } from '../../../shared/validation/Board';
 import type { TaskTodoView } from '../../../shared/validation/Board';
 import type { PlanOutcome } from '../../../shared/validation/PlanSession';
+import type BoardPlan from '../../database/models/BoardPlan';
 import type PlanAnswer from '../../database/models/PlanAnswer';
 import type PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
@@ -19,6 +19,8 @@ import Session from '../../database/models/Session';
 import { insertTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import type { Write } from '../board/write';
+import { finishRapid } from './rapid';
+import { CARD_STEPS, clipped } from './steps';
 
 /*
  * What a guided session does when a sequence has nothing it needs left open (sessions.ts advance),
@@ -32,8 +34,7 @@ import type { Write } from '../board/write';
  *  - a route the hub has not built: R7 has asked whether to go on with rapid operational (the
  *    session moves on to those questions, routedTo keeping the route it would have taken) or stop
  *    (the session is abandoned).
- * Rapid: its questions and the commit that writes the plan and its cards come with that sequence;
- * until then a session that reaches it waits there.
+ * Rapid: the commit (rapid.ts finishRapid) writes the plan row and creates its cards.
  */
 
 export interface PlanCaller {
@@ -48,29 +49,17 @@ export interface FinishContext {
   session: PlanSession;
   rows: ReadonlyArray<PlanAnswer>;
   outcomes: Array<PlanOutcome>;
-  // the steps a finisher added, published once the write has committed
+  // the steps a finisher added, and the plans it wrote, published once the write has committed
   todos: Array<TaskTodoView>;
+  plans: Array<BoardPlan>;
   // writes these columns on the session and bumps its version
   bump: (values: Partial<PlanSessionAttributes>) => Promise<void>;
 }
 
-// The steps a card from a plan session starts with; fast comes only with a measured need.
-export const CARD_STEPS = [
-  'Make it work: reach green against the exit test',
-  'Make it right: clean up for simplicity and repetition, in this same task, before handing it over',
-];
-
-const TITLE_MAX = 300;
-
-const clipped = (text: string, max: number): string =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
-
-const answeredIn = (rows: ReadonlyArray<PlanAnswer>): Answered =>
+export const answeredIn = (rows: ReadonlyArray<PlanAnswer>): Answered =>
   Object.fromEntries(
     rows.filter((row) => row.status === 'answered').map((row) => [row.questionKey, row.answer]),
   );
-
-export const hasQuestions = (sequence: SequenceName): boolean => questionsIn(sequence).length > 0;
 
 const intentText = (intent: StoredIntent | undefined): string => {
   if (intent?.quote !== undefined) return `**Intent** (the owner's words): ${intent.quote}`;
@@ -92,7 +81,7 @@ const makeCard = async (ctx: FinishContext, answered: Answered, routed: Routed):
   });
   const exitTest = `${deliverable.exitTest.who}: ${deliverable.exitTest.does}`;
   const input = v.parse(TaskCreateSchema, {
-    title: clipped(`You can now ${deliverable.youCanNow}`, TITLE_MAX),
+    title: clipped(`You can now ${deliverable.youCanNow}`),
     notes: [
       `From planning session ${session.id}. Routing found one area, one agent, no unknowns and nothing hard to undo, so this is one card with no plan.`,
       '',
@@ -113,7 +102,7 @@ const makeCard = async (ctx: FinishContext, answered: Answered, routed: Routed):
 
 const toRapid = async (ctx: FinishContext, routed: Routed): Promise<void> => {
   await ctx.bump({ sequence: 'rapid', routedTo: routed.route });
-  ctx.outcomes.push({ kind: 'sequence', sequence: 'rapid', built: hasQuestions('rapid') });
+  ctx.outcomes.push({ kind: 'sequence', sequence: 'rapid' });
 };
 
 const finishRouting = async (ctx: FinishContext): Promise<void> => {
@@ -140,6 +129,5 @@ const finishRouting = async (ctx: FinishContext): Promise<void> => {
 
 export const finishers: Record<SequenceName, (ctx: FinishContext) => Promise<void>> = {
   routing: finishRouting,
-  // the rapid operational commit comes with its questions; a session reaching it waits there
-  rapid: async () => Promise.resolve(),
+  rapid: finishRapid,
 };

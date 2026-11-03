@@ -8,9 +8,9 @@ import type { SequenceName } from '../planning/sequences';
  * every answer keeps its time. No REST route or socket frame carries these yet: only the hub tools
  * (plan_start, plan_answer, plan_defer, plan_revisit, plan_status) read and write them.
  *
- * status: open (questions to answer), awaiting (a proposed intent waits on the owner's answer to
- * its card), committed (the plan or card it led to is written), abandoned (stopped at the route
- * choice).
+ * status: open (questions to answer), awaiting (a card waits on an answer: a proposed intent on the
+ * owner's, overlap calls on the lead's confirmation), committed (the plan or card it led to is
+ * written), abandoned (stopped at the route choice).
  */
 
 export const planSessionStatuses = ['open', 'awaiting', 'committed', 'abandoned'] as const;
@@ -27,11 +27,18 @@ export interface PlanAnswerView {
   revisedAt: string | null;
 }
 
+// What the hub shows with a question (sequences.ts `shows`), which the answer must cover.
+export type PlanShown =
+  | { kind: 'overlap'; flags: Array<{ planId: number; title: string; shared: Array<string> }> }
+  | { kind: 'parked'; entries: Array<string> }
+  | { kind: 'unavailable'; why: string };
+
 export interface PlanQuestionView {
   key: string;
   title: string;
   ask: string;
   shape: string;
+  shown: PlanShown | null;
 }
 
 export interface PlanSessionView {
@@ -47,8 +54,8 @@ export interface PlanSessionView {
   // far point to is `route`
   routedTo: Route | null;
   route: Route | null;
-  // the card a proposed intent waits on while the session is awaiting
-  awaitingTaskId: number | null;
+  // the card the session waits on while it is awaiting, what it waits for, and on whom
+  awaiting: { taskId: number; on: PlanWait; by: 'lead' | 'patrick' } | null;
   answers: Array<PlanAnswerView>;
   current: PlanQuestionView | null;
   // the questions still needed: deferred, reopened, or not reached yet, in order
@@ -59,11 +66,23 @@ export interface PlanSessionView {
 }
 
 // What happened along the way of one call, beyond the answer it recorded.
+export type PlanWait = 'intent' | 'overlap';
+
 export type PlanOutcome =
-  | { kind: 'awaiting'; taskId: number }
-  | { kind: 'decided'; approved: boolean; note: string | null }
+  | { kind: 'awaiting'; on: PlanWait; taskId: number; by: 'lead' | 'patrick' }
+  | {
+      kind: 'decided';
+      on: PlanWait;
+      by: 'lead' | 'patrick';
+      approved: boolean;
+      note: string | null;
+    }
+  | { kind: 'planCreated'; planId: number }
+  // the rapid commit waits on plans O1 called finishFirst that are still open
+  | { kind: 'held'; planIds: Array<number> }
+  | { kind: 'committed'; planId: number; taskIds: Array<number> }
   | { kind: 'card'; taskId: number }
-  | { kind: 'sequence'; sequence: SequenceName; built: boolean }
+  | { kind: 'sequence'; sequence: SequenceName }
   | { kind: 'abandoned' };
 
 export interface PlanStep {

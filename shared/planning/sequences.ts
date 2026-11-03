@@ -1,4 +1,4 @@
-import type * as v from 'valibot';
+import * as v from 'valibot';
 import type { OpordParagraph } from '../validation/Board';
 import {
   AreasAnswerSchema,
@@ -9,6 +9,21 @@ import {
   RouteChoiceAnswerSchema,
   UnknownsAnswerSchema,
 } from './answers';
+import {
+  AcceptanceAnswerSchema,
+  ApproachAnswerSchema,
+  CardsAnswerSchema,
+  CommandAnswerSchema,
+  FoundationAnswerSchema,
+  MeasuresAnswerSchema,
+  MissionAnswerSchema,
+  OverlapAnswerSchema,
+  ParkedAnswerSchema,
+  SituationAnswerSchema,
+  SpikesAnswerSchema,
+  SupportAnswerSchema,
+  unprovenSeams,
+} from './rapid';
 import { routeOf } from './route';
 
 /*
@@ -27,7 +42,9 @@ import { routeOf } from './route';
  *  - dependsOn: the questions whose answers this one is built on, so revisiting one of them
  *    reopens this one too;
  *  - when: a branch condition on the answers given so far; a question whose condition is false is
- *    skipped, and is not needed to finish.
+ *    skipped, and is not needed to finish;
+ *  - shows: what the hub works out and shows with the question (the similar open plans, the parked
+ *    entries for the areas), which its answer must cover.
  * There is no table for questions yet: they change with the code that checks them.
  */
 
@@ -43,11 +60,28 @@ export const checkKinds = [
   'areas',
   'hardToUndo',
   'unknowns',
+  'overlap',
+  'parked',
+  'situation',
+  'mission',
+  'measures',
+  'foundation',
+  'spikes',
+  'approach',
+  'cards',
+  'acceptance',
+  'support',
+  'command',
 ] as const;
 
 export type CheckKind = (typeof checkKinds)[number];
 
-export type PlanWrite = OpordParagraph | 'route';
+// What an answer feeds: an OPORD paragraph, the routing rule, or a field of the plan row ('plan' the
+// row itself, created by O1; 'links' its parent and superseded plans).
+export type PlanWrite =
+  OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'budget' | 'cards';
+
+export type QuestionShows = 'overlap' | 'parked';
 
 // The answers given so far that stand (status answered), by question key.
 export type Answered = Readonly<Record<string, unknown>>;
@@ -64,6 +98,7 @@ export interface Question {
   check: CheckKind;
   dependsOn: ReadonlyArray<string>;
   when?: (answered: Answered) => boolean;
+  shows?: QuestionShows;
 }
 
 export const questions: ReadonlyArray<Question> = [
@@ -159,6 +194,170 @@ export const questions: ReadonlyArray<Question> = [
       const routed = routeOf(answered);
       return routed !== null && !routed.built;
     },
+  },
+  {
+    key: 'O1',
+    title: 'Overlap',
+    sequence: 'rapid',
+    order: 1,
+    writes: ['plan', 'links', 'situation'],
+    ask: "The hub lists the project's open plans that look like this one (shown below). Give each one a call: none (unrelated), supersede (this plan takes over part of it; it is recorded as the plan this one supersedes, at most one), or finishFirst (this plan does not commit until that plan is done or cancelled). With nothing flagged, send an empty list. The plan row is created with this answer. When anything was flagged, your calls go to your lead on a card blocked on lead (to the owner when no seat leads you) and the session waits for the confirmation.",
+    shape:
+      '{"calls": [{"planId": 12, "call": "none" | "supersede" | "finishFirst", "why": "optional"}]}',
+    schema: OverlapAnswerSchema,
+    check: 'overlap',
+    dependsOn: [],
+    shows: 'overlap',
+  },
+  {
+    key: 'O2',
+    title: 'Parked',
+    sequence: 'rapid',
+    order: 2,
+    writes: ['situation', 'cards'],
+    ask: "The hub lists the entries of the project's parked ledger (.claude/plans/parked.md) that name an area from R4 (shown below). Mark each one: fired (its trigger has fired, so it joins this plan's scope and a card must take it on in O9), waiting (its trigger has not fired), or overtaken (it no longer applies). With nothing listed, send an empty list.",
+    shape:
+      '{"marks": [{"entry": "the heading, exactly as listed", "mark": "fired" | "waiting" | "overtaken"}]}',
+    schema: ParkedAnswerSchema,
+    check: 'parked',
+    dependsOn: [],
+    shows: 'parked',
+  },
+  {
+    key: 'O3',
+    title: 'Situation',
+    sequence: 'rapid',
+    order: 3,
+    writes: ['situation'],
+    ask: 'What exists today that the work touches: files and folders (paths in the workspace), tables, endpoints, each with a note on what it is now.',
+    shape:
+      '{"items": [{"path": "server/modules/board/plans.ts" or "table": "boardPlans" or "endpoint": "PATCH /api/v1/plans/:id", "note": "what it does today"}]}',
+    schema: SituationAnswerSchema,
+    check: 'situation',
+    dependsOn: [],
+  },
+  {
+    key: 'O4',
+    title: 'Mission',
+    sequence: 'rapid',
+    order: 4,
+    writes: ['mission', 'intent', 'links'],
+    ask: "Who does what, and why, and the end state when it is done. If this plan serves a parent plan, name it and carry its intent and its parent's intent word for word in carriedIntent, never a paraphrase.",
+    shape:
+      '{"who": "...", "what": "...", "why": "...", "endState": "...", "parentPlanId": 7 or null, "carriedIntent": ["the parent\'s intent, exactly", "the grandparent\'s intent, exactly"]}',
+    schema: MissionAnswerSchema,
+    check: 'mission',
+    dependsOn: [],
+  },
+  {
+    key: 'O5',
+    title: 'Measures',
+    sequence: 'rapid',
+    order: 5,
+    writes: ['measures'],
+    ask: 'How will you know it worked: at least one measure of effectiveness (did we hit the goal) and one of performance (did we do the work).',
+    shape: '{"measures": [{"kind": "effectiveness" | "performance", "text": "..."}]}',
+    schema: MeasuresAnswerSchema,
+    check: 'measures',
+    dependsOn: [],
+  },
+  {
+    key: 'O6',
+    title: 'Foundation',
+    sequence: 'rapid',
+    order: 6,
+    writes: ['situation'],
+    ask: "What does this work build on (a schema, an API, a process boundary, a function later code calls)? Mark each seam proven (name the run that proves it: a test, a spike's findings), unproven (it becomes a spike in O7), or notApplicable (why nothing designed sits under it). Then the shared-state line: each value the work adds that two clients could see differently, its owner and how two clients are shown to agree, or none and why.",
+    shape:
+      '{"seams": [{"seam": "...", "proven": "the run" or "unproven": true or "notApplicable": "why"}], "sharedState": "..."}',
+    schema: FoundationAnswerSchema,
+    check: 'foundation',
+    dependsOn: [],
+  },
+  {
+    key: 'O7',
+    title: 'Spikes',
+    sequence: 'rapid',
+    order: 7,
+    writes: ['execution', 'cards'],
+    ask: 'One spike for each R6 unknown (by its number, from 1) and each unproven O6 seam (by its name): its key, title and owner (an agent id: yourself, or an agent you lead), its exit questions, the answer you predict before it starts, a time box in minutes, and the fallback when the box runs out (fake it, author it, or park the question). Each spike becomes a card that the cards waiting on it depend on. Asked only when R6 lists unknowns or O6 has an unproven seam.',
+    shape:
+      '{"spikes": [{"key": "S1", "covers": {"unknown": 1} or {"seam": "..."}, "title": "...", "owner": 3, "exitQuestions": ["...?"], "predicted": "...", "timeBoxMinutes": 60, "fallback": "..."}]}',
+    schema: SpikesAnswerSchema,
+    check: 'spikes',
+    dependsOn: ['O6'],
+    when: (answered) => {
+      const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
+      const foundation = v.safeParse(FoundationAnswerSchema, answered['O6']);
+      return (
+        (unknowns.success && (unknowns.output.items?.length ?? 0) > 0) ||
+        (foundation.success && unprovenSeams(foundation.output).length > 0)
+      );
+    },
+  },
+  {
+    key: 'O8',
+    title: 'Approach',
+    sequence: 'rapid',
+    order: 8,
+    writes: ['execution'],
+    ask: 'The approach: name one, the pick, and a line on why. When R5 named anything hard to undo, weigh at least two approaches, each with its tradeoffs, and say which you pick and why.',
+    shape:
+      '{"approaches": [{"name": "...", "tradeoffs": "..."}], "pick": "the name of one", "why": "..."}',
+    schema: ApproachAnswerSchema,
+    check: 'approach',
+    dependsOn: [],
+  },
+  {
+    key: 'O9',
+    title: 'Cards',
+    sequence: 'rapid',
+    order: 9,
+    writes: ['execution', 'cards'],
+    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked.",
+    shape:
+      '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry heading"]}]}',
+    schema: CardsAnswerSchema,
+    check: 'cards',
+    dependsOn: ['O2', 'O7'],
+  },
+  {
+    key: 'O10',
+    title: 'Acceptance checks',
+    sequence: 'rapid',
+    order: 10,
+    writes: ['execution', 'cards'],
+    ask: 'For each card of O9, the commands, tests or measures that prove it done. The worker cannot edit them; a reviewer grades their strength later.',
+    shape: '{"checks": [{"card": "C1", "checks": ["bun run test server/test/x.test.ts"]}]}',
+    schema: AcceptanceAnswerSchema,
+    check: 'acceptance',
+    dependsOn: ['O9'],
+  },
+  {
+    key: 'O11',
+    title: 'Support',
+    sequence: 'rapid',
+    order: 11,
+    writes: ['support', 'budget'],
+    ask: 'The budget (minutes, and cost in US dollars if you have one; a guess until 20 comparable runs exist), the tools the work needs, the environments it runs in (throwaway ones only: say how each is made fresh and thrown away), and what is out of scope (parked, not built).',
+    shape:
+      '{"budget": {"minutes": 240, "costUsd": 12}, "tools": ["..."], "environments": [{"name": "...", "createdBy": "...", "destroyedBy": "..."}], "outOfScope": ["..."]}',
+    schema: SupportAnswerSchema,
+    check: 'support',
+    dependsOn: [],
+  },
+  {
+    key: 'O12',
+    title: 'Command and signal',
+    sequence: 'rapid',
+    order: 12,
+    writes: ['commandSignal'],
+    ask: 'When the leader is called in (triggers; leave them out for the defaults: a scope question, a deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit hit, a stop-or-continue call), the stop rules, and who reviews. Stop rules are set by the leader, never the worker: quote each one word for word from a message your lead sent you or the owner wrote.',
+    shape:
+      '{"triggers": ["..."] (optional), "stopRules": [{"quote": "the leader\'s words, copied exactly"}], "reviewers": ["..."]}',
+    schema: CommandAnswerSchema,
+    check: 'command',
+    dependsOn: [],
   },
 ];
 

@@ -345,3 +345,69 @@ export const closeFiled = async (write: Write, taskId: number, note: string): Pr
   await setStatus(write, task, { to: 'done', actor: { kind: 'hub' }, note });
   await applySideEffects(write, task, from, gate);
 };
+
+/*
+ * A card the hub files for an agent's lead to confirm (the planning module's overlap calls): the
+ * card is assigned to the asking agent, so the agents whose seats delegate to it are its leads and
+ * may move it (permission.ts), and the hub, not the agent, moves it into blocked, blockedBy lead,
+ * inside the caller's write, so the agent cannot release it as its own block. The asking session
+ * watches the card (watches.ts watchInWrite), so a lead's move wakes it.
+ */
+export const fileForLead = async (
+  write: Write,
+  actor: Extract<MoveActor, { kind: 'agent' }>,
+  task: Task,
+  reason: string,
+): Promise<void> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  const from = task.status;
+  await task.update(
+    { assignedAgentId: actor.agentId, version: task.version + 1 },
+    { transaction: write.transaction },
+  );
+  await setStatus(write, task, {
+    to: 'blocked',
+    actor: { kind: 'hub' },
+    note: reason,
+    blockedBy: 'lead',
+  });
+  await applySideEffects(write, task, from, gate);
+};
+
+/*
+ * How a card filed with fileForLead was answered, read from the card and its history: still blocked
+ * is waiting; moved to inProgress by the owner or by an agent other than the asking one (the board
+ * lets only a lead, or a holder of a grant on blocked, move it) is a confirmation; any other move
+ * out of blocked by them is a rejection, its history line the note. A move by the asking agent
+ * itself confirms nothing and withdraws the question.
+ */
+export const leadDecision = async (
+  write: Write,
+  taskId: number,
+  askingAgentId: number,
+): Promise<OwnerAnswer> => {
+  const task = await Task.findOne({
+    attributes: ['status'],
+    where: { id: taskId, userId: write.userId },
+    transaction: write.transaction,
+  });
+  if (task === null) return { state: 'withdrawn', note: null };
+  if (task.status === 'blocked') return { state: 'waiting' };
+  const left = await TaskEvent.findOne({
+    where: { taskId, userId: write.userId, fromStatus: 'blocked' },
+    order: [['id', 'DESC']],
+    transaction: write.transaction,
+  });
+  const byLeader =
+    left?.actorKind === 'owner' ||
+    (left?.actorKind === 'agent' && left.actorAgentId !== askingAgentId);
+  if (left === null || !byLeader) {
+    return {
+      state: 'withdrawn',
+      note: 'Only your lead or the owner confirms; the card was moved by someone else',
+    };
+  }
+  return left.toStatus === 'inProgress'
+    ? { state: 'decided', decision: 'approved', note: null }
+    : { state: 'decided', decision: 'rejected', note: left.note };
+};

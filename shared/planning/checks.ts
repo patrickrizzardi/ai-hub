@@ -20,6 +20,10 @@ export const MIN_QUOTE_WORDS = 3;
 // The least an exit test's action can be: "run it" names no action anyone can repeat.
 export const MIN_ACTION_WORDS = 3;
 
+// The most recent messages a quote search reads: of the owner's messages holding the quote's longest
+// run of characters, only the newest this many are matched (server/modules/planning/checks.ts).
+export const QUOTE_CANDIDATES = 500;
+
 export const wordsIn = (text: string): number => text.split(/\s+/).filter(Boolean).length;
 
 const exactlyOne = (

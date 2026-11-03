@@ -9,8 +9,25 @@ import { TriggerPathSchema } from '../validation/Board';
  * database or a workspace), so a refusal names what is missing instead of failing a parse.
  */
 
-const Text = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(4000));
-const ShortText = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(300));
+// The longest a free-text field of an answer may be, and a short one (a title, a name).
+export const TEXT_MAX = 4000;
+export const SHORT_TEXT_MAX = 300;
+
+export const Text = v.pipe(v.string(), v.trim(), v.minLength(1, 'Required'), v.maxLength(TEXT_MAX));
+export const ShortText = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1, 'Required'),
+  v.maxLength(SHORT_TEXT_MAX),
+);
+
+// The list caps of the routing answers, named so the tool descriptions say the same numbers.
+export const DELIVERABLES_MAX = 20;
+export const AREAS_MAX = 100;
+export const AGENTS_MAX = 100;
+export const HARD_TO_UNDO_MAX = 50;
+export const UNKNOWNS_MAX = 30;
+export const SEARCHED_MAX = 20;
 
 export const workKinds = ['build', 'question', 'simulate', 'campaign'] as const;
 export type WorkKind = (typeof workKinds)[number];
@@ -30,7 +47,7 @@ const DeliverableSchema = v.strictObject({
 // R2: one deliverable, or several (which routes to strategic), or what is unclear about the
 // problem (which routes to strategic too). Exactly one of the two fields.
 export const ObjectiveAnswerSchema = v.strictObject({
-  deliverables: v.optional(v.pipe(v.array(DeliverableSchema), v.maxLength(20))),
+  deliverables: v.optional(v.pipe(v.array(DeliverableSchema), v.maxLength(DELIVERABLES_MAX))),
   unclear: v.optional(Text),
 });
 
@@ -60,9 +77,9 @@ export interface StoredIntent {
 export const AreasAnswerSchema = v.strictObject({
   areas: v.pipe(
     v.array(v.strictObject({ path: v.optional(TriggerPathSchema), system: v.optional(ShortText) })),
-    v.maxLength(100),
+    v.maxLength(AREAS_MAX),
   ),
-  agents: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(100)),
+  agents: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(AGENTS_MAX)),
 });
 
 export type AreasAnswer = v.InferOutput<typeof AreasAnswerSchema>;
@@ -75,7 +92,7 @@ export const HardToUndoAnswerSchema = v.strictObject({
   items: v.optional(
     v.pipe(
       v.array(v.strictObject({ what: Text, kind: v.picklist(hardToUndoKinds) })),
-      v.maxLength(50),
+      v.maxLength(HARD_TO_UNDO_MAX),
     ),
   ),
 });
@@ -95,11 +112,11 @@ export const UnknownsAnswerSchema = v.strictObject({
           question: Text,
           searched: v.pipe(
             v.array(v.strictObject({ where: v.picklist(searchPlaces), what: Text })),
-            v.maxLength(20),
+            v.maxLength(SEARCHED_MAX),
           ),
         }),
       ),
-      v.maxLength(30),
+      v.maxLength(UNKNOWNS_MAX),
     ),
   ),
 });
