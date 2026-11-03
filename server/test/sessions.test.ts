@@ -564,6 +564,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
+      sessionId,
       rows: await loadContextRows(forgedAgent, a.projectId),
     });
     expect(forged.context).toEqual([]);
@@ -574,6 +575,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
+      sessionId,
       rows: await loadContextRows(ownAgent, a.projectId),
     });
     expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);

@@ -103,8 +103,10 @@ Session.init(
       type: DataTypes.JSONB,
       allowNull: true,
     },
-    // work, consult or brief (migrations 37 and 39, shared/validation/Session.ts), written with the
-    // row; an approved back brief turns brief to work (sessions/dispatch.ts).
+    // work, consult, brief or accept (migrations 37, 39 and 68, shared/validation/Session.ts),
+    // written with the row; an approved back brief turns brief to work (sessions/dispatch.ts), and a
+    // card's backbrief moves a worker between work and accept (board/backbrief.ts). Every change
+    // after the row is written goes through sessions/modes.ts storeMode.
     mode: {
       type: DataTypes.TEXT,
       allowNull: false,

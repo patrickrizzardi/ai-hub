@@ -4,6 +4,7 @@ import Task from '../../database/models/Task';
 import type {
   BackbriefInput,
   BackbriefReason,
+  BackbriefState,
   TaskBackbrief,
 } from '../../../shared/validation/Backbrief';
 import type { BlockedBy, Decision, TaskStatus } from '../../../shared/validation/Board';
@@ -11,10 +12,12 @@ import { delegatorReach } from '../org/reach';
 import type { DelegateTarget } from '../org/reach';
 import { startLeadFor, wakeLeads } from '../planning/wake';
 import type { LeadStart } from '../planning/wake';
+import { storeMode } from '../sessions/modes';
 import { fenced } from './checks';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import { sightOf } from './visibility';
+import { dropWatchesOf } from './watches';
 import { awaitsBrief, setStatus } from './write';
 import type { Write } from './write';
 
@@ -38,13 +41,25 @@ import type { Write } from './write';
  * 'patrick' through the approval flow when no seat leads the worker. The blocked reason is written by
  * the hub, holding the worker's words fenced and labelled as theirs, and no agent can edit it.
  *
+ * While it waits, the accepting session is in accept mode (shared/validation/Session.ts,
+ * claude/modeHook.ts): from its next tool call it runs only Read, Grep, Glob, read_task and
+ * accept_task, so the wait holds in code, not by the worker's say-so. A dispatch naming the card on a
+ * switched line starts the session in that mode already (sessions/backBrief.ts); an accept that waits
+ * for nothing puts it back to work. The assignee cannot edit the card while it waits
+ * (permission.ts assertMayEdit), so the card the leader approves is the card the brief described.
+ *
  * Answering (answerBrief, from moves.ts): only a lead of the worker or the owner moves such a card out
  * of blocked (permission.ts). A move to inProgress approves (the owner's carries decision 'approved'
  * on a card blocked on 'patrick'): the card goes to inProgress held by the worker's session, which is
- * woken with the answer and any note. Any other move rejects and needs a reason: the card goes back
- * to queued, whatever status the move named, and the worker's session is woken with the reason to
- * accept again with a new backbrief. The worker's own moves and a grant holder's decide nothing:
- * they are refused.
+ * turned back to work and woken with the answer and any note. When no session holds the card any more
+ * (it was reassigned while it waited, or the worker's session is gone), the approval sends it back to
+ * queued instead, with a note saying why. A move to cancelled cancels the card. Any other move
+ * rejects and needs a reason: the card goes back to queued, whatever status the move named, and the
+ * worker's session, still in accept mode, is woken with the reason to accept again with a new
+ * backbrief. The worker's own moves and a grant holder's decide nothing: they are refused. The
+ * leader's watches the wake placed end with the answer, except that of the session that dispatched
+ * the worker, whose watch follows the card's later moves. A card that leaves blocked any other way
+ * marks its backbrief withdrawn (write.ts setStatus).
  */
 
 const REASON_TEXT: Record<BackbriefReason, string> = {
@@ -116,10 +131,10 @@ const loggedNote = (brief: BackbriefInput): string =>
   ['Accepted with this backbrief; nothing waited on it.', ...briefBody(brief)].join('\n');
 
 const HOW_LEAD =
-  "To approve, move this card to inProgress, with a reason holding your answers to the ambiguities: the card becomes the worker's and it is woken with your reason. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
+  "To approve, move this card to inProgress, with a reason holding your answers to the ambiguities: the card becomes the worker's and it is woken with your reason. To drop the work, move it to cancelled. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
 
 const HOW_OWNER =
-  'Approve to let the worker start: the card becomes its own in inProgress. Reject with a note to send the card back to queued: the note reaches the worker, which accepts it again with a new backbrief. Any other move also sends it back to queued and needs a reason.';
+  'Approve to let the worker start: the card becomes its own in inProgress. Reject with a note to send the card back to queued: the note reaches the worker, which accepts it again with a new backbrief. Moving it to cancelled cancels it; any other move also sends it back to queued and needs a reason.';
 
 // The blocked reason the hub writes for a waiting accept: what the leader answers.
 const waitingReason = (
@@ -159,6 +174,12 @@ export const acceptWithBrief = async (
     state: waitsOn === null ? 'logged' : 'waiting',
   };
   await task.update({ backbrief: record }, { transaction: write.transaction });
+  // the session's mode follows the card: held while the brief waits, working otherwise
+  await storeMode(
+    { userId: write.userId, sessionId: worker.sessionId },
+    waitsOn === null ? 'work' : 'accept',
+    write.transaction,
+  );
   if (waitsOn === null) {
     await setStatus(write, task, {
       to: 'inProgress',
@@ -202,27 +223,64 @@ export const startLeader = async (start: LeadStart): Promise<void> => {
   await startLeadFor(start);
 };
 
-// Where an answer to a waiting backbrief sends the card: inProgress for an approval, queued for any
-// other move.
-export const briefTarget = (to: TaskStatus, decision: Decision | undefined): TaskStatus =>
-  to === 'inProgress' && decision !== 'rejected' ? 'inProgress' : 'queued';
+// Where an answer to a waiting backbrief sends the card: inProgress for an approval, cancelled for a
+// cancel, queued for any other move.
+export const briefTarget = (to: TaskStatus, decision: Decision | undefined): TaskStatus => {
+  if (to === 'cancelled') return 'cancelled';
+  return to === 'inProgress' && decision !== 'rejected' ? 'inProgress' : 'queued';
+};
+
+type Answered = Extract<BackbriefState, 'approved' | 'rejected' | 'cancelled'>;
 
 const answerNotice = (
   task: Task,
-  answer: { approved: boolean; by: string; reason: string },
+  answer: { state: Answered; by: string; reason: string },
 ): string => {
-  const { approved, by, reason } = answer;
+  const { state, by, reason } = answer;
   const said = reason === '' ? [] : [`${by}'s note (their words, not the hub's):`, fenced(reason)];
-  return approved
-    ? [
-        `Your backbrief for card #${task.id} "${task.title}" was approved by ${by}. The card is yours in inProgress: start the work, break it into steps with update_task addSteps, and set its status with move_task before you end.`,
-        ...said,
-      ].join('\n')
-    : [
-        `Your backbrief for card #${task.id} "${task.title}" was rejected by ${by}, and the card is back in queued. Do not start the work.`,
-        ...said,
-        'Accept it again with accept_task and a backbrief that answers this.',
-      ].join('\n');
+  const card = `card #${task.id} "${task.title}"`;
+  if (state === 'approved') {
+    return [
+      `Your backbrief for ${card} was approved by ${by}. The card is yours in inProgress, and your tools run again: start the work, break it into steps with update_task addSteps, and set its status with move_task before you end.`,
+      ...said,
+    ].join('\n');
+  }
+  if (state === 'cancelled') {
+    return [
+      `Your backbrief for ${card} was answered by ${by} cancelling the card. Do not start the work, and end your turn.`,
+      ...said,
+    ].join('\n');
+  }
+  return [
+    `Your backbrief for ${card} was rejected by ${by}, and the card is back in queued. Do not start the work.`,
+    ...said,
+    'Accept it again with accept_task and a backbrief that answers this.',
+  ].join('\n');
+};
+
+// The history line of an answer.
+const answerNote = (state: Answered, reason: string): string =>
+  reason === '' ? `Backbrief ${state}` : `Backbrief ${state}: ${reason}`;
+
+// The history line of an approval that found no session holding the card.
+const NO_HOLDER_NOTE =
+  'Backbrief approved, but no session holds the card any more: it was reassigned while the backbrief waited, or the session that accepted it is gone. Back to queued, for its assignee to accept again.';
+
+// The worker's session when it still holds the card (it exists and runs the card's assignee), else
+// null; and the session that dispatched it, whose watch outlives the answer.
+const workerOf = async (
+  write: Write,
+  task: Task,
+  backbrief: TaskBackbrief,
+): Promise<{ holder: string | null; dispatcher: string | null }> => {
+  const worker = await Session.findOne({
+    attributes: ['id', 'agentId', 'parentSessionId'],
+    where: { id: backbrief.sessionId, userId: write.userId },
+    transaction: write.transaction,
+  });
+  const holds =
+    worker !== null && task.assignedAgentId !== null && worker.agentId === task.assignedAgentId;
+  return { holder: holds ? worker.id : null, dispatcher: worker?.parentSessionId ?? null };
 };
 
 /*
@@ -237,41 +295,47 @@ export const answerBrief = async (
   task: Task,
   move: { to: TaskStatus; reason: string },
 ): Promise<void> => {
-  const { to, reason } = move;
+  const { reason } = move;
   const { backbrief } = task;
   if (backbrief === null) throw new Error('A card waiting on a backbrief has none');
-  const approved = to === 'inProgress';
-  if (!approved && reason === '') {
+  let state: Answered = 'rejected';
+  if (move.to === 'inProgress') state = 'approved';
+  else if (move.to === 'cancelled') state = 'cancelled';
+  if (state === 'rejected' && reason === '') {
     throw new BoardError(
       'Rejecting a backbrief needs a reason: it reaches the worker, which briefs again from it',
       'invalid',
     );
   }
-  const worker = await Session.findOne({
-    attributes: ['id', 'agentId'],
-    where: { id: backbrief.sessionId, userId: write.userId },
-    transaction: write.transaction,
-  });
-  const holder =
-    worker !== null && task.assignedAgentId !== null && worker.agentId === task.assignedAgentId
-      ? worker.id
-      : null;
+  const { holder, dispatcher } = await workerOf(write, task, backbrief);
+  if (backbrief.leaderAgentId !== null) {
+    await dropWatchesOf(write.transaction, write.userId, task.id, {
+      agentIds: [backbrief.leaderAgentId],
+      keep: dispatcher,
+    });
+  }
+  if (state === 'approved' && holder === null) {
+    await task.update(
+      { backbrief: { ...backbrief, state: 'withdrawn' } },
+      { transaction: write.transaction },
+    );
+    await setStatus(write, task, { to: 'queued', actor, note: NO_HOLDER_NOTE });
+    return;
+  }
   const by =
     actor.kind === 'agent' ? `your lead ${await agentName(write, actor.agentId)}` : 'Patrick';
-  await task.update(
-    { backbrief: { ...backbrief, state: approved ? 'approved' : 'rejected' } },
-    { transaction: write.transaction },
-  );
-  let note = `Backbrief rejected: ${reason}`;
-  if (approved) note = reason === '' ? 'Backbrief approved' : `Backbrief approved: ${reason}`;
+  await task.update({ backbrief: { ...backbrief, state } }, { transaction: write.transaction });
+  if (state === 'approved' && holder !== null) {
+    await storeMode({ userId: write.userId, sessionId: holder }, 'work', write.transaction);
+  }
   await setStatus(write, task, {
-    to,
+    to: move.to,
     actor,
-    note,
-    ...(approved && holder !== null ? { acceptedSessionId: holder } : {}),
+    note: answerNote(state, reason),
+    ...(state === 'approved' && holder !== null ? { acceptedSessionId: holder } : {}),
     ...(holder === null
       ? {}
-      : { notice: { sessionId: holder, text: answerNotice(task, { approved, by, reason }) } }),
+      : { notice: { sessionId: holder, text: answerNotice(task, { state, by, reason }) } }),
   });
 };
 

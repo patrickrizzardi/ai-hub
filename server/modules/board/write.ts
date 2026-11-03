@@ -278,6 +278,14 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
       }
     : {};
 
+// A card leaving blocked while its backbrief still waits (backbrief.ts answers it before the move,
+// so a wait still open here ended some other way): the backbrief is marked withdrawn, so nothing
+// reads the card as waiting on its leader once it is not blocked.
+const withdrawnBrief = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
+  to !== 'blocked' && task.backbrief?.state === 'waiting'
+    ? { backbrief: { ...task.backbrief, state: 'withdrawn' } }
+    : {};
+
 // Moves a locked card to a status, writing its history line; bumps the version.
 export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
   const { to, actor, note } = change;
@@ -299,6 +307,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
       // a card someone moved has been decided about: the hub no longer queues it (migration 64)
       queueWhenReady: false,
+      ...withdrawnBrief(task, to),
     },
     { transaction: write.transaction },
   );

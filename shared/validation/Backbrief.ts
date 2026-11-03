@@ -43,9 +43,18 @@ export type BackbriefInput = v.InferOutput<typeof BackbriefInputSchema>;
 // Why an accept waited for the leader: the delegate line's back brief switch, the card's high-risk
 // mark, a non-empty ambiguity list.
 export const backbriefReasons = ['line', 'highRisk', 'ambiguities'] as const;
-// logged: nothing waited; waiting: the card is blocked on the leader's answer; approved, rejected:
-// the leader answered
-export const backbriefStates = ['logged', 'waiting', 'approved', 'rejected'] as const;
+// logged: nothing waited; waiting: the card is blocked on the leader's answer; approved, rejected,
+// cancelled: the leader answered (cancelled: by cancelling the card); withdrawn: the wait ended with
+// no answer reaching a worker (the card left blocked some other way, or was approved when no session
+// held it any more)
+export const backbriefStates = [
+  'logged',
+  'waiting',
+  'approved',
+  'rejected',
+  'cancelled',
+  'withdrawn',
+] as const;
 
 export type BackbriefReason = (typeof backbriefReasons)[number];
 export type BackbriefState = (typeof backbriefStates)[number];

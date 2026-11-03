@@ -63,9 +63,9 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto
  *
  * A delegate line whose back brief switch is on starts the agent in brief mode, and a send to it
  * is an approval or an addendum (backBrief.ts), unless the dispatch names the queued card that is
- * the agent's work (taskId): then it starts in work mode, and the card's accept carries the backbrief
- * and its wait for the leader (board/backbrief.ts). The card must be one the caller sees, queued and
- * assigned to the agent dispatched.
+ * the agent's work (taskId): then it starts in accept mode, able only to read and accept the card,
+ * and the card's accept carries the backbrief and its wait for the leader (board/backbrief.ts). The
+ * card must be one the caller sees, queued and assigned to the agent dispatched.
  *
  * consult works the same way along consult lines, drawn in either direction: a new consultant may be
  * asked only of a definition the caller's seat has a consult line with, and runs as a read-only
@@ -350,11 +350,8 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
     });
     if (problem !== null) throw new HubToolError(problem);
   }
-  // card work: the accept carries the backbrief, so the session starts in work mode
-  const { text, mode, title } = briefedStart(
-    seat.backBrief && request.taskId === null,
-    request.text,
-  );
+  // card work: the accept carries the backbrief, so a switched line starts it in accept mode
+  const { text, mode, title } = briefedStart(seat.backBrief, request.text, request.taskId !== null);
   return {
     input: {
       userId: caller.userId,
@@ -588,7 +585,7 @@ const createStatus =
           userId: caller.userId,
           parentSessionId: caller.sessionId,
           [Op.or]: [
-            { mode: ['work', 'brief'], agentId: agentIds(delegates) },
+            { mode: ['work', 'brief', 'accept'], agentId: agentIds(delegates) },
             { mode: 'consult', agentId: agentIds(consultants) },
           ],
         },

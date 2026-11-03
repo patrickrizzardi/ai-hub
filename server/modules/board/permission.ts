@@ -32,8 +32,9 @@ import type { Write } from './write';
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
  * another agent's behalf. A refused move answers 409 with the card as it is.
  *
- * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee, its
- * lead, the agent that created it, or an agent holding a grant on its current status. Seeing a card
+ * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee (not
+ * while the card waits on its leader's answer to the assignee's backbrief), its lead, the agent that
+ * created it, or an agent holding a grant on its current status. Seeing a card
  * (visibility.ts) is wider than either: a dependency of your card is visible and not yours to edit.
  *
  * The card's assignee and dependencies decide who may move it and when, so an agent changes them
@@ -156,11 +157,22 @@ export const assertMoveAllowed = async (
 };
 
 // Whether an agent that sees the card may change it: its assignee, its lead, its creator, or a
-// holder of a grant on its current status.
+// holder of a grant on its current status. Never its assignee while the card waits on the leader's
+// answer to the assignee's backbrief, so the card the leader approves is the card the brief
+// described.
 export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task): Promise<void> => {
   if (actor.kind === 'owner') return;
   const { agentId } = actor;
-  if (task.assignedAgentId === agentId) return;
+  if (task.assignedAgentId === agentId) {
+    if (awaitsBrief(task)) {
+      return refusal(
+        write,
+        task,
+        `card #${task.id} waits on your leader's answer to your backbrief, so you cannot change it until it is answered`,
+      );
+    }
+    return;
+  }
   if (await isLead(write.userId, agentId, task)) return;
   if (await holdsGrant(write, agentId, task.status)) return;
   if (await createdBy(write, agentId, task)) return;

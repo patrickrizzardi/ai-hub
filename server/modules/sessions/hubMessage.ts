@@ -256,7 +256,7 @@ const CONFIRM_HOW =
 // How a lead answers a worker's backbrief, in the opening message of a session the hub starts for
 // the lead and in the wake of one it resumes or finds running.
 const BACKBRIEF_HOW =
-  "read_task shows the card whole, its blocked reason holding the backbrief as the hub stored it, in the worker's own words. To approve, move the card to inProgress, with a reason holding your answers to the ambiguities it lists: the card becomes the worker's and the worker is woken with your reason. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
+  "read_task shows the card whole, its blocked reason holding the backbrief as the hub stored it, in the worker's own words. To approve, move the card to inProgress, with a reason holding your answers to the ambiguities it lists: the card becomes the worker's and the worker is woken with your reason. To drop the work, move it to cancelled. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
 
 const confirmLineText = (line: BoardWakeLine): Array<string> => {
   if (line.kind !== 'moved') return [];

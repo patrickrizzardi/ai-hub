@@ -27,6 +27,7 @@ import { startInterrupted } from './startInterrupted';
 import { buildRunOptions } from './runOptions';
 import { noting } from './noting';
 import type { Emit } from './noting';
+import { storeMode } from './modes';
 import { noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
 import { deliver, holdNudge, holdSession, runningTurn, sendInto, stopTurn } from './turns';
@@ -137,13 +138,14 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * running session on the next message it is handed, and the hub tools it is served change with it.
  *
  * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
- * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
+ * turn starts under the stored mode, and its tool calls follow a change made while it runs
+ * (modes.ts, board/backbrief.ts). A consult session, one an agent asked through consult_agent, is
  * read-only (runOptions.ts), gets no hub tools and no text about its own lines, since it can use
  * neither. A brief session, a delegate writing its back brief (hubOps.ts), gets both like a work
  * session, and the mode hook refuses its hub tools until it is approved. The approval is the one
- * change of mode: a message to a continued session can carry the mode it switches to, which is
- * stored, in the session's order, before the turn that message starts is built; a turn already
- * running keeps the mode it started with. Each turn's mode is noted for its report (reports.ts).
+ * change of mode a message makes: a message to a continued session can carry the mode it switches
+ * to, which is stored (modes.ts storeMode), in the session's order, before the turn that message
+ * starts is built. Each turn's starting mode is noted for its report (reports.ts).
  *
  * A hub message (sendHubMessage: a wake-up, a question, a hand-over's note or take-back) goes
  * through the session's inbox when its hub tools were built in this process (inbox.ts), and
@@ -482,7 +484,13 @@ const startSession = async (
         runner,
         picker,
       );
-  const options = buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode, rows });
+  const options = buildRunOptions(agent, cwd, title, {
+    hubTools,
+    lineContext,
+    mode,
+    sessionId: id,
+    rows,
+  });
   const rules = await loadRelevanceRules(agent, projectId);
   await Session.create({
     id,
@@ -570,10 +578,7 @@ const continueSession = async (
     // checked now so a session that cannot run is refused before anything is sent; the folder a
     // turn actually runs in is worked out again when the turn is prepared (below)
     if ((await sessionCwd(userId, agentId, session)) === null) throw gone();
-    if (mode !== undefined && mode !== session.mode) {
-      await session.update({ mode });
-      publishSessionUpdated(userId, session.id);
-    }
+    if (mode !== undefined) await storeMode({ userId, sessionId: session.id }, mode);
     // a message to a retired session brings it back (sessionEdit.ts); updatedAt stays the last activity
     if (session.retired) {
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
@@ -622,10 +627,11 @@ const continueSession = async (
                   picker,
                 ),
             lineContext,
-            mode: session.mode,
+            mode: current.mode,
+            sessionId: session.id,
             rows: turnRows,
           }),
-          mode: session.mode,
+          mode: current.mode,
           emit,
           scratch: current.noProject,
         },

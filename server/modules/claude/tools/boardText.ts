@@ -135,6 +135,8 @@ const BRIEF_STATE: Record<NonNullable<TaskDetailView['backbrief']>['state'], str
   waiting: "waiting for the leader's answer, the card blocked on them",
   approved: 'approved by the leader',
   rejected: 'rejected by the leader, the card sent back to queued',
+  cancelled: 'answered by the leader cancelling the card',
+  withdrawn: 'withdrawn, the card left the wait with no answer reaching its worker',
 };
 
 // The card's latest backbrief, the worker's words fenced and labelled as theirs (read_task).

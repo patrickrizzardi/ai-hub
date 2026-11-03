@@ -19,16 +19,22 @@ export const LibraryItemSchema = v.object({
 export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
 
 /*
- * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
- * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
- * Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
+ * What a session may do (migrations 37, 39 and 68). work: whatever its agent's tools allow.
+ * consult: a read-only consultant another agent asked through consult_agent, which runs only Read,
+ * Grep and Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
  * scratch folder, mounted the same way), and has no hub tools (server/modules/claude/modeHook.ts).
  * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
  * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
  * tools are served but refused) until its dispatcher approves, which turns it to work.
- * Set when the session starts and kept on every later run; the approval is the one change.
+ * accept: a worker whose card waits on its leader's answer to the backbrief it accepts the card
+ * with (server/modules/board/backbrief.ts): only Read, Grep, Glob, read_task and accept_task run
+ * (the same hook, the project writable) until the leader approves, which turns it to work. A
+ * dispatch naming the card on a switched line starts the session in it, an accept that waits puts
+ * the accepting session in it, and a rejection leaves it there to brief again.
+ * Set when the session starts; a back brief's approval and a card's backbrief are the changes, and
+ * a change holds the session from its next tool call, mid-run included.
  */
-export const sessionModes = ['work', 'consult', 'brief'] as const;
+export const sessionModes = ['work', 'consult', 'brief', 'accept'] as const;
 
 export const SessionModeSchema = v.picklist(sessionModes);
 
@@ -155,8 +161,9 @@ export type SessionCreationAttributes = Optional<
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
  *                 with its hub tools and gets its reports
- *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
- *                 dispatcher to approve its back brief
+ *  - mode         work, consult, brief or accept (above). A brief session that is idle is waiting
+ *                 for its dispatcher to approve its back brief; an accept session, for its card's
+ *                 backbrief to be answered or for it to accept the card
  *
  * A session's library (its agent's definition, ALWAYS rules, runbook lines and org chart text) is
  * never out of date: the CLI replays the system prompt a session started with, so each message the

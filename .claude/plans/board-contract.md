@@ -209,19 +209,32 @@ one of these holds:
   the worker's dispatcher when it is the leader's, else its latest work session in the card's
   project, resumed, else a new session the hub starts there, each watching the card), or
   `blockedBy: patrick` when no seat leads the worker. The blocked reason is the hub's, holding the
-  worker's words fenced and labelled as theirs; no agent edits it.
+  worker's words fenced and labelled as theirs; no agent edits it, and the assignee edits nothing on
+  the card while it waits.
+- **The wait holds in code:** while the backbrief waits, the accepting session is in `accept` mode:
+  from its next tool call, mid-run included, only Read, Grep, Glob, `read_task` and `accept_task`
+  run, every other tool (writes, commands, `dispatch_agent`, the other board tools) refused by the
+  hub. An accept that waits for nothing returns the session to work.
 - **The answer:** only a lead of the assignee (never the assignee, never a grant holder) or the
   owner moves a waiting card out of blocked. A move to inProgress approves (the owner's carries
   `decision: approved` on a card blocked on patrick): the card goes to inProgress held by the
   worker's session (`acceptedSessionId`), under the dependency gate, and that session is sent a
-  hub message with the approval and any reason given. Any other move rejects (the owner's
-  `decision: rejected` included), needs a reason (400 without one), and sends the card to queued
-  whatever status it named; the worker's session is sent the reason and accepts again with a new
-  backbrief. The history line reads `Backbrief approved[: reason]` or `Backbrief rejected: reason`.
+  hub message with the approval and any reason given, and is returned to work. When no session
+  holds the card any more (reassigned while it waited, or the worker's session gone), the approval
+  sends it to queued instead, with a history line saying why, and the backbrief reads `withdrawn`. A
+  move to cancelled cancels the card (backbrief `cancelled`). Any other move rejects (the owner's
+  `decision: rejected`, the Inbox Reject, included), needs a reason (400 without one), and sends the
+  card to queued whatever status it named; the worker's session, still in accept mode, is sent the
+  reason and accepts again with a new backbrief. The history line reads `Backbrief approved[:
+reason]`, `Backbrief cancelled[: reason]` or `Backbrief rejected: reason`. The leader's watches the
+  wake placed end with the answer, except the watch of the session that dispatched the worker. A card
+  that leaves blocked any other way marks its backbrief `withdrawn`.
 - **Dispatch for card work:** `dispatch_agent` with `taskId` (a card the caller sees, queued and
-  assigned to the agent dispatched; refused otherwise) starts the agent in work mode on a line with
-  the switch on, since its accept carries the gate. Without `taskId`, a switched line starts a
-  read-only back brief session as before.
+  assigned to the agent dispatched; refused otherwise) starts no back brief session, since its
+  accept carries the gate: on a line with the switch on the agent starts in `accept` mode, so it can
+  only read and accept until its backbrief is approved; on any other line in work mode. `approve`
+  on a send to an accept session is refused: the card's move is the answer. Without `taskId`, a
+  switched line starts a read-only back brief session as before.
 
 **Acceptance check runs**
 

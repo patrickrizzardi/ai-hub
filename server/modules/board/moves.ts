@@ -63,8 +63,8 @@ import { assertSees } from './visibility';
  *
  * acceptTask is the one way an agent starts a queued card, carrying the worker's backbrief, which
  * may make the card wait, blocked, on the worker's leader (backbrief.ts). A lead's or the owner's
- * move of a card waiting so answers the backbrief: inProgress approves, anything else sends the card
- * back to queued. Accepting and an assignee's unblocking of its own blocked card record the acting
+ * move of a card waiting so answers the backbrief: inProgress approves, cancelled cancels, anything
+ * else sends the card back to queued. Accepting and an assignee's unblocking of its own blocked card record the acting
  * session on the card (acceptedSessionId); leaving inProgress clears it (write.ts setStatus). Two
  * sessions of one agent accepting at once queue on the card's row lock, and the second finds it
  * inProgress (or blocked on its leader) and is refused with 409.
@@ -203,8 +203,8 @@ const startedChecks = async (
 };
 
 // A lead's or the owner's move of a card waiting on their answer to its worker's backbrief answers
-// it (backbrief.ts): an approval into inProgress, under the dependency gate, or a rejection to
-// queued. True when it did.
+// it (backbrief.ts): an approval into inProgress, under the dependency gate, a cancel, or a rejection
+// to queued. True when it did.
 const answeredBrief = async (
   write: Write,
   actor: MoveActor,

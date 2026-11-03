@@ -79,8 +79,9 @@ const BOARD_TOOLS = [
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
-// A backbrief that makes nothing wait (no ambiguities, and no line here asks for one; a high-risk card's accept waits for the lead's approval); the backbrief
-// gate is backbrief.test.ts's.
+// A backbrief that makes nothing wait on its own: no ambiguities, and no line here asks for one. A
+// high-risk card's accept still waits for the lead, who approves it where a test needs it. The
+// backbrief gate itself is backbrief.test.ts's.
 const BRIEF = { confirmation: 'Build it', backbrief: 'Write it, then test it', ambiguities: [] };
 
 const toolsOf =

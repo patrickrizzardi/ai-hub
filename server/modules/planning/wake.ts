@@ -70,8 +70,8 @@ export const wakeLeads = async (
   }
   const latest = await Session.findOne({
     attributes: ['id'],
-    // only a work session can act on the card: a consult session has no hub tools and a brief one
-    // is refused them until approved
+    // only a work session can act on the card: a consult session has no hub tools, and a brief or
+    // accept one is refused move_task until approved
     where: { userId: caller.userId, agentId: nearest, projectId, mode: 'work' },
     order: [
       ['updatedAt', 'DESC'],
@@ -93,12 +93,9 @@ export const endLeadWatches = async (
   taskId: number,
 ): Promise<void> => {
   const { write, caller } = ctx;
-  await dropWatchesOf(
-    write.transaction,
-    caller.userId,
-    taskId,
-    await leadsOf(caller.userId, caller.agentId),
-  );
+  await dropWatchesOf(write.transaction, caller.userId, taskId, {
+    agentIds: await leadsOf(caller.userId, caller.agentId),
+  });
 };
 
 // What a card waits on its lead for, which the opening message of a started session names: a

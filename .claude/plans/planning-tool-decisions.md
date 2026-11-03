@@ -235,9 +235,11 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   The leader checks them before work starts when its delegate line has the back brief switch on, the
   card is high-risk or the ambiguity list is not empty; otherwise they are logged and work starts. No
   card is required: a switched-on line waits at accept for card work and at dispatch for card-less
-  work, so a dispatch naming its card starts no read-only back brief session. The leader's move to
-  inProgress approves and hands the card to the worker; any other move rejects it back to queued with
-  a reason, and the worker briefs again.
+  work, so a dispatch naming its card starts no back brief session. The wait is enforced, not
+  requested: while it lasts the worker's session can only read and accept the card (a switched
+  line's card dispatch starts it so), and the worker cannot edit the card. The leader's move to
+  inProgress approves and hands the card to the worker, whose tools run again; a move to cancelled
+  cancels it; any other move rejects it back to queued with a reason, and the worker briefs again.
 - **Acceptance checks the worker can't touch.** The plan sets the checks that prove a card done
   before work starts (O10: a command the hub runs, or a human look the owner approves), and a
   reviewer grades the checks themselves for strength. They are stored on the card, where only a lead

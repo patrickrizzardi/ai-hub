@@ -77,8 +77,10 @@ import {
  * or the ambiguity list is not empty, the accept waits: the hub moves the card to blocked on the
  * leader (on 'patrick' when no seat leads the worker). Then a move to inProgress by a lead of the
  * assignee, or the owner's (with decision 'approved' on a card blocked on 'patrick'), approves and
- * hands the card to the worker's session; any other move by them rejects, needs a reason, and
- * sends the card to queued whatever status it named. No other agent moves it out of blocked.
+ * hands the card to the worker's session (or, when none holds it any more, sends it to queued with
+ * a note); a move to cancelled cancels it; any other move by them rejects, needs a reason, and
+ * sends the card to queued whatever status it named. No other agent moves it out of blocked, and
+ * its assignee cannot edit it meanwhile.
  *
  * The plan record (migration 62): a plan has a level, a style and a rigor, a parent plan and the
  * plan it supersedes (each one of the user's plans, never itself, and never one that leads back to
