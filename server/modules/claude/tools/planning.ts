@@ -334,8 +334,9 @@ export const planStatusTool = (
 ): ReturnType<typeof tool<typeof statusInput>> =>
   tool('plan_status', PLAN_STATUS_DESCRIPTION, statusInput, async ({ planSessionId }) => {
     try {
-      if (planSessionId !== undefined)
+      if (planSessionId !== undefined) {
         return stepText(await ops.planStatus(planSessionId), holdsAbandon);
+      }
       const sessions = await ops.planList();
       return toolText(
         sessions.length === 0
