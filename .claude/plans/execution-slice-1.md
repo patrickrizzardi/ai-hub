@@ -176,6 +176,42 @@ run settles a card that left and re-entered needsReview; the 20 sequential write
 Exit: commits carrying `Plan-Phase: execution-slice-1#3`; `bun run validate`, `bun run test` and
 `bun run test:migrations` pass.
 
+## Phase 3b: phase 3 review fixes
+
+From the phase 3 reviews (security, code, migration, visual; findings in this phase's first
+commit).
+
+1. **Blocker, the hub never follows a path the worker can swap.** Producer: the hub process reads
+   the worker-writable workspace by path (`git add --all` follows a symlinked parent swapped in
+   mid-walk; `dependencyFolders` checks `node_modules` once and every later check's bwrap binds it by
+   path, so a worker that swaps it for a symlink during check 1 mounts any hub-readable directory into
+   check 2; `.git/info` as a symlink is followed). One fix at the producer: the snapshot (name the
+   tree, `checkout-index` it, copy the ignored dependency folders with links preserved, read the
+   exclude file) runs inside a bwrap sandbox that binds only the workspace read-only and the scratch
+   directory read-write, so any link resolves inside that view. Checks then bind only the snapshot;
+   nothing from the live workspace is bound into a check. Drop the `node_modules` realpath gate and the
+   `O_NOFOLLOW` exclude read it replaces, and remove item 6 from the parked entry it closes. Tests
+   (High): a `node_modules` swapped for a symlink after the snapshot reaches no check; a symlink inside
+   the tree or dependency folder to a path outside the workspace resolves to nothing outside it; a
+   `.git/info` symlink has no effect.
+2. **Visual proof.** Re-shoot the waiting block for a card blocked by an agent session with a note
+   after the block move (desktop and about 400 px), showing "Open the session" still linked.
+3. The `move_task`, `update_task` and O10 text say a check runs on a copy of the project's files with
+   no git history, so a check that runs git fails.
+4. `shared/validation/Board.ts` REST header: say what is refused and when (checked cards on PATCH),
+   matching `board-contract.md`.
+5. Scratch copies left by a crash are swept at boot (or the snapshot lives under the workspace
+   scratch root that `sweepScratch` already clears).
+6. A failed result write logs the error message only, never the query parameters (output tails).
+7. `hubBlock`'s tag stripping also removes an unclosed `</hub-message` / `<hub-message` fragment.
+
+Parked, added to the existing phase 3 entry: tests for the settle-failure retry, the needsReview
+note, the PATCH exitTest fix and the `started` gate; the synchronous delete of a large copy; a
+planned card skipping the attachment check; checks still running after the owner detaches the agent;
+multi-line check text flattened in the history line.
+
+Exit: commits carrying `Plan-Phase: execution-slice-1#3b`; `bun run validate` and `bun run test` pass.
+
 ## Phase 4: backbrief at accept
 
 Decided by the owner: no card requirement; a switched-on delegate line always waits for the leader,
