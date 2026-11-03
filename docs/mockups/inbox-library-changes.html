@@ -451,6 +451,19 @@
         color: var(--warn);
         background: var(--warn-soft);
       }
+      .kind.lesson {
+        color: var(--ok);
+        background: var(--ok-soft);
+      }
+      .lchip {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 8px;
+        color: var(--prose);
+        font-size: 13.5px;
+        line-height: 1.55;
+      }
       .qlinks {
         display: grid;
         gap: 4px;
@@ -592,6 +605,20 @@
         font: 500 13px/1.2 var(--sans);
         color: var(--dim);
         letter-spacing: 0;
+      }
+      .lsec {
+        gap: 6px;
+      }
+      .lsec + .lsec {
+        border-top: 1px solid var(--line-strong);
+        padding-top: 16px;
+      }
+      .lsec .sh {
+        min-height: 0;
+      }
+      .lsec .sh h2 {
+        font: 600 14.5px/1.3 var(--sans);
+        color: var(--fg);
       }
       .sh .pm {
         font: 11.5px/1 var(--mono);
@@ -1733,6 +1760,76 @@
               ].join('\n'),
             },
           },
+          {
+            id: 'l1',
+            kind: 'lesson',
+            proposer: 'executor',
+            writtenBy: 'executor',
+            reviewedBy: 'Chief of Staff',
+            age: '3h',
+            ago: '3 hours ago',
+            unread: true,
+            status: 'open',
+            stale: false,
+            class: 'Tests over the 1 s limit get a raised timeout instead of a faster setup',
+            cause:
+              'The executor met a slow beforeAll and reached for a timeout argument because nothing in its brief said the limit is fixed.',
+            appliesWhen: 'Any phase that adds or edits a test file in the server suite.',
+            changeTargetKind: 'rule',
+            changeTarget: 'Running checks: say a slow test is fixed by less setup, never more time',
+            endState: 'The rule names the fix and the executor brief links it.',
+            cost: 'Two fix rounds on plan P-4.',
+            fromPlan: { id: 'P-4', title: 'Planning foundation' },
+            card: 'X-12',
+          },
+          {
+            id: 'l2',
+            kind: 'lesson',
+            proposer: 'Frontend Coder',
+            writtenBy: 'Frontend Coder',
+            reviewedBy: 'you',
+            age: '1d',
+            ago: 'yesterday',
+            unread: false,
+            status: 'open',
+            stale: true,
+            class: 'A backend landing leaves the running hub on old server code',
+            cause:
+              'The server has no watch mode, so a fast-forward to main changes the code but not the running process, and the hot-reloaded client meets an old API.',
+            appliesWhen: 'Any landing that touches server code while the hub is running.',
+            changeTargetKind: 'check',
+            changeTarget: 'The landing step restarts the server container when server files changed',
+            endState: 'A landing that touches server code ends with a healthy restarted server.',
+            cost: null,
+            fromPlan: { id: 'P-3', title: 'Library board tab' },
+            card: null,
+          },
+          {
+            id: 'l3',
+            kind: 'lesson',
+            proposer: 'Doc Reviewer',
+            writtenBy: 'Doc Reviewer',
+            reviewedBy: 'Chief of Staff',
+            age: '2d',
+            ago: '2 days ago',
+            unread: false,
+            status: 'dismissed',
+            stale: false,
+            class: 'Mockups lose a brief requirement before they reach the decisions doc',
+            cause:
+              'The brief lists its requirements in prose, and the mockup pass copies the ones that are easy to draw and skips the rest.',
+            appliesWhen: 'Any plan whose brief names a screen and a decisions doc.',
+            changeTargetKind: 'planQuestion',
+            changeTarget: 'Ask: does every brief requirement appear in the decisions doc?',
+            endState: 'The planning question list carries it.',
+            cost: 'One polish phase on plan P-2.',
+            fromPlan: { id: 'P-2', title: 'Task board' },
+            card: 'TF-3',
+            decision: {
+              when: 'yesterday',
+              note: 'Covered by the reconcile step already; no new question needed.',
+            },
+          },
         ];
 
         var state = {
@@ -2249,6 +2346,9 @@
             approval: open.filter(function (i) {
               return i.kind === 'approval';
             }).length,
+            lesson: open.filter(function (i) {
+              return i.kind === 'lesson';
+            }).length,
             plan: 0,
           };
         }
@@ -2271,11 +2371,14 @@
                 ? '<span class="bad">Rejected ' + esc(decidedWhen(it)) + '</span>'
                 : '');
           } else {
-            title = it.title;
+            title = it.kind === 'lesson' ? it.class : it.title;
             m =
               '<span>' +
-              esc(it.meta) +
+              esc(it.kind === 'lesson' ? targetWord(it) + ' · ' + it.changeTarget : it.meta) +
               '</span>' +
+              (it.status === 'dismissed'
+                ? '<span class="bad">Dismissed ' + esc(decidedWhen(it)) + '</span>'
+                : '') +
               (it.status === 'approved'
                 ? '<span class="ok">Approved ' + esc(decidedWhen(it)) + '</span>'
                 : '') +
@@ -2312,6 +2415,17 @@
             '</span></button>'
           );
         }
+        var TARGET_WORDS = {
+          planQuestion: 'planning question',
+          rule: 'rule',
+          runbook: 'runbook',
+          agent: 'agent',
+          tool: 'tool',
+          check: 'check',
+        };
+        function targetWord(it) {
+          return TARGET_WORDS[it.changeTargetKind];
+        }
         function decidedWhen(it) {
           return it.decision && it.decision.when ? it.decision.when : '';
         }
@@ -2330,6 +2444,7 @@
             ['change', 'Changes'],
             ['review', 'Reviews'],
             ['approval', 'Approvals'],
+            ['lesson', 'Lessons'],
             ['plan', 'Plans'],
           ];
           var html =
@@ -2424,6 +2539,17 @@
               ' ago · <a href="#" class="link" data-act="session">Open the card on the board</a> · <a href="#" class="link" data-act="session">from session ' +
               esc(it.session) +
               '</a>';
+          } else if (it.kind === 'lesson') {
+            chipsHtml +=
+              '<span class="chip">' + esc(it.fromPlan.id) + '</span>' + (it.card ? '<span class="chip">' + esc(it.card) + '</span>' : '');
+            name = it.class;
+            meta =
+              'Approved by <b>' +
+              esc(it.reviewedBy) +
+              '</b> · from plan ' +
+              esc(it.fromPlan.id) +
+              ' ' +
+              esc(it.fromPlan.title);
           } else {
             chipsHtml +=
               '<span class="chip">' +
@@ -2439,6 +2565,7 @@
           if (it.stale && isOpen(it)) chipsHtml += '<span class="chip w">Stale</span>';
           if (it.status === 'approved') chipsHtml += '<span class="chip ok">Approved</span>';
           if (it.status === 'rejected') chipsHtml += '<span class="chip bad">Rejected</span>';
+          if (it.status === 'dismissed') chipsHtml += '<span class="chip bad">Dismissed</span>';
           return (
             '<header class="dhead"><button type="button" class="back" data-act="back">' +
             icon(IC.back, 16) +
@@ -2475,6 +2602,16 @@
                   '</blockquote></div>'
                 : '') +
               '</section>'
+            );
+          }
+          if (it.kind === 'lesson') {
+            return (
+              '<section class="decision" aria-label="Decision"><div class="dl1"><span class="chip bad">Dismissed</span><span>You dismissed this ' +
+              esc(it.decision.when) +
+              '. It is archived with your reason and stays readable.</span></div>' +
+              '<div><span class="nlabel">Your reason</span><blockquote class="reason">' +
+              esc(it.decision.note) +
+              '</blockquote></div></section>'
             );
           }
           var ok = it.status === 'approved';
@@ -2518,6 +2655,13 @@
                   esc(it.card) +
                   ' back up and reads your note.</span></div>';
           }
+          if (it.kind === 'lesson') {
+            return (
+              '<div class="banner sent">' +
+              icon(IC.sent, 16) +
+              '<span><b>Dismissed.</b> The lesson is archived with your reason.</span></div>'
+            );
+          }
           if (it.status === 'approved') {
             var line =
               it.kind === 'review'
@@ -2550,8 +2694,30 @@
             '</span></div>'
           );
         }
+        function lessonFooter() {
+          var hint = '<span class="hint" id="hint">Dismissing archives the lesson with your reason. It stays readable.</span>';
+          if (state.rejecting) {
+            return (
+              '<footer class="dfoot"><div class="note"><label for="note">Why? The reason is kept with the lesson</label>' +
+              '<textarea id="note" rows="3" placeholder="Why this lesson won\'t be acted on">' +
+              esc(state.note) +
+              '</textarea></div><div class="acts">' +
+              hint +
+              '<button type="button" class="btn ghost" data-act="cancel">Cancel</button>' +
+              '<button type="button" class="btn stop" data-act="send" id="send"' +
+              (state.note.trim() ? '' : ' disabled') +
+              ' aria-describedby="hint">Dismiss lesson</button></div></footer>'
+            );
+          }
+          return (
+            '<footer class="dfoot"><div class="acts">' +
+            hint +
+            '<button type="button" class="btn stop" data-act="reject" aria-expanded="false">Dismiss</button></div></footer>'
+          );
+        }
         function footer(it) {
           if (!isOpen(it)) return '';
+          if (it.kind === 'lesson') return lessonFooter();
           var word = it.kind === 'review' ? 'Deny' : 'Reject';
           var sendWord = it.kind === 'review' ? 'Send denial' : 'Send rejection';
           if (state.rejecting) {
@@ -2741,6 +2907,52 @@
           );
           return h;
         }
+        function lsec(label, inner) {
+          return (
+            '<section class="sec lsec" aria-label="' +
+            label +
+            '"><div class="sh"><h2>' +
+            label +
+            '</h2></div>' +
+            inner +
+            '</section>'
+          );
+        }
+        function bodyLesson(it) {
+          var h = freshBanner(it);
+          if (it.stale && isOpen(it)) {
+            h +=
+              '<div class="banner stale" role="note">' +
+              icon(IC.warn, 16) +
+              '<span><b>This lesson changed since you opened it.</b> Showing the current version.</span></div>';
+          }
+          if (!isOpen(it)) h += decisionBlock(it);
+          h += lsec('Cause', '<p class="impl">' + esc(it.cause) + '</p>');
+          h += lsec('Applies when', '<p class="impl">' + esc(it.appliesWhen) + '</p>');
+          h += lsec(
+            'Change to make',
+            '<div class="lchip"><span class="chip">' +
+              esc(targetWord(it)) +
+              '</span><span>' +
+              esc(it.changeTarget) +
+              '</span></div>',
+          );
+          h += lsec('Done when', '<p class="impl">' + esc(it.endState) + '</p>');
+          if (it.cost !== null) h += lsec('Cost', '<p class="impl">' + esc(it.cost) + '</p>');
+          h += lsec(
+            'Where it came from',
+            '<div class="qcard"><span>Plan <b>' +
+              esc(it.fromPlan.id) +
+              ' · ' +
+              esc(it.fromPlan.title) +
+              '</b></span>' +
+              (it.card ? '<span>card <b>' + esc(it.card) + '</b></span>' : '') +
+              '<span>written by <b>' +
+              esc(it.writtenBy) +
+              '</b></span></div>',
+          );
+          return h;
+        }
         function renderDetail(keepScroll) {
           var it = byId(state.sel);
           var old = detailEl.querySelector('.dbody');
@@ -2752,7 +2964,9 @@
               ? bodyChange(it)
               : it.kind === 'approval'
                 ? bodyApproval(it)
-                : bodyReview(it)) +
+                : it.kind === 'lesson'
+                  ? bodyLesson(it)
+                  : bodyReview(it)) +
             '</div>' +
             footer(it);
           var body = detailEl.querySelector('.dbody');
@@ -2794,7 +3008,9 @@
               ? it.kind === 'approval'
                 ? 'Approved. ' + it.card + ' is back in progress.'
                 : 'Applied. ' + (it.target ? it.target.name : it.title) + ' is approved.'
-              : 'Rejection sent.';
+              : it.kind === 'lesson'
+                ? 'Lesson dismissed.'
+                : 'Rejection sent.';
           var b = detailEl.querySelector('.banner');
           if (b) {
             var d = detailEl.querySelector('.dbody');
@@ -2843,11 +3059,14 @@
             state.note = '';
             renderDetail(true);
             focusSel('[data-act="reject"]');
-          } else if (act === 'send') decide('rejected');
+          } else if (act === 'send') decide(byId(state.sel).kind === 'lesson' ? 'dismissed' : 'rejected');
           else if (act === 'approve') decide('approved');
         });
         document.addEventListener('input', function (e) {
-          if (e.target.id === 'note') state.note = e.target.value;
+          if (e.target.id !== 'note') return;
+          state.note = e.target.value;
+          var send = document.getElementById('send');
+          if (send) send.disabled = !state.note.trim();
         });
         document.addEventListener('keydown', function (e) {
           if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;

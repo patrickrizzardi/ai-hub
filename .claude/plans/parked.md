@@ -1257,7 +1257,10 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   artifacts and notes each have their own page, are linked, and "are mechanically in sync all the
   time as tasks get checked off". The board already stores plans in `boardPlans` with a markdown
   `body`, and status flows one way (the plan holds intent, the board holds state), so the page reads
-  live card status rather than writing it.
+  live card status rather than writing it. When the page exists, the Inbox's lesson detail links
+  its plan to it: the "from plan P-n <title>" in the status line and the plan under "Where it came
+  from" are plain text until then, because there is nowhere for them to go
+  (`docs/mockups/inbox-library-changes.html`).
 - **Why deferred** — It is its own deliverable with its own approved design; the task board ships
   first and lays the table the page is written against.
 - **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
