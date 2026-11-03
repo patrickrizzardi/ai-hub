@@ -319,3 +319,29 @@ From the phase 9 live run (findings in its commit). Runs after execution slice 1
    `sessions/hubMessage.ts` board wake line).
 
 Exit: commit with `Plan-Phase: sequence-engine#10`; `bun run validate` and the touched tests pass.
+
+## Phase 11: retire the board's create_plan tool
+
+Decided by the owner: the planning tool (`plan_start` and the guided sequence) is the only way an
+agent writes a plan; `create_plan` let an agent skip routing, the intent quote, the overlap check,
+leader-confirmed stop rules and acceptance checks to reach the same plan row. The owner removes it
+from every agent on the live hub himself; this phase removes the code. The owner's REST plan
+creation stays.
+
+1. Delete the tool: `createPlanTool` and `CREATE_PLAN_DESCRIPTION` (`claude/tools/boardWrite.ts`),
+   its entry in `claude/tools/index.ts`, `hubTools` and `attachedHubTools`
+   (`shared/validation/Claude.ts`), the catalog entry (`library/toolCatalog.ts`), and its handling in
+   `sessions/hubBoard.ts` and `sessions/hubGrant.ts`. Keep the board module's plan-writing function
+   the planning engine uses. Tool and module header comments that list the board tools drop it;
+   `create_task`'s description and any planning text that point at it point at `plan_start`.
+2. **Stored names that outlive it.** An agent row, a pending library change, or a change history
+   snapshot may still hold `mcp__hub__create_plan` (the owner's cleanup may come after this deploys,
+   and history keeps it forever). Reading any of them must not fail validation: a retired-tool list
+   in `shared/validation/Claude.ts` is dropped from stored tool lists when they are read, and a write
+   naming a retired tool is refused with a message saying it was retired and what replaces it. A
+   session launch never serves it.
+3. Tests: extend the existing hub-tools or board-tools test, an agent row holding the retired name
+   reads without it and launches without it; a write naming it is refused. Remove the create_plan
+   tests. Update `.claude/plans/board-contract.md`.
+
+Exit: commit with `Plan-Phase: sequence-engine#11`; `bun run validate` and `bun run test` pass.
