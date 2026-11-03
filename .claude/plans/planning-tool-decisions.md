@@ -287,16 +287,40 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 
 - **Its own reusable tool**, on the same engine, usable with or without a plan.
 
-## First slice
+## Build status
 
-1. **Grid**: one page, one line per level and style naming what is distinctive, to prove the
-   foundation holds all of them.
-2. **Foundation**: plan rows gain level, parent, supersedes link, style and structured paragraphs,
-   plus a table for each guided session's state, the reference-class log, and the lessons table
-   with the tool that writes after action review lessons to it.
-3. **Smoke test**: the routing sequence and the rapid operational sequence with its spike step, run
-   on one real ai-hub job. It shows the tool works end to end; it measures nothing, since one job
-   can't separate the tool's effect from the job's. Measurement comes from the reference-class log
-   as runs pile up.
-4. **Then**: backbrief at accept, acceptance checks, the other styles as rows, the execution tool,
-   recon.
+The one list of what is built and what is left, in build order. Each line points at the section
+above that specifies it.
+
+**Built (on main, live hub migrated through 64)**
+
+- Plan record: level, style, rigor, parent, supersedes, OPORD paragraphs, quoted or approved intent,
+  measures, budget (migration 62). Lessons table, `record_lesson` and `review_lesson`, the owner's
+  lessons REST and Inbox kind (62).
+- Engine: sequences as data, guided sessions with defer and revisit, the `plan_*` tools (63).
+  Routing R1 to R7 ends in a card, rapid operational, or a recorded MDMP or strategic route that
+  falls back to rapid. Rapid O1 to O12 commits the plan row and its cards; dependents auto-queue
+  when their dependencies land (64).
+- Checks: quoted intent found in the owner's messages, the opening message of a running turn
+  included; overlap flags confirmed by the leader; parked entries matched to the plan's areas; stop
+  rules quoted from the leader or proposed and confirmed by the leader; a card filed for an idle lead
+  resumes or starts that lead (one per card).
+- Smoke: two decoy jobs that read big and aren't, routed right on the rerun
+  (`git log --grep="decoy rerun"`).
+
+**Next, in order**
+
+1. Live proof of the idle-lead wake on a throwaway stack (the tests stub the run).
+2. Execution, slice 1: backbrief at accept and acceptance checks the worker can't touch, run by the
+   hub (Execution).
+3. Execution, slice 2: work, right, fast inside a task; leader triggers; stop and flag; budget
+   overrun as a trigger; replanning on outside signals; spike time box, fallback, outside check on
+   findings, and reused snippets linked (Execution, Spikes).
+4. After action review tool: the four questions from records, quoted causes, zero to three lessons
+   (Execution).
+5. Recon tool (Recon).
+6. Other styles as rows: MDMP, troop leading procedures, sprint, Shape Up, research, simulation,
+   marketing; strategic styles stay proposals until built (Styles, grid).
+7. Budgets from the reference class once 20 comparable runs exist (Shape).
+
+**Parked**: the lessons page and the plan page (`.claude/plans/parked.md`).
