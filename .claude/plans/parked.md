@@ -1646,3 +1646,55 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — Lessons pile up unread; the stored rows lose nothing while they wait.
 - **Trigger** — The first lessons written by real after action reviews, or the owner wanting to
   review them.
+
+## Plan record and lesson write gaps from the foundation review
+
+- **What** — Four gaps in `server/modules/board/plans.ts` and `server/modules/board/lessons.ts`.
+  (1) The parent/supersedes loop check walks other plans unlocked, so two concurrent PATCHes
+  (A.parent=B, B.parent=A) can both pass and commit a cycle; lock the walked rows or add a trigger.
+  (2) `columnsOf` clears `styleFields` on a style change but a PATCH of `intentSource: 'approved'`
+  alone leaves the old quote's `intentMessageId`; clear it when the source stops being quoted.
+  (3) `moveLesson` overwrites `statusReason` and the reviewer on every move (an owner restore loses
+  the archive reason; marking applied replaces the agent approver), so review history is lost.
+  (4) Nothing writes `applied` plan links, and a lesson can be marked applied with none.
+- **Why deferred** — No reader of plan links, intent source or lesson history exists yet; the review
+  graded all four should-fix or minor, not blockers.
+- **Cost later** — A cyclic plan chain or a stale message id breaks the first reader that walks
+  them; lost reasons can't be recovered.
+- **Trigger** — The sequence engine or plan page reading parent links or intent, the after action
+  review applying a lesson, or the next edit to `columnsOf` or `moveLesson`.
+
+## record_lesson and review_lesson descriptions miss rule items
+
+- **What** — Against `.claude/rules/tool-descriptions.md`, in `server/modules/claude/tools/lessons.ts`:
+  `cost`, `instanceTaskId` and `instanceSessionId` don't say what omitting them does, and the zod
+  input refuses null although `shared/validation/Lesson.ts` accepts it; `instanceSessionId` doesn't
+  say it is a UUID; record_lesson doesn't say the writer is never told the review's outcome (no path
+  notifies it); "never deleted" in the tool, `Lesson.ts` and the migration header overclaims (the
+  user delete cascades); `board/lessons.ts` and `transport/http/lessons.ts` point at status moves "in
+  Lesson.ts", which holds only a prose copy of `AGENT_MOVES`/`OWNER_MOVES`; "3 is the default"
+  implies a setting; the reason field doesn't say approving clears a parked reason; whitespace-only
+  text is refused unsaid.
+- **Why deferred** — Wording and one null-handling mismatch; graded should-fix, no blocker.
+- **Cost later** — An agent refused for passing null or a non-UUID, or waiting for a review answer
+  that never comes.
+- **Trigger** — The next edit to `tools/lessons.ts`, or the after action review tool calling
+  record_lesson.
+
+## Migration 62 notes from the foundation review
+
+- **What** — `server/database/migrations/62-planning-foundation.ts`: the down drops every lesson,
+  plan link, paragraph, measure, intent and budget without naming the loss (migration 55 names its
+  losses); `boardPlans_intentMessage_fkey` takes a SHARE ROW EXCLUSIVE lock on `sessionMessages`
+  while boardPlans is ACCESS EXCLUSIVE, so a migrate during live sessions waits behind transcript
+  writes (fix: add it NOT VALID and validate separately, or migrate before serving); that key has no
+  `userId`, so only `assertIntentMessage` keeps a plan's message inside its user; the step sets the
+  deferred key's mode itself instead of asserting `condeferred`, so a change to INITIALLY IMMEDIATE
+  would pass the step and then refuse real user deletes at COMMIT; `assertLink` in `plans.ts`
+  interpolates the column name (a closed type today; a lookup to fixed SQL is safer).
+- **Why deferred** — None ships wrong: boardPlans is small, no plan or user delete path exists, and
+  every plan write goes through `assertReferences`.
+- **Cost later** — A migrate under load stalls plan reads; a future plan-delete path gets its refusal
+  at commit, not on the DELETE.
+- **Trigger** — The first plan or user delete path, a new plan write path, or running migration 62
+  against a database with live sessions.

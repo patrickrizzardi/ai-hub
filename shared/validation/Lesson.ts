@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /*
- * Lessons (migration 61; server/modules/board/lessons.ts): what an after action review learned, one
+ * Lessons (migration 62; server/modules/board/lessons.ts): what an after action review learned, one
  * row per lesson, owned by the signed-in user. A lesson is a class of problem with its cause, when it
  * applies, a change target (a planning question, rule, runbook, agent, tool or check) and an end
  * state that shows the change was made, plus optionally its cost and the card and session it came

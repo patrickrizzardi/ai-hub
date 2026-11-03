@@ -8,7 +8,7 @@ interface LessonPlanAttributes {
   kind: 'from' | 'applied';
 }
 
-// A lesson's link to a plan (migration 61): the one plan it came from, or a plan it was applied in.
+// A lesson's link to a plan (migration 62): the one plan it came from, or a plan it was applied in.
 export default class LessonPlan
   extends Model<LessonPlanAttributes>
   implements LessonPlanAttributes

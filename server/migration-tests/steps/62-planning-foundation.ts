@@ -4,7 +4,7 @@ import { newAccount, newAgent, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 61 (the plan record's fields, lessons and lessonPlans), over two users who each have a
+ * Migration 62 (the plan record's fields, lessons and lessonPlans), over two users who each have a
  * plan written before it, an agent, a session and a card. High tier for the keys that keep one
  * user's lesson or plan link off another user's plan, card, session or agent, and for the checks
  * that keep a lesson's status, reason and reviewer together. Adds tables, columns, constraints and

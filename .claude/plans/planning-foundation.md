@@ -36,7 +36,7 @@ the sequence engine that writes them, which is the next slice.
 
 ## Phase 1: plan record and lessons
 
-### 1. Migration 61 (server/database/migrations/61-planning-foundation.ts, plus its step file)
+### 1. Migration 62 (server/database/migrations/62-planning-foundation.ts, plus its step file)
 
 - **boardPlans gains**, all nullable or defaulted so existing rows and the existing create_plan
   path keep working:

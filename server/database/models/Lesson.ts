@@ -6,7 +6,7 @@ import type {
   LessonStatus,
 } from '../../../shared/validation/Lesson';
 
-// One lesson from an after action review (migration 61; shared/validation/Lesson.ts).
+// One lesson from an after action review (migration 62; shared/validation/Lesson.ts).
 export interface LessonAttributes {
   id: number;
   userId: number;

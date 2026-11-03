@@ -48,7 +48,7 @@ import type { HubToolName } from './Claude';
  * fileChange trigger needs the card to be in a project whose workspace is ready (400 otherwise),
  * and a card holding one refuses a projectId change that does not also set or clear the trigger.
  *
- * The plan record (migration 61): a plan has a level, a style and a rigor, a parent plan and the
+ * The plan record (migration 62): a plan has a level, a style and a rigor, a parent plan and the
  * plan it supersedes (each one of the user's plans, never itself, and never one that leads back to
  * it through the same link: 400), the OPORD paragraphs, its intent's source, its style's own
  * fields, its measures and its budget. When a plan has paragraphs, the server renders `body` from
