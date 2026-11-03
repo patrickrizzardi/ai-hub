@@ -11,14 +11,18 @@ import { sequelize } from '../models';
  *
  * And a fourth session mode, 'accept' (sessions.mode, shared/validation/Session.ts SessionMode): a
  * worker whose card waits on its leader's answer to its backbrief, held to reading and accepting
- * until the leader approves. Only the mode's check widens; no row is in the new mode yet.
+ * until the leader approves. Only the mode's check widens; no row is in the new mode yet. Beside it,
+ * sessions.awaitsAccept: true for a session dispatched for a card on a line whose back brief switch
+ * is on until an accept of its is approved or goes through without waiting, which the session's mode is
+ * worked out from with its waiting cards (server/modules/board/briefMode.ts). False for every
+ * session from before this migration, none of which was dispatched so.
  *
- * Adds one nullable column and its check, and widens the mode check. The down turns any accept
- * session to 'work' before narrowing the check back, since an accept row would fail it (code from
- * before 68 has no backbrief to wait on, so such a session runs as every work session there does),
- * then drops the column and with it every card's stored backbrief, and the record of which cards
- * wait on their leader's answer to one (such a card is left blocked with the hub's reason, which
- * code from before 68 reads as an ordinary blocked card).
+ * Adds two columns and a check, and widens the mode check. The down turns any accept session to
+ * 'work' before narrowing the check back, since an accept row would fail it (code from before 68
+ * has no backbrief to wait on, so such a session runs as every work session there does), drops
+ * sessions.awaitsAccept, then drops tasks.backbrief and with it every card's stored backbrief, and
+ * the record of which cards wait on their leader's answer to one (such a card is left blocked with
+ * the hub's reason, which code from before 68 reads as an ordinary blocked card).
  */
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
@@ -34,7 +38,8 @@ export const up = async (transaction: Transaction): Promise<void> => {
   await run(
     transaction,
     `ALTER TABLE "sessions" DROP CONSTRAINT "sessions_mode_check",
-       ADD CONSTRAINT "sessions_mode_check" CHECK ("mode" IN ('work', 'consult', 'brief', 'accept'))`,
+       ADD CONSTRAINT "sessions_mode_check" CHECK ("mode" IN ('work', 'consult', 'brief', 'accept')),
+       ADD COLUMN "awaitsAccept" BOOLEAN NOT NULL DEFAULT false`,
   );
 };
 
@@ -43,7 +48,8 @@ export const down = async (transaction: Transaction): Promise<void> => {
   await run(
     transaction,
     `ALTER TABLE "sessions" DROP CONSTRAINT "sessions_mode_check",
-       ADD CONSTRAINT "sessions_mode_check" CHECK ("mode" IN ('work', 'consult', 'brief'))`,
+       ADD CONSTRAINT "sessions_mode_check" CHECK ("mode" IN ('work', 'consult', 'brief')),
+       DROP COLUMN "awaitsAccept"`,
   );
   await run(
     transaction,

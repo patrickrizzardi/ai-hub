@@ -214,18 +214,25 @@ one of these holds:
 - **The wait holds in code:** while the backbrief waits, the accepting session is in `accept` mode:
   from its next tool call, mid-run included, only Read, Grep, Glob, `read_task` and `accept_task`
   run, every other tool (writes, commands, `dispatch_agent`, the other board tools) refused by the
-  hub. An accept that waits for nothing returns the session to work.
+  hub. The mode is derived, never written by an event: after every backbrief event (accept, answer,
+  no-holder approval, withdrawal) the session is `accept` while any card's backbrief waits with it
+  as the accepting session, or while it was dispatched for a card on a switched line and no accept
+  of its has been approved or gone through without waiting (`sessions.awaitsAccept`); otherwise `work`. A
+  session takes one wait at a time: its `accept_task` while a backbrief of its waits is refused
+  (409), naming the card that waits.
 - **The answer:** only a lead of the assignee (never the assignee, never a grant holder) or the
   owner moves a waiting card out of blocked. A move to inProgress approves (the owner's carries
   `decision: approved` on a card blocked on patrick): the card goes to inProgress held by the
   worker's session (`acceptedSessionId`), under the dependency gate, and that session is sent a
-  hub message with the approval and any reason given, and is returned to work. When no session
+  hub message with the approval and any reason given, and its mode is derived again (work, since
+  it held only this wait). When no session
   holds the card any more (reassigned while it waited, or the worker's session gone), the approval
   sends it to queued instead, with a history line saying why, and the backbrief reads `withdrawn`. A
   move to cancelled cancels the card (backbrief `cancelled`). Any other move rejects (the owner's
   `decision: rejected`, the Inbox Reject, included), needs a reason (400 without one), and sends the
-  card to queued whatever status it named; the worker's session, still in accept mode, is sent the
-  reason and accepts again with a new backbrief. The history line reads `Backbrief approved[:
+  card to queued whatever status it named; the worker's session is sent the reason and accepts
+  again with a new backbrief (still in accept mode when it was dispatched for a card on a switched
+  line and none of its accepts has gone through). The history line reads `Backbrief approved[:
 reason]`, `Backbrief cancelled[: reason]` or `Backbrief rejected: reason`. The leader's watches the
   wake placed end with the answer, except the watch of the session that dispatched the worker. A card
   that leaves blocked any other way marks its backbrief `withdrawn`.

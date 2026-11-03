@@ -26,13 +26,14 @@ export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
  * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
  * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
  * tools are served but refused) until its dispatcher approves, which turns it to work.
- * accept: a worker whose card waits on its leader's answer to the backbrief it accepts the card
- * with (server/modules/board/backbrief.ts): only Read, Grep, Glob, read_task and accept_task run
- * (the same hook, the project writable) until the leader approves, which turns it to work. A
- * dispatch naming the card on a switched line starts the session in it, an accept that waits puts
- * the accepting session in it, and a rejection leaves it there to brief again.
- * Set when the session starts; a back brief's approval and a card's backbrief are the changes, and
- * a change holds the session from its next tool call, mid-run included.
+ * accept: a worker whose card waits on its leader's answer to the backbrief it accepted the card
+ * with (server/modules/board/backbrief.ts), or one dispatched for a card on a switched line that
+ * has not yet had an accept approved or go through without waiting (awaitsAccept below): only Read, Grep,
+ * Glob, read_task and accept_task run (the same hook, the project writable). Worked out from those
+ * two after every backbrief event (server/modules/board/briefMode.ts), so the session returns to
+ * work only once neither holds: a rejection leaves it there to brief again.
+ * Set when the session starts; a back brief's approval and the session's backbriefs are the
+ * changes, and a change holds the session from its next tool call, mid-run included.
  */
 export const sessionModes = ['work', 'consult', 'brief', 'accept'] as const;
 
@@ -73,6 +74,11 @@ export const SessionSchema = v.object({
   // message stores the library as it stands then.
   deliveredLibrary: v.nullable(v.array(LibraryItemSchema)),
   mode: SessionModeSchema,
+  // True for a session dispatched for a card on a line whose back brief switch is on (it started in
+  // accept mode) until an accept of its is approved or goes through without waiting (migration 68,
+  // server/modules/board/briefMode.ts): while it is, the session stays in accept mode whatever its
+  // cards. Never sent to a client (SessionViewSchema below leaves it out).
+  awaitsAccept: v.boolean(),
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
   // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
   paused: v.boolean(),
@@ -112,6 +118,7 @@ export type SessionCreationAttributes = Optional<
   | 'grantedHubTools'
   | 'deliveredLibrary'
   | 'mode'
+  | 'awaitsAccept'
   | 'paused'
   | 'handedOver'
   | 'noProject'
@@ -197,6 +204,7 @@ export const SessionViewSchema = v.object({
     'paused',
     'handedOver',
     'contextNudgedAt',
+    'awaitsAccept',
     'createdAt',
     'updatedAt',
   ]).entries,

@@ -237,7 +237,8 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   card is required: a switched-on line waits at accept for card work and at dispatch for card-less
   work, so a dispatch naming its card starts no back brief session. The wait is enforced, not
   requested: while it lasts the worker's session can only read and accept the card (a switched
-  line's card dispatch starts it so), and the worker cannot edit the card. The leader's move to
+  line's card dispatch starts it so), the session takes one card's wait at a time, and the worker
+  cannot edit the card. The leader's move to
   inProgress approves and hands the card to the worker, whose tools run again; a move to cancelled
   cancels it; any other move rejects it back to queued with a reason, and the worker briefs again.
 - **Acceptance checks the worker can't touch.** The plan sets the checks that prove a card done

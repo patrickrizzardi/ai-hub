@@ -506,6 +506,9 @@ const startSession = async (
     // the first prompt is built from the library as it stands, so that is what the agent has been told
     deliveredLibrary: toDelivered(items),
     mode,
+    // a session starts in accept mode only when dispatched for its card on a switched line, and is
+    // held there until its first accept is approved or goes through without waiting (board/briefMode.ts)
+    awaitsAccept: mode === 'accept',
   });
   // before any event of the new session, so a page following its dispatcher misses none of them
   if (parentSessionId !== undefined) followDispatched(userId, parentSessionId, id);

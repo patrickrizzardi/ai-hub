@@ -12,8 +12,8 @@ import { delegatorReach } from '../org/reach';
 import type { DelegateTarget } from '../org/reach';
 import { startLeadFor, wakeLeads } from '../planning/wake';
 import type { LeadStart } from '../planning/wake';
-import { storeMode } from '../sessions/modes';
 import { fenced } from './checks';
+import { endAcceptHold, settleBriefMode } from './briefMode';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import { sightOf } from './visibility';
@@ -44,22 +44,27 @@ import type { Write } from './write';
  * While it waits, the accepting session is in accept mode (shared/validation/Session.ts,
  * claude/modeHook.ts): from its next tool call it runs only Read, Grep, Glob, read_task and
  * accept_task, so the wait holds in code, not by the worker's say-so. A dispatch naming the card on a
- * switched line starts the session in that mode already (sessions/backBrief.ts); an accept that waits
- * for nothing puts it back to work. The assignee cannot edit the card while it waits
- * (permission.ts assertMayEdit), so the card the leader approves is the card the brief described.
+ * switched line starts the session in that mode already (sessions/backBrief.ts) and holds it there
+ * until an accept of its is approved or waits for nothing. The mode is worked out from those two
+ * after each event here, never written by the event (briefMode.ts settleBriefMode), so one card's
+ * answer cannot free a session another card still waits on. A session takes one wait at a time: its
+ * accept of another card while one waits is refused (moves.ts acceptTask). The assignee cannot edit
+ * the card while it waits (permission.ts assertMayEdit), so the card the leader approves is the card
+ * the brief described.
  *
  * Answering (answerBrief, from moves.ts): only a lead of the worker or the owner moves such a card out
  * of blocked (permission.ts). A move to inProgress approves (the owner's carries decision 'approved'
- * on a card blocked on 'patrick'): the card goes to inProgress held by the worker's session, which is
- * turned back to work and woken with the answer and any note. When no session holds the card any more
+ * on a card blocked on 'patrick'): the card goes to inProgress held by the worker's session, which
+ * returns to work (this was its one wait) and is woken with the answer and any note. When no session holds the card any more
  * (it was reassigned while it waited, or the worker's session is gone), the approval sends it back to
  * queued instead, with a note saying why. A move to cancelled cancels the card. Any other move
  * rejects and needs a reason: the card goes back to queued, whatever status the move named, and the
- * worker's session, still in accept mode, is woken with the reason to accept again with a new
- * backbrief. The worker's own moves and a grant holder's decide nothing: they are refused. The
- * leader's watches the wake placed end with the answer, except that of the session that dispatched
- * the worker, whose watch follows the card's later moves. A card that leaves blocked any other way
- * marks its backbrief withdrawn (write.ts setStatus).
+ * worker's session is woken with the reason to accept again with a new backbrief (in accept mode
+ * still when it was dispatched for a card and no accept of its has gone through, else working).
+ * The worker's own moves and a grant holder's decide nothing: they are refused. The leader's
+ * watches the wake placed end with the answer, except that of the session that dispatched the
+ * worker, whose watch follows the card's later moves. A card that leaves blocked any other way marks
+ * its backbrief withdrawn (write.ts setStatus).
  */
 
 const REASON_TEXT: Record<BackbriefReason, string> = {
@@ -174,19 +179,15 @@ export const acceptWithBrief = async (
     state: waitsOn === null ? 'logged' : 'waiting',
   };
   await task.update({ backbrief: record }, { transaction: write.transaction });
-  // the session's mode follows the card: held while the brief waits, working otherwise
-  await storeMode(
-    { userId: write.userId, sessionId: worker.sessionId },
-    waitsOn === null ? 'work' : 'accept',
-    write.transaction,
-  );
   if (waitsOn === null) {
+    await endAcceptHold(write, worker.sessionId);
     await setStatus(write, task, {
       to: 'inProgress',
       actor: worker,
       note: loggedNote(brief),
       acceptedSessionId: worker.sessionId,
     });
+    await settleBriefMode(write, worker.sessionId);
     return null;
   }
   await setStatus(write, task, {
@@ -199,6 +200,7 @@ export const acceptWithBrief = async (
     }),
     blockedBy: waitsOn,
   });
+  await settleBriefMode(write, worker.sessionId);
   if (leader === null) return null;
   const woken = await wakeLeads(
     write,
@@ -320,14 +322,13 @@ export const answerBrief = async (
       { transaction: write.transaction },
     );
     await setStatus(write, task, { to: 'queued', actor, note: NO_HOLDER_NOTE });
+    await settleBriefMode(write, backbrief.sessionId);
     return;
   }
   const by =
     actor.kind === 'agent' ? `your lead ${await agentName(write, actor.agentId)}` : 'Patrick';
   await task.update({ backbrief: { ...backbrief, state } }, { transaction: write.transaction });
-  if (state === 'approved' && holder !== null) {
-    await storeMode({ userId: write.userId, sessionId: holder }, 'work', write.transaction);
-  }
+  if (state === 'approved' && holder !== null) await endAcceptHold(write, holder);
   await setStatus(write, task, {
     to: move.to,
     actor,
@@ -337,6 +338,7 @@ export const answerBrief = async (
       ? {}
       : { notice: { sessionId: holder, text: answerNotice(task, { state, by, reason }) } }),
   });
+  await settleBriefMode(write, backbrief.sessionId);
 };
 
 // The agents whose watch of the card gets the line on how to answer its backbrief

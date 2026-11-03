@@ -14,6 +14,7 @@ import { delegatorReach } from '../org/reach';
 import type { LeadStart } from '../planning/wake';
 import { hubSettings } from '../settings/hubSettings';
 import { acceptWithBrief, answerBrief, briefTarget, startLeader } from './backbrief';
+import { lockSession, waitingCardOf } from './briefMode';
 import { approvalSession, awaitsApproval, CHECKS_RUNNING, hasChecks, startRun } from './checks';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
@@ -67,7 +68,8 @@ import { assertSees } from './visibility';
  * else sends the card back to queued. Accepting and an assignee's unblocking of its own blocked card record the acting
  * session on the card (acceptedSessionId); leaving inProgress clears it (write.ts setStatus). Two
  * sessions of one agent accepting at once queue on the card's row lock, and the second finds it
- * inProgress (or blocked on its leader) and is refused with 409.
+ * inProgress (or blocked on its leader) and is refused with 409. A session takes one wait at a time:
+ * its accept is refused with 409 while a card it accepted waits on its leader (oneWaitAtATime).
  */
 
 export interface MoveRequest {
@@ -293,6 +295,22 @@ export const moveTask = async (
 };
 
 /*
+ * The accepting session's row is locked (after the card, as every backbrief write locks it:
+ * briefMode.ts settleBriefMode), so two accepts of one session queue on it and the second sees the
+ * first's wait; then the accept is refused, naming the card that waits, while one does.
+ */
+const oneWaitAtATime = async (write: Write, task: Task, sessionId: string): Promise<void> => {
+  await lockSession(write, sessionId);
+  const waiting = await waitingCardOf(write, sessionId);
+  if (waiting === null) return;
+  throw await taskConflict(
+    write,
+    task,
+    `Your backbrief for card #${waiting.id} "${waiting.title}" still waits on your leader's answer: a session takes one card's wait at a time, so accept card #${task.id} once that one is answered`,
+  );
+};
+
+/*
  * accept_task: the assigned agent's session starts a queued card with its backbrief, under the
  * accept rules (permission.ts) and the dependency gate. The backbrief decides whether the card goes
  * to inProgress or waits, blocked, on the worker's leader (backbrief.ts acceptWithBrief); a lead with
@@ -316,6 +334,7 @@ export const acceptTask = async (
       const task = await lockTask(write, taskId);
       await assertSees(userId, actor.agentId, taskId);
       await assertMoveAllowed(write, actor, task, { to: 'inProgress', via: 'accept' });
+      await oneWaitAtATime(write, task, actor.sessionId);
       await assertDependenciesMet(write, task, gate);
       const from = task.status;
       after.start = await acceptWithBrief(write, actor, task, brief);

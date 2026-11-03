@@ -13,6 +13,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { settleBriefMode } from './briefMode';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import { viewOfTask, viewsOfTasks } from './views';
@@ -280,7 +281,8 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
 
 // A card leaving blocked while its backbrief still waits (backbrief.ts answers it before the move,
 // so a wait still open here ended some other way): the backbrief is marked withdrawn, so nothing
-// reads the card as waiting on its leader once it is not blocked.
+// reads the card as waiting on its leader once it is not blocked, and setStatus settles the
+// accepting session's mode once it is (briefMode.ts).
 const withdrawnBrief = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
   to !== 'blocked' && task.backbrief?.state === 'waiting'
     ? { backbrief: { ...task.backbrief, state: 'withdrawn' } }
@@ -292,6 +294,7 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
   const from = task.status;
   const heldBy = task.acceptedSessionId;
   const now = new Date();
+  const withdrawn = withdrawnBrief(task, to);
   await task.update(
     {
       status: to,
@@ -307,10 +310,12 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
       // a card someone moved has been decided about: the hub no longer queues it (migration 64)
       queueWhenReady: false,
-      ...withdrawnBrief(task, to),
+      ...withdrawn,
     },
     { transaction: write.transaction },
   );
+  const ended = withdrawn.backbrief ?? null;
+  if (ended !== null) await settleBriefMode(write, ended.sessionId);
   await TaskEvent.create(
     {
       taskId: task.id,

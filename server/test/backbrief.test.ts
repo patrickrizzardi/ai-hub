@@ -26,6 +26,10 @@ import type { Harness } from './harness';
  * approval of a card whose dependency fell back, and an approval with no session holding the card;
  * a wait that ends any other way; and which lead watches end with the answer. Each is a separate
  * contract of the wait (plan phase 4b's items), so the count past eight is one test per contract.
+ * Also High, the session's mode derived from its waits (phase 4c): a session waiting on one card
+ * refused another accept, and an answer that keeps it held while another of its waits remains and
+ * frees it after the last; every answer's mode is read in the who-answers table. Each accept that
+ * waits runs in a session of its own (fresh), since a session takes one wait at a time.
  * Medium tier, through the tools: an accept with ambiguities wakes the lead, whose answer wakes
  * the worker holding the card; and a dispatch naming the card skips the back brief session on a
  * switched line. Run with the compose stack up: see harness.ts.
@@ -158,6 +162,9 @@ let granted: Agent;
 let loner: Agent;
 let leadLine: number;
 let secondLine: number;
+// a new stored session of the agent: a session takes one wait at a time, so each accept that waits
+// gets its own
+let fresh: (agent: Agent) => Promise<Agent>;
 
 type Moves = typeof import('../modules/board/moves');
 let moves: Moves;
@@ -165,6 +172,7 @@ let Task: typeof import('../database/models/Task').default;
 let OrgLine: typeof import('../database/models/OrgLine').default;
 let Session: typeof import('../database/models/Session').default;
 let TaskWatch: typeof import('../database/models/TaskWatch').default;
+let currentMode: typeof import('../modules/sessions/modes').currentMode;
 
 beforeAll(async () => {
   h = await startHarness({
@@ -178,6 +186,7 @@ beforeAll(async () => {
   ({ default: OrgLine } = await import('../database/models/OrgLine'));
   ({ default: Session } = await import('../database/models/Session'));
   ({ default: TaskWatch } = await import('../database/models/TaskWatch'));
+  ({ currentMode } = await import('../modules/sessions/modes'));
   user = await h.newUser();
   accountId = await h.newAccount(user);
   project = await h.newProject(user, 'alpha');
@@ -203,6 +212,7 @@ beforeAll(async () => {
     await Session.create({ id: session, accountId, userId: user, agentId, projectId: project });
     return { id: agentId, session };
   };
+  fresh = async (agent) => stored(agent.id);
   const socket = h.connect(user);
   await socket.opened;
   socket.send({ type: 'send', agentId: leadId, projectId: project, text: 'lead run' });
@@ -252,6 +262,14 @@ const queuedCard = async (assignee: Agent, highRisk = false): Promise<number> =>
 
 const cardOf = async (id: number): Promise<InstanceType<typeof Task> | null> => Task.findByPk(id);
 
+// The mode the session's tool calls are held to, as the mode hook reads it, and its stored row's.
+const modeOf = async (agent: Agent): Promise<Array<string | undefined>> => [
+  currentMode(agent.session, 'work'),
+  (await Session.findByPk(agent.session))?.mode,
+];
+const HELD_MODE = ['accept', 'accept'];
+const WORK_MODE = ['work', 'work'];
+
 // The sessions of Lead that watch the card.
 const leadWatchers = async (id: number): Promise<Array<string>> => {
   const watches = await TaskWatch.findAll({ where: { targetKind: 'task', targetId: id } });
@@ -278,21 +296,22 @@ describe('whether an accept waits for the leader', () => {
   ])('switch %p, high-risk %p, ambiguities %p', async (lineSwitch, highRisk, ambiguous) => {
     await setSwitch(leadLine, lineSwitch);
     const id = await queuedCard(worker, highRisk);
-    const accepted = await moves.acceptTask(user, actorOf(worker), id, {
+    const by = await fresh(worker);
+    const accepted = await moves.acceptTask(user, actorOf(by), id, {
       brief: brief(ambiguous ? ['Which session store?'] : []),
     });
     const waits = lineSwitch || highRisk || ambiguous;
     expect(accepted).toMatchObject(
       waits
         ? { status: 'blocked', blockedBy: 'lead', acceptedSessionId: null }
-        : { status: 'inProgress', acceptedSessionId: worker.session },
+        : { status: 'inProgress', acceptedSessionId: by.session },
     );
     const stored = (await cardOf(id))?.backbrief;
     expect(stored).toMatchObject({
       state: waits ? 'waiting' : 'logged',
       waitsOn: waits ? 'lead' : null,
       leaderAgentId: lead.id,
-      sessionId: worker.session,
+      sessionId: by.session,
       reasons: [
         ...(lineSwitch ? ['line'] : []),
         ...(highRisk ? ['highRisk'] : []),
@@ -324,7 +343,7 @@ describe('which leader the accept waits on', () => {
     expect((await cardOf(viaSecond))?.backbrief?.leaderAgentId).toBe(second.id);
     const ownerStarted = await queuedCard(worker);
     expect(
-      await moves.acceptTask(user, actorOf(worker), ownerStarted, { brief: brief() }),
+      await moves.acceptTask(user, actorOf(await fresh(worker)), ownerStarted, { brief: brief() }),
     ).toMatchObject({
       status: 'inProgress',
     });
@@ -345,11 +364,13 @@ const attempt = async (work: Promise<TaskView>): Promise<Outcome> => {
   }
 };
 
-// A card whose accept waits: on Lead for the worker, on Patrick for the loner.
-const waitingCard = async (who: Agent): Promise<number> => {
-  const id = await queuedCard(who);
-  await moves.acceptTask(user, actorOf(who), id, { brief: brief(['Which session store?']) });
-  return id;
+// A card whose accept, by a new session of the agent, waits: on Lead for the worker, on Patrick for
+// the loner. Answers the card and the accepting agent with that session.
+const waitingCard = async (who: Agent, highRisk = false): Promise<{ id: number; by: Agent }> => {
+  const id = await queuedCard(who, highRisk);
+  const by = await fresh(who);
+  await moves.acceptTask(user, actorOf(by), id, { brief: brief(['Which session store?']) });
+  return { id, by };
 };
 
 const owner = { kind: 'owner' } as const;
@@ -366,7 +387,8 @@ describe('who answers a waiting backbrief', () => {
   const rejected: Expected = { status: 'queued', held: false, state: 'rejected' };
   const cancelled: Expected = { status: 'cancelled', held: false, state: 'cancelled' };
   // Bug caught, per row: the worker answering its own backbrief, a grant holder on blocked deciding
-  // it, a lead's approval that leaves the card unheld or a rejection that leaves it blocked (or
+  // it, a refused answer that frees the waiting session or an answer that leaves it held, a lead's
+  // approval that leaves the card unheld or a rejection that leaves it blocked (or
   // anywhere but queued), a rejection with no reason for the worker to brief from, the owner's
   // answer ignored, the owner's approval of a card blocked on them handed to nobody, a cancel that
   // sends the card back to queued instead of cancelling it, or the owner's Inbox Reject cancelling.
@@ -412,7 +434,7 @@ describe('who answers a waiting backbrief', () => {
     ],
   ])('%s', async (_name, mover, who, move, expected) => {
     const assignee = who === 'loner' ? loner : worker;
-    const id = await waitingCard(assignee);
+    const { id, by: accepting } = await waitingCard(assignee);
     expect((await cardOf(id))?.blockedBy).toBe(who === 'loner' ? 'patrick' : 'lead');
     const by = mover();
     const outcome = await attempt(
@@ -421,11 +443,14 @@ describe('who answers a waiting backbrief', () => {
     if (typeof expected === 'string') {
       expect(outcome).toBe(expected);
       expect((await cardOf(id))?.status).toBe('blocked');
+      expect(await modeOf(accepting)).toEqual(HELD_MODE);
       return;
     }
+    // the session waited on this card alone, so every answer returns it to work
+    expect(await modeOf(accepting)).toEqual(WORK_MODE);
     const card = await cardOf(id);
     expect(card?.status).toBe(expected.status);
-    expect(card?.acceptedSessionId).toBe(expected.held ? assignee.session : null);
+    expect(card?.acceptedSessionId).toBe(expected.held ? accepting.session : null);
     expect(card?.backbrief?.state).toBe(expected.state);
   });
 });
@@ -481,7 +506,8 @@ describe('the backbrief through the tools', () => {
   // Bug caught: a dispatch naming the worker's card still starting a back brief session on a
   // switched line (so the worker can't accept, and the leader is asked twice), or starting it with
   // full tools so it works before its leader answers; the switch then skipped at the accept; a
-  // rejection that frees the worker's tools; or a card that is not the agent's queued work taken as
+  // rejection that frees the worker's tools, or an approval that leaves them held because the
+  // session's first-accept hold outlived it; or a card that is not the agent's queued work taken as
   // its work.
   test('a dispatch with taskId on a switched line can only accept, and the accept waits', async () => {
     await setSwitch(leadLine, true);
@@ -515,6 +541,11 @@ describe('the backbrief through the tools', () => {
       'now queued',
     );
     expect(await toolsHeld(workerRun.options)).toEqual(HELD);
+    await toolsOf(workerRun.options)('accept_task', { id, ...brief() });
+    expect(await leadCall('move_task', { id, to: 'inProgress', reason: 'Go' })).toContain(
+      'now inProgress',
+    );
+    expect(await toolsHeld(workerRun.options)).toEqual(FREE);
     await setSwitch(leadLine, false);
   });
 });
@@ -523,7 +554,7 @@ describe('while a backbrief waits', () => {
   // Bug caught: a worker accepting again over its own waiting card, which would replace the
   // backbrief the leader is reading or start the work.
   test('a second accept is refused', async () => {
-    const id = await waitingCard(worker);
+    const { id } = await waitingCard(worker);
     expect(await attempt(moves.acceptTask(user, actorOf(worker), id, { brief: brief() }))).toBe(
       'refused',
     );
@@ -534,7 +565,7 @@ describe('while a backbrief waits', () => {
   // covers work the brief never described; or the lead kept from editing it.
   test('the assignee cannot change the card, its lead can', async () => {
     const { updateTaskAsAgent } = await import('../modules/board/tasks');
-    const id = await waitingCard(worker);
+    const { id } = await waitingCard(worker);
     const edit = async (by: Agent): Promise<string> =>
       updateTaskAsAgent(user, actorOf(by), id, {
         fields: { title: `By ${by.id}` },
@@ -554,7 +585,9 @@ describe('while a backbrief waits', () => {
     const dependency = await Task.create({ userId: user, title: 'Session route', status: 'done' });
     const id = await queuedCard(worker);
     await TaskDependency.create({ userId: user, taskId: id, dependsOnId: dependency.id });
-    await moves.acceptTask(user, actorOf(worker), id, { brief: brief(['Which store?']) });
+    await moves.acceptTask(user, actorOf(await fresh(worker)), id, {
+      brief: brief(['Which store?']),
+    });
     await Task.update({ status: 'queued' }, { where: { id: dependency.id } });
     expect(
       await attempt(moves.moveTask(user, actorOf(lead), id, { to: 'inProgress', reason: 'Go' })),
@@ -565,31 +598,75 @@ describe('while a backbrief waits', () => {
   // Bug caught: an approval of a card reassigned while it waited, which put it in inProgress held
   // by nobody, or handed it to the old worker.
   test('an approval with no session holding the card sends it back to queued', async () => {
-    const id = await waitingCard(worker);
+    const { id, by } = await waitingCard(worker);
     await Task.update({ assignedAgentId: loner.id }, { where: { id } });
     await moves.moveTask(user, owner, id, { to: 'inProgress' });
     const card = await cardOf(id);
     expect(card).toMatchObject({ status: 'queued', acceptedSessionId: null });
     expect(card?.backbrief?.state).toBe('withdrawn');
+    expect(await modeOf(by)).toEqual(WORK_MODE);
   });
 
   // Bug caught: a card leaving blocked by a move that does not answer the brief, still read as
-  // waiting, so a later block on it would be one only a lead could lift.
+  // waiting, so a later block on it would be one only a lead could lift; or its worker's session
+  // left held with no wait open and no answer ever coming to free it.
   test('a wait that ends any other way is withdrawn', async () => {
     const { inBoardTransaction } = await import('../modules/board/write');
-    const id = await waitingCard(worker);
+    const { id, by } = await waitingCard(worker);
     await inBoardTransaction(user, async (write) =>
       moves.closeFiled(write, id, 'Closed by the hub', 'cancelled'),
     );
     expect((await cardOf(id))?.backbrief?.state).toBe('withdrawn');
+    expect(await modeOf(by)).toEqual(WORK_MODE);
   });
 
   // Bug caught: the lead's session the wake made watch the card kept watching it after it answered,
   // so every later move of the worker's card woke the lead again.
   test("the lead's watch ends with its answer", async () => {
-    const id = await waitingCard(worker);
+    const { id } = await waitingCard(worker);
     expect((await leadWatchers(id)).length).toBeGreaterThan(0);
     await moves.moveTask(user, actorOf(lead), id, { to: 'inProgress', reason: 'Cookies' });
     expect(await leadWatchers(id)).toEqual([]);
+  });
+});
+
+describe("a session's mode, derived from its waits", () => {
+  // Bug caught (phase 4b's review): a session waiting on high-risk card A accepting low-risk card B,
+  // whose accept waited for nothing and so put the session back to work while A still waited; or a
+  // refusal that does not say which card waits, leaving the worker to guess what it must finish.
+  // High tier: the wait's enforcement.
+  test('a session waiting on one card is refused accepting another', async () => {
+    const { id: first, by } = await waitingCard(worker, true);
+    const second = await queuedCard(worker);
+    let refusal = '';
+    try {
+      await moves.acceptTask(user, actorOf(by), second, { brief: brief() });
+    } catch (error) {
+      refusal = (error as Error).message;
+    }
+    expect(refusal).toContain(`card #${first}`);
+    expect((await cardOf(second))?.status).toBe('queued');
+    expect(await modeOf(by)).toEqual(HELD_MODE);
+  });
+
+  // Bug caught (phase 4b's review): approving one card returned its session to work while another
+  // card of the same session still waited, so the second wait held nothing; or the session left held
+  // once its last wait ended. A session reaches two waits only through state written before the
+  // one-wait refusal (or by a path that skips it), so the second wait is written directly: the mode
+  // must follow the cards however they came to wait. High tier: the wait's enforcement.
+  test('an answer keeps the session held while another wait remains, and frees it after the last', async () => {
+    const { id: first, by } = await waitingCard(worker, true);
+    const { id: other } = await waitingCard(worker);
+    const otherBrief = (await cardOf(other))?.backbrief;
+    if (otherBrief === null || otherBrief === undefined) throw new Error('no backbrief stored');
+    await Task.update(
+      { backbrief: { ...otherBrief, sessionId: by.session } },
+      { where: { id: other } },
+    );
+    await moves.moveTask(user, actorOf(lead), first, { to: 'inProgress', reason: 'Go' });
+    expect((await cardOf(first))?.status).toBe('inProgress');
+    expect(await modeOf(by)).toEqual(HELD_MODE);
+    await moves.moveTask(user, actorOf(lead), other, { to: 'backlog', reason: 'Split it' });
+    expect(await modeOf(by)).toEqual(WORK_MODE);
   });
 });
