@@ -3,18 +3,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback } from 'react';
 
 import {
+  applyBulkSaved,
   dropAgent,
   dropItem,
   libraryKeys,
   refreshItemUsage,
   removeRow,
   swapAgent,
-  swapProject,
   swapRole,
   swapRule,
   swapRunbook,
 } from './cache';
-import type { ProjectInput } from '@shared/validation/Project';
 
 import type { ApiError } from './http';
 import { useRequest } from './http';
@@ -280,10 +279,7 @@ export const useBulkSave = (): UseMutationResult<
   const client = useQueryClient();
   return useMutation({
     mutationFn: async (body) => request<{ agents: Array<Agent> }>('PUT', '/agents/bulk', body),
-    onSuccess: async ({ agents }) => {
-      await Promise.all(agents.map(async (agent) => swapAgent(client, agent)));
-      await refreshItemUsage(client);
-    },
+    onSuccess: async ({ agents }) => applyBulkSaved(client, agents),
   });
 };
 
@@ -364,20 +360,6 @@ export const useSaveItem = <Item extends Rule | Runbook>(
         ),
       );
     },
-  });
-};
-
-/**
- * Creates a project (`ProjectInputSchema`). A local one answers 'ready'; a GitHub one answers
- * 'cloning' at once and its finished row ('ready', or 'failed' with `failure`) arrives later as a
- * "row updated" push, which may land before this answer does (`swapProject` keeps the later row).
- */
-export const useCreateProject = (): UseMutationResult<Project, ApiError, ProjectInput> => {
-  const request = useRequest();
-  const client = useQueryClient();
-  return useMutation({
-    mutationFn: async (body) => request<Project>('POST', '/projects', body),
-    onSuccess: (project) => swapProject(client, project),
   });
 };
 

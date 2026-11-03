@@ -1672,3 +1672,53 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   at commit, not on the DELETE.
 - **Trigger** — The first plan or user delete path, a new plan write path, or running migration 62
   against a database with live sessions.
+
+## The Projects page reads one agent per attached agent, and opens a second session socket
+
+- **What** — The project Library tab (`projects/ProjectLibrary.tsx`, `useAgentDetails`) issues one
+  `GET /agents/:id` per attached agent when a project opens and stays mounted behind the Board tab.
+  Each of those is the heaviest agent read the hub has (granted tools, the context breakdown, the
+  whole library again) and the page uses only the rules and runbooks groups. The window-focus refetch
+  and every rule or runbook "row updated" push re-run all of them. The page also calls `useRunning`
+  twice (the rail in `ProjectsPage.tsx`, the centre in `ProjectCentre.tsx`), so it holds two session
+  sockets. The cheap fix is one project-scoped server read that reuses `agentsByItem` in
+  `server/modules/library/agentLibrary.ts` (two requests, about eight reads), plus one shared running
+  state passed down from the page.
+- **Why deferred** — One owner and a handful of agents per project: nothing a user sees is wrong,
+  and the fix is a server route plus a client read, which is its own deliverable beyond this page.
+- **Cost later** — A project with many attached agents opens slowly and refetches on every focus;
+  any later per-project view built on the same reads copies the shape.
+- **Trigger** — A project with about ten attached agents, the Library tab taking visible time to fill,
+  or the next per-project view that needs agent membership.
+
+## The Projects page's leftovers: stat strip, branch tag, rename and remove, accessibility, tests
+
+- **What** — (1) The Library tab has no Project / Global / Available stat strip (rules and runbooks
+  have no project scope, so a one-cell strip would look odd). (2) The header and rail show no git
+  branch (projects do not store one). (3) A ready project cannot be renamed or removed: only a failed
+  one has Remove, and there is no update hook in the client. (4) Accessibility, all should-fix for one
+  owner on a mouse: an invalid focused `TextInput` shows no focus ring (`ui/TextInput.tsx`), the
+  attach-failed strip is not a live region when it arrives, focus drops to the page when the
+  attach strip buttons or the lead chat unmount, `text-faint` body text is about 3:1 on the rail and
+  dialog (extends the contrast note above), the dialog's first focus lands on Close. (5) Test notes:
+  `cache.ts` wiring beyond `upsertLatestRow` and an unparsable `updatedAt` are untested, the centre
+  column's project filter has a negative assertion with no positive control, `activityByProject` and
+  the form's refusal paths have no test. (6) Talk to lead steals focus again when the chat remounts.
+  (7) The Inbox's `upsertEntry` has the same unguarded replace the library cache had.
+- **Why deferred** — None ships wrong for the single owner; each is a small, separate change.
+- **Cost later** — A typo'd project name stays; a keyboard or screen-reader user meets the gaps; a
+  regression in the cache wiring or the rail's state priority passes the suite.
+- **Trigger** — The first request to rename or remove a project, a second user, or the next edit to
+  `projects/NewProjectDialog.tsx`, `projects/ProjectLibrary.tsx` or `projects/projectActivity.ts`.
+
+## The plan strip was removed from the board
+
+- **What** — The plan-progress strip ("Task board · backend 1/7 done", a status-mix bar per plan)
+  showed only in a project's board view on `/board` and is gone with that view; the approved project
+  page mockup does not show it. Plan progress now shows nowhere, and `planProgress` in
+  `board/logic/model.ts` was deleted with it, so restoring it means rewriting that logic.
+- **Why deferred** — Patrick has not said whether he wants it back above the project's board column;
+  the mockup he approved has none.
+- **Cost later** — Agents create plans and nothing shows how far a plan has got; the group chips give
+  counts per status across all plans only.
+- **Trigger** — Patrick's answer, or the first plan with more than a handful of cards.

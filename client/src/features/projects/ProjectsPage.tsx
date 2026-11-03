@@ -10,17 +10,19 @@ import { Spinner } from '@/components/ui/Spinner';
 import { useRunning } from '@/features/org/running/useRunning';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
+import { describeFailure } from '@/lib/failure';
 
 import { DeleteDialog } from '../library/components/DeleteDialog';
-import { useAgents, useBulkSave, useDeleteProject, useProjects } from '../library/api/queries';
+import { useAgents, useDeleteProject, useProjects } from '../library/api/queries';
 import type { Project } from '../library/api/types';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
+import { useProjectAttach } from './createProject';
 import { NewProjectDialog } from './NewProjectDialog';
 import type { ProjectActivity } from './projectActivity';
 import { activityByProject, quietProject } from './projectActivity';
 import { ProjectHeader } from './ProjectHeader';
 import type { RailControls } from './ProjectRail';
-import { initialRail, ProjectRail, railRows } from './ProjectRail';
+import { initialRail, ProjectRail, railRows, shortPlace } from './ProjectRail';
 import type { ProjectCentreApi } from './ProjectCentre';
 import { ProjectCentre } from './ProjectCentre';
 import type { RightTab } from './ProjectRight';
@@ -34,13 +36,6 @@ const phoneViews: ReadonlyArray<{ value: PhoneView; label: string }> = [
   { value: 'board', label: 'Board' },
   { value: 'library', label: 'Library' },
 ];
-
-/** Agents a new project was not attached to, and why: the project stays, the attach can be retried. */
-interface UnattachedAgents {
-  readonly projectId: number;
-  readonly agentIds: ReadonlyArray<number>;
-  readonly reason: string;
-}
 
 const listNames = (names: ReadonlyArray<string>): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -57,14 +52,14 @@ const CloneState = ({
     <EmptyState
       className="min-h-60 flex-1"
       icon={<Spinner size={18} label="Cloning" />}
-      title={`Cloning ${project.githubUrl?.replace(/^https:\/\/github\.com\//, '') ?? project.name}`}
+      title={`Cloning ${shortPlace(project)}`}
       description="The workspace opens here when the clone finishes. Sessions can start after that."
     />
   ) : (
     <EmptyState
       className="min-h-60 flex-1"
       title="The clone failed"
-      description={project.failure ?? 'The hub could not copy the repository.'}
+      description={`${project.failure ?? 'The hub could not copy the repository.'} To try again, remove this project and create it again with the corrected address.`}
       action={
         <Button variant="secondary" onClick={onRemove}>
           Remove this project
@@ -73,44 +68,44 @@ const CloneState = ({
     />
   );
 
-/** The strip under the header while a new project's attach runs, or after the hub refused it. */
-const AttachNotice = ({
-  project,
-  unattached,
-  agentName,
-  onRetry,
-  onDismiss,
-}: {
-  readonly project: Project;
-  /** Null while the attach is still under way. */
-  readonly unattached: UnattachedAgents | null;
-  readonly agentName: (id: number) => string;
-  readonly onRetry: () => void;
-  readonly onDismiss: () => void;
-}): ReactElement => (
-  <div className="flex-none border-b border-line-solid bg-rail px-4 py-2.5">
-    {unattached === null ? (
-      <InlineNotice tone="info">Attaching {project.name} to the agents you ticked…</InlineNotice>
-    ) : (
-      <InlineNotice
-        tone="warn"
-        actions={
-          <>
-            <Button variant="warn-outline" size="sm" onClick={onRetry}>
-              Try again
-            </Button>
-            <Button variant="ghost" size="sm" onClick={onDismiss}>
-              Dismiss
-            </Button>
-          </>
-        }
-      >
-        {project.name} was created, but <b>{listNames(unattached.agentIds.map(agentName))}</b>{' '}
-        {unattached.agentIds.length === 1 ? 'was' : 'were'} not attached to it: {unattached.reason}
-      </InlineNotice>
-    )}
-  </div>
-);
+/**
+ * The strip under the header while a new project's attach runs, or after the hub refused it: the
+ * project stays, the agents left out are named, and Try again sends only the attach. Each project
+ * keeps its own (`useProjectAttach`), so it shows whenever that project is selected.
+ */
+const AttachStrip = ({ project }: { readonly project: Project }): ReactElement | null => {
+  const { outcome, retry, dismiss } = useProjectAttach(project.id);
+  const agents = useAgents();
+  if (outcome === null) {
+    return null;
+  }
+  const agentName = (id: number): string =>
+    agents.data?.find((agent) => agent.id === id)?.name ?? `agent ${id}`;
+  return (
+    <div className="flex-none border-b border-line-solid bg-rail px-4 py-2.5">
+      {outcome.state === 'attaching' ? (
+        <InlineNotice tone="info">Attaching {project.name} to the agents you ticked…</InlineNotice>
+      ) : (
+        <InlineNotice
+          tone="warn"
+          actions={
+            <>
+              <Button variant="warn-outline" size="sm" onClick={retry}>
+                Try again
+              </Button>
+              <Button variant="ghost" size="sm" onClick={dismiss}>
+                Dismiss
+              </Button>
+            </>
+          }
+        >
+          {project.name} was created, but <b>{listNames(outcome.agentIds.map(agentName))}</b>{' '}
+          {outcome.agentIds.length === 1 ? 'was' : 'were'} not attached to it: {outcome.reason}
+        </InlineNotice>
+      )}
+    </div>
+  );
+};
 
 /** The phone's switch under the header: the org flow, the board or the Library. */
 const PhoneSwitch = ({
@@ -175,20 +170,18 @@ const NoProject = ({
 };
 
 /**
- * The open project: the centre column (header, the attach notice, the phone's switch, then the org
+ * The open project: the centre column (header, the attach strip, the phone's switch, then the org
  * flow, or the clone's state while there is no workspace) and the right column.
  */
 const ProjectColumns = ({
   project,
   activity,
   fresh,
-  notice,
   onRemove,
 }: {
   readonly project: Project;
   readonly activity: ProjectActivity;
   readonly fresh: boolean;
-  readonly notice: ReactElement | null;
   readonly onRemove: () => void;
 }): ReactElement => {
   const [phoneView, setPhoneView] = useState<PhoneView>('org');
@@ -206,7 +199,7 @@ const ProjectColumns = ({
             centre.current?.talkToLead();
           }}
         />
-        {notice}
+        <AttachStrip project={project} />
         <PhoneSwitch
           view={phoneView}
           onViewChange={(view) => {
@@ -252,49 +245,6 @@ const ProjectColumns = ({
   );
 };
 
-/**
- * Attaching a new project to the agents ticked for it: one PUT /agents/bulk adding its id to their
- * projects. A refusal is kept, with the agents and the hub's reason, until it is retried or
- * dismissed; the project itself is never touched by it.
- */
-const useAttachNewProject = (): {
-  readonly send: (projectId: number, agentIds: ReadonlyArray<number>) => void;
-  /** The strip a project shows under its header: while its attach runs, or after it was refused. */
-  readonly noticeFor: (project: Project) => ReactElement | null;
-} => {
-  const attach = useBulkSave();
-  const agents = useAgents();
-  const [unattached, setUnattached] = useState<UnattachedAgents | null>(null);
-  const agentName = (id: number): string =>
-    agents.data?.find((agent) => agent.id === id)?.name ?? `agent ${id}`;
-  const send = (projectId: number, agentIds: ReadonlyArray<number>): void => {
-    setUnattached(null);
-    attach.mutate(
-      { agentIds: [...agentIds], changes: { projects: { add: [projectId], remove: [] } } },
-      { onError: (error) => setUnattached({ projectId, agentIds, reason: error.message }) },
-    );
-  };
-  const noticeFor = (project: Project): ReactElement | null => {
-    const refused = unattached?.projectId === project.id ? unattached : null;
-    const running =
-      attach.isPending && attach.variables.changes.projects?.add.includes(project.id) === true;
-    return refused === null && !running ? null : (
-      <AttachNotice
-        project={project}
-        unattached={refused}
-        agentName={agentName}
-        onRetry={() => {
-          if (refused !== null) {
-            send(refused.projectId, refused.agentIds);
-          }
-        }}
-        onDismiss={() => setUnattached(null)}
-      />
-    );
-  };
-  return { send, noticeFor };
-};
-
 /** The confirm before a project is deleted, with the hub's refusal in its foot. */
 const RemoveProjectDialog = ({
   project,
@@ -319,7 +269,7 @@ const RemoveProjectDialog = ({
       title={`Remove ${project?.name ?? 'this project'}?`}
       description="The project and whatever its clone left in the workspace are deleted, and every agent attached to it loses it. This cannot be undone."
       pending={remove.isPending}
-      error={remove.error?.message ?? null}
+      error={remove.error === null ? null : describeFailure(remove.error).message}
       onConfirm={() => {
         if (project !== null) {
           remove.mutate(project.id);
@@ -332,9 +282,9 @@ const RemoveProjectDialog = ({
 /**
  * The Projects page: every project down the left, and the one in the address (/projects/:projectId)
  * filling the rest: its header, the org flow in the centre and its board and Library on the right.
- * /projects alone opens the first project in the rail's order. New project creates one (and
- * attaches it to the agents ticked); a GitHub project shows 'cloning' until its finished row is
- * pushed, then 'ready', or 'failed' with a Remove.
+ * /projects alone opens the first project in the rail's order. New project creates one and selects
+ * it (its attach to the agents ticked runs on its own, `createProject.ts`); a GitHub project shows
+ * 'cloning' until its finished row is pushed, then 'ready', or 'failed' with a Remove.
  */
 export const ProjectsPage = (): ReactElement => {
   useLibrarySocket();
@@ -342,7 +292,6 @@ export const ProjectsPage = (): ReactElement => {
   const navigate = useNavigate();
   const projects = useProjects();
   const running = useRunning();
-  const attach = useAttachNewProject();
   const [controls, setControls] = useState<RailControls>(initialRail);
   const [creating, setCreating] = useState(false);
   // projects created on this visit: once cloned and before anything runs they read Ready
@@ -362,14 +311,11 @@ export const ProjectsPage = (): ReactElement => {
     return <Navigate to={`/projects/${first.id}`} replace />;
   }
 
-  const onCreated = (project: Project, agentIds: ReadonlyArray<number>): void => {
+  const onCreated = (project: Project): void => {
     setFresh(new Set([...fresh, project.id]));
     // the new row must show whatever the filter was
     setControls({ ...controls, search: '', chip: 'all' });
     inBackground(Promise.resolve(navigate(`/projects/${project.id}`)));
-    if (agentIds.length > 0) {
-      attach.send(project.id, agentIds);
-    }
   };
   const onDeleted = (id: number): void => {
     setRemoving(null);
@@ -410,7 +356,6 @@ export const ProjectsPage = (): ReactElement => {
             activity={activityOf(selected.id)}
             fresh={fresh.has(selected.id)}
             onRemove={() => setRemoving(selected)}
-            notice={attach.noticeFor(selected)}
           />
         )}
       </Regions>

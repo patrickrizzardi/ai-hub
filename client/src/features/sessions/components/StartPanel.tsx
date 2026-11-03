@@ -13,6 +13,7 @@ import { Tooltip } from '@/components/ui/Tooltip';
 
 import { useAgents, useProjects } from '../../library/api/queries';
 import type { Agent } from '../../library/api/types';
+import { AgentsInLibraryLink } from '../../library/components/AgentsInLibraryLink';
 import type { StartInput } from '../api/useSessionSocket';
 import {
   defaultProject,
@@ -108,13 +109,15 @@ export const StartPanel = ({
     fixedProject === undefined
       ? agents.data
       : agents.data.filter((candidate) => candidate.projectIds.includes(fixedProject));
-  if (offered.length === 0) {
+  // the Sessions page offers every agent, so its picker stays (empty while there are none)
+  if (fixedProject !== undefined && offered.length === 0) {
     const name = projects.data.find(({ id }) => id === fixedProject)?.name ?? 'this project';
     return (
       <EmptyState
         className="h-full"
         title={`No agent works in ${name} yet`}
         description={`A session here runs one of the agents attached to ${name}. Attach one in the Library, on the agent's Projects tab, then start it here.`}
+        action={<AgentsInLibraryLink />}
       />
     );
   }

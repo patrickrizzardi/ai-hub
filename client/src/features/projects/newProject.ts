@@ -2,7 +2,9 @@ import type { ProjectInput } from '@shared/validation/Project';
 import { ProjectInputSchema } from '@shared/validation/Project';
 import * as v from 'valibot';
 
-import type { ApiError } from '../library/api/http';
+import { describeFailure } from '@/lib/failure';
+
+import { ApiError } from '../library/api/http';
 
 export type ProjectSource = 'github' | 'local';
 
@@ -73,12 +75,17 @@ export const checkNewProject = (
 };
 
 /**
- * A refusal from POST /projects, read for the form: a 400's issues under the fields they name,
- * and whatever names no field (or any other failure) as one line for the dialog's foot.
+ * A failed POST /projects, read for the form: a 400's issues under the fields they name, and
+ * anything else as one line for the dialog's foot in the app's own wording (`describeFailure`). A
+ * request that got no answer reads as not confirmed: names are not unique, so a blind retry of a
+ * create the hub did store would make a second project.
  */
 export const readRefusal = (
-  error: ApiError,
+  error: unknown,
 ): { readonly fields: NewProjectErrors; readonly other: string | null } => {
-  const fields = firstByField(error.issues);
-  return { fields, other: Object.keys(fields).length === 0 ? error.message : null };
+  const fields = error instanceof ApiError ? firstByField(error.issues) : {};
+  return {
+    fields,
+    other: Object.keys(fields).length === 0 ? describeFailure(error).message : null,
+  };
 };

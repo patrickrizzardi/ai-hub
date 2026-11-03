@@ -8,8 +8,9 @@ import { Field } from '@/components/ui/Field';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { TextInput } from '@/components/ui/TextInput';
 
-import { useAgents, useCreateProject } from '../library/api/queries';
+import { useAgents } from '../library/api/queries';
 import type { Project } from '../library/api/types';
+import { useCreateProject } from './createProject';
 import type {
   NewProjectErrors,
   NewProjectField,
@@ -55,14 +56,18 @@ const FieldError = ({
 interface NewProjectDialogProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
-  /** The project the server created, and the agents ticked to attach it to (possibly none). */
-  readonly onCreated: (project: Project, agentIds: ReadonlyArray<number>) => void;
+  /** The project the server created. Its attach to the agents ticked runs on its own (`createProject.ts`). */
+  readonly onCreated: (project: Project) => void;
 }
 
 /**
  * New project: a name, a GitHub repository to clone or an empty local workspace, an optional
  * description, and the agents that may be launched in it. The form is checked with the server's own
- * schema before it is sent; a refusal the server still makes shows under the field it names.
+ * schema before it is sent; a refusal the server still makes shows under the field it names. While
+ * the create is in flight the dialog cannot be cancelled or sent again (the hub answers within the
+ * POST, a GitHub clone running after it), so one Create is one project, and its answer reaches this
+ * dialog for as long as the page is open: on success `onCreated` selects the project, on failure the
+ * form stays with the reason. A user who leaves the page first finds the project in the rail.
  */
 export const NewProjectDialog = ({
   open,
@@ -120,17 +125,20 @@ export const NewProjectDialog = ({
       }
       return;
     }
-    create.mutate(checked.body, {
-      onSuccess: (project) => {
-        onCreated(project, agentIds);
-        close(false);
+    create.mutate(
+      { body: checked.body, agentIds },
+      {
+        onSuccess: (project) => {
+          onCreated(project);
+          close(false);
+        },
+        onError: (error) => {
+          const refusal = readRefusal(error);
+          setRefused(refusal.fields);
+          setFailure(refusal.other);
+        },
       },
-      onError: (error) => {
-        const refusal = readRefusal(error);
-        setRefused(refusal.fields);
-        setFailure(refusal.other);
-      },
-    });
+    );
   };
 
   const toggle = (id: number, on: boolean): void =>
@@ -140,6 +148,7 @@ export const NewProjectDialog = ({
     <Dialog
       open={open}
       onOpenChange={close}
+      busy={create.isPending}
       title="New project"
       description="A project is the workspace its agents work in."
       footer={
@@ -149,7 +158,7 @@ export const NewProjectDialog = ({
               {failure}
             </span>
           )}
-          <Button variant="secondary" onClick={() => close(false)}>
+          <Button variant="secondary" disabled={create.isPending} onClick={() => close(false)}>
             Cancel
           </Button>
           <Button type="submit" form={formId} disabled={create.isPending}>

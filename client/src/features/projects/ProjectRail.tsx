@@ -59,6 +59,14 @@ const railColumns = (
   },
 ];
 
+/**
+ * Where a project lives, as the rail and the header print it under and beside its name: owner/repo
+ * for a GitHub project, `local` for an empty local workspace (its folder is named by a random id).
+ * The whole address is `projectPlace`, shown on hover.
+ */
+export const shortPlace = (project: Project): string =>
+  project.githubUrl?.replace(/^https:\/\/github\.com\//, '') ?? 'local';
+
 /** The projects in the rail's order, filtered and sorted as `controls` say. */
 export const railRows = (
   projects: ReadonlyArray<Project>,
@@ -181,7 +189,9 @@ const ProjectRow = ({
           {state.tip === undefined ? label : <Tooltip content={state.tip}>{label}</Tooltip>}
         </span>
         <span className="flex min-w-0 justify-between pl-[18px] font-mono text-meta leading-[1.2] text-faint">
-          <span className="truncate">{projectPlace(project)}</span>
+          <span className="truncate" title={projectPlace(project)}>
+            {shortPlace(project)}
+          </span>
         </span>
       </Link>
       {failed ? (

@@ -106,6 +106,23 @@ export const refreshItemUsage = async (client: QueryClient): Promise<void> => {
 };
 
 /**
+ * What a bulk save (PUT /agents/bulk) answered: every changed agent swapped in, then the agents list
+ * and every item's users re-read. The list is re-read because a change to only an agent's links
+ * (its projects, roles, rules or runbooks) leaves its `updatedAt` as it was, so a push of the older
+ * copy stamped with the same moment passes `isSameOrLater` and could put the old links back.
+ */
+export const applyBulkSaved = async (
+  client: QueryClient,
+  agents: ReadonlyArray<Agent>,
+): Promise<void> => {
+  await Promise.all(agents.map(async (agent) => swapAgent(client, agent)));
+  await Promise.all([
+    client.invalidateQueries({ queryKey: libraryKeys.agents }),
+    refreshItemUsage(client),
+  ]);
+};
+
+/**
  * An agent the server deleted: out of the list, and out of every item's users. Its own detail is
  * left to expire rather than removed: an editor still open on it would re-read the gone row the
  * moment the query vanished, and nothing opens a deleted id again.

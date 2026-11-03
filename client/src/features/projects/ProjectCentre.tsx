@@ -20,6 +20,7 @@ import { formatAgo } from '@/lib/duration';
 
 import { useAgents } from '../library/api/queries';
 import type { Agent, Project } from '../library/api/types';
+import { AgentsInLibraryLink } from '../library/components/AgentsInLibraryLink';
 import { ActivitySide } from './ActivitySide';
 import type { CentreSelection } from './LeadChat';
 import { LeadChat, sessionsLink, StartChat } from './LeadChat';
@@ -78,17 +79,23 @@ const NothingRunning = ({
     last === undefined
       ? 'No session has run here yet.'
       : `The last session ran ${formatAgo(now - Date.parse(last.lastRunAt ?? ''))}: ${agentName(last.agentId)} on “${last.title ?? 'Untitled session'}”.`;
-  const attachedLine =
-    attached.length === 0
-      ? ''
-      : ` ${attached.length === 1 ? '1 agent is' : `${attached.length} agents are`} attached (${attached.map((agent) => agent.name).join(', ')}) and can lead here.`;
+  // while the agents list loads nothing is said about who is attached
+  const none = agents.data !== undefined && attached.length === 0;
+  let attachedLine = '';
+  if (none) {
+    attachedLine =
+      ' No agent is attached to it yet, so none can lead here: attach one on its Projects tab in the Library first.';
+  } else if (attached.length > 0) {
+    attachedLine = ` ${attached.length === 1 ? '1 agent is' : `${attached.length} agents are`} attached (${attached.map((agent) => agent.name).join(', ')}) and can lead here.`;
+  }
   return (
     <EmptyState
       className="min-h-60 flex-1 bg-region"
       title={`Nothing is running in ${project.name}`}
       description={`${lastLine}${attachedLine} Message the project lead to start work, and its tree draws here as it dispatches.`}
       action={
-        <span className="flex flex-wrap justify-center gap-2">
+        <span className="flex flex-wrap items-center justify-center gap-2">
+          {none ? <AgentsInLibraryLink /> : null}
           <Button onClick={onTalkToLead}>Talk to lead</Button>
           {last === undefined ? null : (
             <Button

@@ -24,6 +24,11 @@ interface DialogProps {
   readonly size?: 'default' | 'large';
   /** Buttons in the header, left of Close (Copy all). */
   readonly actions?: ReactNode;
+  /**
+   * While true the dialog cannot be closed: Close is disabled, and Escape and a click on the scrim
+   * do nothing. For a request whose answer the dialog has to stay open for, such as a create.
+   */
+  readonly busy?: boolean;
 }
 
 const frames = {
@@ -37,7 +42,7 @@ const frames = {
 
 /**
  * A modal over a scrim. Focus is trapped and returns to what opened it; Escape and a click on the
- * scrim close it.
+ * scrim close it, unless it is `busy`.
  */
 export const Dialog = ({
   open,
@@ -49,6 +54,7 @@ export const Dialog = ({
   notice,
   size = 'default',
   actions,
+  busy = false,
 }: DialogProps): ReactElement => {
   const large = size === 'large';
   // A dialog opened by state has no Radix trigger to hand focus back to, so what held focus when
@@ -60,6 +66,16 @@ export const Dialog = ({
         <RadixDialog.Overlay className="fixed inset-0 z-20 bg-scrim" />
         <RadixDialog.Content
           {...(description === undefined ? { 'aria-describedby': undefined } : {})}
+          onEscapeKeyDown={(event) => {
+            if (busy) {
+              event.preventDefault();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if (busy) {
+              event.preventDefault();
+            }
+          }}
           onOpenAutoFocus={() => {
             opener.current =
               document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -95,7 +111,8 @@ export const Dialog = ({
               {actions}
               <RadixDialog.Close
                 aria-label="Close"
-                className="grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-hover hover:text-fg"
+                disabled={busy}
+                className="grid size-[30px] flex-none place-items-center rounded-control text-dim hover:bg-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Icon name="close" size={16} />
               </RadixDialog.Close>

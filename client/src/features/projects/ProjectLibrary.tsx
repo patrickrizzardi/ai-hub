@@ -16,6 +16,7 @@ import { formatTokens } from '@/lib/tokens';
 import { useProjectAgents, useRules, useRunbooks } from '../library/api/queries';
 import type { AgentDetailView, Project, Rule, Runbook } from '../library/api/types';
 import { useAgentDetails } from '../library/bulk/BulkEditor';
+import { AgentsInLibraryLink } from '../library/components/AgentsInLibraryLink';
 import { ContentPreview, SortBar } from '../library/components/ListParts';
 import type { RuleChip, SortColumn } from '../library/logic/libraryLists';
 import { matchesSearch, ruleScope, sortedBy, triggerTips } from '../library/logic/libraryLists';
@@ -302,7 +303,8 @@ export const ProjectLibrary = ({
       <EmptyState
         className="flex-1"
         title={`No agents in ${project.name} yet`}
-        description={`The Library here lists the rules and runbooks of this project's agents. Attach an agent on its Projects tab in the Library, or tick agents when you create a project.`}
+        description={`The Library here lists the rules and runbooks of this project's agents. Attach an agent on its Projects tab in the Library.`}
+        action={<AgentsInLibraryLink />}
       />
     );
   }

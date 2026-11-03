@@ -19,7 +19,8 @@ import { ProjectsPage } from './ProjectsPage';
  * boundary: the injected fetch answers the project routes the way server/transport/http/projects.ts
  * does (a GitHub project answers 'cloning' and finishes later; a local one is 'ready' at once),
  * hands everything else to the Library's test server, and records every request. The sockets are
- * stand-ins the test pushes "row updated" frames through.
+ * stand-ins the test pushes "row updated" frames through. A test orders what the client receives by
+ * holding an answer back (`holdNext`) or dropping a request as a lost connection does (`dropNext`).
  *
  * The right column's reads are answered too: GET /board?project=<id> with the seeded cards of that
  * project, and an agent's detail with its runbooks attached by hand (the Library's test server
@@ -46,6 +47,25 @@ export interface ProjectsServer {
   readonly finishClone: (id: number, status: 'ready' | 'failed', failure?: string) => Project;
   /** Delivers a project's "row updated" frame to every open socket, as the hub does. */
   readonly pushProject: (row: Project) => Promise<void>;
+  /**
+   * Holds the answer to the next `method path` request: the hub acts on it at once, but the answer
+   * reaches the client only on `release`. `answered` resolves with the body it will carry.
+   */
+  readonly holdNext: (method: string, path: string) => HeldAnswer;
+  /** The next `method path` request fails as a dropped connection does: fetch rejects, the hub never sees it. */
+  readonly dropNext: (method: string, path: string) => void;
+}
+
+export interface HeldAnswer {
+  readonly answered: Promise<unknown>;
+  readonly release: () => void;
+}
+
+interface Hold {
+  readonly method: string;
+  readonly path: string;
+  readonly answered: (body: unknown) => void;
+  readonly gate: Promise<void>;
 }
 
 const json = (body: unknown, status = 200): Response =>
@@ -93,6 +113,17 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   const { requests } = base;
   const sockets: Array<SocketLike> = [];
   let bulkRefusal: { status: number; message: string } | null = null;
+  const holds: Array<Hold> = [];
+  const drops: Array<{ method: string; path: string }> = [];
+  /** Takes out the first entry of `list` for this request, if any. */
+  const take = <Entry extends { method: string; path: string }>(
+    list: Array<Entry>,
+    method: string,
+    path: string,
+  ): Entry | undefined => {
+    const index = list.findIndex((entry) => entry.method === method && entry.path === path);
+    return index === -1 ? undefined : list.splice(index, 1)[0];
+  };
 
   const answer = (method: string, path: string, body: unknown): Response | undefined => {
     if (method === 'GET' && path === '/sessions') {
@@ -134,39 +165,54 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     return undefined;
   };
 
+  const respond = async (input: string, init?: RequestInit): Promise<Response> => {
+    const url = new URL(input, 'http://localhost');
+    const path = url.pathname.replace(/^\/api\/v1/, '');
+    const method = init?.method ?? 'GET';
+    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    if (method === 'GET' && path === '/board') {
+      requests.push({ method, path: `${path}${url.search}`, body });
+      const project = Number(url.searchParams.get('project'));
+      return json({
+        plans: [],
+        tasks: tasks.filter((task) => task.projectId === project),
+        todos: [],
+      });
+    }
+    const agentRead = method === 'GET' ? /^\/agents\/(\d+)$/.exec(path) : null;
+    if (agentRead !== null) {
+      const answered = await base.transport.fetch(input, init);
+      if (!answered.ok) {
+        return answered;
+      }
+      const detail = (await answered.json()) as AgentDetailView;
+      const groups = runbookGroups(library, Number(agentRead[1]));
+      return json({ ...detail, runbooks: { ...detail.runbooks, groups } });
+    }
+    const mine = answer(method, path, body);
+    if (mine === undefined) {
+      return base.transport.fetch(input, init);
+    }
+    requests.push({ method, path, body });
+    return mine;
+  };
+
   const transport: Transport = {
     fetch: async (input, init) => {
-      const url = new URL(input, 'http://localhost');
-      const path = url.pathname.replace(/^\/api\/v1/, '');
+      const path = new URL(input, 'http://localhost').pathname.replace(/^\/api\/v1/, '');
       const method = init?.method ?? 'GET';
-      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
       // like a real network, the answer arrives on a later tick, never during the call
       await Promise.resolve();
-      if (method === 'GET' && path === '/board') {
-        requests.push({ method, path: `${path}${url.search}`, body });
-        const project = Number(url.searchParams.get('project'));
-        return json({
-          plans: [],
-          tasks: tasks.filter((task) => task.projectId === project),
-          todos: [],
-        });
+      if (take(drops, method, path) !== undefined) {
+        throw new TypeError('Failed to fetch');
       }
-      const agentRead = method === 'GET' ? /^\/agents\/(\d+)$/.exec(path) : null;
-      if (agentRead !== null) {
-        const answered = await base.transport.fetch(input, init);
-        if (!answered.ok) {
-          return answered;
-        }
-        const detail = (await answered.json()) as AgentDetailView;
-        const groups = runbookGroups(library, Number(agentRead[1]));
-        return json({ ...detail, runbooks: { ...detail.runbooks, groups } });
+      const response = await respond(input, init);
+      const hold = take(holds, method, path);
+      if (hold !== undefined) {
+        hold.answered(await response.clone().json());
+        await hold.gate;
       }
-      const mine = answer(method, path, body);
-      if (mine === undefined) {
-        return base.transport.fetch(input, init);
-      }
-      requests.push({ method, path, body });
-      return mine;
+      return response;
     },
     openSocket: () => {
       const socket: SocketLike = {
@@ -206,6 +252,21 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
       };
       library.projects[index] = done;
       return done;
+    },
+    holdNext: (method, path) => {
+      let release = (): void => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let answered = (_body: unknown): void => undefined;
+      const reached = new Promise<unknown>((resolve) => {
+        answered = resolve;
+      });
+      holds.push({ method, path, answered, gate });
+      return { answered: reached, release };
+    },
+    dropNext: (method, path) => {
+      drops.push({ method, path });
     },
     pushProject: async (row) =>
       act(async () => {

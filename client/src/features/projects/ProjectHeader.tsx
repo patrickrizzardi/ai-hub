@@ -16,6 +16,7 @@ import { cx } from '@/lib/cx';
 import { projectPlace } from '../library/agent/ProjectsTab';
 import type { Project } from '../library/api/types';
 import type { ProjectActivity } from './projectActivity';
+import { shortPlace } from './ProjectRail';
 
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
@@ -138,8 +139,11 @@ export const ProjectHeader = ({
           {project.name}
         </h1>
         <StatusPill project={project} activity={activity} fresh={fresh} />
-        <span className="min-w-0 truncate font-mono text-small leading-[1.3] text-dim">
-          {projectPlace(project)}
+        <span
+          className="min-w-0 truncate font-mono text-small leading-[1.3] text-dim"
+          title={projectPlace(project)}
+        >
+          {shortPlace(project)}
         </span>
         <span className="flex-1" />
         <Tooltip content="Every session, on the Sessions page. The count is this project’s sessions shown in its run tree.">
@@ -167,7 +171,13 @@ export const ProjectHeader = ({
             </Button>
           </Tooltip>
         ) : (
-          <NotYet tip="Available when the workspace is ready">
+          <NotYet
+            tip={
+              project.status === 'failed'
+                ? 'The clone failed, so this project has no workspace to work in. Remove it and create it again with the corrected address.'
+                : 'Available when the workspace is ready'
+            }
+          >
             <Button disabled className="gap-[7px]">
               <Icon name="chat" size={15} />
               Talk to lead
