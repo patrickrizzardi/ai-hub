@@ -494,10 +494,9 @@ export const abandonSession = async (
       return `Plan session ${session.id} is ${session.status}; there is nothing to abandon`;
     }
     const taken = pass.outcomes.findLast((outcome) => outcome.kind === 'decided');
+    // an answer taken in first: the card it came on is closed, or left open where it was put
     let card: Extract<PlanOutcome, { kind: 'abandoned' }>['card'] =
-      taken?.kind === 'decided' && taken.closedAs !== null
-        ? { taskId: taken.taskId, status: taken.closedAs }
-        : null;
+      taken?.kind === 'decided' ? { taskId: taken.taskId, status: taken.closedAs ?? 'open' } : null;
     const wait = session.status === 'awaiting' ? waitOf(rows) : null;
     if (wait !== null) {
       if (wait.by === 'lead') await endLeadWatches(pass, wait.taskId);
@@ -509,7 +508,7 @@ export const abandonSession = async (
           'cancelled',
         ),
       );
-      card = status === null ? null : { taskId: wait.taskId, status };
+      card = { taskId: wait.taskId, status: status ?? 'gone' };
     }
     const cancelled = await cancelSessionPlan(pass.write, session);
     if (cancelled !== null) {

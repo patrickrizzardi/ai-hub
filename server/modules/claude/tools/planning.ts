@@ -70,13 +70,13 @@ const BUILT_ON = questions
 // plan_abandon; a planner without the tool is told the owner can attach it.
 const overlapRedo = (holdsAbandon: boolean): string =>
   holdsAbandon
-    ? 'answer O1 again, or end the session with plan_abandon when the plan should not go ahead'
-    : 'answer O1 again; plan_abandon, which ends a session when the plan should not go ahead, is not attached to you, and the owner can attach it';
+    ? 'call the flagged plans again, or end the session with plan_abandon when the plan should not go ahead'
+    : 'answer O1 again; stopping instead needs plan_abandon, which is not attached to you and which the owner can attach';
 
 const waitRedo = (on: PlanWait, holdsAbandon: boolean): string =>
   ({
     intent: 'R3 is reopened: quote the owner, or propose again.',
-    overlap: `O1 is reopened: call the flagged plans again; to stop instead, ${overlapRedo(holdsAbandon)}.`,
+    overlap: `O1 is reopened: ${overlapRedo(holdsAbandon)}.`,
     command: 'O12 is reopened: quote the leader, or propose stop rules again.',
   })[on];
 
@@ -90,7 +90,7 @@ const PLAN_DEFER_DESCRIPTION = `Skip the current question of one of your plannin
 
 const PLAN_REVISIT_DESCRIPTION = `Reopen an answered or deferred question of one of your planning sessions, and every answer built on it, directly or through other answers (${BUILT_ON}). Reopened questions keep their old answer to read, and are asked again in order, earliest first, each once what it is built on stands; answer each with plan_answer. Only questions of the sequence the session is on can be revisited: once routing has moved the session on to the rapid questions, a routing answer is settled, and changing it takes a new session with plan_start. Answers at once with the session and its current question. Refused once the session is committed or abandoned, and while it waits on a card, until the answer comes: the next plan call takes it in.`;
 
-const PLAN_ABANDON_DESCRIPTION = `End one of your planning sessions without committing it, at any question, including while it waits on a card: a lead's rejection of O1 as a duplicate, say, leaves no way on but another O1, and this is the way out. reason (required, up to ${TEXT_MAX} characters) says why; it is written on the card it closes. If the owner or your lead has already answered the card the session waits on, that answer is taken in first (an approval closes the card done), and the session then ends. If the card is still unanswered, the hub cancels it with your reason, and your lead's session stops watching it. The plan row the session created (from O1 on) is cancelled when it has not been started (still in backlog or queued: a plan the owner moved on is theirs) and the only cards on it are the confirmation cards this session filed, which the hub records itself, so a card you put on the plan counts as another card whatever its notes say; a plan that was started or has any other card on it is kept, and the reply says so. A confirmation card of this session still open (moved by someone who could not decide it) is cancelled with the plan. The reply names the card the session waited on and whether it ended cancelled or done. Nothing else is deleted: the answers stay readable with plan_status, and a committed session cannot be abandoned (its plan and cards are the board's, changed with the board tools). Answers at once. Refused for a session that is committed or abandoned already. An abandoned session cannot be reopened: plan_start opens a new one. Abandoning at R7 with plan_answer is the other way a session ends abandoned; it records the route, and this records none.`;
+const PLAN_ABANDON_DESCRIPTION = `End one of your planning sessions without committing it, at any question, including while it waits on a card: a lead's rejection of O1 as a duplicate, say, leaves no way on but another O1, and this is the way out. reason (required, up to ${TEXT_MAX} characters) says why; it is written on the card it closes. If the owner or your lead has already answered the card the session waits on, that answer is taken in first (an approval closes the card done), and the session then ends. If the card is still unanswered, the hub cancels it with your reason, and your lead's session stops watching it. The plan row the session created (from O1 on) is cancelled when it has not been started (still in backlog or queued: a plan the owner moved on is theirs) and the only cards on it are the confirmation cards this session filed, which the hub records itself, so a card you put on the plan counts as another card whatever its notes say; a plan that was started or has any other card on it is kept, and the reply says so. A confirmation card of this session still open (moved by someone who could not decide it) is cancelled with the plan. The reply names the card the session waited on and how it stands: cancelled, done, still open where someone moved it without a decision (on a plan that was kept), or gone. Nothing else is deleted: the answers stay readable with plan_status, and a committed session cannot be abandoned (its plan and cards are the board's, changed with the board tools). Answers at once. Refused for a session that is committed or abandoned already. An abandoned session cannot be reopened: plan_start opens a new one. Abandoning at R7 with plan_answer is the other way a session ends abandoned; it records the route, and this records none.`;
 
 const PLAN_STATUS_DESCRIPTION =
   "Read one of your planning sessions: its sequence and status, every answer with its time, status and why it was reopened, what is still needed, the route the answers point to, the current question with what the hub shows with it, the card routing made or the plan row the session writes, and the card it waits on, if any, and, for a card blocked on your lead, how the hub woke the lead (a running session, a resumed session, a new session, or none: the card then waits for the lead's next run). A committed plan's cards are not listed here: the reply of the call that committed the plan lists them, and read_board shows them after. With planSessionId it also writes what is due: if the session waited on a card (a proposed intent the owner answers, overlap calls or proposed stop rules your lead or the owner confirms) and the answer has come, it is taken in first (approved: the answer stands and the card is closed done; rejected: that answer and those built on it reopen with the note, and the card is closed, done after the owner's rejection and cancelled after a lead's; moved on without a decision, or by someone who cannot confirm: they reopen and the card is left where it was put), and a sequence whose questions are all answered is finished, which can end routing at a card it creates, move the session to the rapid questions, abandon it at R7, or commit a rapid plan with its cards (the checks across answers run again first, and a commit held on a finishFirst plan is retried). Leave planSessionId out to list your open and waiting sessions, newest first, up to 20, which changes nothing.";
@@ -163,10 +163,14 @@ const abandonedPlanText = (planCancelled: number | null): string =>
     : `Plan #${planCancelled} is cancelled.`;
 
 const abandonedCardText = (card: Extract<PlanOutcome, { kind: 'abandoned' }>['card']): string => {
-  if (card === null) return 'It waited on no card.';
-  return card.status === 'cancelled'
-    ? `Card #${card.taskId}, which it waited on, is cancelled.`
-    : `Card #${card.taskId}, which it waited on, was answered first and is done.`;
+  if (card === null) return 'It waited on no card, and no answer had been taken in.';
+  const stands = {
+    cancelled: 'is cancelled',
+    done: 'was answered first and is done',
+    open: 'was moved without a decision and is still open where it was put, on a plan that was kept',
+    gone: 'no longer exists',
+  }[card.status];
+  return `Card #${card.taskId}, which it waited on, ${stands}.`;
 };
 
 const outcomeText = (

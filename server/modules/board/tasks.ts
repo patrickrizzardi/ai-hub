@@ -78,26 +78,6 @@ const ownedBy = async (write: Write, count: Count, id: number, label: string): P
   if (found === 0) throw new BoardError(`${label} ${id} does not exist`, 'invalid');
 };
 
-/*
- * A card written to a plan (created on it, or edited to name it) takes a key-share lock on the
- * plan's row, held to the end of the write. A planning session's abandon takes the same row FOR
- * UPDATE before it counts the cards on the plan (planning/abandon.ts), so the two never overlap: a
- * card whose write came first is committed, and counted, before the abandon looks; one that comes
- * after waits for the abandon and lands on a plan that is already cancelled, as any later card
- * could. Card writes do not wait on each other, since key-share locks agree. The lock is taken after
- * the card's own row lock (an edit locks its card first, write.ts lockTask), the order abandon
- * takes them in, so neither waits on the other's row. It also checks the plan is the user's.
- */
-const lockPlanForCard = async (write: Write, planId: number): Promise<void> => {
-  const plan = await BoardPlan.findOne({
-    attributes: ['id'],
-    where: { id: planId, userId: write.userId },
-    transaction: write.transaction,
-    lock: write.transaction.LOCK.KEY_SHARE,
-  });
-  if (plan === null) throw new BoardError(`Plan ${planId} does not exist`, 'invalid');
-};
-
 // A card as an edit finds it, and whether it has acceptance checks once the edit is written.
 interface Current {
   projectId: number | null;
@@ -147,7 +127,9 @@ const assertRefs = async (
   if (refs.projectId !== undefined && refs.projectId !== null) {
     await ownedBy(write, async (o) => Project.count(o), refs.projectId, 'Project');
   }
-  if (refs.planId !== undefined && refs.planId !== null) await lockPlanForCard(write, refs.planId);
+  if (refs.planId !== undefined && refs.planId !== null) {
+    await ownedBy(write, async (o) => BoardPlan.count(o), refs.planId, 'Plan');
+  }
   if (refs.assignedAgentId !== undefined && refs.assignedAgentId !== null) {
     await ownedBy(write, async (o) => Agent.count(o), refs.assignedAgentId, 'Agent');
   }

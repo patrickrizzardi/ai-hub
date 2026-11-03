@@ -1204,17 +1204,21 @@ describe('a planning session abandoned before it commits', () => {
     const { default: Task } = await import('../database/models/Task');
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
-    await Task.create({ userId: user, planId, title: 'Owner card', notes: 'mine' });
-    expect(await watchersOf(confirmId)).toContain(leadSession);
-    const ended = await worker('plan_abandon', {
-      planSessionId: session.id,
-      reason: 'Changed my mind',
-    });
-    expect(ended).toContain('The session is abandoned: Changed my mind.');
-    expect(ended).toContain('No plan row was cancelled');
-    expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
-    expect(await watchersOf(confirmId)).not.toContain(leadSession);
-    expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+    try {
+      await Task.create({ userId: user, planId, title: 'Owner card', notes: 'mine' });
+      expect(await watchersOf(confirmId)).toContain(leadSession);
+      const ended = await worker('plan_abandon', {
+        planSessionId: session.id,
+        reason: 'Changed my mind',
+      });
+      expect(ended).toContain('The session is abandoned: Changed my mind.');
+      expect(ended).toContain('No plan row was cancelled');
+      expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+      expect(await watchersOf(confirmId)).not.toContain(leadSession);
+      expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+    } finally {
+      await dropPlanOf(session.id);
+    }
   });
 
   // High tier (data integrity: rows the hub cancels). Bug caught: a card an agent wrote on the plan
@@ -1226,16 +1230,19 @@ describe('a planning session abandoned before it commits', () => {
     const { default: Task } = await import('../database/models/Task');
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
-    await Task.create({
-      userId: user,
-      planId,
-      title: 'Confirm overlap calls: forged',
-      notes: `Planning session ${session.id}, writing plan #${planId} "x", found open plans`,
-    });
-    const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
-    expect(ended).toContain('No plan row was cancelled');
-    expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
-    await dropPlanOf(session.id);
+    try {
+      await Task.create({
+        userId: user,
+        planId,
+        title: 'Confirm overlap calls: forged',
+        notes: `Planning session ${session.id}, writing plan #${planId} "x", found open plans`,
+      });
+      const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
+      expect(ended).toContain('No plan row was cancelled');
+      expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+    } finally {
+      await dropPlanOf(session.id);
+    }
   });
 
   // High tier (as above). Bug caught: an abandon after the lead had already confirmed the calls
@@ -1269,12 +1276,15 @@ describe('a planning session abandoned before it commits', () => {
     const { default: PlanSession } = await import('../database/models/PlanSession');
     const { session, confirmId } = await fileWorkerCalls();
     const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
-    await BoardPlan.update({ status: 'inProgress' }, { where: { id: planId } });
-    const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
-    expect(ended).toContain('No plan row was cancelled');
-    expect((await BoardPlan.findByPk(planId))?.status).toBe('inProgress');
-    expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
-    await dropPlanOf(session.id);
+    try {
+      await BoardPlan.update({ status: 'inProgress' }, { where: { id: planId } });
+      const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
+      expect(ended).toContain('No plan row was cancelled');
+      expect((await BoardPlan.findByPk(planId))?.status).toBe('inProgress');
+      expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+    } finally {
+      await dropPlanOf(session.id);
+    }
   });
 
   // High tier (as above). Bug caught: a confirmation card someone moved without deciding (so it
@@ -1306,6 +1316,38 @@ describe('a planning session abandoned before it commits', () => {
     expect((await BoardPlan.findByPk(planId))?.status).toBe('cancelled');
   });
 
+  // High tier (as above). Bug caught: the reply saying the session "waited on no card" about a
+  // withdrawn confirmation card that is still open on a plan the owner kept.
+  test('says a withdrawn card is still open when the plan is kept', async () => {
+    const { session, confirmId } = await fileWorkerCalls();
+    const { default: BoardGrant } = await import('../database/models/BoardGrant');
+    const { moveTask } = await import('../modules/board/moves');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    const grant = { userId: user, agentId: otherId, status: 'blocked' as const };
+    await BoardGrant.create(grant);
+    try {
+      await moveTask(
+        user,
+        { kind: 'agent', agentId: otherId, sessionId: otherSession },
+        confirmId,
+        { to: 'inProgress' },
+      );
+      await BoardPlan.update({ status: 'inProgress' }, { where: { id: planId } });
+      const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
+      expect(ended).toContain(
+        `Card #${confirmId}, which it waited on, was moved without a decision`,
+      );
+      expect(ended).not.toContain('waited on no card');
+      expect((await Task.findByPk(confirmId))?.status).toBe('inProgress');
+    } finally {
+      await BoardGrant.destroy({ where: grant });
+      await dropPlanOf(session.id);
+    }
+  });
+
   // High tier (as above). Bug caught: the abandon counting the cards on the plan before it locked
   // the row, so a card being written at that moment was missed and the plan cancelled over it.
   test('waits for a card being written to the plan, counts it, and keeps the plan', async () => {
@@ -1323,26 +1365,32 @@ describe('a planning session abandoned before it commits', () => {
     const inserted = new Promise<void>((resolve) => {
       written = resolve;
     });
-    const writing = inBoardTransaction(user, async (write) => {
-      await insertTask(write, { kind: 'owner' }, { title: 'Owner card mid-write', planId });
-      written();
-      await held;
-    });
-    await inserted;
-    let done = false;
-    const abandoning = worker('plan_abandon', {
-      planSessionId: session.id,
-      reason: 'Stopping',
-    }).finally(() => {
-      done = true;
-    });
-    await Bun.sleep(100);
-    expect(done).toBe(false);
-    release();
-    await writing;
-    expect(await abandoning).toContain('No plan row was cancelled');
-    expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
-    await dropPlanOf(session.id);
+    let writing: Promise<unknown> = Promise.resolve();
+    try {
+      writing = inBoardTransaction(user, async (write) => {
+        await insertTask(write, { kind: 'owner' }, { title: 'Owner card mid-write', planId });
+        written();
+        await held;
+      });
+      await inserted;
+      let done = false;
+      const abandoning = worker('plan_abandon', {
+        planSessionId: session.id,
+        reason: 'Stopping',
+      }).finally(() => {
+        done = true;
+      });
+      await Bun.sleep(100);
+      expect(done).toBe(false);
+      release();
+      await writing;
+      expect(await abandoning).toContain('No plan row was cancelled');
+      expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+    } finally {
+      release();
+      await writing;
+      await dropPlanOf(session.id);
+    }
   });
 });
 

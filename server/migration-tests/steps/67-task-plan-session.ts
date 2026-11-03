@@ -28,19 +28,49 @@ const blank: World = {
   intentCard: 0,
   strayCard: 0,
 };
-const fixture: { owner: World; stranger: World } = { owner: { ...blank }, stranger: { ...blank } };
+const fixture: { owner: World; stranger: World; odd: Array<number> } = {
+  owner: { ...blank },
+  stranger: { ...blank },
+  odd: [],
+};
 
 const answerRow = async (
   db: Db,
   world: Pick<World, 'user' | 'session'>,
   questionKey: string,
-  answer: Record<string, unknown>,
+  answer: Record<string, unknown> | null,
 ): Promise<void> => {
   await db.rows(
     `INSERT INTO "planAnswers" ("planSessionId", "userId", "questionKey", "answer", "status")
-     VALUES ($1, $2, $3, $4, 'answered')`,
-    [world.session, world.user, questionKey, JSON.stringify(answer)],
+     VALUES ($1, $2, $3, $4, $5)`,
+    [
+      world.session,
+      world.user,
+      questionKey,
+      answer === null ? null : JSON.stringify(answer),
+      answer === null ? 'deferred' : 'answered',
+    ],
   );
+};
+
+// Sessions whose stored task ids are not whole numbers naming a card: a string, a fraction, a
+// number past BIGINT, no answer body, and the id of a card that is gone.
+const oddSessions = async (db: Db, user: number, target: number): Promise<Array<number>> => {
+  const make = async (): Promise<Pick<World, 'user' | 'session'>> => ({
+    user,
+    session: await db.id(`INSERT INTO "planSessions" ("userId", "sequence") VALUES ($1, 'rapid')`, [
+      user,
+    ]),
+  });
+  const first = await make();
+  const second = await make();
+  const third = await make();
+  await answerRow(db, first, 'O1', { taskId: String(target) });
+  await answerRow(db, first, 'O12', { taskId: 1e30 });
+  await answerRow(db, second, 'O1', { taskId: target + 0.5 });
+  await answerRow(db, second, 'O12', null);
+  await answerRow(db, third, 'O1', { taskId: target + 1_000_000 });
+  return [first.session, second.session, third.session];
 };
 
 const newWorld = async (db: Db, name: string): Promise<World> => {
@@ -74,6 +104,7 @@ const step: Step = {
   seed: async (db) => {
     fixture.owner = await newWorld(db, 'owner');
     fixture.stranger = await newWorld(db, 'stranger');
+    fixture.odd = await oddSessions(db, fixture.owner.user, fixture.owner.strayCard);
     // the stranger's stop-rules answer names the owner's stray card: another user's answer must not claim it
     await db.rows(
       `UPDATE "planAnswers" SET "answer" = $1 WHERE "planSessionId" = $2 AND "questionKey" = 'O12'`,
@@ -81,7 +112,8 @@ const step: Step = {
     );
   },
 
-  // Bug caught: a session open when this deploys that cannot cancel its own plan on abandon because
+  // Bug caught: a backfill that casts the stored task id to BIGINT, which aborts the up on a stored
+  // number no BIGINT holds and reads a fraction as a card; a session open when this deploys that cannot cancel its own plan on abandon because
   // its filed cards read as someone else's; a card claimed by another user's session, or by a
   // session through R3 (a card with no plan), which would have its plan cancelled under it; the key
   // letting a card name another user's session; a deleted session taking its cards with it.
@@ -92,6 +124,13 @@ const step: Step = {
       owner.session,
     ]);
     expect(await filedBy(db, [owner.intentCard, owner.strayCard])).toEqual([null, null]);
+    // a string, a fraction, a number past BIGINT, no body and a vanished card stamp nothing (and
+    // the up did not abort on the number that no BIGINT holds)
+    expect(
+      await db.count(`SELECT count(*)::int AS "n" FROM "tasks" WHERE "planSessionId" = ANY($1)`, [
+        fixture.odd,
+      ]),
+    ).toBe(0);
     expect(await filedBy(db, [stranger.overlapCard, stranger.commandCard])).toEqual([
       stranger.session,
       null,

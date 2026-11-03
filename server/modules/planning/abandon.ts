@@ -15,10 +15,10 @@ import type { Write } from '../board/write';
  * moved by someone who could not decide it) is the session's own and goes with its plan.
  *
  * Serialization with card writes: the plan row is locked FOR UPDATE before the cards on it are
- * counted, and a card written to a plan (board/tasks.ts lockPlanForCard) takes a key-share lock on
- * that row, which waits for this one. A card whose write came first is counted; one that comes
- * after waits, and lands on the cancelled plan. The session's open cards are locked first, in id
- * order, then the plan: the card-then-plan order a card edit takes.
+ * counted. A card created on the plan, or edited to name it, takes a key share on that row through
+ * the foreign key on tasks.planId, which waits for this lock. A card whose write came first is
+ * counted; one that comes after waits, and lands on the cancelled plan. The session's open cards
+ * are locked first, in id order, then the plan.
  */
 
 // A plan an abandon may cancel: not started. A plan the owner moved on (inProgress, review, done,

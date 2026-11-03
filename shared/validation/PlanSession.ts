@@ -108,12 +108,14 @@ export type PlanOutcome =
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
   // reason: the agent's, null at the route choice; planCancelled: the plan row it cancelled, if any;
-  // card: the confirmation card the session waited on and how it ended, null when it waited on none
+  // card: the confirmation card the session waited on (or took an answer on) and how it stands:
+  // done or cancelled by the hub, open (an answer that decided nothing left it where it was put, on
+  // a plan that was kept), or gone (deleted); null when it waited on none
   | {
       kind: 'abandoned';
       reason: string | null;
       planCancelled: number | null;
-      card: { taskId: number; status: 'done' | 'cancelled' } | null;
+      card: { taskId: number; status: 'done' | 'cancelled' | 'open' | 'gone' } | null;
     };
 
 export interface PlanStep {

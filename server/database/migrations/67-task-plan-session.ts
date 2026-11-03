@@ -41,8 +41,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
     `UPDATE "tasks" t SET "planSessionId" = a."planSessionId"
        FROM "planAnswers" a
       WHERE a."userId" = t."userId" AND a."questionKey" IN ('O1', 'O12')
-        AND jsonb_typeof(a."answer"->'taskId') = 'number'
-        AND (a."answer"->>'taskId')::BIGINT = t."id"`,
+        AND a."answer"->'taskId' = to_jsonb(t."id")`,
   );
 };
 
