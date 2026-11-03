@@ -283,3 +283,23 @@ Exit: commits carrying `Plan-Phase: execution-slice-1#4`; `bun run validate`, `b
    dependency fell below the gate while the card waited. Fix the `checks-gate.test.ts` comment.
 
 Exit: commits carrying `Plan-Phase: execution-slice-1#4b`; `bun run validate` and `bun run test` pass.
+
+## Phase 4c: the session's mode is derived, not written per event
+
+Second occurrence of the class (a waiting backbrief that leaves the worker unrestricted), so this
+round fixes the producer, not the path. Phase 4b wrote the mode as a side effect of each event: a
+session waiting on high-risk card A accepts low-risk card B, that accept doesn't wait, and the
+session gets work mode back while A still waits; approving A also unlocks a session whose card C
+still waits.
+
+1. One function decides a session's mode from state: `accept` while any card's backbrief waits
+   with this session as its accepting session, or while it is a `taskId` session on a switched line
+   that has not yet had an accept approved or logged; otherwise its base mode. Every backbrief event
+   (accept, approval, rejection, cancel, withdrawn, no-holder) calls it after its write instead of
+   writing a mode itself, through `sessions/modes.ts` `storeMode`.
+2. `accept_task` is refused while the session already has a waiting backbrief (finish one wait
+   before taking another card), and the refusal says which card waits.
+3. Tests (High): a session waiting on high-risk A is refused accepting B; approving A while C waits
+   keeps the session in `accept`; after the last wait ends the session returns to its base mode.
+
+Exit: commits carrying `Plan-Phase: execution-slice-1#4c`; `bun run validate` and `bun run test` pass.
