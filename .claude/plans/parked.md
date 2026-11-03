@@ -1837,3 +1837,15 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
   `sessions/transcript.ts` or `hubMessage.ts`.
+
+## Two planning sessions filing at once can each start a lead session
+
+- **What** — `wakeLeads` (`server/modules/planning/wake.ts`) decides "the lead has no work session in
+  the project" inside the filing's transaction, but the session row is created after commit by
+  `startSession`. Two planning sessions of one planner filing in the same window both start one.
+- **Why deferred** — A duplicate start, not a loop: each needs a full routing sequence to reach a
+  filing, inside the owner's own project; an in-flight guard (advisory lock per user, lead and
+  project) is new locking across planning and dispatch for a case no run has hit.
+- **Cost later** — An extra lead run per collision, billed to the owner.
+- **Trigger** — A lead seen with two hub-started sessions from the same minute, or parallel planners
+  in one project becoming normal.

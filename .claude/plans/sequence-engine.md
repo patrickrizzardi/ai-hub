@@ -261,3 +261,28 @@ idle lead waits until someone starts the lead" in the same commit.
    leads, one card, one wake. Runs are stubbed at the runner as existing tests do; no real CLI.
 
 Exit: commit with `Plan-Phase: sequence-engine#7`; `bun run validate` and the touched tests pass.
+
+## Phase 8: phase 7 review fixes
+
+1. **Blocker, the resumed session must be able to act.** `wakeLeads` (`server/modules/planning/wake.ts`)
+   picks the lead's latest session by `updatedAt` with no `mode` filter, so a consult or brief session
+   (no hub tools, or refused until approved) can be resumed and the card stalls while the planner reads
+   "resumed". Pick only `mode: 'work'` sessions; a lead with none falls through to `started`. Test: a
+   lead whose newest session in the project is a consult session gets a new work session, not the
+   consult one.
+2. Look the session up in the card's project (`filing.plan?.projectId ?? runProject`), the same
+   project the card is filed in.
+3. The failed-start rewrite of the stored wake: its own try/catch with a log, and match on the card
+   (`answer->>'taskId'`) as well as the question key.
+4. A stored answer from before phase 7 (`nextRun`, no `wake`) reads `nextRun === false` as
+   `'running'`, not `'none'`.
+5. `leadStartMessage` (`server/modules/sessions/hubMessage.ts`) names the card by id and quotes its
+   title with whitespace collapsed and hub-message tags stripped, marked as the planner's title, so
+   planner text can't read as the hub's instructions to the lead.
+6. Correct the `afterWrite` comment in `planning/sessions.ts`: the board's wake is not awaited, so
+   "after the board has told its watchers" is ordering in practice, not a guarantee.
+
+Parked, not fixed: two planning sessions of one planner filing at once can each start a lead session
+(no in-flight guard), bounded by concurrently filed cards in the owner's own project.
+
+Exit: commit with `Plan-Phase: sequence-engine#8`; `bun run validate` and the touched tests pass.
