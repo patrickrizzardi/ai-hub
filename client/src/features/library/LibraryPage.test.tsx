@@ -367,6 +367,57 @@ test('deleting a rule says how many agents get it, then removes it and selects n
   ).toEqual(['/rules/101']);
 });
 
+// Bug: a rule moved into a project is saved with its roles (the server refuses: a project rule
+// takes none), or the refusal for a rule an agent still has by hand is swallowed or reworded; the
+// moved rule shows no project in the list, or the Global filter still lists it. Tier: Medium (the
+// editor's Project field flow, one happy path and the refusal a caller handles differently).
+test('a rule moved into a project drops its roles, shows its project, and a refused move shows why', async () => {
+  const user = userEvent.setup();
+  const server = fakeServer();
+  render(<LibraryHarness transport={server.transport} entry="/library?section=rules&id=101" />);
+  const editor = await screen.findByRole('region', { name: 'Editor' });
+
+  const moveTo = async (name: RegExp): Promise<void> => {
+    await user.click(await within(editor).findByRole('combobox', { name: 'Project' }));
+    await user.click(await screen.findByRole('option', { name }));
+  };
+
+  // reporting is on executor by hand: the server refuses, in its own words
+  await moveTo(/ai-hub/);
+  await user.click(within(editor).getByRole('button', { name: 'Save' }));
+  expect((await within(editor).findByRole('alert')).textContent).toBe(
+    'This rule is attached to or excluded by an agent. Detach it from them first: a project rule cannot be attached to or excluded from an agent.',
+  );
+
+  // testing comes through the engineering role: the move sends no roles, and the save swaps it in
+  const rules = screen.getByRole('listbox', { name: 'Rules' });
+  await user.click(within(rules).getByRole('option', { name: /testing/ }));
+  await waitFor(() =>
+    expect(within(editor).getByLabelText<HTMLInputElement>('Name').value).toBe('testing'),
+  );
+  expect(within(editor).getByRole('combobox', { name: 'Roles' })).toBeDefined();
+  await moveTo(/ai-hub/);
+  expect(within(editor).queryByRole('combobox', { name: 'Roles' })).toBeNull();
+  expect(
+    within(editor).getByText(/No roles: a project rule reaches every session in ai-hub/),
+  ).toBeDefined();
+  await user.click(within(editor).getByRole('button', { name: 'Save' }));
+
+  await waitFor(() => expect(lastRequest(server.requests, 'PUT', '/rules/100')).toBeDefined());
+  expect(lastRequest(server.requests, 'PUT', '/rules/100')).toMatchObject({
+    projectId: 1,
+    roleIds: [],
+  });
+  await waitFor(() =>
+    expect(within(rules).getByRole('option', { name: /testing/ }).textContent).toContain('ai-hub'),
+  );
+
+  await user.click(screen.getByRole('combobox', { name: 'Show rules from' }));
+  await user.click(await screen.findByRole('option', { name: 'Global rules only' }));
+  expect(within(rules).queryByRole('option', { name: /testing/ })).toBeNull();
+  expect(within(rules).getByRole('option', { name: /reporting/ })).toBeDefined();
+});
+
 // Bug: a role can be made and deleted from the picker but never renamed, so a typo means delete and recreate. Tier: Medium (user flow).
 test('renaming a role sends the new name and shows it in the picker', async () => {
   const user = userEvent.setup();

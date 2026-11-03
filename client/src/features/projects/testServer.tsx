@@ -9,7 +9,8 @@ import type { TaskView } from '@shared/validation/Board';
 
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
-import type { AgentDetailView, Project } from '../library/api/types';
+import type { Project } from '../library/api/types';
+import { LibraryPage } from '../library/LibraryPage';
 import type { Recorded } from '../library/testServer';
 import { fakeServer, makeLibrary } from '../library/testServer';
 import { ProjectsPage } from './ProjectsPage';
@@ -22,9 +23,9 @@ import { ProjectsPage } from './ProjectsPage';
  * stand-ins the test pushes "row updated" frames through. A test orders what the client receives by
  * holding an answer back (`holdNext`) or dropping a request as a lost connection does (`dropNext`).
  *
- * The right column's reads are answered too: GET /board?project=<id> with the seeded cards of that
- * project, and an agent's detail with its runbooks attached by hand (the Library's test server
- * groups only rules).
+ * The right column's board read is answered too: GET /board?project=<id> with the seeded cards of
+ * that project. A project's DELETE takes its own rules and runbooks with it, as the server's
+ * cascade does, and pushes nothing for them.
  */
 
 type Library = ReturnType<typeof makeLibrary>;
@@ -84,27 +85,6 @@ const settle = async (): Promise<void> =>
 
 const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
 
-/** An agent's Runbooks tab as the server groups it, for the runbooks it holds by hand. */
-const runbookGroups = (
-  library: Library,
-  agentId: number,
-): AgentDetailView['runbooks']['groups'] => {
-  const held = library.agents.find((agent) => agent.id === agentId)?.runbookIds ?? [];
-  const items = library.runbooks
-    .filter((runbook) => held.includes(runbook.id))
-    .map((runbook) => ({
-      id: runbook.id,
-      name: runbook.name,
-      tokens: runbook.headerTokens,
-      description: runbook.description,
-      attached: true,
-      byHand: true,
-      excluded: false,
-      alsoRoleIds: [],
-    }));
-  return items.length === 0 ? [] : [{ kind: 'hand', role: null, items }];
-};
-
 export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   const library = makeLibrary();
   seed.library?.(library);
@@ -159,7 +139,10 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
     }
     const one = /^\/projects\/(\d+)$/.exec(path);
     if (method === 'DELETE' && one !== null) {
-      library.projects = library.projects.filter((project) => project.id !== Number(one[1]));
+      const gone = Number(one[1]);
+      library.projects = library.projects.filter((project) => project.id !== gone);
+      library.rules = library.rules.filter((rule) => rule.projectId !== gone);
+      library.runbooks = library.runbooks.filter((runbook) => runbook.projectId !== gone);
       return json(null, 204);
     }
     return undefined;
@@ -178,16 +161,6 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         tasks: tasks.filter((task) => task.projectId === project),
         todos: [],
       });
-    }
-    const agentRead = method === 'GET' ? /^\/agents\/(\d+)$/.exec(path) : null;
-    if (agentRead !== null) {
-      const answered = await base.transport.fetch(input, init);
-      if (!answered.ok) {
-        return answered;
-      }
-      const detail = (await answered.json()) as AgentDetailView;
-      const groups = runbookGroups(library, Number(agentRead[1]));
-      return json({ ...detail, runbooks: { ...detail.runbooks, groups } });
     }
     const mine = answer(method, path, body);
     if (mine === undefined) {
@@ -284,7 +257,10 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   };
 };
 
-/** The Projects page at `entry`, wired to `transport`, with retries off so a failure shows at once. */
+/**
+ * The Projects page at `entry`, wired to `transport`, with retries off so a failure shows at once.
+ * The Library page answers /library, where the project's New and Open in Library lead.
+ */
 export const ProjectsHarness = ({
   transport,
   entry = '/projects',
@@ -306,6 +282,7 @@ export const ProjectsHarness = ({
             <Routes>
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:projectId" element={<ProjectsPage />} />
+              <Route path="/library" element={<LibraryPage />} />
             </Routes>
           </MemoryRouter>
         </TransportProvider>

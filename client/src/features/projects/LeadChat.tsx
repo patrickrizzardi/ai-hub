@@ -1,4 +1,4 @@
-import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Composer } from '@/components/ui/Composer';
 import { Icon } from '@/components/ui/Icon';
 import { InlineNotice } from '@/components/ui/InlineNotice';
+import { Splitter } from '@/components/ui/Splitter';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { stateTones } from '@/features/org/running/RunningSide';
 import { LEAD_TIP, stateInfo } from '@/features/org/running/runStates';
@@ -18,8 +19,8 @@ import type { SessionTreeEntry, SessionView } from '@/features/sessions/api/type
 import type { LiveStore } from '@/features/sessions/logic/liveStore';
 import { useLiveSession } from '@/features/sessions/logic/liveStore';
 import type { SessionActions } from '@/features/sessions/useSessionActions';
-import { clamp } from '@/lib/clamp';
 import { cx } from '@/lib/cx';
+import { clampSplit } from '@/lib/splitter';
 
 import type { Project } from '../library/api/types';
 
@@ -117,44 +118,18 @@ const ChatGrip = ({
   readonly maxHeight: number;
   readonly onResize: (height: number) => void;
 }): ReactElement => {
-  const drag = useRef<{ readonly y: number; readonly height: number } | null>(null);
-  const resizeTo = (next: number): void =>
-    onResize(clamp(next, minHeight, Math.max(minHeight, maxHeight)));
-  const onPointerMove = (event: PointerEvent<HTMLDivElement>): void => {
-    if (drag.current !== null) {
-      resizeTo(drag.current.height + drag.current.y - event.clientY);
-    }
-  };
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      resizeTo(height + (event.key === 'ArrowUp' ? keyStep : -keyStep));
-    }
-  };
-  const stop = (): void => {
-    drag.current = null;
-  };
+  const limits = { min: minHeight, max: Math.round(maxHeight) };
   return (
-    <div
-      role="separator"
-      aria-orientation="horizontal"
+    <Splitter
       aria-label="Resize the lead chat"
-      aria-valuenow={Math.round(height)}
-      aria-valuemin={minHeight}
-      aria-valuemax={Math.round(Math.max(minHeight, maxHeight))}
-      tabIndex={0}
-      onKeyDown={onKeyDown}
-      onPointerDown={(event) => {
-        drag.current = { y: event.clientY, height };
-        event.currentTarget.setPointerCapture(event.pointerId);
-      }}
-      onPointerMove={onPointerMove}
-      onPointerUp={stop}
-      onPointerCancel={stop}
-      className="group absolute inset-x-0 -top-[5px] z-[3] grid h-[9px] cursor-ns-resize touch-none place-items-center focus-visible:outline-1 focus-visible:outline-acc max-[1040px]:hidden"
-    >
-      <span className="h-[3px] w-10 rounded-chip bg-line-solid group-hover:bg-faint" />
-    </div>
+      orientation="horizontal"
+      grows="backward"
+      size={clampSplit(height, limits)}
+      limits={limits}
+      step={keyStep}
+      onSizeChange={onResize}
+      className="absolute inset-x-0 -top-[5px] z-[3] max-[1040px]:hidden"
+    />
   );
 };
 

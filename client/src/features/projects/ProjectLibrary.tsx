@@ -2,101 +2,61 @@ import type { ReactElement } from 'react';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
-import { Button } from '@/components/ui/Button';
+import { Button, buttonClasses } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Spinner } from '@/components/ui/Spinner';
+import { Tooltip } from '@/components/ui/Tooltip';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
 import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
-import { useProjectAgents, useRules, useRunbooks } from '../library/api/queries';
-import type { AgentDetailView, Project, Rule, Runbook } from '../library/api/types';
-import { useAgentDetails } from '../library/bulk/BulkEditor';
-import { AgentsInLibraryLink } from '../library/components/AgentsInLibraryLink';
+import { useRules, useRunbooks } from '../library/api/queries';
+import type { Project, Rule, Runbook } from '../library/api/types';
 import { ContentPreview, SortBar } from '../library/components/ListParts';
 import type { RuleChip, SortColumn } from '../library/logic/libraryLists';
 import { matchesSearch, ruleScope, sortedBy, triggerTips } from '../library/logic/libraryLists';
 
 /*
- * The project's Library: the rules and runbooks its agents get, each with the agents here that get
- * it. Who gets an item is the server's answer (each agent's detail marks what it gets, by hand or
- * through a role, minus what it excludes); this column only gathers the answers of the project's
- * agents. Editing happens in the Library page, which a row's "Open in Library" link opens.
+ * The project's Library: the rules and runbooks that belong to this project, each reaching every
+ * session in it whichever agent runs. Global items, which agents get by role or by hand wherever
+ * they work, live in the Library page and are not listed here. The rows are the Library's own
+ * lists narrowed to this project, so a save, a "row updated" push or a reload changes them here at
+ * once. Writing happens in the Library page's editor: New opens it with this project set, and a
+ * row's "Open in Library" opens the item there.
  */
 
 type Kind = 'rules' | 'runbooks';
 
-/** An agent of this project that gets an item, by name. */
-interface Holder {
-  readonly id: number;
-  readonly name: string;
-}
-
-/** A rule or runbook with the agents of this project that get it. */
-export interface Carried<Item> {
-  readonly item: Item;
-  readonly holders: ReadonlyArray<Holder>;
-}
-
 export interface ProjectItems {
-  readonly rules: ReadonlyArray<Carried<Rule>>;
-  readonly runbooks: ReadonlyArray<Carried<Runbook>>;
+  readonly rules: ReadonlyArray<Rule>;
+  readonly runbooks: ReadonlyArray<Runbook>;
 }
 
-/** Who among `details` gets each rule or runbook of `items`; an item nobody here gets is left out. */
-const carriedBy = <Item extends { id: number }>(
-  items: ReadonlyArray<Item>,
-  details: ReadonlyArray<AgentDetailView>,
-  kind: Kind,
-): Array<Carried<Item>> => {
-  const holders = new Map<number, Array<Holder>>();
-  for (const detail of details) {
-    for (const group of detail[kind].groups) {
-      for (const entry of group.items) {
-        if (entry.attached) {
-          holders.set(entry.id, [
-            ...(holders.get(entry.id) ?? []),
-            { id: detail.id, name: detail.name },
-          ]);
-        }
-      }
-    }
-  }
-  return items.flatMap((item) => {
-    const here = holders.get(item.id);
-    return here === undefined ? [] : [{ item, holders: here }];
-  });
-};
-
-/** Waiting for the lists, the project's agents loaded with none attached, or what they get. */
+/** Waiting for the lists, a failed read, or this project's own rules and runbooks. */
 export type ProjectLibraryState =
   | { readonly kind: 'loading' }
   | { readonly kind: 'failed'; readonly message: string; readonly retry: () => void }
-  | { readonly kind: 'noAgents' }
   | { readonly kind: 'ready'; readonly items: ProjectItems };
 
 /**
- * What the project's agents get, read from the agents list (who is attached), each agent's detail
- * (what it gets) and the rules and runbooks lists (the rows themselves). The right column reads it
- * once for the tab's count and hands it to the list.
+ * The project's own rules and runbooks: the Library's lists (GET /rules and /runbooks, which carry
+ * every item's projectId) narrowed to this project. The right column reads it once for the tab's
+ * count and hands it to the list.
  */
 export const useProjectLibrary = (projectId: number): ProjectLibraryState => {
-  const agents = useProjectAgents(projectId);
-  const details = useAgentDetails((agents.data ?? []).map((agent) => agent.id));
   const rules = useRules();
   const runbooks = useRunbooks();
-  const reads = [agents, rules, runbooks, ...details];
-  const failed = reads.find((read) => read.isError);
+  const failed = [rules, runbooks].find((read) => read.isError);
   if (failed !== undefined) {
     return {
       kind: 'failed',
       message: failed.error.message,
       retry: () => {
-        for (const read of reads) {
+        for (const read of [rules, runbooks]) {
           if (read.isError) {
             inBackground(read.refetch());
           }
@@ -104,59 +64,44 @@ export const useProjectLibrary = (projectId: number): ProjectLibraryState => {
       },
     };
   }
-  if (agents.data !== undefined && agents.data.length === 0) {
-    return { kind: 'noAgents' };
-  }
-  const loaded = details.flatMap((detail) => (detail.data === undefined ? [] : [detail.data]));
-  if (
-    agents.data === undefined ||
-    rules.data === undefined ||
-    runbooks.data === undefined ||
-    loaded.length < details.length
-  ) {
+  if (rules.data === undefined || runbooks.data === undefined) {
     return { kind: 'loading' };
   }
   return {
     kind: 'ready',
     items: {
-      rules: carriedBy(rules.data, loaded, 'rules'),
-      runbooks: carriedBy(runbooks.data, loaded, 'runbooks'),
+      rules: rules.data.filter((rule) => rule.projectId === projectId),
+      runbooks: runbooks.data.filter((runbook) => runbook.projectId === projectId),
     },
   };
 };
 
-/** The number on the Library tab: every rule and runbook the project's agents get. */
-export const libraryCount = (state: ProjectLibraryState): number | undefined => {
-  if (state.kind === 'noAgents') {
-    return 0;
-  }
-  return state.kind === 'ready'
-    ? state.items.rules.length + state.items.runbooks.length
-    : undefined;
-};
+/** The number on the Library tab: every rule and runbook of the project. */
+export const libraryCount = (state: ProjectLibraryState): number | undefined =>
+  state.kind === 'ready' ? state.items.rules.length + state.items.runbooks.length : undefined;
 
 const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
 
-const ruleColumns: ReadonlyArray<SortColumn<Carried<Rule>>> = [
-  { key: 'name', label: 'Name', kind: 'text', value: (row) => row.item.name },
-  { key: 'trigger', label: 'Trigger', kind: 'text', value: (row) => row.item.trigger.by },
+const ruleColumns: ReadonlyArray<SortColumn<Rule>> = [
+  { key: 'name', label: 'Name', kind: 'text', value: (row) => row.name },
+  { key: 'trigger', label: 'Trigger', kind: 'text', value: (row) => row.trigger.by },
   {
     key: 'tokens',
     label: 'Tokens',
     kind: 'number',
-    value: (row) => row.item.contentTokens ?? Number.NaN,
+    value: (row) => row.contentTokens ?? Number.NaN,
   },
-  { key: 'agents', label: 'Agents', kind: 'number', value: (row) => row.holders.length },
+  { key: 'agents', label: 'Agents', kind: 'number', value: (row) => row.agentCount },
 ];
-const runbookColumns: ReadonlyArray<SortColumn<Carried<Runbook>>> = [
-  { key: 'name', label: 'Name', kind: 'text', value: (row) => row.item.name },
+const runbookColumns: ReadonlyArray<SortColumn<Runbook>> = [
+  { key: 'name', label: 'Name', kind: 'text', value: (row) => row.name },
   {
     key: 'tokens',
     label: 'Tokens',
     kind: 'number',
-    value: (row) => row.item.contentTokens ?? Number.NaN,
+    value: (row) => row.contentTokens ?? Number.NaN,
   },
-  { key: 'agents', label: 'Agents', kind: 'number', value: (row) => row.holders.length },
+  { key: 'agents', label: 'Agents', kind: 'number', value: (row) => row.agentCount },
 ];
 
 const byNameSort: SortState = { key: 'name', direction: 'asc' };
@@ -170,25 +115,52 @@ const ruleChips: ReadonlyArray<{ value: RuleChip; label: string; tip?: string }>
 
 const triggerTones = { ALWAYS: 'text-acc', GLOB: 'text-acc-2', RELEVANCE: 'text-warn' } as const;
 
+const singular: Record<Kind, 'rule' | 'runbook'> = { rules: 'rule', runbooks: 'runbook' };
+
+/** Where the Library page opens a new item of this kind already set to this project. */
+const newItemPath = (kind: Kind, project: Project): string =>
+  `/library?section=${kind}&id=new&projectId=${project.id}`;
+
+/** New, as a link: the Library page's editor opens on a new rule or runbook of this project. */
+const NewItem = ({
+  kind,
+  project,
+  variant,
+}: {
+  readonly kind: Kind;
+  readonly project: Project;
+  /** `secondary` is the toolbar's short New; `primary` the empty state's New rule. */
+  readonly variant: 'secondary' | 'primary';
+}): ReactElement => (
+  <Tooltip content={`Make a ${singular[kind]} that every session in ${project.name} gets`}>
+    <Link
+      to={newItemPath(kind, project)}
+      aria-label={`New ${singular[kind]}`}
+      className={cx(buttonClasses(variant, 'sm'), 'no-underline')}
+    >
+      {variant === 'secondary' ? 'New' : `New ${singular[kind]}`}
+    </Link>
+  </Tooltip>
+);
+
 /** One rule or runbook: a row that opens to its description, a preview and a link to its editor. */
 const ItemRow = ({
   kind,
-  row,
+  item,
   project,
   open,
   onToggle,
 }: {
   readonly kind: Kind;
-  readonly row: Carried<Rule> | Carried<Runbook>;
+  readonly item: Rule | Runbook;
   readonly project: Project;
   readonly open: boolean;
   readonly onToggle: () => void;
 }): ReactElement => {
-  const { item, holders } = row;
   const trigger = 'trigger' in item ? item.trigger.by : null;
   const meta =
     'trigger' in item
-      ? `${ruleScope(item)} · ${plural(holders.length, 'agent')}`
+      ? `${ruleScope(item)} · ${plural(item.agentCount, 'agent')}`
       : item.description;
   return (
     <li className="mx-2 rounded-control">
@@ -226,8 +198,8 @@ const ItemRow = ({
           <ContentPreview text={item.content} />
           <div className="flex justify-between gap-2.5 text-small leading-normal text-faint">
             <span>
-              {holders.map((holder) => holder.name).join(', ')}{' '}
-              {holders.length === 1 ? 'gets' : 'get'} it in {project.name}
+              {plural(item.agentCount, 'agent')} in {project.name}{' '}
+              {item.agentCount === 1 ? 'gets' : 'get'} it
             </span>
             <Link
               to={`/library?section=${kind}&id=${item.id}`}
@@ -242,28 +214,21 @@ const ItemRow = ({
   );
 };
 
-/** The list's message when it shows no rows: nothing carried yet, or nothing left by the filters. */
-const NoRows = ({
-  kind,
-  carried,
-  project,
-}: {
-  readonly kind: Kind;
-  readonly carried: number;
-  readonly project: Project;
-}): ReactElement =>
-  carried === 0 ? (
-    <EmptyState
-      title={`No agent in ${project.name} gets a ${kind === 'rules' ? 'rule' : 'runbook'}`}
-      description={`Give this project's agents ${kind} in the Library, by hand on the agent or through a role it has.`}
-    />
-  ) : (
-    <EmptyState title={`No ${kind} match`} description="Clear the search or pick another filter." />
-  );
+/** The line saying where the global rules and runbooks are, since this tab lists none of them. */
+const GlobalNote = ({ kind }: { readonly kind: Kind }): ReactElement => (
+  <p className="m-0 flex-none border-t border-line px-4 py-2.5 text-small leading-normal text-faint">
+    Global {kind}, which agents get by role or by hand wherever they work, live in the{' '}
+    <Link to={`/library?section=${kind}`} className="text-acc hover:text-acc-2">
+      Library
+    </Link>
+    .
+  </p>
+);
 
 /**
- * The Library tab of the project's right column: Rules or Runbooks, a search, the trigger chips
- * for rules, the sort row and the rows. A project with no agents explains how to attach some.
+ * The Library tab of the project's right column: Rules or Runbooks with New, a search, the trigger
+ * chips for rules, the sort row and the rows, then where the global ones live. A project with none
+ * says what a project item is and offers New.
  */
 export const ProjectLibrary = ({
   project,
@@ -298,23 +263,13 @@ export const ProjectLibrary = ({
       />
     );
   }
-  if (state.kind === 'noAgents') {
-    return (
-      <EmptyState
-        className="flex-1"
-        title={`No agents in ${project.name} yet`}
-        description={`The Library here lists the rules and runbooks of this project's agents. Attach an agent on its Projects tab in the Library.`}
-        action={<AgentsInLibraryLink />}
-      />
-    );
-  }
 
   const { items } = state;
-  const rows: ReadonlyArray<Carried<Rule> | Carried<Runbook>> =
+  const rows: ReadonlyArray<Rule | Runbook> =
     kind === 'rules'
       ? sortedBy(
           items.rules.filter(
-            ({ item }) =>
+            (item) =>
               (chip === 'all' || item.trigger.by === chip) &&
               matchesSearch(search, item.name, item.description),
           ),
@@ -322,79 +277,103 @@ export const ProjectLibrary = ({
           sorts.rules,
         )
       : sortedBy(
-          items.runbooks.filter(({ item }) => matchesSearch(search, item.name, item.description)),
+          items.runbooks.filter((item) => matchesSearch(search, item.name, item.description)),
           runbookColumns,
           sorts.runbooks,
         );
+  const none = items[kind].length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="grid flex-none gap-2 px-3 pt-2.5 pb-1.5">
-        <SegmentedControl<Kind>
-          aria-label="Library section"
-          framed
-          className="justify-self-start"
-          value={kind}
-          onValueChange={(next) => {
-            setKind(next);
-            setOpenKey(null);
-          }}
-          segments={[
-            { value: 'rules', label: `Rules ${items.rules.length}` },
-            { value: 'runbooks', label: `Runbooks ${items.runbooks.length}` },
-          ]}
-        />
-        <SearchBox
-          value={search}
-          onValueChange={setSearch}
-          placeholder={`Search ${kind}`}
-          aria-label={`Search ${kind}`}
-        />
-        {kind === 'rules' ? (
-          <div role="group" aria-label="Filter rules" className="flex flex-wrap gap-0.5">
-            {ruleChips.map((option) => (
-              <FilterChip
-                key={option.value}
-                pressed={chip === option.value}
-                onPressedChange={() => setChip(option.value)}
-                {...(option.tip === undefined ? {} : { tip: option.tip })}
-              >
-                {option.label}
-              </FilterChip>
-            ))}
-          </div>
-        ) : null}
+        <div className="flex items-center gap-2">
+          <SegmentedControl<Kind>
+            aria-label="Library section"
+            framed
+            value={kind}
+            onValueChange={(next) => {
+              setKind(next);
+              setOpenKey(null);
+            }}
+            segments={[
+              { value: 'rules', label: `Rules ${items.rules.length}` },
+              { value: 'runbooks', label: `Runbooks ${items.runbooks.length}` },
+            ]}
+          />
+          <span className="flex-1" />
+          {none ? null : <NewItem kind={kind} project={project} variant="secondary" />}
+        </div>
+        {none ? null : (
+          <>
+            <SearchBox
+              value={search}
+              onValueChange={setSearch}
+              placeholder={`Search ${kind}`}
+              aria-label={`Search ${kind}`}
+            />
+            {kind === 'rules' ? (
+              <div role="group" aria-label="Filter rules" className="flex flex-wrap gap-0.5">
+                {ruleChips.map((option) => (
+                  <FilterChip
+                    key={option.value}
+                    pressed={chip === option.value}
+                    onPressedChange={() => setChip(option.value)}
+                    {...(option.tip === undefined ? {} : { tip: option.tip })}
+                  >
+                    {option.label}
+                  </FilterChip>
+                ))}
+              </div>
+            ) : null}
+          </>
+        )}
       </div>
-      <div className="flex-none px-3 pb-1">
-        <SortBar
-          noun={kind}
-          columns={kind === 'rules' ? ruleColumns : runbookColumns}
-          sort={sorts[kind]}
-          onSortChange={(next) => setSorts({ ...sorts, [kind]: next })}
+      {none ? (
+        <EmptyState
+          className="flex-1"
+          title={`No ${kind} in ${project.name} yet`}
+          description={`A ${singular[kind]} made here reaches every session in ${project.name}, whichever agent runs it, and no session anywhere else.`}
+          action={<NewItem kind={kind} project={project} variant="primary" />}
         />
-      </div>
-      {rows.length === 0 ? (
-        <NoRows kind={kind} carried={items[kind].length} project={project} />
       ) : (
-        <ul
-          aria-label={kind === 'rules' ? 'Rules' : 'Runbooks'}
-          className="m-0 grid min-h-0 flex-1 list-none content-start overflow-auto p-0 pb-2"
-        >
-          {rows.map((row) => {
-            const key = `${kind}:${row.item.id}`;
-            return (
-              <ItemRow
-                key={key}
-                kind={kind}
-                row={row}
-                project={project}
-                open={openKey === key}
-                onToggle={() => setOpenKey(openKey === key ? null : key)}
-              />
-            );
-          })}
-        </ul>
+        <>
+          <div className="flex-none px-3 pb-1">
+            <SortBar
+              noun={kind}
+              columns={kind === 'rules' ? ruleColumns : runbookColumns}
+              sort={sorts[kind]}
+              onSortChange={(next) => setSorts({ ...sorts, [kind]: next })}
+            />
+          </div>
+          {rows.length === 0 ? (
+            <EmptyState
+              className="flex-1"
+              title={`No ${kind} match`}
+              description="Clear the search or pick another filter."
+            />
+          ) : (
+            <ul
+              aria-label={kind === 'rules' ? 'Rules' : 'Runbooks'}
+              className="m-0 grid min-h-0 flex-1 list-none content-start overflow-auto p-0 pb-2"
+            >
+              {rows.map((item) => {
+                const key = `${kind}:${item.id}`;
+                return (
+                  <ItemRow
+                    key={key}
+                    kind={kind}
+                    item={item}
+                    project={project}
+                    open={openKey === key}
+                    onToggle={() => setOpenKey(openKey === key ? null : key)}
+                  />
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
+      <GlobalNote kind={kind} />
     </div>
   );
 };

@@ -162,3 +162,67 @@ test('a clone that fails before the create answers shows as failed, not cloning'
   expect(row('broken').textContent).not.toContain('Cloning');
   expect(screen.getByRole('heading', { name: 'The clone failed' })).toBeTruthy();
 });
+
+// Medium tier (a destructive confirm; the server cascades without a push). Catches: a Remove
+// that never says the project's own rules and runbooks go with it, counts another project's items
+// or the global ones, or says "0 rules" for a project with none; and, after the delete, the
+// Library lists still showing the cascaded items because nothing re-read them.
+test('removing a project says how many of its own rules and runbooks go with it, and re-reads the lists', async () => {
+  const server = fakeProjectsServer({
+    library: (library) => {
+      const failed = (id: number, name: string): Project => ({
+        id,
+        accountId: 1,
+        name,
+        description: '',
+        githubUrl: `https://github.com/patrick/${name}`,
+        workspacePath: `/workspaces/${name}`,
+        status: 'failed',
+        failure: 'Could not clone that repository.',
+        createdAt: '2026-10-29T12:00:00.000Z',
+        updatedAt: '2026-10-29T12:00:00.000Z',
+      });
+      library.projects.push(failed(2, 'broken'), failed(3, 'empty'));
+      const [rule] = library.rules;
+      const [runbook] = library.runbooks;
+      if (rule === undefined || runbook === undefined) {
+        throw new Error('The seed has no rule or runbook');
+      }
+      library.rules.push(
+        { ...rule, id: 300, name: 'broken-one', projectId: 2, roleIds: [] },
+        { ...rule, id: 301, name: 'broken-two', projectId: 2, roleIds: [] },
+      );
+      library.runbooks.push({ ...runbook, id: 400, name: 'broken-steps', projectId: 2 });
+    },
+  });
+  const user = userEvent.setup({ delay: null });
+  render(<ProjectsHarness transport={server.transport} entry="/projects/1" />);
+  await screen.findByRole('heading', { level: 1, name: 'ai-hub' });
+
+  const removeFrom = async (name: string): Promise<HTMLElement> => {
+    const item = row(name).closest('li');
+    if (item === null) {
+      throw new Error(`No rail row for ${name}`);
+    }
+    await user.click(within(item).getByRole('button', { name: 'Remove' }));
+    return screen.findByRole('dialog', { name: `Remove ${name}?` });
+  };
+
+  let dialog = await removeFrom('empty');
+  await waitFor(() => expect(server.sent('GET', '/runbooks?projectId=3')).toHaveLength(1));
+  await waitFor(() => expect(dialog.textContent).not.toContain('Any rules and runbooks'));
+  expect(dialog.textContent).not.toContain('deleted with it');
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+  dialog = await removeFrom('broken');
+  await waitFor(() =>
+    expect(dialog.textContent).toContain('Its 2 rules and 1 runbook are deleted with it.'),
+  );
+  expect(server.sent('GET', '/rules?projectId=2')).toHaveLength(1);
+  const listReads = server.sent('GET', '/rules').length;
+  await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
+
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(server.sent('DELETE', '/projects/2')).toHaveLength(1);
+  await waitFor(() => expect(server.sent('GET', '/rules').length).toBeGreaterThan(listReads));
+});

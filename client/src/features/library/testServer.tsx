@@ -10,12 +10,16 @@ import { TransportProvider } from './api/http';
 import type { Agent, AgentDetailView, ItemAgent, Project, Role, Rule, Runbook } from './api/types';
 import type { HubToolName } from '@shared/validation/Claude';
 import { LibraryPage } from './LibraryPage';
+import { breakdownItems, promptOf, toolCatalog } from './testFixtures';
 
 /*
  * A small in-memory hub for the Library's flow tests: the network is mocked at the HTTP boundary
  * (the injected fetch), so every request the page makes goes through its real request code and
  * lands here as method, path and JSON body. It answers the way the contracts in shared/validation
- * describe, on a tiny library, and records every request for the tests to read.
+ * describe, on a tiny library, and records every request for the tests to read (a path with its
+ * query, when it has one). Rules and runbooks follow the project scope of the server's
+ * projectItems.ts: a project item takes no roles, is attached to no agent, and every agent of its
+ * project gets it; the refusals carry the server's own wording.
  */
 
 export interface Recorded {
@@ -171,50 +175,6 @@ const ruleGroups = (library: Library, row: Agent): AgentDetailView['rules']['gro
   ];
 };
 
-/**
- * An agent's prompt budget as the server measures it: four items in request order, of which the
- * CLI writes two. `promptOf` serves the text behind the same items, so the two reads agree.
- */
-const breakdownItems = (row: Agent): AgentDetailView['contextBreakdown']['items'] => [
-  { kind: 'tools', label: 'Tools', tokens: 900, runningTokens: 900, note: 'The tool schemas.' },
-  {
-    kind: 'cli',
-    label: 'Claude Code system line',
-    tokens: 28,
-    runningTokens: 928,
-    note: 'The CLI’s own system line, plus a fixed overhead every real request carries.',
-  },
-  {
-    kind: 'agent',
-    label: 'Agent definition',
-    tokens: row.definitionTokens ?? 400,
-    runningTokens: 928 + (row.definitionTokens ?? 400),
-  },
-  {
-    kind: 'environment',
-    label: 'Environment',
-    tokens: 300,
-    runningTokens: 1628,
-    note: 'Counted for the default model; the real block differs by a few tokens.',
-  },
-];
-
-/** The text behind each of `breakdownItems`, as GET /agents/:id/prompt answers it. */
-const promptOf = (row: Agent): unknown => ({
-  items: breakdownItems(row).map(({ kind, label, tokens, note }) => ({
-    kind,
-    label,
-    tokens,
-    text: {
-      tools: row.tools.join('\n'),
-      cli: null,
-      agent: `<agent-definition>\n${row.definition}\n</agent-definition>`,
-      environment: null,
-    }[kind as 'tools' | 'cli' | 'agent' | 'environment'],
-    ...(note === undefined ? {} : { note: kind === 'tools' ? 'Only the names are shown.' : note }),
-  })),
-});
-
 const detailOf = (library: Library, row: Agent): AgentDetailView => ({
   ...row,
   roles: library.roles
@@ -289,7 +249,131 @@ const json = (body: unknown, status = 200): Response =>
         headers: { 'content-type': 'application/json' },
       });
 
-type Handler = (library: Library, match: RegExpMatchArray, body: unknown) => Response;
+type Handler = (
+  library: Library,
+  match: RegExpMatchArray,
+  body: unknown,
+  query: URLSearchParams,
+) => Response;
+
+/** The ?projectId= filter of GET /rules and /runbooks: an id, `none` for global, or every item. */
+const inProject = (query: URLSearchParams, row: Rule | Runbook): boolean => {
+  const asked = query.get('projectId');
+  if (asked === null) {
+    return true;
+  }
+  return row.projectId === (asked === 'none' ? null : Number(asked));
+};
+
+interface ItemWrite {
+  name: string;
+  description: string;
+  content: string;
+  roleIds: Array<number>;
+  projectId?: number | null;
+  trigger?: Rule['trigger'];
+}
+
+/**
+ * The refusal the server gives a rule or runbook write that would link a project item
+ * (projectItems.ts assertProjectItem), or null when the write may go ahead.
+ */
+const projectRefusal = (
+  library: Library,
+  kind: 'rule' | 'runbook',
+  itemId: number | null,
+  { projectId, roleIds }: { projectId: number | null; roleIds: ReadonlyArray<number> },
+): Response | null => {
+  if (projectId === null) {
+    return null;
+  }
+  if (!library.projects.some((project) => project.id === projectId)) {
+    return json({ error: 'No such project' }, 404);
+  }
+  if (roleIds.length > 0) {
+    return json(
+      {
+        error: `A project ${kind} takes no roles: it reaches every session in its project by itself. Save it with no roles.`,
+      },
+      409,
+    );
+  }
+  const linked = library.agents.filter((row) =>
+    (kind === 'rule'
+      ? [...row.ruleIds, ...row.excludedRuleIds]
+      : [...row.runbookIds, ...row.excludedRunbookIds]
+    ).includes(itemId ?? -1),
+  ).length;
+  return linked === 0
+    ? null
+    : json(
+        {
+          error: `This ${kind} is attached to or excluded by ${linked === 1 ? 'an agent' : `${linked} agents`}. Detach it from them first: a project ${kind} cannot be attached to or excluded from an agent.`,
+        },
+        409,
+      );
+};
+
+/** POST and PUT of rules or runbooks: a create keeps the body's project (global when left out), an update keeps the item's when left out. */
+const itemWriteRoutes = (kind: 'rules' | 'runbooks'): Array<[string, RegExp, Handler]> => {
+  const one = kind === 'rules' ? 'rule' : 'runbook';
+  const rows = (library: Library): Array<Rule | Runbook> => library[kind];
+  const store = (library: Library, next: Array<Rule | Runbook>): void => {
+    if (kind === 'rules') {
+      library.rules = next as Array<Rule>;
+    } else {
+      library.runbooks = next;
+    }
+  };
+  return [
+    [
+      'POST',
+      new RegExp(`^/${kind}$`),
+      (library, _match, body) => {
+        const write = body as ItemWrite;
+        const projectId = write.projectId ?? null;
+        const refused = projectRefusal(library, one, null, { projectId, roleIds: write.roleIds });
+        if (refused !== null) {
+          return refused;
+        }
+        const id = Math.max(0, ...rows(library).map((row) => row.id)) + 1;
+        const { trigger, ...runbook } = {
+          ...rule(id, write.name, write.roleIds, write.trigger ?? { by: 'ALWAYS' }),
+          description: write.description,
+          content: write.content,
+          projectId,
+        };
+        const created: Rule | Runbook = kind === 'rules' ? { ...runbook, trigger } : runbook;
+        store(library, [...rows(library), created]);
+        return json({ ...created, agentCount: gettersOf(library, created).length }, 201);
+      },
+    ],
+    [
+      'PUT',
+      new RegExp(`^/${kind}/(\\d+)$`),
+      (library, match, body) => {
+        const current = itemOf(rows(library), match);
+        const write = body as ItemWrite;
+        const projectId = write.projectId === undefined ? current.projectId : write.projectId;
+        const refused = projectRefusal(library, one, current.id, {
+          projectId,
+          roleIds: write.roleIds,
+        });
+        if (refused !== null) {
+          return refused;
+        }
+        const saved = { ...current, ...write, projectId, updatedAt: later(current.updatedAt) };
+        store(
+          library,
+          rows(library).map((row) => (row.id === current.id ? saved : row)),
+        );
+        return json({ ...saved, agentCount: gettersOf(library, saved).length });
+      },
+    ],
+  ];
+};
+
+const later = (at: string): string => new Date(Date.parse(at) + 1_000).toISOString();
 
 const id = (match: RegExpMatchArray): number => Number(match[1]);
 
@@ -307,6 +391,12 @@ const itemOf = <Item extends Rule | Runbook>(rows: Array<Item>, match: RegExpMat
  */
 const gettersOf = (library: Library, item: Rule | Runbook): Array<ItemAgent> => {
   const isRule = 'trigger' in item;
+  const { projectId } = item;
+  if (projectId !== null) {
+    return library.agents
+      .filter((row) => row.projectIds.includes(projectId))
+      .map((row) => ({ id: row.id, name: row.name, byHand: false, viaRoles: [] }));
+  }
   return library.agents.flatMap((row) => {
     const byHand = (isRule ? row.ruleIds : row.runbookIds).includes(item.id);
     const excluded = (isRule ? row.excludedRuleIds : row.excludedRunbookIds).includes(item.id);
@@ -389,6 +479,8 @@ const roleBulkRoutes = (kind: 'rules' | 'runbooks'): Array<[string, RegExp, Hand
 const routes: Array<[string, RegExp, Handler]> = [
   ...roleBulkRoutes('rules'),
   ...roleBulkRoutes('runbooks'),
+  ...itemWriteRoutes('rules'),
+  ...itemWriteRoutes('runbooks'),
   ['GET', /^\/agents$/, (library) => json(library.agents)],
   [
     'GET',
@@ -463,8 +555,12 @@ const routes: Array<[string, RegExp, Handler]> = [
   [
     'GET',
     /^\/rules$/,
-    (library) =>
-      json(library.rules.map((row) => ({ ...row, agentCount: gettersOf(library, row).length }))),
+    (library, _match, _body, query) =>
+      json(
+        library.rules
+          .filter((row) => inProject(query, row))
+          .map((row) => ({ ...row, agentCount: gettersOf(library, row).length })),
+      ),
   ],
   [
     'GET',
@@ -486,8 +582,12 @@ const routes: Array<[string, RegExp, Handler]> = [
   [
     'GET',
     /^\/runbooks$/,
-    (library) =>
-      json(library.runbooks.map((row) => ({ ...row, agentCount: gettersOf(library, row).length }))),
+    (library, _match, _body, query) =>
+      json(
+        library.runbooks
+          .filter((row) => inProject(query, row))
+          .map((row) => ({ ...row, agentCount: gettersOf(library, row).length })),
+      ),
   ],
   [
     'GET',
@@ -545,59 +645,7 @@ const routes: Array<[string, RegExp, Handler]> = [
       return json(null, 204);
     },
   ],
-  [
-    'GET',
-    /^\/tools$/,
-    () =>
-      json({
-        groups: [
-          {
-            source: 'builtin',
-            category: 'files',
-            label: 'File access',
-            tools: [
-              { name: 'Read', label: 'Read', description: 'Read files' },
-              { name: 'Edit', label: 'Edit', description: 'Edit files' },
-            ],
-          },
-          {
-            source: 'custom',
-            category: 'agents',
-            label: 'Agent tools',
-            tools: [
-              {
-                name: 'mcp__hub__dispatch_agent',
-                label: 'Org Dispatch',
-                description: 'Start another agent',
-              },
-              {
-                name: 'mcp__hub__stop_agent',
-                label: 'Org Stop',
-                description: 'Stop a running agent',
-              },
-            ],
-          },
-          {
-            source: 'custom',
-            category: 'board',
-            label: 'Task board',
-            tools: [
-              { name: 'mcp__hub__move_task', label: 'Board Move Task', description: 'Move a card' },
-              { name: 'mcp__hub__read_board', label: 'Board Read', description: 'List the cards' },
-              { name: 'mcp__hub__read_task', label: 'Board Read Task', description: 'Read a card' },
-            ],
-          },
-          {
-            source: 'custom',
-            category: 'library',
-            label: 'Library tools',
-            tools: [
-              { name: 'mcp__hub__view_org', label: 'Org View', description: 'Read the org chart' },
-            ],
-          },
-        ],
-      }),
-  ],
+  ['GET', /^\/tools$/, () => json(toolCatalog)],
   ['GET', /^\/projects$/, (library) => json(library.projects)],
 ];
 
@@ -611,11 +659,11 @@ export const fakeServer = (
     const path = url.pathname.replace(/^\/api\/v1/, '');
     const method = init?.method ?? 'GET';
     const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
-    requests.push({ method, path, body });
+    requests.push({ method, path: `${path}${url.search}`, body });
     for (const [routeMethod, pattern, handler] of routes) {
       const match = path.match(pattern);
       if (routeMethod === method && match !== null) {
-        return handler(library, match, body);
+        return handler(library, match, body, url.searchParams);
       }
     }
     return json({ error: `No fake route for ${method} ${path}` }, 404);

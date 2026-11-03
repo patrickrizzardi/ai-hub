@@ -25,6 +25,9 @@ export const libraryKeys = {
   roles: ['library', 'roles'] as const,
   tools: ['library', 'tools'] as const,
   projects: ['library', 'projects'] as const,
+  /** One project's own rules or runbooks, read fresh (GET /rules?projectId=) before it is removed. */
+  projectItems: (kind: 'rules' | 'runbooks', projectId: number) =>
+    ['library', 'projectItems', kind, projectId] as const,
   joinPreview: (roleId: number, kind: 'rule' | 'runbook', itemId: number | null) =>
     ['library', 'joinPreview', roleId, kind, itemId] as const,
   deleteImpact: (roleId: number) => ['library', 'deleteImpact', roleId] as const,

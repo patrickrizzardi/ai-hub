@@ -13,7 +13,12 @@ import { cx } from '@/lib/cx';
 import { describeFailure } from '@/lib/failure';
 
 import { DeleteDialog } from '../library/components/DeleteDialog';
-import { useAgents, useDeleteProject, useProjects } from '../library/api/queries';
+import {
+  useAgents,
+  useDeleteProject,
+  useProjectItemCounts,
+  useProjects,
+} from '../library/api/queries';
 import type { Project } from '../library/api/types';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
 import { useProjectAttach } from './createProject';
@@ -243,6 +248,28 @@ const ProjectColumns = ({
   );
 };
 
+const counted = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
+
+/**
+ * What the delete takes with it from the Library, as a sentence: "Its 2 rules and 1 runbook are
+ * deleted with it." Nothing when it has none; while the count is on its way, or could not be read,
+ * a sentence that says so without a number.
+ */
+const goesWith = (counts: { rules: number; runbooks: number } | undefined): string => {
+  if (counts === undefined) {
+    return ' Any rules and runbooks that belong to it are deleted with it.';
+  }
+  const parts = [
+    ...(counts.rules > 0 ? [counted(counts.rules, 'rule')] : []),
+    ...(counts.runbooks > 0 ? [counted(counts.runbooks, 'runbook')] : []),
+  ];
+  if (parts.length === 0) {
+    return '';
+  }
+  const total = counts.rules + counts.runbooks;
+  return ` Its ${listNames(parts)} ${total === 1 ? 'is' : 'are'} deleted with it.`;
+};
+
 /** The confirm before a project is deleted, with the hub's refusal in its foot. */
 const RemoveProjectDialog = ({
   project,
@@ -255,6 +282,7 @@ const RemoveProjectDialog = ({
   readonly onDeleted: (id: number) => void;
 }): ReactElement => {
   const remove = useDeleteProject(onDeleted);
+  const counts = useProjectItemCounts(project?.id ?? null);
   return (
     <DeleteDialog
       open={project !== null}
@@ -265,7 +293,7 @@ const RemoveProjectDialog = ({
         }
       }}
       title={`Remove ${project?.name ?? 'this project'}?`}
-      description="The project and whatever its clone left in the workspace are deleted, and every agent attached to it loses it. This cannot be undone."
+      description={`The project and whatever its clone left in the workspace are deleted, and every agent attached to it loses it.${goesWith(counts)} This cannot be undone.`}
       pending={remove.isPending}
       error={remove.error === null ? null : describeFailure(remove.error).message}
       onConfirm={() => {

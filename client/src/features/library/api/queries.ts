@@ -141,6 +141,33 @@ export const useProjectAgents = (projectId: number): UseQueryResult<Array<Agent>
   });
 };
 
+/**
+ * How many rules and runbooks belong to a project, read fresh from the server each time it is
+ * asked (GET /rules?projectId= and /runbooks?projectId=), for the confirm before the project and
+ * they are deleted. Nothing is read while `projectId` is null. Undefined until both answer.
+ */
+export const useProjectItemCounts = (
+  projectId: number | null,
+): { readonly rules: number; readonly runbooks: number } | undefined => {
+  const request = useRequest();
+  const rules = useQuery({
+    queryKey: libraryKeys.projectItems('rules', projectId ?? 0),
+    queryFn: async (): Promise<Array<Rule>> => request('GET', `/rules?projectId=${projectId}`),
+    enabled: projectId !== null,
+    staleTime: 0,
+  });
+  const runbooks = useQuery({
+    queryKey: libraryKeys.projectItems('runbooks', projectId ?? 0),
+    queryFn: async (): Promise<Array<Runbook>> =>
+      request('GET', `/runbooks?projectId=${projectId}`),
+    enabled: projectId !== null,
+    staleTime: 0,
+  });
+  return rules.data === undefined || runbooks.data === undefined
+    ? undefined
+    : { rules: rules.data.length, runbooks: runbooks.data.length };
+};
+
 /** What adding `roleId` to an item would do; `itemId` null for an item not saved yet. */
 export const useJoinPreview = (
   roleId: number | null,
@@ -365,8 +392,9 @@ export const useSaveItem = <Item extends Rule | Runbook>(
 
 /**
  * Deletes a project and its workspace (the delete answers with no body). Every agent it was
- * attached to loses it, so the agents are re-read. `onDeleted` runs first, as for an agent, so the
- * page moves off the project before its row leaves the list.
+ * attached to loses it, so the agents are re-read; its own rules and runbooks go with it on the
+ * server, which pushes nothing for them, so both lists are re-read too. `onDeleted` runs first, as
+ * for an agent, so the page moves off the project before its row leaves the list.
  */
 export const useDeleteProject = (
   onDeleted: (id: number) => void,
@@ -379,9 +407,13 @@ export const useDeleteProject = (
       onDeleted(id);
       client.setQueryData<Array<Project>>(libraryKeys.projects, (list) => removeRow(list, id));
       await Promise.all(
-        [libraryKeys.agents, libraryKeys.agentDetails].map(async (queryKey) =>
-          client.invalidateQueries({ queryKey }),
-        ),
+        [
+          libraryKeys.agents,
+          libraryKeys.agentDetails,
+          libraryKeys.rules,
+          libraryKeys.runbooks,
+          libraryKeys.itemAgentsAll,
+        ].map(async (queryKey) => client.invalidateQueries({ queryKey })),
       );
     },
   });

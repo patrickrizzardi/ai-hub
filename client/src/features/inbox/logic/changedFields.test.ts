@@ -188,6 +188,44 @@ test('a rule trigger change lists the trigger and its globs as two fields, and r
   ]);
 });
 
+// Bug: a change that only moves a rule between projects, or between a project and global (which
+// changes every session that gets it), shows an empty table; or the move is shown as an id; or a
+// request filed before items had projects reads as a move. Tier: High (pure function behind an
+// approval).
+test('a move between projects, or to and from global, is a Project row by name', () => {
+  const rule = (projectId?: number | null): RuleChangeFields => ({
+    name: 'Tests',
+    description: 'd',
+    content: 'c',
+    trigger: { by: 'ALWAYS' },
+    roleIds: [],
+    ...(projectId === undefined ? {} : { projectId }),
+  });
+  const moved = (from?: number | null, to?: number | null): Array<FieldChange> =>
+    changedFields(ruleUpdate(rule(from), rule(to)), names);
+  expect(moved(1, 2)).toMatchObject([
+    { label: 'Project', before: 'projectIds-1', after: 'projectIds-2' },
+  ]);
+  expect(moved(null, 3)).toMatchObject([
+    { label: 'Project', before: 'Global', after: 'projectIds-3' },
+  ]);
+  expect(moved(3, null)).toMatchObject([
+    { label: 'Project', before: 'projectIds-3', after: 'Global' },
+  ]);
+  expect(moved(undefined, null)).toEqual([]);
+  expect(moved(2, 2)).toEqual([]);
+  // a new item names its project; a new global one has no Project row
+  const created = (projectId: number | null): Array<string> =>
+    labels(
+      newItemFields(
+        runbookCreate({ name: 'n', description: '', content: 'c', roleIds: [], projectId }),
+        names,
+      ),
+    );
+  expect(created(4)).toEqual(['Name', 'Project']);
+  expect(created(null)).toEqual(['Name']);
+});
+
 // Bug: a new runbook's table repeats empty fields, or its long text is missing from the diff
 // (a create must show all of its content as added); a role, which has no text, shown with an empty
 // diff or without its name; a project change listing its unchanged name as a changed field, or

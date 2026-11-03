@@ -51,6 +51,8 @@ export type FieldChange = TextFieldChange | ListFieldChange;
 
 type FieldSpec =
   | { readonly key: string; readonly label: string; readonly shape: 'text'; readonly mono?: true }
+  // a rule's or runbook's project id, shown as the project's name or as global
+  | { readonly key: 'projectId'; readonly label: string; readonly shape: 'project' }
   | {
       readonly key: string;
       readonly label: string;
@@ -67,6 +69,22 @@ const idList = (key: IdField, label: string, widens?: string): FieldSpec => ({
   ids: key,
   ...(widens === undefined ? {} : { widens }),
 });
+
+/**
+ * Which project a rule or runbook belongs to. A move between projects, or between a project and
+ * global, changes which sessions get the item, so it is a row of its own.
+ */
+const projectField: FieldSpec = { key: 'projectId', label: 'Project', shape: 'project' };
+
+/** What a rule's or runbook's project row says for a global item (no project). */
+const GLOBAL_PROJECT = 'Global';
+
+/**
+ * A stored project id as the row shows it: the project's name, or Global for none. A request filed
+ * before items had projects carries no projectId; it was about a global item.
+ */
+const projectName = (value: unknown, nameOf: NameOf): string =>
+  typeof value === 'number' ? nameOf('projectIds', value) : GLOBAL_PROJECT;
 
 // In the order the table lists them. A tool or a project gives the agent something to do it with
 // or somewhere to do it, so gaining either widens its permissions; the other lists only change
@@ -93,11 +111,13 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
     { key: 'triggerBy', label: 'Trigger', shape: 'text', mono: true },
     { key: 'globs', label: 'Globs', shape: 'list', mono: true },
     idList('roleIds', 'Roles'),
+    projectField,
   ],
   runbook: [
     { key: 'name', label: 'Name', shape: 'text' },
     { key: 'description', label: 'Description', shape: 'text' },
     idList('roleIds', 'Roles'),
+    projectField,
   ],
   // a role has only its name: who holds it is set on the agents, rules and runbooks
   role: [{ key: 'name', label: 'Name', shape: 'text' }],
@@ -148,6 +168,21 @@ const fieldChange = (
   after: Record<string, unknown>,
   nameOf: NameOf,
 ): FieldChange | null => {
+  if (spec.shape === 'project') {
+    // compared by id, so a project that happens to be named Global still reads as a move
+    const id = (fields: Record<string, unknown>): unknown => fields[spec.key] ?? null;
+    if (before !== null && id(before) === id(after)) {
+      return null;
+    }
+    return {
+      shape: 'text',
+      key: spec.key,
+      label: spec.label,
+      mono: false,
+      before: before === null ? null : projectName(before[spec.key], nameOf),
+      after: projectName(after[spec.key], nameOf),
+    };
+  }
   if (spec.shape === 'text') {
     const was = before === null ? null : textValue(before[spec.key]);
     const now = textValue(after[spec.key]);
@@ -195,17 +230,22 @@ export const changedFields = (
 
 /**
  * The fields a create sets, for the table of what the new item will have: every field with a
- * value, so a new item shows its name and description, and no empty list.
+ * value, so a new item shows its name and description, and no empty list. A new global item has
+ * no Project row; a new project item names its project.
  */
 export const newItemFields = (
   detail: LibraryChangeDetail,
   nameOf: NameOf = numbered,
 ): Array<FieldChange> =>
-  changedFields({ ...detail, base: null }, nameOf).filter((change) =>
-    change.shape === 'list'
-      ? change.after.length > 0
-      : change.after !== null && change.after !== '',
-  );
+  changedFields({ ...detail, base: null }, nameOf).filter((change) => {
+    if (change.shape === 'list') {
+      return change.after.length > 0;
+    }
+    if (change.key === 'projectId') {
+      return typeof (detail.proposed as { projectId?: unknown }).projectId === 'number';
+    }
+    return change.after !== null && change.after !== '';
+  });
 
 /** The long text of a request, before and after, with what to call it; both empty for a role. */
 export const textChange = (

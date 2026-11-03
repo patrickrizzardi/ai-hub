@@ -53,25 +53,39 @@ const parseId = (raw: string | null): number | 'new' | null => {
   return raw !== null && Number.isInteger(value) && value > 0 ? value : null;
 };
 
-/** Where the page is, kept in the address: ?section=rules&id=5, or id=new for a new item. */
+/**
+ * Where the page is, kept in the address: ?section=rules&id=5, or id=new for a new item, with
+ * &projectId=3 for a new item that starts in a project (the Projects page's New).
+ */
 const useLocation = (): {
   section: Section;
   id: number | 'new' | null;
+  projectId: number | null;
   go: (section: Section, id: number | 'new' | null) => void;
 } => {
   const [params, setParams] = useSearchParams();
   const raw = params.get('section');
   const section = sections.find((name) => name === raw) ?? 'agents';
   const id = parseId(params.get('id'));
+  const project = parseId(params.get('projectId'));
   return {
     section,
     id,
+    projectId: typeof project === 'number' ? project : null,
     go: (nextSection, nextId) =>
       setParams(
         nextId === null ? { section: nextSection } : { section: nextSection, id: String(nextId) },
       ),
   };
 };
+
+/**
+ * The global rules or runbooks of a list: the only ones an agent can be given by hand, so the only
+ * ones a bulk edit of agents offers (a project item reaches its project's sessions by itself).
+ */
+const globalOnly = <Item extends Rule | Runbook>(
+  list: ReadonlyArray<Item> | undefined,
+): Array<Item> => (list ?? []).filter((item) => item.projectId === null);
 
 const AgentSide = ({ agentId }: { readonly agentId: number }): ReactElement | null => {
   const agent = useAgent(agentId);
@@ -103,7 +117,7 @@ const Nothing = ({
  */
 export const LibraryPage = (): ReactElement => {
   useLibrarySocket();
-  const { section, id, go } = useLocation();
+  const { section, id, projectId, go } = useLocation();
   const agents = useAgents();
   const rules = useRules();
   const runbooks = useRunbooks();
@@ -198,13 +212,15 @@ export const LibraryPage = (): ReactElement => {
           };
     }
     if (id === 'new') {
-      const key = `${kind}:new`;
+      // a new item started in a project keeps a draft apart from a new global one
+      const key = `${kind}:new:${projectId ?? 'global'}`;
       return {
         main: (
           <ItemEditor
             key={key}
             kind={kind}
             item={null}
+            presetProjectId={projectId}
             draft={draftFor<ItemDraft>(key)}
             onDraftChange={setDraft(key)}
             onCreated={(newId) => go(section, newId)}
@@ -263,8 +279,8 @@ export const LibraryPage = (): ReactElement => {
             main: (
               <BulkEditor
                 agents={pickedAgents}
-                rules={rules.data ?? []}
-                runbooks={runbooks.data ?? []}
+                rules={globalOnly(rules.data)}
+                runbooks={globalOnly(runbooks.data)}
                 projects={projects.data ?? []}
                 staged={staged}
                 dispatch={dispatch}

@@ -90,6 +90,21 @@ export const filterRunbooks = (
       matchesSearch(query, runbook.name, runbook.description),
   );
 
+/** Which rules or runbooks a list shows by where they apply: all, the global ones, or one project's. */
+export type ScopeFilter = 'all' | 'global' | number;
+
+export const inScope = (item: { readonly projectId: number | null }, scope: ScopeFilter): boolean =>
+  scope === 'all' || item.projectId === (scope === 'global' ? null : scope);
+
+/** The filter in force: one naming a project that is gone (removed since it was picked) shows all. */
+export const liveScope = (
+  scope: ScopeFilter,
+  projects: ReadonlyArray<{ readonly id: number }> | undefined,
+): ScopeFilter =>
+  typeof scope === 'number' && !(projects ?? []).some((project) => project.id === scope)
+    ? 'all'
+    : scope;
+
 /** Sidebar order: by name, ignoring case. */
 export const byName = <Row extends { name: string }>(rows: ReadonlyArray<Row>): Array<Row> =>
   [...rows].sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));

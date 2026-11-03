@@ -1,5 +1,5 @@
-import type { ReactElement } from 'react';
-import { useState } from 'react';
+import type { ReactElement, RefObject } from 'react';
+import { useRef, useState } from 'react';
 
 import type { AgentNode } from '@/components/ui/AgentTree';
 import { AgentTree } from '@/components/ui/AgentTree';
@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { FilterChip } from '@/components/ui/FilterChip';
 import { SearchBox } from '@/components/ui/SearchBox';
+import { Splitter, useStoredSize } from '@/components/ui/Splitter';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { stateTones } from '@/features/org/running/RunningSide';
 import { LEAD_TIP, stateInfo } from '@/features/org/running/runStates';
@@ -22,6 +23,9 @@ import type { SessionActions } from '@/features/sessions/useSessionActions';
 import { useNow } from '@/lib/clock';
 import { cx } from '@/lib/cx';
 import { formatUsdMicros } from '@/lib/duration';
+import type { SplitLimits } from '@/lib/splitter';
+import { clampSplit } from '@/lib/splitter';
+import { useElementSize } from '@/lib/useElementSize';
 
 import { matchesSearch } from '../library/logic/libraryLists';
 import type { CentreSelection } from './LeadChat';
@@ -154,6 +158,68 @@ const Foot = ({
   );
 };
 
+/** The agent list's floor: about three rows of the tree. */
+const listMin = 150;
+/**
+ * What the list always leaves below it: the bar itself, the crumb, the meta line and the foot
+ * (about 150 px together), and about four lines of the stream.
+ */
+const streamFloor = 230;
+/** The list's default ceiling, as a share of the column, until this viewer drags the bar. */
+const listShare = 0.45;
+/** Where this viewer's agent list height is kept. */
+const listKey = 'hub.projects.activityListHeight';
+
+/**
+ * The agent list's height: content-sized up to 45% of the column until this viewer drags the bar
+ * under it, then the height they chose. Both are held between about three rows and what leaves the
+ * stream and its foot in view, so a short column never pushes the foot out of sight. A shorter
+ * window re-clamps it; a double-click on the bar returns to the default.
+ */
+const useListHeight = (): {
+  readonly aside: RefObject<HTMLElement | null>;
+  readonly top: RefObject<HTMLDivElement | null>;
+  readonly list: RefObject<HTMLDivElement | null>;
+  readonly chosen: number | null;
+  /** The default's ceiling in pixels; null before the column is measured (and in a test). */
+  readonly ceiling: number | null;
+  readonly size: number;
+  readonly limits: SplitLimits;
+  readonly onSizeChange: (size: number | null) => void;
+} => {
+  const aside = useRef<HTMLElement>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const column = useElementSize(aside);
+  const controls = useElementSize(top);
+  const shown = useElementSize(list);
+  const [stored, setStored] = useStoredSize(listKey);
+  const limits = { min: listMin, max: Math.round(column.height - controls.height - streamFloor) };
+  const chosen = stored === null ? null : clampSplit(stored, limits);
+  const ceiling = column.height > 0 ? clampSplit(column.height * listShare, limits) : null;
+  return {
+    aside,
+    top,
+    list,
+    chosen,
+    ceiling,
+    size: chosen ?? clampSplit(shown.height, limits),
+    limits,
+    onSizeChange: setStored,
+  };
+};
+
+/** The list's height as chosen, or its content-sized default under the ceiling. */
+const listStyle = (
+  chosen: number | null,
+  ceiling: number | null,
+): { height: number } | { maxHeight: number } | undefined => {
+  if (chosen !== null) {
+    return { height: chosen };
+  }
+  return ceiling === null ? undefined : { maxHeight: ceiling };
+};
+
 interface ActivitySideProps {
   readonly running: Running;
   readonly selected: CentreSelection | null;
@@ -193,41 +259,52 @@ export const ActivitySide = ({
       (states === null || states.has(stateOf(row.id))) &&
       matchesSearch(search, row.name, row.task, row.step),
   );
+  const listHeight = useListHeight();
   return (
     <aside
+      ref={listHeight.aside}
       aria-label="Activity"
       className={cx('min-h-0 flex-col border-t border-l border-line-solid bg-rail', className)}
     >
-      <div className="flex flex-none border-b border-line px-3.5">
-        <h2 className="m-0 -mb-px flex items-center gap-1.5 border-b-2 border-acc bg-hover px-2.5 pt-3 pb-[11px] text-ui leading-none font-medium text-fg">
-          Activity
-          <span className="rounded-chip bg-bg px-1.5 py-0.5 font-mono text-micro leading-none font-medium text-dim">
-            {rows.length}
-          </span>
-        </h2>
-      </div>
-      <div className="grid flex-none gap-2 px-3 pt-2.5 pb-1.5">
-        <SearchBox
-          aria-label="Search the activity tree"
-          placeholder="Search the activity tree"
-          value={search}
-          onValueChange={setSearch}
-        />
-        <div className="flex flex-wrap gap-0.5">
-          {chips.map((candidate) => (
-            <FilterChip
-              key={candidate.value}
-              pressed={chip === candidate.value}
-              onPressedChange={() => setChip(candidate.value)}
-              count={count(candidate.states)}
-              {...(candidate.tip === undefined ? {} : { tip: candidate.tip })}
-            >
-              {candidate.label}
-            </FilterChip>
-          ))}
+      <div ref={listHeight.top} className="flex-none">
+        <div className="flex border-b border-line px-3.5">
+          <h2 className="m-0 -mb-px flex items-center gap-1.5 border-b-2 border-acc bg-hover px-2.5 pt-3 pb-[11px] text-ui leading-none font-medium text-fg">
+            Activity
+            <span className="rounded-chip bg-bg px-1.5 py-0.5 font-mono text-micro leading-none font-medium text-dim">
+              {rows.length}
+            </span>
+          </h2>
+        </div>
+        <div className="grid gap-2 px-3 pt-2.5 pb-1.5">
+          <SearchBox
+            aria-label="Search the activity tree"
+            placeholder="Search the activity tree"
+            value={search}
+            onValueChange={setSearch}
+          />
+          <div className="flex flex-wrap gap-0.5">
+            {chips.map((candidate) => (
+              <FilterChip
+                key={candidate.value}
+                pressed={chip === candidate.value}
+                onPressedChange={() => setChip(candidate.value)}
+                count={count(candidate.states)}
+                {...(candidate.tip === undefined ? {} : { tip: candidate.tip })}
+              >
+                {candidate.label}
+              </FilterChip>
+            ))}
+          </div>
         </div>
       </div>
-      <div className="max-h-[45%] min-h-0 flex-none overflow-auto border-b border-line px-1">
+      <div
+        ref={listHeight.list}
+        className={cx(
+          'min-h-0 flex-none overflow-auto px-1',
+          listHeight.chosen === null && listHeight.ceiling === null && 'max-h-[45%]',
+        )}
+        style={listStyle(listHeight.chosen, listHeight.ceiling)}
+      >
         {shown.length === 0 ? (
           <p className="m-0 px-3 py-3 text-label text-faint">
             {rows.length === 0
@@ -238,6 +315,16 @@ export const ActivitySide = ({
           <AgentTree nodes={shown} selectedId={selected?.node.id ?? ''} onSelect={onSelect} />
         )}
       </div>
+      <Splitter
+        aria-label="Resize the agent list"
+        orientation="horizontal"
+        grows="forward"
+        size={listHeight.size}
+        limits={listHeight.limits}
+        onSizeChange={listHeight.onSizeChange}
+        onReset={() => listHeight.onSizeChange(null)}
+        className="border-b border-line"
+      />
       {selected === null ? (
         <p className="m-0 px-4 py-4 text-label text-dim">
           Select a session in the tree to read its live stream here.

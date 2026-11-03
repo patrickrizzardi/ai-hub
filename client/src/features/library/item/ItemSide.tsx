@@ -8,7 +8,7 @@ import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
 import type { Agent, ItemAgent, ItemKind, Rule, Runbook } from '../api/types';
-import { useAgents, useBulkSave, useItemAgents } from '../api/queries';
+import { useAgents, useBulkSave, useItemAgents, useProjects } from '../api/queries';
 import type { SortColumn } from '../logic/libraryLists';
 import { byName, matchesSearch, sortedBy } from '../logic/libraryLists';
 import { ListToolbar, NameCell, SortBar } from '../components/ListParts';
@@ -27,11 +27,17 @@ const costNotes: Record<Rule['trigger']['by'], string> = {
  * tabs cannot disagree.
  */
 
-/** How an agent gets the item, in a few words: "by hand", "via qa", or both. */
-const sourceOf = (entry: ItemAgent): string =>
-  [...(entry.byHand ? ['by hand'] : []), ...entry.viaRoles.map((role) => `via ${role.name}`)].join(
-    ' · ',
-  );
+/**
+ * How an agent gets the item, in a few words: "by hand", "via qa", or both; a project item's
+ * agents get it neither way, but by being attached to its project.
+ */
+const sourceOf = (entry: ItemAgent): string => {
+  const ways = [
+    ...(entry.byHand ? ['by hand'] : []),
+    ...entry.viaRoles.map((role) => `via ${role.name}`),
+  ];
+  return ways.length === 0 ? 'via its project' : ways.join(' · ');
+};
 
 const Source = ({ entry }: { readonly entry: ItemAgent | undefined }): ReactElement | null =>
   entry === undefined ? null : (
@@ -72,11 +78,20 @@ const boxTip = (entry: ItemAgent | undefined, agent: string): string => {
 const UsedBy = ({
   kind,
   itemId,
+  projectId,
 }: {
   readonly kind: ItemKind;
   readonly itemId: number;
+  /** The project a project item belongs to; null for a global item. */
+  readonly projectId: number | null;
 }): ReactElement => {
   const agents = useAgents();
+  const projectName = useProjects().data?.find((project) => project.id === projectId)?.name;
+  // a project item reaches every session in its project by itself: no agent is ticked onto it
+  const locked =
+    projectId === null
+      ? null
+      : `Every session in ${projectName ?? 'its project'} gets this ${kind}, whichever agent runs it. Attach an agent to the project, on its Projects tab, to give it this ${kind}.`;
   const users = useItemAgents(kind, itemId);
   const bulk = useBulkSave();
   const [search, setSearch] = useState('');
@@ -135,9 +150,9 @@ const UsedBy = ({
             key={agent.id}
             columns="16px minmax(0,1fr)"
             checked={using.has(agent.id)}
-            checkboxDisabled={bulk.isPending}
+            checkboxDisabled={locked !== null || bulk.isPending}
             checkboxLabel={`${using.has(agent.id) ? 'Detach from' : 'Attach to'} ${agent.name}`}
-            checkboxTip={boxTip(using.get(agent.id), agent.name)}
+            checkboxTip={locked ?? boxTip(using.get(agent.id), agent.name)}
             onCheckedChange={(on) => attach(agent.id, on)}
           >
             <NameCell
@@ -148,11 +163,11 @@ const UsedBy = ({
           </DenseRow>
         ))}
       </div>
-      {bulk.isError ? (
-        <InlineNotice tone="warn">{bulk.error.message}</InlineNotice>
-      ) : (
+      {bulk.isError ? <InlineNotice tone="warn">{bulk.error.message}</InlineNotice> : null}
+      {!bulk.isError && locked !== null ? <InlineNotice>{locked}</InlineNotice> : null}
+      {!bulk.isError && locked === null ? (
         <InlineNotice>Tick an agent to attach this {kind} to it.</InlineNotice>
-      )}
+      ) : null}
     </PanelSection>
   );
 };
@@ -165,7 +180,7 @@ export const RuleSide = ({ rule }: { readonly rule: Rule }): ReactElement => (
       figure={formatTokens(rule.contentTokens)}
       note={costNotes[rule.trigger.by]}
     />
-    <UsedBy kind="rule" itemId={rule.id} />
+    <UsedBy kind="rule" itemId={rule.id} projectId={rule.projectId} />
   </>
 );
 
@@ -180,6 +195,6 @@ export const RunbookSide = ({ runbook }: { readonly runbook: Runbook }): ReactEl
       figure={formatTokens(runbook.headerTokens)}
       note={`in every prompt of every agent using it, plus ${formatTokens(runbook.contentTokens)} for the steps when read`}
     />
-    <UsedBy kind="runbook" itemId={runbook.id} />
+    <UsedBy kind="runbook" itemId={runbook.id} projectId={runbook.projectId} />
   </>
 );

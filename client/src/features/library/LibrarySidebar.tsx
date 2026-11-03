@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react';
 import { useState } from 'react';
 
+import { Badge } from '@/components/ui/Badge';
 import { BulkBar } from '@/components/ui/BulkBar';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -8,6 +9,7 @@ import { FilterChip } from '@/components/ui/FilterChip';
 import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { SearchBox } from '@/components/ui/SearchBox';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Select } from '@/components/ui/Select';
 import { Spinner } from '@/components/ui/Spinner';
 import { StatusDot } from '@/components/ui/StatusDot';
 import { Tooltip } from '@/components/ui/Tooltip';
@@ -17,15 +19,23 @@ import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 import { claudeModel } from '@shared/validation/Claude';
 
-import type { Agent, Rule, Runbook } from './api/types';
-import { useAgents, useRules, useRunbooks } from './api/queries';
+import type { Agent, Project, Rule, Runbook } from './api/types';
+import { useAgents, useProjects, useRules, useRunbooks } from './api/queries';
 import { SortBar } from './components/ListParts';
-import type { AgentChip, RuleChip, RunbookChip, SortColumn } from './logic/libraryLists';
+import type {
+  AgentChip,
+  RuleChip,
+  RunbookChip,
+  ScopeFilter,
+  SortColumn,
+} from './logic/libraryLists';
 import {
   byName,
   filterAgents,
   filterRules,
   filterRunbooks,
+  inScope,
+  liveScope,
   ruleScope,
   sortedBy,
   triggerTips,
@@ -65,6 +75,68 @@ const itemTokens = (tokens: number | null, what: string): ReactElement => (
 );
 
 const agentsLabel = (count: number): string => `${count} agent${count === 1 ? '' : 's'}`;
+
+/**
+ * A rule's or runbook's name, with the project it belongs to as a tag after it; a global item has
+ * no tag. The tag is plain text: the row it sits in is the control.
+ */
+const ItemTitle = ({
+  name,
+  projectId,
+  projects,
+}: {
+  readonly name: string;
+  readonly projectId: number | null;
+  readonly projects: ReadonlyArray<Project> | undefined;
+}): ReactElement => {
+  if (projectId === null) {
+    return <>{name}</>;
+  }
+  const project = projects?.find((candidate) => candidate.id === projectId)?.name ?? 'a project';
+  // the name truncates before the tag does, so a long name never hides which project it is in
+  return (
+    <span className="inline-flex max-w-full items-center gap-1.5 align-top">
+      <span className="truncate">{name}</span>
+      <Badge tone="strong" size="sm" className="flex-none">
+        <span className="sr-only">in </span>
+        {project}
+      </Badge>
+    </span>
+  );
+};
+
+const scopeValue = (scope: ScopeFilter): string => String(scope);
+const scopeOf = (value: string): ScopeFilter =>
+  value === 'all' || value === 'global' ? value : Number(value);
+
+/**
+ * Narrows the rules or runbooks to the global ones or one project's. Agents have no scope, and
+ * with no project yet every item is global, so neither shows it.
+ */
+const ScopePicker = ({
+  section,
+  scope,
+  projects = [],
+  onScopeChange,
+}: {
+  readonly section: Section;
+  readonly scope: ScopeFilter;
+  readonly projects: ReadonlyArray<Project> | undefined;
+  readonly onScopeChange: (scope: ScopeFilter) => void;
+}): ReactElement | null =>
+  section === 'agents' || projects.length === 0 ? null : (
+    <Select
+      aria-label={`Show ${section} from`}
+      value={scopeValue(scope)}
+      onValueChange={(value) => onScopeChange(scopeOf(value))}
+      className="py-[7px] text-row"
+      options={[
+        { value: 'all', label: `Global and project ${section}` },
+        { value: 'global', label: `Global ${section} only` },
+        ...projects.map((project) => ({ value: String(project.id), label: `In ${project.name}` })),
+      ]}
+    />
+  );
 
 const triggerTones = { ALWAYS: 'text-acc', GLOB: 'text-acc-2', RELEVANCE: 'text-warn' } as const;
 
@@ -288,7 +360,10 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
   const agents = useAgents();
   const rules = useRules();
   const runbooks = useRunbooks();
+  const projects = useProjects();
   const [search, setSearch] = useState('');
+  const [chosenScope, setScope] = useState<ScopeFilter>('all');
+  const scope = liveScope(chosenScope, projects.data);
   const [agentChip, setAgentChip] = useState<AgentChip>('all');
   const [ruleChip, setRuleChip] = useState<RuleChip>('all');
   const [runbookChip, setRunbookChip] = useState<RunbookChip>('all');
@@ -308,12 +383,14 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
     sorts.agents,
   );
   const ruleRows = sortedBy(
-    byName(filterRules(rules.data ?? [], search, ruleChip)),
+    byName(filterRules(rules.data ?? [], search, ruleChip).filter((row) => inScope(row, scope))),
     ruleColumns,
     sorts.rules,
   );
   const runbookRows = sortedBy(
-    byName(filterRunbooks(runbooks.data ?? [], search, runbookChip)),
+    byName(
+      filterRunbooks(runbooks.data ?? [], search, runbookChip).filter((row) => inScope(row, scope)),
+    ),
     runbookColumns,
     sorts.runbooks,
   );
@@ -383,7 +460,7 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
         <ListItem
           key={rule.id}
           leading={<TriggerTag by={rule.trigger.by} />}
-          title={rule.name}
+          title={<ItemTitle name={rule.name} projectId={rule.projectId} projects={projects.data} />}
           trailing={itemTokens(rule.contentTokens, 'The rule’s content')}
           meta={`${ruleScope(rule)} · ${agentsLabel(rule.agentCount)}`}
           {...rowSelection(props, rule.id)}
@@ -394,7 +471,9 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
       runbookRows.map((runbook: Runbook) => (
         <ListItem
           key={runbook.id}
-          title={runbook.name}
+          title={
+            <ItemTitle name={runbook.name} projectId={runbook.projectId} projects={projects.data} />
+          }
           trailing={itemTokens(runbook.contentTokens, 'The runbook’s steps')}
           meta={runbook.description}
           {...rowSelection(props, runbook.id)}
@@ -434,6 +513,12 @@ export const LibrarySidebar = (props: LibrarySidebarProps): ReactElement => {
         <div role="group" aria-label={`Filter ${section}`} className="flex flex-wrap gap-0.5">
           {chips[section]}
         </div>
+        <ScopePicker
+          section={section}
+          scope={scope}
+          projects={projects.data}
+          onScopeChange={setScope}
+        />
         {section === 'agents' ? (
           <SortBar
             noun="agents"

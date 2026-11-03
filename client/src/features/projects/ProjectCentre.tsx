@@ -1,9 +1,10 @@
-import type { ReactElement, ReactNode, Ref, RefObject } from 'react';
-import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties, ReactElement, ReactNode, Ref } from 'react';
+import { useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { CanvasApi } from '@/components/canvas/Canvas';
 import { Button } from '@/components/ui/Button';
+import { Splitter, useStoredSize } from '@/components/ui/Splitter';
 import { LineLegend } from '@/features/org/LineKey';
 import { NODE_H, NODE_W } from '@/features/org/running/layout';
 import { RunningBody } from '@/features/org/running/RunningView';
@@ -16,6 +17,10 @@ import { useSessionActions } from '@/features/sessions/useSessionActions';
 import { inBackground } from '@/lib/background';
 import { useNow } from '@/lib/clock';
 import { formatAgo } from '@/lib/duration';
+import type { SplitLimits } from '@/lib/splitter';
+import { clampSplit } from '@/lib/splitter';
+import type { ElementSize } from '@/lib/useElementSize';
+import { useElementSize } from '@/lib/useElementSize';
 
 import { useAgents } from '../library/api/queries';
 import type { Agent, Project } from '../library/api/types';
@@ -187,7 +192,7 @@ const describe = (
  * that height until it is dragged.
  */
 const useChatHeight = (
-  column: RefObject<HTMLElement | null>,
+  box: ElementSize,
 ): {
   readonly height: number;
   readonly maxHeight: number;
@@ -195,23 +200,7 @@ const useChatHeight = (
   readonly onChrome: (h: number) => void;
 } => {
   const [height, setHeight] = useState<number | null>(null);
-  const [box, setBox] = useState({ width: 0, height: 0 });
   const [chrome, setChrome] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const element = column.current;
-    if (element === null) {
-      return undefined;
-    }
-    const measure = (): void =>
-      setBox({ width: element.clientWidth, height: element.clientHeight });
-    measure();
-    if (typeof ResizeObserver !== 'function') {
-      return undefined;
-    }
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return (): void => observer.disconnect();
-  }, [column]);
   const maxHeight = box.height - chartFloor;
   if (height === null && chrome !== null && chrome > 0 && box.height > 0) {
     const beside = box.width >= activityFrom ? Math.min(520, box.height * 0.4) : 0;
@@ -221,6 +210,36 @@ const useChatHeight = (
   const bounded = Math.min(height ?? fallbackHeight, maxHeight > 0 ? maxHeight : Infinity);
   return { height: Math.max(200, bounded), maxHeight, onResize: setHeight, onChrome: setChrome };
 };
+
+/** The Activity list's width beside the chat until this viewer drags its edge. */
+const activityDefault = 480;
+/** The narrowest Activity list: its chips on one line and a readable stream. */
+const activityMin = 320;
+/** What the chat keeps beside a widened Activity list. */
+const chatFloor = 560;
+/** Where this viewer's Activity width is kept. */
+const activityKey = 'hub.projects.activityWidth';
+
+/**
+ * The Activity list's width beside the chat: the default until this viewer drags its edge, then
+ * the width they chose, held between its floor and what leaves the chat its own. A narrower window
+ * re-clamps it; a double-click on the edge returns to the default.
+ */
+const useActivityWidth = (
+  box: ElementSize,
+): {
+  readonly width: number;
+  readonly limits: SplitLimits;
+  readonly onWidth: (width: number | null) => void;
+} => {
+  const [stored, setStored] = useStoredSize(activityKey);
+  const limits = { min: activityMin, max: box.width - chatFloor };
+  return { width: clampSplit(stored ?? activityDefault, limits), limits, onWidth: setStored };
+};
+
+/** The width as the CSS variable the chat's margin, the list and its edge all read. */
+const activityWidthVar = (width: number): CSSProperties =>
+  ({ '--activity-width': `${width}px` }) as CSSProperties;
 
 /**
  * The centre column under the project header: the project's run tree on the shared canvas (the
@@ -240,7 +259,9 @@ export const ProjectCentre = ({ project, ref }: ProjectCentreProps): ReactElemen
   const [chatOpen, setChatOpen] = useState(true);
   const [drafting, setDrafting] = useState(false);
   const [focusCall, setFocusCall] = useState(0);
-  const size = useChatHeight(column);
+  const columnSize = useElementSize(column);
+  const size = useChatHeight(columnSize);
+  const activity = useActivityWidth(columnSize);
 
   const { pickedId, node, leadId } = selectionOf(running, picked);
   const entries = useSessionTree(leadId).data;
@@ -277,7 +298,11 @@ export const ProjectCentre = ({ project, ref }: ProjectCentreProps): ReactElemen
     running.sessions.get(session.id)?.agentName ??
     agents.data?.find((agent) => agent.id === session.agentId)?.name ??
     'agent';
-  const frame = { ...size, focusCall, className: 'h-full @min-[1120px]/centre:mr-[480px]' };
+  const frame = {
+    ...size,
+    focusCall,
+    className: 'h-full @min-[1120px]/centre:mr-(--activity-width)',
+  };
 
   let chat: ReactElement | null = null;
   if (starting) {
@@ -330,10 +355,23 @@ export const ProjectCentre = ({ project, ref }: ProjectCentreProps): ReactElemen
         </div>
       )}
       {chat === null ? null : (
-        <div className="relative flex-none max-[1040px]:h-[460px]!" style={{ height: size.height }}>
+        <div
+          className="relative flex-none max-[1040px]:h-[460px]!"
+          style={{ height: size.height, ...activityWidthVar(activity.width) }}
+        >
           {chat}
+          <Splitter
+            aria-label="Resize the Activity list"
+            orientation="vertical"
+            grows="backward"
+            size={activity.width}
+            limits={activity.limits}
+            onSizeChange={activity.onWidth}
+            onReset={() => activity.onWidth(null)}
+            className="absolute inset-y-0 right-(--activity-width) z-[4] -mr-[5px] hidden @min-[1120px]/centre:grid"
+          />
           <ActivitySide
-            className="absolute inset-y-0 right-0 hidden w-[480px] @min-[1120px]/centre:flex"
+            className="absolute inset-y-0 right-0 hidden w-(--activity-width) @min-[1120px]/centre:flex"
             running={running}
             selected={starting ? null : selection}
             tree={entries ?? []}

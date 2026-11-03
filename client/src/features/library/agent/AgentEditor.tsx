@@ -11,7 +11,7 @@ import { Spinner } from '@/components/ui/Spinner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { inBackground } from '@/lib/background';
 
-import type { AgentDetailView } from '../api/types';
+import type { AgentDetailView, Project, Rule, Runbook } from '../api/types';
 import {
   useAgent,
   useDeleteAgent,
@@ -40,6 +40,8 @@ import { isLineGrantedHubTool } from '@shared/validation/Claude';
 import { BoardTab } from './BoardTab';
 import { IdentityTab } from './IdentityTab';
 import { ProjectsTab } from './ProjectsTab';
+import { byName } from '../logic/libraryLists';
+import type { ProjectItemGroup } from './RoleItemsTab';
 import { RoleItemsTab } from './RoleItemsTab';
 import { ToolsTab } from './ToolsTab';
 
@@ -60,6 +62,63 @@ const tickedCount = (
       total + group.items.filter((item) => isItemTicked(draft, kind, item.id, group.kind)).length,
     0,
   );
+
+/**
+ * The own rules and runbooks of each project the draft attaches the agent to, for the locked
+ * groups at the foot of its Rules and Runbooks tabs. Read from the Library's lists, which carry
+ * each item's project; a project with none of a kind has no group of it. An item's figure is what
+ * the agent's own tabs count: a rule's content, a runbook's header.
+ */
+const projectItemGroups = (
+  projectIds: ReadonlyArray<number>,
+  {
+    projects = [],
+    rules = [],
+    runbooks = [],
+  }: {
+    readonly projects: ReadonlyArray<Project> | undefined;
+    readonly rules: ReadonlyArray<Rule> | undefined;
+    readonly runbooks: ReadonlyArray<Runbook> | undefined;
+  },
+): {
+  readonly rules: ReadonlyArray<ProjectItemGroup>;
+  readonly runbooks: ReadonlyArray<ProjectItemGroup>;
+} => {
+  const shared = { attached: true, byHand: false, excluded: false, alsoRoleIds: [] };
+  const attached = projects
+    .filter((project) => projectIds.includes(project.id))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  const groups = (
+    items: (project: Project) => ReadonlyArray<ProjectItemGroup['items'][number]>,
+  ): Array<ProjectItemGroup> =>
+    attached.flatMap((project) => {
+      const own = items(project);
+      return own.length === 0
+        ? []
+        : [{ project: { id: project.id, name: project.name }, items: own }];
+    });
+  return {
+    rules: groups((project) =>
+      byName(rules.filter((rule) => rule.projectId === project.id)).map((rule) => ({
+        ...shared,
+        id: rule.id,
+        name: rule.name,
+        description: rule.description,
+        tokens: rule.contentTokens,
+        trigger: rule.trigger.by,
+      })),
+    ),
+    runbooks: groups((project) =>
+      byName(runbooks.filter((runbook) => runbook.projectId === project.id)).map((runbook) => ({
+        ...shared,
+        id: runbook.id,
+        name: runbook.name,
+        description: runbook.description,
+        tokens: runbook.headerTokens,
+      })),
+    ),
+  };
+};
 
 const saveStatus = (dirty: boolean, saving: boolean, failed: boolean): SaveStatus => {
   if (saving) {
@@ -186,6 +245,11 @@ const LoadedAgentEditor = ({
   // have changed it since the edit began), so Save never writes the old values back
   const edit = storedEdit === null ? null : rebaseEdit(storedEdit, agent);
   const draft = edit?.draft ?? draftFromAgent(agent);
+  const projectGroups = projectItemGroups(draft.projectIds, {
+    projects: projects.data,
+    rules: rules.data,
+    runbooks: runbooks.data,
+  });
   const dropped = edit?.dropped ?? [];
   const dirty = isDraftDirty(draft, agent);
   const keep = (next: AgentDraft, droppedNow: ReadonlyArray<string>): void =>
@@ -352,6 +416,7 @@ const LoadedAgentEditor = ({
             onToggleGroup={toggleGroup('rule')}
             onOpen={(id) => onOpenItem('rule', id)}
             onNew={() => onNewItem('rule')}
+            projectGroups={projectGroups.rules}
           />
         </TabsContent>
         <TabsContent value="runbooks" className={tabContent}>
@@ -367,6 +432,7 @@ const LoadedAgentEditor = ({
             onToggleGroup={toggleGroup('runbook')}
             onOpen={(id) => onOpenItem('runbook', id)}
             onNew={() => onNewItem('runbook')}
+            projectGroups={projectGroups.runbooks}
           />
         </TabsContent>
         <TabsContent value="projects" className={tabContent}>

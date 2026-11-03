@@ -5,16 +5,18 @@ import { Button } from '@/components/ui/Button';
 import { ChipInput } from '@/components/ui/ChipInput';
 import { EditorFrame } from '@/components/ui/EditorFrame';
 import { Field } from '@/components/ui/Field';
+import { InlineNotice } from '@/components/ui/InlineNotice';
 import type { SaveStatus } from '@/components/ui/SaveState';
 import { SaveState } from '@/components/ui/SaveState';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { Select } from '@/components/ui/Select';
 import { TextArea } from '@/components/ui/TextArea';
 import { TextInput } from '@/components/ui/TextInput';
 import { Tooltip } from '@/components/ui/Tooltip';
 import { formatTokens } from '@/lib/tokens';
 
-import type { ItemKind, Rule, Runbook } from '../api/types';
-import { useDeleteItem, useSaveItem } from '../api/queries';
+import type { ItemKind, Project, Rule, Runbook } from '../api/types';
+import { useDeleteItem, useProjects, useSaveItem } from '../api/queries';
 import { DeleteDialog } from '../components/DeleteDialog';
 import { setMember } from '../logic/agentDraft';
 import { JoinPreview } from '../roles/JoinPreview';
@@ -242,10 +244,133 @@ const ContentHeader = ({
   </div>
 );
 
+/** The Select's value for a global item; a project's is its id. */
+const globalValue = 'global';
+
+/**
+ * Which project the item belongs to: None for a global item, which reaches agents through a role
+ * or by hand, or one of the owner's projects, whose every session it reaches.
+ */
+const ProjectField = ({
+  noun,
+  projectId,
+  projects,
+  onProjectChange,
+}: {
+  readonly noun: string;
+  readonly projectId: number | null;
+  readonly projects: ReadonlyArray<Project>;
+  readonly onProjectChange: (projectId: number | null) => void;
+}): ReactElement => {
+  const name = projects.find((project) => project.id === projectId)?.name;
+  return (
+    <Field
+      label="Project"
+      labelTip={`None makes a global ${noun}: agents get it through a role or by hand. A project ${noun} reaches every session in that project, whichever agent runs it, and no other session.`}
+      aside={
+        <span className="text-meta font-normal">
+          {projectId === null
+            ? 'global: agents get it by role or by hand'
+            : `every session in ${name ?? 'the project'} gets it`}
+        </span>
+      }
+    >
+      {(id) => (
+        <Select
+          id={id}
+          value={projectId === null ? globalValue : String(projectId)}
+          onValueChange={(value) => onProjectChange(value === globalValue ? null : Number(value))}
+          options={[
+            { value: globalValue, label: 'None (global)' },
+            ...projects.map((project) => ({ value: String(project.id), label: project.name })),
+          ]}
+        />
+      )}
+    </Field>
+  );
+};
+
+/**
+ * The item's roles for a global item: the picker, and the preview a role added shows before it
+ * joins. A project item takes no roles, so in their place it says why, and that a global item moved
+ * into a project loses its roles when saved.
+ */
+const RolesField = ({
+  kind,
+  item,
+  draft,
+  projectName = 'its project',
+  onDraftChange,
+}: {
+  readonly kind: ItemKind;
+  readonly item: Rule | Runbook | null;
+  readonly draft: ItemDraft;
+  readonly projectName: string | undefined;
+  readonly onDraftChange: (draft: ItemDraft) => void;
+}): ReactElement => {
+  const [pendingRole, setPendingRole] = useState<number | null>(null);
+  const { roles, usage } = useRoleOptions();
+  const roleName = roles.find((role) => role.id === pendingRole)?.name ?? '';
+  const noun = kind === 'rule' ? 'rule' : 'runbook';
+  if (draft.projectId !== null) {
+    return (
+      <InlineNotice boxed>
+        No roles: a project {noun} reaches every session in {projectName} by itself, whichever agent
+        runs it.
+        {draft.roleIds.length > 0 && item?.projectId === null
+          ? ' Saving it there takes its roles off.'
+          : ''}
+      </InlineNotice>
+    );
+  }
+  return (
+    <Field
+      label="Roles"
+      labelTip={`Every agent with one of these roles gets this ${noun} automatically. Adding a role here changes those agents’ prompts once saved.`}
+      aside={
+        <span className="text-meta font-normal">
+          agents with any of these roles get this {noun}
+        </span>
+      }
+    >
+      {(id) => (
+        <div className="grid gap-2">
+          <RolePicker
+            id={id}
+            aria-label="Roles"
+            roles={roles}
+            usage={usage}
+            selectedIds={draft.roleIds}
+            onPick={setPendingRole}
+            onRemove={(roleId) =>
+              onDraftChange({ ...draft, roleIds: setMember(draft.roleIds, roleId, false) })
+            }
+          />
+          {pendingRole === null ? null : (
+            <JoinPreview
+              roleId={pendingRole}
+              roleName={roleName}
+              kind={kind}
+              itemId={item?.id ?? null}
+              onCancel={() => setPendingRole(null)}
+              onConfirm={() => {
+                onDraftChange({ ...draft, roleIds: setMember(draft.roleIds, pendingRole, true) });
+                setPendingRole(null);
+              }}
+            />
+          )}
+        </div>
+      )}
+    </Field>
+  );
+};
+
 interface ItemEditorProps {
   readonly kind: ItemKind;
   /** The saved item, or null for a new one. */
   readonly item: Rule | Runbook | null;
+  /** The project a new item starts in (the Projects page's New); null or left out starts it global. */
+  readonly presetProjectId?: number | null;
   readonly draft: ItemDraft | null;
   readonly onDraftChange: (draft: ItemDraft | null) => void;
   /** A new item was saved: the page selects it. */
@@ -258,20 +383,20 @@ interface ItemEditorProps {
 export const ItemEditor = ({
   kind,
   item,
+  presetProjectId = null,
   draft: stored,
   onDraftChange,
   onCreated,
   onDeleted,
 }: ItemEditorProps): ReactElement => {
-  const [pendingRole, setPendingRole] = useState<number | null>(null);
   const [expanded, setExpanded] = useState(false);
-  const { roles, usage } = useRoleOptions();
+  const { roles } = useRoleOptions();
+  const projects = useProjects().data ?? [];
   const save = useSaveItem(kind);
-  const saved = item === null ? newItemDraft(kind) : draftFromItem(item);
+  const saved = item === null ? newItemDraft(kind, presetProjectId) : draftFromItem(item);
   const draft = stored ?? saved;
   const dirty = isItemDirty(draft, saved);
   const change = (next: ItemDraft): void => onDraftChange(isItemDirty(next, saved) ? next : null);
-  const roleName = roles.find((role) => role.id === pendingRole)?.name ?? '';
   const onSave = (): void =>
     save.mutate(
       { id: item?.id ?? null, body: itemBody(draft, new Set(roles.map((role) => role.id))) },
@@ -286,6 +411,7 @@ export const ItemEditor = ({
     );
   const relevance = draft.trigger?.by === 'RELEVANCE';
   const noun = kind === 'rule' ? 'rule' : 'runbook';
+  const projectName = projects.find((project) => project.id === draft.projectId)?.name;
 
   return (
     <EditorFrame
@@ -314,44 +440,19 @@ export const ItemEditor = ({
               />
             )}
           </Field>
-          <Field
-            label="Roles"
-            labelTip={`Every agent with one of these roles gets this ${noun} automatically. Adding a role here changes those agents’ prompts once saved.`}
-            aside={
-              <span className="text-meta font-normal">
-                agents with any of these roles get this {noun}
-              </span>
-            }
-          >
-            {(id) => (
-              <div className="grid gap-2">
-                <RolePicker
-                  id={id}
-                  aria-label="Roles"
-                  roles={roles}
-                  usage={usage}
-                  selectedIds={draft.roleIds}
-                  onPick={setPendingRole}
-                  onRemove={(roleId) =>
-                    change({ ...draft, roleIds: setMember(draft.roleIds, roleId, false) })
-                  }
-                />
-                {pendingRole === null ? null : (
-                  <JoinPreview
-                    roleId={pendingRole}
-                    roleName={roleName}
-                    kind={kind}
-                    itemId={item?.id ?? null}
-                    onCancel={() => setPendingRole(null)}
-                    onConfirm={() => {
-                      change({ ...draft, roleIds: setMember(draft.roleIds, pendingRole, true) });
-                      setPendingRole(null);
-                    }}
-                  />
-                )}
-              </div>
-            )}
-          </Field>
+          <ProjectField
+            noun={noun}
+            projectId={draft.projectId}
+            projects={projects}
+            onProjectChange={(projectId) => change({ ...draft, projectId })}
+          />
+          <RolesField
+            kind={kind}
+            item={item}
+            draft={draft}
+            projectName={projectName}
+            onDraftChange={change}
+          />
           <Field
             label={relevance ? 'Situational guidance' : 'Description'}
             {...(relevance ? { labelTip: situationalTip } : {})}

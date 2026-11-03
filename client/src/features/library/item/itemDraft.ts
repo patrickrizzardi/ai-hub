@@ -10,14 +10,20 @@ export interface ItemDraft {
   /** Rules only; a runbook has none. */
   readonly trigger: Trigger | null;
   readonly roleIds: ReadonlyArray<number>;
+  /** The project it belongs to and reaches every session of; null for a global item. */
+  readonly projectId: number | null;
 }
 
-export const newItemDraft = (kind: 'rule' | 'runbook'): ItemDraft => ({
+export const newItemDraft = (
+  kind: 'rule' | 'runbook',
+  projectId: number | null = null,
+): ItemDraft => ({
   name: '',
   description: '',
   content: '',
   trigger: kind === 'rule' ? { by: 'ALWAYS' } : null,
   roleIds: [],
+  projectId,
 });
 
 export const draftFromItem = (item: Rule | Runbook): ItemDraft => ({
@@ -26,6 +32,7 @@ export const draftFromItem = (item: Rule | Runbook): ItemDraft => ({
   content: item.content,
   trigger: 'trigger' in item ? item.trigger : null,
   roleIds: item.roleIds,
+  projectId: item.projectId,
 });
 
 const sameTrigger = (a: Trigger | null, b: Trigger | null): boolean => {
@@ -43,18 +50,25 @@ export const isItemDirty = (draft: ItemDraft, saved: ItemDraft): boolean =>
   draft.name !== saved.name ||
   draft.description !== saved.description ||
   draft.content !== saved.content ||
+  draft.projectId !== saved.projectId ||
   !sameTrigger(draft.trigger, saved.trigger) ||
   draft.roleIds.length !== saved.roleIds.length ||
   draft.roleIds.some((id) => !saved.roleIds.includes(id));
 
-/** The request body: a runbook's carries no trigger. */
+/**
+ * The request body: a runbook's carries no trigger. A project item is sent with no roles (it takes
+ * none), which also clears the roles of a global item being moved into a project in the same save;
+ * the draft keeps them in case the project is set back to none before saving.
+ */
 export const itemBody = (draft: ItemDraft, knownRoleIds: ReadonlySet<number>): object => {
-  const roleIds = draft.roleIds.filter((id) => knownRoleIds.has(id));
+  const roleIds =
+    draft.projectId === null ? draft.roleIds.filter((id) => knownRoleIds.has(id)) : [];
   const shared = {
     name: draft.name,
     description: draft.description,
     content: draft.content,
     roleIds,
+    projectId: draft.projectId,
   };
   return draft.trigger === null ? shared : { ...shared, trigger: draft.trigger };
 };

@@ -309,6 +309,94 @@ const ItemGroup = ({
   );
 };
 
+/** A project the agent is attached to, with that project's own rules or runbooks. */
+export interface ProjectItemGroup {
+  readonly project: { readonly id: number; readonly name: string };
+  readonly items: ReadonlyArray<Item>;
+}
+
+/** Why a project item's box cannot change, and where to change it. */
+const projectLockTip = (kind: 'rule' | 'runbook', project: string): string =>
+  `Injected automatically: this ${kind} belongs to ${project}, and every session this agent runs there gets it, whatever its roles. Change it in the Library, or on ${project}'s Library tab on the Projects page.`;
+
+/**
+ * A project's own rules or runbooks, shown on every agent attached to it: ticked and locked, as
+ * the hub injects them into the agent's sessions in that project and the agent cannot drop them.
+ * They load only in that project's sessions, so the tab's totals leave them out.
+ */
+const ProjectGroup = ({
+  group,
+  rows,
+  shared,
+}: {
+  readonly group: ProjectItemGroup;
+  readonly rows: ReadonlyArray<Item>;
+  readonly shared: Shared;
+}): ReactElement => {
+  const [open, setOpen] = useState(true);
+  const [opened, setOpened] = useState<number | null>(null);
+  const tip = projectLockTip(shared.kind, group.project.name);
+  return (
+    <>
+      <CollapsibleGroupHeader
+        label={`In ${group.project.name}`}
+        labelTip={`This agent is attached to ${group.project.name}. Every session it runs there also gets these, whatever its roles.`}
+        open={open}
+        onOpenChange={setOpen}
+        checked
+        checkedDisabled
+        checkedTip={tip}
+        source="project · injected"
+        count={`${group.items.length} in its ${group.project.name} sessions`}
+        total={formatTokens(sumTokens(group.items))}
+      />
+      {open
+        ? rows.map((item) => (
+            <Fragment key={item.id}>
+              <DenseRow
+                columns={attachColumns}
+                indent
+                checked
+                checkboxDisabled
+                checkboxLabel={`${item.name}, injected in ${group.project.name}`}
+                checkboxTip={tip}
+                expanded={opened === item.id}
+                onSelect={() => setOpened(opened === item.id ? null : item.id)}
+              >
+                <NameCell name={item.name} on />
+                <TagCell
+                  tag={isRule(item) ? item.trigger : 'header'}
+                  tip={
+                    isRule(item)
+                      ? triggerTips[item.trigger]
+                      : 'Its header is in the prompt; the steps load when read'
+                  }
+                />
+                <ScopeCell prose={!isRule(item)}>{scopeOf(item, shared.globs)}</ScopeCell>
+                <FigureCell>{formatTokens(item.tokens)}</FigureCell>
+                <ChevronCell open={opened === item.id} />
+              </DenseRow>
+              {opened === item.id ? (
+                <RowDetails>
+                  <span>{item.description}</span>
+                  <ContentPreview text={shared.contents.get(item.id) ?? ''} />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="w-fit px-0 text-acc hover:bg-transparent hover:text-acc-2"
+                    onClick={() => shared.onOpen(item.id)}
+                  >
+                    Open {shared.kind} ›
+                  </Button>
+                </RowDetails>
+              ) : null}
+            </Fragment>
+          ))
+        : null}
+    </>
+  );
+};
+
 const cellOf = (
   item: Item,
   key: string,
@@ -341,6 +429,8 @@ interface RoleItemsTabProps {
   readonly onOpen: (id: number) => void;
   /** Opens a new item, for a library that has none to attach. */
   readonly onNew: () => void;
+  /** The own rules or runbooks of each project the agent is attached to, shown locked. */
+  readonly projectGroups?: ReadonlyArray<ProjectItemGroup>;
 }
 
 /**
@@ -360,6 +450,7 @@ export const RoleItemsTab = ({
   onToggleGroup,
   onOpen,
   onNew,
+  projectGroups = [],
 }: RoleItemsTabProps): ReactElement => {
   const noun = kind === 'rule' ? 'rules' : 'runbooks';
   const [search, setSearch] = useState('');
@@ -390,7 +481,7 @@ export const RoleItemsTab = ({
     />
   );
 
-  if (all.length === 0) {
+  if (all.length === 0 && projectGroups.length === 0) {
     return (
       <EmptyState
         className="h-full"
@@ -508,6 +599,21 @@ export const RoleItemsTab = ({
             </Fragment>
           );
         })}
+        {chip === 'all' || chip === 'on'
+          ? projectGroups.map((group) => {
+              const rows = group.items.filter((item) =>
+                matchesSearch(search, item.name, item.description),
+              );
+              return rows.length === 0 ? null : (
+                <ProjectGroup
+                  key={`project:${group.project.id}`}
+                  group={group}
+                  rows={rows}
+                  shared={shared}
+                />
+              );
+            })
+          : null}
       </DenseList>
     </>
   );

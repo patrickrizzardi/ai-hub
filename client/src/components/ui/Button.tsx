@@ -40,6 +40,19 @@ interface ButtonProps extends ComponentProps<'button'> {
   readonly iconOnly?: boolean;
 }
 
+/** A button's look, for a link that goes somewhere but must read as one of the buttons beside it. */
+export const buttonClasses = (
+  variant: ButtonVariant = 'primary',
+  size: ButtonSize = 'md',
+  iconOnly = false,
+): string =>
+  cx(
+    'inline-flex items-center justify-center gap-2 rounded-control font-medium whitespace-nowrap',
+    'transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+    variants[variant],
+    iconOnly ? sizes[size].icon : sizes[size].text,
+  );
+
 export const Button = ({
   variant = 'primary',
   size = 'md',
@@ -48,15 +61,5 @@ export const Button = ({
   className,
   ...rest
 }: ButtonProps): ReactElement => (
-  <button
-    type={type}
-    className={cx(
-      'inline-flex items-center justify-center gap-2 rounded-control font-medium whitespace-nowrap',
-      'transition-colors disabled:cursor-not-allowed disabled:opacity-40',
-      variants[variant],
-      iconOnly ? sizes[size].icon : sizes[size].text,
-      className,
-    )}
-    {...rest}
-  />
+  <button type={type} className={cx(buttonClasses(variant, size, iconOnly), className)} {...rest} />
 );
