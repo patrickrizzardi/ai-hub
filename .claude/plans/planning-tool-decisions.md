@@ -128,13 +128,15 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 - **R4 Size**: the areas touched (paths or systems) and how many agents. _Check:_ a non-empty list;
   paths exist in the workspace.
 - **R5 Hard to undo**: anything that changes or deletes existing data (a migration that rewrites,
-  drops or retypes stored rows or columns, a data backfill, deletes), money, or a published external
-  API; or "none". A schema change that only adds, and any validation schema change, is not hard to
-  undo. _Check:_ a list or an explicit none.
+  drops or retypes stored rows or columns, a backfill that rewrites values rows already hold,
+  deletes), money, or a published external API; or "none". A schema change that only adds, filling a
+  newly added column with its default or a computed value (part of the add), and any validation
+  schema change are not hard to undo. _Check:_ a list or an explicit none.
 - **R6 Unknowns**: questions the code and docs can't answer, each naming what was already searched
   (docs, existing code, prior plans and spikes, the parked ledger) and came up empty; or "none".
   Finding an existing answer is cheaper than a spike, so a question with nothing searched is
-  refused. _Check:_ each is a question and names its search.
+  refused, and "none" names what was searched too. _Check:_ each is a question and names its
+  search; none carries its search.
 - **Route**: one area, one agent, no unknowns, nothing hard to undo → just a card (troop leading
   procedures). Several areas or agents, or anything hard to undo → rapid operational. Large and
   hard to undo → MDMP. Unclear problem or several deliverables → strategic (waits on the owner).
@@ -169,7 +171,9 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 - **O11 Support**: budget, tools, environments (throwaway databases only), and what is out of scope
   (parked). _Check:_ budget present; every environment named is a throwaway.
 - **O12 Command and signal**: leader triggers (defaults filled in), stop rules set by the leader,
-  who reviews. _Check:_ stop rules come from the leader, not the worker.
+  who reviews. _Check:_ stop rules come from the leader, not the worker: quoted from the leader's
+  words, or proposed for the leader to confirm on a card (blocked on the planner's lead, or on the
+  owner when no seat leads it), the session waiting for the answer.
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
   steps work, right, and fast (only with a measured need).

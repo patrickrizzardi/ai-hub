@@ -66,7 +66,11 @@ export type IntentAnswer = v.InferOutput<typeof IntentAnswerSchema>;
 // R3 as stored, with what the hub found or filed.
 export interface StoredIntent {
   quote?: string;
+  // the stored message the quote was found in; or, for a message the hub has handed the running turn
+  // and the CLI has not stored yet, the uuid the hub stamped on it (the plan row's link to the
+  // stored message is filled once the turn has ended: planning/quotes.ts linkIntentMessages)
   messageId?: number;
+  messageUuid?: string;
   proposal?: string;
   taskId?: number;
   approved?: boolean;
@@ -101,19 +105,23 @@ export type HardToUndoAnswer = v.InferOutput<typeof HardToUndoAnswerSchema>;
 
 export const searchPlaces = ['docs', 'code', 'plans', 'spikes', 'parked'] as const;
 
+const SearchedSchema = v.pipe(
+  v.array(v.strictObject({ where: v.picklist(searchPlaces), what: Text })),
+  v.maxLength(SEARCHED_MAX),
+);
+
 // R6: the questions the code and docs cannot answer, each with what was searched for it and came
-// up empty, or an explicit none. Exactly one of the two fields.
+// up empty, or an explicit none that names what was read to conclude nothing is unknown. Exactly
+// one of `none` and `items`; `searched` goes with `none`.
 export const UnknownsAnswerSchema = v.strictObject({
   none: v.optional(v.literal(true)),
+  searched: v.optional(SearchedSchema),
   items: v.optional(
     v.pipe(
       v.array(
         v.strictObject({
           question: Text,
-          searched: v.pipe(
-            v.array(v.strictObject({ where: v.picklist(searchPlaces), what: Text })),
-            v.maxLength(SEARCHED_MAX),
-          ),
+          searched: SearchedSchema,
         }),
       ),
       v.maxLength(UNKNOWNS_MAX),

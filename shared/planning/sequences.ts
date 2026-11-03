@@ -159,7 +159,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'routing',
     order: 5,
     writes: ['route'],
-    ask: 'What is hard to undo: anything that changes or deletes existing data (a migration that rewrites, drops or retypes stored rows or columns, a backfill, deletes), money, or a published external API? A schema change that only adds, and any validation schema change, is not hard to undo.',
+    ask: 'What is hard to undo: anything that changes or deletes existing data (a migration that rewrites, drops or retypes stored rows or columns, a backfill that rewrites values rows already hold, deletes), money, or a published external API? A schema change that only adds is not hard to undo, and neither is filling a newly added column with its default or a computed value, which is part of the add; any validation schema change is not either.',
     shape:
       '{"none": true} or {"items": [{"what": "...", "kind": "data" | "money" | "publishedApi"}]}',
     schema: HardToUndoAnswerSchema,
@@ -172,9 +172,9 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'routing',
     order: 6,
     writes: ['route'],
-    ask: 'Which questions can the code and docs not answer? For each, say where you already looked (docs, existing code, prior plans, spikes, the parked ledger) and what you searched for, and found nothing. An unknown with nothing searched is refused: finding an existing answer is cheaper than a spike.',
+    ask: 'Which questions can the code and docs not answer? For each, say where you already looked (docs, existing code, prior plans, spikes, the parked ledger) and what you searched for, and found nothing. An unknown with nothing searched is refused: finding an existing answer is cheaper than a spike. Answering that nothing is unknown needs the same evidence: say where you looked and what for in searched, or it is refused.',
     shape:
-      '{"none": true} or {"items": [{"question": "...?", "searched": [{"where": "docs" | "code" | "plans" | "spikes" | "parked", "what": "..."}]}]}',
+      '{"none": true, "searched": [{"where": "docs" | "code" | "plans" | "spikes" | "parked", "what": "..."}]} or {"items": [{"question": "...?", "searched": [{"where": "docs" | "code" | "plans" | "spikes" | "parked", "what": "..."}]}]}',
     schema: UnknownsAnswerSchema,
     check: 'unknowns',
     dependsOn: [],
@@ -280,7 +280,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 7,
     writes: ['execution', 'cards'],
-    ask: 'One spike for each R6 unknown (by its number, from 1) and each unproven O6 seam (by its name): its key, title and owner (an agent id: yourself, or an agent you lead), its exit questions, the answer you predict before it starts, a time box in minutes, and the fallback when the box runs out (fake it, author it, or park the question). Each spike becomes a card that the cards waiting on it depend on. Asked only when R6 lists unknowns or O6 has an unproven seam.',
+    ask: 'One spike for each R6 unknown (by its number, from 1) and each unproven O6 seam (by its name): its key, title and owner (an agent id: yourself, or an agent you lead; a spike you own yourself is created queued and unassigned, see O9), its exit questions, the answer you predict before it starts, a time box in minutes, and the fallback when the box runs out (fake it, author it, or park the question). Each spike becomes a card that the cards waiting on it depend on. Asked only when R6 lists unknowns or O6 has an unproven seam.',
     shape:
       '{"spikes": [{"key": "S1", "covers": {"unknown": 1} or {"seam": "..."}, "title": "...", "owner": 3, "exitQuestions": ["...?"], "predicted": "...", "timeBoxMinutes": 60, "fallback": "..."}]}',
     schema: SpikesAnswerSchema,
@@ -307,7 +307,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 9,
     writes: ['execution', 'cards'],
-    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked.",
+    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead; a card owned by an agent you lead is assigned to it at the commit, while one you own yourself is created unassigned, because only a lead assigns a card and only to an agent it leads, and a queued card is started only by its assignee, so it waits there until the owner or your lead assigns it), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked.",
     shape:
       '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry heading"]}]}',
     schema: CardsAnswerSchema,
@@ -345,9 +345,9 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 12,
     writes: ['commandSignal'],
-    ask: 'When the leader is called in (triggers; leave them out for the defaults: a scope question, a deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit hit, a stop-or-continue call), the stop rules, and who reviews. Stop rules are set by the leader, never the worker: quote each one word for word from a message your lead sent you or the owner wrote.',
+    ask: 'When the leader is called in (triggers; leave them out for the defaults: a scope question, a deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit hit, a stop-or-continue call), the stop rules, and who reviews. Stop rules are set by the leader, never the worker. Either quote each one word for word from a message your lead sent you or the owner wrote (the message that started this turn counts), or propose them in proposedStopRules: the proposal goes on a card to your leader (your lead when you have one, otherwise the owner), the session waits, and you are woken with their answer; confirmed, the proposed words become the stop rules with the leader recorded as their source.',
     shape:
-      '{"triggers": ["..."] (optional), "stopRules": [{"quote": "the leader\'s words, copied exactly"}], "reviewers": ["..."]}',
+      '{"triggers": ["..."] (optional), "stopRules": [{"quote": "the leader\'s words, copied exactly"}] or "proposedStopRules": ["the stop rule you propose"], "reviewers": ["..."]}',
     schema: CommandAnswerSchema,
     check: 'command',
     dependsOn: [],

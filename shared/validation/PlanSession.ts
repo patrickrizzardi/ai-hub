@@ -9,7 +9,7 @@ import type { SequenceName } from '../planning/sequences';
  * (plan_start, plan_answer, plan_defer, plan_revisit, plan_status) read and write them.
  *
  * status: open (questions to answer), awaiting (a card waits on an answer: a proposed intent on the
- * owner's, overlap calls on the lead's confirmation), committed (the plan or card it led to is
+ * owner's, overlap calls on the lead's confirmation, proposed stop rules on the leader's), committed (the plan or card it led to is
  * written), abandoned (stopped at the route choice).
  */
 
@@ -67,7 +67,7 @@ export interface PlanSessionView {
 }
 
 // What happened along the way of one call, beyond the answer it recorded.
-export type PlanWait = 'intent' | 'overlap';
+export type PlanWait = 'intent' | 'overlap' | 'command';
 
 export type PlanOutcome =
   | { kind: 'awaiting'; on: PlanWait; taskId: number; by: 'lead' | 'patrick'; nextRun: boolean }
@@ -83,7 +83,8 @@ export type PlanOutcome =
   | { kind: 'held'; planIds: Array<number> }
   // the rapid commit found an answer that no longer fits the others, and reopened it
   | { kind: 'commitRefused'; key: string; why: string }
-  | { kind: 'committed'; planId: number; taskIds: Array<number> }
+  // unassigned: the cards made for the caller as owner, which board rules leave unassigned
+  | { kind: 'committed'; planId: number; taskIds: Array<number>; unassigned: Array<number> }
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
   | { kind: 'abandoned' };

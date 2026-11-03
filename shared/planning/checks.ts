@@ -73,10 +73,19 @@ export const hardToUndoProblem = (answer: HardToUndoAnswer): string | null => {
   return answer.items?.length === 0 ? 'An empty list is not none: send none: true' : null;
 };
 
-// R6: a list or an explicit none; each unknown is a question and names what was searched for it.
+// R6: a list or an explicit none; none names what was searched to conclude nothing is unknown, and
+// each unknown is a question that names what was searched for it.
 export const unknownsProblem = (answer: UnknownsAnswer): string | null => {
   const one = exactlyOne(answer, ['none', 'items']);
-  if (one !== null) return `${one}: none: true, or the unknown questions`;
+  if (one !== null) {
+    return `${one}: none: true with searched (where you looked and what for), or the unknown questions`;
+  }
+  if (answer.none === true && (answer.searched ?? []).length === 0) {
+    return 'none names no search. Claiming nothing is unknown needs the same evidence as naming an unknown: look in the docs, the existing code, prior plans and spikes, and the parked ledger, and list where you looked and what you searched for in searched';
+  }
+  if (answer.items !== undefined && answer.searched !== undefined) {
+    return 'searched goes with none: true; each unknown lists its own searches';
+  }
   const items = answer.items ?? [];
   if (answer.items !== undefined && items.length === 0) {
     return 'An empty list is not none: send none: true';

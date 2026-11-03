@@ -1764,8 +1764,9 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   block: each carried message keeps its sender to the stored row (a `blockSenders` list beside
   `fromSessionId`, or one row per carried message), and `transcript.ts` labels and the planning
   quote checks read it. Until then the quote checks (`planning/checks.ts` `findOwnerQuote`,
-  `findLeadQuote` through `typedBlocks`) skip any row that merged more than one message
-  (`transcript.ts` `mergedRow`), and the transcript still labels every block of such a row with the
+  `findLeadQuote`, both in `planning/quotes.ts`, through `transcript.ts` `typedWords`) skip any row
+  that merged more than one message (`transcript.ts` `mergedRow`), and the same rule judges the
+  opening message of a running turn (`sessions/openingMessage.ts`), and the transcript still labels every block of such a row with the
   last sender. Item (3) of "Loose ends from Pause" is the same producer.
 - **Why deferred** — The kill needs a migration and a change to how the session store writes the
   sender (`claude/sessionStore.ts` notes one sender per message id), across every path that starts a
@@ -1799,7 +1800,12 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `a//b`; `boardWake.ts` `wakePlanWatchers` runs `planWatchers` and `heldPlanners` in one
   `Promise.all`, so a failure in either drops both; `plan-tools.test.ts` ~698 says the run "watches
   the plan it waited on" (it no longer does) and pins no negative case (a card change in a held plan
-  wakes nothing; a committed or abandoned session isn't woken).
+  wakes nothing; a committed or abandoned session isn't woken); a message sent into a turn that is
+  already running is stored as a queued-command entry that neither quote check reads
+  (`planning/quotes.ts`), so an owner or lead message sent mid-turn cannot be quoted, stored or not
+  (the plan tool descriptions say so; the fix reads `attachment` entries of type `queued_command`
+  as messages and keeps every message handed to the running turn in
+  `sessions/openingMessage.ts`, not only the first).
 - **Why deferred** — None ships wrong or breaks the build; each was graded should-fix or minor, and
   the delivery rule keeps notes out of fix rounds.
 - **Cost later** — Small each; the run-scoping one files a card in the wrong project if an agent

@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join, sep } from 'node:path';
-import { Op, QueryTypes } from 'sequelize';
+import { Op } from 'sequelize';
 import * as v from 'valibot';
 import { AreasAnswerSchema, ObjectiveAnswerSchema } from '../../../shared/planning/answers';
 import type { StoredIntent } from '../../../shared/planning/answers';
@@ -12,7 +12,6 @@ import {
 } from '../../../shared/planning/ledger';
 import type { Flag, LedgerEntry } from '../../../shared/planning/ledger';
 import type { Answered } from '../../../shared/planning/sequences';
-import { sequelize } from '../../database/models';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
@@ -23,7 +22,8 @@ import { launchCwd } from '../projects/launch';
  * What the planning checks and the questions' shown lists read outside the answer: the caller's
  * project and its workspace, the project's open plans that look like the new one (O1), the parked
  * ledger entries for R4's areas (O2), a parent plan's and grandparent's intent (O4), and the
- * agents that lead the caller (O1's confirmation, O12's stop rules). Nothing here writes.
+ * agents that lead the caller (O1's confirmation, O12's stop rules). Nothing here writes. Finding a
+ * quote in the owner's or a lead's words is quotes.ts.
  */
 
 export interface PlanContext {
@@ -171,26 +171,3 @@ export const ancestorIntents = async (
 // The agents whose seats delegate to the caller's: its leads.
 export const leadsOf = async (userId: number, agentId: number): Promise<Array<number>> =>
   (await delegatorReach(userId, agentId)).targets.map((target) => target.agentId);
-
-// The id of the newest message in the caller's run, sent into it by a session of one of its leads,
-// that holds the quote (`matches`), or null.
-export const findLeadQuote = async (
-  ctx: Pick<PlanContext, 'userId' | 'agentId' | 'sessionId'>,
-  matches: (payload: Record<string, unknown>) => boolean,
-): Promise<number | null> => {
-  const leads = await leadsOf(ctx.userId, ctx.agentId);
-  if (leads.length === 0) return null;
-  const rows = await sequelize.query<{ id: number; payload: Record<string, unknown> }>(
-    `SELECT m."id", m."payload" FROM "sessionMessages" m
-       JOIN "sessions" s ON s."id" = m."fromSessionId"
-      WHERE m."sessionId" = :sessionId AND m."type" = 'user' AND m."subpath" = ''
-        AND s."userId" = :userId AND s."agentId" IN (:leads)
-      ORDER BY m."id" DESC
-      LIMIT 500`,
-    {
-      replacements: { sessionId: ctx.sessionId, userId: ctx.userId, leads },
-      type: QueryTypes.SELECT,
-    },
-  );
-  return rows.find((row) => matches(row.payload))?.id ?? null;
-};

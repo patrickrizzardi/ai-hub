@@ -15,7 +15,8 @@ describe('checks', () => {
   });
 
   // Bug caught: an unknown with nothing searched passing, so a spike is planned for an answer that
-  // already exists; a statement passing as a question; an exit test with no action passing; an
+  // already exists; "none" passing with no evidence that nothing is unknown (the decoy run let a real
+  // unknown through that way); a statement passing as a question; an exit test with no action passing; an
   // answer with both or neither of its alternatives passing.
   test.each([
     [
@@ -38,6 +39,20 @@ describe('checks', () => {
       'not a question',
     ],
     ['an empty unknowns list is not none', unknownsProblem({ items: [] }), 'not none'],
+    ['none with no search is refused', unknownsProblem({ none: true }), 'names no search'],
+    [
+      'none with an empty search is refused',
+      unknownsProblem({ none: true, searched: [] }),
+      'names no search',
+    ],
+    [
+      'none with a search passes',
+      unknownsProblem({
+        none: true,
+        searched: [{ where: 'code', what: 'every caller of the writer' }],
+      }),
+      null,
+    ],
     [
       'none and items together are refused',
       unknownsProblem({ none: true, items: [] }),

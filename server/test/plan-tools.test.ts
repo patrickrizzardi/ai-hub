@@ -22,16 +22,22 @@ import type { Harness } from './harness';
  * compose stack up: see harness.ts.
  */
 
-const runs: Array<{ prompt: string; sessionId: string; options: RunOptions }> = [];
+const runs: Array<{
+  prompt: string;
+  sessionId: string;
+  options: RunOptions;
+  // the uuid the hub stamped on the turn's first message
+  openingId: string | undefined;
+}> = [];
 // what the hub sent into a running turn, by session
 const sent: Array<{ sessionId: string; text: string }> = [];
 // a turn whose prompt starts with HOLD keeps running until its release is called
 const HOLD = 'hold: ';
 const releases: Array<() => void> = [];
 
-const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
+const stubRunner: typeof startTurn = (prompt, session, options, { emit, openingId }) => {
   const text = typeof prompt === 'string' ? prompt : (prompt.at(-1) ?? '');
-  runs.push({ prompt: text, sessionId: session.id, options });
+  runs.push({ prompt: text, sessionId: session.id, options, openingId });
   const held = text.startsWith(HOLD)
     ? new Promise<void>((resolve) => {
         releases.push(resolve);
@@ -126,6 +132,7 @@ let workerId: number;
 let leadId: number;
 let plannerSession: string;
 let workerSession: string;
+let leadSession: string;
 let otherId: number;
 let otherSession: string;
 let seededPlan: number;
@@ -172,6 +179,10 @@ const start = async (
 };
 
 const KIND = { kind: 'build' };
+const NO_UNKNOWNS = {
+  none: true,
+  searched: [{ where: 'code', what: 'every caller of the card writer' }],
+};
 const OBJECTIVE = {
   deliverables: [
     {
@@ -244,6 +255,7 @@ beforeAll(async () => {
   worker = toolsOf(workerRun.options);
   plannerSession = plannerRun.sessionId;
   workerSession = workerRun.sessionId;
+  leadSession = leadRun.sessionId;
   otherSession = otherRun.sessionId;
   // The owner's own words in the planner's session; the same kind of words wrapped by the hub, and
   // sent by another agent's session, are not the owner's.
@@ -378,7 +390,7 @@ describe('routing a small job', () => {
     expect(await planner('plan_defer', { planSessionId: session.id, questionKey: 'R5' })).toContain(
       'Current question R6',
     );
-    const waiting = await session.answer('R6', { none: true });
+    const waiting = await session.answer('R6', NO_UNKNOWNS);
     expect(waiting).toContain('Still needed: R5.');
     const done = await session.answer('R5', { none: true });
     const taskId = idIn(/card #(\d+) is in the backlog/, done);
@@ -442,7 +454,7 @@ describe('a stored row of several blocks', () => {
     await session.answer('R1', KIND);
     await session.answer('R2', OBJECTIVE);
     for (const quote of [DISPATCHER_WORDS, MERGED_OWNER_WORDS]) {
-      expect(await session.answer('R3', { quote })).toContain('not in any message the owner wrote');
+      expect(await session.answer('R3', { quote })).toContain('carried several messages at once');
     }
     expect(await session.answer('R3', { quote: INTERRUPT_OWNER_WORDS })).toContain(
       'Current question R4',
@@ -467,6 +479,136 @@ describe('a stored row of several blocks', () => {
       expect(await stopRule(quote)).toMatchObject({
         refused: expect.stringContaining('stop rules come from the leader'),
       });
+    }
+  });
+});
+
+const FIRST_TURN_WORDS = 'Let the planners quote me straight from my first message';
+const LEAD_FIRST_WORDS = 'Stop the moment the migration chain test goes red';
+const FIRST_OBJECTIVE = {
+  deliverables: [
+    {
+      youCanNow: 'read the forecast from a widget',
+      exitTest: { who: 'the owner', does: 'opens the dashboard and reads the forecast widget' },
+    },
+  ],
+};
+
+// Polls the database for something a turn's end writes.
+const eventually = async <T>(read: () => Promise<T | null | undefined>): Promise<T> => {
+  for (let waited = 0; waited < 5000; waited += 20) {
+    const found = await read();
+    if (found !== null && found !== undefined) return found;
+    await Bun.sleep(20);
+  }
+  throw new Error('waited for the database in vain');
+};
+
+describe('words in the message that started the running turn', () => {
+  // High tier. Bug caught: the CLI stores a turn's first message only as the turn ends, so an owner
+  // whose intent is in their first message was refused at R3 ("not in any message the owner wrote")
+  // and every plan fell back to a proposal; the fix must not count the message twice or under two
+  // ids once its row is stored, nor leave the plan row quoted with no link to the message.
+  test('pass R3 inside the first turn, are found once, and link to the stored row when the turn ends', async () => {
+    const first = await run(plannerId, `${HOLD}${FIRST_TURN_WORDS}, please. Thanks!`);
+    const inTurn = toolsOf(first.options);
+    const session = await start(inTurn);
+    await session.answer('R1', KIND);
+    await session.answer('R2', FIRST_OBJECTIVE);
+    expect(await session.answer('R3', { quote: FIRST_TURN_WORDS })).toContain(
+      'Current question R4',
+    );
+    const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+    const stored = async (planSessionId: number) =>
+      (await PlanAnswer.findOne({ where: { planSessionId, questionKey: 'R3' } }))?.answer;
+    expect(await stored(session.id)).toEqual({
+      quote: FIRST_TURN_WORDS,
+      messageUuid: first.openingId,
+    });
+
+    // on to the plan row, written while the message has no stored row
+    await session.answer('R4', TWO_AREAS);
+    await session.answer('R5', { none: true });
+    await session.answer('R6', ONE_UNKNOWN);
+    const filed = await session.answer('O1', { calls: [] });
+    const planId = idIn(/Plan #(\d+) is created/, filed);
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    expect((await BoardPlan.findByPk(planId))?.toJSON()).toMatchObject({
+      intentSource: 'quoted',
+      intentMessageId: null,
+    });
+
+    // the mirror writes the row; a quote of the same words now finds that row, not a second copy
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const row = await SessionMessage.create({
+      sessionId: first.sessionId,
+      type: 'user',
+      uuid: first.openingId ?? null,
+      payload: {
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: `${FIRST_TURN_WORDS}, please. Thanks!` }],
+        },
+      },
+    });
+    const again = await start(inTurn);
+    await again.answer('R1', KIND);
+    await again.answer('R2', FIRST_OBJECTIVE);
+    await again.answer('R3', { quote: FIRST_TURN_WORDS });
+    expect(await stored(again.id)).toEqual({ quote: FIRST_TURN_WORDS, messageId: row.id });
+
+    for (const release of releases.splice(0)) release();
+    const linked = await eventually(async () => {
+      const plan = await BoardPlan.findByPk(planId);
+      return plan?.intentMessageId === null ? null : plan;
+    });
+    expect(linked.intentMessageId).toBe(row.id);
+  });
+
+  // High tier. Bug caught: a turn started by a lead's message read as the owner's words (so the
+  // lead's text passes as the owner's intent), or a lead's first message not counting as the lead's
+  // stop rule.
+  test("a lead's first message is the lead's words, never the owner's", async () => {
+    const { dispatch } = await import('../modules/sessions/dispatch');
+    const text = `${HOLD}${LEAD_FIRST_WORDS} and tell me`;
+    await dispatch(
+      {
+        userId: user,
+        agentId: workerId,
+        projectId: project,
+        text,
+        fromSessionId: leadSession,
+        attach: () => () => undefined,
+      },
+      stubRunner,
+    );
+    const turn = await until(() => runs.find((candidate) => candidate.prompt === text));
+    try {
+      const { checkAnswer } = await import('../modules/planning/checks');
+      const { questionOf } = await import('../../shared/planning/sequences');
+      const ctx = {
+        userId: user,
+        agentId: workerId,
+        sessionId: turn.sessionId,
+        answered: {},
+        planId: null,
+      };
+      const ask = async (key: string, answer: object) => {
+        const question = questionOf(key);
+        if (question === undefined) throw new Error(`no ${key}`);
+        return checkAnswer(ctx, question, answer);
+      };
+      expect(await ask('R3', { quote: LEAD_FIRST_WORDS })).toMatchObject({
+        refused: expect.stringContaining('not in any message the owner wrote'),
+      });
+      expect(
+        await ask('O12', { stopRules: [{ quote: LEAD_FIRST_WORDS }], reviewers: ['the lead'] }),
+      ).toMatchObject({
+        answer: { stopRules: [{ quote: LEAD_FIRST_WORDS, messageUuid: turn.openingId }] },
+      });
+    } finally {
+      for (const release of releases.splice(0)) release();
     }
   });
 });
@@ -701,6 +843,8 @@ describe('a rapid operational plan', () => {
     );
     const committed = await planner('plan_status', { planSessionId: session.id });
     expect(committed).toContain(`Plan #${planId} is committed`);
+    // the cards the planner owns itself are left unassigned, and the reply says so
+    expect(committed).toContain('name you as owner and are unassigned');
 
     const plan = await BoardPlan.findByPk(planId);
     expect(plan?.toJSON()).toMatchObject({
@@ -736,6 +880,7 @@ describe('a rapid operational plan', () => {
     ]);
     expect(await depsOf('Card C3')).toEqual([byTitle.get('Card C2')?.id ?? 0]);
     expect(byTitle.get('Card C1')?.exitTest).toBe('bun run test C1');
+    expect(byTitle.get('Card C2')?.assignedAgentId).toBeNull();
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
     expect(byTitle.get('Card C2')?.queueWhenReady).toBe(false);
@@ -850,6 +995,75 @@ describe('overlap calls of an agent with a lead', () => {
     } finally {
       for (const release of releases.splice(0)) release();
     }
+  });
+});
+
+const PROPOSED_STOP = 'Stop and ask me when the same check fails twice';
+
+describe('proposed stop rules', () => {
+  // High tier. Bug caught: stop rules the worker wrote taking effect with nobody above it saying so,
+  // or an owner-started planner, which has no lead to quote, having no way to set any (the decoy run
+  // could only fail O12); the leader's answer never reaching the session, or confirming words other
+  // than the ones the hub stored.
+  test.each([
+    {
+      name: 'an owner-started planner waits on the owner, whose approval continues the session',
+      as: () => planner,
+      by: 'patrick',
+      filedAs: /proposed stop rules are on card #(\d+), blocked on the owner/,
+      decided: 'The owner approved the proposed stop rules',
+    },
+    {
+      name: 'a planner with a lead waits on the lead, whose move to inProgress confirms',
+      as: () => worker,
+      by: 'lead',
+      filedAs: /proposed stop rules are on card #(\d+), blocked on your lead/,
+      decided: 'Your lead approved the proposed stop rules',
+    },
+  ] as const)('$name', async ({ as, by, filedAs, decided }) => {
+    const session = await toRapid(as());
+    // skip to O12: the questions before it are not what this test is about
+    for (let number = 1; number <= 11; number += 1) {
+      await as()('plan_defer', { planSessionId: session.id, questionKey: `O${number}` });
+    }
+    const filed = await session.answer('O12', {
+      proposedStopRules: [PROPOSED_STOP],
+      reviewers: ['the leader'],
+    });
+    const taskId = idIn(filedAs, filed);
+    const { default: Task } = await import('../database/models/Task');
+    const card = await Task.findByPk(taskId);
+    expect(card?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: by });
+    expect(card?.blockedReason).toContain(PROPOSED_STOP);
+    // the session waits: another answer is refused until the leader answers
+    expect(
+      await as()('plan_answer', { planSessionId: session.id, questionKey: 'O5', answer: {} }),
+    ).toContain('waits on');
+    if (by === 'patrick') {
+      const approved = await h.api(user, 'POST', `/api/v1/tasks/${taskId}/move`, {
+        version: card?.version,
+        to: 'inProgress',
+        decision: 'approved',
+      });
+      expect(approved.status).toBe(200);
+    } else {
+      const { moveTask } = await import('../modules/board/moves');
+      await moveTask(user, { kind: 'agent', agentId: leadId, sessionId: leadSession }, taskId, {
+        to: 'inProgress',
+      });
+    }
+    const status = await as()('plan_status', { planSessionId: session.id });
+    expect(status).toContain(decided);
+    const { default: PlanAnswer } = await import('../database/models/PlanAnswer');
+    const stored = await PlanAnswer.findOne({
+      where: { planSessionId: session.id, questionKey: 'O12' },
+    });
+    expect(stored?.status).toBe('answered');
+    expect(stored?.answer).toMatchObject({
+      approved: true,
+      stopRules: [{ quote: PROPOSED_STOP, confirmedBy: by, taskId }],
+    });
+    expect((await Task.findByPk(taskId))?.status).toBe('done');
   });
 });
 
