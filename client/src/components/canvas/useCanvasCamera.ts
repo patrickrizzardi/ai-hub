@@ -36,7 +36,9 @@ interface CameraOptions {
 
 /**
  * The canvas camera: its view and size, animated fly-to for Fit, and zoom about a point. With no
- * starting view the first time there is something to frame, it frames it.
+ * starting view the first time there is something to frame, it frames it. While the camera is the
+ * fitted one (framed on first sight, or by Fit since), a change to the canvas's size frames it
+ * again; once the user pans, zooms or centres on something, it stays where they put it.
  */
 export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOptions): Camera => {
   const host = useRef<HTMLDivElement>(null);
@@ -48,15 +50,28 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
   const changed = useRef(onViewChange);
   const fly = useRef(0);
   const fitted = useRef(initialView !== null);
+  // the camera is the fitted one, so a resize frames it again; false once the user moves it
+  const follows = useRef(initialView === null);
+  // the canvas size the camera was last framed for
+  const framedAt = useRef<Size | null>(null);
   itemsRef.current = items;
   sizeRef.current = size;
   changed.current = onViewChange;
 
-  const setView = useCallback((next: View): void => {
+  const show = useCallback((next: View): void => {
     viewRef.current = next;
     setViewState(next);
     changed.current?.(next);
   }, []);
+
+  // a move the user made: the camera stays where it is put from now on
+  const setView = useCallback(
+    (next: View): void => {
+      follows.current = false;
+      show(next);
+    },
+    [show],
+  );
 
   const stopFly = useCallback((): void => {
     if (fly.current !== 0) {
@@ -70,7 +85,7 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
       stopFly();
       const to = { ...target, k: clampZoom(target.k) };
       if (!animate || reducedMotion()) {
-        setView(to);
+        show(to);
         return;
       }
       const from = viewRef.current;
@@ -79,7 +94,7 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
         const t = Math.min(Math.max((now - t0) / 250, 0), 1);
         const e = easeOut(t);
         // zoom in log space so it looks even
-        setView({
+        show({
           x: from.x + (to.x - from.x) * e,
           y: from.y + (to.y - from.y) * e,
           k: Math.exp(Math.log(from.k) + (Math.log(to.k) - Math.log(from.k)) * e),
@@ -88,11 +103,13 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
       };
       fly.current = requestAnimationFrame(step);
     },
-    [setView, stopFly],
+    [show, stopFly],
   );
 
   const fit = useCallback(
     (animate = true): void => {
+      follows.current = true;
+      framedAt.current = sizeRef.current;
       flyTo(fitView(boundsOf(itemsRef.current), sizeRef.current), animate);
     },
     [flyTo],
@@ -136,13 +153,21 @@ export const useCanvasCamera = ({ items, initialView, onViewChange }: CameraOpti
     return (): void => observer.disconnect();
   }, []);
 
-  // with no saved camera, the first time there is something to frame, frame it
+  // with no saved camera, the first time there is something to frame, frame it; while the camera
+  // is still the fitted one, frame it again whenever the canvas changes size
   useLayoutEffect((): void => {
-    if (!fitted.current && size.w > 0 && items.length > 0) {
-      fitted.current = true;
-      setView(fitView(boundsOf(items), size));
+    if (size.w === 0 || items.length === 0) {
+      return;
     }
-  }, [items, size, setView]);
+    const resized =
+      framedAt.current !== null && (framedAt.current.w !== size.w || framedAt.current.h !== size.h);
+    if (!fitted.current || (follows.current && resized)) {
+      fitted.current = true;
+      framedAt.current = size;
+      stopFly();
+      show(fitView(boundsOf(items), size));
+    }
+  }, [items, size, show, stopFly]);
 
   useEffect((): (() => void) => stopFly, [stopFly]);
 

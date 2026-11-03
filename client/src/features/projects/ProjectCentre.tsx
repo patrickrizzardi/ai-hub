@@ -55,14 +55,17 @@ const chartFloor = 160;
 const readableStream = 170;
 /** From this width of the centre column the Activity list sits beside the chat. */
 const activityFrom = 1120;
+/** Beside Activity the chat opens at least this tall, or this share of the column if less. */
+const besideBase = 520;
+const besideShare = 0.4;
 /**
- * The chat's height where Activity sits beside it, as Activity shares that height: its search and
- * chips (about 120 px), the agent list's floor (150), the stream's floor under it (230), and about
- * 260 px for the list's splitter to move in.
+ * The chat's height beside Activity when the column has room for it, as Activity shares that
+ * height: its search and chips (about 120 px), the agent list's floor (150), the stream's floor
+ * under it (230), and about 120 px for the list's splitter to move in.
  */
-const activityRoom = 760;
-/** The most of the column the chat opens with beside Activity, so the chart keeps the rest. */
-const activityShare = 0.62;
+const activityRoom = 620;
+/** What the chat leaves the chart and its key when it opens taller for Activity's splitter. */
+const chartRoom = 480;
 
 /** The lead whose run is the freshest: the one the chat opens on while nothing is picked. */
 const newestLead = (running: Running): RunningSession | undefined =>
@@ -196,9 +199,9 @@ const describe = (
 /**
  * The chat's height: dragged by its grip, and never so tall the chart above drops below its floor.
  * It starts at its own chrome (header, note and message box, measured by the chat) plus a readable
- * stream, or, where Activity sits beside it, tall enough for Activity's list, its stream and room
- * to drag the bar between them (up to 62% of the column), and keeps that height until it is
- * dragged.
+ * stream. Where Activity sits beside it, it opens at 40% of the column (at most 520 px), or, when
+ * the column can spare it and still leave the chart 480 px, at 620 px, so Activity's list has room
+ * to drag the bar under it. It keeps that height until it is dragged.
  */
 const useChatHeight = (
   box: ElementSize,
@@ -213,7 +216,12 @@ const useChatHeight = (
   const maxHeight = box.height - chartFloor;
   if (height === null && chrome !== null && chrome > 0 && box.height > 0) {
     const beside =
-      box.width >= activityFrom ? Math.min(activityRoom, box.height * activityShare) : 0;
+      box.width >= activityFrom
+        ? Math.max(
+            Math.min(besideBase, box.height * besideShare),
+            Math.min(activityRoom, box.height - chartRoom),
+          )
+        : 0;
     setHeight(Math.round(Math.min(Math.max(chrome + readableStream, beside), maxHeight)));
   }
   // a window made shorter since the chat was sized squeezes the chat, not the chart
