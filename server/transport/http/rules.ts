@@ -20,7 +20,10 @@ import { idParam } from './params';
  * returns the full row, token counts still null until the background measurement lands.
  */
 export const registerRuleRoutes = (api: RouteGroup): void => {
-  api.get('/rules', async (ctx: AuthedContext) => findAllRules(ctx.state.userId));
+  // ?projectId=<id> lists that project's rules, ?projectId=none the global ones
+  api.get('/rules', async (ctx: AuthedContext) =>
+    findAllRules(ctx.state.userId, ctx.request.query),
+  );
 
   // Bulk edit of roles only (BulkItemRoles.ts): the review writes nothing, the save is all or
   // nothing. Registered before /rules/:id so "bulk" is never read as an id.

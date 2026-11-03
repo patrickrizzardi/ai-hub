@@ -3,10 +3,12 @@ import Rule from '../../database/models/Rules';
 import RuleRole from '../../database/models/RuleRole';
 import type { Transaction } from 'sequelize';
 import type { ItemAgent } from '../../../shared/validation/ItemAgents';
+import { ItemProjectQuerySchema } from '../../../shared/validation/LibraryItem';
 import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Rule';
 import type { RuleView } from '../../../shared/validation/Rule';
 import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
+import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
 import { within } from './transaction';
 
@@ -20,7 +22,8 @@ import { within } from './transaction';
  * injected, and return the row at once with its token counts null; the count worker
  * (countWorker.ts) fills them in. Invalid input throws valibot's ValiError; a name the user already
  * uses throws LibraryError ('conflict'). Deleting a rule also removes it from every agent that
- * used it (the agentRules link cascades).
+ * used it (the agentRules link cascades). A rule with a project (projectItems.ts) is refused roles
+ * and a project that is not the user's; names stay unique across global and project rules.
  */
 
 // The rules with the ids of their roles, the shape the API returns.
@@ -52,17 +55,35 @@ export const viewOfRule = async (row: Rule, transaction?: Transaction): Promise<
   return view;
 };
 
-export const findAllRules = async (userId: number): Promise<Array<RuleView>> =>
-  viewsOfRules(await Rule.findAll({ where: { userId }, order: [['name', 'ASC']] }));
+// GET /rules: every rule of the caller's, or with a `projectId` query only that project's (an id)
+// or only the global ones ('none'): shared/validation/LibraryItem.ts ItemProjectQuerySchema.
+export const findAllRules = async (userId: number, query?: unknown): Promise<Array<RuleView>> => {
+  const { projectId } = v.parse(ItemProjectQuerySchema, query ?? {});
+  return viewsOfRules(
+    await Rule.findAll({
+      where: { userId, ...(projectId === undefined ? {} : { projectId }) },
+      order: [['name', 'ASC']],
+    }),
+  );
+};
 
 // The caller's rules as a list shows them, with no content, roles or agents read, in no particular
 // order.
 export const findRuleList = async (
   userId: number,
-): Promise<Array<Pick<RuleView, 'id' | 'name' | 'description' | 'trigger'>>> =>
+): Promise<Array<Pick<RuleView, 'id' | 'name' | 'description' | 'trigger' | 'projectId'>>> =>
   (
-    await Rule.findAll({ attributes: ['id', 'name', 'description', 'trigger'], where: { userId } })
-  ).map(({ id, name, description, trigger }) => ({ id, name, description, trigger }));
+    await Rule.findAll({
+      attributes: ['id', 'name', 'description', 'trigger', 'projectId'],
+      where: { userId },
+    })
+  ).map(({ id, name, description, trigger, projectId }) => ({
+    id,
+    name,
+    description,
+    trigger,
+    projectId,
+  }));
 
 const findRuleRow = async (userId: number, id: number): Promise<Rule> => {
   const row = await Rule.findOne({ where: { id, userId } });
@@ -101,6 +122,11 @@ export const saveRule = async (
   const { roleIds, ...fields } = v.parse(RuleInputSchema, input);
   try {
     return await within(outer, async (transaction) => {
+      await assertProjectItem(
+        userId,
+        { kind: 'rule', id: null, projectId: fields.projectId, roleIds },
+        transaction,
+      );
       const created = await Rule.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
       return viewOfRule(created, transaction);
@@ -116,14 +142,36 @@ export const updateRule = async (
   input: unknown,
   outer?: Transaction,
 ): Promise<RuleView> => {
-  const { roleIds, ...fields } = v.parse(RuleUpdateSchema, input);
+  const { roleIds, projectId, ...fields } = v.parse(RuleUpdateSchema, input);
   try {
     return await within(outer, async (transaction) => {
-      const [count, [updated]] = await Rule.update(fields, {
+      // locked first, so a save of the same rule waits, and read for the project it keeps when the
+      // body leaves projectId out
+      const current = await Rule.findOne({
+        attributes: ['projectId'],
         where: { id, userId },
-        returning: true,
+        lock: transaction.LOCK.UPDATE,
         transaction,
       });
+      if (current === null) throw new LibraryError('No such rule', 'notFound');
+      await assertProjectItem(
+        userId,
+        {
+          kind: 'rule',
+          id,
+          projectId: projectId === undefined ? current.projectId : projectId,
+          roleIds,
+        },
+        transaction,
+      );
+      const [count, [updated]] = await Rule.update(
+        { ...fields, ...(projectId === undefined ? {} : { projectId }) },
+        {
+          where: { id, userId },
+          returning: true,
+          transaction,
+        },
+      );
       if (count === 0 || updated === undefined) {
         throw new LibraryError('No such rule', 'notFound');
       }

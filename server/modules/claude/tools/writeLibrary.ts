@@ -10,7 +10,8 @@ import type { HubOps, ToolText } from './contract';
 /*
  * write_agent, write_rule, write_runbook and write_role: propose a new agent, rule, runbook or role
  * of the caller's user's, or a change to one (for a role, a new name: a role has nothing else; the
- * delete tools are deleteLibrary.ts). write_project proposes one thing only, a new one-line
+ * delete tools are deleteLibrary.ts). A rule or runbook may be given a project (projectId), which
+ * the descriptions explain as library/projectItems.ts enforces it. write_project proposes one thing only, a new one-line
  * description for an existing project: no new project, no new name, nothing about where it lives
  * or what account it runs on, since those decide what code an agent runs and stay the owner's.
  * None of them changes the library. Each call records a change request
@@ -34,19 +35,24 @@ const ROLE_MEANING =
   'An agent gets every rule and runbook that shares a role with it, so whatever sits on a broad role reaches every agent holding it.';
 
 // What to check before putting something on a role, for the tools that do.
-const ROLES = `${ROLE_MEANING} Keep roles narrow, and check with read_role who holds a role and what it carries before using it. A rule or runbook with no role reaches no agent until it gets one or is attached to an agent (its ruleIds or runbookIds).`;
+const ROLES = `${ROLE_MEANING} Keep roles narrow, and check with read_role who holds a role and what it carries before using it. A global rule or runbook with no role reaches no agent until it gets one or is attached to an agent (its ruleIds or runbookIds).`;
+
+// What a project rule or runbook is (library/agentLibrary.ts reachesSession, projectItems.ts), told
+// to write_rule and write_runbook, which set it.
+const projectItem = (what: string): string =>
+  `A ${what} can belong to one project (projectId; list_projects lists them): it then reaches every session that runs in that project, whichever agent runs it, and no other session, with no role or attachment; its trigger works as usual inside those sessions. Prefer a project ${what} to a global one when it only matters in one project. A project ${what} takes no roles (give roleIds [] with projectId when it has some), and no agent can have it in ruleIds, runbookIds or the excluded lists; an existing ${what} becomes a project ${what} only once no agent has it by hand or excludes it (propose that on those agents with write_agent first). The project must be one of the owner's. Deleting the project deletes its ${what}s. Names stay unique across global and project ${what}s.`;
 
 // What to do when one agent must not get what a broad role would hand it.
 const EXCLUDE =
-  'To keep one agent from a rule or runbook its roles give it, propose excludedRuleIds or excludedRunbookIds on that agent with write_agent.';
+  'To keep one agent from a rule or runbook its roles give it, propose excludedRuleIds or excludedRunbookIds on that agent with write_agent; a project rule or runbook cannot be excluded.';
 
-export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. To delete an agent, use delete_agent. ${ROLES}`;
+export const WRITE_AGENT_DESCRIPTION = `Propose a new agent for the owner's library, or a change to one (give its agentId; read_agent lists them). ${APPROVAL} A new agent needs name, definition, defaultModel and defaultEffort. To delete an agent, use delete_agent. ${ROLES} A rule or runbook that belongs to a project (read_rule and read_runbook show its project) reaches the agent's sessions in that project by itself, and is refused in ruleIds, runbookIds and the excluded lists.`;
 
-export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. To delete a rule, use delete_rule. ${ROLES} ${EXCLUDE}`;
+export const WRITE_RULE_DESCRIPTION = `Propose a new rule for the owner's library, or a change to one (give its ruleId; read_rule lists them). ${APPROVAL} A new rule needs name, description, content and trigger, and a GLOB rule needs globs. Rule names are unique. To delete a rule, use delete_rule. ${projectItem('rule')} ${ROLES} ${EXCLUDE}`;
 
 export const WRITE_ROLE_DESCRIPTION = `Propose a new role for the owner's library, or a new name for one (give its roleId; read_role lists them). ${APPROVAL} A role has only a name, unique ignoring case; who holds it and what it carries are set with roleIds on write_agent, write_rule and write_runbook, once its id is known. ${ROLE_MEANING} To delete a role, use delete_role.`;
 
-export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook lists them). ${APPROVAL} A new runbook needs name, description and content. Runbook names are unique. To delete a runbook, use delete_runbook. ${ROLES} ${EXCLUDE}`;
+export const WRITE_RUNBOOK_DESCRIPTION = `Propose a new runbook for the owner's library, or a change to one (give its runbookId; read_runbook lists them). ${APPROVAL} A new runbook needs name, description and content. Runbook names are unique. To delete a runbook, use delete_runbook. ${projectItem('runbook')} ${ROLES} ${EXCLUDE}`;
 
 export const WRITE_PROJECT_DESCRIPTION = `Propose a new one-line description for one of the owner's projects (give its projectId; list_projects lists them with their descriptions). Nothing else about a project can be proposed: creating, renaming or deleting one, and where it lives, stay the owner's. ${SUBMITTED}`;
 
@@ -84,6 +90,18 @@ const itemRoles = (what: string): z.ZodOptional<z.ZodArray<z.ZodNumber>> =>
       `Every id of the owner's roles the ${what} has after the change; replaces the list, and an empty list removes them all. Every agent holding one gets the ${what}`,
     );
 
+// The project a rule or runbook belongs to.
+const itemProject = (what: string): z.ZodOptional<z.ZodNullable<z.ZodNumber>> =>
+  z
+    .number()
+    .int()
+    .positive()
+    .nullable()
+    .optional()
+    .describe(
+      `The id of the owner's project the ${what} belongs to (list_projects lists them): it then reaches every session in that project and no other, and takes no roles. null makes it a global ${what}; leave out to keep its project (a new ${what} is global)`,
+    );
+
 // An agent's roles: it gets every rule and runbook they carry.
 const agentRoles = z
   .array(z.number().int().positive())
@@ -111,12 +129,14 @@ const agentInput = {
       'Every tool the agent has after the change, by name; replaces the list (read_agent shows it now). Dispatch, consult and ask tools come from org lines, not from this list',
     ),
   roleIds: agentRoles,
-  ruleIds: ids('rule attached by hand (read_rule lists them)'),
-  runbookIds: ids('runbook attached by hand (read_runbook lists them)'),
+  ruleIds: ids('rule attached by hand (read_rule lists them), never a project rule'),
+  runbookIds: ids('runbook attached by hand (read_runbook lists them), never a project runbook'),
   projectIds: ids('project it may be started in (list_projects shows the projects and their ids)'),
-  excludedRuleIds: ids('rule it must not get although a role brings it in, never one in ruleIds'),
+  excludedRuleIds: ids(
+    'rule it must not get although a role brings it in, never one in ruleIds nor a project rule',
+  ),
   excludedRunbookIds: ids(
-    'runbook it must not get although a role brings it in, never one in runbookIds',
+    'runbook it must not get although a role brings it in, never one in runbookIds nor a project runbook',
   ),
   defaultWatch: z
     .enum(watchKinds)
@@ -150,6 +170,7 @@ const ruleInput = {
     .describe("A GLOB rule's file patterns; replaces the list. Only a GLOB rule has globs"),
   content: z.string().optional().describe("The rule's text, whole; not empty"),
   roleIds: itemRoles('rule'),
+  projectId: itemProject('rule'),
 };
 
 const runbookInput = {
@@ -162,6 +183,7 @@ const runbookInput = {
     .describe('What the runbook is for: one line, 1 to 255 characters'),
   content: z.string().optional().describe("The runbook's text, whole; not empty"),
   roleIds: itemRoles('runbook'),
+  projectId: itemProject('runbook'),
 };
 
 const roleInput = {

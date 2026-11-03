@@ -448,6 +448,7 @@ describe('the rules and runbooks an agent gets', () => {
     const { loadContextRows } = await import('../modules/claude/context/loadContext');
     const { rules, runbooks } = await loadContextRows(
       (await h.api(user, 'GET', `/api/v1/agents/${worker}`)).json,
+      null,
     );
     expect(rules.map((r) => r.id).sort()).toEqual([viaRole, hand].sort());
     expect(runbooks.map((r) => r.id)).toEqual([book]);
@@ -893,5 +894,300 @@ describe('the tool catalog', () => {
     const labels = groups.flatMap((group) => group.tools.map((tool: Json) => tool.label));
     expect(labels.every((label: unknown) => typeof label === 'string' && label !== '')).toBe(true);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+});
+
+// A rule body as the endpoints take it, ALWAYS-triggered.
+const ruleBody = (name: string): Record<string, unknown> => ({
+  name,
+  description: `About ${name}`,
+  content: `Content of ${name}`,
+  trigger: { by: 'ALWAYS' },
+});
+
+describe('project rules and runbooks', () => {
+  // One user's library: two projects, global items the agent has by hand and one it does not, each
+  // project's own items, and a project rule linked to the agent by hand behind the server's back,
+  // as a race between two saves could leave it. The agent works in both projects.
+  const w = {
+    user: 0,
+    here: 0,
+    there: 0,
+    role: 0,
+    agent: {} as Json,
+    ids: {} as Record<
+      | 'globalAlways'
+      | 'globalGlob'
+      | 'globalRelevance'
+      | 'unattached'
+      | 'hereAlways'
+      | 'hereGlob'
+      | 'hereRelevance'
+      | 'thereLinked'
+      | 'globalBook'
+      | 'hereBook',
+      number
+    >,
+  };
+
+  beforeAll(async () => {
+    w.user = await h.newUser();
+    w.here = await h.newProject(w.user, 'Here');
+    w.there = await h.newProject(w.user, 'There');
+    w.role = await h.newRole(w.user, 'Dev');
+    const r = async (name: string, trigger: object, projectId?: number): Promise<number> =>
+      h.newRule(w.user, {
+        name,
+        description: `When ${name}`,
+        content: `Content of ${name}`,
+        trigger,
+        ...(projectId === undefined ? {} : { projectId }),
+      });
+    const b = async (name: string, projectId?: number): Promise<number> =>
+      h.newRunbook(w.user, {
+        name,
+        description: `How ${name}`,
+        content: `Body of ${name}`,
+        ...(projectId === undefined ? {} : { projectId }),
+      });
+    const glob = { by: 'GLOB', globs: ['*.md'] };
+    w.ids = {
+      globalAlways: await r('Global always', { by: 'ALWAYS' }),
+      globalGlob: await r('Global glob', glob),
+      globalRelevance: await r('Global relevance', { by: 'RELEVANCE' }),
+      unattached: await r('Unattached', { by: 'ALWAYS' }),
+      hereAlways: await r('Here always', { by: 'ALWAYS' }, w.here),
+      hereGlob: await r('Here glob', glob, w.here),
+      hereRelevance: await r('Here relevance', { by: 'RELEVANCE' }, w.here),
+      thereLinked: await r('There linked', { by: 'ALWAYS' }, w.there),
+      globalBook: await b('Global book'),
+      hereBook: await b('Here book', w.here),
+    };
+    const { ids } = w;
+    const worker = await h.newAgent(w.user, {
+      name: 'Worker',
+      projectIds: [w.here, w.there],
+      ruleIds: [ids.globalAlways, ids.globalGlob, ids.globalRelevance, ids.thereLinked],
+      runbookIds: [ids.globalBook],
+    });
+    // an agent that excludes the unattached rule
+    await h.newAgent(w.user, { name: 'Excluder', excludedRuleIds: [ids.unattached] });
+    w.agent = await getAgent(w.user, worker);
+  });
+
+  // High tier (what a session is sent). Bug caught, one row per kind of session: a project item
+  // reaching a session in another project or in none, missing from its own project's sessions
+  // under any trigger, a global item the agent has attached lost once a session has a project, an
+  // unattached global item reaching a session, or a project item a stray hand link sends into
+  // another project's session.
+  const sessions: Array<
+    [
+      where: string,
+      project: () => number | null,
+      reached: Record<'always' | 'glob' | 'relevance' | 'runbooks', Array<string>>,
+    ]
+  > = [
+    [
+      'in project Here',
+      () => w.here,
+      {
+        always: ['Global always', 'Here always'],
+        glob: ['Global glob', 'Here glob'],
+        relevance: ['Global relevance', 'Here relevance'],
+        runbooks: ['Global book', 'Here book'],
+      },
+    ],
+    [
+      'in project There',
+      () => w.there,
+      {
+        always: ['Global always', 'There linked'],
+        glob: ['Global glob'],
+        relevance: ['Global relevance'],
+        runbooks: ['Global book'],
+      },
+    ],
+    [
+      'with no project',
+      () => null,
+      {
+        always: ['Global always'],
+        glob: ['Global glob'],
+        relevance: ['Global relevance'],
+        runbooks: ['Global book'],
+      },
+    ],
+  ];
+  test.each(sessions)(
+    'a session %s gets its project’s items, if any, and its agent’s global ones',
+    async (_where, project, expected) => {
+      const { loadContextRows, loadRelevanceRules } =
+        await import('../modules/claude/context/loadContext');
+      const { rules, runbooks } = await loadContextRows(w.agent, project());
+      const names = (rows: Array<{ name: string }>): Array<string> =>
+        rows.map((row) => row.name).sort();
+      const triggered = (by: string): Array<string> =>
+        names(rules.filter((row) => row.trigger.by === by));
+      expect({
+        always: triggered('ALWAYS'),
+        glob: triggered('GLOB'),
+        relevance: names(await loadRelevanceRules(w.agent, project())),
+        runbooks: names(runbooks),
+      }).toEqual(expected);
+    },
+  );
+
+  // High tier (authorization). Bug caught: a rule or runbook created in, or moved to, another
+  // user's project, which would put the creator's text into that user's sessions; or the database
+  // key answering 500 where the ownership check answers 404.
+  test('a rule or runbook cannot be put in another user’s project', async () => {
+    const intruder = await h.newUser();
+    for (const path of ['rules', 'runbooks']) {
+      const body = {
+        name: 'Planted',
+        description: 'd',
+        content: 'c',
+        trigger: { by: 'ALWAYS' },
+        projectId: w.here,
+      };
+      expect((await h.api(intruder, 'POST', `/api/v1/${path}`, body)).status).toBe(404);
+      const own = await create(intruder, path, { ...body, projectId: null });
+      const moved = await h.api(intruder, 'PUT', `/api/v1/${path}/${own.id}`, {
+        ...body,
+        roleIds: [],
+      });
+      expect([path, moved.status]).toEqual([path, 404]);
+      expect((await h.api(intruder, 'GET', `/api/v1/${path}`)).json).toMatchObject([
+        { id: own.id, projectId: null },
+      ]);
+    }
+    expect((await h.api(w.user, 'GET', `/api/v1/rules?projectId=${w.here}`)).json).toHaveLength(3);
+  });
+
+  // High tier (data integrity: a project item is never attached). Bug caught, one row per write
+  // path, each with its own check: a project item given roles, attached by hand, excluded, staged
+  // by either bulk edit, or made out of an item an agent still has by hand or excludes, any of which
+  // would leave a link the resolver ignores and the Library page shows as real. Seven cases past the
+  // tripwire because each path is separate code a regression could drop on its own.
+  const refusals: Array<
+    [what: string, request: () => [method: string, path: string, body: object], message: string]
+  > = [
+    [
+      'given roles when it is created',
+      () => ['POST', 'rules', { ...ruleBody('Roled'), projectId: w.here, roleIds: [w.role] }],
+      'A project rule takes no roles',
+    ],
+    [
+      'attached to an agent by hand',
+      () => ['POST', 'agents', agentBody('Attacher', { ruleIds: [w.ids.hereAlways] })],
+      '"Here always" belongs to a project',
+    ],
+    [
+      'excluded by an agent',
+      () => ['POST', 'agents', agentBody('Excluding', { excludedRunbookIds: [w.ids.hereBook] })],
+      '"Here book" belongs to a project',
+    ],
+    [
+      'staged by a bulk edit of agents',
+      () => [
+        'PUT',
+        'agents/bulk',
+        { agentIds: [w.agent.id], changes: { rules: { add: [w.ids.hereGlob], remove: [] } } },
+      ],
+      '"Here glob" belongs to a project',
+    ],
+    [
+      'given a role by a bulk edit of rules',
+      () => [
+        'PUT',
+        'rules/bulk',
+        { ids: [w.ids.hereAlways], roles: { add: [w.role], remove: [] } },
+      ],
+      'takes no roles',
+    ],
+    [
+      'made from a rule an agent has by hand',
+      () => [
+        'PUT',
+        `rules/${w.ids.globalAlways}`,
+        { ...ruleBody('Global always'), roleIds: [], projectId: w.here },
+      ],
+      'Detach it from them first',
+    ],
+    [
+      'made from a rule an agent excludes',
+      () => [
+        'PUT',
+        `rules/${w.ids.unattached}`,
+        { ...ruleBody('Unattached'), roleIds: [], projectId: w.here },
+      ],
+      'Detach it from them first',
+    ],
+  ];
+  test.each(refusals)('a project item cannot be %s', async (_what, request, message) => {
+    const [method, path, body] = request();
+    const refused = await h.api(w.user, method, `/api/v1/${path}`, body);
+    expect([refused.status, refused.json.error]).toEqual([409, expect.stringContaining(message)]);
+    // nothing moved: the agent's links and the two global rules are as they were
+    expect(await getAgent(w.user, w.agent.id)).toMatchObject({
+      ruleIds: w.agent.ruleIds,
+      excludedRuleIds: [],
+    });
+    const globals = (await h.api(w.user, 'GET', '/api/v1/rules?projectId=none')).json as Json;
+    expect(globals.map((rule: Json) => rule.name).sort()).toEqual([
+      'Global always',
+      'Global glob',
+      'Global relevance',
+      'Unattached',
+    ]);
+  });
+});
+
+describe('a project rule or runbook over HTTP', () => {
+  // Medium tier (an endpoint). Bug caught: projectId dropped on create or update, an update that
+  // leaves it out clearing it, the list filter returning the wrong items, a project item's
+  // agentCount not counting its project's agents, or a project's delete leaving its items behind.
+  test('is created, listed by project, kept or cleared on update, and deleted with its project', async () => {
+    const user = await h.newUser();
+    const project = await h.newProject(user, 'Site');
+    await h.newAgent(user, { name: 'Builder', projectIds: [project] });
+    const made = await create(user, 'rules', { ...ruleBody('Site rule'), projectId: project });
+    expect(made).toMatchObject({ projectId: project, roleIds: [], agentCount: 1 });
+    const book = await create(user, 'runbooks', {
+      name: 'Site book',
+      description: 'd',
+      content: 'c',
+      projectId: project,
+    });
+    expect(book).toMatchObject({ projectId: project, agentCount: 1 });
+    await create(user, 'rules', ruleBody('Everywhere'));
+
+    const listed = async (query: string): Promise<Array<string>> =>
+      ((await h.api(user, 'GET', `/api/v1/rules${query}`)).json as Array<Json>).map(
+        (rule) => rule.name,
+      );
+    expect(await listed(`?projectId=${project}`)).toEqual(['Site rule']);
+    expect(await listed('?projectId=none')).toEqual(['Everywhere']);
+    expect(await listed('')).toEqual(['Everywhere', 'Site rule']);
+
+    const put = async (body: object): Promise<Json> => {
+      const res = await h.api(user, 'PUT', `/api/v1/rules/${made.id}`, {
+        ...ruleBody('Site rule'),
+        roleIds: [],
+        ...body,
+      });
+      expect(res.status).toBe(200);
+      return res.json;
+    };
+    expect(await put({ content: 'Edited' })).toMatchObject({
+      projectId: project,
+      content: 'Edited',
+    });
+    expect(await put({ projectId: null })).toMatchObject({ projectId: null, agentCount: 0 });
+    expect(await put({ projectId: project })).toMatchObject({ projectId: project });
+
+    expect((await h.api(user, 'DELETE', `/api/v1/projects/${project}`)).status).toBe(204);
+    expect(await listed('')).toEqual(['Everywhere']);
+    expect((await h.api(user, 'GET', '/api/v1/runbooks')).json).toEqual([]);
   });
 });

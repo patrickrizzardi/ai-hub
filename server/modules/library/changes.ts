@@ -301,7 +301,7 @@ export const proposeChange = async (
       operation,
       await spec.merge(base, proposal.fields, { userId, transaction }),
     );
-    await spec.owned(userId, proposed, transaction);
+    await spec.owned(userId, targetId, proposed, transaction);
     if (await spec.nameTaken(userId, proposed.name, targetId, transaction)) {
       throw conflict(`name: you already have a ${proposal.kind} named ${proposed.name}`);
     }

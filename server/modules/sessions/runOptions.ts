@@ -4,7 +4,7 @@ import type { LineContextBlock } from '../../../shared/validation/ContextBreakdo
 import type { SessionMode } from '../../../shared/validation/Session';
 import { composeContext } from '../claude/context/composeContext';
 import { globRules } from '../claude/context/globRules';
-import { loadContextRows } from '../claude/context/loadContext';
+import type { loadContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
@@ -33,7 +33,7 @@ import { recordRuleInjections } from './ruleInjections';
  * refuses everything but those three, its hub tools included, while its project stays writable
  * and its hub tools stay served: the hook alone holds it until its back brief is approved.
  */
-export const buildRunOptions = async (
+export const buildRunOptions = (
   agent: AgentView,
   cwd: string,
   title: string,
@@ -46,11 +46,11 @@ export const buildRunOptions = async (
     hubTools: HubToolSet | null;
     lineContext: Array<LineContextBlock>;
     mode: SessionMode;
-    // the agent's runbooks and rules when the caller has read them already (loadContextRows)
-    rows?: Awaited<ReturnType<typeof loadContextRows>>;
+    // the session's runbooks and rules (loadContextRows, read for the session's project)
+    rows: Awaited<ReturnType<typeof loadContextRows>>;
   },
-): Promise<RunOptions> => {
-  const { runbooks, rules } = rows ?? (await loadContextRows(agent));
+): RunOptions => {
+  const { runbooks, rules } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
   const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };

@@ -1,34 +1,74 @@
+import { Op } from 'sequelize';
+import type { WhereOptions } from 'sequelize';
 import type { AgentView } from '../../../../shared/validation/Agent';
-import { effectiveRuleIds, effectiveRunbookIds } from '../../library/agentLibrary';
-import { findRulesByIds } from '../../library/rules';
-import { findRunbooksByIds } from '../../library/runbooks';
+import Rule from '../../../database/models/Rules';
+import Runbook from '../../../database/models/Runbook';
+import { effectiveRuleIds, effectiveRunbookIds, reachesSession } from '../../library/agentLibrary';
 import { isRelevanceRule } from './relevanceRules';
 
 /*
- * The runbooks and rules an agent's context is made from: what it has by hand plus what its roles
- * bring in, minus what it excludes (library/agentLibrary.ts), read in one query per kind as the
- * agent's owner's own rows. A turn (sessions/runOptions.ts) and the context breakdown
- * (contextBreakdown.ts) both load through this, so they start from the same rows.
+ * The runbooks and rules a session's context is made from, as its agent's owner's own rows: what
+ * the agent has attached (by hand plus what its roles bring in, minus what it excludes,
+ * library/agentLibrary.ts) and, when the session is in a project, that project's own items,
+ * decided item by item by reachesSession. `projectId` is the session's project, null for a session
+ * with no project and for anything that is not a session (an agent's own breakdown): every caller
+ * names it, so none can forget the project's items or hand them to another project's session.
+ *
+ * A turn (sessions/runOptions.ts), the library note (sessions/libraryDelivery.ts), the relevance
+ * picker (sessions/dispatch.ts) and the context breakdown (contextBreakdown.ts) all load through
+ * here, so they start from the same rows. One query per kind.
  */
+
+type Rows<Row> = Promise<Array<Row>>;
+
+// What every library row has that decides whether it reaches a session.
+type ReachWhere = WhereOptions<{ id: number; userId: number; projectId: number | null }>;
+
+// The rows of one kind that reach the session, from the ids its agent has attached.
+const reaching = async <Row extends { id: number; projectId: number | null }>(
+  find: (where: ReachWhere) => Rows<Row>,
+  userId: number,
+  attachedIds: Array<number>,
+  projectId: number | null,
+): Rows<Row> => {
+  if (attachedIds.length === 0 && projectId === null) return [];
+  const rows = await find({
+    userId,
+    [Op.or]: [
+      ...(attachedIds.length === 0 ? [] : [{ id: attachedIds }]),
+      ...(projectId === null ? [] : [{ projectId }]),
+    ],
+  });
+  const attached = new Set(attachedIds);
+  return rows.filter((row) => reachesSession(row.projectId, attached.has(row.id), projectId));
+};
+
+const findRules = async (where: ReachWhere): Rows<Rule> => Rule.findAll({ where });
+const findRunbooks = async (where: ReachWhere): Rows<Runbook> => Runbook.findAll({ where });
+
 export const loadContextRows = async (
   agent: Pick<
     AgentView,
     'userId' | 'roleIds' | 'runbookIds' | 'ruleIds' | 'excludedRuleIds' | 'excludedRunbookIds'
   >,
-): Promise<{
-  runbooks: Awaited<ReturnType<typeof findRunbooksByIds>>;
-  rules: Awaited<ReturnType<typeof findRulesByIds>>;
-}> => {
+  projectId: number | null,
+): Promise<{ runbooks: Array<Runbook>; rules: Array<Rule> }> => {
   const [runbooks, rules] = await Promise.all([
-    effectiveRunbookIds(agent).then(async (ids) => findRunbooksByIds(agent.userId, ids)),
-    effectiveRuleIds(agent).then(async (ids) => findRulesByIds(agent.userId, ids)),
+    effectiveRunbookIds(agent).then(async (ids) =>
+      reaching(findRunbooks, agent.userId, ids, projectId),
+    ),
+    effectiveRuleIds(agent).then(async (ids) => reaching(findRules, agent.userId, ids, projectId)),
   ]);
   return { runbooks, rules };
 };
 
-// The agent's RELEVANCE rules alone, in one query, as its owner's own rows: what the relevance
-// picker is shown for a message (sessions/relevance.ts), without loading the rest of the context.
+// The session's RELEVANCE rules alone, in one query, as its agent's owner's own rows: what the
+// relevance picker is shown for a message (sessions/relevance.ts), without loading the rest of the
+// context.
 export const loadRelevanceRules = async (
   agent: Pick<AgentView, 'userId' | 'roleIds' | 'ruleIds' | 'excludedRuleIds'>,
-): Promise<Awaited<ReturnType<typeof findRulesByIds>>> =>
-  (await findRulesByIds(agent.userId, await effectiveRuleIds(agent))).filter(isRelevanceRule);
+  projectId: number | null,
+): Promise<Array<Rule>> =>
+  (await reaching(findRules, agent.userId, await effectiveRuleIds(agent), projectId)).filter(
+    isRelevanceRule,
+  );

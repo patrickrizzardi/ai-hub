@@ -134,7 +134,8 @@ export interface Harness {
   ) => Promise<number>;
   // a role of the user
   newRole: (userId: number, name: string) => Promise<number>;
-  // a rule of the user, held by these roles; its token counts stay unmeasured
+  // a rule of the user, held by these roles, or of one of the user's projects; its token counts
+  // stay unmeasured
   newRule: (
     userId: number,
     fields: {
@@ -143,12 +144,19 @@ export interface Harness {
       content: string;
       trigger: object;
       roleIds?: Array<number>;
+      projectId?: number;
     },
   ) => Promise<number>;
-  // a runbook of the user, held by these roles
+  // a runbook of the user, held by these roles, or of one of the user's projects
   newRunbook: (
     userId: number,
-    fields: { name: string; description: string; content: string; roleIds?: Array<number> },
+    fields: {
+      name: string;
+      description: string;
+      content: string;
+      roleIds?: Array<number>;
+      projectId?: number;
+    },
   ) => Promise<number>;
   // a seat in the user's org chart for the agent
   newSeat: (userId: number, agentId: number, maxRunning?: number | null) => Promise<number>;

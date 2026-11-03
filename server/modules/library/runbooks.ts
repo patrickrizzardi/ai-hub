@@ -3,10 +3,12 @@ import Runbook from '../../database/models/Runbook';
 import RunbookRole from '../../database/models/RunbookRole';
 import type { Transaction } from 'sequelize';
 import type { ItemAgent } from '../../../shared/validation/ItemAgents';
+import { ItemProjectQuerySchema } from '../../../shared/validation/LibraryItem';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import type { RunbookView } from '../../../shared/validation/Runbook';
 import { findItemAgents } from './agents';
 import { LibraryError, nameTaken } from './errors';
+import { assertProjectItem } from './projectItems';
 import { assertRolesOwned } from './roles';
 import { within } from './transaction';
 
@@ -48,17 +50,31 @@ export const viewOfRunbook = async (
   return view;
 };
 
-export const findAllRunbooks = async (userId: number): Promise<Array<RunbookView>> =>
-  viewsOfRunbooks(await Runbook.findAll({ where: { userId }, order: [['name', 'ASC']] }));
+// GET /runbooks, with the same `projectId` query as GET /rules (rules.ts findAllRules).
+export const findAllRunbooks = async (
+  userId: number,
+  query?: unknown,
+): Promise<Array<RunbookView>> => {
+  const { projectId } = v.parse(ItemProjectQuerySchema, query ?? {});
+  return viewsOfRunbooks(
+    await Runbook.findAll({
+      where: { userId, ...(projectId === undefined ? {} : { projectId }) },
+      order: [['name', 'ASC']],
+    }),
+  );
+};
 
 // The caller's runbooks as a list shows them, with no content, roles or agents read, in no
 // particular order.
 export const findRunbookList = async (
   userId: number,
-): Promise<Array<Pick<RunbookView, 'id' | 'name' | 'description'>>> =>
-  (await Runbook.findAll({ attributes: ['id', 'name', 'description'], where: { userId } })).map(
-    ({ id, name, description }) => ({ id, name, description }),
-  );
+): Promise<Array<Pick<RunbookView, 'id' | 'name' | 'description' | 'projectId'>>> =>
+  (
+    await Runbook.findAll({
+      attributes: ['id', 'name', 'description', 'projectId'],
+      where: { userId },
+    })
+  ).map(({ id, name, description, projectId }) => ({ id, name, description, projectId }));
 
 const findRunbookRow = async (userId: number, id: number): Promise<Runbook> => {
   const row = await Runbook.findOne({ where: { id, userId } });
@@ -100,6 +116,11 @@ export const saveRunbook = async (
   const { roleIds, ...fields } = v.parse(RunbookInputSchema, input);
   try {
     return await within(outer, async (transaction) => {
+      await assertProjectItem(
+        userId,
+        { kind: 'runbook', id: null, projectId: fields.projectId, roleIds },
+        transaction,
+      );
       const created = await Runbook.create({ ...fields, userId }, { transaction });
       await replaceRoles(userId, created.id, roleIds, transaction);
       return viewOfRunbook(created, transaction);
@@ -115,14 +136,36 @@ export const updateRunbook = async (
   input: unknown,
   outer?: Transaction,
 ): Promise<RunbookView> => {
-  const { roleIds, ...fields } = v.parse(RunbookUpdateSchema, input);
+  const { roleIds, projectId, ...fields } = v.parse(RunbookUpdateSchema, input);
   try {
     return await within(outer, async (transaction) => {
-      const [count, [updated]] = await Runbook.update(fields, {
+      // locked first, so a save of the same runbook waits, and read for the project it keeps when the
+      // body leaves projectId out
+      const current = await Runbook.findOne({
+        attributes: ['projectId'],
         where: { id, userId },
-        returning: true,
+        lock: transaction.LOCK.UPDATE,
         transaction,
       });
+      if (current === null) throw new LibraryError('No such runbook', 'notFound');
+      await assertProjectItem(
+        userId,
+        {
+          kind: 'runbook',
+          id,
+          projectId: projectId === undefined ? current.projectId : projectId,
+          roleIds,
+        },
+        transaction,
+      );
+      const [count, [updated]] = await Runbook.update(
+        { ...fields, ...(projectId === undefined ? {} : { projectId }) },
+        {
+          where: { id, userId },
+          returning: true,
+          transaction,
+        },
+      );
       if (count === 0 || updated === undefined) {
         throw new LibraryError('No such runbook', 'notFound');
       }

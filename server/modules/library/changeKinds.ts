@@ -37,6 +37,7 @@ import { isAgentLive } from '../sessions/liveAgents';
 import { pushAgents } from './agentStatus';
 import { assertOwned, deleteAgent, saveAgent, updateAgent, viewsOf } from './agents';
 import { LibraryError } from './errors';
+import { assertProjectItem } from './projectItems';
 import { publishRowUpdated } from './rowUpdated';
 import { deleteRule, findRule, saveRule, updateRule, viewOfRule } from './rules';
 import { deleteRole, findRole, renameRole, roleDeleteImpact, saveRole } from './roles';
@@ -81,8 +82,15 @@ export interface KindSpec {
   ) => unknown;
   // the merged fields as the item's REST save would store them; throws ValiError
   validate: (operation: LibraryChangeOperation, input: unknown) => LibraryChangeFields;
-  // throws a LibraryError for an id among the fields that is not the user's
-  owned: (userId: number, fields: LibraryChangeFields, transaction: Transaction) => Promise<void>;
+  // throws a LibraryError for an id among the fields that is not the user's, or fields the item's
+  // own save refuses for what is stored elsewhere (a project rule's agents); `targetId` is the item
+  // changed, null for a create
+  owned: (
+    userId: number,
+    targetId: number | null,
+    fields: LibraryChangeFields,
+    transaction: Transaction,
+  ) => Promise<void>;
   // whether another item of the user's has this name, where names are unique
   nameTaken: (
     userId: number,
@@ -160,12 +168,15 @@ const agentFields = (
   boardScope: agent.boardScope ?? 'reach',
 });
 
+// A rule's or runbook's projectId is always set here, null for a global item: an update schema's
+// left-out projectId (keep it) has already been merged over the item's own.
 const ruleFields = (rule: RuleChangeFields): RuleChangeFields => ({
   name: rule.name,
   description: rule.description,
   content: rule.content,
   trigger: rule.trigger,
   roleIds: rule.roleIds,
+  projectId: rule.projectId ?? null,
 });
 
 const runbookFields = (runbook: RunbookChangeFields): RunbookChangeFields => ({
@@ -173,6 +184,7 @@ const runbookFields = (runbook: RunbookChangeFields): RunbookChangeFields => ({
   description: runbook.description,
   content: runbook.content,
   roleIds: runbook.roleIds,
+  projectId: runbook.projectId ?? null,
 });
 
 // A rule's trigger from the kind and globs a tool gave: globs alone change a GLOB rule's globs, and
@@ -241,7 +253,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     merge: (base, given) => ({ ...base, ...defined(given) }),
     validate: (operation, input) =>
       agentFields(v.parse(operation === 'create' ? AgentInputSchema : AgentUpdateSchema, input)),
-    owned: async (userId, fields, transaction) => {
+    owned: async (userId, _targetId, fields, transaction) => {
       const agent = fields as AgentChangeFields;
       await rolesOwned(userId, agent.roleIds, transaction);
       await assertOwned(userId, agent, transaction);
@@ -269,8 +281,15 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     },
     validate: (operation, input) =>
       ruleFields(v.parse(operation === 'create' ? RuleInputSchema : RuleUpdateSchema, input)),
-    owned: async (userId, fields, transaction) =>
-      rolesOwned(userId, (fields as RuleChangeFields).roleIds, transaction),
+    owned: async (userId, targetId, fields, transaction) => {
+      const { roleIds, projectId = null } = fields as RuleChangeFields;
+      await rolesOwned(userId, roleIds, transaction);
+      await assertProjectItem(
+        userId,
+        { kind: 'rule', id: targetId, projectId, roleIds },
+        transaction,
+      );
+    },
     nameTaken: nameTakenIn('rules'),
     apply: async (userId, targetId, fields, transaction) =>
       (targetId === null
@@ -300,8 +319,15 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
       runbookFields(
         v.parse(operation === 'create' ? RunbookInputSchema : RunbookUpdateSchema, input),
       ),
-    owned: async (userId, fields, transaction) =>
-      rolesOwned(userId, (fields as RunbookChangeFields).roleIds, transaction),
+    owned: async (userId, targetId, fields, transaction) => {
+      const { roleIds, projectId = null } = fields as RunbookChangeFields;
+      await rolesOwned(userId, roleIds, transaction);
+      await assertProjectItem(
+        userId,
+        { kind: 'runbook', id: targetId, projectId, roleIds },
+        transaction,
+      );
+    },
     nameTaken: nameTakenIn('runbooks'),
     apply: async (userId, targetId, fields, transaction) =>
       (targetId === null

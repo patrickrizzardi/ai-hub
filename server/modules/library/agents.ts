@@ -1,3 +1,4 @@
+import { Op } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import type { BUILTIN_TOOL_NAMES } from '@anthropic-ai/claude-agent-sdk';
@@ -25,10 +26,12 @@ import {
   loadLibrary,
   ruleSection,
   runbookSection,
+  sortedByName,
 } from './agentLibrary';
 import type { ItemKind } from './agentLibrary';
 import { holdChartLock } from '../org/org';
 import { LibraryError } from './errors';
+import { assertNotProjectItems } from './projectItems';
 import { within } from './transaction';
 
 /*
@@ -144,9 +147,11 @@ export const viewsOf = async (
   );
 };
 
-// Throws a 'notFound' unless every id is one of the caller's own rules (or runbooks, or projects).
-// The counts run one after another: they share the transaction's one connection, and pg warns of a
-// query issued while another is running on it (an error from pg 9).
+// Throws a 'notFound' unless every id is one of the caller's own rules (or runbooks, or projects),
+// and a 'conflict' when a rule or runbook attached or excluded is a project item, which reaches its
+// project's sessions by itself (projectItems.ts). The counts run one after another: they share the
+// transaction's one connection, and pg warns of a query issued while another is running on it (an
+// error from pg 9).
 export const assertOwned = async (
   userId: number,
   links: AgentLinks,
@@ -161,12 +166,18 @@ export const assertOwned = async (
   const rules =
     ruleIds.length === 0 ? 0 : await Rule.count({ where: { id: ruleIds, userId }, transaction });
   if (rules !== ruleIds.length) throw new LibraryError('No such rule', 'notFound');
+  await assertNotProjectItems(userId, { kind: 'rule', ids: ruleIds, use: 'attach' }, transaction);
   const runbookIds = [...new Set([...links.runbookIds, ...links.excludedRunbookIds])];
   const runbooks =
     runbookIds.length === 0
       ? 0
       : await Runbook.count({ where: { id: runbookIds, userId }, transaction });
   if (runbooks !== runbookIds.length) throw new LibraryError('No such runbook', 'notFound');
+  await assertNotProjectItems(
+    userId,
+    { kind: 'runbook', ids: runbookIds, use: 'attach' },
+    transaction,
+  );
   const projects =
     links.projectIds.length === 0
       ? 0
@@ -368,9 +379,13 @@ export const findAgentSummaries = async (
   return agents.map(({ id, name }) => ({ id, name }));
 };
 
-// Who gets each rule or runbook of one kind, with the reason (agentLibrary.ts: the one resolver the
-// agent's tabs use), read for the user's whole library in one pass. Pass the transaction to read
-// what a save has just written.
+/*
+ * Who gets each rule or runbook of one kind, with the reason (agentLibrary.ts: the one resolver the
+ * agent's tabs use), read for the user's whole library in one pass. A project item is attached to
+ * no agent: its entry is the agents attached to its project, by name, whose sessions there it
+ * reaches (shared/validation/ItemAgents.ts). Pass the transaction to read what a save has just
+ * written.
+ */
 export const findItemAgents = async (
   userId: number,
   kind: ItemKind,
@@ -379,7 +394,23 @@ export const findItemAgents = async (
   const options = transaction === undefined ? {} : { transaction };
   const library = await loadLibrary(userId, transaction);
   const agents = await viewsOf(await Agent.findAll({ where: { userId }, ...options }), transaction);
-  return agentsByItem(library, agents, kind);
+  const byItem = agentsByItem(library, agents, kind);
+  const query = {
+    attributes: ['id', 'projectId'],
+    where: { userId, projectId: { [Op.ne]: null } },
+    ...options,
+  };
+  const projectItems = kind === 'rule' ? await Rule.findAll(query) : await Runbook.findAll(query);
+  const byName = sortedByName(agents);
+  for (const { id, projectId } of projectItems) {
+    byItem.set(
+      id,
+      byName
+        .filter((agent) => projectId !== null && agent.projectIds.includes(projectId))
+        .map((agent) => ({ id: agent.id, name: agent.name, byHand: false, viaRoles: [] })),
+    );
+  }
+  return byItem;
 };
 
 // The agent's detail beyond its view: its roles, and the rules and runbooks it gets with the reason

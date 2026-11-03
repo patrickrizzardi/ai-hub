@@ -1691,8 +1691,9 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## The Projects page's leftovers: stat strip, branch tag, rename and remove, accessibility, tests
 
-- **What** — (1) The Library tab has no Project / Global / Available stat strip (rules and runbooks
-  have no project scope, so a one-cell strip would look odd). (2) The header and rail show no git
+- **What** — (1) The Library tab has no Project / Global / Available stat strip. Rules and runbooks
+  have a project scope on the server now (`projectId`, listed with `GET /rules?projectId=<id>`), so
+  the strip waits only on the client showing project items. (2) The header and rail show no git
   branch (projects do not store one). (3) A ready project cannot be renamed or removed: only a failed
   one has Remove, and there is no update hook in the client. (4) Accessibility, all should-fix for one
   owner on a mouse: an invalid focused `TextInput` shows no focus ring (`ui/TextInput.tsx`), the

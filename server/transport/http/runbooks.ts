@@ -14,7 +14,10 @@ import { idParam } from './params';
 
 // /runbooks: the same shape as /rules (see rules.ts for how a handler is built).
 export const registerRunbookRoutes = (api: RouteGroup): void => {
-  api.get('/runbooks', async (ctx: AuthedContext) => findAllRunbooks(ctx.state.userId));
+  // ?projectId=<id> lists that project's runbooks, ?projectId=none the global ones
+  api.get('/runbooks', async (ctx: AuthedContext) =>
+    findAllRunbooks(ctx.state.userId, ctx.request.query),
+  );
 
   // Bulk edit of roles only (BulkItemRoles.ts): the review writes nothing, the save is all or
   // nothing. Registered before /runbooks/:id so "bulk" is never read as an id.

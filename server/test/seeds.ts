@@ -20,6 +20,7 @@ export const seedRule = async (
     content: string;
     trigger: object;
     roleIds?: Array<number>;
+    projectId?: number;
   },
 ): Promise<number> => {
   const { default: Rule } = await import('../database/models/Rules');
@@ -40,7 +41,13 @@ export const seedRunbook = async (
   {
     roleIds = [],
     ...fields
-  }: { name: string; description: string; content: string; roleIds?: Array<number> },
+  }: {
+    name: string;
+    description: string;
+    content: string;
+    roleIds?: Array<number>;
+    projectId?: number;
+  },
 ): Promise<number> => {
   const { default: Runbook } = await import('../database/models/Runbook');
   const { default: RunbookRole } = await import('../database/models/RunbookRole');

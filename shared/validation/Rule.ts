@@ -1,7 +1,12 @@
 import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { IdListSchema } from './IdList';
-import { LibraryContentSchema, LibraryDescriptionSchema, LibraryNameSchema } from './LibraryItem';
+import {
+  ItemProjectSchema,
+  LibraryContentSchema,
+  LibraryDescriptionSchema,
+  LibraryNameSchema,
+} from './LibraryItem';
 
 export const triggerBy = {
   ALWAYS: 'ALWAYS',
@@ -47,6 +52,8 @@ export const RuleTriggerSchema = v.variant('by', [
 export const RuleSchema = v.object({
   id: v.number(),
   userId: v.number(),
+  // null for a global rule; else the one project it belongs to (LibraryItem.ts ItemProjectSchema)
+  projectId: v.nullable(v.number()),
   name: v.string(),
   description: v.string(),
   content: v.string(),
@@ -67,6 +74,8 @@ export const RuleInputSchema = v.object({
   content: LibraryContentSchema,
   trigger: RuleTriggerSchema,
   roleIds: v.optional(IdListSchema, []),
+  // left out, a global rule; a project item takes no roles
+  projectId: v.optional(ItemProjectSchema, null),
 });
 
 // An update replaces the rule's whole set of roles, so the list is required: a client that leaves
@@ -74,13 +83,17 @@ export const RuleInputSchema = v.object({
 export const RuleUpdateSchema = v.object({
   ...RuleInputSchema.entries,
   roleIds: IdListSchema,
+  // left out, the rule keeps its project (or stays global); null makes it global
+  projectId: v.optional(ItemProjectSchema),
 });
 
 export type RuleInput = v.InferOutput<typeof RuleInputSchema>;
 
-// A rule as the API returns it: the row, the ids of its roles, and `agentCount`, how many agents
-// get it (by hand, or through a shared role they have not excluded: ItemAgents.ts), worked out on
-// the server so a list never counts agents itself.
+// A rule as the API returns it: the row (its projectId included), the ids of its roles, and
+// `agentCount`, how many agents get it (by hand, or through a shared role they have not excluded:
+// ItemAgents.ts), worked out on the server so a list never counts agents itself. A project rule
+// has no roles, and its agentCount is the number of agents attached to its project, the agents
+// whose sessions there it reaches.
 export const RuleViewSchema = v.object({
   ...RuleSchema.entries,
   roleIds: v.array(v.number()),
@@ -93,5 +106,5 @@ export type RuleAttributes = v.InferOutput<typeof RuleSchema>;
 
 export type RuleCreationAttributes = Optional<
   RuleAttributes,
-  'id' | 'headerTokens' | 'contentTokens' | 'createdAt' | 'updatedAt'
+  'id' | 'projectId' | 'headerTokens' | 'contentTokens' | 'createdAt' | 'updatedAt'
 >;

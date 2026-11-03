@@ -3,6 +3,7 @@ import type {
   HubCaller,
   HubOps,
   LibraryAgentEntry,
+  LibraryItemListEntry,
   LibraryListEntry,
   LibraryProjectEntry,
   LibraryRef,
@@ -32,7 +33,9 @@ import { stillGranted } from './hubGrant';
  *
  * Which rules and runbooks an agent gets, and which agents get a rule or a runbook, are answered by
  * the resolver the Library pages use (library/agentLibrary.ts), never worked out again here, and
- * so are the roles an agent holds or an item carries. An item that is not the caller's user's
+ * so are the roles an agent holds or an item carries. A rule or runbook names the project it
+ * belongs to, if any; an agent's own lists hold global items only, since a project item is never
+ * attached and reaches the agent's sessions in its project by itself. An item that is not the caller's user's
  * answers the same as one that does not exist.
  */
 
@@ -94,15 +97,33 @@ const agentOf = async (userId: number, agentId: number): Promise<LibraryAgentEnt
   };
 };
 
+// The user's projects by id, for naming the project a rule or runbook belongs to.
+const projectRefs = async (userId: number): Promise<Map<number, LibraryRef>> =>
+  new Map((await findAllProjects(userId)).map(({ id, name }) => [id, { id, name }]));
+
+const projectOf = (
+  projects: Map<number, LibraryRef>,
+  projectId: number | null,
+): LibraryRef | null =>
+  projectId === null
+    ? null
+    : (projects.get(projectId) ?? { id: projectId, name: `project ${projectId}` });
+
 const ruleOf = async (userId: number, ruleId: number): Promise<LibraryRuleEntry> => {
-  const [rule, agents, library] = await orMissing(
+  const [rule, agents, library, projects] = await orMissing(
     'rule',
     ruleId,
-    Promise.all([findRule(userId, ruleId), findRuleAgents(userId, ruleId), loadLibrary(userId)]),
+    Promise.all([
+      findRule(userId, ruleId),
+      findRuleAgents(userId, ruleId),
+      loadLibrary(userId),
+      projectRefs(userId),
+    ]),
   );
   return {
     id: rule.id,
     name: rule.name,
+    project: projectOf(projects, rule.projectId),
     description: rule.description,
     trigger: rule.trigger,
     content: rule.content,
@@ -112,18 +133,20 @@ const ruleOf = async (userId: number, ruleId: number): Promise<LibraryRuleEntry>
 };
 
 const runbookOf = async (userId: number, runbookId: number): Promise<LibraryRunbookEntry> => {
-  const [runbook, agents, library] = await orMissing(
+  const [runbook, agents, library, projects] = await orMissing(
     'runbook',
     runbookId,
     Promise.all([
       findRunbook(userId, runbookId),
       findRunbookAgents(userId, runbookId),
       loadLibrary(userId),
+      projectRefs(userId),
     ]),
   );
   return {
     id: runbook.id,
     name: runbook.name,
+    project: projectOf(projects, runbook.projectId),
     description: runbook.description,
     content: runbook.content,
     agents: refs(agents),
@@ -178,15 +201,29 @@ export const libraryOps = (caller: LibraryCaller): LibraryHubOps => ({
   },
   libraryRules: async (): Promise<Array<LibraryRuleListEntry>> => {
     await stillGranted(caller, 'mcp__hub__read_rule');
-    return sortedByName(await findRuleList(caller.userId));
+    const [rules, projects] = await Promise.all([
+      findRuleList(caller.userId),
+      projectRefs(caller.userId),
+    ]);
+    return sortedByName(rules).map(({ projectId, ...rule }) => ({
+      ...rule,
+      project: projectOf(projects, projectId),
+    }));
   },
   libraryRule: async (ruleId) => {
     await stillGranted(caller, 'mcp__hub__read_rule');
     return ruleOf(caller.userId, ruleId);
   },
-  libraryRunbooks: async (): Promise<Array<LibraryListEntry>> => {
+  libraryRunbooks: async (): Promise<Array<LibraryItemListEntry>> => {
     await stillGranted(caller, 'mcp__hub__read_runbook');
-    return sortedByName(await findRunbookList(caller.userId));
+    const [runbooks, projects] = await Promise.all([
+      findRunbookList(caller.userId),
+      projectRefs(caller.userId),
+    ]);
+    return sortedByName(runbooks).map(({ projectId, ...runbook }) => ({
+      ...runbook,
+      project: projectOf(projects, projectId),
+    }));
   },
   libraryRunbook: async (runbookId) => {
     await stillGranted(caller, 'mcp__hub__read_runbook');

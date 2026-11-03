@@ -471,14 +471,21 @@ const assemble = (
 // seat is granted (org/reach.ts grantedHubTools), or those a session was last served. `lineContext`
 // is the blocks a session was last given; without it, the blocks a session started now would get from
 // the agent's lines in the chart. `scratchFolder` is the folder of a session started with no
-// project, counted in place of the agent's project folders.
+// project, counted in place of the agent's project folders. `projectId` is a session's project,
+// whose own rules and runbooks it gets (loadContext.ts); an agent's own breakdown, which belongs to
+// no session, passes null and counts the items it has attached alone.
+export interface BreakdownScope {
+  projectId: number | null;
+  lineContext?: Array<LineContextBlock>;
+  scratchFolder?: string;
+}
+
 const buildAssembled = async (
   agent: AgentView,
   granted: Array<HubToolName>,
-  lineContext?: Array<LineContextBlock>,
-  scratchFolder?: string,
+  { projectId, lineContext, scratchFolder }: BreakdownScope,
 ): Promise<Assembled> => {
-  const { runbooks, rules } = await loadContextRows(agent);
+  const { runbooks, rules } = await loadContextRows(agent, projectId);
   const sources = {
     runbooks,
     rules,
@@ -499,10 +506,8 @@ const buildAssembled = async (
 export const buildContextBreakdown = async (
   agent: AgentView,
   granted: Array<HubToolName>,
-  lineContext?: Array<LineContextBlock>,
-  scratchFolder?: string,
-): Promise<ContextBreakdown> =>
-  (await buildAssembled(agent, granted, lineContext, scratchFolder)).breakdown;
+  scope: BreakdownScope,
+): Promise<ContextBreakdown> => (await buildAssembled(agent, granted, scope)).breakdown;
 
 /*
  * The agent's breakdown items with the text behind each (shared/validation/PromptText.ts), for the
@@ -514,7 +519,8 @@ export const buildPromptText = async (
   agent: AgentView,
   granted: Array<HubToolName>,
 ): Promise<PromptText> => {
-  const { breakdown, texts } = await buildAssembled(agent, granted);
+  // the agent's own prompt, in no session: no project's items
+  const { breakdown, texts } = await buildAssembled(agent, granted, { projectId: null });
   return {
     items: breakdown.items.map(({ kind, label, tokens, note }, i) => {
       const { text, textNote } = texts[i] ?? { text: null };

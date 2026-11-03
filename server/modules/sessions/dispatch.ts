@@ -5,7 +5,7 @@ import { startTurn } from '../claude/execute';
 import type { RunOptions, Turn } from '../claude/execute';
 import type { HubToolName } from '../../../shared/validation/Claude';
 import { toDelivered } from '../claude/context/libraryNote';
-import { loadRelevanceRules } from '../claude/context/loadContext';
+import { loadContextRows, loadRelevanceRules } from '../claude/context/loadContext';
 import { hubToolsFor } from '../claude/tools';
 import type { HubToolSet } from '../claude/tools';
 import { hubToolLimits } from '../claude/tools/settings';
@@ -506,7 +506,12 @@ const startSession = async (
   const title = sessionTitle(givenTitle ?? text);
   const consult = mode === 'consult';
   // what the agent is served and told now; every later message works both out again
-  const { granted, lineContext, rows, items } = await readLibrary(agent, userId, consult);
+  const { granted, lineContext, rows, items } = await readLibrary(
+    agent,
+    userId,
+    consult,
+    projectId,
+  );
   const hubTools = consult
     ? null
     : await hubToolsOf(
@@ -515,10 +520,8 @@ const startSession = async (
         runner,
         picker,
       );
-  const [options, rules] = await Promise.all([
-    buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode, rows }),
-    loadRelevanceRules(agent),
-  ]);
+  const options = buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode, rows });
+  const rules = await loadRelevanceRules(agent, projectId);
   await Session.create({
     id,
     accountId,
@@ -618,25 +621,36 @@ const continueSession = async (
     // again, as the definition, rules and runbooks are read again, and what differs from what the
     // session was last told goes with the message (libraryDelivery.ts).
     const consult = session.mode === 'consult';
-    const { granted, lineContext, rows, items: now } = await readLibrary(agent, userId, consult);
+    const {
+      granted,
+      lineContext,
+      rows,
+      items: now,
+    } = await readLibrary(agent, userId, consult, session.projectId);
     await refreshSeat(session, granted, lineContext);
-    const rules = await loadRelevanceRules(agent);
+    const rules = await loadRelevanceRules(agent, session.projectId);
     const emit = attach(session.id);
     // A running turn ignores options, so they are built only for a message that starts a turn:
     // here when none is running, or after the pick if the running one ended meanwhile. The session's
     // folder is read from its row each time: the run that ended meanwhile may have moved the
     // session (change_project), and this turn starts where it was moved to, not where the session
-    // was when this message arrived.
+    // was when this message arrived, with that project's rules and runbooks (its glob rules are the
+    // turn's hook). This message's note and relevance pick stay those of the project it arrived in;
+    // the next message's note tells the session what the move changed.
     const prepare = async (): Promise<StartTurn> => {
       const current = await ownedSession(userId, sessionId);
       const cwd = await sessionCwd(userId, agentId, current);
       if (cwd === null) throw gone();
+      const turnRows =
+        current.projectId === session.projectId
+          ? rows
+          : await loadContextRows(agent, current.projectId);
       return turnStarter(
         {
           sessionId: session.id,
           accountId: session.accountId,
           // a session from before titles has none stored; it gets one made the same way, not saved
-          options: await buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
+          options: buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
             hubTools: consult
               ? null
               : await hubToolsOf(
@@ -647,7 +661,7 @@ const continueSession = async (
                 ),
             lineContext,
             mode: session.mode,
-            rows,
+            rows: turnRows,
           }),
           mode: session.mode,
           emit,

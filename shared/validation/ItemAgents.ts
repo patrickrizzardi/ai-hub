@@ -10,6 +10,10 @@ import { RoleSummarySchema } from './Role';
  * it only by hand; `byHand` stays true when both are the case.
  *
  * The same rule is what `agentCount` on a rule or runbook row counts: the length of this list.
+ *
+ * A project item (LibraryItem.ts ItemProjectSchema) is never attached, so its list is the agents
+ * attached to its project, each with byHand false and no viaRoles: the item reaches their sessions
+ * in that project.
  */
 export const ItemAgentSchema = v.object({
   id: v.number(),

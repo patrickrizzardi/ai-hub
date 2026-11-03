@@ -10,7 +10,8 @@ import { ownedSession } from './sessions';
  * agent's own (shared/validation/ContextBreakdown.ts), with the org chart blocks and the hub tools
  * the session stored when its last message arrived in place of what the chart says now
  * (context/lineContext.ts, org/reach.ts grantedHubTools), so a chart edit made since shows here
- * from the session's next message. Everything else in it is read from the agent as it is now. A session started with no project is
+ * from the session's next message. Everything else in it is read from the agent as it is now, with
+ * the rules and runbooks of the project the session is in (loadContext.ts). A session started with no project is
  * counted in its scratch folder, the folder its runs work in, instead of its agent's project folders.
  * The session must be the user's own.
  */
@@ -19,10 +20,9 @@ export const findSessionContext = async (userId: number, id: string): Promise<Co
   if (session.agentId === null) {
     throw new LibraryError("This session's agent no longer exists", 'notFound');
   }
-  return buildContextBreakdown(
-    await findAgent(userId, session.agentId),
-    session.grantedHubTools,
-    session.lineContext,
-    session.noProject ? scratchPath(session.id) : undefined,
-  );
+  return buildContextBreakdown(await findAgent(userId, session.agentId), session.grantedHubTools, {
+    projectId: session.projectId,
+    lineContext: session.lineContext,
+    ...(session.noProject ? { scratchFolder: scratchPath(session.id) } : {}),
+  });
 };

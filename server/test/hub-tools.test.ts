@@ -1223,8 +1223,8 @@ describe('library changes wait for the owner', () => {
       'defaultWatch',
       'boardScope',
     ],
-    rule: ['name', 'description', 'content', 'trigger', 'roleIds'],
-    runbook: ['name', 'description', 'content', 'roleIds'],
+    rule: ['name', 'description', 'content', 'trigger', 'roleIds', 'projectId'],
+    runbook: ['name', 'description', 'content', 'roleIds', 'projectId'],
     role: ['name'],
     project: ['name', 'description'],
   } as const;
@@ -1390,6 +1390,7 @@ describe('library changes wait for the owner', () => {
           content: 'Keep docs current.',
           trigger: { by: 'GLOB', globs: ['docs/**'] },
           roleIds: [],
+          projectId: null,
         }),
       },
     ],
@@ -1439,6 +1440,7 @@ describe('library changes wait for the owner', () => {
           description: 'How to ship',
           content: '1. Ship',
           roleIds: roles,
+          projectId: null,
         }),
       },
     ],
@@ -1886,7 +1888,8 @@ describe('library changes wait for the owner', () => {
   // item's own save would refuse (a missing or invalid field, an unknown tool, globs on a rule that
   // is not GLOB, a reason left empty, another user's id among an agent's links or as the item to
   // change, a name the owner already uses (for a role, in any case), another user's role on a
-  // rule or runbook, or as the role to rename, or as the project to describe, or a project
+  // rule or runbook, or as the role to rename, or as the project to describe, or as a rule's
+  // project, roles on a project rule, a project rule among an agent's exclusions, or a project
   // description on two lines, or an org chart edit the Design page would refuse, another user's
   // agent among its seats, or edits that undo each other) reaching the
   // Inbox, where approving it can only fail; a change that changes nothing (a rule's own roles in
@@ -1902,6 +1905,7 @@ describe('library changes wait for the owner', () => {
       await created(w.user, 'role', { name: 'b' }),
     ];
     const roled = await created(w.user, 'rule', ruleBody('Roled', roles));
+    const projectRule = await created(w.user, 'rule', { ...ruleBody('Here'), projectId: w.alpha });
     const theirRole = await created(other.user, 'role', { name: 'theirs' });
     const rule = { reason: 'r', description: 'd', content: 'c', trigger: 'ALWAYS' };
     const rows: Array<[string, Record<string, unknown>, string]> = [
@@ -1923,6 +1927,17 @@ describe('library changes wait for the owner', () => {
       ['write_runbook', { reason: 'r', name: ' ', description: 'd', content: 'c' }, 'name'],
       ['write_agent', { agentId: w.worker, reason: 'r', tools: ['Read', 'Teleport'] }, 'tools.1'],
       ['write_agent', { agentId: w.worker, reason: 'r', ruleIds: [theirs] }, 'No such rule'],
+      ['write_rule', { ...rule, name: 'There', projectId: other.alpha }, 'No such project'],
+      [
+        'write_rule',
+        { ...rule, name: 'Roled here', projectId: w.alpha, roleIds: [roles[0]] },
+        'A project rule takes no roles',
+      ],
+      [
+        'write_agent',
+        { agentId: w.worker, reason: 'r', excludedRuleIds: [projectRule] },
+        '"Here" belongs to a project',
+      ],
       [
         'write_rule',
         { ruleId: mine, reason: 'r', roleIds: [roles[0], theirRole] },
@@ -2237,7 +2252,7 @@ describe('library changes wait for the owner', () => {
         earlier: (r) => [r.first, 'write_runbook', newRunbook],
         later: (r) => [r.first, 'write_runbook', { ...newRunbook, content: '1. Go now' }],
         replaces: true,
-        changed: ['name', 'description', 'content', 'roleIds'],
+        changed: ['name', 'description', 'content', 'roleIds', 'projectId'],
       },
     ],
     [
@@ -2272,7 +2287,7 @@ describe('library changes wait for the owner', () => {
           { ...newRunbook, trigger: 'ALWAYS', content: 'Ship it.' },
         ],
         replaces: false,
-        changed: ['name', 'description', 'content', 'trigger', 'roleIds'],
+        changed: ['name', 'description', 'content', 'trigger', 'roleIds', 'projectId'],
       },
     ],
   ];

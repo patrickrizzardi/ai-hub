@@ -28,3 +28,36 @@ export const LibraryContentSchema = v.pipe(
   v.transform(normalizeMarkdown),
   v.minLength(1),
 );
+
+/*
+ * The project a rule or runbook belongs to, or null for a global one. A global item reaches an
+ * agent only when it is attached (by hand, or through a role the agent has not excluded). A
+ * project item reaches every session in its project, of any agent, with no attachment, and no
+ * other session; its trigger works as usual within those sessions. A project item takes no roles
+ * and cannot be attached to, or excluded from, an agent: the server refuses each with a message
+ * (409), and refuses making an item a project item while an agent still has it by hand or excludes
+ * it. The project must be the caller's own (404 otherwise). Deleting the project deletes its items.
+ */
+export const ItemProjectSchema = v.nullable(v.pipe(v.number(), v.safeInteger(), v.minValue(1)));
+
+/*
+ * The `projectId` query of GET /rules and GET /runbooks: a project's id lists that project's items,
+ * `none` lists the global items, and leaving it out lists every item. An id that is not one of the
+ * caller's projects lists nothing.
+ */
+export const ItemProjectQuerySchema = v.object({
+  projectId: v.optional(
+    v.union([
+      v.pipe(
+        v.literal('none'),
+        v.transform((): null => null),
+      ),
+      v.pipe(
+        v.string(),
+        v.regex(/^[1-9]\d*$/, 'Must be a project id or "none"'),
+        v.transform(Number),
+        v.safeInteger(),
+      ),
+    ]),
+  ),
+});

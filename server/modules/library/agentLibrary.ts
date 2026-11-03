@@ -106,6 +106,19 @@ const stateOf = (
 export const getsItem = (byHand: boolean, viaRole: boolean, excluded: boolean): boolean =>
   byHand || (viaRole && !excluded);
 
+/*
+ * The one rule for whether a rule or runbook reaches a session (claude/context/loadContext.ts reads
+ * every session's rows through it): a global item (projectId null) when the session's agent gets it
+ * (`attached`, getsItem), a project item when the session is in its project, whatever the agent's
+ * links say, and in no other session. A session with no project gets no project item. What the
+ * item's trigger then does with it is the same either way.
+ */
+export const reachesSession = (
+  itemProjectId: number | null,
+  attached: boolean,
+  sessionProjectId: number | null,
+): boolean => (itemProjectId === null ? attached : itemProjectId === sessionProjectId);
+
 // The ids of one kind an agent gets, from its hand-attached ids, the ids its roles bring in, and
 // its exclusions.
 const effectiveIds = (
@@ -345,15 +358,17 @@ export const viaRoleOf = (
 };
 
 /*
- * The database side. loadLibrary reads everything the resolver needs in four queries; rules and
- * runbooks are cheap rows, and the user's whole library is what every answer above is about.
+ * The database side. loadLibrary reads everything the resolver needs in five queries; rules and
+ * runbooks are cheap rows, and the user's whole library is what every answer above is about. The
+ * library is the global items only: a project item is never attached, so it is in no agent's tabs,
+ * totals, role impact or bulk review, and reaches sessions through reachesSession alone.
  */
 export const loadLibrary = async (userId: number, transaction?: Transaction): Promise<Library> => {
   const options = transaction === undefined ? {} : { transaction };
   // one after another: they share the transaction's one connection
   const roles = await Role.findAll({ where: { userId }, ...options });
-  const rules = await Rule.findAll({ where: { userId }, ...options });
-  const runbooks = await Runbook.findAll({ where: { userId }, ...options });
+  const rules = await Rule.findAll({ where: { userId, projectId: null }, ...options });
+  const runbooks = await Runbook.findAll({ where: { userId, projectId: null }, ...options });
   const ruleLinks = await RuleRole.findAll({ where: { userId }, ...options });
   const runbookLinks = await RunbookRole.findAll({ where: { userId }, ...options });
 
@@ -392,9 +407,10 @@ export const loadLibrary = async (userId: number, transaction?: Transaction): Pr
 };
 
 /*
- * The ids of the rules and runbooks a turn is built from: what is attached by hand plus what the
+ * The ids of the rules and runbooks an agent has attached: what is attached by hand plus what the
  * agent's roles bring in, minus what it excluded. Two queries each, with no need to load the
- * user's whole library.
+ * user's whole library. A session's rows are these plus its project's items, through reachesSession
+ * (claude/context/loadContext.ts), never these alone.
  */
 export const effectiveRuleIds = async (
   agent: Pick<AgentItems, 'roleIds' | 'ruleIds' | 'excludedRuleIds'> & { userId: number },

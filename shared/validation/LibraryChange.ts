@@ -83,6 +83,9 @@ export const RuleChangeFieldsSchema = v.object({
   content: v.string(),
   trigger: RuleTriggerSchema,
   roleIds: v.array(v.number()),
+  // the project it belongs to, null for a global rule (LibraryItem.ts ItemProjectSchema); absent
+  // only on a request filed before items had projects, which was about a global rule
+  projectId: v.optional(v.nullable(v.number())),
 });
 
 export const RunbookChangeFieldsSchema = v.object({
@@ -90,6 +93,8 @@ export const RunbookChangeFieldsSchema = v.object({
   description: v.string(),
   content: v.string(),
   roleIds: v.array(v.number()),
+  // as on a rule's
+  projectId: v.optional(v.nullable(v.number())),
 });
 
 export type AgentChangeFields = v.InferOutput<typeof AgentChangeFieldsSchema>;
@@ -291,7 +296,8 @@ type Given<T> = { [K in keyof T]?: T[K] | undefined };
  * for an update and null for a create, why, and the fields it sets. A rule's trigger arrives as its
  * kind with the globs beside it. roleIds, on every kind but a role or a project, is the whole list of
  * the owner's roles the item has after the change; left out it keeps the item's roles, or for a
- * create gives it none. A project is always an update by id, and its description is all it gives.
+ * create gives it none. A rule's or runbook's projectId left out keeps its project, or for a create
+ * makes it global; null makes it global. A project is always an update by id, and its description is all it gives.
  */
 export type LibraryChangeProposal = { targetId: number | null; reason: string } & (
   | { kind: 'agent'; fields: Given<AgentChangeFields> }

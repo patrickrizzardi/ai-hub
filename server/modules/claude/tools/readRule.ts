@@ -1,6 +1,6 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, rolesLine, toolText } from './contract';
+import { failure, projectLines, projectTag, rolesLine, toolText } from './contract';
 import type { HubOps, LibraryRuleEntry, LibraryRuleListEntry } from './contract';
 
 /*
@@ -12,7 +12,7 @@ import type { HubOps, LibraryRuleEntry, LibraryRuleListEntry } from './contract'
  */
 
 export const READ_RULE_DESCRIPTION =
-  "Read the rules in the owner's library. With no ruleId it lists every rule: its ruleId, name, one-line description and when it applies (always, on files matching globs, or when relevant). With a ruleId it shows that rule whole: its description, its trigger, its roles, its text word for word, and the agents that get it. Use it to see what a rule tells an agent and whom it reaches. Read-only: it changes nothing; write_rule proposes changes and delete_rule a delete.";
+  "Read the rules in the owner's library. With no ruleId it lists every rule: its ruleId, name, one-line description, when it applies (always, on files matching globs, or when relevant) and the project it belongs to, if any. With a ruleId it shows that rule whole: its description, its trigger, its project if it has one (it then reaches every session in that project by itself and no other), its roles, its text word for word, and the agents that get it (for a project rule, the agents attached to its project). Use it to see what a rule tells an agent and whom it reaches. Read-only: it changes nothing; write_rule proposes changes and delete_rule a delete.";
 
 const inputSchema = {
   ruleId: z
@@ -32,8 +32,10 @@ const listText = (rules: Array<LibraryRuleListEntry>): string =>
     : [
         'Rules:',
         ...rules.map(
-          ({ name, id, description, trigger }) =>
-            `- ${name} (ruleId ${id}): ${description} [${triggerText(trigger)}]`,
+          ({ name, id, description, trigger, project }) =>
+            `- ${name} (ruleId ${id}): ${description} [${[triggerText(trigger), projectTag(project)]
+              .filter((part) => part !== '')
+              .join(', ')}]`,
         ),
         '',
         'Call read_rule again with a ruleId to see one rule whole.',
@@ -44,6 +46,7 @@ const ruleText = (rule: LibraryRuleEntry): string =>
     `${rule.name} (ruleId ${rule.id})`,
     `Description: ${rule.description}`,
     `Trigger: ${triggerText(rule.trigger)}`,
+    ...projectLines(rule.project),
     rolesLine(rule.roles),
     '',
     'Agents that get it:',

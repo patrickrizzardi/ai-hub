@@ -28,6 +28,7 @@ import {
 import type { Library, LibraryItem } from './agentLibrary';
 import { viewsOf } from './agents';
 import { LibraryError } from './errors';
+import { assertNotProjectItems } from './projectItems';
 
 /*
  * Bulk edit of agents (shared/validation/BulkAgent.ts): the same body is reviewed (bulkPreview,
@@ -39,7 +40,8 @@ import { LibraryError } from './errors';
  * part-way leaves no agent changed. The agents are locked in id order first, so two bulk saves, or
  * a bulk save and a single save, run one after the other and never deadlock or overwrite each
  * other's state, which each is computed from. An unknown or foreign agent, role, rule, runbook or
- * project id fails the whole request with 'notFound' before anything is written. A change already
+ * project id fails the whole request with 'notFound' before anything is written, and a rule or
+ * runbook that belongs to a project with 'conflict' (projectItems.ts). A change already
  * true of an agent writes nothing to it, so the same request twice leaves the same agents.
  */
 
@@ -145,6 +147,18 @@ const planBulk = async (
   });
   if (agents.length !== agentIds.length) throw new LibraryError('No such agent', 'notFound');
 
+  // a project item is not in the library (agentLibrary.ts loadLibrary), so it is named as one
+  // before it could be refused as unknown
+  for (const [kind, staged] of [
+    ['rule', changes.rules],
+    ['runbook', changes.runbooks],
+  ] as const) {
+    await assertNotProjectItems(
+      userId,
+      { kind, ids: stagedIds(staged), use: 'attach' },
+      transaction,
+    );
+  }
   const library = await loadLibrary(userId, transaction);
   assertKnown(stagedIds(changes.roles), new Set(library.roles.map((r) => r.id)), 'role');
   assertKnown(stagedIds(changes.rules), new Set(library.rules.map((r) => r.id)), 'rule');

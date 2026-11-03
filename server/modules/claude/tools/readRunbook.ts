@@ -1,7 +1,7 @@
 import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import { failure, rolesLine, toolText } from './contract';
-import type { HubOps, LibraryListEntry, LibraryRunbookEntry } from './contract';
+import { failure, projectLines, projectTag, rolesLine, toolText } from './contract';
+import type { HubOps, LibraryItemListEntry, LibraryRunbookEntry } from './contract';
 
 /*
  * read_runbook: the caller's user's runbooks, read only. With no runbookId it lists every runbook
@@ -11,7 +11,7 @@ import type { HubOps, LibraryListEntry, LibraryRunbookEntry } from './contract';
  */
 
 export const READ_RUNBOOK_DESCRIPTION =
-  "Read the runbooks in the owner's library. With no runbookId it lists every runbook: its runbookId, name and one-line description. With a runbookId it shows that runbook whole: its description, its roles, its text word for word, and the agents that get it. Use it to see the procedure a runbook describes and whom it reaches. Read-only: it changes nothing; write_runbook proposes changes and delete_runbook a delete.";
+  "Read the runbooks in the owner's library. With no runbookId it lists every runbook: its runbookId, name, one-line description and the project it belongs to, if any. With a runbookId it shows that runbook whole: its description, its project if it has one (it is then in the runbook list of every session in that project and no other), its roles, its text word for word, and the agents that get it (for a project runbook, the agents attached to its project). Use it to see the procedure a runbook describes and whom it reaches. Read-only: it changes nothing; write_runbook proposes changes and delete_runbook a delete.";
 
 const inputSchema = {
   runbookId: z
@@ -22,13 +22,16 @@ const inputSchema = {
     .describe('A runbook to show whole; leave out for the list of runbooks'),
 };
 
-const listText = (runbooks: Array<LibraryListEntry>): string =>
+const listText = (runbooks: Array<LibraryItemListEntry>): string =>
   runbooks.length === 0
     ? 'The owner has no runbooks.'
     : [
         'Runbooks:',
         ...runbooks.map(
-          ({ name, id, description }) => `- ${name} (runbookId ${id}): ${description ?? ''}`,
+          ({ name, id, description, project }) =>
+            `- ${name} (runbookId ${id}): ${description ?? ''}${
+              project === null ? '' : ` [${projectTag(project)}]`
+            }`,
         ),
         '',
         'Call read_runbook again with a runbookId to see one runbook whole.',
@@ -38,6 +41,7 @@ const runbookText = (runbook: LibraryRunbookEntry): string =>
   [
     `${runbook.name} (runbookId ${runbook.id})`,
     `Description: ${runbook.description ?? ''}`,
+    ...projectLines(runbook.project),
     rolesLine(runbook.roles),
     '',
     'Agents that get it:',

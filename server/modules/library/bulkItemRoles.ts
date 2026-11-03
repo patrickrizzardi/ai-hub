@@ -15,6 +15,7 @@ import type { ItemKind, Library, LibraryItem } from './agentLibrary';
 import { pushAgents } from './agentStatus';
 import { viewsOf } from './agents';
 import { LibraryError } from './errors';
+import { assertNotProjectItems } from './projectItems';
 import { publishRowUpdated } from './rowUpdated';
 import { viewsOfRules } from './rules';
 import { viewsOfRunbooks } from './runbooks';
@@ -28,7 +29,8 @@ import { viewsOfRunbooks } from './runbooks';
  * The save is all or nothing: every link write of every item runs in one transaction, and the
  * items are locked in id order first, so two bulk saves, or a bulk save and a single save, run one
  * after the other and each works from the roles it finds. An unknown or foreign item or role id
- * fails the whole request with 'notFound' before anything is written. A role change already true
+ * fails the whole request with 'notFound' before anything is written, and an item that belongs to a
+ * project, which takes no roles, with 'conflict' (projectItems.ts). A role change already true
  * of an item writes nothing to it, so the same request twice leaves the same items.
  *
  * After the commit every changed item is pushed as a rowUpdated, and so is every agent whose
@@ -138,6 +140,8 @@ const planBulk = async <View extends { id: number }>(
       ? await ops.count(userId, ids)
       : await ops.lock(userId, ids, transaction);
   if (found !== ids.length) throw new LibraryError(`No such ${ops.kind}`, 'notFound');
+  // a project item takes no roles, and is not in the library the plan is made from
+  await assertNotProjectItems(userId, { kind: ops.kind, ids, use: 'roles' }, transaction);
 
   const options = transaction === undefined ? {} : { transaction };
   const library = await loadLibrary(userId, transaction);

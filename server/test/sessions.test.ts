@@ -544,35 +544,49 @@ describe("one user's session, reached by another", () => {
     });
     expect(attach.status).toBe(404);
 
+    // A's project rule, which reaches every session in A's project by itself
+    const projectRule = await h.api(a.user, 'POST', '/api/v1/rules', {
+      name: 'Secret project rule',
+      description: 'd',
+      content: 'secretproject',
+      trigger: { by: 'ALWAYS' },
+      projectId: a.projectId,
+    });
+    expect(projectRule.status).toBe(201);
+
     const { buildRunOptions } = await import('../modules/sessions/runOptions');
+    const { loadContextRows, loadRelevanceRules } =
+      await import('../modules/claude/context/loadContext');
     const agent = await h.api(b.user, 'GET', `/api/v1/agents/${b.agentId}`);
-    const forged = await buildRunOptions(
-      { ...agent.json, userId: b.user, ruleIds, runbookIds },
-      h.workspaceRoot,
-      't',
-      { hubTools: null, lineContext: [], mode: 'work' },
-    );
+    const forgedAgent = { ...agent.json, userId: b.user, ruleIds, runbookIds };
+    // B's agent with A's ids, in a session that names A's project
+    const forged = buildRunOptions(forgedAgent, h.workspaceRoot, 't', {
+      hubTools: null,
+      lineContext: [],
+      mode: 'work',
+      rows: await loadContextRows(forgedAgent, a.projectId),
+    });
     expect(forged.context).toEqual([]);
     expect(forged.hooks).toBeUndefined();
     // the same ids are injected for their owner, so the empty list above is the filter's doing
-    const own = await buildRunOptions(
-      { ...agent.json, userId: a.user, ruleIds, runbookIds },
-      h.workspaceRoot,
-      't',
-      { hubTools: null, lineContext: [], mode: 'work' },
-    );
+    const ownAgent = { ...agent.json, userId: a.user, ruleIds, runbookIds };
+    const own = buildRunOptions(ownAgent, h.workspaceRoot, 't', {
+      hubTools: null,
+      lineContext: [],
+      mode: 'work',
+      rows: await loadContextRows(ownAgent, a.projectId),
+    });
     expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
+    expect(own.context.find((part) => part.source === 'alwaysRules')?.text).toContain(
+      'secretproject',
+    );
     expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
 
-    const { loadRelevanceRules } = await import('../modules/claude/context/loadContext');
-    expect(
-      await loadRelevanceRules({ userId: b.user, ruleIds, roleIds: [], excludedRuleIds: [] }),
-    ).toEqual([]);
-    expect(
-      (await loadRelevanceRules({ userId: a.user, ruleIds, roleIds: [], excludedRuleIds: [] })).map(
-        (r) => r.content,
-      ),
-    ).toEqual(['secretrelevance']);
+    const reader = (userId: number) => ({ userId, ruleIds, roleIds: [], excludedRuleIds: [] });
+    expect(await loadRelevanceRules(reader(b.user), a.projectId)).toEqual([]);
+    expect((await loadRelevanceRules(reader(a.user), null)).map((r) => r.content)).toEqual([
+      'secretrelevance',
+    ]);
   });
 
   // High tier (authorization). Bug caught: REST reading or listing another user's session, its
@@ -872,6 +886,33 @@ describe("an agent's runbooks and rules in its system prompt", () => {
     expect(without.text).not.toContain('<always-rules>');
     expect(without.text).not.toContain('zetaword');
     expect(without.text).not.toContain('alphaword');
+  });
+
+  // Medium tier (the dispatch flow). Bug caught: a project's ALWAYS rule missing from the prompt of
+  // a session started in that project, or sent to the same agent's session in another project.
+  test("a project's ALWAYS rule is in its project's sessions and in no other project's", async () => {
+    const u = await setUpUser();
+    const other = await h.api(u.user, 'POST', '/api/v1/projects', { name: 'Elsewhere' });
+    expect(other.status).toBe(201);
+    const both = await h.api(
+      u.user,
+      'PUT',
+      `/api/v1/agents/${u.agentId}`,
+      agentBody('Helper', [u.projectId, other.json.id as number]),
+    );
+    expect(both.status).toBe(200);
+    const rule = await h.api(u.user, 'POST', '/api/v1/rules', {
+      name: 'Work only',
+      description: 'd',
+      content: 'Say workonlyword.',
+      trigger: { by: 'ALWAYS' },
+      projectId: u.projectId,
+    });
+    expect(rule.status).toBe(201);
+    const here = await promptOf(u);
+    const there = await promptOf({ ...u, projectId: other.json.id as number });
+    expect(here.text).toContain('### Work only\n\nSay workonlyword.');
+    expect(there.text).not.toContain('workonlyword');
   });
 
   // High tier (data integrity between what is stored and what is sent). Bug caught: the count

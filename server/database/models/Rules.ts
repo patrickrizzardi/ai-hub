@@ -10,6 +10,7 @@ export default class Rule
 {
   declare readonly id: number;
   declare readonly userId: number;
+  declare readonly projectId: number | null;
   declare readonly name: string;
   declare readonly description: string;
   declare readonly content: string;
@@ -32,6 +33,12 @@ Rule.init(
       allowNull: false,
       references: { model: 'users', key: 'id' },
       onDelete: 'CASCADE',
+    },
+    // The project the rule belongs to, null for a global one; the key carries userId and cascades
+    // a project's delete to its items (migration 65, library/agentLibrary.ts reachesSession).
+    projectId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
     },
     // Unique per user, not globally: (userId, name) in the migration.
     name: {

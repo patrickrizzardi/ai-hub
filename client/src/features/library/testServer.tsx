@@ -62,6 +62,7 @@ const rule = (
 ): Rule => ({
   id,
   userId: 1,
+  projectId: null,
   name,
   description: `Applies when ${name}`,
   content: `# ${name}`,
@@ -97,6 +98,7 @@ export const makeLibrary = (): {
     {
       id: 200,
       userId: 1,
+      projectId: null,
       name: 'release-checklist',
       description: 'Steps to cut and verify a release',
       content: '1. Confirm main is green.',

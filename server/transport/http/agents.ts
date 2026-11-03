@@ -44,7 +44,8 @@ export const registerAgentRoutes = (api: RouteGroup): void => {
   api.get('/agents/:id', async (ctx: AuthedContext): Promise<AgentDetail> => {
     const agent = await findAgent(ctx.state.userId, idParam(ctx));
     const granted = await grantedHubTools(agent.userId, agent.id);
-    const contextBreakdown = await buildContextBreakdown(agent, granted);
+    // the agent's own prompt, in no session: no project's items
+    const contextBreakdown = await buildContextBreakdown(agent, granted, { projectId: null });
     return {
       ...agent,
       // the list's figure is this breakdown's total, so the two cannot differ

@@ -240,14 +240,20 @@ export interface LibraryListEntry {
   description: string | null;
 }
 
-export interface LibraryRuleListEntry extends LibraryListEntry {
-  trigger: RuleAttributes['trigger'];
-}
-
 // An item named by id, where one library item is shown with the ones it is used with.
 export interface LibraryRef {
   id: number;
   name: string;
+}
+
+// A rule or runbook as a list shows it: `project` is the project it belongs to, whose sessions it
+// reaches by itself, null for a global item (library/agentLibrary.ts reachesSession).
+export interface LibraryItemListEntry extends LibraryListEntry {
+  project: LibraryRef | null;
+}
+
+export interface LibraryRuleListEntry extends LibraryItemListEntry {
+  trigger: RuleAttributes['trigger'];
 }
 
 // One agent whole, with what it gets (the same test as everywhere, library/agentLibrary.ts).
@@ -290,7 +296,7 @@ export interface LibraryRuleEntry extends LibraryRuleListEntry {
 }
 
 // One runbook whole, with the agents that get it and its roles.
-export interface LibraryRunbookEntry extends LibraryListEntry {
+export interface LibraryRunbookEntry extends LibraryItemListEntry {
   content: string;
   agents: Array<LibraryRef>;
   roles: Array<LibraryRef>;
@@ -357,7 +363,7 @@ export interface HubOps {
   libraryAgent: (agentId: number) => Promise<LibraryAgentEntry>;
   libraryRules: () => Promise<Array<LibraryRuleListEntry>>;
   libraryRule: (ruleId: number) => Promise<LibraryRuleEntry>;
-  libraryRunbooks: () => Promise<Array<LibraryListEntry>>;
+  libraryRunbooks: () => Promise<Array<LibraryItemListEntry>>;
   libraryRunbook: (runbookId: number) => Promise<LibraryRunbookEntry>;
   libraryRoles: () => Promise<Array<LibraryRoleListEntry>>;
   libraryRole: (roleId: number) => Promise<LibraryRoleEntry>;
@@ -512,6 +518,19 @@ export const signalOf = (extra: unknown): AbortSignal | undefined =>
 // The roles an agent holds or an item carries, as the read tools show them.
 export const rolesLine = (roles: Array<LibraryRef>): string =>
   `Roles: ${roles.length === 0 ? 'none' : roles.map(({ name, id }) => `${name} (roleId ${id})`).join(', ')}`;
+
+// The line a project rule or runbook is shown with whole (read_rule, read_runbook); a global item
+// has none.
+export const projectLines = (project: LibraryRef | null): Array<string> =>
+  project === null
+    ? []
+    : [
+        `Project: ${project.name} (projectId ${project.id}); it reaches every session in that project by itself and no other`,
+      ];
+
+// What a list row adds for a project rule or runbook; nothing for a global item.
+export const projectTag = (project: LibraryRef | null): string =>
+  project === null ? '' : `project ${project.name} (projectId ${project.id})`;
 
 // A thrown error as the agent reads it.
 // `after` is a line the refusal ends with, such as what the agent does next.
