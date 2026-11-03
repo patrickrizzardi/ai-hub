@@ -295,6 +295,27 @@ whose O1 flags an open plan (decoy A's wording overlaps plans 1 and 3) or whose 
 rules, and do not start the Lead by hand. Expected: the hub resumes Lead's latest work session in the
 project (or starts one), Lead answers the card on its own, the planner wakes and commits, and the
 reply says which wake happened. Then make Lead's newest session a consult session and repeat once:
-expected `started`, not `resumed`. Report the wake value, the sessions created, times, and any stall.
+expected its newest work session resumed (never the consult); `started` only when the lead has no
+work session in the project. Report the wake value, the sessions created, times, and any stall.
 
 Exit: findings in the report; commit carries `Plan-Phase: sequence-engine#9` once read.
+
+## Phase 10: live-wake findings
+
+From the phase 9 live run (findings in its commit). Runs after execution slice 1 phase 2 lands.
+
+1. **Blocker, a rejected plan has no way out.** After the leader rejects O1 (for example as a
+   duplicate), the only path is another O1 that files another card; abandon exists only at R7, so the
+   plan row stays in backlog with no cards and the planner can't end it. Abandon is allowed at any
+   step of an open or awaiting session (a `plan_abandon` tool or an abandon field, with a reason),
+   withdraws the session's open confirmation card, and cancels the plan row it created when the row
+   has no cards; the O1 rejection text names it.
+2. A resumed lead gets the same instruction a started one does: the confirmation card's wake names
+   the planning session and how to confirm or reject (`hubMessage.ts` watch line vs
+   `leadStartMessage`), so a resumed lead opens the card before deciding.
+3. The lead's watch on a confirmation card ends when the lead answers, so the hub's own follow-up
+   move doesn't wake it again (`planning/wake.ts`).
+4. A reason ending in a full stop prints two (`claude/tools/planning.ts` wait text,
+   `sessions/hubMessage.ts` board wake line).
+
+Exit: commit with `Plan-Phase: sequence-engine#10`; `bun run validate` and the touched tests pass.
