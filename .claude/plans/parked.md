@@ -2024,3 +2024,21 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — A file-trigger read can be pointed at a hub repository; log lines can be forged.
 - **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers, or the
   first log-reading tool that trusts hub log lines.
+
+## Backbrief: the first-accept hold ends on any card, and one lock order is not universal
+
+- **What** — A `taskId` session's hold (`sessions.awaitsAccept`, `server/modules/board/briefMode.ts`
+  `endAcceptHold`) ends on an approved or logged accept of any card, not the card it was dispatched
+  for, so a session dispatched for card A that accepts card B gets work mode back before A was
+  briefed (it still can't move A without accepting it). And the card-then-session lock order holds
+  only for the first card: `setStatus` locks the session mid-transaction and `applySideEffects` may
+  then lock dependents, so an accept by that session on one of those dependents can deadlock
+  (Postgres aborts one with 40P01; the session stays locked, it never frees). The comment at
+  `moves.ts` `oneWaitAtATime` overstates the guarantee.
+- **Why deferred** — The first matches the plan's wording and is narrow (the leader is usually the
+  dispatcher on the same switched line, so B waits too); the second costs availability, never the
+  gate, and needs a dependency between two cards one session accepts at once.
+- **Cost later** — A worker on a switched line starts unrelated work before its dispatched card is
+  briefed; a rare 500 on an accept, retried.
+- **Trigger** — The owner wanting the hold tied to the dispatched card, or a 40P01 seen on an
+  accept or a backbrief answer.
