@@ -25,7 +25,6 @@ import type {
   PlanStep,
   PlanWait,
 } from '../../../shared/validation/PlanSession';
-import Task from '../../database/models/Task';
 import type BoardPlan from '../../database/models/BoardPlan';
 import PlanAnswer from '../../database/models/PlanAnswer';
 import type { PlanAnswerAttributes } from '../../database/models/PlanAnswer';
@@ -33,16 +32,17 @@ import PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import Session from '../../database/models/Session';
 import { closeFiled, fileForOwner, leadDecision, ownerDecision } from '../board/moves';
-import { publishPlan, tellFinished, writePlan } from '../board/plans';
+import { publishPlan, tellFinished } from '../board/plans';
 import { insertTask } from '../board/tasks';
 import { publishTodos } from '../board/todos';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
+import { cancelSessionPlan } from './abandon';
 import { checkAnswer } from './checks';
 import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
 import { statesOf, WAIT_NAMES, WAITS } from './lookups';
-import { confirmedCommand, filedNotes, recordCommand, recordOverlap } from './rapid';
+import { confirmedCommand, recordCommand, recordOverlap } from './rapid';
 import { overlapFlags, parkedFor } from './reads';
 import type { PlanContext } from './reads';
 import { endLeadWatches } from './wake';
@@ -276,6 +276,9 @@ const reopen = async (
   }
 };
 
+const closedAs = (status: TaskStatus | null): 'done' | 'cancelled' | null =>
+  status === 'done' || status === 'cancelled' ? status : null;
+
 // Takes in the answer to the card the session waits on, when one has come.
 const settle = async (pass: Pass): Promise<void> => {
   const { write, session, caller } = pass;
@@ -307,14 +310,22 @@ const settle = async (pass: Pass): Promise<void> => {
         note: null,
       },
     );
-    await closeFiled(
+    const closed = await closeFiled(
       write,
       wait.taskId,
       `Approved; planning session ${session.id} goes on`,
       'done',
     );
     await bump(pass, { status: 'open' });
-    pass.outcomes.push({ kind: 'decided', on: wait.on, by: wait.by, approved: true, note: null });
+    pass.outcomes.push({
+      kind: 'decided',
+      on: wait.on,
+      by: wait.by,
+      approved: true,
+      note: null,
+      taskId: wait.taskId,
+      closedAs: closedAs(closed),
+    });
     await advance(pass);
     return;
   }
@@ -330,10 +341,11 @@ const settle = async (pass: Pass): Promise<void> => {
   await reopen(pass, rows, Array.isArray(keys) ? keys : [wait.key], (key) =>
     key === wait.key ? why : `Reopened because ${wait.key} was reopened`,
   );
+  let closed: TaskStatus | null = null;
   if (answer.state === 'decided') {
     // the owner's rejection is their answer to the card, which ends done; a lead rejects by moving
     // the card anywhere but inProgress, which ends it cancelled
-    await closeFiled(
+    closed = await closeFiled(
       write,
       wait.taskId,
       `Rejected; planning session ${session.id} reopened ${wait.key}`,
@@ -347,32 +359,9 @@ const settle = async (pass: Pass): Promise<void> => {
     by: wait.by,
     approved: false,
     note: answer.note,
+    taskId: wait.taskId,
+    closedAs: closedAs(closed),
   });
-};
-
-// Cancels the plan row a session created when nothing but the cards this session filed for
-// confirmation hangs on it (those carry the session's filedNotes); answers the plan's id, or null
-// when it keeps the plan: there is none yet, or a card of someone else's is on it.
-const cancelEmptyPlan = async (pass: Pass): Promise<number | null> => {
-  const { write, session } = pass;
-  if (session.planId === null) return null;
-  const others = await Task.count({
-    where: {
-      userId: write.userId,
-      planId: session.planId,
-      [Op.and]: [
-        { notes: { [Op.notLike]: `${filedNotes(session.id)},%` } },
-        { notes: { [Op.notLike]: `${filedNotes(session.id)} %` } },
-      ],
-    },
-    transaction: write.transaction,
-  });
-  if (others > 0) return null;
-  const { plan, from } = await writePlan(write.transaction, write.userId, session.planId, {
-    fields: { status: 'cancelled' },
-  });
-  if (from !== 'cancelled') pass.ended.push({ plan, from });
-  return plan.id;
 };
 
 // Why a session that is not open takes no change, or null when it is open.
@@ -491,8 +480,9 @@ export const readSession = async (caller: PlanCaller, id: number): Promise<PlanS
 
 // Ends a session that is open or waiting, at any question, with the agent's reason: the card it
 // waits on is cancelled (its lead's watches ended), and the plan row it created is cancelled when
-// no other card is on it. A decision already made on the card is taken in first (inSession), so an
-// answer that has come is not lost.
+// it has not been started and no card but the session's own is on it (abandon.ts). A decision already
+// made on the card is taken in first (inSession), so an answer that has come is not lost, and the
+// card it closed is the one the reply names.
 export const abandonSession = async (
   caller: PlanCaller,
   id: number,
@@ -503,19 +493,39 @@ export const abandonSession = async (
     if (session.status === 'committed' || session.status === 'abandoned') {
       return `Plan session ${session.id} is ${session.status}; there is nothing to abandon`;
     }
+    const taken = pass.outcomes.findLast((outcome) => outcome.kind === 'decided');
+    let card: Extract<PlanOutcome, { kind: 'abandoned' }>['card'] =
+      taken?.kind === 'decided' && taken.closedAs !== null
+        ? { taskId: taken.taskId, status: taken.closedAs }
+        : null;
     const wait = session.status === 'awaiting' ? waitOf(rows) : null;
     if (wait !== null) {
       if (wait.by === 'lead') await endLeadWatches(pass, wait.taskId);
-      await closeFiled(
-        pass.write,
-        wait.taskId,
-        `Abandoned; planning session ${session.id} ended: ${reason}`,
-        'cancelled',
+      const status = closedAs(
+        await closeFiled(
+          pass.write,
+          wait.taskId,
+          `Abandoned; planning session ${session.id} ended: ${reason}`,
+          'cancelled',
+        ),
       );
+      card = status === null ? null : { taskId: wait.taskId, status };
     }
-    const planCancelled = await cancelEmptyPlan(pass);
+    const cancelled = await cancelSessionPlan(pass.write, session);
+    if (cancelled !== null) {
+      pass.ended.push({ plan: cancelled.plan, from: cancelled.from });
+      // a withdrawn card, left where someone put it, goes with the plan
+      if (taken?.kind === 'decided' && cancelled.cards.includes(taken.taskId)) {
+        card = { taskId: taken.taskId, status: 'cancelled' };
+      }
+    }
     await bump(pass, { status: 'abandoned' });
-    pass.outcomes.push({ kind: 'abandoned', reason, planCancelled });
+    pass.outcomes.push({
+      kind: 'abandoned',
+      reason,
+      planCancelled: cancelled?.plan.id ?? null,
+      card,
+    });
     return null;
   });
 

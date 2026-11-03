@@ -2,9 +2,10 @@ import type { LeadWake, PlanOutcome, PlanWait } from '../../../shared/validation
 import { sequelize } from '../../database/models';
 import type BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
-import { dropWatchesOfOthers, watchAs, watchInWrite } from '../board/watches';
+import { dropWatchesOf, watchAs, watchInWrite } from '../board/watches';
 import { runningSessionsOf } from '../sessions/liveAgents';
 import type { SessionWrite } from './finish';
+import { leadsOf } from './reads';
 
 /*
  * How the lead a planning session files a card for is woken (rapid.ts fileForLeader): wakeLeads
@@ -79,15 +80,21 @@ export const wakeLeads = async (
   return { wake: 'resumed', lead: nearest, projectId };
 };
 
-// A lead has answered the card it was woken for: its sessions stop watching it, so the hub's own
-// move that closes the card afterwards does not wake the lead for a turn with nothing left to do.
-// Inside the write that takes the answer in, before the card is closed.
+// A lead has answered the card it was woken for: the sessions of the agents that lead the planner
+// stop watching it, so the hub's own move that closes the card afterwards does not wake a lead for
+// a turn with nothing left to do. Any other agent's watch on the card is its own business and
+// stays. Inside the write that takes the answer in, before the card is closed.
 export const endLeadWatches = async (
   ctx: Pick<SessionWrite, 'write' | 'caller'>,
   taskId: number,
 ): Promise<void> => {
   const { write, caller } = ctx;
-  await dropWatchesOfOthers(write.transaction, caller.userId, taskId, caller.agentId);
+  await dropWatchesOf(
+    write.transaction,
+    caller.userId,
+    taskId,
+    await leadsOf(caller.userId, caller.agentId),
+  );
 };
 
 // What starts a session for a lead (sessions/leadStart.ts, set when the app is built: the sessions

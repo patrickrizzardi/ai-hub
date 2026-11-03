@@ -534,10 +534,14 @@ export const projectLines = (project: LibraryRef | null): Array<string> =>
 export const projectTag = (project: LibraryRef | null): string =>
   project === null ? '' : `project ${project.name} (projectId ${project.id})`;
 
-// Text a sentence follows: it ends in one full stop, none added after a full stop, ! or ?.
+// Text a sentence follows: it ends in one full stop. None is added after a full stop, ! or ? (with
+// any closing quote or bracket after it, as in `he said "stop."`), or after a colon, which opens
+// what follows.
+const SENTENCE_END = /(?:[.!?]["'”’)\]}»]*|:)$/;
+
 export const endSentence = (text: string): string => {
   const trimmed = text.trim();
-  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+  return SENTENCE_END.test(trimmed) ? trimmed : `${trimmed}.`;
 };
 
 // A thrown error as the agent reads it.

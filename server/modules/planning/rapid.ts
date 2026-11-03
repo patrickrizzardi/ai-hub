@@ -164,9 +164,9 @@ const callsText = (answer: OverlapAnswer): string =>
     ),
   ].join('\n');
 
-// How the notes of a card a session files for confirmation open (followed by a comma or a space); sessions.ts abandonSession tells
-// those cards from anyone else's on the plan by it.
-export const filedNotes = (sessionId: number): string => `Planning session ${sessionId}`;
+// How the notes of a card a session files for confirmation open, for whoever reads the card. The
+// hub records which session filed a card in tasks.planSessionId, never from these words.
+const filedNotes = (sessionId: number): string => `Planning session ${sessionId}`;
 
 const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'): string =>
   [
@@ -189,12 +189,17 @@ const fileForLeader = async (
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const leads = await leadsOf(caller.userId, caller.agentId);
   const confirmBy = leads.length === 0 ? 'patrick' : 'lead';
-  const task = await insertTask(write, actor, {
-    title: clipped(filing.title),
-    notes: filing.notes(confirmBy),
-    projectId: filing.plan?.projectId ?? (await runProject(ctx)),
-    ...(filing.plan === null ? {} : { planId: filing.plan.id }),
-  });
+  const task = await insertTask(
+    write,
+    actor,
+    {
+      title: clipped(filing.title),
+      notes: filing.notes(confirmBy),
+      projectId: filing.plan?.projectId ?? (await runProject(ctx)),
+      ...(filing.plan === null ? {} : { planId: filing.plan.id }),
+    },
+    { planSessionId: ctx.session.id },
+  );
   await ctx.bump({ status: 'awaiting' });
   if (confirmBy === 'patrick') {
     await fileForOwner(write, actor, task, filing.reason);

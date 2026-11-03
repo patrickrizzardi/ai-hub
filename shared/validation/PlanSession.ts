@@ -94,6 +94,9 @@ export type PlanOutcome =
       by: 'lead' | 'patrick';
       approved: boolean;
       note: string | null;
+      // the card the answer came on, and how the hub closed it (null: left where it was put)
+      taskId: number;
+      closedAs: 'done' | 'cancelled' | null;
     }
   | { kind: 'planCreated'; planId: number }
   // the rapid commit waits on plans O1 called finishFirst that are still open
@@ -104,8 +107,14 @@ export type PlanOutcome =
   | { kind: 'committed'; planId: number; taskIds: Array<number>; unassigned: Array<number> }
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
-  // reason: the agent's, null at the route choice; planCancelled: the plan row it cancelled, if any
-  | { kind: 'abandoned'; reason: string | null; planCancelled: number | null };
+  // reason: the agent's, null at the route choice; planCancelled: the plan row it cancelled, if any;
+  // card: the confirmation card the session waited on and how it ended, null when it waited on none
+  | {
+      kind: 'abandoned';
+      reason: string | null;
+      planCancelled: number | null;
+      card: { taskId: number; status: 'done' | 'cancelled' } | null;
+    };
 
 export interface PlanStep {
   session: PlanSessionView;

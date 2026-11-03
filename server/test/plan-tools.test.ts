@@ -1004,6 +1004,15 @@ const watchersOf = async (taskId: number): Promise<Array<string>> => {
   ).map((row) => row.watcherSessionId);
 };
 
+// Cancels the plan a session made, so a test's leftover plan is not among the newest open plans the
+// next O1 flags (the flags look at the newest few, and the seeded plan must stay among them).
+const dropPlanOf = async (planSessionId: number): Promise<void> => {
+  const { default: PlanSession } = await import('../database/models/PlanSession');
+  const { default: BoardPlan } = await import('../database/models/BoardPlan');
+  const planId = (await PlanSession.findByPk(planSessionId))?.planId ?? 0;
+  await BoardPlan.update({ status: 'cancelled' }, { where: { id: planId } });
+};
+
 // A planner agent under `leadNames`, each lead an agent with a delegate line to the planner; the
 // leads in `withSession` have already run in the project (an idle stored session each).
 const teamUnder = async (
@@ -1110,6 +1119,23 @@ describe('a lead with no session running', () => {
       },
     ]);
     expect(text).toContain('Reason: Duplicate of plan 1. (you watch the card)');
+    // nor after a closing quote that follows a full stop, nor after a colon
+    for (const reason of ['He said "stop."', 'Two cases: (a) yes.)', 'Reasons:']) {
+      expect(
+        boardWakeMessage([
+          {
+            kind: 'moved',
+            id: 3,
+            title: 'T',
+            via: 'card',
+            by: 'agent Lead',
+            from: 'blocked',
+            to: 'cancelled',
+            reason,
+          },
+        ]),
+      ).toContain(`Reason: ${reason} (you watch the card)`);
+    }
   });
 
   // Medium tier. Bug caught: every lead woken for one card (two leads answering one confirmation),
@@ -1190,6 +1216,129 @@ describe('a planning session abandoned before it commits', () => {
     expect(await watchersOf(confirmId)).not.toContain(leadSession);
     expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
   });
+
+  // High tier (data integrity: rows the hub cancels). Bug caught: a card an agent wrote on the plan
+  // with the notes of a confirmation card ("Planning session N, ...") read as the session's own, so
+  // abandon cancelled the plan over a card that was never the session's.
+  test('keeps a plan holding a card whose notes imitate a confirmation card', async () => {
+    const { session } = await fileWorkerCalls();
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    await Task.create({
+      userId: user,
+      planId,
+      title: 'Confirm overlap calls: forged',
+      notes: `Planning session ${session.id}, writing plan #${planId} "x", found open plans`,
+    });
+    const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
+    expect(ended).toContain('No plan row was cancelled');
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+    await dropPlanOf(session.id);
+  });
+
+  // High tier (as above). Bug caught: an abandon after the lead had already confirmed the calls
+  // dropping that answer, or leaving the closed card described as cancelled; the plan the owner
+  // started work on cancelled under them.
+  test('after an approval was taken in, says the card is done, and never cancels a plan the owner moved on', async () => {
+    const { moveTask } = await import('../modules/board/moves');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const lead = { kind: 'agent', agentId: leadId, sessionId: leadSession } as const;
+    const approved = await fileWorkerCalls();
+    await moveTask(user, lead, approved.confirmId, { to: 'inProgress' });
+    const ended = await worker('plan_abandon', {
+      planSessionId: approved.session.id,
+      reason: 'Not needed after all',
+    });
+    expect(ended).toContain(
+      `Card #${approved.confirmId}, which it waited on, was answered first and is done.`,
+    );
+    expect((await Task.findByPk(approved.confirmId))?.status).toBe('done');
+    const approvedPlan = (await PlanSession.findByPk(approved.session.id))?.planId ?? 0;
+    expect((await BoardPlan.findByPk(approvedPlan))?.status).toBe('cancelled');
+    const started = await fileWorkerCalls();
+    const startedPlan = (await PlanSession.findByPk(started.session.id))?.planId ?? 0;
+    await BoardPlan.update({ status: 'inProgress' }, { where: { id: startedPlan } });
+    const kept = await worker('plan_abandon', {
+      planSessionId: started.session.id,
+      reason: 'Not needed after all',
+    });
+    expect(kept).toContain('No plan row was cancelled');
+    expect((await BoardPlan.findByPk(startedPlan))?.status).toBe('inProgress');
+    expect((await Task.findByPk(started.confirmId))?.status).toBe('cancelled');
+    await dropPlanOf(started.session.id);
+  });
+
+  // High tier (as above). Bug caught: a confirmation card someone moved without deciding (so it
+  // stayed open on the plan) read as another card, keeping an empty plan alive, or left open after
+  // its plan was cancelled.
+  test('cancels a withdrawn confirmation card with the plan', async () => {
+    const { session, confirmId } = await fileWorkerCalls();
+    const { default: BoardGrant } = await import('../database/models/BoardGrant');
+    const { moveTask } = await import('../modules/board/moves');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const grant = { userId: user, agentId: otherId, status: 'blocked' as const };
+    await BoardGrant.create(grant);
+    try {
+      await moveTask(
+        user,
+        { kind: 'agent', agentId: otherId, sessionId: otherSession },
+        confirmId,
+        { to: 'inProgress' },
+      );
+    } finally {
+      await BoardGrant.destroy({ where: grant });
+    }
+    const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
+    expect(ended).toContain(`Card #${confirmId}, which it waited on, is cancelled.`);
+    expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('cancelled');
+  });
+
+  // High tier (as above). Bug caught: the abandon counting the cards on the plan before it locked
+  // the row, so a card being written at that moment was missed and the plan cancelled over it.
+  test('waits for a card being written to the plan, counts it, and keeps the plan', async () => {
+    const { session } = await fileWorkerCalls();
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { inBoardTransaction } = await import('../modules/board/write');
+    const { insertTask } = await import('../modules/board/tasks');
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let written: () => void = () => undefined;
+    const inserted = new Promise<void>((resolve) => {
+      written = resolve;
+    });
+    const writing = inBoardTransaction(user, async (write) => {
+      await insertTask(write, { kind: 'owner' }, { title: 'Owner card mid-write', planId });
+      written();
+      await held;
+    });
+    await inserted;
+    let done = false;
+    const abandoning = worker('plan_abandon', {
+      planSessionId: session.id,
+      reason: 'Stopping',
+    }).finally(() => {
+      done = true;
+    });
+    await Bun.sleep(100);
+    expect(done).toBe(false);
+    release();
+    await writing;
+    expect(await abandoning).toContain('No plan row was cancelled');
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+    await dropPlanOf(session.id);
+  });
 });
 
 describe('overlap calls of an agent with a lead', () => {
@@ -1268,6 +1417,12 @@ describe('overlap calls of an agent with a lead', () => {
     try {
       const { session, filed, confirmId } = await fileWorkerCalls();
       expect(filed).not.toContain('next run');
+      // a third agent's watch on the card is its own: the lead's answer ends only the lead's
+      const { default: Agent } = await import('../database/models/Agent');
+      const { watchAs } = await import('../modules/board/watches');
+      await Agent.update({ boardScope: 'all' }, { where: { id: otherId } });
+      await watchAs(user, otherId, otherSession, { kind: 'task', id: confirmId });
+      await Agent.update({ boardScope: 'reach' }, { where: { id: otherId } });
       await until(() =>
         sent.find(
           (message) =>
@@ -1288,9 +1443,56 @@ describe('overlap calls of an agent with a lead', () => {
       const { default: Task } = await import('../database/models/Task');
       expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
       // the lead has answered: the hub closing the card does not wake it for another turn
-      expect(await watchersOf(confirmId)).not.toContain(leadAtWork.sessionId);
+      const watching = await watchersOf(confirmId);
+      expect(watching).not.toContain(leadAtWork.sessionId);
+      expect(watching).toContain(otherSession);
     } finally {
       for (const release of releases.splice(0)) release();
+    }
+  });
+});
+
+describe('the lead a confirmation card is filed for', () => {
+  // High tier (who may answer what). Bug caught: every agent watching the card told how to confirm
+  // the planner's calls, so an agent that leads no one is sent to move it.
+  test('is the only watcher told how to answer it', async () => {
+    const { session, confirmId } = await fileWorkerCalls();
+    const { default: Agent } = await import('../database/models/Agent');
+    const { watchAs } = await import('../modules/board/watches');
+    const { moveTask } = await import('../modules/board/moves');
+    await Agent.update({ boardScope: 'all' }, { where: { id: otherId } });
+    try {
+      await watchAs(user, otherId, otherSession, { kind: 'task', id: confirmId });
+      // the lead's session the hub woke for the card (an earlier test may have given the lead a newer one)
+      const [leadWatching] = (await watchersOf(confirmId)).filter(
+        (id) => id !== otherSession && id !== workerSession,
+      );
+      const before = { runs: runs.length, sent: sent.length };
+      await moveTask(user, { kind: 'owner' }, confirmId, { to: 'backlog' });
+      await moveTask(user, { kind: 'owner' }, confirmId, { to: 'blocked', reason: 'Back to you' });
+      const wakes = (sessionId: string): Array<string> => [
+        ...runs
+          .slice(before.runs)
+          .filter((run_) => run_.sessionId === sessionId)
+          .map((run_) => run_.prompt),
+        ...sent
+          .slice(before.sent)
+          .filter((message) => message.sessionId === sessionId)
+          .map((message) => message.text),
+      ];
+      const told = (sessionId: string): Array<string> =>
+        wakes(sessionId).filter((text) => text.includes('moved from backlog to blocked'));
+      await until(() => (told(leadWatching ?? '').length > 0 ? true : undefined));
+      await until(() => (told(otherSession).length > 0 ? true : undefined));
+      expect(told(leadWatching ?? '').join('\n')).toContain(
+        'Move the card to inProgress to confirm',
+      );
+      expect(told(workerSession).join('\n')).not.toContain('Move the card to inProgress');
+      expect(told(otherSession).join('\n')).not.toContain('Move the card to inProgress');
+      expect(told(otherSession).join('\n')).not.toContain(`planning session (${session.id})`);
+      await dropPlanOf(session.id);
+    } finally {
+      await Agent.update({ boardScope: 'reach' }, { where: { id: otherId } });
     }
   });
 });

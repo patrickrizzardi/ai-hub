@@ -133,7 +133,7 @@ const finishRouting = async (ctx: FinishContext): Promise<void> => {
     return;
   }
   await ctx.bump({ status: 'abandoned', routedTo: routed.route });
-  ctx.outcomes.push({ kind: 'abandoned', reason: null, planCancelled: null });
+  ctx.outcomes.push({ kind: 'abandoned', reason: null, planCancelled: null, card: null });
 };
 
 export const finishers: Record<SequenceName, (ctx: FinishContext) => Promise<void>> = {

@@ -84,7 +84,15 @@ const asMember = <Schema extends AnyZodRawShape>(
   definition: SdkMcpToolDefinition<Schema>,
 ): HubToolDefinition => definition as unknown as HubToolDefinition;
 
-const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubToolDefinition> = {
+// How a tool is built: the run's ops and limits, and every tool the run is granted, for the few whose
+// text depends on another tool the agent may not hold (the planning tools and plan_abandon).
+type ToolBuilder = (
+  ops: HubOps,
+  limits: HubToolLimits,
+  granted: ReadonlyArray<HubToolName>,
+) => HubToolDefinition;
+
+const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__accept_task: (ops) => asMember(acceptTaskTool(ops)),
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
@@ -98,12 +106,18 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
-  mcp__hub__plan_abandon: (ops) => asMember(planAbandonTool(ops)),
-  mcp__hub__plan_answer: (ops) => asMember(planAnswerTool(ops)),
-  mcp__hub__plan_defer: (ops) => asMember(planDeferTool(ops)),
-  mcp__hub__plan_revisit: (ops) => asMember(planRevisitTool(ops)),
-  mcp__hub__plan_start: (ops) => asMember(planStartTool(ops)),
-  mcp__hub__plan_status: (ops) => asMember(planStatusTool(ops)),
+  mcp__hub__plan_abandon: (ops, _limits, granted) =>
+    asMember(planAbandonTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_answer: (ops, _limits, granted) =>
+    asMember(planAnswerTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_defer: (ops, _limits, granted) =>
+    asMember(planDeferTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_revisit: (ops, _limits, granted) =>
+    asMember(planRevisitTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_start: (ops, _limits, granted) =>
+    asMember(planStartTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_status: (ops, _limits, granted) =>
+    asMember(planStatusTool(ops, granted.includes('mcp__hub__plan_abandon'))),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
@@ -152,7 +166,7 @@ export const hubToolsFor = (
 ): HubToolSet => ({
   names: granted,
   tools: granted.map((name) => {
-    const definition = registry[name](ops, limits);
+    const definition = registry[name](ops, limits, granted);
     if (listedName(definition) !== name) {
       throw new Error(`Hub tool ${name} is registered as ${listedName(definition)}`);
     }

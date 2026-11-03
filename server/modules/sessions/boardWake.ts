@@ -8,6 +8,7 @@ import { planWatchers, sightsOf, watchersOf } from '../board/watches';
 import type { Watcher } from '../board/watches';
 import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
+import { delegatorReach } from '../org/reach';
 import { confirmationOf, heldPlanners } from '../planning/lookups';
 import { sendHubMessage } from './dispatch';
 import {
@@ -135,6 +136,25 @@ const lineOf = (change: BoardChange, watcher: Watcher, by: string): BoardWakeLin
       };
 };
 
+// How a planning session's card is answered, for the lead it was filed for: a card blocked on a
+// session's confirmation, worked out once for the change and shown only to the watchers whose agent
+// leads the planner that filed it. The planner itself, and any other agent watching the card, are
+// not told how to answer it. Null for any other move.
+const confirmFor = async (
+  userId: number,
+  change: BoardChange,
+): Promise<{ planSessionId: number; waitsOn: string; leads: Set<number> } | null> => {
+  if (change.kind !== 'moved' || change.to !== 'blocked') return null;
+  const found = await confirmationOf(userId, change.taskId);
+  if (found === null) return null;
+  const { targets } = await delegatorReach(userId, found.agentId);
+  return {
+    planSessionId: found.planSessionId,
+    waitsOn: found.waitsOn,
+    leads: new Set(targets.map((target) => target.agentId)),
+  };
+};
+
 const agentNames = async (
   userId: number,
   changes: ReadonlyArray<BoardChange>,
@@ -173,7 +193,9 @@ const wake = async (
   const lines = new Map<string, Array<BoardWakeLine>>();
   for (const change of changes) {
     const { actor } = change;
-    for (const watcher of byCard.get(change.taskId) ?? []) {
+    const watchers = byCard.get(change.taskId) ?? [];
+    const confirm = watchers.length === 0 ? null : await confirmFor(userId, change);
+    for (const watcher of watchers) {
       if (actor.kind === 'agent' && actor.sessionId === watcher.sessionId) continue;
       // the asker is sent the answer below, not a second message for the same move
       if (answers.some((a) => a.change === change && a.sessionId === watcher.sessionId)) continue;
@@ -182,19 +204,10 @@ const wake = async (
       if (sights.get(watcher.agentId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
       const line = lineOf(change, watcher, byText(change, names));
-      // the lead a planning session's card was filed for is told how to answer it; the planner
-      // that filed it is not
-      const confirm =
-        change.kind === 'moved' && change.to === 'blocked'
-          ? await confirmationOf(userId, change.taskId)
-          : null;
       own.push(
-        confirm === null || confirm.agentId === watcher.agentId
-          ? line
-          : {
-              ...line,
-              confirm: { planSessionId: confirm.planSessionId, waitsOn: confirm.waitsOn },
-            },
+        confirm?.leads.has(watcher.agentId) === true
+          ? { ...line, confirm: { planSessionId: confirm.planSessionId, waitsOn: confirm.waitsOn } }
+          : line,
       );
       lines.set(watcher.sessionId, own);
     }

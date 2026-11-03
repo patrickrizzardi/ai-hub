@@ -99,19 +99,21 @@ export const unwatchAs = async (
     )
   ).length > 0;
 
-// Ends every watch on a card held by a session of an agent other than `agentId`, inside the
-// caller's transaction (the planning module, when a lead has answered the card it was woken for).
-export const dropWatchesOfOthers = async (
+// Ends the watches on a card held by sessions of the given agents, inside the caller's transaction
+// (the planning module, when a lead has answered the card it was woken for: the watches that wake
+// ended are the lead's, never a third agent's).
+export const dropWatchesOf = async (
   transaction: Transaction,
   userId: number,
   taskId: number,
-  agentId: number,
+  agentIds: ReadonlyArray<number>,
 ): Promise<void> => {
+  if (agentIds.length === 0) return;
   await sequelize.query(
     `DELETE FROM "taskWatches" w USING "sessions" s
       WHERE s."id" = w."watcherSessionId" AND w."userId" = :userId
-        AND w."targetKind" = 'task' AND w."targetId" = :taskId AND s."agentId" <> :agentId`,
-    { replacements: { userId, taskId, agentId }, transaction },
+        AND w."targetKind" = 'task' AND w."targetId" = :taskId AND s."agentId" IN (:agentIds)`,
+    { replacements: { userId, taskId, agentIds: [...agentIds] }, transaction },
   );
 };
 

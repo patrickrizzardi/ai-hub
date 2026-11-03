@@ -393,22 +393,25 @@ export const ownerDecision = async (write: Write, taskId: number): Promise<Owner
 
 // Moves a card the planning module filed to done or cancelled once its decision is taken in, as the
 // hub, unless it is done or cancelled already. Inside the caller's write; the card is locked first.
+// Answers the status the card has afterwards (null when it is gone).
 export const closeFiled = async (
   write: Write,
   taskId: number,
   note: string,
   to: 'done' | 'cancelled',
-): Promise<void> => {
+): Promise<TaskStatus | null> => {
   const task = await Task.findOne({
     where: { id: taskId, userId: write.userId },
     transaction: write.transaction,
     lock: write.transaction.LOCK.UPDATE,
   });
-  if (task === null || task.status === 'done' || task.status === 'cancelled') return;
+  if (task === null) return null;
+  if (task.status === 'done' || task.status === 'cancelled') return task.status;
   const { taskDependencyGate: gate } = await hubSettings();
   const from = task.status;
   await setStatus(write, task, { to, actor: { kind: 'hub' }, note });
   await applySideEffects(write, task, from, gate);
+  return task.status;
 };
 
 /*

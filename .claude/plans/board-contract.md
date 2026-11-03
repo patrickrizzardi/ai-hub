@@ -14,7 +14,7 @@ The order of the flow, used by the dependency gate: backlog < queued < inProgres
 inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
 dependency.
 
-## Tables (migrations 52, 54, 62, 64 and 66)
+## Tables (migrations 52, 54, 62, 64, 66 and 67)
 
 All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
 keys, as in migration 50.
@@ -55,6 +55,11 @@ array, default `[]`), `budgetMinutes` and `budgetCostUsd` (null, not negative).
 - `highRisk` (bool, default false) and `highRiskReason` (text, null unless high-risk; migration
   66): a passing check run on a high-risk card still waits on the owner's approval. A plan's commit
   sets it on a card that carries out an R5 item; a lead of the assignee or the owner changes it
+- `planSessionId` (null, SET NULL; migration 67): the planning session that filed this card as a
+  confirmation for its leader. Written by the hub when it files the card, never by a request; it
+  alone tells a session's own cards from others on its plan when the session is abandoned. A card
+  written to a plan takes a key-share lock on the plan's row, which an abandon's FOR UPDATE waits
+  for
 - `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
 
 **taskChecks** (migration 66): `id`, `userId`, `taskId` (CASCADE), `kind` (`command` | `human`),
