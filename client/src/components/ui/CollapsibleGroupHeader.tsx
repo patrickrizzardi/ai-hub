@@ -62,7 +62,7 @@ export const CollapsibleGroupHeader = ({
     <div
       role="row"
       onClick={() => onOpenChange(!open)}
-      className="grid h-group-head cursor-pointer grid-cols-[16px_auto_auto_1fr_52px_14px] items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none"
+      className="grid h-group-head cursor-pointer grid-cols-[16px_auto_auto_minmax(0,1fr)_52px_14px] items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none"
     >
       <span className="grid place-items-center" onClick={stop}>
         {checked === undefined
@@ -84,8 +84,10 @@ export const CollapsibleGroupHeader = ({
           <b className={cx('font-semibold', muted && 'text-dim')}>{label}</b>
         </Tooltip>
       )}
-      <span className="font-mono text-micro font-medium text-faint">{source}</span>
-      <span className="text-small text-faint">{count}</span>
+      <span className="font-mono text-micro font-medium whitespace-nowrap text-faint">
+        {source}
+      </span>
+      <span className="truncate text-small leading-[1.3] text-faint">{count}</span>
       <span className="text-right font-mono text-small text-dim">{total}</span>
       <button
         type="button"

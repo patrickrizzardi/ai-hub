@@ -360,8 +360,9 @@ export const viaRoleOf = (
 /*
  * The database side. loadLibrary reads everything the resolver needs in five queries; rules and
  * runbooks are cheap rows, and the user's whole library is what every answer above is about. The
- * library is the global items only: a project item is never attached, so it is in no agent's tabs,
- * totals, role impact or bulk review, and reaches sessions through reachesSession alone.
+ * library is the global items only: a project item is never attached, so it is in no attachment
+ * list, total, role impact or bulk review built here, and reaches sessions through reachesSession
+ * alone. (The agent page shows it in a locked "In <project>" group, drawn from the Library's lists.)
  */
 export const loadLibrary = async (userId: number, transaction?: Transaction): Promise<Library> => {
   const options = transaction === undefined ? {} : { transaction };
