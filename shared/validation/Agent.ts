@@ -2,7 +2,14 @@ import type { Optional } from '../utils/Optional';
 import * as v from 'valibot';
 import { normalizeMarkdown } from '../utils/libraryText';
 import { AgentBoardGrantsSchema, boardScopes, taskStatuses, watchKinds } from './Board';
-import { claudeEffort, claudeModel, claudeTools, hubTools } from './Claude';
+import {
+  claudeEffort,
+  claudeModel,
+  claudeTools,
+  hubTools,
+  isRetiredHubTool,
+  retiredHubTools,
+} from './Claude';
 import { ContextBreakdownSchema } from './ContextBreakdown';
 import { AgentRuleSectionSchema, AgentRunbookSectionSchema } from './AgentLibrary';
 import { IdListSchema, overlaps } from './IdList';
@@ -45,7 +52,17 @@ export const AgentSchema = v.object({
 // (server/modules/org/reach.ts grantedHubTools), and its board settings add the board tools they
 // need (Board.ts boardHeldTools).
 export const AgentToolsSchema = v.pipe(
-  v.array(v.picklist([...claudeTools, ...hubTools])),
+  v.array(
+    v.pipe(
+      v.string(),
+      v.check(
+        (name) => !isRetiredHubTool(name),
+        (issue) =>
+          `${String(issue.input)} was retired; use ${retiredHubTools[String(issue.input)] ?? 'its replacement'}`,
+      ),
+      v.picklist([...claudeTools, ...hubTools]),
+    ),
+  ),
   // plain string order, not localeCompare: the canonical list must not depend on the locale
   v.transform((tools) => [...new Set(tools)].sort((a, b) => (a < b ? -1 : 1))),
 );

@@ -264,8 +264,12 @@ one of these holds:
 | `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles); done on a carded card runs it |
 | `update_task`       | Fields (trigger included, all four kinds; checks and highRisk as a lead only), plus todo add, tick and reorder     |
 | `create_task`       | A new card (backlog by default)                                                                                    |
-| `create_plan`       | A light plan row                                                                                                   |
 | `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                         |
+
+No board tool writes a plan: an agent's plan comes only from the guided planning tools (`plan_start`
+and the questions after it), and the owner's plans from REST. The old `create_plan` tool is retired;
+a stored tool list that still names it is read without it, and a write naming it is refused with
+that pointer.
 
 Tools act as the caller (`HubContext`). A version is not required from agents, and the tool reads
 the latest row inside the locked write, with one exception: `update_task` with `notes` requires the

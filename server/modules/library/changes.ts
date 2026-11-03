@@ -7,6 +7,7 @@ import {
   LibraryChangeQuerySchema,
   LibraryChangeReasonSchema,
   LibraryChangeRejectSchema,
+  readableChangeFields,
 } from '../../../shared/validation/LibraryChange';
 import type {
   LibraryChangeDetail,
@@ -197,7 +198,11 @@ const detailRow = async (userId: number, id: number): Promise<DetailRow> => {
     { replacements: { userId, id }, type: QueryTypes.SELECT },
   );
   if (row === undefined) throw new LibraryError('No such change', 'notFound');
-  return row;
+  return {
+    ...row,
+    base: readableChangeFields(row.base),
+    proposed: readableChangeFields(row.proposed),
+  };
 };
 
 const findEntry = async (userId: number, id: number): Promise<LibraryChangeEntry> => {

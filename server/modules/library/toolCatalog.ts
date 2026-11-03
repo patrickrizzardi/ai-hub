@@ -88,11 +88,6 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Board Create Task',
     description: 'Adds a card to the backlog',
   },
-  mcp__hub__create_plan: {
-    category: 'board',
-    label: 'Board Create Plan',
-    description: 'Adds a plan that groups cards',
-  },
   mcp__hub__record_lesson: {
     category: 'board',
     label: 'Board Record Lesson',

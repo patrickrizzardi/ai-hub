@@ -12,7 +12,7 @@ import { consultAgentTool } from './consultAgent';
 import { acceptTaskTool, moveTaskTool } from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
-import { createPlanTool, createTaskTool, updateTaskTool } from './boardWrite';
+import { createTaskTool, updateTaskTool } from './boardWrite';
 import { recordLessonTool, reviewLessonTool } from './lessons';
 import {
   planAnswerTool,
@@ -99,7 +99,6 @@ const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
-  mcp__hub__create_plan: (ops) => asMember(createPlanTool(ops)),
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
@@ -214,7 +213,6 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskMove: notForUse,
       taskUpdate: notForUse,
       taskCreate: notForUse,
-      planCreate: notForUse,
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,

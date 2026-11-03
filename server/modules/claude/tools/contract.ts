@@ -1,6 +1,5 @@
 import type {
   BlockedBy,
-  BoardPlanPageView,
   TaskCreate,
   TaskFields,
   TaskStatus,
@@ -404,11 +403,6 @@ export interface HubOps {
     todos: TodoChanges;
   }) => Promise<{ task: TaskView; todos: Array<TaskTodoView> }>;
   taskCreate: (input: TaskCreate) => Promise<TaskView>;
-  planCreate: (input: {
-    title: string;
-    projectId?: number | null | undefined;
-    body?: string | undefined;
-  }) => Promise<BoardPlanPageView>;
   // records a lesson written by the caller's agent, pending (or parked past the plan's third)
   lessonRecord: (input: {
     class: string;
@@ -480,7 +474,6 @@ export type OpsMadeElsewhere =
   | 'taskMove'
   | 'taskUpdate'
   | 'taskCreate'
-  | 'planCreate'
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'

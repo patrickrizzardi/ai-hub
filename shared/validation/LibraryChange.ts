@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { claudeEffort, claudeModel } from './Claude';
+import { claudeEffort, claudeModel, withoutRetiredTools } from './Claude';
 import { OrgEditsSchema, OrgShapeSchema } from './Org';
 import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
@@ -135,6 +135,13 @@ export const OrgProposedFieldsSchema = v.object({
 
 export type OrgChartFields = v.InferOutput<typeof OrgChartFieldsSchema>;
 export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
+
+// The fields of a stored change as they are read: an agent's tool list without the hub tools that
+// were retired since the change was made (Claude.ts retiredHubTools). The stored row is not touched.
+export const readableChangeFields = <T>(fields: T): T =>
+  typeof fields === 'object' && fields !== null && 'tools' in fields && Array.isArray(fields.tools)
+    ? { ...fields, tools: withoutRetiredTools(fields.tools as Array<string>) }
+    : fields;
 
 export type LibraryChangeFields =
   | AgentChangeFields

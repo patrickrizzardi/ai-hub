@@ -36,7 +36,7 @@ export const claudeTools = [
  * for the org chart's seats and lines,
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
- * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan, watch,
+ * (read_board, read_task, accept_task, move_task, update_task, create_task, watch,
  * unwatch), record and review after action review lessons (record_lesson, review_lesson;
  * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
  * plan_defer, plan_revisit, plan_abandon, plan_status; server/modules/planning/). Each
@@ -52,7 +52,6 @@ export const hubTools = [
   'mcp__hub__ask_agent',
   'mcp__hub__change_project',
   'mcp__hub__consult_agent',
-  'mcp__hub__create_plan',
   'mcp__hub__create_task',
   'mcp__hub__delete_agent',
   'mcp__hub__delete_role',
@@ -106,7 +105,6 @@ export const isHubTool = (name: string): name is HubToolName =>
 export const attachedHubTools = [
   'mcp__hub__accept_task',
   'mcp__hub__change_project',
-  'mcp__hub__create_plan',
   'mcp__hub__create_task',
   'mcp__hub__delete_agent',
   'mcp__hub__delete_role',
@@ -139,6 +137,22 @@ export const attachedHubTools = [
   'mcp__hub__write_rule',
   'mcp__hub__write_runbook',
 ] as const satisfies ReadonlyArray<HubToolName>;
+
+/*
+ * Hub tools that were removed, by stored name, with what replaces each. A tool list saved before the
+ * removal (an agent row, a pending library change, a change's history snapshot) may still name one:
+ * reads drop it (withoutRetiredTools) so it is never served, counted or mistaken for an SDK tool,
+ * and a write naming one is refused with the replacement (AgentToolsSchema).
+ */
+export const retiredHubTools: Readonly<Record<string, string>> = {
+  mcp__hub__create_plan:
+    'plan_start (the guided planning tool: plan_start, then plan_answer, is the only way an agent writes a plan)',
+};
+
+export const isRetiredHubTool = (name: string): boolean => Object.hasOwn(retiredHubTools, name);
+
+export const withoutRetiredTools = (tools: ReadonlyArray<string>): Array<string> =>
+  tools.filter((name) => !isRetiredHubTool(name));
 
 export const isAttachedHubTool = (name: string): boolean =>
   (attachedHubTools as ReadonlyArray<string>).includes(name);
