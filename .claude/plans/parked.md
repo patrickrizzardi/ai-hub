@@ -1738,3 +1738,28 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   transcript seen labelling a carried message with the wrong sender, a new check that trusts a
   stored row's sender, or the next change to how `releaseDeliveries` or an interrupt builds a
   turn's first message.
+
+## Planning engine review notes
+
+- **What** — Notes from the four sequence-engine review rounds, none a blocker:
+  `findOwnerQuote` answers yes or no on whether a phrase of three or more words appears in any of the
+  owner's sessions, including ones the agent can't see; `findOwn` scopes plan sessions by user and
+  agent, not run, so a second run of the same agent in another project checks R4 paths and files the
+  approval card against its own run's project; the run's project lookup is written three times
+  (`planning/sessions.ts`, `finish.ts`, `checks.ts`) and stored JSON is cast (`as StoredIntent`,
+  `as StoredOverlap`, `as StoredCommand`) where neighbours `v.parse`; `answeredIn` is repeated in
+  `planning/rapid.ts` to dodge an import cycle; the O1 overlap flags are read outside the answer's
+  transaction, so a plan created in that window goes unflagged until the next read; `leadDecision`
+  reads who leads at decision time, not at filing, so an org edit in between can flip it; the hub's
+  auto-queue history line credits the hub when an editor removed the last dependency; changing the
+  dependency-gate setting doesn't re-check cards already waiting; `pathsOverlap` doesn't collapse
+  `a//b`; `boardWake.ts` `wakePlanWatchers` runs `planWatchers` and `heldPlanners` in one
+  `Promise.all`, so a failure in either drops both; `plan-tools.test.ts` ~698 says the run "watches
+  the plan it waited on" (it no longer does) and pins no negative case (a card change in a held plan
+  wakes nothing; a committed or abandoned session isn't woken).
+- **Why deferred** — None ships wrong or breaks the build; each was graded should-fix or minor, and
+  the delivery rule keeps notes out of fix rounds.
+- **Cost later** — Small each; the run-scoping one files a card in the wrong project if an agent
+  plans from two projects at once.
+- **Trigger** — The next edit to `server/modules/planning/`, an agent planning across two projects,
+  or the smoke test hitting any of them.
