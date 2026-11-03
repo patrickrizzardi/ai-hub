@@ -7,13 +7,13 @@ nothing under `server/` changed.
 
 - Script: a Bun file that replicates `sandboxArgs` in `server/modules/claude/confine.ts` exactly
   (`--unshare-all --share-net --unshare-user --disable-userns --die-with-parent --new-session
-  --cap-drop ALL`, `/usr` and `/etc` read-only, fresh `/proc` and `/dev`, fresh per-run HOME bound at
+--cap-drop ALL`, `/usr` and `/etc` read-only, fresh `/proc` and `/dev`, fresh per-run HOME bound at
   `/home/bun` and `/tmp`, project bound at its own path, `--remount-ro /`, `--chdir`), with the
   Claude CLI replaced by `/bin/sh -c <command>`. It spawns with `Bun.spawn(['bwrap', ...], { env,
-  stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout, killSignal: 'SIGKILL' })`, the same
+stdin: 'ignore', stdout: 'pipe', stderr: 'pipe', timeout, killSignal: 'SIGKILL' })`, the same
   shape as `git.ts` `run`, reading both streams into a capped tail.
 - Command: `docker compose --env-file .env --env-file .env.worktree run --rm -T --no-deps -v
-  <scratch>/spike:/spike:ro server bun /spike/spike.ts` (project `planning-tool-bbe2cf67`; the
+<scratch>/spike:/spike:ro server bun /spike/spike.ts` (project `planning-tool-bbe2cf67`; the
   running `server` service was not touched, no other compose project or database was touched).
   `run` uses the `server` service definition, so it carried the service's `security_opt` (seccomp,
   apparmor, systempaths) and the hub's full environment, secrets included.
@@ -51,7 +51,7 @@ bwrap start-up is not a cost worth budgeting.
 Predicted tests need a writable bind. Actual: not for `bun test` itself; only for tests that write.
 
 - Fixture with `pass.test.ts` and `fail.test.ts`, no dependencies, `package.json` with `"test":
-  "bun test"`. `bun test pass.test.ts`: `exit=0`, `1 pass 0 fail`. `bun test fail.test.ts`: `exit=1`,
+"bun test"`. `bun test pass.test.ts`: `exit=0`, `1 pass 0 fail`. `bun test fail.test.ts`: `exit=1`,
   `Expected: 3 Received: 2`, `1 fail`. Identical results with the project bound read-write and
   read-only. `bun run test pass.test.ts` (package script) read-only: `exit=0`.
 - A test that writes a file into the project (`writeFileSync('out.txt', ...)`): read-only bind gives
