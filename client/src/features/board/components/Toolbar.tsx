@@ -1,5 +1,4 @@
 import type { TaskView } from '@shared/validation/Board';
-import { taskStatuses } from '@shared/validation/Board';
 import type { ReactElement } from 'react';
 
 import { Button } from '@/components/ui/Button';
@@ -7,9 +6,8 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { cx } from '@/lib/cx';
 import { isWaiting } from '@/lib/cards';
 
-import { cardNumber, planProgress } from '../logic/model';
-import type { BoardData } from './BoardContext';
-import { AgentMark, statusStyle } from './Atoms';
+import { cardNumber } from '../logic/model';
+import { AgentMark } from './Atoms';
 import { BoardIcon } from './BoardIcon';
 
 export interface AgentChip {
@@ -103,46 +101,6 @@ export const AgentFilter = ({
     />
   </div>
 );
-
-/** One bar per plan: how many of its cards are done, and where the rest stand. */
-export const PlanStrip = ({ data }: { readonly data: BoardData }): ReactElement => {
-  const progress = planProgress(data.plans, data.tasks);
-  return (
-    <div className="flex gap-2" aria-label="Plans">
-      <div className="grid flex-[0_0_92px] content-center rounded-control bg-surface px-2.5 py-2 text-small text-dim ring-1 ring-line-strong ring-inset">
-        All plans
-      </div>
-      {progress.map(({ plan, cards, done, total }) => (
-        <div
-          key={plan.id}
-          className="grid min-w-0 flex-1 gap-1.5 rounded-control bg-surface px-2.5 py-2 ring-1 ring-line-strong ring-inset"
-        >
-          <div className="flex justify-between gap-2 text-label font-medium">
-            <span className="overflow-hidden text-ellipsis whitespace-nowrap">{plan.title}</span>
-            <span className="font-mono text-meta leading-[1.4] whitespace-nowrap text-faint">
-              {done}/{total} done
-            </span>
-          </div>
-          <div
-            className="flex h-[5px] gap-px overflow-hidden rounded-[2px] bg-hover"
-            aria-hidden="true"
-          >
-            {taskStatuses.map((status) => {
-              const count = cards.filter((card) => card.status === status).length;
-              return count === 0 ? null : (
-                <i
-                  key={status}
-                  className="block bg-(--c)"
-                  style={{ ...statusStyle(status), flex: count }}
-                />
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-};
 
 /** The amber strip over the board while cards wait on Patrick: how many, the first's ask, and a way in. */
 export const AttentionBanner = ({

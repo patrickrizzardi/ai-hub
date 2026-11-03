@@ -16,7 +16,6 @@ import { chainOf, groupOf, indexOf, lanesOf } from './logic/model';
 import type { BoardScope } from './logic/state';
 import type { CardDrafts } from './useCardDrafts';
 import { useCardDrafts } from './useCardDrafts';
-import { useIsPhone } from './useIsPhone';
 
 export interface LaneView {
   readonly lane: Lane;
@@ -24,9 +23,19 @@ export interface LaneView {
   readonly noProject: boolean;
 }
 
+/** Which card is open, and whether the closed list is: the address on /board, local state elsewhere. */
+export interface CardSelection {
+  readonly cardId: number | null;
+  readonly closedOpen: boolean;
+  /** Changes the parts named; a part left out keeps its value. */
+  readonly show: (change: { readonly card?: number | null; readonly closed?: boolean }) => void;
+}
+
 export interface BoardPageModel {
-  readonly scope: BoardScope | null;
-  readonly phone: boolean;
+  /** The global board (`all`) or one project's (`project`). */
+  readonly scope: BoardScope;
+  /** One group at a time with the card in a sheet, rather than six columns with a side panel. */
+  readonly list: boolean;
   readonly loading: boolean;
   readonly failure: string | null;
   readonly projects: ReadonlyArray<Project>;
@@ -49,7 +58,8 @@ export interface BoardPageModel {
   /** What was typed on each card and not sent, kept while another card is open. */
   readonly drafts: CardDrafts;
   readonly chain: Chain | null;
-  readonly setScope: (next: 'project' | 'all', projectId?: number) => void;
+  /** The project a new card gets; null on the global board, where the composer asks. */
+  readonly newCardProject: number | null;
   readonly open: (id: number) => void;
   readonly close: () => void;
   readonly openClosed: () => void;
@@ -63,36 +73,63 @@ export interface BoardPageModel {
   readonly created: (id: number) => void;
 }
 
-/** Which board the address asks for: the global one, one project's, or (by default) the first project's. */
-const scopeFromParams = (
-  params: URLSearchParams,
-  projects: ReadonlyArray<Project> | undefined,
-  projectsFailed: boolean,
-): BoardScope | null => {
-  const project = Number(params.get('project'));
-  if (params.get('scope') === 'all') {
-    return { kind: 'all' };
-  }
-  if (Number.isInteger(project) && project > 0) {
-    return { kind: 'project', projectId: project };
-  }
-  // a link to one card (from the Inbox) may point into any project: the global board holds them all
-  if (params.get('card') !== null || projectsFailed) {
-    return { kind: 'all' };
-  }
-  const first = projects?.[0];
-  if (projects === undefined) {
-    return null;
-  }
-  return first === undefined ? { kind: 'all' } : { kind: 'project', projectId: first.id };
+/** The open card and the closed list in the address (`?card=<id>`, `?closed=1`), so a link opens a card. */
+export const useAddressSelection = (): CardSelection => {
+  const [params, setParams] = useSearchParams();
+  const card = Number(params.get('card'));
+  return {
+    cardId: Number.isInteger(card) && card > 0 ? card : null,
+    closedOpen: params.get('closed') === '1',
+    show: (change) =>
+      setParams(
+        (held) => {
+          const next = new URLSearchParams(held);
+          if (change.card !== undefined) {
+            if (change.card === null) {
+              next.delete('card');
+            } else {
+              next.set('card', String(change.card));
+            }
+          }
+          if (change.closed !== undefined) {
+            if (change.closed) {
+              next.set('closed', '1');
+            } else {
+              next.delete('closed');
+            }
+          }
+          return next;
+        },
+        { replace: true },
+      ),
+  };
+};
+
+/**
+ * The open card and the closed list held in the component, for a board embedded in another page:
+ * that page owns its address, and a board writing `?card=` into it would collide with its own.
+ */
+export const useLocalSelection = (): CardSelection => {
+  const [held, setHeld] = useState<{ cardId: number | null; closedOpen: boolean }>({
+    cardId: null,
+    closedOpen: false,
+  });
+  return {
+    ...held,
+    show: (change) =>
+      setHeld((prev) => ({
+        cardId: change.card === undefined ? prev.cardId : change.card,
+        closedOpen: change.closed ?? prev.closedOpen,
+      })),
+  };
 };
 
 const laneViews = (
-  scope: BoardScope | null,
+  scope: BoardScope,
   visible: ReadonlyArray<TaskView>,
   projects: ReadonlyArray<Project>,
 ): Array<LaneView> => {
-  if (scope?.kind !== 'all') {
+  if (scope.kind !== 'all') {
     return [{ lane: { projectId: null, cards: [...visible] }, title: null, noProject: false }];
   }
   return lanesOf(
@@ -109,17 +146,23 @@ const laneViews = (
   }));
 };
 
-/** Everything the board page reads and does: the address, the board, the filters and what is open. */
-export const useBoardPage = (): BoardPageModel => {
+/**
+ * Everything a board reads and does: its cards, kept live over the socket, the filters and what is
+ * open. The global board at /board and one project's board on the project page both run on it;
+ * `scope` says which cards, `selection` where the open card is kept, and `list` whether the board is
+ * drawn one group at a time (a phone, or a narrow column), where cards are not dragged.
+ */
+export const useBoardPage = (
+  scope: BoardScope,
+  selection: CardSelection,
+  list: boolean,
+): BoardPageModel => {
   useBoardSocket();
-  const [params, setParams] = useSearchParams();
   const projectsQuery = useProjects();
   const agentsQuery = useAgents();
   const gate = useDependencyGate();
-  const phone = useIsPhone();
   const drafts = useCardDrafts();
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
-  const scope = scopeFromParams(params, projectsQuery.data, projectsQuery.isError);
   const board = useBoard(scope);
 
   const [agentId, setAgentId] = useState<number | null>(null);
@@ -151,9 +194,7 @@ export const useBoardPage = (): BoardPageModel => {
       agentId === null ? data.tasks : data.tasks.filter((task) => task.assignedAgentId === agentId),
     [data.tasks, agentId],
   );
-  const cardParam = Number(params.get('card'));
-  const selected = data.cards.get(cardParam) ?? null;
-  const closedOpen = params.get('closed') === '1';
+  const selected = selection.cardId === null ? null : (data.cards.get(selection.cardId) ?? null);
   const chain = useMemo(() => {
     const found = selected === null ? null : chainOf(selected.id, data.tasks);
     return found !== null && found.up.size + found.down.size > 0 ? found : null;
@@ -167,28 +208,6 @@ export const useBoardPage = (): BoardPageModel => {
     return (): void => clearTimeout(timer);
   }, [freshId]);
 
-  const edit = (change: Record<string, string | null>, replace = true): void =>
-    setParams(
-      (held) => {
-        const next = new URLSearchParams(held);
-        for (const [key, value] of Object.entries(change)) {
-          if (value === null) {
-            next.delete(key);
-          } else {
-            next.set(key, value);
-          }
-        }
-        return next;
-      },
-      { replace },
-    );
-
-  // opening a card writes the board it is on into the address, so a default never changes under it
-  const scopeParams = (): Record<string, string | null> =>
-    scope?.kind === 'project'
-      ? { project: String(scope.projectId), scope: null }
-      : { scope: 'all', project: null };
-
   const open = (id: number): void => {
     const card = data.cards.get(id);
     setIntent({ key: `open:${id}`, intent: null });
@@ -196,14 +215,14 @@ export const useBoardPage = (): BoardPageModel => {
       setGroupKey(groupOf(card.status).key);
     }
     setNewCardOpen(false);
-    edit({ card: String(id), closed: null, ...scopeParams() });
+    selection.show({ card: id, closed: false });
   };
 
   const model: Omit<BoardPageModel, 'ui'> = {
     drafts,
     scope,
-    phone,
-    loading: scope === null || board.isPending,
+    list,
+    loading: board.isPending,
     failure:
       board.data === undefined && board.error !== null
         ? describeFailure(board.error).message
@@ -214,7 +233,7 @@ export const useBoardPage = (): BoardPageModel => {
     visible,
     lanes: laneViews(scope, visible, projects),
     selected,
-    closedOpen,
+    closedOpen: selection.closedOpen,
     waitingCount: data.tasks.filter(isWaiting).length,
     agentId,
     linksMode,
@@ -224,16 +243,10 @@ export const useBoardPage = (): BoardPageModel => {
     filterOpen,
     intent,
     chain,
-    setScope: (next, projectId) =>
-      edit(
-        next === 'all'
-          ? { scope: 'all', project: null }
-          : { scope: null, project: String(projectId ?? projects[0]?.id ?? '') },
-        false,
-      ),
+    newCardProject: scope.kind === 'project' ? scope.projectId : null,
     open,
-    close: () => edit({ card: null, closed: null }),
-    openClosed: () => edit({ closed: '1' }),
+    close: () => selection.show({ card: null, closed: false }),
+    openClosed: () => selection.show({ closed: true }),
     setAgentId,
     setLinksMode,
     setCompose,
@@ -253,7 +266,7 @@ export const useBoardPage = (): BoardPageModel => {
       setIntent({ key: `drop:${card.id}:${Date.now()}`, intent: asked });
       setFreshId(card.id);
       setNewCardOpen(false);
-      edit({ card: String(card.id), closed: null, ...scopeParams() });
+      selection.show({ card: card.id, closed: false });
     },
     created: (id) => {
       setCompose(null);
@@ -270,7 +283,7 @@ export const useBoardPage = (): BoardPageModel => {
       chain,
       freshId,
       draggingId,
-      canDrag: !phone,
+      canDrag: !list,
       onOpen: open,
       onDragStart: setDraggingId,
       onDragEnd: () => setDraggingId(null),

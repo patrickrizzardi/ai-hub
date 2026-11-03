@@ -15,7 +15,8 @@ import type { RunState } from './sessionTrees';
 import type { Running, RunningSession } from './useRunning';
 import { pathTo } from './useRunning';
 
-const stateTones: Record<RunState, 'accent' | 'warn' | 'teal' | 'neutral' | 'ok'> = {
+/** The badge tone each state's name is shown in. */
+export const stateTones: Record<RunState, 'accent' | 'warn' | 'teal' | 'neutral' | 'ok'> = {
   run: 'accent',
   need: 'warn',
   wait: 'teal',

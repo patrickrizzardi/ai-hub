@@ -28,8 +28,11 @@ interface RunningViewProps {
   readonly projectId?: number;
 }
 
-/* The canvas, or the spinner and the error that stand in for it while the sessions load or fail to. */
-const Body = ({
+/**
+ * The canvas, or the spinner and the error that stand in for it while the sessions load or fail
+ * to. The Projects page draws its project's chart with it too.
+ */
+export const RunningBody = ({
   running,
   ...canvas
 }: Omit<ComponentProps<typeof RunningCanvas>, 'running'> & {
@@ -111,7 +114,7 @@ export const RunningView = ({
         <Panel tone="work" aria-label="Running sessions">
           <LineLegend hint="Click a session to trace its path back to the start" />
           <div className="relative min-h-0 flex-1">
-            <Body
+            <RunningBody
               running={running}
               selectedId={selectedId}
               onSelect={setPicked}

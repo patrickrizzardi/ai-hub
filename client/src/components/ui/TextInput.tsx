@@ -17,6 +17,8 @@ export const TextInput = ({
       fieldSurface,
       'w-full border-0 px-3 py-[9px] text-body leading-normal outline-none',
       'placeholder:text-faint disabled:opacity-40',
+      // a value the form refuses keeps a red edge, focused or not
+      'aria-invalid:ring-crit!',
       className,
     )}
     {...rest}

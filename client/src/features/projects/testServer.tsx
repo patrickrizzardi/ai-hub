@@ -1,0 +1,254 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { useState } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
+
+import { TooltipProvider } from '@/components/ui/Tooltip';
+import type { TaskView } from '@shared/validation/Board';
+
+import type { SocketLike, Transport } from '../library/api/http';
+import { TransportProvider } from '../library/api/http';
+import type { AgentDetailView, Project } from '../library/api/types';
+import type { Recorded } from '../library/testServer';
+import { fakeServer, makeLibrary } from '../library/testServer';
+import { ProjectsPage } from './ProjectsPage';
+
+/*
+ * A small in-memory hub for the Projects page's flow tests. The network is mocked at the HTTP
+ * boundary: the injected fetch answers the project routes the way server/transport/http/projects.ts
+ * does (a GitHub project answers 'cloning' and finishes later; a local one is 'ready' at once),
+ * hands everything else to the Library's test server, and records every request. The sockets are
+ * stand-ins the test pushes "row updated" frames through.
+ *
+ * The right column's reads are answered too: GET /board?project=<id> with the seeded cards of that
+ * project, and an agent's detail with its runbooks attached by hand (the Library's test server
+ * groups only rules).
+ */
+
+type Library = ReturnType<typeof makeLibrary>;
+
+export interface ProjectsSeed {
+  /** Changes the Library's seeded agents, rules, runbooks and projects before the page reads them. */
+  readonly library?: (library: Library) => void;
+  /** The board's cards, of any project. */
+  readonly tasks?: ReadonlyArray<TaskView>;
+}
+
+export interface ProjectsServer {
+  readonly transport: Transport;
+  readonly requests: Array<Recorded>;
+  /** Every request with this method to this path, in order. */
+  readonly sent: (method: string, path: string) => Array<unknown>;
+  /** The next PUT /agents/bulk is refused with this status and message. */
+  readonly refuseNextBulk: (status: number, message: string) => void;
+  /** The clone of project `id` ends on the hub: the row moves on, a second later than it was. */
+  readonly finishClone: (id: number, status: 'ready' | 'failed', failure?: string) => Project;
+  /** Delivers a project's "row updated" frame to every open socket, as the hub does. */
+  readonly pushProject: (row: Project) => Promise<void>;
+}
+
+const json = (body: unknown, status = 200): Response =>
+  status === 204
+    ? new Response(null, { status })
+    : new Response(JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+      });
+
+/** TanStack Query tells its observers on a zero-delay timer; one more such timer runs after it. */
+const settle = async (): Promise<void> =>
+  new Promise((resolve) => {
+    setTimeout(resolve, 0);
+  });
+
+const later = (stamp: string): string => new Date(Date.parse(stamp) + 1_000).toISOString();
+
+/** An agent's Runbooks tab as the server groups it, for the runbooks it holds by hand. */
+const runbookGroups = (
+  library: Library,
+  agentId: number,
+): AgentDetailView['runbooks']['groups'] => {
+  const held = library.agents.find((agent) => agent.id === agentId)?.runbookIds ?? [];
+  const items = library.runbooks
+    .filter((runbook) => held.includes(runbook.id))
+    .map((runbook) => ({
+      id: runbook.id,
+      name: runbook.name,
+      tokens: runbook.headerTokens,
+      description: runbook.description,
+      attached: true,
+      byHand: true,
+      excluded: false,
+      alsoRoleIds: [],
+    }));
+  return items.length === 0 ? [] : [{ kind: 'hand', role: null, items }];
+};
+
+export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
+  const library = makeLibrary();
+  seed.library?.(library);
+  const tasks = seed.tasks ?? [];
+  const base = fakeServer(library);
+  const { requests } = base;
+  const sockets: Array<SocketLike> = [];
+  let bulkRefusal: { status: number; message: string } | null = null;
+
+  const answer = (method: string, path: string, body: unknown): Response | undefined => {
+    if (method === 'GET' && path === '/sessions') {
+      return json([]);
+    }
+    if (method === 'GET' && path === '/settings') {
+      return json({
+        taskDependencyGate: { value: 'done', source: 'default', stored: null, fallback: 'done' },
+      });
+    }
+    if (method === 'PUT' && path === '/agents/bulk' && bulkRefusal !== null) {
+      const { status, message } = bulkRefusal;
+      bulkRefusal = null;
+      return json({ error: message }, status);
+    }
+    if (method === 'POST' && path === '/projects') {
+      const input = body as { name: string; description: string; githubUrl?: string };
+      const stamp = new Date().toISOString();
+      const created: Project = {
+        id: Math.max(0, ...library.projects.map((project) => project.id)) + 1,
+        accountId: null,
+        name: input.name,
+        description: input.description,
+        githubUrl: input.githubUrl ?? null,
+        workspacePath: `/workspaces/${input.name}`,
+        status: input.githubUrl === undefined ? 'ready' : 'cloning',
+        failure: null,
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      library.projects.push(created);
+      return json(created, 201);
+    }
+    const one = /^\/projects\/(\d+)$/.exec(path);
+    if (method === 'DELETE' && one !== null) {
+      library.projects = library.projects.filter((project) => project.id !== Number(one[1]));
+      return json(null, 204);
+    }
+    return undefined;
+  };
+
+  const transport: Transport = {
+    fetch: async (input, init) => {
+      const url = new URL(input, 'http://localhost');
+      const path = url.pathname.replace(/^\/api\/v1/, '');
+      const method = init?.method ?? 'GET';
+      const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      // like a real network, the answer arrives on a later tick, never during the call
+      await Promise.resolve();
+      if (method === 'GET' && path === '/board') {
+        requests.push({ method, path: `${path}${url.search}`, body });
+        const project = Number(url.searchParams.get('project'));
+        return json({
+          plans: [],
+          tasks: tasks.filter((task) => task.projectId === project),
+          todos: [],
+        });
+      }
+      const agentRead = method === 'GET' ? /^\/agents\/(\d+)$/.exec(path) : null;
+      if (agentRead !== null) {
+        const answered = await base.transport.fetch(input, init);
+        if (!answered.ok) {
+          return answered;
+        }
+        const detail = (await answered.json()) as AgentDetailView;
+        const groups = runbookGroups(library, Number(agentRead[1]));
+        return json({ ...detail, runbooks: { ...detail.runbooks, groups } });
+      }
+      const mine = answer(method, path, body);
+      if (mine === undefined) {
+        return base.transport.fetch(input, init);
+      }
+      requests.push({ method, path, body });
+      return mine;
+    },
+    openSocket: () => {
+      const socket: SocketLike = {
+        onopen: null,
+        onmessage: null,
+        onclose: null,
+        readyState: 1,
+        send: () => undefined,
+        close: () => undefined,
+      };
+      sockets.push(socket);
+      return socket;
+    },
+  };
+
+  return {
+    transport,
+    requests,
+    sent: (method, path) =>
+      requests
+        .filter((request) => request.method === method && request.path === path)
+        .map((request) => request.body),
+    refuseNextBulk: (status, message) => {
+      bulkRefusal = { status, message };
+    },
+    finishClone: (id, status, failure) => {
+      const index = library.projects.findIndex((project) => project.id === id);
+      const held = library.projects[index];
+      if (held === undefined) {
+        throw new Error(`The test server has no project ${id}`);
+      }
+      const done: Project = {
+        ...held,
+        status,
+        failure: failure ?? null,
+        updatedAt: later(held.updatedAt),
+      };
+      library.projects[index] = done;
+      return done;
+    },
+    pushProject: async (row) =>
+      act(async () => {
+        // the pushed row is the stored one whole, its owner included (ProjectSchema)
+        const frame = JSON.stringify({
+          type: 'rowUpdated',
+          kind: 'project',
+          row: { ...row, userId: 1 },
+        });
+        for (const socket of sockets) {
+          socket.onmessage?.({ data: frame } as MessageEvent);
+        }
+        await settle();
+      }),
+  };
+};
+
+/** The Projects page at `entry`, wired to `transport`, with retries off so a failure shows at once. */
+export const ProjectsHarness = ({
+  transport,
+  entry = '/projects',
+}: {
+  readonly transport: Transport;
+  readonly entry?: string;
+}): ReactElement => {
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      }),
+  );
+  return (
+    <QueryClientProvider client={client}>
+      <TooltipProvider>
+        <TransportProvider transport={transport}>
+          <MemoryRouter initialEntries={[entry]}>
+            <Routes>
+              <Route path="/projects" element={<ProjectsPage />} />
+              <Route path="/projects/:projectId" element={<ProjectsPage />} />
+            </Routes>
+          </MemoryRouter>
+        </TransportProvider>
+      </TooltipProvider>
+    </QueryClientProvider>
+  );
+};

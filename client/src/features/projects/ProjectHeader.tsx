@@ -1,0 +1,201 @@
+import type { ReactElement, ReactNode } from 'react';
+import { Link } from 'react-router';
+
+import type { BadgeTone } from '@/components/ui/Badge';
+import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Icon } from '@/components/ui/Icon';
+import { Spinner } from '@/components/ui/Spinner';
+import { Tooltip } from '@/components/ui/Tooltip';
+import { formatAge } from '@/features/org/running/runStates';
+import { SessionGlyph } from '@/features/org/running/SessionGlyph';
+import type { RunState } from '@/features/org/running/sessionTrees';
+import { useNow } from '@/lib/clock';
+import { cx } from '@/lib/cx';
+
+import { projectPlace } from '../library/agent/ProjectsTab';
+import type { Project } from '../library/api/types';
+import type { ProjectActivity } from './projectActivity';
+
+const plural = (count: number, one: string): string => `${count} ${one}${count === 1 ? '' : 's'}`;
+
+/** How the pill reads: its tone, the state its mark shows (null for the clone's spinner) and its words. */
+const pillOf = (
+  project: Project,
+  activity: ProjectActivity,
+  fresh: boolean,
+): { readonly tone: BadgeTone; readonly mark: RunState | null; readonly text: string } => {
+  if (project.status === 'cloning') {
+    return { tone: 'accent', mark: null, text: 'Cloning…' };
+  }
+  if (project.status === 'failed') {
+    return { tone: 'warn', mark: 'stall', text: 'The clone failed' };
+  }
+  if (activity.state === 'need') {
+    return { tone: 'warn', mark: 'need', text: 'Needs you' };
+  }
+  if (activity.state === 'run') {
+    return {
+      tone: 'accent',
+      mark: 'run',
+      text: `Running · ${plural(activity.working, 'session')}`,
+    };
+  }
+  return fresh
+    ? { tone: 'ok', mark: 'done', text: 'Ready' }
+    : { tone: 'neutral', mark: 'idle', text: 'Idle' };
+};
+
+/** The pill beside the name: where the clone is, or what the project's sessions are doing. */
+const StatusPill = ({
+  project,
+  activity,
+  fresh,
+}: {
+  readonly project: Project;
+  readonly activity: ProjectActivity;
+  readonly fresh: boolean;
+}): ReactElement => {
+  const pill = pillOf(project, activity, fresh);
+  return (
+    <Badge tone={pill.tone} role="status">
+      <span aria-hidden="true" className="flex">
+        {pill.mark === null ? <Spinner size={10} /> : <SessionGlyph state={pill.mark} />}
+      </span>
+      {pill.text}
+    </Badge>
+  );
+};
+
+/** A control the hub cannot act on yet: shown disabled, with why on hover and focus. */
+const NotYet = ({
+  tip,
+  children,
+}: {
+  readonly tip: string;
+  readonly children: ReactElement;
+}): ReactElement => (
+  <Tooltip content={tip}>
+    {/* a disabled button takes no pointer or focus, so the wrapper carries the tooltip */}
+    <span tabIndex={0} className="inline-flex rounded-control">
+      {children}
+    </span>
+  </Tooltip>
+);
+
+const Stat = ({
+  label,
+  tip,
+  warn = false,
+  children,
+}: {
+  readonly label: string;
+  readonly tip?: string;
+  readonly warn?: boolean;
+  readonly children: ReactNode;
+}): ReactElement => {
+  const body = (
+    <div className="grid min-w-[84px] gap-1 max-[520px]:min-w-[70px]">
+      <small className="text-small leading-none text-dim">{label}</small>
+      <b
+        className={cx(
+          'font-mono text-body leading-none font-semibold tabular-nums',
+          warn && 'text-warn',
+        )}
+      >
+        {children}
+      </b>
+    </div>
+  );
+  return tip === undefined ? body : <Tooltip content={tip}>{body}</Tooltip>;
+};
+
+interface ProjectHeaderProps {
+  readonly project: Project;
+  readonly activity: ProjectActivity;
+  /** Created on this visit and finished cloning: the pill says Ready until something runs. */
+  readonly fresh: boolean;
+  /** Opens the lead chat under the org flow and puts the cursor in its message box. */
+  readonly onTalkToLead: () => void;
+}
+
+/**
+ * The selected project's header: its name, where its clone stands or what its sessions are doing,
+ * where it lives, the way to its sessions, its description and the live counts.
+ */
+export const ProjectHeader = ({
+  project,
+  activity,
+  fresh,
+  onTalkToLead,
+}: ProjectHeaderProps): ReactElement => {
+  const now = useNow();
+  const ready = project.status === 'ready';
+  return (
+    <div className="grid flex-none gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 pb-[11px] max-[520px]:px-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <h1 className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]">
+          {project.name}
+        </h1>
+        <StatusPill project={project} activity={activity} fresh={fresh} />
+        <span className="min-w-0 truncate font-mono text-small leading-[1.3] text-dim">
+          {projectPlace(project)}
+        </span>
+        <span className="flex-1" />
+        <Tooltip content="Every session, on the Sessions page. The count is this project’s sessions shown in its run tree.">
+          <Link
+            to="/sessions"
+            className="inline-flex items-center gap-1.5 rounded-control p-2 text-ui leading-none font-medium whitespace-nowrap text-dim no-underline hover:bg-surface-2 hover:text-fg focus-visible:bg-surface-2 focus-visible:text-fg focus-visible:outline-none"
+          >
+            <Icon name="session" size={15} />
+            Sessions
+            <em className="rounded-chip bg-surface-2 px-1.5 py-0.5 font-mono text-micro leading-none font-medium text-dim not-italic">
+              {activity.sessions}
+            </em>
+          </Link>
+        </Tooltip>
+        <NotYet tip="The hub has no Editor yet, so a project cannot be opened in one.">
+          <Button variant="secondary" disabled>
+            Open in Editor
+          </Button>
+        </NotYet>
+        {ready ? (
+          <Tooltip content="Opens the chat with the project lead under the org flow. With no lead yet, your first message there starts one.">
+            <Button className="gap-[7px]" onClick={onTalkToLead}>
+              <Icon name="chat" size={15} />
+              Talk to lead
+            </Button>
+          </Tooltip>
+        ) : (
+          <NotYet tip="Available when the workspace is ready">
+            <Button disabled className="gap-[7px]">
+              <Icon name="chat" size={15} />
+              Talk to lead
+            </Button>
+          </NotYet>
+        )}
+      </div>
+      {project.description === '' ? null : (
+        <p className="m-0 text-ui leading-[1.4] text-dim">{project.description}</p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-7 gap-y-1.5 max-[1360px]:gap-x-5">
+        <Stat
+          label="Running now"
+          tip="Sessions in this project working now, or waiting on an agent they dispatched"
+        >
+          {activity.working}
+        </Stat>
+        <Stat
+          label="Need a look"
+          tip="Sessions waiting for your answer, failed or stalled"
+          warn={activity.attention > 0}
+        >
+          {activity.attention}
+        </Stat>
+        <Stat label="Lead working for" tip="How long the project lead's current run has been going">
+          {activity.leadSince === null ? 'none' : formatAge(now - Date.parse(activity.leadSince))}
+        </Stat>
+      </div>
+    </div>
+  );
+};

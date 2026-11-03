@@ -11,20 +11,34 @@ interface FieldProps {
   readonly aside?: ReactNode;
   /** What the field means, for a label that could be read two ways (such as "Roles"). */
   readonly labelTip?: string;
+  /** A field that may be left empty: a faint "optional" follows the label. */
+  readonly optional?: boolean;
 }
 
 /** A label above one control; the mockup's `.fld`. Labels are sentence case. */
-export const Field = ({ label, children, aside, labelTip }: FieldProps): ReactElement => {
+export const Field = ({
+  label,
+  children,
+  aside,
+  labelTip,
+  optional = false,
+}: FieldProps): ReactElement => {
   const controlId = useId();
+  const text = (
+    <>
+      {label}
+      {optional ? <span className="ml-1 font-normal text-faint">optional</span> : null}
+    </>
+  );
   return (
     <div className="grid gap-[7px]">
       <div className="flex items-center gap-2.5 text-label font-medium text-dim">
         {labelTip === undefined ? (
-          <label htmlFor={controlId}>{label}</label>
+          <label htmlFor={controlId}>{text}</label>
         ) : (
           <Tooltip content={labelTip}>
             <label htmlFor={controlId} className="cursor-help">
-              {label}
+              {text}
             </label>
           </Tooltip>
         )}

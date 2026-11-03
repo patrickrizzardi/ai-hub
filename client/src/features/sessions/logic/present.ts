@@ -119,7 +119,7 @@ export const previewOf = (text: string): string => {
 
 /** The tree's rows, parent first, with each one's depth below the session the pane is rooted at. */
 export const treeNodes = (
-  tree: ReadonlyArray<SessionTreeEntry>,
+  tree: ReadonlyArray<SessionView>,
   now: number,
   nameOf: (session: SessionView) => string,
   liveOf: (id: string) => LiveSession | undefined,

@@ -20,16 +20,13 @@ import { applyBoardPush, boardKeys, loadBoard } from './cache';
 
 /* Every board read and write. Paths follow shared/validation/Board.ts. */
 
-const allBoard: BoardScope = { kind: 'all' };
-
 /** One board, read over GET, with the socket's pushes laid over it as they arrive. */
-export const useBoard = (scope: BoardScope | null): UseQueryResult<BoardView, ApiError> => {
+export const useBoard = (scope: BoardScope): UseQueryResult<BoardView, ApiError> => {
   const request = useRequest();
   const client = useQueryClient();
   return useQuery({
-    queryKey: boardKeys.scope(scope ?? allBoard),
-    queryFn: async () => loadBoard(client, scope ?? allBoard, request),
-    enabled: scope !== null,
+    queryKey: boardKeys.scope(scope),
+    queryFn: async () => loadBoard(client, scope, request),
   });
 };
 

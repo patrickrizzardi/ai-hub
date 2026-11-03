@@ -20,10 +20,8 @@ interface NewCardProps {
   readonly status: StartStatus;
   readonly agents: ReadonlyArray<Agent>;
   readonly projects: ReadonlyArray<Project>;
-  /** The project a new card gets on a project board; null on the global board, which asks. */
+  /** The project a new card gets on a project board; null on the global board, which asks for one. */
   readonly projectId: number | null;
-  /** The global board lets the user pick the project of the new card. */
-  readonly pickProject: boolean;
   readonly onCreated: (id: number) => void;
   readonly onClose: () => void;
 }
@@ -136,7 +134,7 @@ const ProjectOptions = ({
 /** The composer at the top of a column: a title, an optional agent, then Enter. The new card opens in the panel. */
 export const InlineComposer = (props: NewCardProps): ReactElement => {
   const form = useNewCard(props);
-  const { status, agents, projects, pickProject, onClose } = props;
+  const { status, agents, projects, projectId, onClose } = props;
   return (
     <div
       role="group"
@@ -168,7 +166,7 @@ export const InlineComposer = (props: NewCardProps): ReactElement => {
         >
           <AgentOptions agents={agents} />
         </SelectField>
-        {pickProject ? (
+        {projectId === null ? (
           <SelectField
             aria-label="Project"
             value={form.project}
@@ -200,7 +198,7 @@ export const InlineComposer = (props: NewCardProps): ReactElement => {
 export const NewCardSheet = (props: Omit<NewCardProps, 'status'>): ReactElement => {
   const form = useNewCard(props);
   const [status, setStatus] = useState<StartStatus>('backlog');
-  const { agents, projects, pickProject, onClose } = props;
+  const { agents, projects, projectId, onClose } = props;
   return (
     <div className="grid content-start gap-3.5">
       <div className="flex items-center justify-between gap-2">
@@ -239,7 +237,7 @@ export const NewCardSheet = (props: Omit<NewCardProps, 'status'>): ReactElement 
           <AgentOptions agents={agents} />
         </SelectField>
       </LabelledField>
-      {pickProject ? (
+      {projectId === null ? (
         <LabelledField label="Project">
           <SelectField
             value={form.project}

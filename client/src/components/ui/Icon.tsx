@@ -24,6 +24,7 @@ const paths = {
       <path d="M12 8v4M6 16v-4h12v4" />
     </>
   ),
+  projects: <path d="M3 7h7l2 2h9v10H3z" />,
   chat: <path d="M4 5h16v11H9l-5 4z" />,
   session: (
     <>

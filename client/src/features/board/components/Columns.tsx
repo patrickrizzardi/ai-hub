@@ -91,7 +91,7 @@ const SubHeading = ({
 );
 
 export interface ColumnsProps {
-  /** One lane per project on the global board; one entry with no heading on a project board. */
+  /** One lane per project, then the No project lane: the desktop board is the global one. */
   readonly lanes: ReadonlyArray<{
     readonly lane: Lane;
     readonly title: string | null;

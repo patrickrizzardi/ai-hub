@@ -6,6 +6,7 @@ import { HubPage } from '@/features/hub/HubPage';
 import { InboxPage } from '@/features/inbox/InboxPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
 import { OrgPage } from '@/features/org/OrgPage';
+import { ProjectsPage } from '@/features/projects/ProjectsPage';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { ShowcasePage } from '@/features/dev/ShowcasePage';
@@ -23,6 +24,8 @@ export const router = createBrowserRouter([
       { path: 'sessions', element: <SessionsPage /> },
       { path: 'library', element: <LibraryPage /> },
       { path: 'org', element: <OrgPage /> },
+      { path: 'projects', element: <ProjectsPage /> },
+      { path: 'projects/:projectId', element: <ProjectsPage /> },
       { path: 'settings', element: <SettingsPage /> },
       // the atom showcase exists only under `vite dev`; a production build leaves it out
       ...(import.meta.env.DEV ? [{ path: 'dev/ui', element: <ShowcasePage /> }] : []),

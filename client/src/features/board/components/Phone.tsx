@@ -25,7 +25,11 @@ interface PhoneListProps {
   readonly onOpenClosed: () => void;
 }
 
-/** One group's cards at a time on a phone, chosen from a row of tabs, with a New card button over the list. */
+/**
+ * One group's cards at a time, chosen from a row of tabs, with a New card button over the list: the
+ * board on a phone, and a project's board in the project page's narrow column. The global board
+ * passes one lane per project; a project's board passes one lane with no title.
+ */
 export const PhoneList = ({
   lanes,
   allTasks,
@@ -129,30 +133,45 @@ export const PhoneList = ({
   );
 };
 
-/** The bottom sheet a phone shows the open card in: the same panel as the desktop's side panel. */
+/**
+ * The bottom sheet the list board shows the open card in, over the board: the same panel as the
+ * desktop's side panel. In the project page's column (`column`) the card's sheet rises higher and has
+ * no grab handle, as the approved project page draws it.
+ */
 export const Sheet = ({
   label,
   short = false,
+  column = false,
   children,
   onDismiss,
 }: {
   readonly label: string;
   readonly short?: boolean;
+  readonly column?: boolean;
   readonly children: ReactNode;
   readonly onDismiss: () => void;
-}): ReactElement => (
-  <>
-    <div aria-hidden="true" onClick={onDismiss} className="absolute inset-0 z-10 bg-scrim" />
-    <section
-      role="dialog"
-      aria-label={label}
-      className={cx(
-        'absolute right-0 bottom-0 left-0 z-20 grid content-start gap-3.5 overflow-auto rounded-t-sheet bg-surface px-4 pt-2 pb-[30px] shadow-[0_-10px_30px_rgba(0,0,0,0.5)]',
-        short ? 'max-h-[72%]' : 'top-24',
-      )}
-    >
-      <div aria-hidden="true" className="mx-auto mt-0.5 mb-1 h-1 w-[38px] rounded-[2px] bg-hover" />
-      {children}
-    </section>
-  </>
-);
+}): ReactElement => {
+  const tall = !short;
+  return (
+    <>
+      <div aria-hidden="true" onClick={onDismiss} className="absolute inset-0 z-10 bg-scrim" />
+      <section
+        role="dialog"
+        aria-label={label}
+        className={cx(
+          'absolute right-0 bottom-0 left-0 z-20 grid content-start gap-3.5 overflow-auto rounded-t-sheet bg-surface px-4 pt-2 pb-[30px] shadow-[0_-10px_30px_rgba(0,0,0,0.5)]',
+          short && 'max-h-[72%]',
+          tall && (column ? 'top-12' : 'top-24'),
+        )}
+      >
+        {tall && column ? null : (
+          <div
+            aria-hidden="true"
+            className="mx-auto mt-0.5 mb-1 h-1 w-[38px] rounded-[2px] bg-hover"
+          />
+        )}
+        {children}
+      </section>
+    </>
+  );
+};

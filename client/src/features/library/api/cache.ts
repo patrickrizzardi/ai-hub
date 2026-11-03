@@ -46,6 +46,32 @@ export const upsertRow = <Row extends { id: number }>(
     : [...list, row];
 };
 
+/**
+ * Whether `incoming` may replace `held`, a copy of the same row: only when it was written at the
+ * same moment or later. A save's response and a "row updated" push for one row travel separately
+ * and can arrive in either order (a project's POST answers 'cloning' and its clone's 'failed' push
+ * can overtake it), so the later write wins whichever lands last. Equal times replace: a count the
+ * server measures after a save leaves `updatedAt` where the save put it (tokenCounts.ts) and must
+ * still land.
+ */
+export const isSameOrLater = (
+  held: { readonly updatedAt: string },
+  incoming: { readonly updatedAt: string },
+): boolean => Date.parse(incoming.updatedAt) >= Date.parse(held.updatedAt);
+
+/**
+ * `upsertRow` for rows the server stamps with `updatedAt`: a row older than the cached copy of its
+ * id is dropped (`isSameOrLater`), so a late response never puts back what a push already moved on
+ * from. Every Library row kind (agent, rule, runbook, role, project) is swapped in through this.
+ */
+export const upsertLatestRow = <Row extends { id: number; updatedAt: string }>(
+  list: ReadonlyArray<Row> | undefined,
+  row: Row,
+): Array<Row> | undefined => {
+  const held = list?.find((item) => item.id === row.id);
+  return held === undefined || isSameOrLater(held, row) ? upsertRow(list, row) : list?.slice();
+};
+
 export const removeRow = <Row extends { id: number }>(
   list: ReadonlyArray<Row> | undefined,
   id: number,
@@ -59,9 +85,9 @@ export const removeRow = <Row extends { id: number }>(
 export const swapAgent = async (client: QueryClient, agent: Agent): Promise<void> => {
   // a list fetch that began before the save would land after the swap and put the older row back
   await client.cancelQueries({ queryKey: libraryKeys.agents });
-  client.setQueryData<Array<Agent>>(libraryKeys.agents, (list) => upsertRow(list, agent));
+  client.setQueryData<Array<Agent>>(libraryKeys.agents, (list) => upsertLatestRow(list, agent));
   client.setQueryData<AgentDetailView>(libraryKeys.agent(agent.id), (detail) =>
-    detail === undefined ? undefined : { ...detail, ...agent },
+    detail === undefined || !isSameOrLater(detail, agent) ? detail : { ...detail, ...agent },
   );
   await client.invalidateQueries({ queryKey: libraryKeys.agent(agent.id) });
 };
@@ -112,19 +138,23 @@ export const dropItem = async (
 };
 
 export const swapRule = (client: QueryClient, rule: Rule): void => {
-  client.setQueryData<Array<Rule>>(libraryKeys.rules, (list) => upsertRow(list, rule));
+  client.setQueryData<Array<Rule>>(libraryKeys.rules, (list) => upsertLatestRow(list, rule));
 };
 
 export const swapRunbook = (client: QueryClient, runbook: Runbook): void => {
-  client.setQueryData<Array<Runbook>>(libraryKeys.runbooks, (list) => upsertRow(list, runbook));
+  client.setQueryData<Array<Runbook>>(libraryKeys.runbooks, (list) =>
+    upsertLatestRow(list, runbook),
+  );
 };
 
 export const swapProject = (client: QueryClient, project: Project): void => {
-  client.setQueryData<Array<Project>>(libraryKeys.projects, (list) => upsertRow(list, project));
+  client.setQueryData<Array<Project>>(libraryKeys.projects, (list) =>
+    upsertLatestRow(list, project),
+  );
 };
 
 export const swapRole = (client: QueryClient, role: Role): void => {
-  client.setQueryData<Array<Role>>(libraryKeys.roles, (list) => upsertRow(list, role));
+  client.setQueryData<Array<Role>>(libraryKeys.roles, (list) => upsertLatestRow(list, role));
 };
 
 /**

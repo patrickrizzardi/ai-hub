@@ -31,6 +31,11 @@ interface StartPanelProps {
   /** What the session open before this panel worked in, which an agent with several projects starts on. */
   readonly lastOpened: ProjectChoice;
   readonly onStart: (input: StartInput) => void;
+  /**
+   * Starts in this project only, as the Projects page's lead chat does: the agents offered are the
+   * ones attached to it, and the project is not asked.
+   */
+  readonly projectId?: number;
 }
 
 /** An agent's tile: name, what it does, and the model and effort it starts with. */
@@ -71,9 +76,15 @@ const AgentTips = ({ agent }: { readonly agent: Agent }): ReactElement => (
  * What the Sessions page shows in place of a conversation while a new session is being drafted:
  * pick the agent, the project it works in, and write its first message. Nothing is sent until
  * Start, and Start says what is still missing until all three are set. The panel keeps its own
- * choices, so a refused start leaves them as they were, and leaving the draft drops them.
+ * choices, so a refused start leaves them as they were, and leaving the draft drops them. With a
+ * `projectId` the project is fixed and only the agents attached to it are offered.
  */
-export const StartPanel = ({ starting, lastOpened, onStart }: StartPanelProps): ReactElement => {
+export const StartPanel = ({
+  starting,
+  lastOpened,
+  onStart,
+  projectId: fixedProject,
+}: StartPanelProps): ReactElement => {
   const agents = useAgents();
   const projects = useProjects();
   const [agentId, setAgentId] = useState('');
@@ -93,11 +104,28 @@ export const StartPanel = ({ starting, lastOpened, onStart }: StartPanelProps): 
     );
   }
 
-  const agent = agents.data.find((candidate) => String(candidate.id) === agentId);
+  const offered =
+    fixedProject === undefined
+      ? agents.data
+      : agents.data.filter((candidate) => candidate.projectIds.includes(fixedProject));
+  if (offered.length === 0) {
+    const name = projects.data.find(({ id }) => id === fixedProject)?.name ?? 'this project';
+    return (
+      <EmptyState
+        className="h-full"
+        title={`No agent works in ${name} yet`}
+        description={`A session here runs one of the agents attached to ${name}. Attach one in the Library, on the agent's Projects tab, then start it here.`}
+      />
+    );
+  }
+  const agent = offered.find((candidate) => String(candidate.id) === agentId);
   const available = projectsFor(agent, projects.data);
   // a project that is no longer among the agent's (the library refetched) counts as not chosen
-  const chosen =
+  let chosen =
     project === NO_PROJECT || available.some(({ id }) => String(id) === project) ? project : '';
+  if (fixedProject !== undefined) {
+    chosen = available.some(({ id }) => id === fixedProject) ? String(fixedProject) : '';
+  }
   const projectId = projectIdOf(chosen);
   const missing = missingForStart({ agent, projectId, text });
   let blocked = missing;
@@ -105,7 +133,7 @@ export const StartPanel = ({ starting, lastOpened, onStart }: StartPanelProps): 
     blocked = 'Starting the session…';
   }
   const pick = (id: string): void => {
-    const picked = agents.data.find((candidate) => String(candidate.id) === id);
+    const picked = offered.find((candidate) => String(candidate.id) === id);
     setAgentId(id);
     setProject(defaultProject(projectsFor(picked, projects.data), lastOpened));
   };
@@ -133,24 +161,26 @@ export const StartPanel = ({ starting, lastOpened, onStart }: StartPanelProps): 
             aria-label="Agent"
             value={agentId}
             onValueChange={pick}
-            segments={agents.data.map((candidate) => agentSegment(candidate))}
+            segments={offered.map((candidate) => agentSegment(candidate))}
           />
         </div>
-        <Field
-          label="Project"
-          labelTip="The project the agent works in. No project: the agent works on no repo itself and picks a project each time it dispatches an agent."
-        >
-          {(controlId) => (
-            <Select
-              id={controlId}
-              options={projectOptions(available)}
-              value={chosen}
-              onValueChange={setProject}
-              disabled={agent === undefined}
-              placeholder={agent === undefined ? 'Pick an agent first' : 'Pick a project'}
-            />
-          )}
-        </Field>
+        {fixedProject === undefined ? (
+          <Field
+            label="Project"
+            labelTip="The project the agent works in. No project: the agent works on no repo itself and picks a project each time it dispatches an agent."
+          >
+            {(controlId) => (
+              <Select
+                id={controlId}
+                options={projectOptions(available)}
+                value={chosen}
+                onValueChange={setProject}
+                disabled={agent === undefined}
+                placeholder={agent === undefined ? 'Pick an agent first' : 'Pick a project'}
+              />
+            )}
+          </Field>
+        ) : null}
         <div className="grid gap-[7px]">
           <span aria-hidden className="text-label font-medium text-dim">
             First message

@@ -112,9 +112,14 @@ const reducedMotion = (): boolean =>
  * sessions with no project it started that ran in that half hour. A session with no project that
  * started only sessions with no project is shown the same way, while it or one of those is. A
  * session with no project that a tree's session started is a node of that tree. `projectId` keeps only that project's trees, the
- * chiefs above them and the lines between shown trees: the Projects page's variant of the same view.
+ * chiefs above them and the lines between shown trees: the one-project variant of the same view.
+ * `chiefs: false` leaves the chiefs out too, so only the project's own sessions are drawn, each
+ * lead at the top of its tree: the Projects page's chart.
  */
-export const useRunning = (projectId?: number): Running => {
+export const useRunning = (
+  projectId?: number,
+  { chiefs: withChiefs = true }: { readonly chiefs?: boolean } = {},
+): Running => {
   const all = useAllSessions();
   const agents = useAgents();
   const projects = useProjects();
@@ -161,10 +166,12 @@ export const useRunning = (projectId?: number): Running => {
   );
   const chiefs = useMemo(
     () =>
-      buildChiefs(rows ?? [], trees, (session) => isActive(session, cutoff), {
-        treeless: projectId === undefined,
-      }),
-    [rows, trees, cutoff, projectId],
+      withChiefs
+        ? buildChiefs(rows ?? [], trees, (session) => isActive(session, cutoff), {
+            treeless: projectId === undefined,
+          })
+        : [],
+    [rows, trees, cutoff, projectId, withChiefs],
   );
   const links = useMemo(() => buildLinks(rows ?? [], trees), [rows, trees]);
   // a chief with no tree under it is the top of its own run

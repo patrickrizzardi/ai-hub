@@ -331,8 +331,19 @@ export const fakeBoardServer = (initial: {
   };
 };
 
-/** The board at /board inside the app shell, wired to `transport`, with retries off. */
-export const BoardHarness = ({ transport }: { readonly transport: Transport }): ReactElement => {
+/**
+ * A board inside the app shell, wired to `transport`, with retries off: /board by default, opened at
+ * `path`, or `element` (a ProjectBoard) mounted at whatever page `path` names.
+ */
+export const BoardHarness = ({
+  transport,
+  path = '/board',
+  element = <BoardPage />,
+}: {
+  readonly transport: Transport;
+  readonly path?: string;
+  readonly element?: ReactElement;
+}): ReactElement => {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -343,10 +354,10 @@ export const BoardHarness = ({ transport }: { readonly transport: Transport }): 
     <QueryClientProvider client={client}>
       <TooltipProvider>
         <TransportProvider transport={transport}>
-          <MemoryRouter initialEntries={['/board']}>
+          <MemoryRouter initialEntries={[path]}>
             <Routes>
               <Route element={<AppShell />}>
-                <Route path="/board" element={<BoardPage />} />
+                <Route path="*" element={element} />
               </Route>
             </Routes>
           </MemoryRouter>

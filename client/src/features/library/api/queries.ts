@@ -1,5 +1,6 @@
 import type { UseMutationResult, UseQueryResult } from '@tanstack/react-query';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
 
 import {
   dropAgent,
@@ -8,10 +9,13 @@ import {
   refreshItemUsage,
   removeRow,
   swapAgent,
+  swapProject,
   swapRole,
   swapRule,
   swapRunbook,
 } from './cache';
+import type { ProjectInput } from '@shared/validation/Project';
+
 import type { ApiError } from './http';
 import { useRequest } from './http';
 import type {
@@ -116,6 +120,25 @@ export const useProjects = (): UseQueryResult<Array<Project>, ApiError> => {
   return useQuery({
     queryKey: libraryKeys.projects,
     queryFn: async () => request('GET', '/projects'),
+  });
+};
+
+/**
+ * The agents attached to one project: the agents list, narrowed to those whose `projectIds` hold
+ * it. It reads the list rather than GET /projects/:id/agents on purpose: every agent save, bulk
+ * attach and "row updated" push swaps the agent's row into the list (`swapAgent`), so an agent
+ * attached anywhere shows here at once, where a read of its own would keep its first answer.
+ */
+export const useProjectAgents = (projectId: number): UseQueryResult<Array<Agent>, ApiError> => {
+  const request = useRequest();
+  const select = useCallback(
+    (agents: Array<Agent>) => agents.filter((agent) => agent.projectIds.includes(projectId)),
+    [projectId],
+  );
+  return useQuery({
+    queryKey: libraryKeys.agents,
+    queryFn: async (): Promise<Array<Agent>> => request('GET', '/agents'),
+    select,
   });
 };
 
@@ -337,6 +360,44 @@ export const useSaveItem = <Item extends Rule | Runbook>(
       // every agent's groups and figures follow the item's roles and counts, and who gets the item
       await Promise.all(
         [libraryKeys.agentDetails, libraryKeys.itemAgentsAll].map(async (queryKey) =>
+          client.invalidateQueries({ queryKey }),
+        ),
+      );
+    },
+  });
+};
+
+/**
+ * Creates a project (`ProjectInputSchema`). A local one answers 'ready'; a GitHub one answers
+ * 'cloning' at once and its finished row ('ready', or 'failed' with `failure`) arrives later as a
+ * "row updated" push, which may land before this answer does (`swapProject` keeps the later row).
+ */
+export const useCreateProject = (): UseMutationResult<Project, ApiError, ProjectInput> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (body) => request<Project>('POST', '/projects', body),
+    onSuccess: (project) => swapProject(client, project),
+  });
+};
+
+/**
+ * Deletes a project and its workspace (the delete answers with no body). Every agent it was
+ * attached to loses it, so the agents are re-read. `onDeleted` runs first, as for an agent, so the
+ * page moves off the project before its row leaves the list.
+ */
+export const useDeleteProject = (
+  onDeleted: (id: number) => void,
+): UseMutationResult<undefined, ApiError, number> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (id) => request<undefined>('DELETE', `/projects/${id}`),
+    onSuccess: async (_nothing, id) => {
+      onDeleted(id);
+      client.setQueryData<Array<Project>>(libraryKeys.projects, (list) => removeRow(list, id));
+      await Promise.all(
+        [libraryKeys.agents, libraryKeys.agentDetails].map(async (queryKey) =>
           client.invalidateQueries({ queryKey }),
         ),
       );
