@@ -19,6 +19,7 @@ import { questionOf, questions } from '../../../shared/planning/sequences';
 import type { SequenceName } from '../../../shared/planning/sequences';
 import type { TaskTodoView } from '../../../shared/validation/Board';
 import type {
+  LeadWake,
   PlanOutcome,
   PlanSessionView,
   PlanShown,
@@ -123,7 +124,7 @@ interface Wait {
   on: PlanWait;
   taskId: number;
   by: 'lead' | 'patrick';
-  nextRun: boolean;
+  wake: LeadWake | null;
   stored: StoredIntent | StoredOverlap | StoredCommand;
 }
 
@@ -138,7 +139,7 @@ const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
         on,
         taskId: stored.taskId,
         by: stored.confirmBy ?? 'patrick',
-        nextRun: stored.nextRun ?? false,
+        wake: stored.confirmBy === 'lead' ? (stored.wake ?? 'none') : null,
         stored,
       };
     }
@@ -152,9 +153,7 @@ const awaitingOf = (
   rows: ReadonlyArray<PlanAnswer>,
 ): PlanSessionView['awaiting'] => {
   const wait = session.status === 'awaiting' ? waitOf(rows) : null;
-  return wait === null
-    ? null
-    : { taskId: wait.taskId, on: wait.on, by: wait.by, nextRun: wait.nextRun };
+  return wait === null ? null : { taskId: wait.taskId, on: wait.on, by: wait.by, wake: wait.wake };
 };
 
 export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): PlanSessionView => {
@@ -230,6 +229,7 @@ interface Pass {
   caller: PlanCaller;
   session: PlanSession;
   outcomes: Array<PlanOutcome>;
+  afterWrite: Array<() => Promise<void>>;
   todos: Array<TaskTodoView>;
   plans: Array<BoardPlan>;
 }
@@ -397,9 +397,10 @@ const inSession = async (
 ): Promise<PlanStep> => {
   const todos: Array<TaskTodoView> = [];
   const plans: Array<BoardPlan> = [];
+  const afterWrite: Array<() => Promise<void>> = [];
   const step = await inBoardTransaction(caller.userId, async (write) => {
     const session = await findOwn(caller, id, write);
-    const pass: Pass = { write, caller, session, outcomes: [], todos, plans };
+    const pass: Pass = { write, caller, session, outcomes: [], afterWrite, todos, plans };
     if (session.status === 'awaiting') await settle(pass);
     const refused = await work(pass, await loadRows(write, session));
     return {
@@ -410,6 +411,9 @@ const inSession = async (
   });
   publishTodos(caller.userId, todos);
   for (const plan of plans) publishPlan(caller.userId, plan);
+  // after the board has told its watchers, so a session started here is not also woken by the move
+  // that filed the card it was started for; each step answers its own failure
+  for (const next of afterWrite) await next();
   return withShown(caller, step);
 };
 
@@ -553,7 +557,7 @@ const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> =
     on: 'intent',
     taskId: task.id,
     by: 'patrick',
-    nextRun: false,
+    wake: null,
   });
   return { proposal, taskId: task.id };
 };

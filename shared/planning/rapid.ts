@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
+import type { LeadWake } from '../validation/PlanSession';
 import { ShortText, Text, UnknownsAnswerSchema } from './answers';
 
 /*
@@ -92,8 +93,8 @@ export interface StoredOverlap extends OverlapAnswer {
   taskId?: number;
   // who the confirmation card waits on: the agent's lead, or the owner when no seat leads it
   confirmBy?: 'lead' | 'patrick';
-  // no session of a lead was running to wake as the card was filed: it waits for a lead's next run
-  nextRun?: boolean;
+  // how the hub woke the lead for the card; none: it waits for a lead's next run
+  wake?: LeadWake;
   approved?: boolean;
 }
 
@@ -282,7 +283,7 @@ export interface StoredStopRule {
   taskId?: number;
 }
 
-// O12 as stored. A proposal waits for the leader's answer (taskId, confirmBy and nextRun, as for
+// O12 as stored. A proposal waits for the leader's answer (taskId, confirmBy and wake, as for
 // the other waits) with no stopRules until it is confirmed; the confirmation turns the proposed
 // words into stopRules, each with its source, and sets approved.
 export interface StoredCommand {
@@ -292,7 +293,7 @@ export interface StoredCommand {
   proposedStopRules?: Array<string>;
   taskId?: number;
   confirmBy?: 'lead' | 'patrick';
-  nextRun?: boolean;
+  wake?: LeadWake;
   approved?: boolean;
 }
 

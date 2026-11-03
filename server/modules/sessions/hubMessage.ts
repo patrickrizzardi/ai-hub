@@ -256,6 +256,21 @@ export const heldPlanWakeMessage = (
     CLOSE,
   ].join('\n');
 
+// The opening message of a session the hub starts for a lead because a card waits on it and the
+// lead had no session to wake (planning/rapid.ts wakeLeads).
+export const leadStartMessage = (card: {
+  id: number;
+  title: string;
+  waitsOn: string;
+  planSessionId: number;
+}): string =>
+  [
+    OPEN,
+    `Card #${card.id} "${card.title}" is blocked on you: a planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
+    'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject. The card is watched for you, so its later moves wake you.',
+    CLOSE,
+  ].join('\n');
+
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
   [
     OPEN,

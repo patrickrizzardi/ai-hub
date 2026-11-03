@@ -725,6 +725,16 @@ export const sendHubMessage = async (
   });
 };
 
+// Starts a new session of the user's agent, opened with a hub message, for a wake the hub makes
+// itself when the agent has no session to message (sessions/leadStart.ts). Resolves with the new
+// session's id once its turn has started; rejects as dispatch does.
+export const startHubSession = async (
+  input: Pick<
+    DispatchInput & { agentId: number; projectId: number | null },
+    'userId' | 'agentId' | 'projectId' | 'text' | 'title'
+  >,
+): Promise<string> => dispatch({ ...input, skipRelevance: true, attach: hubAttach });
+
 // Stops the session's running turn, if it has one; the session must be the user's.
 export const cancelTurn = async (userId: number, sessionId: string): Promise<void> => {
   const session = await ownedSession(userId, sessionId);

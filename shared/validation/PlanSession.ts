@@ -54,9 +54,14 @@ export interface PlanSessionView {
   // far point to is `route`
   routedTo: Route | null;
   route: Route | null;
-  // the card the session waits on while it is awaiting, what it waits for, on whom, and whether
-  // it waits for a lead's next run (no session of a lead was running to wake as it was filed)
-  awaiting: { taskId: number; on: PlanWait; by: 'lead' | 'patrick'; nextRun: boolean } | null;
+  // the card the session waits on while it is awaiting, what it waits for, on whom, and which wake
+  // the hub made for a lead as the card was filed (null: the owner is the one asked)
+  awaiting: {
+    taskId: number;
+    on: PlanWait;
+    by: 'lead' | 'patrick';
+    wake: LeadWake | null;
+  } | null;
   answers: Array<PlanAnswerView>;
   current: PlanQuestionView | null;
   // the questions still needed: deferred, reopened, or not reached yet, in order
@@ -69,8 +74,20 @@ export interface PlanSessionView {
 // What happened along the way of one call, beyond the answer it recorded.
 export type PlanWait = 'intent' | 'overlap' | 'command';
 
+// How the hub woke a lead for the card it filed: a session of a lead was running (or dispatched the
+// planner), an idle session of the lead in the project was resumed, a new session was started for
+// the lead, or none of these happened (the card waits for the lead's next run).
+export type LeadWake = 'running' | 'resumed' | 'started' | 'none';
+
 export type PlanOutcome =
-  | { kind: 'awaiting'; on: PlanWait; taskId: number; by: 'lead' | 'patrick'; nextRun: boolean }
+  | {
+      kind: 'awaiting';
+      on: PlanWait;
+      taskId: number;
+      by: 'lead' | 'patrick';
+      // null when the owner is asked
+      wake: LeadWake | null;
+    }
   | {
       kind: 'decided';
       on: PlanWait;

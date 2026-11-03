@@ -206,6 +206,12 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
   plan itself into done or cancelled. So is the run of a planning session whose rapid commit is held on
   that plan (a finishFirst call), with a message naming the session; that hold is no watch, so the
   plan's card changes do not wake it.
+- **Confirmation cards:** a planning session's O1 overlap calls and O12 proposed stop rules are
+  filed as a card blocked on the caller's lead, or on the owner when no seat leads the caller. For a
+  lead the hub wakes one: every running session of a lead (and the run that dispatched the planner,
+  when it is a lead's), else the nearest lead's latest session in the planner's project, resumed by
+  the wake (held while paused), else a new session the hub starts for that lead in the project,
+  opened with a message naming the card. Each watches the card. A card for the owner starts no run.
 - **Default watch:** the session that dispatched a session watches each card that session holds
   (accepted and inProgress), whenever it sends that session a message through `dispatch_agent` and
   whenever that session accepts a card: the card, or its plan if the dispatcher's `defaultWatch` is

@@ -34,7 +34,7 @@ import type {
 } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
-import type { PlanWait } from '../../../shared/validation/PlanSession';
+import type { LeadWake, PlanOutcome } from '../../../shared/validation/PlanSession';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
@@ -43,11 +43,12 @@ import { insertPlan, writePlan } from '../board/plans';
 import { insertTask, linkPlannedTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import { watchInWrite } from '../board/watches';
-import { runningSessionsOf } from '../sessions/liveAgents';
 import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
 import { leadsOf, planTitleOf } from './reads';
 import { CARD_STEPS, clipped } from './steps';
+import { startLead, wakeLeads } from './wake';
+import type { Filing } from './wake';
 
 /*
  * The rapid operational sequence's writes (.claude/plans/planning-tool-decisions.md, "Rapid
@@ -58,11 +59,13 @@ import { CARD_STEPS, clipped } from './steps';
  *    anything was flagged, the calls go on a card for the caller's lead to confirm, blocked on lead
  *    (board/moves.ts fileForLead), or on the owner through the approval flow when no seat leads the
  *    caller, and the session waits (sessions.ts settle takes the answer in). The calls are the card's
- *    blocked reason, written by the hub from the stored answer. Every running session of a lead, and
- *    the run that dispatched the caller when it is a lead's, watches the card, so the filing wakes
- *    it; with none, the card waits for a lead's next run, and the stored answer says so (nextRun).
+ *    blocked reason, written by the hub from the stored answer. The lead is woken (wakeLeads): every
+ *    running session of a lead, and the run that dispatched the caller when it is a lead's, watches
+ *    the card; with none running, the nearest lead's latest session in the project does and is
+ *    resumed by the filing's wake, and a lead with no session there is started one after the write
+ *    (startLead). The stored answer says which (wake).
  *  - O12's proposed stop rules (recordCommand) go to the leader the same way as O1's calls: a card
- *    blocked on the caller's lead, who is woken, or on the owner through the approval flow when no
+ *    blocked on the caller's lead, who is woken the same way, or on the owner through the approval flow when no
  *    seat leads the caller, and the session waits. The confirmed proposal becomes the stop rules,
  *    each recording the leader who confirmed it and the card (confirmedCommand).
  *  - The commit (finishRapid), once nothing the sequence needs is open: the checks across answers
@@ -162,57 +165,14 @@ const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'
       : 'Approve to confirm the calls. Reject with a note to send the agent back to answer the overlap question again; the note reaches the agent. Any other move withdraws the question, and the agent answers it again.',
   ].join('\n');
 
-// The sessions woken by the card as it is filed for the caller's lead: every running session of a
-// lead, and the run that dispatched the caller when it is a lead's. Each watches the card, so the
-// hub's move into blocked wakes it now and the card's later moves wake it again.
-const wakeLeads = async (
-  ctx: SessionWrite,
-  leads: ReadonlyArray<number>,
-  taskId: number,
-): Promise<number> => {
-  const { write, caller } = ctx;
-  const run = await Session.findOne({
-    attributes: ['parentSessionId'],
-    where: { id: caller.sessionId, userId: caller.userId },
-    transaction: write.transaction,
-  });
-  const parent =
-    run?.parentSessionId === null || run?.parentSessionId === undefined
-      ? null
-      : await Session.findOne({
-          attributes: ['id', 'agentId'],
-          where: { id: run.parentSessionId, userId: caller.userId },
-          transaction: write.transaction,
-        });
-  const woken = new Set(leads.flatMap((lead) => runningSessionsOf(lead)));
-  if (parent?.agentId !== null && parent?.agentId !== undefined && leads.includes(parent.agentId)) {
-    woken.add(parent.id);
-  }
-  for (const sessionId of woken) {
-    await watchInWrite(write.transaction, caller.userId, sessionId, { kind: 'task', id: taskId });
-  }
-  return woken.size;
-};
-
-// What a wait on the caller's leader files: the card, as the hub writes it for the leader to answer.
-interface Filing {
-  on: PlanWait;
-  title: string;
-  // the card's notes, for the leader who will answer it
-  notes: (by: 'lead' | 'patrick') => string;
-  // the card's blocked reason, written by the hub from the stored answer: what the leader confirms
-  reason: string;
-  plan: BoardPlan | null;
-}
-
 // Files `filing` for the caller's leader and makes the session wait: on a card blocked on lead,
-// whose running sessions are woken, or on the owner through the approval flow when no seat leads
-// the caller. Answers who confirms, and whether a lead was woken (false: the card waits for a
-// lead's next run).
+// whose lead is woken (wakeLeads), or on the owner through the approval flow when no seat leads
+// the caller, which starts no run. Answers who confirms and how the lead was woken (null for the
+// owner).
 const fileForLeader = async (
   ctx: SessionWrite,
   filing: Filing,
-): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; nextRun: boolean }> => {
+): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; wake?: LeadWake }> => {
   const { write, caller } = ctx;
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const leads = await leadsOf(caller.userId, caller.agentId);
@@ -223,20 +183,39 @@ const fileForLeader = async (
     projectId: filing.plan?.projectId ?? (await runProject(ctx)),
     ...(filing.plan === null ? {} : { planId: filing.plan.id }),
   });
-  let nextRun = false;
+  await ctx.bump({ status: 'awaiting' });
   if (confirmBy === 'patrick') {
     await fileForOwner(write, actor, task, filing.reason);
-  } else {
-    await fileForLead(write, actor, task, filing.reason);
-    await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
-      kind: 'task',
-      id: task.id,
+    ctx.outcomes.push({
+      kind: 'awaiting',
+      on: filing.on,
+      taskId: task.id,
+      by: confirmBy,
+      wake: null,
     });
-    nextRun = (await wakeLeads(ctx, leads, task.id)) === 0;
+    return { taskId: task.id, confirmBy };
   }
-  await ctx.bump({ status: 'awaiting' });
-  ctx.outcomes.push({ kind: 'awaiting', on: filing.on, taskId: task.id, by: confirmBy, nextRun });
-  return { taskId: task.id, confirmBy, nextRun };
+  await fileForLead(write, actor, task, filing.reason);
+  await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
+    kind: 'task',
+    id: task.id,
+  });
+  const woken = await wakeLeads(ctx, leads, task.id);
+  // a start that fails after the commit amends what the caller is told
+  const told: Extract<PlanOutcome, { kind: 'awaiting' }> = {
+    kind: 'awaiting',
+    on: filing.on,
+    taskId: task.id,
+    by: confirmBy,
+    wake: woken.wake,
+  };
+  ctx.outcomes.push(told);
+  if (woken.wake === 'started') {
+    ctx.afterWrite.push(async () =>
+      startLead(ctx, filing, { ...woken, card: { id: task.id, title: task.title } }, told),
+    );
+  }
+  return { taskId: task.id, confirmBy, wake: woken.wake };
 };
 
 // Files the overlap calls for confirmation (fileForLeader).
@@ -244,7 +223,7 @@ const fileConfirmation = async (
   ctx: SessionWrite,
   plan: BoardPlan,
   answer: OverlapAnswer,
-): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; nextRun: boolean }> =>
+): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; wake?: LeadWake }> =>
   fileForLeader(ctx, {
     on: 'overlap',
     title: `Confirm overlap calls: ${plan.title}`,

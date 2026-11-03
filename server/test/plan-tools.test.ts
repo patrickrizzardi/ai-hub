@@ -889,13 +889,15 @@ describe('a rapid operational plan', () => {
 });
 
 // Routes the worker to O1 and files its overlap calls, every flagged plan called none.
-const fileWorkerCalls = async (): Promise<{
+const fileWorkerCalls = async (
+  as: Call = worker,
+): Promise<{
   session: Awaited<ReturnType<typeof start>>;
   filed: string;
   confirmId: number;
 }> => {
-  const session = await toRapid(worker);
-  const shown = await worker('plan_status', { planSessionId: session.id });
+  const session = await toRapid(as);
+  const shown = await as('plan_status', { planSessionId: session.id });
   const flagged = [...shown.matchAll(/- planId (\d+) "/g)].map((match) => Number(match[1]));
   expect(flagged).toContain(seededPlan);
   const filed = await session.answer('O1', {
@@ -908,16 +910,118 @@ const fileWorkerCalls = async (): Promise<{
   };
 };
 
+// The sessions watching a card.
+const watchersOf = async (taskId: number): Promise<Array<string>> => {
+  const { sequelize } = await import('../database/models');
+  const { QueryTypes } = await import('sequelize');
+  return (
+    await sequelize.query<{ watcherSessionId: string }>(
+      `SELECT "watcherSessionId" FROM "taskWatches" WHERE "targetKind" = 'task' AND "targetId" = :taskId`,
+      { replacements: { taskId }, type: QueryTypes.SELECT },
+    )
+  ).map((row) => row.watcherSessionId);
+};
+
+// A planner agent under `leadNames`, each lead an agent with a delegate line to the planner; the
+// leads in `withSession` have already run in the project (an idle stored session each).
+const teamUnder = async (
+  name: string,
+  leadNames: ReadonlyArray<string>,
+  withSession: ReadonlyArray<string>,
+): Promise<{ as: Call; leads: Record<string, { id: number; session: string | null }> }> => {
+  const make = async (agentName: string): Promise<number> =>
+    h.newAgent(user, { name: agentName, tools: ['Read', ...PLAN_TOOLS], projectIds: [project] });
+  const plannerAgent = await make(name);
+  const seat = await h.newSeat(user, plannerAgent);
+  const leads: Record<string, { id: number; session: string | null }> = {};
+  for (const leadName of leadNames) {
+    const id = await make(leadName);
+    await h.newLine(user, await h.newSeat(user, id), seat);
+    leads[leadName] = {
+      id,
+      session: withSession.includes(leadName)
+        ? (await run(id, `${leadName} earlier work`)).sessionId
+        : null,
+    };
+  }
+  const plannerRun = await run(plannerAgent, `${name} run`);
+  return { as: toolsOf(plannerRun.options), leads };
+};
+
+describe('a lead with no session running', () => {
+  // Medium tier. Bug caught: a lead with no session in the planner's project never woken, so the
+  // confirmation card waits until the owner starts the lead by hand and the planner waits blind.
+  test('gets a new session in the project, opened with the card and watching it', async () => {
+    const team = await teamUnder('Planner starting', ['Lead starting'], []);
+    const { session, filed, confirmId } = await fileWorkerCalls(team.as);
+    expect(filed).toContain('the hub started one for it');
+    const opened = await until(() =>
+      runs.find(
+        (candidate) =>
+          candidate.prompt.includes(`Card #${confirmId}`) &&
+          candidate.prompt.includes('is blocked on you'),
+      ),
+    );
+    const { default: Session } = await import('../database/models/Session');
+    const started = await Session.findByPk(opened.sessionId);
+    expect(started?.toJSON()).toMatchObject({
+      agentId: team.leads['Lead starting']?.id,
+      projectId: project,
+      userId: user,
+    });
+    expect(await watchersOf(confirmId)).toContain(opened.sessionId);
+    expect(await team.as('plan_status', { planSessionId: session.id })).toContain(
+      'the hub started one for it',
+    );
+  });
+
+  // Medium tier. Bug caught: every lead woken for one card (two leads answering one confirmation),
+  // or a new session started for the second lead although the first was resumed.
+  test('with two leads wakes one, the nearest, for the one card', async () => {
+    const team = await teamUnder(
+      'Planner of two',
+      ['Lead A of two', 'Lead B of two'],
+      ['Lead A of two', 'Lead B of two'],
+    );
+    const { confirmId } = await fileWorkerCalls(team.as);
+    const [first, second] = [team.leads['Lead A of two'], team.leads['Lead B of two']];
+    await until(() =>
+      runs.find(
+        (candidate) =>
+          candidate.sessionId === first?.session && candidate.prompt.includes(`#${confirmId}`),
+      ),
+    );
+    await Bun.sleep(50);
+    expect(
+      runs.some(
+        (candidate) =>
+          candidate.sessionId === second?.session && candidate.prompt.includes(`#${confirmId}`),
+      ),
+    ).toBe(false);
+    const watching = await watchersOf(confirmId);
+    expect(watching).toContain(first?.session ?? '');
+    expect(watching).not.toContain(second?.session ?? '');
+  });
+});
+
 describe('overlap calls of an agent with a lead', () => {
   // High tier. Bug caught: the calls confirmed by the worker itself, so a plan duplicating open
   // work goes ahead; the lead confirming text the worker could edit instead of the stored calls; a
-  // lead with no session running left unwoken and unmentioned, so the worker waits blind.
-  test("wait for the lead's next run, and the worker moving the card itself confirms nothing", async () => {
+  // lead with only an idle stored session left asleep (the card waits until someone starts it) and
+  // the worker told nothing.
+  test("resume the lead's idle session, and the worker moving the card itself confirms nothing", async () => {
     const { session, filed, confirmId } = await fileWorkerCalls();
-    expect(filed).toContain("the card waits for your lead's next run");
+    expect(filed).toContain('woke its latest session in this project');
     expect(await worker('plan_status', { planSessionId: session.id })).toContain(
-      "the card waits for your lead's next run",
+      'woke its latest session in this project',
     );
+    await until(() =>
+      runs.find(
+        (candidate) =>
+          candidate.sessionId === leadSession && candidate.prompt.includes(`#${confirmId}`),
+      ),
+    );
+    expect(await watchersOf(confirmId)).toContain(leadSession);
     const { default: Task } = await import('../database/models/Task');
     const confirm = await Task.findByPk(confirmId);
     expect(confirm?.toJSON()).toMatchObject({ status: 'blocked', blockedBy: 'lead' });

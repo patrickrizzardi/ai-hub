@@ -201,7 +201,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 1,
     writes: ['plan', 'links', 'situation'],
-    ask: "The hub lists the project's open plans that look like this one (shown below). Give each one a call: none (unrelated), supersede (this plan takes over part of it; it is recorded as the plan this one supersedes, at most one), or finishFirst (this plan does not commit until that plan is done or cancelled). With nothing flagged, send an empty list. The plan row is created with this answer. When anything was flagged, your calls go to your lead on a card blocked on lead (to the owner when no seat leads you) and the session waits for the confirmation.",
+    ask: "The hub lists the project's open plans that look like this one (shown below). Give each one a call: none (unrelated), supersede (this plan takes over part of it; it is recorded as the plan this one supersedes, at most one), or finishFirst (this plan does not commit until that plan is done or cancelled). With nothing flagged, send an empty list. The plan row is created with this answer. When anything was flagged, your calls go to your lead on a card blocked on lead (to the owner when no seat leads you) and the session waits for the confirmation. The hub wakes your lead for the card: a running session, else its latest session in your project, else a new session it starts; the reply says which. No run is started for the owner.",
     shape:
       '{"calls": [{"planId": 12, "call": "none" | "supersede" | "finishFirst", "why": "optional"}]}',
     schema: OverlapAnswerSchema,
@@ -345,7 +345,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 12,
     writes: ['commandSignal'],
-    ask: 'When the leader is called in (triggers; leave them out for the defaults: a scope question, a deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit hit, a stop-or-continue call), the stop rules, and who reviews. Stop rules are set by the leader, never the worker. Either quote each one word for word from a message your lead sent you or the owner wrote (the message that started this turn counts), or propose them in proposedStopRules: the proposal goes on a card to your leader (your lead when you have one, otherwise the owner), the session waits, and you are woken with their answer; confirmed, the proposed words become the stop rules with the leader recorded as their source.',
+    ask: 'When the leader is called in (triggers; leave them out for the defaults: a scope question, a deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit hit, a stop-or-continue call), the stop rules, and who reviews. Stop rules are set by the leader, never the worker. Either quote each one word for word from a message your lead sent you or the owner wrote (the message that started this turn counts), or propose them in proposedStopRules: the proposal goes on a card to your leader (your lead when you have one, whom the hub wakes or starts a session for as for O1, otherwise the owner, for whom no run is started), the session waits, and you are woken with their answer; confirmed, the proposed words become the stop rules with the leader recorded as their source.',
     shape:
       '{"triggers": ["..."] (optional), "stopRules": [{"quote": "the leader\'s words, copied exactly"}] or "proposedStopRules": ["the stop rule you propose"], "reviewers": ["..."]}',
     schema: CommandAnswerSchema,
