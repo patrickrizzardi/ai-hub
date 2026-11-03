@@ -1239,37 +1239,42 @@ describe('a planning session abandoned before it commits', () => {
   });
 
   // High tier (as above). Bug caught: an abandon after the lead had already confirmed the calls
-  // dropping that answer, or leaving the closed card described as cancelled; the plan the owner
-  // started work on cancelled under them.
-  test('after an approval was taken in, says the card is done, and never cancels a plan the owner moved on', async () => {
+  // dropping that answer, or describing the closed card as cancelled.
+  test('after an approval was taken in, says the card is done and cancels the plan', async () => {
     const { moveTask } = await import('../modules/board/moves');
     const { default: Task } = await import('../database/models/Task');
     const { default: BoardPlan } = await import('../database/models/BoardPlan');
     const { default: PlanSession } = await import('../database/models/PlanSession');
-    const lead = { kind: 'agent', agentId: leadId, sessionId: leadSession } as const;
-    const approved = await fileWorkerCalls();
-    await moveTask(user, lead, approved.confirmId, { to: 'inProgress' });
+    const { session, confirmId } = await fileWorkerCalls();
+    await moveTask(user, { kind: 'agent', agentId: leadId, sessionId: leadSession }, confirmId, {
+      to: 'inProgress',
+    });
     const ended = await worker('plan_abandon', {
-      planSessionId: approved.session.id,
+      planSessionId: session.id,
       reason: 'Not needed after all',
     });
     expect(ended).toContain(
-      `Card #${approved.confirmId}, which it waited on, was answered first and is done.`,
+      `Card #${confirmId}, which it waited on, was answered first and is done.`,
     );
-    expect((await Task.findByPk(approved.confirmId))?.status).toBe('done');
-    const approvedPlan = (await PlanSession.findByPk(approved.session.id))?.planId ?? 0;
-    expect((await BoardPlan.findByPk(approvedPlan))?.status).toBe('cancelled');
-    const started = await fileWorkerCalls();
-    const startedPlan = (await PlanSession.findByPk(started.session.id))?.planId ?? 0;
-    await BoardPlan.update({ status: 'inProgress' }, { where: { id: startedPlan } });
-    const kept = await worker('plan_abandon', {
-      planSessionId: started.session.id,
-      reason: 'Not needed after all',
-    });
-    expect(kept).toContain('No plan row was cancelled');
-    expect((await BoardPlan.findByPk(startedPlan))?.status).toBe('inProgress');
-    expect((await Task.findByPk(started.confirmId))?.status).toBe('cancelled');
-    await dropPlanOf(started.session.id);
+    expect((await Task.findByPk(confirmId))?.status).toBe('done');
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('cancelled');
+  });
+
+  // High tier (as above). Bug caught: a plan the owner started work on cancelled under them because
+  // the session that made it was abandoned.
+  test('keeps a plan the owner moved on from the backlog', async () => {
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const { session, confirmId } = await fileWorkerCalls();
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    await BoardPlan.update({ status: 'inProgress' }, { where: { id: planId } });
+    const ended = await worker('plan_abandon', { planSessionId: session.id, reason: 'Stopping' });
+    expect(ended).toContain('No plan row was cancelled');
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('inProgress');
+    expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+    await dropPlanOf(session.id);
   });
 
   // High tier (as above). Bug caught: a confirmation card someone moved without deciding (so it
