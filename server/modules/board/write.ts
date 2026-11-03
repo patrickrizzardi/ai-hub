@@ -221,6 +221,22 @@ export const unmetDependencies = async (
   return rows.filter((row) => !meetsGate(row.status, gate)).map((row) => row.id);
 };
 
+// Every move into inProgress waits for the card's dependencies to reach the gate.
+export const assertDependenciesMet = async (
+  write: Write,
+  task: Task,
+  gate: DependencyGate,
+): Promise<void> => {
+  const unmet = await unmetDependencies(write, task.id, gate);
+  if (unmet.length > 0) {
+    throw await taskConflict(
+      write,
+      task,
+      `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
+    );
+  }
+};
+
 // A card that was accepted and not finished: a dependency falling back below the gate flags it.
 const WORKING: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'blocked'];
 
@@ -315,6 +331,11 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     notice: change.notice ?? null,
   });
 };
+
+// Whether the card waits on its leader's answer to the backbrief its worker accepted it with
+// (backbrief.ts): no agent but a lead of its assignee moves it out of blocked (permission.ts).
+export const awaitsBrief = (task: Task): boolean =>
+  task.status === 'blocked' && task.backbrief?.state === 'waiting';
 
 // The history lines that moved a card into blocked: a note written while it was blocked is not one.
 export const INTO_BLOCKED: WhereOptions<TaskEventAttributes> = {

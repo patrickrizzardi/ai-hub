@@ -76,19 +76,22 @@ export const inlineCode = (text: string): string => {
   return `${ticks}${pad}${text}${pad}${ticks}`;
 };
 
+// Text someone other than the hub wrote, fenced: the fence longer than any run of backticks inside,
+// so the text cannot close its own fence. The caller labels whose words it holds.
+export const fenced = (text: string): string => {
+  const fence = '`'.repeat(Math.max(3, longestTicks(text) + 1));
+  return [fence, text.endsWith('\n') ? text.slice(0, -1) : text, fence].join('\n');
+};
+
 /*
  * A check's output as it goes into a history note, a hub message or read_task: labelled as what
- * the command printed and fenced, the fence longer than any run of backticks inside, so the output
- * reads as the check's and never as the hub's words, and cannot close its own fence.
+ * the command printed and fenced, so the output reads as the check's and never as the hub's words.
  */
 export const checkOutputBlock = (run: string, tail: string): string => {
   if (tail === '') return `${inlineCode(run)} printed nothing.`;
-  const fence = '`'.repeat(Math.max(3, longestTicks(tail) + 1));
   return [
     `The end of what ${inlineCode(run)} printed (the check's own output, not the hub's words):`,
-    fence,
-    tail.endsWith('\n') ? tail.slice(0, -1) : tail,
-    fence,
+    fenced(tail),
   ].join('\n');
 };
 

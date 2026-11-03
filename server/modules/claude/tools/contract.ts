@@ -1,3 +1,4 @@
+import type { BackbriefInput } from '../../../../shared/validation/Backbrief';
 import type {
   BlockedBy,
   TaskCreate,
@@ -47,8 +48,9 @@ export class HubToolError extends Error {
 // approve: true approves the back brief of a session in brief mode (sessions/hubOps.ts); text may
 // then be empty. Without it, a message to a session in brief mode is an addendum to its task.
 // A new agent with projectId null has no project: it runs in a scratch folder (sessions/dispatch.ts).
+// taskId: a queued card assigned to the agent, which is the work; null when there is none
 export type DispatchRequest =
-  | { agentId: number; projectId: number | null; text: string }
+  | { agentId: number; projectId: number | null; text: string; taskId: number | null }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
@@ -144,7 +146,8 @@ export interface DispatchTargetEntry {
   notReady: Array<{ projectId: number; name: string }>;
   // the seat's cap on running sessions of this agent; null is no cap
   maxRunning: number | null;
-  // the agent starts in brief mode and reports a back brief first
+  // the agent starts in brief mode and reports a back brief first, unless dispatched with the card
+  // that is its work (then its accept waits instead)
   backBrief: boolean;
 }
 
@@ -388,7 +391,9 @@ export interface HubOps {
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
   taskRead: (id: number) => Promise<AgentTaskDetail>;
-  taskAccept: (id: number) => Promise<TaskView>;
+  // starts the card with the worker's backbrief; the card comes back blocked when the accept waits
+  // on the worker's leader (board/backbrief.ts)
+  taskAccept: (id: number, brief: BackbriefInput) => Promise<TaskView>;
   taskMove: (request: {
     id: number;
     to: TaskStatus;

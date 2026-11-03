@@ -1,3 +1,4 @@
+import type { BackbriefInput } from '../../../shared/validation/Backbrief';
 import type {
   BlockedBy,
   Decision,
@@ -10,21 +11,24 @@ import TaskEvent from '../../database/models/TaskEvent';
 import Task from '../../database/models/Task';
 import TaskTodo from '../../database/models/TaskTodo';
 import { delegatorReach } from '../org/reach';
+import type { LeadStart } from '../planning/wake';
 import { hubSettings } from '../settings/hubSettings';
+import { acceptWithBrief, answerBrief, briefTarget, startLeader } from './backbrief';
 import { approvalSession, awaitsApproval, CHECKS_RUNNING, hasChecks, startRun } from './checks';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
-import type { MoveActor, MoveVia } from './permission';
+import type { MoveActor } from './permission';
 import {
   applySideEffects,
+  assertDependenciesMet,
   assertVersion,
+  awaitsBrief,
   defined,
   inBoardTransaction,
   lockTask,
   INTO_BLOCKED,
   setStatus,
   taskConflict,
-  unmetDependencies,
 } from './write';
 import type { Answer, Write } from './write';
 import { viewOfTask } from './views';
@@ -57,10 +61,13 @@ import { assertSees } from './visibility';
  * ends. The owner's approval of a card the hub blocked on them after a passing run (awaitsApproval)
  * moves it to done rather than inProgress, and answers the session that finished it.
  *
- * acceptTask is the one way an agent starts a queued card. Accepting and an assignee's unblocking
- * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
- * inProgress clears it (write.ts setStatus). Two sessions of one agent accepting at once queue on
- * the card's row lock, and the second finds it inProgress and is refused with 409.
+ * acceptTask is the one way an agent starts a queued card, carrying the worker's backbrief, which
+ * may make the card wait, blocked, on the worker's leader (backbrief.ts). A lead's or the owner's
+ * move of a card waiting so answers the backbrief: inProgress approves, anything else sends the card
+ * back to queued. Accepting and an assignee's unblocking of its own blocked card record the acting
+ * session on the card (acceptedSessionId); leaving inProgress clears it (write.ts setStatus). Two
+ * sessions of one agent accepting at once queue on the card's row lock, and the second finds it
+ * inProgress (or blocked on its leader) and is refused with 409.
  */
 
 export interface MoveRequest {
@@ -195,6 +202,22 @@ const startedChecks = async (
   return true;
 };
 
+// A lead's or the owner's move of a card waiting on their answer to its worker's backbrief answers
+// it (backbrief.ts): an approval into inProgress, under the dependency gate, or a rejection to
+// queued. True when it did.
+const answeredBrief = async (
+  write: Write,
+  actor: MoveActor,
+  task: Task,
+  move: { to: TaskStatus; reason: string; decision: Decision | undefined; gate: DependencyGate },
+): Promise<boolean> => {
+  if (!awaitsBrief(task)) return false;
+  const to = briefTarget(move.to, move.decision);
+  if (to === 'inProgress') await assertDependenciesMet(write, task, move.gate);
+  await answerBrief(write, actor, task, { to, reason: move.reason });
+  return true;
+};
+
 // Where the move goes: where it asked, except that the owner approving a passing check run moves
 // the card to done, not back to work (checks.ts awaitsApproval).
 const targetOf = async (
@@ -207,104 +230,103 @@ const targetOf = async (
   return (await awaitsApproval(write, task)) ? 'done' : to;
 };
 
-// Every move into inProgress waits for the card's dependencies to reach the gate.
-const assertDependenciesMet = async (
-  write: Write,
-  task: Task,
-  gate: DependencyGate,
-): Promise<void> => {
-  const unmet = await unmetDependencies(write, task.id, gate);
-  if (unmet.length > 0) {
-    throw await taskConflict(
-      write,
-      task,
-      `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
-    );
-  }
-};
-
-const performMove = async (
-  userId: number,
-  actor: MoveActor,
-  taskId: number,
-  request: MoveRequest & {
-    via: MoveVia;
-    committed?: ((moved: TaskView) => Promise<void>) | undefined;
-  },
-): Promise<TaskView> => {
-  const { taskDependencyGate: gate } = await hubSettings();
-  return inBoardTransaction(
-    userId,
-    async (write) => {
-      const task = await lockTask(write, taskId);
-      if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
-      await assertVersion(write, task, request.version);
-      await assertMoveAllowed(write, actor, task, { to: request.to, via: request.via });
-      const from = task.status;
-      if (request.to === from) {
-        throw await taskConflict(write, task, `The card is already ${from}`);
-      }
-      const reason = request.reason?.trim() ?? '';
-      const answering = from === 'blocked' && task.blockedBy === 'patrick';
-      const { decision } = request;
-      const noStepsNote = await checkedNoSteps(write, task, {
-        actor,
-        to: request.to,
-        noSteps: request.noSteps,
-      });
-      const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
-      if (await startedChecks(write, actor, task, { to: request.to, note })) {
-        await applySideEffects(write, task, from, gate);
-        return viewOfTask(userId, task, write.transaction);
-      }
-      const to = await targetOf(write, task, { actor, to: request.to, decision, answering });
-      if (to === 'inProgress') await assertDependenciesMet(write, task, gate);
-      const answered =
-        actor.kind === 'owner' && answering
-          ? await askerOf(write, task, to, {
-              decision: decision ?? null,
-              note: decision === 'rejected' ? reason : null,
-            })
-          : null;
-      const acceptedByAgent =
-        actor.kind === 'agent' && task.assignedAgentId === actor.agentId
-          ? actor.sessionId
-          : undefined;
-      const accepting =
-        acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
-      await setStatus(write, task, {
-        to,
-        actor,
-        note,
-        ...defined({
-          blockedBy: request.blockedBy,
-          acceptedSessionId: accepting,
-          answers: answered ?? undefined,
-        }),
-      });
-      await applySideEffects(write, task, from, gate);
-      return viewOfTask(userId, task, write.transaction);
-    },
-    request.committed,
-  );
-};
-
 export const moveTask = async (
   userId: number,
   actor: MoveActor,
   taskId: number,
   request: MoveRequest,
-): Promise<TaskView> => performMove(userId, actor, taskId, { ...request, via: 'move' });
+): Promise<TaskView> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  return inBoardTransaction(userId, async (write) => {
+    const task = await lockTask(write, taskId);
+    if (actor.kind === 'agent') await assertSees(userId, actor.agentId, taskId);
+    await assertVersion(write, task, request.version);
+    await assertMoveAllowed(write, actor, task, { to: request.to, via: 'move' });
+    const from = task.status;
+    if (request.to === from) {
+      throw await taskConflict(write, task, `The card is already ${from}`);
+    }
+    const reason = request.reason?.trim() ?? '';
+    const answering = from === 'blocked' && task.blockedBy === 'patrick';
+    const { decision } = request;
+    const noStepsNote = await checkedNoSteps(write, task, {
+      actor,
+      to: request.to,
+      noSteps: request.noSteps,
+    });
+    const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
+    if (
+      (await answeredBrief(write, actor, task, { to: request.to, reason, decision, gate })) ||
+      (await startedChecks(write, actor, task, { to: request.to, note }))
+    ) {
+      await applySideEffects(write, task, from, gate);
+      return viewOfTask(userId, task, write.transaction);
+    }
+    const to = await targetOf(write, task, { actor, to: request.to, decision, answering });
+    if (to === 'inProgress') await assertDependenciesMet(write, task, gate);
+    const answered =
+      actor.kind === 'owner' && answering
+        ? await askerOf(write, task, to, {
+            decision: decision ?? null,
+            note: decision === 'rejected' ? reason : null,
+          })
+        : null;
+    const acceptedByAgent =
+      actor.kind === 'agent' && task.assignedAgentId === actor.agentId
+        ? actor.sessionId
+        : undefined;
+    const accepting =
+      acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
+    await setStatus(write, task, {
+      to,
+      actor,
+      note,
+      ...defined({
+        blockedBy: request.blockedBy,
+        acceptedSessionId: accepting,
+        answers: answered ?? undefined,
+      }),
+    });
+    await applySideEffects(write, task, from, gate);
+    return viewOfTask(userId, task, write.transaction);
+  });
+};
 
-// accept_task: the assigned agent's session starts a queued card. `committed` runs once the accept
-// has committed and before its change is told to the watchers (write.ts inBoardTransaction).
+/*
+ * accept_task: the assigned agent's session starts a queued card with its backbrief, under the
+ * accept rules (permission.ts) and the dependency gate. The backbrief decides whether the card goes
+ * to inProgress or waits, blocked, on the worker's leader (backbrief.ts acceptWithBrief); a lead with
+ * no session to wake is started one once the write is told. `committed` runs once the accept has
+ * committed and before its change is told to the watchers (write.ts inBoardTransaction).
+ */
 export const acceptTask = async (
   userId: number,
   actor: Extract<MoveActor, { kind: 'agent' }>,
   taskId: number,
-  committed?: (accepted: TaskView) => Promise<void>,
-): Promise<TaskView> =>
-  performMove(userId, actor, taskId, { to: 'inProgress', via: 'accept', committed });
+  {
+    brief,
+    committed,
+  }: { brief: BackbriefInput; committed?: (accepted: TaskView) => Promise<void> },
+): Promise<TaskView> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  const after: { start: LeadStart | null } = { start: null };
+  const accepted = await inBoardTransaction(
+    userId,
+    async (write) => {
+      const task = await lockTask(write, taskId);
+      await assertSees(userId, actor.agentId, taskId);
+      await assertMoveAllowed(write, actor, task, { to: 'inProgress', via: 'accept' });
+      await assertDependenciesMet(write, task, gate);
+      const from = task.status;
+      after.start = await acceptWithBrief(write, actor, task, brief);
+      await applySideEffects(write, task, from, gate);
+      return viewOfTask(userId, task, write.transaction);
+    },
+    committed,
+  );
+  if (after.start !== null) await startLeader(after.start);
+  return accepted;
+};
 
 export const UNFINISHED_REASON = 'ended without setting a status';
 

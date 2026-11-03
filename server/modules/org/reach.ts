@@ -28,7 +28,8 @@ export interface DelegateTarget {
   description: string | null;
   // the seat's cap on running sessions of this definition; null is no cap
   maxRunning: number | null;
-  // the line's startup back brief switch; only a delegate line can have it on
+  // the line's back brief switch (at dispatch, and at a card's accept: board/backbrief.ts); only a
+  // delegate line can have it on
   backBrief: boolean;
   // the line's closing checklist switch; only a delegate line's is read
   closingChecklist: boolean;

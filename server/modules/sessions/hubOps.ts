@@ -4,6 +4,7 @@ import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import type { FlowMessage } from '../../../shared/validation/Socket';
+import { dispatchCardProblem } from '../board/backbrief';
 import { HubToolError } from '../claude/tools/contract';
 import type {
   AgentReport,
@@ -61,7 +62,10 @@ import { busyFor, isBusy, runningCount, runningSessionIds, runningTurn, sendInto
  * it when they finish.
  *
  * A delegate line whose back brief switch is on starts the agent in brief mode, and a send to it
- * is an approval or an addendum (backBrief.ts).
+ * is an approval or an addendum (backBrief.ts), unless the dispatch names the queued card that is
+ * the agent's work (taskId): then it starts in work mode, and the card's accept carries the backbrief
+ * and its wait for the leader (board/backbrief.ts). The card must be one the caller sees, queued and
+ * assigned to the agent dispatched.
  *
  * consult works the same way along consult lines, drawn in either direction: a new consultant may be
  * asked only of a definition the caller's seat has a consult line with, and runs as a read-only
@@ -339,7 +343,18 @@ const resolveRequest = async (caller: OrgCaller, request: DispatchRequest): Prom
     };
   }
   const seat = dispatchable(await delegateReach(caller.userId, caller.agentId), request.agentId);
-  const { text, mode, title } = briefedStart(seat.backBrief, request.text);
+  if (request.taskId !== null) {
+    const problem = await dispatchCardProblem(caller.userId, caller.agentId, {
+      taskId: request.taskId,
+      agentId: request.agentId,
+    });
+    if (problem !== null) throw new HubToolError(problem);
+  }
+  // card work: the accept carries the backbrief, so the session starts in work mode
+  const { text, mode, title } = briefedStart(
+    seat.backBrief && request.taskId === null,
+    request.text,
+  );
   return {
     input: {
       userId: caller.userId,
