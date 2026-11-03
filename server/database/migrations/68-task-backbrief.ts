@@ -9,9 +9,16 @@ import { sequelize } from '../models';
  * card is first accepted with one, so every card from before this migration stays null. A check keeps
  * the column an object, so a reader never meets a bare string or array.
  *
- * Adds one nullable column and its check. The down drops them and with them every card's stored
- * backbrief, and the record of which cards wait on their leader's answer to one (such a card is left
- * blocked with the hub's reason, which code from before 68 reads as an ordinary blocked card).
+ * And a fourth session mode, 'accept' (sessions.mode, shared/validation/Session.ts SessionMode): a
+ * worker whose card waits on its leader's answer to its backbrief, held to reading and accepting
+ * until the leader approves. Only the mode's check widens; no row is in the new mode yet.
+ *
+ * Adds one nullable column and its check, and widens the mode check. The down turns any accept
+ * session to 'work' before narrowing the check back, since an accept row would fail it (code from
+ * before 68 has no backbrief to wait on, so such a session runs as every work session there does),
+ * then drops the column and with it every card's stored backbrief, and the record of which cards
+ * wait on their leader's answer to one (such a card is left blocked with the hub's reason, which
+ * code from before 68 reads as an ordinary blocked card).
  */
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
@@ -24,9 +31,20 @@ export const up = async (transaction: Transaction): Promise<void> => {
        ADD CONSTRAINT "tasks_backbrief_object"
          CHECK ("backbrief" IS NULL OR jsonb_typeof("backbrief") = 'object')`,
   );
+  await run(
+    transaction,
+    `ALTER TABLE "sessions" DROP CONSTRAINT "sessions_mode_check",
+       ADD CONSTRAINT "sessions_mode_check" CHECK ("mode" IN ('work', 'consult', 'brief', 'accept'))`,
+  );
 };
 
 export const down = async (transaction: Transaction): Promise<void> => {
+  await run(transaction, `UPDATE "sessions" SET "mode" = 'work' WHERE "mode" = 'accept'`);
+  await run(
+    transaction,
+    `ALTER TABLE "sessions" DROP CONSTRAINT "sessions_mode_check",
+       ADD CONSTRAINT "sessions_mode_check" CHECK ("mode" IN ('work', 'consult', 'brief'))`,
+  );
   await run(
     transaction,
     `ALTER TABLE "tasks" DROP CONSTRAINT "tasks_backbrief_object", DROP COLUMN "backbrief"`,
