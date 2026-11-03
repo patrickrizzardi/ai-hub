@@ -1,0 +1,92 @@
+---
+status: active
+---
+# Sequence engine: routing, then the rapid operational plan
+
+## Situation
+
+The design is `.claude/plans/planning-tool-decisions.md` (read it whole; the "Routing questions"
+and "Rapid operational questions" sections are the spec for the questions and their checks). The
+plan record and lessons are on main (migration 62). This brief builds the engine that asks the
+questions in order, checks each answer, and writes the plan, in two phases: the engine with routing
+first, then the rapid operational sequence.
+
+### Foundation
+- boardPlans with level, style, paragraphs, intent source, measures and budget (migration 62):
+  proven by server/test/board-http.test.ts and the migration chain test.
+- Board cards, dependsOn, steps (todos), blocked-on-patrick approvals and wakes: proven by
+  server/test/board-*.test.ts and the live board smokes.
+- Hub tool grant (attach-granted tools, `stillGranted` on every call): proven by hub-tools tests.
+- Project workspace reads (server/modules/git, projects/workspace.ts): proven by git-read and
+  projects tests.
+- shared state: a guided session's current step and answers, owned by the server (Postgres rows,
+  versioned writes); the agent only sees what the tool returns. Proof: the integration test answers,
+  revisits and reads the state back.
+
+### Parked
+- `## Plan record and lesson write gaps from the foundation review` fired for its first item: the
+  engine writes parent links, so the parent/supersedes loop check must lock the rows it walks (or a
+  trigger), and a source that stops being quoted must clear `intentMessageId`. Fix both in phase 1.
+- `## Plan tools read the run times to size phases` waiting: the engine stamps each answer's time;
+  sizing from run times is later.
+- `## The plan page: plans, artifacts and notes as linked pages in the hub` waiting: the engine keeps
+  `body` rendered from paragraphs.
+
+## Phase 1: the engine and routing
+
+1. **Sequences are data**, in shared code (for example `shared/planning/sequences.ts`): each
+   question has a key, the sequence it belongs to, its order, the OPORD paragraph or plan field it
+   writes, its output shape (a valibot schema), the check kind it runs, and an optional branch
+   condition on earlier answers. Adding a style adds entries, never engine code. No database table
+   for questions yet.
+2. **Migration 63**: `planSessions` (id, userId, agentId, sessionId of the agent run, planId null
+   until the plan row exists, sequence, status open/committed/abandoned/awaiting, routedTo,
+   version, timestamps) and `planAnswers` (planSessionId, questionKey, answer JSONB, status
+   answered/deferred/reopened, answeredAt, revisedAt). Every answer keeps its time, so a slow plan
+   shows where the time went. Step file for the chain test.
+3. **Tools** (attach-granted, "Planning" catalog group, descriptions per
+   `.claude/rules/tool-descriptions.md`):
+   - `plan_start`: opens a guided session and returns the first routing question.
+   - `plan_answer`: answers the current question; runs its check; on pass returns the next question,
+     on fail returns the refusal with why and the question again.
+   - `plan_defer`: marks the current question open and moves on; the plan can't commit while a
+     question it needs is open.
+   - `plan_revisit`: reopens an earlier answer; answers that depended on it reopen too.
+   - `plan_status`: where the session is, what's answered, deferred and reopened.
+4. **Routing checks** (R1 to R6 as the decisions doc says): R3's quote must be found in the owner's
+   messages in this user's sessions (stored session messages); a proposal creates a card blocked on
+   patrick, "Approve intent: <text>", reusing the board's approval flow, and the session waits
+   (status awaiting) until he answers, then the wake continues it. R4's paths must exist in the
+   project's workspace. R6 refuses an unknown that names no search.
+5. **Route**: the routing answers pick the outcome in code that reads the rule from the decisions
+   doc: just a card (create one card with the objective, exit test as its acceptance check, and the
+   steps work and right), rapid operational, MDMP, or strategic. MDMP and strategic are not built:
+   the tool says so and offers rapid operational, recording the route it would have taken.
+
+## Phase 2: the rapid operational sequence
+
+O1 to O12 and commit, as the decisions doc says. Mechanical checks: similar open plans by word
+overlap of title and body in the project (no new extension); the leader confirms a flagged overlap
+through a card blocked on lead; ledger entries read from the workspace's `.claude/plans/parked.md`
+matched against R4's areas; paths exist; parent intent present word for word; one measure of each
+kind; dependency graph has no loops, every dependency names its reason, two cards touching the
+same files either depend or split; every spike blocks a card; every card has an acceptance check;
+environments named are throwaways; stop rules come from the leader. Commit writes the paragraphs,
+measures, budget, level, style and intent to the plan row and creates the cards with their
+dependencies, independent ones queued together.
+
+## Tests (rules/testing.md; name the bug and tier on each test)
+- Engine order and state (High tier, it's a state machine): table-driven over answer, refused
+  answer, defer, revisit reopening dependents, commit refused while a needed question is open.
+- Checks (High tier where they are validators): quote found and not found; path exists and not;
+  unknown with and without a search; dependency loop; same files without a dependency.
+- One integration test per phase through the tools: routing to "just a card"; a full rapid
+  operational run to committed cards.
+- Migration chain test passes. No per-test timeouts. Tests only on this worktree's own stack
+  (compose project planning-tool-bbe2cf67, ports set in `.env`); never the `ai-hub` project or any
+  other database.
+
+## Exit
+- Each phase ends with a commit carrying `Plan-Phase: sequence-engine#<N>`.
+- `bun run validate`, the touched tests and `bun run test:migrations` pass. The conductor runs the
+  full green-check per phase.
