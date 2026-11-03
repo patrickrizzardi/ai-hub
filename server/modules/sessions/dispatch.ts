@@ -1,6 +1,5 @@
 import Session from '../../database/models/Session';
 import type { SessionMode } from '../../../shared/validation/Session';
-import type { SessionEvent } from '../../../shared/validation/SessionEvent';
 import { startTurn } from '../claude/execute';
 import type { RunOptions, Turn } from '../claude/execute';
 import type { HubToolName } from '../../../shared/validation/Claude';
@@ -26,19 +25,11 @@ import type { LibraryAtMessage } from './libraryDelivery';
 import { pickRelevantRules } from './relevance';
 import { startInterrupted } from './startInterrupted';
 import { buildRunOptions } from './runOptions';
-import { noteMessageDelivered } from './questions';
-import { noteActivity, noteRunMode } from './reports';
+import { noting } from './noting';
+import type { Emit } from './noting';
+import { noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
-import {
-  deliver,
-  holdNudge,
-  holdSession,
-  runningTurn,
-  sendInto,
-  stopTurn,
-  takeWords,
-} from './turns';
-import { senderOf, userWords } from './transcript';
+import { deliver, holdNudge, holdSession, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
 
 /*
@@ -163,8 +154,6 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * transcript. A client that subscribes later gets the events from then on and reloads the rest.
  */
 
-type Emit = (event: SessionEvent) => void;
-
 export type Runner = typeof startTurn;
 
 // Either a new session of this agent in this project (null: no project, see the header), or a
@@ -207,33 +196,6 @@ interface TurnSetup {
   // true for a session with no project: each run makes its scratch folder and removes it at close
   scratch: boolean;
 }
-
-// The message a messageDelivered reports, as a reloaded transcript shows it (transcript.ts): its
-// words without the hub's wrapping or the rules block, and its sender. Nothing for a message whose
-// words were not kept (turns.ts takeWords).
-const withWords = (
-  event: Extract<SessionEvent, { type: 'messageDelivered' }>,
-): Extract<SessionEvent, { type: 'messageDelivered' }> => {
-  const kept = takeWords(event.id);
-  if (kept === undefined) return event;
-  const { text, fromHub } = userWords([kept.text]);
-  return { ...event, text, from: senderOf(kept.from, fromHub) };
-};
-
-// Every event a session streams also marks it active, for the hub's agent_status, and a delivered
-// message may be a question an agent asked it (questions.ts). A delivered message goes out with its
-// words, so a page that did not send it shows it as the model takes it.
-const noting =
-  (emit: Emit): Emit =>
-  (event) => {
-    noteActivity(event.sessionId);
-    if (event.type === 'messageDelivered') {
-      noteMessageDelivered(event.id);
-      emit(withWords(event));
-      return;
-    }
-    emit(event);
-  };
 
 const TITLE_LENGTH = 80;
 
