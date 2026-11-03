@@ -286,3 +286,15 @@ Parked, not fixed: two planning sessions of one planner filing at once can each 
 (no in-flight guard), bounded by concurrently filed cards in the owner's own project.
 
 Exit: commit with `Plan-Phase: sequence-engine#8`; `bun run validate` and the touched tests pass.
+
+## Phase 9: live proof of the idle-lead wake
+
+A live run, no code changes, on this worktree's stack only. Restart the server on the current
+branch and re-copy the tree into project 1. With no Lead session running, start a planner session
+whose O1 flags an open plan (decoy A's wording overlaps plans 1 and 3) or whose O12 proposes stop
+rules, and do not start the Lead by hand. Expected: the hub resumes Lead's latest work session in the
+project (or starts one), Lead answers the card on its own, the planner wakes and commits, and the
+reply says which wake happened. Then make Lead's newest session a consult session and repeat once:
+expected `started`, not `resumed`. Report the wake value, the sessions created, times, and any stall.
+
+Exit: findings in the report; commit carries `Plan-Phase: sequence-engine#9` once read.
