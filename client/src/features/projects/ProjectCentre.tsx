@@ -1,10 +1,9 @@
-import type { ReactElement, Ref, RefObject } from 'react';
+import type { ReactElement, ReactNode, Ref, RefObject } from 'react';
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import type { CanvasApi } from '@/components/canvas/Canvas';
 import { Button } from '@/components/ui/Button';
-import { EmptyState } from '@/components/ui/EmptyState';
 import { LineLegend } from '@/features/org/LineKey';
 import { NODE_H, NODE_W } from '@/features/org/running/layout';
 import { RunningBody } from '@/features/org/running/RunningView';
@@ -44,6 +43,11 @@ interface ProjectCentreProps {
 const fallbackHeight = 360;
 /** The chart keeps at least this much of the column above the chat. */
 const chartFloor = 160;
+/**
+ * The stream the chat opens with on top of its chrome: a dispatched session's whole card and the
+ * line after it, as the mockup's chat shows, with the answer's foot and the stream's own padding.
+ */
+const readableStream = 170;
 /** From this width of the centre column the Activity list sits beside the chat. */
 const activityFrom = 1120;
 
@@ -56,6 +60,35 @@ const newestLead = (running: Running): RunningSession | undefined =>
         a.session.lastRunAt ?? a.session.createdAt,
       ),
     )[0];
+
+/**
+ * What the centre shows where the chart would be while there is none (a clone under way or failed,
+ * nothing running): a left-aligned block in the middle of the column, its title with an optional
+ * mark beside it, a line or two, and the way forward.
+ */
+export const CentreNote = ({
+  title,
+  mark,
+  description,
+  action,
+}: {
+  readonly title: string;
+  /** Beside the title, such as the clone's spinner. */
+  readonly mark?: ReactNode;
+  readonly description: string;
+  readonly action?: ReactNode;
+}): ReactElement => (
+  <div className="grid min-h-60 flex-1 place-content-center justify-items-start gap-2.5 bg-region px-7 py-6">
+    <h2 className="m-0 flex items-center gap-2 text-heading font-semibold tracking-[-0.01em] text-fg">
+      {mark}
+      {title}
+    </h2>
+    <p className="m-0 max-w-[52ch] text-row leading-[1.55] text-dim">{description}</p>
+    {action === undefined ? null : (
+      <div className="mt-1 flex flex-wrap items-center gap-2">{action}</div>
+    )}
+  </div>
+);
 
 /** What the chart's place shows while nothing has run here in the last half hour. */
 const NothingRunning = ({
@@ -89,12 +122,11 @@ const NothingRunning = ({
     attachedLine = ` ${attached.length === 1 ? '1 agent is' : `${attached.length} agents are`} attached (${attached.map((agent) => agent.name).join(', ')}) and can lead here.`;
   }
   return (
-    <EmptyState
-      className="min-h-60 flex-1 bg-region"
+    <CentreNote
       title={`Nothing is running in ${project.name}`}
       description={`${lastLine}${attachedLine} Message the project lead to start work, and its tree draws here as it dispatches.`}
       action={
-        <span className="flex flex-wrap items-center justify-center gap-2">
+        <>
           {none ? <AgentsInLibraryLink /> : null}
           <Button onClick={onTalkToLead}>Talk to lead</Button>
           {last === undefined ? null : (
@@ -105,7 +137,7 @@ const NothingRunning = ({
               Open the last session
             </Button>
           )}
-        </span>
+        </>
       }
     />
   );
@@ -149,8 +181,10 @@ const describe = (
       };
 
 /**
- * The chat's height: dragged by its grip, starting taller where Activity sits beside it so its
- * tree and a stream both fit, and never so tall the chart above drops below its floor.
+ * The chat's height: dragged by its grip, and never so tall the chart above drops below its floor.
+ * It starts at its own chrome (header, note and message box, measured by the chat) plus a readable
+ * stream, or taller where Activity sits beside it so its tree and a stream both fit, and keeps
+ * that height until it is dragged.
  */
 const useChatHeight = (
   column: RefObject<HTMLElement | null>,
@@ -158,34 +192,34 @@ const useChatHeight = (
   readonly height: number;
   readonly maxHeight: number;
   readonly onResize: (h: number) => void;
+  readonly onChrome: (h: number) => void;
 } => {
   const [height, setHeight] = useState<number | null>(null);
-  const [columnHeight, setColumnHeight] = useState(0);
+  const [box, setBox] = useState({ width: 0, height: 0 });
+  const [chrome, setChrome] = useState<number | null>(null);
   useLayoutEffect(() => {
-    const box = column.current;
-    if (box === null) {
+    const element = column.current;
+    if (element === null) {
       return undefined;
     }
-    const measure = (): void => {
-      const { clientWidth, clientHeight } = box;
-      setColumnHeight(clientHeight);
-      if (clientHeight > 0) {
-        const start = Math.min(clientWidth >= activityFrom ? 520 : 360, clientHeight * 0.4);
-        setHeight((held) => held ?? Math.round(Math.max(250, start)));
-      }
-    };
+    const measure = (): void =>
+      setBox({ width: element.clientWidth, height: element.clientHeight });
     measure();
     if (typeof ResizeObserver !== 'function') {
       return undefined;
     }
     const observer = new ResizeObserver(measure);
-    observer.observe(box);
+    observer.observe(element);
     return (): void => observer.disconnect();
   }, [column]);
-  const maxHeight = columnHeight - chartFloor;
+  const maxHeight = box.height - chartFloor;
+  if (height === null && chrome !== null && chrome > 0 && box.height > 0) {
+    const beside = box.width >= activityFrom ? Math.min(520, box.height * 0.4) : 0;
+    setHeight(Math.round(Math.min(Math.max(chrome + readableStream, beside), maxHeight)));
+  }
   // a window made shorter since the chat was sized squeezes the chat, not the chart
   const bounded = Math.min(height ?? fallbackHeight, maxHeight > 0 ? maxHeight : Infinity);
-  return { height: Math.max(200, bounded), maxHeight, onResize: setHeight };
+  return { height: Math.max(200, bounded), maxHeight, onResize: setHeight, onChrome: setChrome };
 };
 
 /**

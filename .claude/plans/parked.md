@@ -1704,12 +1704,22 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `cache.ts` wiring beyond `upsertLatestRow` and an unparsable `updatedAt` are untested, the centre
   column's project filter has a negative assertion with no positive control, `activityByProject` and
   the form's refusal paths have no test. (6) Talk to lead steals focus again when the chat remounts.
-  (7) The Inbox's `upsertEntry` has the same unguarded replace the library cache had.
+  (7) The Inbox's `upsertEntry` has the same unguarded replace the library cache had. (8)
+  `projects/createProject.ts` keeps every settled attach mutation in the query cache for the
+  session, because its observer pins it; only a refusal needs to stay, so a successful attach
+  should remove its mutation. (9) The New project dialog's busy lock has no way out if the POST
+  never answers, as the request has no timeout (a timeout in `makeRequest`, or an unlock after a
+  delay). (10) A 5xx on the attach reads "not confirmed, check before trying again" beside a Try
+  again button, although retrying an attach is safe; and the composer hint "Enter new line · Ctrl +
+  Enter sends" is hidden in a centre column under 700 px.
 - **Why deferred** — None ships wrong for the single owner; each is a small, separate change.
 - **Cost later** — A typo'd project name stays; a keyboard or screen-reader user meets the gaps; a
-  regression in the cache wiring or the rail's state priority passes the suite.
+  regression in the cache wiring or the rail's state priority passes the suite; a long session
+  holds one small cached mutation per attach; a POST that hangs leaves the dialog shut only by a
+  reload; a 5xx attach reads as riskier than it is.
 - **Trigger** — The first request to rename or remove a project, a second user, or the next edit to
-  `projects/NewProjectDialog.tsx`, `projects/ProjectLibrary.tsx` or `projects/projectActivity.ts`.
+  `projects/NewProjectDialog.tsx`, `projects/ProjectLibrary.tsx`, `projects/projectActivity.ts`,
+  `projects/createProject.ts` or `makeRequest` in `library/api/http.tsx`.
 
 ## The plan strip was removed from the board
 

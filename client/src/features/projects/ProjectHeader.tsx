@@ -134,11 +134,18 @@ export const ProjectHeader = ({
   const ready = project.status === 'ready';
   return (
     <div className="grid flex-none gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 pb-[11px] max-[520px]:px-3">
-      <div className="flex flex-wrap items-center gap-2.5">
+      {/*
+        One wrapping row, broken where the mockup breaks it: at full width the name, pill, place
+        and Sessions, then Open in Editor and Talk to lead together on the second line; on a phone
+        the name and pill, then the place with Sessions and Open in Editor, then Talk to lead. The
+        lines are spaced by the items' own margins, as a row gap would also open under each break.
+      */}
+      <div className="-my-[5px] flex flex-wrap items-center gap-x-2.5 *:my-[5px]">
         <h1 className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]">
           {project.name}
         </h1>
         <StatusPill project={project} activity={activity} fresh={fresh} />
+        <span aria-hidden="true" className="my-0! hidden h-0 basis-full max-[520px]:block" />
         <span
           className="min-w-0 truncate font-mono text-small leading-[1.3] text-dim"
           title={projectPlace(project)}
@@ -158,11 +165,13 @@ export const ProjectHeader = ({
             </em>
           </Link>
         </Tooltip>
+        <span aria-hidden="true" className="my-0! h-0 basis-full max-[520px]:hidden" />
         <NotYet tip="The hub has no Editor yet, so a project cannot be opened in one.">
           <Button variant="secondary" disabled>
             Open in Editor
           </Button>
         </NotYet>
+        <span aria-hidden="true" className="my-0! hidden h-0 basis-full max-[520px]:block" />
         {ready ? (
           <Tooltip content="Opens the chat with the project lead under the org flow. With no lead yet, your first message there starts one.">
             <Button className="gap-[7px]" onClick={onTalkToLead}>

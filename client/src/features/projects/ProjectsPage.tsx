@@ -24,7 +24,7 @@ import { ProjectHeader } from './ProjectHeader';
 import type { RailControls } from './ProjectRail';
 import { initialRail, ProjectRail, railRows, shortPlace } from './ProjectRail';
 import type { ProjectCentreApi } from './ProjectCentre';
-import { ProjectCentre } from './ProjectCentre';
+import { CentreNote, ProjectCentre } from './ProjectCentre';
 import type { RightTab } from './ProjectRight';
 import { ProjectRight } from './ProjectRight';
 
@@ -49,15 +49,13 @@ const CloneState = ({
   readonly onRemove: () => void;
 }): ReactElement =>
   project.status === 'cloning' ? (
-    <EmptyState
-      className="min-h-60 flex-1"
-      icon={<Spinner size={18} label="Cloning" />}
+    <CentreNote
+      mark={<Spinner size={12} label="Cloning" />}
       title={`Cloning ${shortPlace(project)}`}
       description="The workspace opens here when the clone finishes. Sessions can start after that."
     />
   ) : (
-    <EmptyState
-      className="min-h-60 flex-1"
+    <CentreNote
       title="The clone failed"
       description={`${project.failure ?? 'The hub could not copy the repository.'} To try again, remove this project and create it again with the corrected address.`}
       action={

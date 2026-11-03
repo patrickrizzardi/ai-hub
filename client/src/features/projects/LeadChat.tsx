@@ -1,5 +1,5 @@
 import type { KeyboardEvent, PointerEvent, ReactElement, ReactNode } from 'react';
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/Badge';
@@ -199,6 +199,12 @@ interface ChatFrameProps {
   readonly height: number;
   readonly maxHeight: number;
   readonly onResize: (height: number) => void;
+  /**
+   * Told the height of the chat's chrome whenever it changes: everything in the panel but the part
+   * that grows (the header, the note and the message box), so the column can size the chat to show
+   * a readable stream on top of it.
+   */
+  readonly onChrome: (height: number) => void;
   /** Bumped by Talk to lead: the cursor goes to the chat's message box. */
   readonly focusCall: number;
   readonly className?: string;
@@ -211,6 +217,7 @@ const ChatFrame = ({
   height,
   maxHeight,
   onResize,
+  onChrome,
   focusCall,
   className,
   head,
@@ -222,6 +229,29 @@ const ChatFrame = ({
       frame.current?.querySelector('textarea')?.focus();
     }
   }, [focusCall]);
+  useLayoutEffect(() => {
+    const box = frame.current;
+    if (box === null) {
+      return undefined;
+    }
+    const parts = (): Array<HTMLElement> =>
+      [...box.children].filter(
+        (child): child is HTMLElement =>
+          child instanceof HTMLElement &&
+          getComputedStyle(child).position !== 'absolute' &&
+          Number(getComputedStyle(child).flexGrow) === 0,
+      );
+    const measure = (): void => onChrome(parts().reduce((sum, part) => sum + part.offsetHeight, 0));
+    measure();
+    if (typeof ResizeObserver !== 'function') {
+      return undefined;
+    }
+    const observer = new ResizeObserver(measure);
+    for (const part of parts()) {
+      observer.observe(part);
+    }
+    return (): void => observer.disconnect();
+  }, [onChrome]);
   return (
     <section
       ref={frame}
