@@ -24,13 +24,14 @@ import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 const OPEN = '<hub-message>';
 const CLOSE = '</hub-message>';
 
-// Text with every hub-message tag removed, again until none is left, so a tag cannot be rebuilt
-// from the pieces around a removed one.
+// Text with every hub-message tag removed, closed or not (`<hub-message`, `</hub-message` with
+// whatever follows on its line up to a `>`), again until none is left, so a tag cannot be rebuilt
+// from the pieces around a removed one, nor finished by the hub's own closing tag on the next line.
 const inert = (text: string): string => {
   let result = text;
   for (let previous = ''; previous !== result;) {
     previous = result;
-    result = result.replaceAll(/<\s*\/?\s*hub-message\b[^>]*>/gi, '');
+    result = result.replaceAll(/<\s*\/?\s*hub-message\b[^<>\n]*>?/gi, '');
   }
   return result;
 };
