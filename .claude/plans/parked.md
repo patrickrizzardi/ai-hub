@@ -1960,3 +1960,35 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — An extra lead run per collision, billed to the owner.
 - **Trigger** — A lead seen with two hub-started sessions from the same minute, or parallel planners
   in one project becoming normal.
+
+## Creating an MCP server must offer "requires secret"
+
+- **What** — The MCP section does not exist yet. Its create and edit flow needs a "requires secret"
+  option. Ticking it puts the server in the MCP group of Settings > Secrets, with a Required card
+  until a credential is saved, and the same flow takes the credential in place so nobody leaves the
+  page to add it. The hub loads an MCP server's secret when it starts the server; the secret never
+  reaches the agent. Servers that need no credential never appear in that group.
+- **Why deferred** — There is no MCP section to put the option in. The Secrets page ships with the
+  group and its Required card driven by whatever declares a requirement, so nothing in it changes
+  when the MCP section arrives.
+- **Cost later** — Without the flag, a server that needs a credential is invisible to the Secrets
+  page, and its credential ends up in the server's own config in plain text or back in the root
+  `.env`, which is the thing the Secrets page exists to end.
+- **Trigger** — The first MCP server create or edit form being built, or the first MCP server that
+  is not the hub's in-process one (the sandbox entry above names the same event).
+
+## Redaction catches only the secret values the hub holds
+
+- **What** — With the secrets store, every value it holds is scrubbed by exact match from session
+  transcripts, session events and logs before they are stored or sent to the client. A credential
+  the hub does not hold (a token an agent finds in a file, a key pasted into chat) passes through.
+  Catching those means guessing by pattern: known prefixes (`sk-`, `ghp_`, `AKIA`), private key
+  blocks, long high-entropy strings.
+- **Why deferred** — A pattern scanner is a heuristic, not a guarantee. It masks commit hashes,
+  UUIDs and checksums, and misses custom formats, so shipping it beside the exact-match pass would
+  read as a promise it cannot keep. Choosing a scanner and judging its false positives needs real
+  transcripts.
+- **Cost later** — A credential an agent finds stays in a stored transcript in plain text and shows
+  on the Projects page. Masking afterward means rewriting stored rows.
+- **Trigger** — A real credential seen in a stored transcript, the exact-match redaction shipping,
+  or a second user, whichever comes first.
