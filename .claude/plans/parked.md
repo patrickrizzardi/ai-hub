@@ -969,9 +969,9 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
 - **What** — (1) Messages held by a paused session exist on the client only as live bubbles, so a
   reconnect or reload while paused drops them from view although the hub still holds them; they
   reappear once delivered, and the user may resend them meanwhile. (2) A pause or resume refused for a
-  session the user does not own answers with an id-less `error`, which the client pairs as the
-  refusal of the start or send waiting for a reply. (3) A half-open socket (or a `sent` frame that
-  fails its schema) leaves the start panel reading "Starting the session…" with no way out until the
+  session the user does not own, or a subscribe naming one, answers with an id-less `error`, which
+  the client pairs as the refusal of the start or send waiting for a reply. (3) A half-open socket
+  (or a `sent` frame that fails its schema) leaves the start panel reading "Starting the session…" with no way out until the
   socket closes. (4) The start panel's "Agent" and "First message" labels copy `Field`'s
   label-with-tip styling rather than using it, because a radiogroup has no control id for `htmlFor`.
 - **Why deferred** — (1) needs the hub to expose held messages (a field or a route), (2) and (3) are

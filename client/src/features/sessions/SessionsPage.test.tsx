@@ -38,8 +38,7 @@ test('a pushed session row updates the tree with no refetch', async () => {
 
   await server.socket.open();
   expect(server.socket.sent).toEqual([
-    { type: 'subscribe', sessionId: rootId },
-    { type: 'subscribe', sessionId: childEntry().id },
+    { type: 'subscribe', sessionIds: [rootId, childEntry().id] },
   ]);
   await server.socket.push({
     type: 'rowUpdated',

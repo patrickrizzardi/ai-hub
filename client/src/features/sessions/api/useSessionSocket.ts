@@ -4,7 +4,11 @@ import { useEffect, useRef } from 'react';
 import { assertNever } from '@/lib/assertNever';
 import { inBackground } from '@/lib/background';
 import type { ClientMessage } from '@shared/validation/Socket';
-import { FlowMessageSchema, SentMessageSchema } from '@shared/validation/Socket';
+import {
+  FlowMessageSchema,
+  SentMessageSchema,
+  SUBSCRIBE_BATCH_MAX,
+} from '@shared/validation/Socket';
 import * as v from 'valibot';
 
 import { applyRowUpdated } from '../../library/api/cache';
@@ -233,12 +237,21 @@ export const useSessionSocket = ({
     },
   });
 
+  /**
+   * Subscribes to every followed session not yet subscribed on this connection, in frames of at
+   * most SUBSCRIBE_BATCH_MAX ids, so a big tree costs a few of the connection's rate-limited
+   * messages rather than one per session. A frame the socket did not take leaves its ids for the
+   * next open.
+   */
   const subscribeAll = (): void => {
-    for (const id of latestFollow.current) {
-      if (
-        !subscribed.current.has(id) &&
-        connection.send(JSON.stringify({ type: 'subscribe', sessionId: id }))
-      ) {
+    const fresh = [...new Set(latestFollow.current)].filter((id) => !subscribed.current.has(id));
+    for (let from = 0; from < fresh.length; from += SUBSCRIBE_BATCH_MAX) {
+      const sessionIds = fresh.slice(from, from + SUBSCRIBE_BATCH_MAX);
+      const message: ClientMessage = { type: 'subscribe', sessionIds };
+      if (!connection.send(JSON.stringify(message))) {
+        return;
+      }
+      for (const id of sessionIds) {
         subscribed.current.add(id);
       }
     }

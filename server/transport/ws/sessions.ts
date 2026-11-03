@@ -8,7 +8,7 @@ import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn, dispatch } from '../../modules/sessions/dispatch';
 import type { Sent } from '../../modules/sessions/dispatch';
 import { pauseSession, resumeSession } from '../../modules/sessions/pause';
-import { ownedSession } from '../../modules/sessions/sessions';
+import { NO_SUCH_SESSION, ownedSessionIds } from '../../modules/sessions/sessions';
 import { log } from '../log';
 import { isOpen, registerWsRoute } from './register';
 import type { WsSocket } from './register';
@@ -17,8 +17,10 @@ import type { WsSocket } from './register';
  * /api/v1/ws: the live side of sessions (shared/validation/Socket.ts has the messages both ways).
  * A connection follows a session by joining its channel, `session:<id>`, and only after the
  * session is known to be the connection's user's: on a send (dispatch checks it before calling
- * attach) or on a subscribe. A turn's events are published to that channel, not to a connection,
- * so a turn keeps running and storing when its client goes away, and a client that comes back and
+ * attach) or on a subscribe. One subscribe names up to SUBSCRIBE_BATCH_MAX sessions and checks them
+ * in one query, so a client following a big tree spends a few frames of the connection's message
+ * rate limit (options.ts) on it, not one per session. A turn's events are published to that
+ * channel, not to a connection, so a turn keeps running and storing when its client goes away, and a client that comes back and
  * subscribes gets the events from then on; what it missed it reloads over REST. A session an agent
  * dispatches is joined, as it is created and before its first event, by every connection of the user
  * that follows the session that dispatched it (followDispatched), so a page following a dispatcher
@@ -116,13 +118,18 @@ export const followDispatched = (userId: number, parentId: string, childId: stri
   }
 };
 
+// Called only once the session is known to be the connection's user's.
+const join = (ws: WsSocket, sessionId: string): void => {
+  // a connection that closed while the checks ran would stay in the channel for good (register.ts)
+  if (isOpen(ws)) ws.subscribe(channel(sessionId));
+};
+
 const follow = (
   app: YinzerFlow,
   ws: WsSocket,
   sessionId: string,
 ): ((event: SessionEvent) => void) => {
-  // a connection that closed while the checks ran would stay in the channel for good (register.ts)
-  if (isOpen(ws)) ws.subscribe(channel(sessionId));
+  join(ws, sessionId);
   return sessionEmit(app, sessionId);
 };
 
@@ -130,9 +137,13 @@ const handle = async (app: YinzerFlow, ws: WsSocket, message: ClientMessage): Pr
   const { userId } = ws.data;
   switch (message.type) {
     case 'subscribe': {
-      const session = await ownedSession(userId, message.sessionId);
-      follow(app, ws, session.id);
-      reply(ws, { type: 'subscribed', sessionId: session.id });
+      // the user's ids are joined whatever the others are (shared/validation/Socket.ts)
+      const owned = await ownedSessionIds(userId, message.sessionIds);
+      for (const sessionId of owned) join(ws, sessionId);
+      if (owned.length > 0) reply(ws, { type: 'subscribed', sessionIds: owned });
+      if (owned.length < new Set(message.sessionIds).size) {
+        reply(ws, { type: 'error', message: NO_SUCH_SESSION });
+      }
       return;
     }
     case 'cancel':

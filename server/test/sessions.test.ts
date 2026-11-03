@@ -426,7 +426,11 @@ describe("one user's session, reached by another", () => {
   test.each([
     ["resume A's session", () => ({ type: 'send', sessionId, text: 'hi' }), 'No such session'],
     ["cancel A's session", () => ({ type: 'cancel', sessionId }), 'No such session'],
-    ["subscribe to A's session", () => ({ type: 'subscribe', sessionId }), 'No such session'],
+    [
+      "subscribe to A's session",
+      () => ({ type: 'subscribe', sessionIds: [sessionId] }),
+      'No such session',
+    ],
     [
       "dispatch A's agent in B's project",
       () => ({ type: 'send', agentId: a.agentId, projectId: b.projectId, text: 'hi' }),
@@ -454,21 +458,49 @@ describe("one user's session, reached by another", () => {
     expect(calls.length).toBe(runs);
   });
 
-  // High tier (authorization). Bug caught: a refused subscribe that still joins the channel, so
-  // B receives A's live turn.
-  test("B receives none of A's events after trying to subscribe", async () => {
-    bSocket.send({ type: 'subscribe', sessionId });
-    await nextError(bSocket);
+  // High tier (authorization), and the bug that shipped. Bug caught: a refused subscribe that still
+  // joins the channel, so another user receives A's live turn; one of A's ids in a batch refusing
+  // the subscriber's own ids with it; and a tree of more than 30 sessions subscribed one frame
+  // each, which the message rate limit (30 per 10 s) answers by closing the connection with 1008
+  // on every open. A user of its own, so B's session list stays empty for the REST test below.
+  test("a batch of 41 of C's sessions and one of A's joins only C's, and C stays connected", async () => {
+    const c = await setUpUser();
+    const [cSocket, cOther] = await Promise.all([
+      opened(h.connect(c.user)),
+      opened(h.connect(c.user)),
+    ]);
+    const live = await startSession(cOther, c.agentId, c.projectId);
+    const { default: Session } = await import('../database/models/Session');
+    const { accountId } = await Session.findByPk(live, { rejectOnEmpty: true });
+    const seeded = Array.from({ length: 40 }, () => crypto.randomUUID());
+    await Session.bulkCreate(
+      seeded.map((id) => ({ id, accountId, userId: c.user, agentId: c.agentId })),
+    );
+    const own = [live, ...seeded];
+
+    cSocket.send({
+      type: 'subscribe',
+      sessionIds: [...own.slice(0, 20), sessionId, ...own.slice(20)],
+    });
+    const joined = await cSocket.next((m) => m.type === 'subscribed');
+    expect(joined.sessionIds).toEqual(own);
+    expect((await cSocket.next((m) => m.type === 'error')).message).toBe('No such session');
+
     aSocket.send({ type: 'send', sessionId, text: 'again' });
+    cOther.send({ type: 'send', sessionId: live, text: 'again' });
     await aSocket.next(
       (m) =>
         m.type === 'turnEnd' &&
         aSocket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
     );
+    // an event of one of C's batched sessions, which cSocket joined by the subscribe alone
+    await cSocket.next((m) => m.type === 'turnEnd' && m.sessionId === live);
     // frames to one socket arrive in order, so once the pong is here anything published before it is too
-    bSocket.send({ type: 'ping' });
-    await bSocket.next((m) => m.type === 'pong');
-    expect(bSocket.received.filter((m) => m.sessionId === sessionId)).toEqual([]);
+    cSocket.send({ type: 'ping' });
+    await cSocket.next((m) => m.type === 'pong');
+    expect(cSocket.received.filter((m) => m.sessionId === sessionId)).toEqual([]);
+    expect(cSocket.socket.readyState).toBe(WebSocket.OPEN);
+    await Promise.all([cSocket.close(), cOther.close()]);
   });
 
   // High tier (authorization). Bug caught: user A's rule or runbook injected into user B's agent's

@@ -23,8 +23,10 @@ export const readAllowedOrigins = (): Array<string> => {
   return origins;
 };
 
-// How many messages one connection may send in a window. A chat client sends a handful a minute;
-// past the cap the library closes the connection with 1008.
+// How many messages one connection may send in a window. A chat client sends a handful a minute,
+// plus its subscribes on each open, which carry up to SUBSCRIBE_BATCH_MAX sessions each
+// (shared/validation/Socket.ts) so that following a big tree stays a few messages; past the cap
+// the library closes the connection with 1008 "Message rate limit exceeded".
 const MESSAGES_PER_WINDOW = 30;
 const WINDOW_SECONDS = 10;
 

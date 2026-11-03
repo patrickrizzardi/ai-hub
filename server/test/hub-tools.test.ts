@@ -3250,9 +3250,9 @@ describe('what a follower of a dispatcher sees live', () => {
     const follower = h.connect(w.user);
     const stranger = h.connect(other.user);
     await Promise.all([follower.opened, stranger.opened]);
-    follower.send({ type: 'subscribe', sessionId: manager.sessionId });
+    follower.send({ type: 'subscribe', sessionIds: [manager.sessionId] });
     await follower.next((m) => m.type === 'subscribed');
-    stranger.send({ type: 'subscribe', sessionId: manager.sessionId });
+    stranger.send({ type: 'subscribe', sessionIds: [manager.sessionId] });
     await stranger.next((m) => m.type === 'error');
 
     const child = dispatched(
@@ -3892,7 +3892,7 @@ describe('handing a session over', () => {
     // a client following the receiver, as the owner's open view of it does
     const socket = h.connect(w.user);
     await socket.opened;
-    socket.send({ type: 'subscribe', sessionId: receiver.id });
+    socket.send({ type: 'subscribe', sessionIds: [receiver.id] });
     await socket.next((m) => m.type === 'subscribed');
 
     expect((await handOver(w.user, own.sessionId, receiver.id, 'Take the wall.')).status).toBe(200);

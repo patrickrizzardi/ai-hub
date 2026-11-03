@@ -31,7 +31,9 @@ import type { RunActivity, WaitReason } from './runState';
  * reports has landed.
  */
 
-const notFound = (): LibraryError => new LibraryError('No such session', 'notFound');
+export const NO_SUCH_SESSION = 'No such session';
+
+const notFound = (): LibraryError => new LibraryError(NO_SUCH_SESSION, 'notFound');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -71,6 +73,23 @@ export const ownedSession = async (userId: number, id: string): Promise<Session>
   const session = await Session.findOne({ where: { id, userId } });
   if (session === null) throw notFound();
   return session;
+};
+
+// The ids among `ids` of sessions the user owns, each once, in the order given, read in one query
+// however many there are. An id that is someone else's, does not exist or is not a uuid is left
+// out, the same for all three, as ownedSession answers each of them with the same notFound.
+export const ownedSessionIds = async (
+  userId: number,
+  ids: ReadonlyArray<string>,
+): Promise<Array<string>> => {
+  const wanted = [...new Set(ids)].filter((id) => UUID.test(id));
+  if (wanted.length === 0) return [];
+  const rows = await Session.findAll({
+    attributes: ['id'],
+    where: { userId, id: { [Op.in]: wanted } },
+  });
+  const owned = new Set(rows.map((row) => row.id));
+  return wanted.filter((id) => owned.has(id));
 };
 
 /*

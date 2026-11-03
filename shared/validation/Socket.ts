@@ -6,6 +6,13 @@ const SessionIdSchema = v.pipe(v.string(), v.uuid());
 const IdSchema = v.pipe(v.number(), v.safeInteger(), v.minValue(1));
 const MessageTextSchema = v.pipe(v.string(), v.trim(), v.maxLength(100_000));
 
+/*
+ * The most session ids one subscribe may carry. A client following more sends several subscribes
+ * of at most this many each, so a tree of several hundred sessions costs a handful of frames
+ * against the connection's message rate limit (server/transport/ws/options.ts), never one each.
+ */
+export const SUBSCRIBE_BATCH_MAX = 100;
+
 const SendEntries = {
   type: v.literal('send'),
   sessionId: v.optional(SessionIdSchema),
@@ -67,10 +74,15 @@ const SendSchema = v.variant('interrupt', [
  *            its `pause` field, shared/validation/Session.ts), also when nothing changed because
  *            the session was paused already, or not paused. A session that is not the user's is an
  *            `error`, as for cancel.
- * subscribe  follows a session's live events from now on, e.g. after a reconnect. Events sent
- *            while the client was away are not replayed: the client reloads the conversation over
- *            REST (GET /api/v1/sessions/:id/messages, see Transcript.ts), which carries the words
- *            and the tool calls, not the other live events.
+ * subscribe  follows the live events of every session in `sessionIds` from now on, e.g. after a
+ *            reconnect: 1 to SUBSCRIBE_BATCH_MAX ids, so a client following more splits them over
+ *            several subscribes. The ids are checked together; the connection joins each one that
+ *            is the user's, and is answered with one `subscribed` naming those, when there are any,
+ *            followed by one `error` "No such session" when any id is not the user's or does not
+ *            exist (the two are not told apart). A refused id never stops the others from being
+ *            joined. Events sent while the client was away are not replayed: the client reloads the
+ *            conversation over REST (GET /api/v1/sessions/:id/messages, see Transcript.ts), which
+ *            carries the words and the tool calls, not the other live events.
  * ping       answered with pong, for a client that wants to check the connection is alive
  */
 export const ClientMessageSchema = v.variant('type', [
@@ -78,7 +90,10 @@ export const ClientMessageSchema = v.variant('type', [
   v.object({ type: v.literal('cancel'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('pause'), sessionId: SessionIdSchema }),
   v.object({ type: v.literal('resume'), sessionId: SessionIdSchema }),
-  v.object({ type: v.literal('subscribe'), sessionId: SessionIdSchema }),
+  v.object({
+    type: v.literal('subscribe'),
+    sessionIds: v.pipe(v.array(SessionIdSchema), v.minLength(1), v.maxLength(SUBSCRIBE_BATCH_MAX)),
+  }),
   v.object({ type: v.literal('ping') }),
 ]);
 
@@ -147,7 +162,8 @@ export type SentMessage = v.InferOutput<typeof SentMessageSchema>;
  *
  * sent        the hub accepted a send with text (SentMessage below); sent to the connection that
  *             sent it, never to the others following the session
- * subscribed  the connection now follows that session (after a subscribe)
+ * subscribed  the connection now follows the sessions in `sessionIds`: those of a subscribe that are
+ *             the user's, each once, in the order the subscribe named them
  * pong        the answer to ping
  * error       a client message was refused; `message` is safe to show a user. A turn's own
  *             failure is a session event of type error instead, which carries the sessionId.
@@ -163,6 +179,6 @@ export type ServerMessage =
   | RowUpdatedMessage
   | FlowMessage
   | SentMessage
-  | { type: 'subscribed'; sessionId: string }
+  | { type: 'subscribed'; sessionIds: Array<string> }
   | { type: 'pong' }
   | { type: 'error'; message: string };
