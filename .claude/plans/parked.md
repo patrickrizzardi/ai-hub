@@ -758,7 +758,9 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   it (for example "Injected automatically from the org lines drawn to and from this agent"). The
   owner never has to guess whether an agent has a tool or an instruction, or why he cannot untick
   it. The context breakdown already counts these with their tokens; the settings screen is where
-  they have to be visible too.
+  they have to be visible too. Project rules and runbooks follow it: the agent's Rules and Runbooks
+  tabs list each attached project's own items in a locked "In <project>" group
+  (`library/agent/RoleItemsTab.tsx`).
 - **Why deferred** — The UI is another session's, and each new injected thing is only known when it
   is built; the rule is recorded now so every one of them lands on the screen the same way.
 - **Cost later** — An injected tool or text the settings screen does not show is an agent
@@ -1671,29 +1673,25 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The first plan or user delete path, a new plan write path, or running migration 62
   against a database with live sessions.
 
-## The Projects page reads one agent per attached agent, and opens a second session socket
+## The Projects page opens a second session socket
 
-- **What** — The project Library tab (`projects/ProjectLibrary.tsx`, `useAgentDetails`) issues one
-  `GET /agents/:id` per attached agent when a project opens and stays mounted behind the Board tab.
-  Each of those is the heaviest agent read the hub has (granted tools, the context breakdown, the
-  whole library again) and the page uses only the rules and runbooks groups. The window-focus refetch
-  and every rule or runbook "row updated" push re-run all of them. The page also calls `useRunning`
-  twice (the rail in `ProjectsPage.tsx`, the centre in `ProjectCentre.tsx`), so it holds two session
-  sockets. The cheap fix is one project-scoped server read that reuses `agentsByItem` in
-  `server/modules/library/agentLibrary.ts` (two requests, about eight reads), plus one shared running
-  state passed down from the page.
-- **Why deferred** — One owner and a handful of agents per project: nothing a user sees is wrong,
-  and the fix is a server route plus a client read, which is its own deliverable beyond this page.
-- **Cost later** — A project with many attached agents opens slowly and refetches on every focus;
-  any later per-project view built on the same reads copies the shape.
-- **Trigger** — A project with about ten attached agents, the Library tab taking visible time to fill,
-  or the next per-project view that needs agent membership.
+- **What** — The page calls `useRunning` twice (the rail in `ProjectsPage.tsx`, the centre in
+  `ProjectCentre.tsx`), so it holds two session sockets and two copies of the running state. The fix
+  is one running state made by the page and passed down to the rail and the centre.
+- **Why deferred** — Both sockets carry the same pushes and nothing a user sees differs; the change
+  reshapes how the centre gets its sessions (`useRunning(project.id, { chiefs: false })` filters by
+  project), which is its own small change, not part of the Library tab's.
+- **Cost later** — Twice the socket traffic and reconnect work for the page; any third caller adds a
+  third socket.
+- **Trigger** — The next edit to how `ProjectCentre.tsx` or `ProjectsPage.tsx` reads `useRunning`,
+  or a third view on the page that needs running sessions.
 
 ## The Projects page's leftovers: stat strip, branch tag, rename and remove, accessibility, tests
 
-- **What** — (1) The Library tab has no Project / Global / Available stat strip. Rules and runbooks
-  have a project scope on the server now (`projectId`, listed with `GET /rules?projectId=<id>`), so
-  the strip waits only on the client showing project items. (2) The header and rail show no git
+- **What** — (1) The Library tab has no Project / Global / Available stat strip, and none of the
+  mockup's All / Project / Global chips: the tab now lists the project's own items only, by
+  Patrick's call, so a strip would read one number; a token total of the project's items is all it
+  could add. (2) The header and rail show no git
   branch (projects do not store one). (3) A ready project cannot be renamed or removed: only a failed
   one has Remove, and there is no update hook in the client. (4) Accessibility, all should-fix for one
   owner on a mouse: an invalid focused `TextInput` shows no focus ring (`ui/TextInput.tsx`), the
@@ -1715,19 +1713,29 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   forces Open in Editor onto a second row above 520 px, where the mockup wraps naturally, so at 2560
   px the design's one-row header is a row taller; no minimap on the phone's org chart and extra key
   text above the chart at 400 px; an unlisted "Attach agents in the Library" link beside Talk to
-  lead in the ready panel; the Activity footer may sit cut off at 2560 x 1440 (seen in a screenshot,
-  not confirmed). The final-build screenshots were taken about a minute before the last save of
+  lead in the ready panel. The final-build screenshots were taken about a minute before the last save of
   `LeadChat.tsx` (the shots already show the committed chat sizing, so the save was probably the
   validate run's formatter, not proven); `final-tools/final.mjs` sits in the session scratchpad and
-  goes with it, so a later re-shoot needs the script rebuilt.
+  goes with it, so a later re-shoot needs the script rebuilt. (12) At the default chat height (2560 x
+  1440 gives the chat and Activity about 490 px) the agent list sits at its three-row floor and its
+  splitter cannot move, because the column holds no more than the list's floor plus the stream's;
+  it moves once the chat's own grip makes the column taller. A taller default chat beside Activity
+  would give it room, and is a layout change against the approved mockup. Two older grips are still
+  hand-written beside the shared `ui/Splitter`: the session pane's tree grip
+  (`sessions/components/AgentPane.tsx` SplitGrip, in percent) and the text box grip
+  (`ui/TextArea.tsx`). (13) The Library's bulk role edit of rules or runbooks still lets a project
+  item be ticked; adding a role to it is refused by the server (409, its own message shown in the
+  review), where the list could leave project items unticked.
 - **Why deferred** — None ships wrong for the single owner; each is a small, separate change.
 - **Cost later** — A typo'd project name stays; a keyboard or screen-reader user meets the gaps; a
   regression in the cache wiring or the rail's state priority passes the suite; a long session
   holds one small cached mutation per attach; a POST that hangs leaves the dialog shut only by a
-  reload; a 5xx attach reads as riskier than it is.
+  reload; a 5xx attach reads as riskier than it is; the agent list cannot be resized until the chat
+  is made taller; a bulk role edit that includes a project item is refused whole.
 - **Trigger** — The first request to rename or remove a project, a second user, or the next edit to
-  `projects/NewProjectDialog.tsx`, `projects/ProjectLibrary.tsx`, `projects/projectActivity.ts`,
-  `projects/createProject.ts` or `makeRequest` in `library/api/http.tsx`.
+  `projects/NewProjectDialog.tsx`, `projects/projectActivity.ts`, `projects/createProject.ts` or
+  `makeRequest` in `library/api/http.tsx`; for (12), the next change to the chat's default height
+  or to `AgentPane.tsx` or `TextArea.tsx`'s grips; for (13), the next edit to `BulkItemEditor.tsx`.
 
 ## Decided lessons filter on the client
 
@@ -1795,3 +1803,29 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   plans from two projects at once.
 - **Trigger** — The next edit to `server/modules/planning/`, an agent planning across two projects,
   or the smoke test hitting any of them.
+
+## Project-scoped rules: server leftovers
+
+- **What** — Four gaps the server build of project rules and runbooks left (commit d37b052).
+  (i) Two saves that race can leave a hand link on a project item: the agent save checks
+  `assertNotProjectItems` without locking the rule or runbook row, so an item made a project item
+  between that check and the agent's commit keeps the link. Sessions are unaffected (the resolver
+  ignores any link a project item has); the agent's `ruleIds` or `runbookIds` shows it.
+  (ii) `GET /roles/:id/join-preview` for a project item answers 404 "No such rule" instead of
+  saying a project item takes no roles. (iii) `read_agent` lists the agent's global items only and
+  does not mention the project items its sessions get. (iv) No test covers the library note when a
+  session changes project mid-conversation (the note `sessions/libraryDelivery.ts` builds after
+  `change_project`).
+- **Why deferred** — None changes what a session gets: (i) is a stray row the resolver ignores,
+  (ii) is unreachable from the client (the editor hides roles on a project item), (iii) leaves an
+  agent less informed, not misinformed about its global items, and (iv) is a test gap on code the
+  move test exercises in part. Each wants its own small change against server code this client
+  round does not touch.
+- **Cost later** — (i) a phantom link the agent's page lists and a later save may refuse (a
+  `SELECT ... FOR UPDATE` on the item in the agent save, plus a race test); (ii) a misleading
+  refusal for any future caller; (iii) an agent asking why a project rule appeared; (iv) a
+  regression in the note on a move ships unseen.
+- **Trigger** — (i) the first report of a phantom link on a project item, or the next change to
+  the agent save (`library/agents.ts`); (ii) the next edit to join-preview; (iii) the next edit to
+  `read_agent` (`claude/tools/readAgent.ts`); (iv) the next edit to `sessions/libraryDelivery.ts`'s
+  note or to `claude/tools/changeProject.ts`.
