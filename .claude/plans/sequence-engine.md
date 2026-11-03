@@ -97,3 +97,45 @@ dependencies, independent ones queued together.
 - Each phase ends with a commit carrying `Plan-Phase: sequence-engine#<N>`.
 - `bun run validate`, the touched tests and `bun run test:migrations` pass. The conductor runs the
   full green-check per phase.
+
+## Phase 3: review fixes for phases 1 and 2
+
+From the phase 2 reviews (code, security, doc). Fix at the producer in each case.
+
+1. **Blocker, engine dependencies.** A question becomes current, and can be answered by key, only
+   when every question in its `dependsOn` is answered; deferring a question skips past its
+   dependents to the next independent one. Answering a question by key reopens answered
+   questions built on it. `finishRapid` re-runs the cross-answer checks (every card has an
+   acceptance check, every spike blocks a card, every fired parked entry is taken by a card, every
+   dependency id exists) before writing, and `cardInput` refuses unknown ids instead of dropping
+   them. Table test: defer O9 then O10 is not current; defer O7 and answer it later reopens O9;
+   commit refused when a cross-answer check fails.
+2. **Dependent cards get queued.** Cards a plan commits with dependencies wait in backlog; when
+   the last of a planned card's dependencies reaches the dependency gate, the hub moves it to
+   queued (actor Hub, history note naming the dependency). Independent cards are queued at commit
+   as now.
+3. **Wakes.** The O1 confirmation card wakes the planner's lead (a watch or a hub message to the
+   lead's open sessions; if none, it waits for the lead's next run and plan_status says so). A
+   commit held on a finishFirst plan puts a plan watch on that plan for the planner, so it wakes
+   when the plan is done or cancelled.
+4. **Owner-typed text, per block (second occurrence of the phase 1 class).** `userWords` /
+   `typedByOwner` in `server/modules/sessions/transcript.ts` judge each text block of a stored row:
+   a block that is a wrapped hub message (wake-up, board message, report) is dropped before
+   matching, so a multi-block row from an interrupt or resume never passes a child's or worker's
+   words as the owner's or a lead's. Refuse text starting with `<task-notification>` even with no
+   origin. The transcript's mid-turn queued-message labels use the same predicate. Tests: an
+   interrupt row carrying a wake-up block plus the owner's text accepts only the owner's text; a
+   held board message in a lead's row is not the lead's words.
+5. **Confirmation card.** The lead confirms what the planner stored in O1, read from the stored
+   answer, not from the card's notes; the card shows the stored calls in hub-written text the
+   planner can't edit (or the planner can't edit that card's notes). A lead's rejection ends the
+   card cancelled, not done. Tests: the planner's own move doesn't confirm; a lead's stop-rule
+   quote is accepted.
+6. **Descriptions** (`server/modules/claude/tools/planning.ts`): plan_start's routing sentence
+   covers the R7 kinds; O1 states the owner path (Approved / Rejected: note; other moves
+   withdraw); spikes' exit test is their exit questions and their steps are answer lines; plan_status
+   says a committed plan's cards are in the committing step's reply; name every remaining cap from
+   the constants; name `view_org` and `read_board` for owner ids and parentPlanId; O1 creates the
+   plan row and the last answer fills it; abandon at R7; O12 needs one stop rule and one reviewer.
+
+Exit: commit with `Plan-Phase: sequence-engine#3`; `bun run validate` and `bun run test` pass.
