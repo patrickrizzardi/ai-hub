@@ -1896,3 +1896,24 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   next edit to `dispatch.ts`'s message path, (8b) the next edit to `projectItems.ts`, (8d) the first
   report of a stale approved change, (8e) the first `change_project` used in a real project
   session; (9) the next edit to `ProjectLibrary`'s sort bar or to the phone nav.
+
+## The canvas camera's refit: three small gaps
+
+- **What** — The refit added in 2c16e81 (`components/canvas/useCanvasCamera.ts`: fit again when the
+  frame resizes, until the user moves the camera) has three gaps the code review found. (1) An
+  auto-fit calls `show`, which fires `onViewChange` like a user move, so `OrgPage` stores it as a
+  saved view (`OrgPage.tsx` `cameras.current[view]`); after a trip to another Org view and back, the
+  canvas remounts with that saved view, stops refitting, and a window resize leaves it stale until
+  Fit is pressed. (2) A pan or zoom made on an empty or loading canvas disarms the refit, so the
+  first fit when items arrive is never followed by a refit. (3) The fit-or-keep state machine
+  (`fitted`, `follows`, `framedAt`, `initialView`) has no test. Also seen, older than this work: a
+  first measured column height of 160 px or less is stored as the chat's permanent height
+  (`ProjectCentre.tsx` seeding), so the chat sits at its 200 px floor until dragged.
+- **Why deferred** — None ships wrong on the Projects page, where the canvas is not remounted and
+  the empty state replaces the chart; (1) shows only on the Org page after switching views and
+  resizing, and Fit fixes it. Fixing (1) means deciding what a saved view stores (a fitted flag), a
+  change to what `OrgPage` persists.
+- **Cost later** — A chart left at an old size after a window resize on the Org page; an unnoticed
+  regression of which actions count as a user move.
+- **Trigger** — The next edit to `useCanvasCamera.ts` or `OrgPage.tsx`'s camera cache, or a report
+  of a chart not refitting after a view switch.
