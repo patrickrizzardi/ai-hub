@@ -5,16 +5,19 @@ the owner's Claude Code rules, so anything these tools rely on (spikes first, wo
 fast, parking, blocker test) is carried by the tools themselves, in their questions, refusals and
 descriptions.
 
-## Status
+## Evidence
 
-Waiting on the research findings (exit questions on what makes plans succeed, drag or creep, and on
-how LLM agents fail at planning). Each decision below gets kept, changed or cut against them. The
-level-and-style grid and the first slice follow.
+Checked against the research findings (`research/2026-11-02-domain-agent-planning-evidence.md` in
+the owner's docs). The strongest findings shape the whole design: agents game their own checks;
+reliability falls as steps add up and goals drift as context grows; outside verification beats
+self-reflection, and a same-model reviewer shares the worker's blind spots; agents rarely ask
+clarifying questions unprompted; after action reviews are the best-measured human practice.
 
 ## Shape
 
-- **Stateful tools, not runbooks.** A tool asks questions in a fixed order and refuses the next one
-  until the current one is answered. The order is the point: sequential thinking, one step at a time.
+- **Stateful tools, not runbooks.** A tool asks questions in order and refuses the next one until
+  the current one is answered: sequential thinking, one step at a time. Going back is allowed: an
+  earlier answer can be revised, and the answers that depended on it reopen.
 - **Branching.** Earlier answers (the level, the style, what is unknown) pick the later questions.
 - **Sequences are data.** A style is a set of question rows, not code, so a new style is rows.
 - **Every answer is a concrete output**: a file list, a dependency, a named risk, a measure. A lazy
@@ -33,7 +36,8 @@ level-and-style grid and the first slice follow.
   measures come from the owner.
 - **Operational**: execution and support for one deliverable.
 - **Tactical**: tasks and their checklists. Folds into the execution tool.
-- **Plans nest.** Each plan has a level and a parent; a child reads its parent's intent first.
+- **Plans nest.** Each plan has a level and a parent. A child carries its parent's and
+  grandparent's intent word for word, never a paraphrase, so drift down the chain is visible.
 - **Child plans are written just in time**, each only after the deliverable before it lands.
 - **A routing sequence runs first** and picks the level and style: how many teams, how reversible,
   how much is unknown. Most work lands at operational or tactical.
@@ -61,7 +65,7 @@ level-and-style grid and the first slice follow.
   approval. The record shows quoted or approved.
 - **Overlap check before the row exists.** The tool lists the project's open plans; the agent
   declares none, supersedes part of one (the old plan links to the new one), or finishes the old one
-  first.
+  first. A declared overlap is confirmed by the leader.
 - **Parked review before planning.** The ledger entries for the area are listed; each is marked
   fired, waiting or overtaken. Only fired entries come into scope.
 - **Measures.** Every plan states measures of effectiveness (did we hit the goal) and of performance
@@ -72,8 +76,9 @@ level-and-style grid and the first slice follow.
 ## Spikes
 
 - **Spikes come before the plan that depends on them.** The planning sequence asks what is unknown;
-  each answer becomes a spike card with a time box and exit questions, and the plan depends on it.
-  The plan cannot go active until its spikes report.
+  each answer becomes a spike card with a time box, exit questions and a predicted answer written
+  before it starts, and the plan depends on it. The plan cannot go active until its spikes report.
+- **Someone other than the spiker checks the evidence** before the findings count.
 - **Hard time box.** On expiry the work takes the fallback (fake it, author it, or park the question)
   and moves on.
 - **Kept spike code is reused.** The spike card's findings carry the tested snippet with its file
@@ -81,8 +86,11 @@ level-and-style grid and the first slice follow.
 
 ## Courses of action
 
-- **Strategic and operational only**, scaled by reversibility: a hard-to-undo choice needs at least
-  two alternatives with tradeoffs; a reversible one needs one, plus a line on why it is reversible.
+- **Strategic and operational only**, scaled by reversibility, size, coupling and uncertainty: a
+  choice high on any of them needs at least two alternatives with tradeoffs; a low one needs one,
+  plus a line on why.
+- **Alternatives come from separate contexts** (separate dispatches, so one draft can't anchor the
+  others), and the pick gets an outside check.
 - **Execution gets a nudge** at accept to think of a few ways before starting, with nothing written.
 
 ## Execution
@@ -93,14 +101,28 @@ level-and-style grid and the first slice follow.
   and a parked performance entry never holds up a plan.
 - **Up front regardless**: schema, data format, API and index shape, and obvious waste (N+1 queries,
   quadratic work over unbounded input, whole-table reads for a count).
-- **Backbrief** reuses the existing delegate-line setting: the worker restates the task, the end
-  state and its questions at accept, and the leader corrects it before work starts.
-- **The first-line leader is involved only** for a scope question, a deadlock between agents, or
-  finished work. Finished work gets a quick spot check, then goes to review; anything missing goes
-  back to whoever owns it.
+- **Backbrief** reuses the existing delegate-line setting, in two parts at accept: the
+  confirmation (the task and end state in the worker's own words) and the backbrief proper (how it
+  will do the work), plus a required ambiguity list, since agents rarely ask unprompted. The leader
+  checks all three before work starts.
+- **Acceptance checks the worker can't touch.** The plan sets the checks that prove a card done
+  (tests, commands, measures) before work starts; the hub runs them, and the worker has no write
+  access to them. Passing its own tests is never the worker's proof.
+- **Small cards.** Reliability falls as steps add up, so a card is sized to stay short.
+- **The first-line leader is involved only** on triggers declared in advance: a scope question, a
+  deadlock between agents, finished work. Finished work is checked independently (the hub-run
+  checks, then a reviewer that isn't the worker), never on the worker's word; anything missing
+  goes back to whoever owns it.
+- **Stop and flag.** A worker can stop and flag a problem (blocked with a reason) instead of
+  pushing through, and stop rules are set by the plan, not the worker.
 - **Consult lines** can act on what comes up in discussion only inside the exact scope the plan or
   task allows.
-- **OODA is the replanning loop** when the ground changes during execution.
+- **Replanning runs on outside signals** (a failed check, a spike that changed an assumption, a
+  dependency that moved), using the steps of the Army's rapid in-execution decision process.
+- **After action review closes every plan**: what was planned, what happened, why they differ,
+  what to keep and what to change, read against the run's records. Lessons feed the parked ledger
+  and the next plan.
+- **Budgets.** Each plan carries a time and cost budget; going over is a declared trigger.
 - **Military execution is the inspiration**, adapted per style.
 
 ## Recon
