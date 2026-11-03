@@ -67,3 +67,64 @@ locked-down agent turn whose only tool is a hub `run_check` call, and proof stay
 code. Spike code is a throwaway script under the scratchpad, deleted after.
 
 Exit: the findings file committed, carrying `Plan-Phase: execution-slice-1#1`.
+
+## Phase 2: checks the worker can't touch, run by the hub, gating done
+
+Built on the spike (`.claude/plans/execution-slice-1-spike.md`). Decided: a high-risk card is one
+that carries out a plan's hard-to-undo item (R5); the leader can flip it; cards made outside a plan
+start low.
+
+1. **Migration 66** (+ step file): `taskChecks` (id, userId, taskId, kind `command` | `human`, `run`
+   for a command or `what` for a human look, setBy actor, version, timestamps), `checkRuns` (id,
+   userId, taskId, tree, status `running` | `pass` | `fail` | `error`, per-check results JSONB with
+   exit code, signal, timed out, duration and a merged output tail capped at 4000 chars, startedAt,
+   finishedAt), and `tasks.highRisk` BOOLEAN NOT NULL DEFAULT false with `highRiskReason`. Composite
+   user keys like the board tables. Additive only.
+2. **Planner writes them.** O10 takes typed checks: `{"command": "..."}` or `{"human": "..."}` (a
+   plain string still reads as a command). O9 lets a card name the R5 item it carries out
+   (`hardToUndo: <R5 item index>`), which sets `highRisk` with the item as reason; the check refuses
+   an index R5 doesn't have. Commit writes `taskChecks` rows; the card's `exitTest` becomes
+   hub-written text rendered from its checks, and the checks block leaves `notes`. Question and tool
+   text say all of it.
+3. **Nobody but the leader changes them.** The assignee can't edit a card's checks, its `exitTest`
+   once it has checks, or `highRisk`; a lead of the assignee (or the owner over REST) can, through
+   `update_task` / `PATCH /tasks/:id` fields `checks` and `highRisk`, each change a history line.
+   Refusals and tool descriptions say who may.
+4. **The runner** (`server/modules/checks/`): the agent sandbox recipe shared with
+   `server/modules/claude/confine.ts` (extract `sandboxArgs`, don't fork it), run as `/bin/sh -c`
+   with the project bound read-only, `--unshare-net` (no network: a check is a deterministic proof,
+   and this keeps the database out of reach), an allowlist environment (PATH, HOME, LANG only; a test
+   asserts no hub secret reaches the command), a liveness timeout per check (a named constant, about
+   10 minutes), one merged output tail, and the tree named first with a temporary `GIT_INDEX_FILE`
+   (`read-tree HEAD`, `add -A`, `write-tree`). At most two runs at once across the hub (constant).
+   A run left `running` by a restart is rerun on boot.
+5. **Done is gated.** On a card with checks, any agent's move to `done` (from any status, by the
+   assignee, a lead or a grant holder) starts a run instead: the card goes to `needsReview` with a
+   hub note "acceptance checks running", the run executes every command check, and then the hub
+   moves the card: all pass and no human check and not high-risk → `done` (actor hub); a command
+   fails → back to `inProgress` with the failing check and its tail in the history note, waking the
+   assignee's session; all commands pass but a human check exists or the card is high-risk →
+   blocked on patrick through the approval flow, the reason listing the human looks and the passing
+   run, and the owner's approval moves it to done. A move to done is also refused while the tree has
+   changed since the passing run. The owner's own moves stay exempt (board contract: the owner may
+   make any move). `read_task` and the REST task view show the checks and the latest run.
+6. Board contract, tool descriptions (`move_task`, `update_task`, `read_task`, `plan_answer` O9/O10)
+   and the decisions doc's Execution section updated in the same commits.
+
+Parked, not built: a per-check network opt-in (no check needs one yet; trigger: the first planned
+check that must fetch or install), and a reviewer grading the checks' strength (slice 2).
+
+Tests (rules/testing.md): High tier for the authz and the gate (the assignee's edit to checks,
+exitTest or highRisk refused; a lead's allowed; an agent's done without a pass refused on every
+path, including lead and grant; the owner exempt; done refused after the tree changed). Runner:
+table-driven over pass, fail, timeout, secret not visible, no network, tree named, with tiny shell
+commands (each under 1 s). One integration test through the tools: plan commit → accept → move to
+done → fail → fix → pass → done, and the human/high-risk branch to the owner's approval. Migration
+chain test passes.
+
+Exit: commits carrying `Plan-Phase: execution-slice-1#2`; `bun run validate`, `bun run test` and
+`bun run test:migrations` pass.
+
+## Phase 3: backbrief at accept (waits on the owner's call on the delegate-line switch)
+
+Written once the owner answers what the delegate-line back-brief switch means at accept.
