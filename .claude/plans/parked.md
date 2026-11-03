@@ -1277,6 +1277,15 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   (harness `newProject`, `newAgent`, `newSeat`, `newLine`), the owner socket per test, queued and
   parked cards, and split one 5 s client test. Tests on explicit pre-rule timeouts (`LIVENESS`, 30
   s; the picker folder's 30 s) pass at 2 to 18 s under that load and wait on Patrick.
+  A second pass (plan suite-speed-two) made the hub-tools library read test seed its roles, rules,
+  runbooks and agent links with inserts (harness `newRole`, `newRule`, `newRunbook`, and
+  `newAgent` taking description, roles, rules, runbooks and exclusions): 422 ms to 232 ms alone.
+  board-watch's end-of-task gate tests share the owner socket instead of opening one per test; that
+  test is 100 ms alone, and what is left of it is the real dispatch, accept, pause and resume,
+  which are the contract. Both still cost 3 to 4 times that at load 24. An "unhandled error:
+  websocket refused" in a red run is not a leak of its own: a test body that outlives its timeout
+  keeps running, and when it opens a socket after the file's afterAll stopped the harness, the
+  refusal is unhandled (reproduced with a 60 ms timeout); it goes away with the timeout.
 - **Why deferred** — The rest is not setup done by production writes that can become an insert: it
   is render cost or the contract itself, and a faster suite there means a lighter page test
   harness (a client test that renders less, or a shared rendered page per file), which changes what

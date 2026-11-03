@@ -13,6 +13,7 @@ import type {
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
 import { isScratchName } from './template-database';
+import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
@@ -115,10 +116,39 @@ export interface Harness {
   // They skip the endpoint's checks, so a seed must be a valid row.
   // a ready project with an empty workspace directory (no git repository)
   newProject: (userId: number, name: string) => Promise<number>;
-  // an agent of the user with these tools, linked to these projects, with no rules or runbooks
+  // an agent of the user with these tools, linked to these projects; rules, runbooks and roles
+  // only when given (the ids of rows of the same user), so a test of how the library is read
+  // starts from the library without writing it through the endpoints
   newAgent: (
     userId: number,
-    fields: { name: string; tools?: Array<string>; projectIds?: Array<number> },
+    fields: {
+      name: string;
+      description?: string;
+      tools?: Array<string>;
+      projectIds?: Array<number>;
+      roleIds?: Array<number>;
+      ruleIds?: Array<number>;
+      runbookIds?: Array<number>;
+      excludedRuleIds?: Array<number>;
+    },
+  ) => Promise<number>;
+  // a role of the user
+  newRole: (userId: number, name: string) => Promise<number>;
+  // a rule of the user, held by these roles; its token counts stay unmeasured
+  newRule: (
+    userId: number,
+    fields: {
+      name: string;
+      description: string;
+      content: string;
+      trigger: object;
+      roleIds?: Array<number>;
+    },
+  ) => Promise<number>;
+  // a runbook of the user, held by these roles
+  newRunbook: (
+    userId: number,
+    fields: { name: string; description: string; content: string; roleIds?: Array<number> },
   ) => Promise<number>;
   // a seat in the user's org chart for the agent
   newSeat: (userId: number, agentId: number, maxRunning?: number | null) => Promise<number>;
@@ -484,13 +514,26 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     return project.id;
   };
 
-  const newAgent: Harness['newAgent'] = async (userId, { name, tools = [], projectIds = [] }) => {
+  const newAgent: Harness['newAgent'] = async (
+    userId,
+    {
+      name,
+      description,
+      tools = [],
+      projectIds = [],
+      roleIds = [],
+      ruleIds = [],
+      runbookIds = [],
+      excludedRuleIds = [],
+    },
+  ) => {
     const { default: Agent } = await import('../database/models/Agent');
     const { default: AgentProject } = await import('../database/models/AgentProject');
     const { AgentToolsSchema } = await import('../../shared/validation/Agent');
     const agent = await Agent.create({
       userId,
       name,
+      ...(description === undefined ? {} : { description }),
       definition: `You are ${name}.`,
       defaultModel: 'haiku',
       defaultEffort: 'low',
@@ -502,6 +545,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
         projectIds.map((projectId) => ({ agentId: agent.id, projectId, userId })),
       );
     }
+    await seedAgentLibrary(userId, agent.id, { roleIds, ruleIds, runbookIds, excludedRuleIds });
     return agent.id;
   };
 
@@ -544,6 +588,9 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     newAccount,
     newProject,
     newAgent,
+    newRole: seedRole,
+    newRule: seedRule,
+    newRunbook: seedRunbook,
     newSeat,
     newLine,
     connect,

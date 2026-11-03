@@ -199,9 +199,14 @@ afterAll(async () => {
 let ownerSocket: ReturnType<Harness['connect']> | undefined;
 
 // Starts a session of the agent over the socket with this text and returns its first run.
-const startOwn = async (agentId: number, text: string): Promise<Run> => {
+const openOwnerSocket = async (): Promise<NonNullable<typeof ownerSocket>> => {
   ownerSocket ??= h.connect(w.user);
   await ownerSocket.opened;
+  return ownerSocket;
+};
+
+const startOwn = async (agentId: number, text: string): Promise<Run> => {
+  const ownerSocket = await openOwnerSocket();
   ownerSocket.send({ type: 'send', agentId, projectId: w.project, text });
   return until(() => runs.find((candidate) => candidate.prompt === text));
 };
@@ -573,14 +578,11 @@ describe('the settle report of a watched card', () => {
     const card = await queuedCard('Stopped holding');
     const { lead, worker, workerId } = await leadAndWorker('stop-l', 'stop-w');
     await acceptWatched(lead, toolsOf(worker), card);
-    const socket = h.connect(w.user);
-    await socket.opened;
-    socket.send({ type: 'cancel', sessionId: workerId });
+    (await openOwnerSocket()).send({ type: 'cancel', sessionId: workerId });
     const [report] = await until(() => (lead.sent.length > 0 ? lead.sent : undefined));
     expect(report).toContain(workerId);
     expect(report).toContain('stopped');
     expect((await Task.findByPk(card))?.status).toBe('inProgress');
-    await socket.close();
     release('stop-l');
   });
 });
@@ -693,8 +695,7 @@ describe('the end-of-task gate', () => {
     holdNext(worker.sessionId, `${gate}-ask`);
     release(gate);
     await until(() => runsOf(worker.sessionId)[1]);
-    const socket = h.connect(w.user);
-    await socket.opened;
+    const socket = await openOwnerSocket();
     socket.send({ type: 'cancel', sessionId: worker.sessionId });
     await settled(worker.sessionId, 2);
     await h.api(w.user, 'GET', '/api/v1/health');
@@ -704,10 +705,9 @@ describe('the end-of-task gate', () => {
   // High tier. Bug caught: the hub undoing a stop by starting the stopped session again with its
   // ask, or blocking a card whose session was stopped mid-task.
   test('a stop asks and blocks nothing', async () => {
-    const { card, worker, socket } = await stopped('gate-3', 'Stop me');
+    const { card, worker } = await stopped('gate-3', 'Stop me');
     expect(runsOf(worker.sessionId)).toHaveLength(2);
     expect((await Task.findByPk(card))?.status).toBe('inProgress');
-    await socket.close();
   });
 
   // High tier. Bug caught: the ask kept across the stop so the next normal settle blocks without
@@ -717,7 +717,6 @@ describe('the end-of-task gate', () => {
     socket.send({ type: 'send', sessionId: worker.sessionId, text: 'carry on' });
     const again = await until(() => runsOf(worker.sessionId)[3]);
     expect(again.prompt).toContain(`still hold card #${card} "Stop me again"`);
-    await socket.close();
     await blocked(card);
   });
 
@@ -727,8 +726,7 @@ describe('the end-of-task gate', () => {
     title: string,
   ): Promise<{ card: number; worker: Run; socket: ReturnType<Harness['connect']> }> => {
     const { card, worker } = await holding(gate, title);
-    const socket = h.connect(w.user);
-    await socket.opened;
+    const socket = await openOwnerSocket();
     socket.send({ type: 'pause', sessionId: worker.sessionId });
     await until(async () =>
       (await h.api(w.user, 'GET', `/api/v1/sessions/${worker.sessionId}`)).json.pause === 'pausing'
@@ -744,10 +742,9 @@ describe('the end-of-task gate', () => {
   // High tier. Bug caught: the hub asking a paused session, whose ask would sit held until a
   // resume, or blocking the card of a session the owner paused on purpose.
   test('a paused session is neither asked nor blocked', async () => {
-    const { card, worker, socket } = await paused('gate-4', 'Pause me');
+    const { card, worker } = await paused('gate-4', 'Pause me');
     expect(runsOf(worker.sessionId)).toHaveLength(1);
     expect((await Task.findByPk(card))?.status).toBe('inProgress');
-    await socket.close();
   });
 
   // High tier. Bug caught: an ask held for a paused session, sent on resume ahead of the owner's
@@ -763,7 +760,6 @@ describe('the end-of-task gate', () => {
     socket.send({ type: 'send', sessionId: worker.sessionId, text: 'carry on' });
     const next = await until(() => runsOf(worker.sessionId)[1]);
     expect(next.prompt).toBe('carry on');
-    await socket.close();
     await blocked(card);
   });
 });

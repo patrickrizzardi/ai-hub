@@ -937,84 +937,68 @@ describe('which hub tools an agent is served', () => {
     const w = await setUp();
     // the other user needs only an agent to be told apart from a missing one
     const otherUser = await h.newUser();
-    const otherAgent = h.newAgent(otherUser, { name: 'Worker' });
-    const create = async (
-      user: number,
-      path: string,
-      body: object,
-    ): Promise<{ id: number; content: string }> => {
-      const created = await h.api(user, 'POST', `/api/v1/${path}`, body);
-      expect(created.status).toBe(201);
-      return created.json as { id: number; content: string };
-    };
-    const rule = (name: string, content: string, trigger: object, roleIds: Array<number> = []) => ({
-      name,
-      description: `About ${name}`,
-      content,
-      trigger,
-      roleIds,
-    });
-    // the owner's items are independent of each other, so they are made together
-    const [roleRow, designRow, zeta, deploy] = await Promise.all([
-      create(w.user, 'roles', { name: 'engineering' }),
-      create(w.user, 'roles', { name: 'Design' }),
-      create(w.user, 'rules', rule('Zeta rule', 'Run the tests.', { by: 'ALWAYS' })),
-      create(w.user, 'runbooks', {
-        name: 'Deploy',
-        description: 'How to ship',
-        content: '1. Build\n2. Ship\n\n```sh\nmake ship\n```',
-      }),
+    // The library is seeded with inserts: what the test reads is how the tools resolve it, not the
+    // endpoints that wrote it.
+    const alphaContent = 'Keep docs short.\n\n- first\n- second';
+    const deployContent = '1. Build\n2. Ship\n\n```sh\nmake ship\n```';
+    const [role, design, foreignRole, otherAgent] = await Promise.all([
+      h.newRole(w.user, 'engineering'),
+      h.newRole(w.user, 'Design'),
+      h.newRole(otherUser, 'theirs'),
+      h.newAgent(otherUser, { name: 'Worker' }),
     ]);
-    const [role, design] = [roleRow.id, designRow.id];
-    const alpha = await create(
-      w.user,
-      'rules',
-      rule(
-        'alpha rule',
-        'Keep docs short.\n\n- first\n- second',
-        { by: 'GLOB', globs: ['src/**', '*.md'] },
-        [role],
-      ),
-    );
-    const body = (name: string, extra: object) => ({
-      ...agentBody(
-        name,
-        [
-          'Read',
-          'mcp__hub__list_projects',
-          'mcp__hub__read_agent',
-          'mcp__hub__read_role',
-          'mcp__hub__read_rule',
-          'mcp__hub__read_runbook',
-        ],
-        [w.alpha],
-      ),
-      ...extra,
+    const [zetaId, alphaId, deployId, foreignRule, foreignRunbook] = await Promise.all([
+      h.newRule(w.user, {
+        name: 'Zeta rule',
+        description: 'About Zeta rule',
+        content: 'Run the tests.',
+        trigger: { by: 'ALWAYS' },
+      }),
+      h.newRule(w.user, {
+        name: 'alpha rule',
+        description: 'About alpha rule',
+        content: alphaContent,
+        trigger: { by: 'GLOB', globs: ['src/**', '*.md'] },
+        roleIds: [role],
+      }),
+      h.newRunbook(w.user, { name: 'Deploy', description: 'How to ship', content: deployContent }),
+      h.newRule(otherUser, {
+        name: 'Other rule',
+        description: 'About Other rule',
+        content: 'Not yours.',
+        trigger: { by: 'ALWAYS' },
+      }),
+      h.newRunbook(otherUser, { name: 'Other book', description: 'No', content: 'x' }),
+    ]);
+    const zeta = { id: zetaId };
+    const alpha = { id: alphaId, content: alphaContent };
+    const deploy = { id: deployId, content: deployContent };
+    const readTools = [
+      'Read',
+      'mcp__hub__list_projects',
+      'mcp__hub__read_agent',
+      'mcp__hub__read_role',
+      'mcp__hub__read_rule',
+      'mcp__hub__read_runbook',
+    ];
+    const seedReader = async (name: string, extra: object): Promise<{ id: number }> => ({
+      id: await h.newAgent(w.user, { name, tools: readTools, projectIds: [w.alpha], ...extra }),
     });
     const [reader, roled, excluder] = await Promise.all([
-      create(
-        w.user,
-        'agents',
-        body('Reader', {
-          description: 'Reads the library',
-          ruleIds: [zeta.id],
-          runbookIds: [deploy.id],
-          roleIds: [role],
-        }),
-      ),
-      create(w.user, 'agents', body('Roled', { roleIds: [role] })),
-      create(w.user, 'agents', body('Excluder', { roleIds: [role], excludedRuleIds: [alpha.id] })),
-    ]);
-    const [foreignRule, foreignRunbook, foreignRole] = await Promise.all([
-      create(otherUser, 'rules', rule('Other rule', 'Not yours.', { by: 'ALWAYS' })),
-      create(otherUser, 'runbooks', { name: 'Other book', description: 'No', content: 'x' }),
-      create(otherUser, 'roles', { name: 'theirs' }),
+      seedReader('Reader', {
+        description: 'Reads the library',
+        ruleIds: [zeta.id],
+        runbookIds: [deploy.id],
+        roleIds: [role],
+      }),
+      seedReader('Roled', { roleIds: [role] }),
+      seedReader('Excluder', { roleIds: [role], excludedRuleIds: [alpha.id] }),
     ]);
     const foreign = {
-      agent: await otherAgent,
-      rule: foreignRule.id,
-      runbook: foreignRunbook.id,
-      role: foreignRole.id,
+      agent: otherAgent,
+      rule: foreignRule,
+      runbook: foreignRunbook,
+      role: foreignRole,
     };
 
     const call = toolsOf(await startOwn(w.user, reader.id, w.alpha, 'read the library'));
@@ -1034,15 +1018,13 @@ describe('which hub tools an agent is served', () => {
       `- Zeta rule (ruleId ${zeta.id}): About Zeta rule [ALWAYS]`,
     ]);
     expect(await rows('read_runbook')).toEqual([`- Deploy (runbookId ${deploy.id}): How to ship`]);
-    const described = await h.api(w.user, 'PUT', `/api/v1/projects/${w.alpha}`, {
-      name: 'alpha',
-      description: 'The main app',
-    });
-    expect(described.status).toBe(200);
+    const { default: Project } = await import('../database/models/Project');
+    await Project.update({ description: 'The main app' }, { where: { id: w.alpha } });
     const places = new Map<number, string>(
-      (await h.api(w.user, 'GET', '/api/v1/projects')).json.map(
-        (project: { id: number; workspacePath: string }) => [project.id, project.workspacePath],
-      ),
+      (await Project.findAll({ where: { userId: w.user } })).map((project) => [
+        project.id,
+        project.workspacePath ?? '',
+      ]),
     );
     expect(textOf(await call('list_projects', {}))).toBe(
       [

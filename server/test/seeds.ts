@@ -1,0 +1,89 @@
+/*
+ * Library seeds for the harness (harness.ts newRole, newRule, newRunbook and the links of newAgent):
+ * each one insert, skipping the endpoint's checks, so a seed must be a valid row. The models are
+ * imported inside the functions, after the harness has set the environment they read.
+ */
+
+export const seedRole = async (userId: number, name: string): Promise<number> => {
+  const { default: Role } = await import('../database/models/Role');
+  return (await Role.create({ userId, name })).id;
+};
+
+export const seedRule = async (
+  userId: number,
+  {
+    roleIds = [],
+    ...fields
+  }: {
+    name: string;
+    description: string;
+    content: string;
+    trigger: object;
+    roleIds?: Array<number>;
+  },
+): Promise<number> => {
+  const { default: Rule } = await import('../database/models/Rules');
+  const { default: RuleRole } = await import('../database/models/RuleRole');
+  const rule = await Rule.create({
+    userId,
+    ...fields,
+    trigger: fields.trigger as never,
+    headerTokens: null,
+    contentTokens: null,
+  });
+  await RuleRole.bulkCreate(roleIds.map((roleId) => ({ ruleId: rule.id, roleId, userId })));
+  return rule.id;
+};
+
+export const seedRunbook = async (
+  userId: number,
+  {
+    roleIds = [],
+    ...fields
+  }: { name: string; description: string; content: string; roleIds?: Array<number> },
+): Promise<number> => {
+  const { default: Runbook } = await import('../database/models/Runbook');
+  const { default: RunbookRole } = await import('../database/models/RunbookRole');
+  const runbook = await Runbook.create({
+    userId,
+    ...fields,
+    headerTokens: null,
+    contentTokens: null,
+  });
+  await RunbookRole.bulkCreate(
+    roleIds.map((roleId) => ({ runbookId: runbook.id, roleId, userId })),
+  );
+  return runbook.id;
+};
+
+// An agent's links to roles, rules, runbooks and excluded rules, one insert each.
+export const seedAgentLibrary = async (
+  userId: number,
+  agentId: number,
+  links: {
+    roleIds: Array<number>;
+    ruleIds: Array<number>;
+    runbookIds: Array<number>;
+    excludedRuleIds: Array<number>;
+  },
+): Promise<void> => {
+  const [
+    { default: AgentRole },
+    { default: AgentRule },
+    { default: AgentRunbook },
+    { default: AgentRuleExclusion },
+  ] = await Promise.all([
+    import('../database/models/AgentRole'),
+    import('../database/models/AgentRule'),
+    import('../database/models/AgentRunbook'),
+    import('../database/models/AgentRuleExclusion'),
+  ]);
+  await Promise.all([
+    AgentRole.bulkCreate(links.roleIds.map((roleId) => ({ agentId, roleId, userId }))),
+    AgentRule.bulkCreate(links.ruleIds.map((ruleId) => ({ agentId, ruleId, userId }))),
+    AgentRunbook.bulkCreate(links.runbookIds.map((runbookId) => ({ agentId, runbookId, userId }))),
+    AgentRuleExclusion.bulkCreate(
+      links.excludedRuleIds.map((ruleId) => ({ agentId, ruleId, userId })),
+    ),
+  ]);
+};
