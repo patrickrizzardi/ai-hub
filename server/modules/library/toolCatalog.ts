@@ -28,6 +28,7 @@ const LABELS: Record<Category, string> = {
   hub: 'Hub management',
   library: 'Library tools',
   board: 'Task board',
+  planning: 'Planning',
   git: 'Git',
 };
 
@@ -101,6 +102,31 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'board',
     label: 'Board Review Lesson',
     description: 'Approves or archives a lesson written by an agent this one leads',
+  },
+  mcp__hub__plan_start: {
+    category: 'planning',
+    label: 'Plan Start',
+    description: 'Opens a guided planning session and asks its first question',
+  },
+  mcp__hub__plan_answer: {
+    category: 'planning',
+    label: 'Plan Answer',
+    description: "Answers a planning session's question; a refused answer says why",
+  },
+  mcp__hub__plan_defer: {
+    category: 'planning',
+    label: 'Plan Defer',
+    description: 'Skips the current planning question for now; it stays needed',
+  },
+  mcp__hub__plan_revisit: {
+    category: 'planning',
+    label: 'Plan Revisit',
+    description: 'Reopens an earlier planning answer and the answers built on it',
+  },
+  mcp__hub__plan_status: {
+    category: 'planning',
+    label: 'Plan Status',
+    description: "Shows where a planning session is, or lists the agent's open ones",
   },
   mcp__hub__watch: {
     category: 'board',

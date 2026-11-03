@@ -119,22 +119,22 @@ to prove the foundation can hold every style before any style is built.
 
 Each asks for a concrete output, and the tool checks something mechanical on every answer.
 
-- **R1 Kind**: build, answer a question, simulate, or campaign. *Check:* one of the four; it picks
+- **R1 Kind**: build, answer a question, simulate, or campaign. _Check:_ one of the four; it picks
   the style family.
-- **R2 Objective**: "you can now ___" plus the exit test someone performs. *Check:* both present;
+- **R2 Objective**: "you can now ___" plus the exit test someone performs. _Check:_ both present;
   the exit test names an action.
-- **R3 Intent**: the owner's words quoted, or a proposal. *Check:* a quote is found in the owner's
+- **R3 Intent**: the owner's words quoted, or a proposal. _Check:_ a quote is found in the owner's
   messages; a proposal goes for approval and the plan waits.
-- **R4 Size**: the areas touched (paths or systems) and how many agents. *Check:* a non-empty list;
+- **R4 Size**: the areas touched (paths or systems) and how many agents. _Check:_ a non-empty list;
   paths exist in the workspace.
 - **R5 Hard to undo**: anything that changes or deletes existing data (a migration that rewrites,
   drops or retypes stored rows or columns, a data backfill, deletes), money, or a published external
   API; or "none". A schema change that only adds, and any validation schema change, is not hard to
-  undo. *Check:* a list or an explicit none.
+  undo. _Check:_ a list or an explicit none.
 - **R6 Unknowns**: questions the code and docs can't answer, each naming what was already searched
   (docs, existing code, prior plans and spikes, the parked ledger) and came up empty; or "none".
   Finding an existing answer is cheaper than a spike, so a question with nothing searched is
-  refused. *Check:* each is a question and names its search.
+  refused. _Check:_ each is a question and names its search.
 - **Route**: one area, one agent, no unknowns, nothing hard to undo → just a card (troop leading
   procedures). Several areas or agents, or anything hard to undo → rapid operational. Large and
   hard to undo → MDMP. Unclear problem or several deliverables → strategic (waits on the owner).
@@ -142,34 +142,34 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 ## Rapid operational questions
 
 - **O1 Overlap**: the tool shows similar open plans; each is answered none, supersede part, or
-  finish it first. *Check:* every flag answered; the leader confirms. The plan row is created here.
+  finish it first. _Check:_ every flag answered; the leader confirms. The plan row is created here.
 - **O2 Parked**: the tool lists ledger entries matching R4's areas; each is marked fired, waiting
-  or overtaken. *Check:* every entry marked; fired entries join the scope.
-- **O3 Situation**: what exists today that the work touches (files, tables, endpoints). *Check:*
+  or overtaken. _Check:_ every entry marked; fired entries join the scope.
+- **O3 Situation**: what exists today that the work touches (files, tables, endpoints). _Check:_
   every path exists.
 - **O4 Mission**: who does what and why, and the end state; the parent's intent carried word for
-  word. *Check:* the parent's intent present and unedited.
-- **O5 Measures**: at least one of effectiveness and one of performance. *Check:* one of each.
+  word. _Check:_ the parent's intent present and unedited.
+- **O5 Measures**: at least one of effectiveness and one of performance. _Check:_ one of each.
 - **O6 Foundation**: each seam proven by a named run, unproven (becomes a spike), or not applicable
-  with a reason; plus one shared-state line. *Check:* every seam has one of the three; the
+  with a reason; plus one shared-state line. _Check:_ every seam has one of the three; the
   shared-state line is present.
 - **O7 Spikes**: one per R6 unknown and per unproven seam: exit questions, predicted answer, time
-  box, fallback. *Check:* every unknown covered; spike cards created.
+  box, fallback. _Check:_ every unknown covered; spike cards created.
 - **O8 Approach**: one approach; if R5 is not none, at least two with tradeoffs, the pick and why.
-  *Check:* the count matches R5.
+  _Check:_ the count matches R5.
 - **O9 Cards**: each card has one owner, one outcome, the files or areas it touches, and the spikes
   it waits on. Cards run in parallel by default: a dependency is allowed only with its reason (it
   needs the other card's output, they touch the same files, or an interface the other card sets
-  is not frozen yet), and every card with no dependency is queued at once. *Check:* every card has
+  is not frozen yet), and every card with no dependency is queued at once. _Check:_ every card has
   an owner; every dependency names its reason; two cards touching the same files either depend on
   each other or get split; dependencies have no loops; every spike blocks at least one card; a card
   too big is refused with "split it".
-- **O10 Acceptance checks**: the commands, tests or measures that prove each card done. *Check:*
+- **O10 Acceptance checks**: the commands, tests or measures that prove each card done. _Check:_
   every card has at least one; a reviewer grades their strength later.
 - **O11 Support**: budget, tools, environments (throwaway databases only), and what is out of scope
-  (parked). *Check:* budget present; every environment named is a throwaway.
+  (parked). _Check:_ budget present; every environment named is a throwaway.
 - **O12 Command and signal**: leader triggers (defaults filled in), stop rules set by the leader,
-  who reviews. *Check:* stop rules come from the leader, not the worker.
+  who reviews. _Check:_ stop rules come from the leader, not the worker.
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
   steps work, right, and fast (only with a measured need).

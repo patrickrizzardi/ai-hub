@@ -1650,22 +1650,16 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The first lessons written by real after action reviews, or the owner wanting to
   review them.
 
-## Plan record and lesson write gaps from the foundation review
+## Lesson write gaps from the foundation review
 
-- **What** — Four gaps in `server/modules/board/plans.ts` and `server/modules/board/lessons.ts`.
-  (1) The parent/supersedes loop check walks other plans unlocked, so two concurrent PATCHes
-  (A.parent=B, B.parent=A) can both pass and commit a cycle; lock the walked rows or add a trigger.
-  (2) `columnsOf` clears `styleFields` on a style change but a PATCH of `intentSource: 'approved'`
-  alone leaves the old quote's `intentMessageId`; clear it when the source stops being quoted.
-  (3) `moveLesson` overwrites `statusReason` and the reviewer on every move (an owner restore loses
-  the archive reason; marking applied replaces the agent approver), so review history is lost.
-  (4) Nothing writes `applied` plan links, and a lesson can be marked applied with none.
-- **Why deferred** — No reader of plan links, intent source or lesson history exists yet; the review
-  graded all four should-fix or minor, not blockers.
-- **Cost later** — A cyclic plan chain or a stale message id breaks the first reader that walks
-  them; lost reasons can't be recovered.
-- **Trigger** — The sequence engine or plan page reading parent links or intent, the after action
-  review applying a lesson, or the next edit to `columnsOf` or `moveLesson`.
+- **What** — Two gaps in `server/modules/board/lessons.ts`. (1) `moveLesson` overwrites
+  `statusReason` and the reviewer on every move (an owner restore loses the archive reason; marking
+  applied replaces the agent approver), so review history is lost. (2) Nothing writes `applied`
+  plan links, and a lesson can be marked applied with none.
+- **Why deferred** — No reader of lesson history exists yet; the review graded both should-fix or
+  minor, not blockers.
+- **Cost later** — Lost reasons can't be recovered.
+- **Trigger** — The after action review applying a lesson, or the next edit to `moveLesson`.
 
 ## record_lesson and review_lesson descriptions miss rule items
 

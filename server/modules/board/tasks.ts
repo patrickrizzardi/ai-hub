@@ -152,52 +152,64 @@ const setDependencies = async (
   );
 };
 
+// Creates a card inside the caller's write, after the checks of the file header, and answers the
+// row; the planning module (planning/) creates the cards a plan session makes this way, in the
+// same transaction as the session's own write.
+export const insertTask = async (
+  write: Write,
+  actor: MoveActor,
+  input: TaskCreate,
+): Promise<Task> => {
+  const { userId } = write;
+  await assertRefs(write, input);
+  if (actor.kind === 'agent') {
+    const assignee = input.assignedAgentId ?? null;
+    await assertMayAssign(write, actor, null, assignee);
+    await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
+  }
+  const status = input.status ?? 'backlog';
+  const task = await Task.create(
+    {
+      ...defined({
+        notes: input.notes,
+        projectId: input.projectId,
+        planId: input.planId,
+        assignedAgentId: input.assignedAgentId,
+        exitTest: input.exitTest,
+        links: input.links,
+      }),
+      userId,
+      title: input.title,
+      status,
+    },
+    { transaction: write.transaction },
+  );
+  // a new card has no dependents, so its dependencies cannot make a cycle
+  await setDependencies(write, task, input.dependsOn ?? []);
+  await TaskEvent.create(
+    {
+      taskId: task.id,
+      userId,
+      fromStatus: null,
+      toStatus: status,
+      actorKind: actor.kind,
+      actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
+      actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
+    },
+    { transaction: write.transaction },
+  );
+  write.changed.add(task.id);
+  return task;
+};
+
 export const createTask = async (
   userId: number,
   actor: MoveActor,
   input: TaskCreate,
 ): Promise<TaskView> =>
-  inBoardTransaction(userId, async (write) => {
-    await assertRefs(write, input);
-    if (actor.kind === 'agent') {
-      const assignee = input.assignedAgentId ?? null;
-      await assertMayAssign(write, actor, null, assignee);
-      await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
-    }
-    const status = input.status ?? 'backlog';
-    const task = await Task.create(
-      {
-        ...defined({
-          notes: input.notes,
-          projectId: input.projectId,
-          planId: input.planId,
-          assignedAgentId: input.assignedAgentId,
-          exitTest: input.exitTest,
-          links: input.links,
-        }),
-        userId,
-        title: input.title,
-        status,
-      },
-      { transaction: write.transaction },
-    );
-    // a new card has no dependents, so its dependencies cannot make a cycle
-    await setDependencies(write, task, input.dependsOn ?? []);
-    await TaskEvent.create(
-      {
-        taskId: task.id,
-        userId,
-        fromStatus: null,
-        toStatus: status,
-        actorKind: actor.kind,
-        actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
-        actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
-      },
-      { transaction: write.transaction },
-    );
-    write.changed.add(task.id);
-    return viewOfTask(userId, task, write.transaction);
-  });
+  inBoardTransaction(userId, async (write) =>
+    viewOfTask(userId, await insertTask(write, actor, input), write.transaction),
+  );
 
 const NO_TRIGGER = {
   triggerKind: null,

@@ -1,6 +1,9 @@
 ---
 status: active
+sessions:
+  - session_01PsoDbfEEB75RRu4JkDvFLq
 ---
+
 # Sequence engine: routing, then the rapid operational plan
 
 ## Situation
@@ -12,6 +15,7 @@ questions in order, checks each answer, and writes the plan, in two phases: the 
 first, then the rapid operational sequence.
 
 ### Foundation
+
 - boardPlans with level, style, paragraphs, intent source, measures and budget (migration 62):
   proven by server/test/board-http.test.ts and the migration chain test.
 - Board cards, dependsOn, steps (todos), blocked-on-patrick approvals and wakes: proven by
@@ -24,6 +28,7 @@ first, then the rapid operational sequence.
   revisits and reads the state back.
 
 ### Parked
+
 - `## Plan record and lesson write gaps from the foundation review` fired for its first item: the
   engine writes parent links, so the parent/supersedes loop check must lock the rows it walks (or a
   trigger), and a source that stops being quoted must clear `intentMessageId`. Fix both in phase 1.
@@ -76,6 +81,7 @@ measures, budget, level, style and intent to the plan row and creates the cards 
 dependencies, independent ones queued together.
 
 ## Tests (rules/testing.md; name the bug and tier on each test)
+
 - Engine order and state (High tier, it's a state machine): table-driven over answer, refused
   answer, defer, revisit reopening dependents, commit refused while a needed question is open.
 - Checks (High tier where they are validators): quote found and not found; path exists and not;
@@ -87,6 +93,7 @@ dependencies, independent ones queued together.
   other database.
 
 ## Exit
+
 - Each phase ends with a commit carrying `Plan-Phase: sequence-engine#<N>`.
 - `bun run validate`, the touched tests and `bun run test:migrations` pass. The conductor runs the
   full green-check per phase.

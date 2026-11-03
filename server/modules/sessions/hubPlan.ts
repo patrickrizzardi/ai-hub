@@ -1,0 +1,72 @@
+import * as v from 'valibot';
+import { BoardError } from '../board/errors';
+import { HubToolError } from '../claude/tools/contract';
+import type { HubCaller, HubOps } from '../claude/tools/contract';
+import { issuesText } from '../library/errors';
+import {
+  answerQuestion,
+  deferQuestion,
+  listSessions,
+  PlanningError,
+  readSession,
+  revisitQuestion,
+  startSession,
+} from '../planning/sessions';
+import { stillGranted } from './hubGrant';
+
+/*
+ * The hub operations behind the planning tools (claude/tools/planning.ts), bound to the calling
+ * session's user, agent and session: the identity comes from the run, never from the tool's
+ * arguments, and a planning session is the caller's agent's own (planning/sessions.ts). Each tool
+ * is granted by attaching it to the agent and every call checks the grant again first (hubGrant.ts).
+ * A refused answer is not an error here: it comes back in the step, with the session as it stands.
+ * A session that is not the caller's, or a card the board refuses, reaches the agent as the tool's
+ * error.
+ */
+
+type Caller = HubCaller & { agentId: number };
+
+const asToolError = (error: unknown): unknown => {
+  if (error instanceof PlanningError || error instanceof BoardError) {
+    return new HubToolError(error.message);
+  }
+  if (error instanceof v.ValiError) return new HubToolError(issuesText(error));
+  return error;
+};
+
+const guarded = async <T>(
+  caller: Caller,
+  tool: Parameters<typeof stillGranted>[1],
+  work: () => Promise<T>,
+): Promise<T> => {
+  await stillGranted(caller, tool);
+  try {
+    return await work();
+  } catch (error) {
+    throw asToolError(error);
+  }
+};
+
+export const planOps = (
+  caller: Caller,
+): Pick<
+  HubOps,
+  'planStart' | 'planAnswer' | 'planDefer' | 'planRevisit' | 'planStatus' | 'planList'
+> => ({
+  planStart: async () => guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller)),
+  planAnswer: async ({ planSessionId, questionKey, answer }) =>
+    guarded(caller, 'mcp__hub__plan_answer', async () =>
+      answerQuestion(caller, planSessionId, questionKey, answer),
+    ),
+  planDefer: async ({ planSessionId, questionKey }) =>
+    guarded(caller, 'mcp__hub__plan_defer', async () =>
+      deferQuestion(caller, planSessionId, questionKey),
+    ),
+  planRevisit: async ({ planSessionId, questionKey }) =>
+    guarded(caller, 'mcp__hub__plan_revisit', async () =>
+      revisitQuestion(caller, planSessionId, questionKey),
+    ),
+  planStatus: async (planSessionId) =>
+    guarded(caller, 'mcp__hub__plan_status', async () => readSession(caller, planSessionId)),
+  planList: async () => guarded(caller, 'mcp__hub__plan_status', async () => listSessions(caller)),
+});

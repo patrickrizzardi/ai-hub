@@ -1,7 +1,7 @@
 import type { BlockedBy, Decision, TaskStatus, TaskView } from '../../../shared/validation/Board';
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
-import type Task from '../../database/models/Task';
+import Task from '../../database/models/Task';
 import TaskTodo from '../../database/models/TaskTodo';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
@@ -95,6 +95,11 @@ const askerOf = async (
   };
 };
 
+// The history line of the owner's decision on a card waiting on them (checkedNote), which
+// ownerDecision reads back.
+const APPROVED_NOTE = 'Approved';
+const REJECTED_PREFIX = 'Rejected: ';
+
 // What the move's history line says, once the reason and the decision are in order: a blocked card
 // needs a reason; a release of a card waiting on Patrick carries his decision (a rejection with its
 // note as the reason), and nothing else carries one.
@@ -120,10 +125,10 @@ const checkedNote = (
       'invalid',
     );
   }
-  if (decision === 'approved') return 'Approved';
+  if (decision === 'approved') return APPROVED_NOTE;
   if (decision === 'rejected') {
     if (reason === '') throw new BoardError('A rejection needs a note in reason', 'invalid');
-    return `Rejected: ${reason}`;
+    return `${REJECTED_PREFIX}${reason}`;
   }
   return reason === '' ? null : reason;
 };
@@ -266,4 +271,77 @@ export const blockUnfinished = async (
     await applySideEffects(write, task, 'inProgress', gate);
     return viewOfTask(userId, task, write.transaction);
   });
+};
+
+/*
+ * A card the hub files for the owner to decide (the planning module's intent approvals): created
+ * by the asking agent's session and moved by it straight into blocked, blockedBy patrick, inside the
+ * caller's write, so it is the owner's to answer like any card waiting on them (GET /board/waiting,
+ * the Inbox) and the answer wakes that session (askerOf, sessions/boardWake.ts). No agent rule
+ * applies: the move is the hub's own on the agent's behalf, which is why it lives here and not
+ * behind move_task.
+ */
+export const fileForOwner = async (
+  write: Write,
+  actor: Extract<MoveActor, { kind: 'agent' }>,
+  task: Task,
+  reason: string,
+): Promise<void> => {
+  const { taskDependencyGate: gate } = await hubSettings();
+  const from = task.status;
+  await setStatus(write, task, { to: 'blocked', actor, note: reason, blockedBy: 'patrick' });
+  await applySideEffects(write, task, from, gate);
+};
+
+export type OwnerAnswer =
+  | { state: 'waiting' }
+  | { state: 'decided'; decision: Decision; note: string | null }
+  // the card is gone, or the owner moved it on without a decision (to cancelled, say), with their
+  // reason when they gave one
+  | { state: 'withdrawn'; note: string | null };
+
+/*
+ * How the owner answered a card filed with fileForOwner, read from the card and its history: still
+ * blocked is waiting; their move to inProgress carries the decision (its history line, checkedNote);
+ * any other move out of blocked withdrew the question.
+ */
+export const ownerDecision = async (write: Write, taskId: number): Promise<OwnerAnswer> => {
+  const task = await Task.findOne({
+    attributes: ['status', 'blockedBy'],
+    where: { id: taskId, userId: write.userId },
+    transaction: write.transaction,
+  });
+  if (task === null) return { state: 'withdrawn', note: null };
+  if (task.status === 'blocked' && task.blockedBy === 'patrick') return { state: 'waiting' };
+  const left = await TaskEvent.findOne({
+    where: { taskId, userId: write.userId, fromStatus: 'blocked' },
+    order: [['id', 'DESC']],
+    transaction: write.transaction,
+  });
+  if (left?.actorKind === 'owner' && left.toStatus === 'inProgress') {
+    if (left.note === APPROVED_NOTE) return { state: 'decided', decision: 'approved', note: null };
+    if (left.note?.startsWith(REJECTED_PREFIX) === true) {
+      return {
+        state: 'decided',
+        decision: 'rejected',
+        note: left.note.slice(REJECTED_PREFIX.length),
+      };
+    }
+  }
+  return { state: 'withdrawn', note: left?.note ?? null };
+};
+
+// Moves a card the planning module filed to done once its decision is taken in, as the hub, unless
+// it is done or cancelled already. Inside the caller's write; the card is locked first.
+export const closeFiled = async (write: Write, taskId: number, note: string): Promise<void> => {
+  const task = await Task.findOne({
+    where: { id: taskId, userId: write.userId },
+    transaction: write.transaction,
+    lock: write.transaction.LOCK.UPDATE,
+  });
+  if (task === null || task.status === 'done' || task.status === 'cancelled') return;
+  const { taskDependencyGate: gate } = await hubSettings();
+  const from = task.status;
+  await setStatus(write, task, { to: 'done', actor: { kind: 'hub' }, note });
+  await applySideEffects(write, task, from, gate);
 };

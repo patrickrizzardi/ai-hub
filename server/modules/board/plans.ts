@@ -51,7 +51,8 @@ const LINK_NAMES: Record<PlanLink, string> = {
 /*
  * Refuses a link to a plan that is not the user's, or, for an existing plan, one whose chain along
  * the same link leads back to it (a plan its own grandparent). The database refuses a plan naming
- * itself; the chain is walked here, once per write that sets the link.
+ * itself; the chain is walked here, once per write that sets the link. The walk reads other plans'
+ * links unlocked, so an edit that sets a link first takes lockPlanLinks (updatePlan).
  */
 const assertLink = async (
   {
@@ -118,9 +119,10 @@ const assertReferences = async (
 
 /*
  * The columns a write sets, from its body and the plan as it stands (undefined for a create): the
- * body rendered from the paragraphs the plan will have, and the style fields cleared when the style
- * changes without new ones. A body sent while the plan has paragraphs is refused rather than
- * silently replaced by the rendered one.
+ * body rendered from the paragraphs the plan will have, the style fields cleared when the style
+ * changes without new ones, and the quoted message cleared when the intent stops being quoted. A
+ * body sent while the plan has paragraphs is refused rather than silently replaced by the rendered
+ * one.
  */
 const columnsOf = (
   input: PlanFields,
@@ -135,10 +137,13 @@ const columnsOf = (
     );
   }
   const styleChanged = input.style !== undefined && input.style !== (current?.style ?? null);
+  // the shared schema pairs a message only with 'quoted', so any other source sent clears it
+  const unquoted = input.intentSource !== undefined && input.intentSource !== 'quoted';
   return {
     ...defined(input),
     ...(paragraphs === null ? {} : { body: renderPlanBody(paragraphs) }),
     ...(styleChanged && input.styleFields === undefined ? { styleFields: null } : {}),
+    ...(unquoted ? { intentMessageId: null } : {}),
   };
 };
 
@@ -157,12 +162,36 @@ export const createPlan = async (
   return pageOfPlan(plan);
 };
 
+/*
+ * Edits of one user that set a parent or superseded plan run one at a time: an advisory lock held to
+ * the end of the transaction, as dependency edits do in tasks.ts, so two edits each fine alone (A's
+ * parent B, B's parent A) cannot both pass a walk that misses the other's uncommitted link. It is
+ * taken before the plan's row lock: taken after it, the second edit would hold its row while
+ * waiting, and the first edit's key check on that row (its new parent) would wait on it, a
+ * deadlock. A create takes none, since no plan can link to a plan that does not exist yet.
+ */
+const lockPlanLinks = async (
+  userId: number,
+  input: PlanFields,
+  transaction: Transaction,
+): Promise<void> => {
+  const setsLink =
+    (input.parentPlanId ?? null) !== null || (input.supersedesPlanId ?? null) !== null;
+  if (!setsLink) return;
+  await sequelize.query(`SELECT pg_advisory_xact_lock(hashtext('boardPlanLinks'), :userId)`, {
+    replacements: { userId },
+    type: QueryTypes.SELECT,
+    transaction,
+  });
+};
+
 export const updatePlan = async (
   userId: number,
   id: number,
   input: BoardPlanUpdate,
 ): Promise<BoardPlanPageView> => {
   const plan = await sequelize.transaction(async (transaction) => {
+    await lockPlanLinks(userId, input, transaction);
     const locked = await BoardPlan.findOne({
       where: { id, userId },
       transaction,
