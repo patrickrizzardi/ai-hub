@@ -347,6 +347,22 @@ Exit: commits carrying `Plan-Phase: sequence-engine#10b`; `bun run validate`, `b
 
 ## Phase 11: retire the board's create_plan tool
 
+First, the phase 10b review leftovers (same commit series, before the retirement):
+
+- Migration 67's backfill compares `answer->'taskId' = to_jsonb(t."id")` instead of casting to
+  BIGINT (a fractional or huge stored number aborted the up); the step seeds a string, fractional,
+  null-body and vanished-card answer and asserts none stamps a card.
+- `lockPlanForCard` is redundant with the foreign key on `tasks.planId` (it already takes the key
+  share at insert and on a planId change): delete it and let the abandon comment say the FK is the
+  serialization, without the "neither waits" claim.
+- The abandoned reply never says "It waited on no card" when it did (a withdrawn card left open
+  on a kept plan, or a card that no longer exists): say what happened.
+- The O1 redo text for a planner without `plan_abandon` doesn't say "to stop instead, answer O1
+  again"; it says to answer O1 again, and that stopping needs `plan_abandon`, which the owner can
+  attach.
+- The held-transaction race test releases in a `finally`, and the new abandon tests clean up their
+  plans in `finally`.
+
 Decided by the owner: the planning tool (`plan_start` and the guided sequence) is the only way an
 agent writes a plan; `create_plan` let an agent skip routing, the intent quote, the overlap check,
 leader-confirmed stop rules and acceptance checks to reach the same plan row. The owner removes it
