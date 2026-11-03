@@ -2002,3 +2002,23 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   that skips the gate, a profile showing `replaceChecks`, a change to the runner's settle-failure
   path, the PATCH exitTest path or the boot order, a planned card refused at its first done for its
   project, or any deploy beyond the local compose stack.
+
+## The board's file-trigger git reads run in the hub process, and two snapshot nits
+
+- **What** — `mainTip` and `changedPaths` (`server/modules/git/git.ts`) `lstat` the workspace's
+  `.git`, then spawn git in the hub process unsandboxed; a worker that swaps `.git` for a symlink in
+  that window points the read at another repository the hub can read (`/app/.git`), turning its own
+  board's file-change triggers into a weak oracle on whether paths changed there, with git parsing
+  worker-crafted objects in the hub process. The header's "a symlink cannot send a read to another
+  repository" holds only without the race. Also: the check snapshot's stderr (up to 4000 chars,
+  worker-shaped file names) reaches the hub log with control characters intact
+  (`server/modules/checks/snapshot.ts`), and that file's claim that attributes are inert is too
+  strong (`text`, `eol`, `working-tree-encoding`, `ident` still apply in `add` and `checkout-index`;
+  the copy matches a checkout of the recorded tree, so the proof holds).
+- **Why deferred** — Nothing executes and no secret leaves (fsmonitor and hooks overridden, no ext
+  diff or textconv, no transport, no token in the environment); the snapshot nits spoof log lines
+  at most. The fix is moving two read paths onto the snapshot's bwrap recipe, outside the checks
+  slice.
+- **Cost later** — A file-trigger read can be pointed at a hub repository; log lines can be forged.
+- **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers, or the
+  first log-reading tool that trusts hub log lines.
