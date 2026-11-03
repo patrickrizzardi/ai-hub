@@ -1,18 +1,19 @@
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
+import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
 
-// cspell:words bwrap userns
+// cspell:words bwrap
 
 /*
  * Runs the whole agent process (the Claude Code CLI the SDK spawns, every tool it runs in-process
- * and every shell command it starts) inside bubblewrap, so what the agent can reach is decided by
- * the kernel's mount and PID namespaces, not by tool settings. Handed to the SDK as its
- * spawnClaudeCodeProcess hook (execute.ts).
+ * and every shell command it starts) inside bubblewrap, with the hub's one sandbox recipe
+ * (sandbox/bwrap.ts, which an acceptance check's command runs under too), so what the agent can
+ * reach is decided by the kernel's mount and PID namespaces, not by tool settings. Handed to the
+ * SDK as its spawnClaudeCodeProcess hook (execute.ts).
  *
  * Inside, the agent sees:
  *  - its project directory, at the same path as outside, and nothing else under the workspaces
@@ -60,83 +61,6 @@ const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
 const TOKEN_FD_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR';
 const TOKEN_FD = 3;
 
-interface Sandbox {
-  // the project directory, the only writable path besides HOME and /tmp unless readOnly
-  cwd: string;
-  // true mounts the project directory read-only
-  readOnly: boolean;
-  // the CLI binary the SDK asked for
-  command: string;
-  // HOME as the CLI sees it
-  home: string;
-  // this launch's scratch directory, holding the home and tmp directories bound in
-  scratch: string;
-  // the SDK's resume directory, when there is one
-  configDir: string | undefined;
-}
-
-const sandboxArgs = ({
-  cwd,
-  readOnly,
-  command,
-  home,
-  scratch,
-  configDir,
-}: Sandbox): Array<string> => [
-  '--unshare-all',
-  '--share-net',
-  // a user namespace of its own, and none creatable inside it, so mounts cannot be redone
-  '--unshare-user',
-  '--disable-userns',
-  '--die-with-parent',
-  '--new-session',
-  '--cap-drop',
-  'ALL',
-  '--ro-bind',
-  '/usr',
-  '/usr',
-  '--symlink',
-  'usr/bin',
-  '/bin',
-  '--symlink',
-  'usr/sbin',
-  '/sbin',
-  '--symlink',
-  'usr/lib',
-  '/lib',
-  '--symlink',
-  'usr/lib64',
-  '/lib64',
-  '--ro-bind',
-  '/etc',
-  '/etc',
-  '--proc',
-  '/proc',
-  '--dev',
-  '/dev',
-  '--bind',
-  join(scratch, 'tmp'),
-  '/tmp',
-  '--bind',
-  join(scratch, 'home'),
-  home,
-  ...(configDir === undefined ? [] : ['--bind', configDir, configDir]),
-  '--ro-bind',
-  command,
-  command,
-  readOnly ? '--ro-bind' : '--bind',
-  cwd,
-  cwd,
-  // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
-  // else fails instead of landing in a throwaway directory the agent then believes was written
-  '--remount-ro',
-  '/',
-  '--chdir',
-  cwd,
-  '--',
-  command,
-];
-
 // Keeps the end of a stream: the pipe must be read or the process blocks once it fills.
 const tailOf = (stream: NodeJS.ReadableStream): (() => string) => {
   let tail = '';
@@ -174,12 +98,17 @@ export const confinedSpawn =
     const { [TOKEN_ENV]: token, ...rest } = env;
     const childEnv = token === undefined ? rest : { ...rest, [TOKEN_FD_ENV]: String(TOKEN_FD) };
 
-    const scratch = mkdtempSync(join(tmpdir(), 'agent-'));
-    mkdirSync(join(scratch, 'home'));
-    mkdirSync(join(scratch, 'tmp'));
+    const scratch = newScratch('agent-');
+    const binds = [
+      ...(configDir === undefined ? [] : [{ path: configDir, readOnly: false }]),
+      { path: command, readOnly: true },
+    ];
     const child = spawn(
       'bwrap',
-      [...sandboxArgs({ cwd, readOnly, command, home, scratch, configDir }), ...args],
+      [
+        ...sandboxArgs({ cwd, readOnly, network: 'shared', command, home, scratch, binds }),
+        ...args,
+      ],
       {
         cwd,
         env: childEnv,
@@ -197,11 +126,7 @@ export const confinedSpawn =
     const stderr = tailOf(child.stderr);
     // runs in an event handler, where a throw would take the hub down
     const cleanup = (): void => {
-      try {
-        rmSync(scratch, { recursive: true, force: true });
-      } catch (error) {
-        console.error(`Removing agent scratch ${scratch} failed`, error);
-      }
+      dropScratch(scratch);
     };
     child.once('error', cleanup);
     child.once('exit', (code) => {
