@@ -1,0 +1,1214 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Hub settings, take 2</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+            background: #0a0b0d;
+          }
+          a {
+            color: #8b9199;
+            text-decoration: none;
+          }
+          a:hover {
+            color: #eceef0;
+            background: #171a1e;
+          }
+          button:focus-visible,
+          input:focus-visible,
+          a:focus-visible {
+            outline: 2px solid #4fd1ff;
+            outline-offset: 1px;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 100%;
+          min-height: 100%;
+          box-sizing: border-box;
+          background: #0c0d0f;
+          color: #eceef0;
+          font-family: 'Geist', system-ui, sans-serif;
+          font-size: 14px;
+          line-height: 1.5;
+          letter-spacing: -0.005em;
+          display: flex;
+          flex-direction: column;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            align-items: stretch;
+            gap: 18px;
+            padding: 0 12px 0 16px;
+            height: 44px;
+            flex: none;
+            background: #0e1013;
+            border-bottom: 1px solid #1f2328;
+          "
+        >
+          <div
+            aria-hidden="true"
+            style="
+              align-self: center;
+              width: 22px;
+              height: 22px;
+              border-radius: 3px;
+              background: #171a1e;
+              box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+              display: flex;
+              align-items: center;
+              justify-content: center;
+            "
+          >
+            <span
+              style="width: 8px; height: 8px; border-radius: 9999px; background: #4fd1ff"
+            ></span>
+          </div>
+          <nav aria-label="Sections" style="display: flex; gap: 2px; margin-right: auto">
+            <a
+              href="#"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+              "
+              >Hub</a
+            >
+            <a
+              href="#"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+              "
+              >Board</a
+            >
+            <a
+              href="#"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+              "
+              >Inbox</a
+            >
+            <a
+              href="#"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+              "
+              >Sessions</a
+            >
+            <a
+              href="#"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+              "
+              >Library</a
+            >
+            <a
+              href="#"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+              "
+              >Org</a
+            >
+            <a
+              href="#"
+              aria-current="page"
+              style="
+                display: flex;
+                align-items: center;
+                padding: 0 14px;
+                font-size: 13px;
+                font-weight: 500;
+                color: #eceef0;
+                background: #1c2025;
+                box-shadow: inset 0 -2px 0 #4fd1ff;
+              "
+              >Settings</a
+            >
+          </nav>
+          <span
+            aria-label="Patrick Rizzardi"
+            style="
+              align-self: center;
+              width: 26px;
+              height: 26px;
+              border-radius: 9999px;
+              background: #171a1e;
+              color: #8b9199;
+              font-size: 11px;
+              font-weight: 600;
+              display: flex;
+              align-items: center;
+              justify-content: center;
+            "
+            >PR</span
+          >
+        </div>
+
+        <main
+          style="
+            width: 100%;
+            max-width: 1120px;
+            margin: 0 auto;
+            box-sizing: border-box;
+            padding: 28px 32px 64px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+          "
+        >
+          <header
+            style="
+              display: flex;
+              flex-wrap: wrap;
+              align-items: flex-end;
+              justify-content: space-between;
+              gap: 12px 32px;
+            "
+          >
+            <div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+              <h1 style="margin: 0; font-size: 18px; line-height: 1.25; font-weight: 600">
+                Settings
+              </h1>
+              <p style="margin: 0; font-size: 13px; line-height: 1.5; color: #8b9199">
+                Hub-wide limits every agent runs under. A saved change applies the next time the hub
+                uses the setting.
+              </p>
+            </div>
+            <div
+              role="status"
+              style="
+                display: flex;
+                align-items: center;
+                gap: 16px;
+                font-size: 12.5px;
+                color: #8b9199;
+                white-space: nowrap;
+              "
+            >
+              <span style="display: flex; align-items: center; gap: 8px; color: #f5a524"
+                ><span
+                  aria-hidden="true"
+                  style="width: 7px; height: 7px; border-radius: 9999px; background: #f5a524"
+                ></span
+                >2 edits not saved</span
+              >
+              <span>2 stored · 1 from environment · 4 default</span>
+            </div>
+          </header>
+
+          <div
+            style="
+              display: flex;
+              flex-wrap: wrap;
+              align-items: center;
+              gap: 8px 10px;
+              padding: 10px 12px;
+              border-radius: 3px;
+              background: #0a0b0d;
+              box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+              font-size: 12.5px;
+              color: #8b9199;
+            "
+          >
+            <span>The value in force is the first one set:</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"
+              ><span
+                style="
+                  padding: 3px 6px;
+                  border-radius: 2px;
+                  font-size: 11px;
+                  font-weight: 500;
+                  line-height: 1;
+                  color: #eceef0;
+                  background: #1c2025;
+                  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                "
+                >Stored</span
+              >saved on this page</span
+            >
+            <span aria-hidden="true" style="color: #8b9199">›</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"
+              ><span
+                style="
+                  padding: 3px 6px;
+                  border-radius: 2px;
+                  font-size: 11px;
+                  font-weight: 500;
+                  line-height: 1;
+                  color: #f5a524;
+                  background: rgba(245, 165, 36, 0.12);
+                "
+                >Environment</span
+              >the hub's configuration</span
+            >
+            <span aria-hidden="true" style="color: #8b9199">›</span>
+            <span style="display: inline-flex; align-items: center; gap: 6px"
+              ><span
+                style="
+                  padding: 3px 6px;
+                  border-radius: 2px;
+                  font-size: 11px;
+                  font-weight: 500;
+                  line-height: 1;
+                  color: #8b9199;
+                  background: #171a1e;
+                "
+                >Default</span
+              >built in</span
+            >
+          </div>
+
+          <div
+            role="table"
+            aria-label="Hub settings"
+            style="
+              background: #131619;
+              border: 1px solid rgba(255, 255, 255, 0.07);
+              border-radius: 3px;
+              overflow: hidden;
+            "
+          >
+            <div
+              role="row"
+              style="
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                gap: 0 24px;
+                align-items: center;
+                height: 30px;
+                padding: 0 16px;
+                font-size: 11px;
+                font-weight: 500;
+                letter-spacing: 0.06em;
+                text-transform: uppercase;
+                color: #8b9199;
+              "
+            >
+              <span role="columnheader">Setting</span>
+              <span role="columnheader">In force</span>
+              <span role="columnheader">Source</span>
+              <span role="columnheader" style="text-align: right"
+                ><span
+                  style="
+                    position: absolute;
+                    width: 1px;
+                    height: 1px;
+                    overflow: hidden;
+                    clip: rect(0 0 0 0);
+                  "
+                  >Actions</span
+                ></span
+              >
+            </div>
+
+            <!-- Capacity -->
+            <div role="rowgroup">
+              <div
+                role="row"
+                style="
+                  display: flex;
+                  align-items: center;
+                  height: 34px;
+                  padding: 0 16px;
+                  background: #111316;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  font-size: 12.5px;
+                  font-weight: 600;
+                  color: #c3c8ce;
+                "
+              >
+                <span role="rowheader">Capacity</span>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  background: rgba(79, 209, 255, 0.05);
+                  box-shadow: inset 2px 0 0 #4fd1ff;
+                "
+              >
+                <div
+                  style="
+                    display: grid;
+                    grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                    gap: 0 24px;
+                    align-items: start;
+                  "
+                >
+                  <div role="cell" style="min-width: 0">
+                    <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                      Running sessions at once
+                    </div>
+                    <div
+                      style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199"
+                    >
+                      How many of your sessions may run at the same time. A dispatch that would
+                      start one more is refused until a run finishes.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div
+                      style="
+                        font-family: 'Geist Mono', ui-monospace, monospace;
+                        font-size: 15px;
+                        font-weight: 500;
+                        line-height: 1.4;
+                      "
+                    >
+                      8
+                    </div>
+                    <div style="font-size: 12px; color: #8b9199">sessions</div>
+                  </div>
+                  <div role="cell">
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 3px 6px;
+                        border-radius: 2px;
+                        font-size: 11px;
+                        font-weight: 500;
+                        line-height: 1;
+                        color: #8b9199;
+                        background: #171a1e;
+                      "
+                      >Default</span
+                    >
+                    <div style="margin-top: 5px; font-size: 12px; color: #8b9199">Built in</div>
+                  </div>
+                  <div role="cell" style="display: flex; justify-content: flex-end">
+                    <span
+                      style="font-size: 12.5px; font-weight: 500; color: #4fd1ff; line-height: 28px"
+                      >Editing</span
+                    >
+                  </div>
+                </div>
+
+                <div
+                  style="
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: center;
+                    gap: 12px 20px;
+                    margin-top: 14px;
+                    padding-top: 14px;
+                    border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  "
+                >
+                  <div style="display: flex; align-items: center; gap: 10px">
+                    <label for="m2-max" style="font-size: 12.5px; color: #8b9199">New value</label>
+                    <input
+                      id="m2-max"
+                      type="text"
+                      inputmode="numeric"
+                      value="20"
+                      aria-describedby="m2-max-hint"
+                      style="
+                        width: 120px;
+                        box-sizing: border-box;
+                        background: #0a0b0d;
+                        color: #eceef0;
+                        border: 0;
+                        border-radius: 3px;
+                        box-shadow: inset 0 0 0 1px rgba(79, 209, 255, 0.45);
+                        padding: 8px 12px;
+                        font-family: 'Geist Mono', ui-monospace, monospace;
+                        font-size: 14px;
+                        line-height: 1.4;
+                        outline: none;
+                      "
+                    />
+                    <span style="font-size: 12.5px; color: #8b9199">sessions</span>
+                  </div>
+                  <div
+                    id="m2-max-hint"
+                    style="
+                      display: flex;
+                      flex-direction: column;
+                      gap: 2px;
+                      font-size: 12.5px;
+                      line-height: 1.4;
+                    "
+                  >
+                    <span style="color: #c3c8ce"
+                      ><span style="font-family: 'Geist Mono', ui-monospace, monospace">8</span> →
+                      <span
+                        style="
+                          font-family: 'Geist Mono', ui-monospace, monospace;
+                          color: #eceef0;
+                          font-weight: 500;
+                        "
+                        >20</span
+                      >
+                      · stored here once saved</span
+                    >
+                    <span style="font-size: 12px; color: #8b9199">Allowed 1 to 100</span>
+                  </div>
+                  <div style="margin-left: auto; display: flex; gap: 8px">
+                    <button
+                      type="button"
+                      style="
+                        font-family: inherit;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        padding: 7px 12px;
+                        border: 0;
+                        border-radius: 3px;
+                        background: transparent;
+                        color: #8b9199;
+                        cursor: pointer;
+                      "
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      style="
+                        font-family: inherit;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        padding: 7px 14px;
+                        border: 0;
+                        border-radius: 3px;
+                        background: #4fd1ff;
+                        color: #04131a;
+                        cursor: pointer;
+                      "
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Timeouts and nudges -->
+            <div role="rowgroup">
+              <div
+                role="row"
+                style="
+                  display: flex;
+                  align-items: center;
+                  height: 34px;
+                  padding: 0 16px;
+                  background: #111316;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  font-size: 12.5px;
+                  font-weight: 600;
+                  color: #c3c8ce;
+                "
+              >
+                <span role="rowheader">Timeouts and nudges</span>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  display: grid;
+                  grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                  gap: 0 24px;
+                  align-items: start;
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <div role="cell" style="min-width: 0">
+                  <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                    Longest tool wait
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199">
+                    The longest one hub tool call may take. A wait on other agents, or a question to
+                    one, returns 3 seconds before this.
+                  </div>
+                </div>
+                <div role="cell">
+                  <div
+                    style="
+                      font-family: 'Geist Mono', ui-monospace, monospace;
+                      font-size: 15px;
+                      font-weight: 500;
+                      line-height: 1.4;
+                    "
+                  >
+                    1,800 <span style="font-size: 12px; color: #8b9199">s</span>
+                  </div>
+                  <div style="font-size: 12px; color: #8b9199">30 min</div>
+                </div>
+                <div role="cell">
+                  <span
+                    style="
+                      display: inline-block;
+                      padding: 3px 6px;
+                      border-radius: 2px;
+                      font-size: 11px;
+                      font-weight: 500;
+                      line-height: 1;
+                      color: #8b9199;
+                      background: #171a1e;
+                    "
+                    >Default</span
+                  >
+                  <div style="margin-top: 5px; font-size: 12px; color: #8b9199">Built in</div>
+                </div>
+                <div role="cell" style="display: flex; justify-content: flex-end; gap: 8px">
+                  <button
+                    type="button"
+                    aria-label="Edit Longest tool wait"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 12px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      color: #eceef0;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                      cursor: pointer;
+                    "
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  display: grid;
+                  grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                  gap: 0 24px;
+                  align-items: start;
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <div role="cell" style="min-width: 0">
+                  <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                    Nudge a long run
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199">
+                    After a run has been active this long, the hub asks the agent once to finish its
+                    step and report. Time spent waiting on other agents does not count.
+                  </div>
+                </div>
+                <div role="cell">
+                  <div
+                    style="
+                      font-family: 'Geist Mono', ui-monospace, monospace;
+                      font-size: 15px;
+                      font-weight: 500;
+                      line-height: 1.4;
+                    "
+                  >
+                    900 <span style="font-size: 12px; color: #8b9199">s</span>
+                  </div>
+                  <div style="font-size: 12px; color: #8b9199">15 min</div>
+                </div>
+                <div role="cell">
+                  <span
+                    style="
+                      display: inline-block;
+                      padding: 3px 6px;
+                      border-radius: 2px;
+                      font-size: 11px;
+                      font-weight: 500;
+                      line-height: 1;
+                      color: #eceef0;
+                      background: #1c2025;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                    "
+                    >Stored</span
+                  >
+                  <div style="margin-top: 5px; font-size: 12px; color: #8b9199">
+                    Saved here · built-in
+                    <span style="font-family: 'Geist Mono', ui-monospace, monospace">1,800</span>
+                  </div>
+                </div>
+                <div role="cell" style="display: flex; justify-content: flex-end; gap: 8px">
+                  <button
+                    type="button"
+                    aria-label="Use default for Nudge a long run"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 10px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: transparent;
+                      color: #8b9199;
+                      cursor: pointer;
+                    "
+                  >
+                    Use default
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Edit Nudge a long run"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 12px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      color: #eceef0;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                      cursor: pointer;
+                    "
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  background: rgba(79, 209, 255, 0.05);
+                  box-shadow: inset 2px 0 0 #4fd1ff;
+                "
+              >
+                <div
+                  style="
+                    display: grid;
+                    grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                    gap: 0 24px;
+                    align-items: start;
+                  "
+                >
+                  <div role="cell" style="min-width: 0">
+                    <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                      Stop a stalled run
+                    </div>
+                    <div
+                      style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199"
+                    >
+                      How long a run may send nothing, with no tool call open, before the hub stops
+                      it.
+                    </div>
+                  </div>
+                  <div role="cell">
+                    <div
+                      style="
+                        font-family: 'Geist Mono', ui-monospace, monospace;
+                        font-size: 15px;
+                        font-weight: 500;
+                        line-height: 1.4;
+                      "
+                    >
+                      600 <span style="font-size: 12px; color: #8b9199">s</span>
+                    </div>
+                    <div style="font-size: 12px; color: #8b9199">10 min</div>
+                  </div>
+                  <div role="cell">
+                    <span
+                      style="
+                        display: inline-block;
+                        padding: 3px 6px;
+                        border-radius: 2px;
+                        font-size: 11px;
+                        font-weight: 500;
+                        line-height: 1;
+                        color: #8b9199;
+                        background: #171a1e;
+                      "
+                      >Default</span
+                    >
+                    <div style="margin-top: 5px; font-size: 12px; color: #8b9199">Built in</div>
+                  </div>
+                  <div role="cell" style="display: flex; justify-content: flex-end">
+                    <span
+                      style="font-size: 12.5px; font-weight: 500; color: #f2555a; line-height: 28px"
+                      >Not saved</span
+                    >
+                  </div>
+                </div>
+
+                <div
+                  style="
+                    display: flex;
+                    flex-wrap: wrap;
+                    align-items: flex-start;
+                    gap: 12px 20px;
+                    margin-top: 14px;
+                    padding-top: 14px;
+                    border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  "
+                >
+                  <div
+                    role="radiogroup"
+                    aria-label="Stop a stalled run"
+                    style="
+                      display: flex;
+                      gap: 2px;
+                      padding: 2px;
+                      border-radius: 3px;
+                      background: #0a0b0d;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                    "
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked="true"
+                      style="
+                        font-family: inherit;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        padding: 6px 14px;
+                        border: 0;
+                        border-radius: 2px;
+                        background: #1c2025;
+                        color: #eceef0;
+                        cursor: pointer;
+                      "
+                    >
+                      On
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked="false"
+                      style="
+                        font-family: inherit;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        padding: 6px 14px;
+                        border: 0;
+                        border-radius: 2px;
+                        background: transparent;
+                        color: #8b9199;
+                        cursor: pointer;
+                      "
+                    >
+                      Off
+                    </button>
+                  </div>
+                  <div style="display: flex; flex-direction: column; gap: 6px">
+                    <div style="display: flex; align-items: center; gap: 10px">
+                      <label for="m2-stall" style="font-size: 12.5px; color: #8b9199"
+                        >Stop after</label
+                      >
+                      <input
+                        id="m2-stall"
+                        type="text"
+                        inputmode="numeric"
+                        value="3"
+                        aria-invalid="true"
+                        aria-describedby="m2-stall-err m2-stall-hint"
+                        style="
+                          width: 120px;
+                          box-sizing: border-box;
+                          background: #0a0b0d;
+                          color: #eceef0;
+                          border: 0;
+                          border-radius: 3px;
+                          box-shadow: inset 0 0 0 1px #f2555a;
+                          padding: 8px 12px;
+                          font-family: 'Geist Mono', ui-monospace, monospace;
+                          font-size: 14px;
+                          line-height: 1.4;
+                          outline: none;
+                        "
+                      />
+                      <span style="font-size: 12.5px; color: #8b9199">seconds</span>
+                    </div>
+                    <div
+                      id="m2-stall-err"
+                      role="alert"
+                      style="font-size: 12.5px; line-height: 1.4; color: #f2555a"
+                    >
+                      Must be a whole number from 5 to 86400, or 0
+                    </div>
+                  </div>
+                  <div
+                    id="m2-stall-hint"
+                    style="
+                      display: flex;
+                      flex-direction: column;
+                      gap: 2px;
+                      font-size: 12px;
+                      line-height: 1.4;
+                      color: #8b9199;
+                      padding-top: 8px;
+                    "
+                  >
+                    <span>Allowed 5 to 86,400 · Off saves 0, so a quiet run is never stopped</span>
+                    <span
+                      >Still in force:
+                      <span
+                        style="font-family: 'Geist Mono', ui-monospace, monospace; color: #c3c8ce"
+                        >600</span
+                      ></span
+                    >
+                  </div>
+                  <div style="margin-left: auto; display: flex; gap: 8px">
+                    <button
+                      type="button"
+                      style="
+                        font-family: inherit;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        padding: 7px 12px;
+                        border: 0;
+                        border-radius: 3px;
+                        background: transparent;
+                        color: #8b9199;
+                        cursor: pointer;
+                      "
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      style="
+                        font-family: inherit;
+                        font-size: 12.5px;
+                        font-weight: 500;
+                        padding: 7px 14px;
+                        border: 0;
+                        border-radius: 3px;
+                        background: #4fd1ff;
+                        color: #04131a;
+                        cursor: pointer;
+                      "
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  display: grid;
+                  grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                  gap: 0 24px;
+                  align-items: start;
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <div role="cell" style="min-width: 0">
+                  <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                    Nudge a large context
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199">
+                    At this context size, the hub asks the agent once per run to finish its step and
+                    report.
+                  </div>
+                </div>
+                <div role="cell">
+                  <div style="font-size: 15px; font-weight: 500; line-height: 1.4; color: #eceef0">
+                    Off
+                  </div>
+                  <div style="font-size: 12px; color: #8b9199">
+                    stored as
+                    <span style="font-family: 'Geist Mono', ui-monospace, monospace">0</span>
+                  </div>
+                </div>
+                <div role="cell">
+                  <span
+                    style="
+                      display: inline-block;
+                      padding: 3px 6px;
+                      border-radius: 2px;
+                      font-size: 11px;
+                      font-weight: 500;
+                      line-height: 1;
+                      color: #eceef0;
+                      background: #1c2025;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+                    "
+                    >Stored</span
+                  >
+                  <div style="margin-top: 5px; font-size: 12px; color: #8b9199">
+                    Saved here · built-in
+                    <span style="font-family: 'Geist Mono', ui-monospace, monospace">300,000</span>
+                  </div>
+                </div>
+                <div role="cell" style="display: flex; justify-content: flex-end; gap: 8px">
+                  <button
+                    type="button"
+                    aria-label="Use default for Nudge a large context"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 10px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: transparent;
+                      color: #8b9199;
+                      cursor: pointer;
+                    "
+                  >
+                    Use default
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Edit Nudge a large context"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 12px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      color: #eceef0;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                      cursor: pointer;
+                    "
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Prompt cache -->
+            <div role="rowgroup">
+              <div
+                role="row"
+                style="
+                  display: flex;
+                  align-items: center;
+                  height: 34px;
+                  padding: 0 16px;
+                  background: #111316;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  font-size: 12.5px;
+                  font-weight: 600;
+                  color: #c3c8ce;
+                "
+              >
+                <span role="rowheader">Prompt cache</span>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  display: grid;
+                  grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                  gap: 0 24px;
+                  align-items: start;
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <div role="cell" style="min-width: 0">
+                  <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                    Tell the session about cache misses
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199">
+                    When a request misses the prompt cache by this many tokens, with nothing to
+                    explain it, the hub tells the session, once per run. Every request's cache
+                    numbers are recorded either way.
+                  </div>
+                </div>
+                <div role="cell">
+                  <div
+                    style="
+                      font-family: 'Geist Mono', ui-monospace, monospace;
+                      font-size: 15px;
+                      font-weight: 500;
+                      line-height: 1.4;
+                    "
+                  >
+                    256
+                  </div>
+                  <div style="font-size: 12px; color: #8b9199">tokens</div>
+                </div>
+                <div role="cell">
+                  <span
+                    style="
+                      display: inline-block;
+                      padding: 3px 6px;
+                      border-radius: 2px;
+                      font-size: 11px;
+                      font-weight: 500;
+                      line-height: 1;
+                      color: #f5a524;
+                      background: rgba(245, 165, 36, 0.12);
+                    "
+                    >Environment</span
+                  >
+                  <div
+                    style="
+                      margin-top: 5px;
+                      font-size: 12px;
+                      color: #8b9199;
+                      overflow-wrap: anywhere;
+                    "
+                  >
+                    <span style="font-family: 'Geist Mono', ui-monospace, monospace; color: #c3c8ce"
+                      >HUB_CACHE_MISS_TOKENS</span
+                    >
+                    · built-in
+                    <span style="font-family: 'Geist Mono', ui-monospace, monospace">128</span>
+                  </div>
+                  <div style="font-size: 12px; color: #8b9199">
+                    A value saved here takes over from it
+                  </div>
+                </div>
+                <div role="cell" style="display: flex; justify-content: flex-end; gap: 8px">
+                  <button
+                    type="button"
+                    aria-label="Edit Tell the session about cache misses"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 12px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      color: #eceef0;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                      cursor: pointer;
+                    "
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Board -->
+            <div role="rowgroup">
+              <div
+                role="row"
+                style="
+                  display: flex;
+                  align-items: center;
+                  height: 34px;
+                  padding: 0 16px;
+                  background: #111316;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                  font-size: 12.5px;
+                  font-weight: 600;
+                  color: #c3c8ce;
+                "
+              >
+                <span role="rowheader">Board</span>
+              </div>
+
+              <div
+                role="row"
+                style="
+                  display: grid;
+                  grid-template-columns: minmax(0, 1fr) 132px 228px 168px;
+                  gap: 0 24px;
+                  align-items: start;
+                  padding: 14px 16px;
+                  border-top: 1px solid rgba(255, 255, 255, 0.07);
+                "
+              >
+                <div role="cell" style="min-width: 0">
+                  <div style="font-size: 13.5px; font-weight: 500; line-height: 1.4">
+                    Card dependency gate
+                  </div>
+                  <div style="margin-top: 3px; font-size: 12.5px; line-height: 1.5; color: #8b9199">
+                    How far a card must have got before a card that depends on it can be accepted:
+                    Done, In review or Needs review.
+                  </div>
+                </div>
+                <div role="cell">
+                  <div style="font-size: 15px; font-weight: 500; line-height: 1.4">Done</div>
+                </div>
+                <div role="cell">
+                  <span
+                    style="
+                      display: inline-block;
+                      padding: 3px 6px;
+                      border-radius: 2px;
+                      font-size: 11px;
+                      font-weight: 500;
+                      line-height: 1;
+                      color: #8b9199;
+                      background: #171a1e;
+                    "
+                    >Default</span
+                  >
+                  <div style="margin-top: 5px; font-size: 12px; color: #8b9199">Built in</div>
+                </div>
+                <div role="cell" style="display: flex; justify-content: flex-end; gap: 8px">
+                  <button
+                    type="button"
+                    aria-label="Edit Card dependency gate"
+                    style="
+                      font-family: inherit;
+                      font-size: 12.5px;
+                      font-weight: 500;
+                      padding: 6px 12px;
+                      border: 0;
+                      border-radius: 3px;
+                      background: #171a1e;
+                      color: #eceef0;
+                      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+                      cursor: pointer;
+                    "
+                  >
+                    Edit
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </x-dc>
+    <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":1100}}'>
+      class Component extends DCLogic {
+      renderVals() {
+      return {};
+      }
+      }
+    </script>
+  </body>
+</html>

@@ -1,0 +1,134 @@
+import type { HubChoiceName, HubSettingName } from '@shared/validation/HubSettings';
+import { hubSettingSpecs } from '@shared/validation/HubSettings';
+
+import type { ApiError } from '../../library/api/http';
+
+/*
+ * What each setting is called and what it does, written for the owner. The meanings follow the
+ * comments in shared/validation/HubSettings.ts; the bounds and built-in defaults are read from
+ * there, never copied.
+ */
+
+export interface SettingText {
+  readonly label: string;
+  readonly description: string;
+  /** What the number counts, after the editor's field. */
+  readonly unit: string;
+  /** The editor's field label, for a field that says what the number is. */
+  readonly fieldLabel: string;
+  /** What Off does, for a setting whose spec allows 0: "Off saves 0, so …". */
+  readonly offPhrase?: string;
+}
+
+export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
+  maxRunningSessions: {
+    label: 'Running sessions at once',
+    description:
+      'How many of your sessions may run at the same time. A dispatch that would start one more is refused until a run finishes.',
+    unit: 'sessions',
+    fieldLabel: 'New value',
+  },
+  waitTimeoutSeconds: {
+    label: 'Longest tool wait',
+    description:
+      'The longest one hub tool call may take. A wait on other agents, or a question to one, returns 3 seconds before this.',
+    unit: 'seconds',
+    fieldLabel: 'New value',
+  },
+  runNudgeSeconds: {
+    label: 'Nudge a long run',
+    description:
+      'After a run has been active this long, the hub asks the agent once to finish its step and report. Time spent waiting on other agents does not count.',
+    unit: 'seconds',
+    fieldLabel: 'Nudge after',
+    offPhrase: 'Off saves 0, so a long run is never nudged',
+  },
+  contextNudgeTokens: {
+    label: 'Nudge a large context',
+    description:
+      'At this context size, the hub asks the agent once per run to finish its step and report.',
+    unit: 'tokens',
+    fieldLabel: 'Nudge at',
+    offPhrase: 'Off saves 0, so a large context is never nudged',
+  },
+  stallSeconds: {
+    label: 'Stop a stalled run',
+    description:
+      'How long a run may send nothing, with no tool call open, before the hub stops it.',
+    unit: 'seconds',
+    fieldLabel: 'Stop after',
+    offPhrase: 'Off saves 0, so a quiet run is never stopped',
+  },
+  cacheMissTokens: {
+    label: 'Tell the session about cache misses',
+    description:
+      "When a request misses the prompt cache by this many tokens, with nothing to explain it, the hub tells the session, once per run. Every request's cache numbers are recorded either way.",
+    unit: 'tokens',
+    fieldLabel: 'Tell at',
+    offPhrase: 'Off saves 0, so the session is never told',
+  },
+};
+
+export interface ChoiceText {
+  readonly label: string;
+  readonly description: string;
+}
+
+export const choiceTexts: Readonly<Record<HubChoiceName, ChoiceText>> = {
+  taskDependencyGate: {
+    label: 'Card dependency gate',
+    description:
+      'How far a card must have got before a card that depends on it can be accepted: Done, In review or Needs review.',
+  },
+};
+
+export interface SettingGroup {
+  readonly title: string;
+  readonly numbers: ReadonlyArray<HubSettingName>;
+  readonly choices: ReadonlyArray<HubChoiceName>;
+}
+
+/** The four groups the ledger is split into, top to bottom; every setting sits in exactly one. */
+export const settingGroups: ReadonlyArray<SettingGroup> = [
+  { title: 'Capacity', numbers: ['maxRunningSessions'], choices: [] },
+  {
+    title: 'Timeouts and nudges',
+    numbers: ['waitTimeoutSeconds', 'runNudgeSeconds', 'stallSeconds', 'contextNudgeTokens'],
+    choices: [],
+  },
+  { title: 'Prompt cache', numbers: ['cacheMissTokens'], choices: [] },
+  { title: 'Board', numbers: [], choices: ['taskDependencyGate'] },
+];
+
+/** A number with thousands separators: 86400 as "86,400". */
+export const grouped = (value: number): string => value.toLocaleString('en-US');
+
+/** What the spec allows, as the editor says it: "Allowed 5 to 86,400". 0 is the switch's, not the field's. */
+export const allowedRange = (name: HubSettingName): string => {
+  const { min, max } = hubSettingSpecs[name];
+  return `Allowed ${grouped(min)} to ${grouped(max)}`;
+};
+
+/** A length of time in the units a person says it in: 1800 as "30 min", 5400 as "1 h 30 min". */
+export const readingOf = (seconds: number): string => {
+  const units = [
+    ['d', 86_400],
+    ['h', 3_600],
+    ['min', 60],
+    ['s', 1],
+  ] as const;
+  let left = seconds;
+  const parts: Array<string> = [];
+  for (const [unit, size] of units) {
+    const count = Math.floor(left / size);
+    left -= count * size;
+    if (count > 0) {
+      parts.push(`${count} ${unit}`);
+    }
+  }
+  return parts.join(' ');
+};
+
+/** The reason the hub gave for a refusal, in the words it wrote for the owner. */
+export const refusalText = (error: ApiError): string =>
+  error.issues.map((issue) => issue.message).join(' ') || error.message;

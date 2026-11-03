@@ -33,6 +33,11 @@ interface SegmentedControlProps<Value extends string> {
    * between two views (the Inbox diff's Side by side and Inline) rather than a row of filters.
    */
   readonly framed?: boolean;
+  /**
+   * A switch that is the main control of an editor: roomier segments, and on a phone the group
+   * fills the row with segments at least 44px tall.
+   */
+  readonly wide?: boolean;
   readonly className?: string;
 }
 
@@ -47,6 +52,7 @@ export const SegmentedControl = <Value extends string>({
   staged = false,
   look = 'segments',
   framed = false,
+  wide = false,
   className,
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
@@ -83,6 +89,7 @@ export const SegmentedControl = <Value extends string>({
           segments: cx(
             'inline-flex w-fit flex-wrap gap-0.5',
             framed && 'rounded-control bg-bg p-[3px] ring-1 ring-line ring-inset',
+            wide && 'max-sm:w-full!',
           ),
           cards: 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-2',
           rows: 'grid gap-1.5',
@@ -115,7 +122,8 @@ export const SegmentedControl = <Value extends string>({
                     on ? 'bg-acc-soft ring-acc' : 'bg-surface ring-line hover:bg-hover',
                   )
                 : cx(
-                    'px-2.5 py-1.5 text-label leading-none font-medium whitespace-nowrap',
+                    'py-1.5 text-label leading-none font-medium whitespace-nowrap',
+                    wide ? 'px-3.5 max-sm:min-h-11 max-sm:flex-1 max-sm:px-0' : 'px-2.5',
                     on
                       ? 'bg-hover text-fg'
                       : 'bg-transparent text-dim hover:bg-surface-2 hover:text-fg',

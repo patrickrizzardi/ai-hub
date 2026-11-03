@@ -399,23 +399,6 @@
 - **Trigger** — The owner calling the interrupt slow, or the manager agent interrupting often
   enough that the restart shows in usage.
 
-## The hub's settings have no page
-
-- **What** — The hub's global settings (`maxRunningSessions`, `waitTimeoutSeconds`,
-  `runNudgeSeconds`, `contextNudgeTokens`, `stallSeconds`) are stored in the one-row `hubSettings`
-  table (migration 24) and read through `server/modules/settings/hubSettings.ts`, with the
-  environment variables (`HUB_MAX_RUNNING_SESSIONS`, `HUB_TOOL_TIMEOUT_SECONDS`,
-  `HUB_RUN_NUDGE_SECONDS`, `HUB_CONTEXT_NUDGE_TOKENS`, `HUB_STALL_SECONDS`) and then the defaults
-  behind a stored null. `GET` and `PATCH /api/v1/settings` serve them, each with its value, its
-  source (stored, environment, default) and what clearing it falls back to. No UI page shows or
-  changes them.
-- **Why deferred** — No UI exists yet; the route answers with everything a page needs, so the page is
-  a thin caller.
-- **Cost later** — Until then the owner changes a setting with a PATCH by hand. The page needs the
-  bounds shown next to each field (`shared/validation/HubSettings.ts`), and 0 shown as "off" for
-  the nudges and the watchdog.
-- **Trigger** — The first settings or org page in the UI.
-
 ## Any signed-in user may change the hub's settings
 
 - **What** — `PATCH /api/v1/settings` (`server/transport/http/settings.ts`) lets any signed-in user
@@ -427,6 +410,19 @@
   owner's subscription at once) or switch the stall watchdog off for everyone. The fix is one check
   in the route (an owner or admin role on the user) and a 403; the module needs no change.
 - **Trigger** — A second user, the auth stub being replaced, or roles being added.
+
+## The top bar scrolls sideways on a phone
+
+- **What** — At 390 px the top bar (`client/src/app/TopBar.tsx`) keeps its full tab row, clips at
+  Library and scrolls sideways, so Org and Settings sit off-screen and the active tab is not
+  visible. The settings mockup (`docs/mockups/settings-phone.html`) shows the bar collapsed to a
+  title and a menu button.
+- **Why deferred** — The bar is the app shell, shared by every page and designed once for all of
+  them; collapsing it into a menu is its own design with its own mockup, and the settings page
+  neither causes nor depends on it. Every tab stays reachable by scrolling the bar.
+- **Cost later** — One shell component and its tests, plus a mockup the owner approves first. Each
+  new tab makes the clipped part longer.
+- **Trigger** — The next tab added to the bar, or the owner using the hub from a phone for real.
 
 ## A job keeps its agents' memory until the work is done
 
