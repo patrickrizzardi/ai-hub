@@ -21,6 +21,7 @@ const toView = (row: Run): RunView => ({
   runMs: row.endedAt === null ? null : Math.max(0, row.endedAt.getTime() - row.startedAt.getTime()),
   outcome: row.outcome,
   error: row.error,
+  errorKind: row.errorKind,
   reply: row.reply,
   replyTruncated: row.replyTruncated,
 });

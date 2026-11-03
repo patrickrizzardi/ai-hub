@@ -13,6 +13,7 @@ import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { Op } from 'sequelize';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn, TurnResult } from '../modules/claude/execute';
+import type { RunFailure } from '../modules/claude/runError';
 import type { AgentReport } from '../modules/claude/tools/contract';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { startScratchDatabase } from './harness';
@@ -556,7 +557,9 @@ describe('the stall watchdog', () => {
       ]);
       expect(events.at(-1)).toMatchObject({ type: 'turnEnd', cancelled: true });
       for (let i = 0; i < 50 && reports.length === 0; i += 1) await db.sequelize.query('SELECT 1');
-      expect(reports).toMatchObject([{ sessionId, ended: 'stalled', error: null }]);
+      expect(reports).toMatchObject([
+        { sessionId, ended: 'stalled', error: null, errorKind: 'stall' },
+      ]);
     } finally {
       warn.mockRestore();
     }
@@ -599,7 +602,7 @@ describe('the stall watchdog', () => {
       const { deliver } = await import('../modules/sessions/turns');
       const { onRunChange } = await import('../modules/sessions/runLog');
       const { default: Run } = await import('../database/models/Run');
-      const endings: Array<{ stalled: boolean; failure: string | null }> = [];
+      const endings: Array<{ stalled: boolean; failure: RunFailure | null }> = [];
       const sessionId = await ownedSession();
       onTurnEnd((ended) => {
         if (ended.sessionId === sessionId) endings.push(ended);
@@ -641,7 +644,9 @@ describe('the stall watchdog', () => {
       expect(events.filter((event) => ['turnEnd', 'error'].includes(event.type))).toHaveLength(1);
       const closed = await closedRows;
       expect(endings).toMatchObject([{ stalled: true }]);
-      expect(closed.map((row) => [row.outcome, row.error])).toEqual([['stalled', null]]);
+      expect(closed.map((row) => [row.outcome, row.error, row.errorKind])).toEqual([
+        ['stalled', null, 'stall'],
+      ]);
       // nothing left to fire once the run is over
       jest.advanceTimersByTime(3600 * SECOND);
       expect(fake.interrupts).toBe(1);

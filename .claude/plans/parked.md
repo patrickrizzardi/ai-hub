@@ -487,8 +487,8 @@
   `sessions/runLog.ts`), and the hub closes every run a restart cut off as failed before it answers.
   Still kept only in the hub process (`sessions/reports.ts`): who is waiting on a session, which
   dispatcher a session reports to, and the report not yet handed over. A hub restart drops them: a
-  child that was working dies with the process, its run now reads failed with "The hub restarted
-  while this run was going.", and its dispatcher is never told. A wake-up whose dispatcher session
+  child that was working dies with the process, its run now reads failed, kind restart, with "The
+  hub restarted while this run was going.", and its dispatcher is never told. A wake-up whose dispatcher session
   can no longer run (its agent or project deleted or detached since) is logged and dropped.
 - **Why deferred** — The dispatcher is cut off by the same restart, so telling it needs a
   recovery pass that wakes each dispatcher with its children's stored outcomes and replies, and a

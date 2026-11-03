@@ -18,7 +18,7 @@ import type {
 } from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
 import type { RuleAttributes } from '../../../../shared/validation/Rule';
-import type { RunOutcome } from '../../../../shared/validation/Run';
+import type { RunErrorKind, RunOutcome } from '../../../../shared/validation/Run';
 import type { SessionPause } from '../../../../shared/validation/Session';
 import { CLOSING_REPLY_MARKER } from '../../../../shared/validation/ToolEvent';
 import type { TurnTokens } from '../usage';
@@ -62,7 +62,8 @@ export type ConsultRequest =
  * `ended` is how the last run ended: on its own (finished), with an error (failed), cancelled by a
  * stop (stopped), cut short by an interrupt whose new message never started a run (interrupted),
  * or stopped by the hub because it went silent with no tool call running (stalled,
- * claude/runWatch.ts). `interruptions` counts the runs an interrupt cut short on the way.
+ * claude/runWatch.ts). `interruptions` counts the runs an interrupt cut short on the way. A failed
+ * or stalled run also says why: `errorKind` and, for a failed one, `error` (reportText prints both).
  *
  * `context` is the hub's note on the session's context size, for every path that hands a report to
  * a dispatcher (reportText): present when the context after the last run is at or over the
@@ -85,8 +86,10 @@ export interface AgentReport {
   interruptions: number;
   // the last answer block of the last run; empty when it wrote none
   reply: string;
-  // why the last run failed, when it did
+  // why the last run failed, when it did: the classifier's short reason (claude/runError.ts)
   error: string | null;
+  // the class of the failure (runErrorKinds): set when the last run failed or stalled
+  errorKind: RunErrorKind | null;
   // wall clock from the first run's start to the end of the last
   runMs: number;
   tokens: TurnTokens;
@@ -549,11 +552,12 @@ export const durationText = seconds;
 
 const endings: Record<AgentReport['ended'], (report: AgentReport) => string> = {
   finished: () => 'finished',
-  failed: (report) => `FAILED (${report.error ?? 'no reason given'})`,
+  failed: (report) =>
+    `FAILED (${report.errorKind === null ? '' : `${report.errorKind}: `}${report.error ?? 'no reason given'})`,
   stopped: () => 'stopped before it finished',
   interrupted: () => 'interrupted before it finished',
-  stalled: () =>
-    'STALLED: the hub stopped it because nothing arrived from it for too long while no tool call was running',
+  stalled: (report) =>
+    `STALLED${report.errorKind === null ? '' : ` (${report.errorKind})`}: the hub stopped it because nothing arrived from it for too long while no tool call was running`,
 };
 
 const endedText = (report: AgentReport): string => {

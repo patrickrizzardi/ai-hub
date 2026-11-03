@@ -147,6 +147,7 @@ const stubRunner: typeof startTurn = (
       blocks: [{ kind: 'answer' as const, text: reply }],
       resultUuid: crypto.randomUUID(),
       isError: false,
+      failure: null,
       cancelled,
       terminalReason: cancelled ? 'aborted_tools' : null,
       turnUsd: 0,

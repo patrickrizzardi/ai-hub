@@ -1,7 +1,8 @@
 import { Op } from 'sequelize';
 import Run from '../../database/models/Run';
 import { REPLY_MAX_LENGTH } from '../../../shared/validation/Run';
-import type { RunOutcome } from '../../../shared/validation/Run';
+import type { RunErrorKind, RunOutcome } from '../../../shared/validation/Run';
+import { UNKNOWN_FAILURE } from '../claude/runError';
 import type { TurnEnded } from './turns';
 
 /*
@@ -30,10 +31,14 @@ import type { TurnEnded } from './turns';
  * it says is going is counted. A run whose open failed has no row for the view to read
  * (hasUnrecordedRun).
  *
+ * A failed run stores why: `error`, the classifier's short reason (claude/runError.ts), and
+ * `errorKind`, its class. A stalled run stores the kind stall and no reason, since the outcome says
+ * it. The real error is in the hub's log (claude/execute.ts), never on the row.
+ *
  * At start (reconcileRuns, before the hub accepts requests) every row still open is closed as
- * failed: the restart killed the process running it. What is not recovered: the run's work after
- * its last stored transcript entry, and a report a dispatched session owed its dispatcher, which
- * was held in process memory (reports.ts) and is never delivered. The reply a later recovery would
+ * failed with the kind restart: the restart killed the process running it. What is not recovered:
+ * the run's work after its last stored transcript entry, and a report a dispatched session owed
+ * its dispatcher, which was held in process memory (reports.ts) and is never delivered. The reply a later recovery would
  * hand back is the one stored on each closed run.
  */
 
@@ -43,6 +48,8 @@ export interface RunEnding {
   outcome: RunOutcome;
   // why a failed run failed, in words safe to show; null for every other outcome
   error: string | null;
+  // the class of failure: set on a failed run and on a stalled one, null for every other outcome
+  errorKind: RunErrorKind | null;
   // the run's closing reply, empty when it wrote none
   reply: string;
 }
@@ -52,19 +59,20 @@ export const endingOf = (run: TurnEnded): RunEnding => {
   const reply =
     run.result?.blocks.findLast((block) => block.kind === 'answer' && block.text.trim() !== '')
       ?.text ?? '';
-  if (run.stalled) return { outcome: 'stalled', error: null, reply };
-  if (run.result === null) return { outcome: 'failed', error: run.failure, reply };
+  if (run.stalled) return { outcome: 'stalled', error: null, errorKind: 'stall', reply };
+  if (run.result === null) {
+    const { kind, detail } = run.failure ?? UNKNOWN_FAILURE;
+    return { outcome: 'failed', error: detail, errorKind: kind, reply };
+  }
   if (run.result.cancelled) {
-    return { outcome: run.interrupted ? 'interrupted' : 'stopped', error: null, reply };
+    const outcome = run.interrupted ? 'interrupted' : 'stopped';
+    return { outcome, error: null, errorKind: null, reply };
   }
   if (run.result.isError) {
-    return {
-      outcome: 'failed',
-      error: `the run ended with an error (${run.result.terminalReason ?? 'no reason given'})`,
-      reply,
-    };
+    const { kind, detail } = run.result.failure ?? UNKNOWN_FAILURE;
+    return { outcome: 'failed', error: detail, errorKind: kind, reply };
   }
-  return { outcome: 'finished', error: null, reply };
+  return { outcome: 'finished', error: null, errorKind: null, reply };
 };
 
 // The reply cut to the column's length in whole characters, and whether it was cut.
@@ -179,8 +187,10 @@ export const openRun = (start: RunStart): RunRecord => {
   return {
     close: (ended) => {
       const endedAt = new Date();
-      const { outcome, error, reply } = endingOf(ended);
-      finish({ endedAt, outcome, error, ...bounded(reply) }).catch(logged(start, 'closing'));
+      const { outcome, error, errorKind, reply } = endingOf(ended);
+      finish({ endedAt, outcome, error, errorKind, ...bounded(reply) }).catch(
+        logged(start, 'closing'),
+      );
     },
   };
 };
@@ -188,7 +198,13 @@ export const openRun = (start: RunStart): RunRecord => {
 // Closes every run left open by a hub that stopped mid-run (see the header); how many it closed.
 export const reconcileRuns = async (): Promise<number> => {
   const [closed] = await Run.update(
-    { endedAt: new Date(), outcome: 'failed', error: RESTARTED_MESSAGE, reply: '' },
+    {
+      endedAt: new Date(),
+      outcome: 'failed',
+      error: RESTARTED_MESSAGE,
+      errorKind: 'restart',
+      reply: '',
+    },
     { where: { endedAt: { [Op.is]: null } } },
   );
   return closed;

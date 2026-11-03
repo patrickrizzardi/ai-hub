@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import type { Turn, TurnResult } from '../modules/claude/execute';
+import { TurnError } from '../modules/claude/runError';
 import { startScratchDatabase } from './harness';
 import type { ScratchDatabase } from './harness';
 
@@ -13,9 +14,10 @@ import type { ScratchDatabase } from './harness';
  *
  * High tier (data integrity): a run left open, closed twice or closed with the wrong outcome reads
  * as a session running forever, or a failure as a success, on every view built on the table. One
- * table of the ways a run ends (eight cases), one test of the interrupt, which ends one run and
- * opens the next, and one of the start-up close: ten in all, past the usual eight, because the brief
- * named each ending path and each one is a separate place the outcome is decided. Run with the
+ * table of the ways a run ends (nine cases), one test of the interrupt, which ends one run and
+ * opens the next, and one of the start-up close: eleven in all, past the usual eight, because the
+ * brief named each ending path and each one is a separate place the outcome and its kind are
+ * decided. Run with the
  * compose stack up: see harness.ts.
  */
 
@@ -24,7 +26,6 @@ let turns: typeof import('../modules/sessions/turns');
 let runLog: typeof import('../modules/sessions/runLog');
 let Run: typeof import('../database/models/Run').default;
 let Session: typeof import('../database/models/Session').default;
-let execute: typeof import('../modules/claude/execute');
 let userId: number;
 let accountId: number;
 
@@ -39,7 +40,6 @@ beforeAll(async () => {
   ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
   runLog = await import('../modules/sessions/runLog');
-  execute = await import('../modules/claude/execute');
 });
 
 afterAll(async () => {
@@ -69,6 +69,7 @@ const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   contextNudgeTokens: 0,
   contextNudged: false,
   stalled: false,
+  failure: null,
   ...overrides,
 });
 
@@ -135,24 +136,38 @@ const LONG = 'x'.repeat(40_000);
 
 describe('how a run ends', () => {
   // High tier. Bug caught: a way of ending that leaves the run open, writes a second row, or records
-  // the wrong outcome, error or reply: an error result taken for a finish, a stall for a plain stop
-  // or failure, a non-hub error's internals stored as the error, or a long reply stored whole.
+  // the wrong outcome, error, kind or reply: an error result taken for a finish, a stall for a plain
+  // stop or failure, a non-hub error's internals stored as the error, a failure stored with no kind
+  // (every failure reads "The run failed" again), or a long reply stored whole.
   test.each([
     [
       'finished',
       (c: Controlled) => {
         c.end(result({ blocks: [{ kind: 'answer', text: 'all done' }] }));
       },
-      { outcome: 'finished', error: null, reply: 'all done', replyTruncated: false },
+      {
+        outcome: 'finished',
+        error: null,
+        errorKind: null,
+        reply: 'all done',
+        replyTruncated: false,
+      },
     ],
     [
       'failed with an error result',
       (c: Controlled) => {
-        c.end(result({ isError: true, terminalReason: 'max_turns' }));
+        c.end(
+          result({
+            isError: true,
+            terminalReason: 'max_turns',
+            failure: { kind: 'max_turns', detail: 'stopped after hitting the max turns limit' },
+          }),
+        );
       },
       {
         outcome: 'failed',
-        error: 'the run ended with an error (max_turns)',
+        error: 'stopped after hitting the max turns limit',
+        errorKind: 'max_turns',
         reply: '',
         replyTruncated: false,
       },
@@ -160,11 +175,12 @@ describe('how a run ends', () => {
     [
       'failed with a hub error',
       (c: Controlled) => {
-        c.end(new execute.TurnError('No such session for this account'));
+        c.end(new TurnError('No such session for this account', { kind: 'unknown' }));
       },
       {
         outcome: 'failed',
         error: 'No such session for this account',
+        errorKind: 'unknown',
         reply: '',
         replyTruncated: false,
       },
@@ -174,35 +190,65 @@ describe('how a run ends', () => {
       (c: Controlled) => {
         c.end(new Error('relation "secret" does not exist at /app/server/x.ts'));
       },
-      { outcome: 'failed', error: 'The run failed', reply: '', replyTruncated: false },
+      {
+        outcome: 'failed',
+        error: 'The run failed',
+        errorKind: 'unknown',
+        reply: '',
+        replyTruncated: false,
+      },
+    ],
+    [
+      'failed with the agent process dying',
+      (c: Controlled) => {
+        c.end(
+          Object.assign(new Error('exited. stderr: ENOENT /home/x/secret'), {
+            errorClass: 'process_exited_nonzero',
+            exitCode: 137,
+          }),
+        );
+      },
+      {
+        outcome: 'failed',
+        error: 'the agent process exited with code 137',
+        errorKind: 'crash',
+        reply: '',
+        replyTruncated: false,
+      },
     ],
     [
       'stopped by a cancel',
       (c: Controlled) => {
         c.turn.cancel();
       },
-      { outcome: 'stopped', error: null, reply: '', replyTruncated: false },
+      { outcome: 'stopped', error: null, errorKind: null, reply: '', replyTruncated: false },
     ],
     [
       'stalled and wound down',
       (c: Controlled) => {
         c.end(result({ cancelled: true, stalled: true }));
       },
-      { outcome: 'stalled', error: null, reply: '', replyTruncated: false },
+      { outcome: 'stalled', error: null, errorKind: 'stall', reply: '', replyTruncated: false },
     ],
     [
       'stalled and killed',
       (c: Controlled) => {
-        c.end(new execute.TurnError('The run stalled', { stalled: true }));
+        c.end(new TurnError('The run stalled', { kind: 'stall' }));
       },
-      { outcome: 'stalled', error: null, reply: '', replyTruncated: false },
+      { outcome: 'stalled', error: null, errorKind: 'stall', reply: '', replyTruncated: false },
     ],
     [
       'finished with a reply over the limit',
       (c: Controlled) => {
         c.end(result({ blocks: [{ kind: 'answer', text: `${LONG}é` }] }));
       },
-      { outcome: 'finished', error: null, reply: LONG.slice(0, 32_000), replyTruncated: true },
+      {
+        outcome: 'finished',
+        error: null,
+        errorKind: null,
+        reply: LONG.slice(0, 32_000),
+        replyTruncated: true,
+      },
     ],
   ] as const)('%s', async (_case, endIt, expected) => {
     const sessionId = await newSession();
@@ -283,6 +329,7 @@ describe('the start-up close', () => {
     expect(cutOff).toMatchObject({
       outcome: 'failed',
       error: 'The hub restarted while this run was going.',
+      errorKind: 'restart',
       reply: '',
       replyTruncated: false,
     });

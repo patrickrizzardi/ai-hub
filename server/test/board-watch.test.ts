@@ -79,6 +79,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       blocks: [{ kind: 'answer' as const, text: reply }],
       resultUuid: crypto.randomUUID(),
       isError,
+      failure: null,
       cancelled,
       terminalReason: null,
       turnUsd: 0,
