@@ -217,4 +217,39 @@ Exit: commits carrying `Plan-Phase: execution-slice-1#3b`; `bun run validate` an
 Decided by the owner: no card requirement; a switched-on delegate line always waits for the leader,
 at accept for card work and at dispatch (as today) for card-less work; lines without the switch
 send the accept backbrief to the leader only when the card is high-risk or its ambiguity list is not
-empty, and otherwise log it. Brief written once phase 3 lands.
+empty, and otherwise log it. Landscape: accept_task takes only `{id}` today; the dispatch-time back
+brief is a brief-mode session (read-only until the dispatcher approves,
+`server/modules/sessions/backBrief.ts`, `server/modules/claude/modeHook.ts`).
+
+1. **accept_task carries the backbrief.** Required fields: `confirmation` (the task and its end
+   state in the worker's words), `backbrief` (how it will do the work), `ambiguities` (a list,
+   empty allowed but the field required). Caps named in the description. Stored as the card's latest
+   backbrief (migration 67: `tasks.backbrief` JSONB nullable, with who and when; step file) and
+   written into the history as a note.
+2. **Who the leader is.** The dispatching session's agent when it leads the assignee, else the
+   assignee's nearest lead (`leadsOf` order), else the owner. The switch read is the delegate line
+   from that leader to the assignee (`orgLines.backBrief`).
+3. **The gate.** The accept waits for the leader when the switch is on, the card is `highRisk`, or
+   `ambiguities` is not empty. Waiting: the card goes to blocked on that lead (hub-written reason
+   holding the confirmation, backbrief and ambiguities, which no agent can edit), or on patrick
+   through the approval flow when no lead exists; the lead is woken as planning confirmation cards
+   wake one (`server/modules/planning/wake.ts`). The leader's move to inProgress approves: the card
+   is the worker's, `acceptedSessionId` set, the worker woken with any note the leader gave
+   (answers to the ambiguities). Any other move rejects: the card returns to queued with the
+   leader's reason and the worker is woken to brief again. The worker's own moves never decide it.
+   Otherwise the accept proceeds as today and the backbrief is only logged.
+4. **Dispatch for card work.** `dispatch_agent` takes an optional `taskId` naming a queued card
+   assigned to the dispatched agent; with it, a switched-on line does not start a brief-mode
+   session (the accept carries the gate); without it, dispatch behaves exactly as today. Refused if
+   the card isn't queued or isn't assigned to that agent.
+5. Descriptions (`accept_task`, `dispatch_agent`, `read_task` showing the latest backbrief),
+   `board-contract.md` and the decisions doc's Execution section updated in the same commits.
+
+Tests (rules/testing.md): High tier for the gate's decision table (switch on/off x highRisk x
+ambiguities empty or not) and for who decides (the worker's own move and a non-lead grant holder
+decide nothing; the lead's and the owner's do). Medium: one integration test through the tools,
+accept with ambiguities → lead woken → lead answers → worker woken holding the card; and dispatch
+with `taskId` on a switched line skips brief mode. Migration chain test passes.
+
+Exit: commits carrying `Plan-Phase: execution-slice-1#4`; `bun run validate`, `bun run test` and
+`bun run test:migrations` pass.
