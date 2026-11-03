@@ -121,7 +121,7 @@ const WAIT_REDO = {
 const WAKE_TEXT = {
   running: 'A session of your lead is running and was woken.',
   resumed:
-    'Your lead had no session running, so the hub woke its latest session in this project, which resumes it (a paused one is sent the message when it is resumed).',
+    'Your lead had no session running, so the hub woke its latest work session in this project, which resumes it (a paused one is sent the message when it is resumed).',
   started:
     'Your lead had no session in this project, so the hub started one for it, opened with a message naming the card.',
   none: "The hub could not wake your lead (no session was running and starting one failed), so the card waits for your lead's next run.",
