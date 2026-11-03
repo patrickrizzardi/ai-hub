@@ -140,8 +140,9 @@ const readCapped = async (
 const tailOf = async (stream: ReadableStream<Uint8Array>, max: number): Promise<string> => {
   const decoder = new TextDecoder();
   let tail = '';
-  for await (const chunk of stream)
-    {tail = (tail + decoder.decode(chunk, { stream: true })).slice(-max);}
+  for await (const chunk of stream) {
+    tail = (tail + decoder.decode(chunk, { stream: true })).slice(-max);
+  }
   return (tail + decoder.decode()).slice(-max);
 };
 
@@ -151,8 +152,9 @@ const tailOf = async (stream: ReadableStream<Uint8Array>, max: number): Promise<
  * /tmp are made under it too.
  */
 export const takeSnapshot = async (workspace: string, into: string): Promise<Snapshot | null> => {
-  if (!isWorkspacePath(workspace))
-    {throw new Error('A snapshot is taken only of a project workspace');}
+  if (!isWorkspacePath(workspace)) {
+    throw new Error('A snapshot is taken only of a project workspace');
+  }
   const out = join(into, 'snapshot');
   mkdirSync(out);
   const scratch = newScratch('snapshot-', into);
