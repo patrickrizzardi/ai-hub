@@ -5,6 +5,12 @@ import { apiBase, useTransport } from './http';
 /** First retry after a drop, doubling to the cap. */
 const retryFrom = 1_000;
 const retryCap = 30_000;
+/**
+ * How long a socket must stay open before its close retries from `retryFrom` again. One the hub
+ * closes as soon as it opens (a refusal, a rate limit) keeps doubling instead, so it backs off to
+ * the cap rather than reconnecting, and re-reading the page, every second.
+ */
+const stableOpen = 30_000;
 
 const socketUrl = (): string => {
   const { protocol, host } = globalThis.location;
@@ -30,7 +36,9 @@ export interface SocketConnection {
 const closed: SocketConnection = { send: (): boolean => false };
 
 /**
- * The user's socket, kept open: a drop is retried with a doubling delay up to 30 s. Each open
+ * The user's socket, kept open: a drop is retried with a doubling delay up to 30 s, which starts
+ * again from 1 s only once a socket has stayed open for 30 s, so a socket closed right after it
+ * opens backs off as one that never opened does. Each open
  * reports whether it follows a gap. The latest handlers are always the ones called, so a page can
  * pass fresh closures every render without reopening the socket.
  */
@@ -48,6 +56,8 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
     // true once an attempt has failed or closed: the next open may follow a gap in the pushes
     let missedPushes = false;
     let delay = retryFrom;
+    // when the current socket opened; null while it has not
+    let openedAt: number | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined = undefined;
     let socket: ReturnType<typeof openSocket> | null = null;
 
@@ -55,7 +65,7 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
       const attempt = openSocket(socketUrl());
       socket = attempt;
       attempt.onopen = (): void => {
-        delay = retryFrom;
+        openedAt = Date.now();
         open.current = {
           send: (frame): boolean => {
             // a half-open socket (closing, or dropped without a close event yet) swallows a frame
@@ -78,6 +88,10 @@ export const useReconnectingSocket = (handlers: SocketHandlers): SocketConnectio
         }
         open.current = closed;
         missedPushes = true;
+        if (openedAt !== null && Date.now() - openedAt >= stableOpen) {
+          delay = retryFrom;
+        }
+        openedAt = null;
         timer = setTimeout(connect, delay);
         delay = Math.min(delay * 2, retryCap);
       };

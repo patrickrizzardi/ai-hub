@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, setSystemTime, test } from 'bun:test';
 import type { ReactElement, ReactNode } from 'react';
 
 import { libraryKeys } from './cache';
@@ -11,18 +11,23 @@ import { useLibrarySocket } from './useLibrarySocket';
 
 const realSetTimeout = globalThis.setTimeout;
 let retries: Array<() => void> = [];
+let delays: Array<number> = [];
 
-// The hook's retry timer is held here and fired by hand, so no test waits on a real delay.
+// The hook's retry timer is held here, with the delay it asked for, and fired by hand, so no test
+// waits on a real delay.
 beforeEach(() => {
   retries = [];
-  globalThis.setTimeout = ((callback: () => void) => {
+  delays = [];
+  globalThis.setTimeout = ((callback: () => void, delay: number) => {
     retries.push(callback);
+    delays.push(delay);
     return 0;
   }) as unknown as typeof setTimeout;
 });
 
 afterEach(() => {
   globalThis.setTimeout = realSetTimeout;
+  setSystemTime();
   cleanup();
 });
 
@@ -70,6 +75,24 @@ test('an open after a failed first attempt re-reads the library, and a clean fir
   retries.at(-1)?.();
   flaky.sockets[1]?.onopen?.(new Event('open'));
   expect(flaky.invalidated).toEqual([{ queryKey: libraryKeys.all }]);
+});
+
+// Bug: a socket the hub closes as soon as it opens (a rate limit, a refusal) retried every second forever, each open re-reading every query the page shows, because any open reset the delay; or a socket that stayed open for a while waiting the long delay after it drops. Tier: Medium (reconnect of every live page), a bug that shipped.
+test('a socket closed as soon as it opens backs off to the cap, and one that stayed open retries at once', () => {
+  const start = new Date('2026-11-03T12:00:00.000Z');
+  setSystemTime(start);
+  const { sockets } = mountSocket();
+  for (let n = 0; n < 7; n += 1) {
+    sockets[n]?.onopen?.(new Event('open'));
+    sockets[n]?.onclose?.(new CloseEvent('close'));
+    retries.at(-1)?.();
+  }
+  expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]);
+
+  sockets[7]?.onopen?.(new Event('open'));
+  setSystemTime(new Date(start.getTime() + 30_000));
+  sockets[7]?.onclose?.(new CloseEvent('close'));
+  expect(delays.at(-1)).toBe(1_000);
 });
 
 // Bug: a frame that is not a well-formed rowUpdated reaches the cache and swaps a malformed row in. Tier: Medium (untrusted input at the socket boundary).
