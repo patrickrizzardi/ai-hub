@@ -199,3 +199,42 @@ Exit: a findings report per decoy (route taken, each step's answer and any refus
 committed, time per step from planAnswers) and every engine bug or misleading tool text found,
 with the step that showed it. Findings are reported, not fixed. Commit carries
 `Plan-Phase: sequence-engine#5` once the conductor has read the findings.
+
+## Phase 6: smoke fixes
+
+From the phase 5 decoy run (findings in that phase's commit). Fix at the producer; then the
+conductor reruns both decoys.
+
+1. **Blocker, quoted intent in the first turn.** The SDK mirror writes `sessionMessages` only when
+   a turn ends (`server/modules/claude/sessionStore.ts` append), so the owner's message that opened
+   the running turn is not there when R3 checks it, and the commonest case (intent in the first
+   message) is refused. The quote checks (`findOwnerQuote`, `findLeadQuote` in
+   `server/modules/planning/checks.ts`) must also see the message that started the caller's current
+   turn, with its sender, from wherever the hub holds it when it hands the message to the CLI
+   (sessions/turns). Keep one source of truth for "who typed this": the same owner-typed judging
+   (`typedByOwner`, merged-row guard) applies, and a stored row and the in-flight copy of the same
+   message never count twice or disagree. The refusal names the real cause when the quote is
+   missing. Test (High tier): a session whose first owner message carries the intent passes R3
+   inside that first turn.
+2. **Blocker, stop rules have a leader path.** O12 accepts any owner words as a stop rule
+   (`checkCommand`) and its refusal says "ask your lead", which a planner the owner started cannot
+   do. Stop rules come from the leader, so give O12 the R3 shape: quote the leader's stop rule, or
+   propose stop rules, which go to the leader for confirmation and put the session in awaiting.
+   The leader is the planner's lead when one exists (file it like O1's confirmation, blocked on
+   lead, wake the lead), otherwise the owner (blocked on patrick through the approval flow, like R3's
+   proposal). A confirmed proposal stores the leader's confirmation as the stop rules' source. The
+   O12 question and refusal texts say both paths and when the answer arrives. Tests: owner-started
+   planner proposes and the owner's approval continues the session; a quote not in the leader's
+   words is refused.
+3. **R5 text.** "A backfill" alone pulls additive work in. Say: a backfill that rewrites values
+   rows already hold is hard to undo; filling a newly added column (default or computed) is part of
+   the add and is not. `shared/planning/sequences.ts` R5.
+4. **R6 "none" names what was checked.** `{"none": true}` must carry what the agent read to
+   conclude nothing is unknown, the same search field an unknown carries; refused without it.
+   Question text and check together.
+5. **Cards the planner owns.** All decoy cards came out with no `assignedAgentId` when the planner
+   named itself as owner. Find why (finish.ts card input, the "owner is an agent the caller leads"
+   rule) and make the caller's own cards assigned to the caller. If unassigned is the intended
+   reading, the O7 or O9 text says so and what happens to an unowned queued card.
+
+Exit: commit with `Plan-Phase: sequence-engine#6`; `bun run validate` and the touched tests pass.
