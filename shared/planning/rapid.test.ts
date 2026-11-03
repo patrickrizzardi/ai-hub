@@ -281,6 +281,12 @@ describe('O12 stop rules', () => {
       },
       'not both',
     ],
+    // Bug: quotes beside an empty proposal were filed as a blank proposal the lead confirmed, a plan with no stop rule (High tier).
+    [
+      'quoted beside an empty proposal is refused',
+      { stopRules: [{ quote: 'Stop and ask me' }], proposedStopRules: [], reviewers: ['the lead'] },
+      'not both',
+    ],
     ['no stop rule is refused', { reviewers: ['the lead'] }, 'at least one stop rule'],
     [
       'an empty proposal is refused',

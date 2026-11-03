@@ -618,7 +618,9 @@ export const supportProblem = (answer: SupportAnswer): string | null => {
 export const commandProblem = (answer: CommandAnswer): string | null => {
   const quoted = answer.stopRules?.length ?? 0;
   const proposed = answer.proposedStopRules?.length ?? 0;
-  if (quoted > 0 && proposed > 0) {
+  // Both fields present is refused even when one is empty: checks.ts routes on which field is
+  // present, so a quoted list beside an empty proposal would be filed as a blank proposal.
+  if (answer.stopRules !== undefined && answer.proposedStopRules !== undefined) {
     return 'Give stopRules (quoted from the leader) or proposedStopRules (for the leader to confirm), not both';
   }
   if (quoted === 0 && proposed === 0) {
