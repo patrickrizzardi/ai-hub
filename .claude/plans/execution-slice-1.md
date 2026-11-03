@@ -224,7 +224,7 @@ brief is a brief-mode session (read-only until the dispatcher approves,
 1. **accept_task carries the backbrief.** Required fields: `confirmation` (the task and its end
    state in the worker's words), `backbrief` (how it will do the work), `ambiguities` (a list,
    empty allowed but the field required). Caps named in the description. Stored as the card's latest
-   backbrief (migration 67: `tasks.backbrief` JSONB nullable, with who and when; step file) and
+   backbrief (migration 68: `tasks.backbrief` JSONB nullable, with who and when; step file) and
    written into the history as a note.
 2. **Who the leader is.** The dispatching session's agent when it leads the assignee, else the
    assignee's nearest lead (`leadsOf` order), else the owner. The switch read is the delegate line
