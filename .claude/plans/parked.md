@@ -1615,3 +1615,14 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — A regression to read committed lets a plan mix two moments of the table; a
   progress line printed before its commit hides where a failed run stopped.
 - **Trigger** — The next edit to `planRecompute` or `applyPlan`, or the first real `--apply`.
+
+## No engine-level guard on destructive agent actions
+
+- **What** — The planning-tool research found nothing in the hub separating environments or gating
+  destructive actions (dropping data, deleting branches, force pushes) for agents beyond each
+  agent's tool list. A guard would sit in the hub's permission layer, not the planning tool.
+- **Why deferred** — Not dire, and the owner's standing call is that non-dire security work is
+  parked, not scoped into other work.
+- **Cost later** — One agent with Bash and a bad step can destroy work the tools can't restore.
+- **Trigger** — The first agent given write access to anything outside its own worktree or
+  scratch database, or the execution tool's design reaching destructive steps.
