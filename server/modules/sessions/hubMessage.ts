@@ -305,6 +305,19 @@ export const CONTEXT_NUDGE_TEXT =
 export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
 export const CONTEXT_NUDGE_MESSAGE = hubBlock(CONTEXT_NUDGE_TEXT);
 
+/*
+ * The sender's own text of a message built as a hub block followed by what the sender wrote
+ * (backBriefMessage, addendumMessage, approvalMessage, consultMessage): what follows the leading
+ * block, which hubBlock keeps free of tags, so its first closing tag is its end. A text that does
+ * not open with a hub block followed by more comes back whole.
+ */
+export const afterHubBlock = (text: string): string => {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith(`${OPEN}\n`)) return text;
+  const end = trimmed.indexOf(`\n${CLOSE}\n`);
+  return end === -1 ? text : trimmed.slice(end + CLOSE.length + 2).trimStart();
+};
+
 // A user message's text without the hub's wrapping, and whether it was a hub message.
 export const withoutHubMessage = (text: string): { text: string; fromHub: boolean } => {
   const trimmed = text.trim();

@@ -103,6 +103,9 @@ const MERGED_OWNER_WORDS = 'Ship the planning engine before the end of the week'
 const LEAD_WORDS = 'Stop and wait for my review before merging anything';
 const MERGED_LEAD_WORDS = 'Stop once the second reviewer signs off on the plan';
 const HELD_WORDS = 'Stop whenever the worker thinks the work looks done';
+const BRIEFED_LEAD_WORDS = 'Stop after the schema change and show me the diff';
+// a sentence of the hub's back-brief boilerplate, which sits in front of the lead's task
+const BRIEF_BOILERPLATE = 'Then stop: your dispatcher will approve your plan or send an addendum';
 const STOP_WORDS = 'Stop and ask me if the migration chain test fails twice';
 const LEDGER_ENTRY = 'Planning engine: batch card writes';
 
@@ -260,6 +263,7 @@ beforeAll(async () => {
   // The owner's own words in the planner's session; the same kind of words wrapped by the hub, and
   // sent by another agent's session, are not the owner's.
   const { default: SessionMessage } = await import('../database/models/SessionMessage');
+  const { backBriefMessage } = await import('../modules/sessions/hubMessage');
   const typed = (content: string) => ({
     type: 'user',
     message: { role: 'user', content: [{ type: 'text', text: content }] },
@@ -337,6 +341,13 @@ beforeAll(async () => {
           ],
         },
       },
+    },
+    // a lead's dispatch along a back-brief line: the hub's block, then the lead's task
+    {
+      sessionId: workerRun.sessionId,
+      type: 'user',
+      fromSessionId: leadRun.sessionId,
+      payload: typed(backBriefMessage(BRIEFED_LEAD_WORDS)),
     },
     // a lead's message into the worker's run
     {
@@ -480,6 +491,33 @@ describe('a stored row of several blocks', () => {
         refused: expect.stringContaining('stop rules come from the leader'),
       });
     }
+  });
+});
+
+describe("a hub block in front of a sender's text", () => {
+  // High tier. Bug caught: a message built as the hub's block followed by the sender's text (a back
+  // brief, an addendum, an approval, a consultant's question) judged whole, so the hub's own
+  // boilerplate passes as the lead's stop rule; or the lead's text after it refused.
+  test("counts only the text after the hub's block as the sender's words", async () => {
+    const { checkAnswer } = await import('../modules/planning/checks');
+    const { questionOf } = await import('../../shared/planning/sequences');
+    const o12 = questionOf('O12');
+    if (o12 === undefined) throw new Error('no O12');
+    const ctx = {
+      userId: user,
+      agentId: workerId,
+      sessionId: workerSession,
+      answered: {},
+      planId: null,
+    };
+    const stopRule = async (quote: string) =>
+      checkAnswer(ctx, o12, { stopRules: [{ quote }], reviewers: ['the lead'] });
+    expect(await stopRule(BRIEFED_LEAD_WORDS)).toMatchObject({
+      answer: { stopRules: [{ quote: BRIEFED_LEAD_WORDS, messageId: expect.any(Number) }] },
+    });
+    expect(await stopRule(BRIEF_BOILERPLATE)).toMatchObject({
+      refused: expect.stringContaining('stop rules come from the leader'),
+    });
   });
 });
 

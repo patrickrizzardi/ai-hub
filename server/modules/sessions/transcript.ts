@@ -22,7 +22,7 @@ import {
   LABEL_FIELDS,
   toolLabel,
 } from '../claude/toolEvents';
-import { withoutHubMessage } from './hubMessage';
+import { afterHubBlock, withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
 
@@ -269,7 +269,11 @@ export const userWords = (texts: Array<unknown>): Words => {
   const { texts: own, interrupted } = withoutInterruptNote(blocks);
   // the library note is the last block the hub appends, after the rules block
   const cleaned = own.map((block) => withoutRules(withoutLibraryNote(block).text));
-  const typed = cleaned.filter((block) => !hubBlock(block.text)).map((block) => block.text);
+  // a block the hub opened with its own block (a back brief, an addendum, an approval, a
+  // consultant's question) is typed only after it: the hub's words in front are never the sender's
+  const typed = cleaned
+    .filter((block) => !hubBlock(block.text))
+    .map((block) => afterHubBlock(block.text));
   return {
     text: cleaned.map((block) => block.text).join('\n\n'),
     rulesAdded: cleaned.some((block) => block.rulesAdded),
@@ -293,7 +297,8 @@ export const mergedRow = (texts: Array<unknown>): boolean =>
  * What someone typed in a user message, judged the one way for a stored row and for the copy the hub
  * holds of a message it handed a running turn that the CLI has not stored yet (openingMessage.ts):
  * the blocks they typed, each without the hub's additions and with the hub's wrapped messages and
- * task notifications dropped (userWords), and whether the message merged several (mergedRow), in
+ * task notifications dropped, and of a block that opens with the hub's block only what follows it
+ * (userWords), and whether the message merged several (mergedRow), in
  * which case who typed each block is not on record and none of them is taken as anyone's words.
  */
 export const typedWords = (texts: Array<unknown>): { blocks: Array<string>; merged: boolean } => ({

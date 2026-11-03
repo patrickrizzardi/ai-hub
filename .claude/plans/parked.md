@@ -1924,7 +1924,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The next edit to `useCanvasCamera.ts` or `OrgPage.tsx`'s camera cache, or a report
   of a chart not refitting after a view switch.
 
-## Phase 6 review notes: the in-flight quote link, and hub boilerplate read as typed words
+## Phase 6 review notes: the in-flight quote link
 
 - **What** — From the phase 6 code and security reviews, none a blocker. A plan row is written
   `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/sessions.ts`) finds the
@@ -1935,19 +1935,14 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `WAIT_TEXT` (`claude/tools/planning.ts`) and `WAIT_NAMES` (`planning/sessions.ts`) are one map
   twice. `plan-tools.test.ts`'s `eventually` repeats `until` and real-time polls. Untested:
   `forgetOpening`'s id guard, an interrupt- or resume-started turn quoting the owner, a non-lead
-  agent session as a first message's sender, and the `command` wait's wake. Hub messages built as a
-  hub block plus the sender's text (`backBriefMessage`, `consultMessage`, `approvalMessage` in
-  `hubMessage.ts`) are judged whole by `withoutHubMessage`, so the hub's boilerplate counts as the
-  sender's typed words (stored and in-flight alike); the fix strips the leading hub block and judges
-  the rest.
+  agent session as a first message's sender, and the `command` wait's wake.
 - **Why deferred** — The quote itself is checked against the hub's copy, so intent is never forged;
-  only the provenance link is lost. The boilerplate is the hub's own text and carries no authority a
-  planner could use against the owner. The delivery rule keeps notes out of fix rounds.
+  only the provenance link is lost. The delivery rule keeps notes out of fix rounds.
 - **Cost later** — An unlinked quoted plan breaks the board's "quoted needs a message id" reading for
   anything that later trusts it; the uuid join grows with every turn end.
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
-  `sessions/transcript.ts` or `hubMessage.ts`.
+  `planning/sessions.ts` `linkIntentMessages`.
 
 ## Two planning sessions filing at once can each start a lead session
 
