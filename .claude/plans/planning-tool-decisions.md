@@ -94,7 +94,7 @@ to prove the foundation can hold every style before any style is built.
 | Tactical | Sprint | A batch of cards in a time box | Pick cards to fit the box, run, review | Card set, box end |
 | Tactical | Spike | An unknown blocks a card | Exit questions, predicted answer, time box, fallback | Findings, snippet reference, outside check |
 | Any | Recon | Before planning, or alone | Terrain, constraints, hazards, prior art | Recon report attached to the plan or card |
-| Any | After action review | A plan closes | Planned, happened, why different, keep, change | Lessons, pending leader approval |
+| Any | After action review | A plan closes | Supposed to happen and what happened from records, causes quoted from the run, sustain, change | Up to three lessons (or zero with a reason), pending leader approval |
 
 **What the grid says the foundation must hold**
 - **Rigor is a modifier, not a style.** Precision applies to research, simulation or any build
@@ -189,14 +189,33 @@ to prove the foundation can hold every style before any style is built.
 - **Replanning runs on outside signals** (a failed check, a spike that changed an assumption, a
   dependency that moved), starts from a fresh restatement of the intent and the current state, and
   uses the steps of the Army's rapid in-execution decision process.
-- **After action review closes every plan**: what was planned, what happened, why they differ,
-  what to keep and what to change, read against the run's records.
-- **Lessons live in the database**, so none is ever lost: one row per lesson with its plan, its
-  text, who wrote it, and a status (pending, approved, acted on, archived). The after action review
-  writes them through a tool, as pending. A lesson counts (is shown to planners, feeds the next
-  plan) only once the leader approves it, since unchecked self-written lessons gave no gain and
-  wrong ones were copied forward. A page for sorting, acting on and archiving lessons comes later
-  (parked); how lessons get used beyond that is parked too.
+- **After action review closes every plan**, run by a tool through the Army's four questions
+  (evidence: `research/2026-11-03-academic-agent-aar-lessons.md`; reviews fail between the lesson
+  and the change, and agents misjudge causes and copy wrong lessons forward):
+  1. *What was supposed to happen*: filled by the tool from the plan's intent, measures and budget.
+  2. *What happened*: filled by the tool from the run's records (actual time and cost, fix rounds,
+     failed checks, blocked events, replans). The agent only annotates.
+  3. *Why it differed*: for each gap, the contributing causes, each quoting the failing step from
+     the run's records. The tool refuses a quote it can't find there.
+  4. *Sustain and change*: what worked that isn't standard yet, and the lessons.
+- **A lesson is a class, not an instance**: "parallel agents with no shared schema diverge and
+  cost fix rounds", never "an agent forgot a type". Each lesson states the class, its cause, when it
+  applies (the conditions, so it isn't applied where it doesn't fit), a link to the instance it
+  came from (plan, card, run), a change target (a planning question, rule or runbook, agent
+  definition, tool, or check) with a checkable end state, and optionally its cost. No change target
+  means it isn't a lesson; a slip goes nowhere (an unfixed one becomes a card).
+- **Three lessons by default**; extras are stored as parked. **Zero is allowed with a one-line
+  reason**, and is expected on runs already checked by tests, which gain least from reviews.
+- **Lessons live in the database**, so none is ever lost: one row per lesson, linked many-to-many
+  to plans (one "from" plan, any number of "applied in" plans). Statuses: pending, approved, parked,
+  applied, archived. The review writes lessons as pending; the leader approves or archives each (an
+  archived lesson stays readable with its reason, so an approver can't quietly bury an
+  inconvenient one). **A lesson counts only once its change is verified**: the target is changed,
+  the end state is checked, and the lesson moves to applied. Only applied lessons are shown to
+  planners.
+- **Approved lessons waiting for their change land in the owner's inbox** as their own kind;
+  dismissing one archives it for now. The lessons page (sort, act on, archive, send to an agent for
+  analysis and a fix) is parked and reads the same rows.
 - **Budgets.** Each plan carries a time and cost budget; going over is a declared trigger.
 - **Military execution is the inspiration**, adapted per style.
 
