@@ -125,6 +125,60 @@ chain test passes.
 Exit: commits carrying `Plan-Phase: execution-slice-1#2`; `bun run validate`, `bun run test` and
 `bun run test:migrations` pass.
 
-## Phase 3: backbrief at accept (waits on the owner's call on the delegate-line switch)
+## Phase 3: phase 2 review fixes
 
-Written once the owner answers what the delegate-line back-brief switch means at accept.
+From the phase 2 reviews (security, code, migration, performance; findings in this phase's first
+commit). Grouped by producer.
+
+1. **Blocker, a run checks what was fixed when it started, nothing the worker can move.**
+   - `projectId` is a gated field once a card has checks (lead or owner, `assertMayGate`), and any
+     `projectId` the assignee isn't attached to is refused (`tasks.ts` `assertRefs`).
+   - `checkRuns` records the project and the command checks (ids and versions) it ran; `settleRun`
+     sends the card back to `inProgress` with a hub note when the card's current command checks
+     differ from the run's (a lead edited them mid-run), and the runner uses the recorded project.
+   - The run checks a frozen copy, not the live workspace: write the named tree from the scratch
+     index into a scratch directory (`git checkout-index -a --prefix=`) and bind that read-only;
+     drop `treeAfter`. Ignored dependency folders the checks need (`node_modules`) are bound
+     read-only from the workspace, and the history note says the run used them. Untracked files
+     outside the tree no longer reach the checks.
+   - `core.excludesFile` is used only when the workspace's `.git/info/exclude` is a regular file
+     (lstat), copied into the scratch directory first.
+   - Tests (High): the worker's `projectId` edit refused on a checked card; a mid-run check edit
+     sends the card back; a file changed in the workspace after the tree is named doesn't reach the
+     check; an excluded hidden file doesn't reach it.
+2. **Check output is untrusted text.** The failing check's output goes into notes and hub messages
+   fenced and labelled as the check's output, never as the hub's words, and every untrusted field
+   `sessions/hubMessage.ts` puts inside a hub block has `hub-message` tags removed (one helper, at the
+   message builder). Test: output printing a closing and opening hub tag reaches a watcher inert.
+3. **The board list carries run status, not output.** `TaskView.latestRun` on the list, the waiting
+   read and rowUpdated frames carries id, status, tree, error, timestamps, and per check its id,
+   exit code, timed out and duration; the output tail comes only from `read_task` and
+   `GET /tasks/:id`. The latest-run query selects only those columns.
+4. **Migration 66** (unreleased, so edit in place): index `("taskId", "id" DESC)` for the latest-run
+   query; the header names what the down destroys (every check, run and high-risk flag) and that code
+   older than 66 rolls back through it; the step file probes each ON DELETE (card delete cascades
+   checks and runs, agent delete nulls `setByAgentId`, session delete nulls `sessionId`); wrap the
+   long comment.
+5. **A run never stays stuck running.** `settleRun` throwing settles the run as `error` (card to its
+   lead, like an error run); the runner starts taking runs only after `rerunInterrupted` has queued
+   the interrupted ones.
+6. `PATCH {checks: [], exitTest}` keeps the exitTest the caller sent. A grant holder's done from
+   `needsReview` writes a note, not a needsReview→needsReview move that wakes watchers.
+7. **Client**: the history panel shows a same-status event as a note, not "moved it (Queued →
+   Queued)" (`PanelSections.tsx`), and `WaitingBlock.tsx`'s asking session skips notes.
+
+Parked, not fixed (one ledger entry): the owner's approval of a high-risk card doesn't re-name the
+tree; the two-run cap is global with an unbounded queue and the check sandbox has no memory, PID or
+disk limits (as agents' own Bash); dependents start while a needsReview card's checks run; a stale
+run settles a card that left and re-entered needsReview; the 20 sequential writes in
+`replaceChecks`.
+
+Exit: commits carrying `Plan-Phase: execution-slice-1#3`; `bun run validate`, `bun run test` and
+`bun run test:migrations` pass.
+
+## Phase 4: backbrief at accept
+
+Decided by the owner: no card requirement; a switched-on delegate line always waits for the leader,
+at accept for card work and at dispatch (as today) for card-less work; lines without the switch
+send the accept backbrief to the leader only when the card is high-risk or its ambiguity list is not
+empty, and otherwise log it. Brief written once phase 3 lands.
