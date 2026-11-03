@@ -5,10 +5,11 @@ import type { Step } from '../step';
 
 /*
  * Migration 66 (taskChecks, checkRuns, tasks.highRisk), over two users who each have a card, an
- * agent and a session from before it. High tier for the keys that keep a check or a run on its own
- * user's card, agent and session (the worker must never be handed another user's card back), and
- * for the checks that keep a check's kind and its text together and a run's status and finish time
- * together. Adds tables, columns, constraints and indexes only, so it declares nothing.
+ * agent, a session and a project from before it. High tier for the keys that keep a check or a run
+ * on its own user's card, agent, session and project (the worker must never be handed another
+ * user's card back, nor a run pointed at another user's workspace), for what each delete does to
+ * them, and for the checks that keep a check's kind and its text together and a run's status and
+ * finish time together. Adds tables, columns, constraints and indexes only, so it declares nothing.
  */
 
 interface World {
@@ -16,9 +17,10 @@ interface World {
   agent: number;
   session: string;
   task: number;
+  project: number;
 }
 
-const blank: World = { user: 0, agent: 0, session: '', task: 0 };
+const blank: World = { user: 0, agent: 0, session: '', task: 0, project: 0 };
 const fixture: { owner: World; stranger: World } = { owner: { ...blank }, stranger: { ...blank } };
 
 const newWorld = async (q: Queries, name: string): Promise<World> => {
@@ -27,7 +29,12 @@ const newWorld = async (q: Queries, name: string): Promise<World> => {
   const agent = await newAgent(q, user, 'Worker');
   const session = await newSession(q, { accountId, userId: user });
   const task = await q.id(`INSERT INTO "tasks" ("userId", "title") VALUES ($1, 'Card')`, [user]);
-  return { user, agent, session, task };
+  const project = await q.id(
+    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, now(), now())`,
+    [user, `${name} project`, `/workspaces/${crypto.randomUUID()}`],
+  );
+  return { user, agent, session, task, project };
 };
 
 const check = async (q: Queries, columns: Record<string, unknown>): Promise<string | null> => {
@@ -87,7 +94,11 @@ const step: Step = {
         await check(q, { setByKind: 'agent', setByAgentId: fixture.owner.agent }),
         await checkRun(q, { sessionId: fixture.owner.session }),
         await checkRun(q, { status: 'pass', finishedAt: new Date(), tree: 'abc' }),
-      ]).toEqual([null, null, null, null, null]);
+        await checkRun(q, {
+          projectId: fixture.owner.project,
+          checks: JSON.stringify([{ checkId: 1, version: 1, run: 'true' }]),
+        }),
+      ]).toEqual([null, null, null, null, null, null]);
       expect([
         await check(q, { taskId: fixture.stranger.task }),
         await check(q, { setByKind: 'agent', setByAgentId: fixture.stranger.agent }),
@@ -97,10 +108,12 @@ const step: Step = {
         await check(q, { setByAgentId: fixture.owner.agent }),
         await checkRun(q, { taskId: fixture.stranger.task }),
         await checkRun(q, { sessionId: fixture.stranger.session }),
+        await checkRun(q, { projectId: fixture.stranger.project }),
         await checkRun(q, { finishedAt: new Date() }),
         await checkRun(q, { status: 'fail' }),
         await checkRun(q, { status: 'skipped', finishedAt: new Date() }),
         await checkRun(q, { results: '{}' }),
+        await checkRun(q, { checks: '{}' }),
         await checkRun(q, { status: 'error', finishedAt: new Date() }),
         await checkRun(q, { error: 'no workspace' }),
         await q.refusal(`UPDATE "tasks" SET "highRiskReason" = 'R5 item 1' WHERE "id" = $1`, [
@@ -115,14 +128,46 @@ const step: Step = {
         'taskChecks_setBy_agent',
         'checkRuns_task_fkey',
         'checkRuns_session_fkey',
+        'checkRuns_project_fkey',
         'checkRuns_finished',
         'checkRuns_finished',
         'checkRuns_status_check',
         'checkRuns_results_array',
+        'checkRuns_checks_array',
         'checkRuns_error',
         'checkRuns_error',
         'tasks_highRisk_reason',
       ]);
+    });
+    // Bug caught, per delete: a deleted card leaving checks or runs behind (a run the runner then
+    // picks up for a card that is gone); a deleted agent, session or project refused while a check
+    // or run names it, or taking the check or run with it instead of nulling only its own column.
+    await db.probe(async (q) => {
+      const { user, agent, session, task, project } = fixture.owner;
+      const checkId = await q.id(
+        `INSERT INTO "taskChecks" ("userId", "taskId", "kind", "run", "setByKind", "setByAgentId")
+         VALUES ($1, $2, 'command', 'true', 'agent', $3)`,
+        [user, task, agent],
+      );
+      const runId = await q.id(
+        `INSERT INTO "checkRuns" ("userId", "taskId", "sessionId", "projectId")
+         VALUES ($1, $2, $3, $4)`,
+        [user, task, session, project],
+      );
+      await q.rows(`DELETE FROM "sessions" WHERE "id" = $1`, [session]);
+      await q.rows(`DELETE FROM "agents" WHERE "id" = $1`, [agent]);
+      await q.rows(`DELETE FROM "projects" WHERE "id" = $1`, [project]);
+      expect(
+        await q.one(`SELECT "setByAgentId" FROM "taskChecks" WHERE "id" = $1`, [checkId]),
+      ).toEqual({ setByAgentId: null });
+      expect(
+        await q.one(`SELECT "sessionId", "projectId" FROM "checkRuns" WHERE "id" = $1`, [runId]),
+      ).toEqual({ sessionId: null, projectId: null });
+      await q.rows(`DELETE FROM "tasks" WHERE "id" = $1`, [task]);
+      expect([
+        await q.count(`SELECT count(*)::int AS "n" FROM "taskChecks" WHERE "taskId" = $1`, [task]),
+        await q.count(`SELECT count(*)::int AS "n" FROM "checkRuns" WHERE "taskId" = $1`, [task]),
+      ]).toEqual([0, 0]);
     });
   },
 

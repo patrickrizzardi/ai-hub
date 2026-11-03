@@ -8,28 +8,35 @@ import { sequelize } from '../models';
  * taskChecks is one row per check, in id order: a `command` the hub runs in the card's project
  * workspace (`run`), or a `human` look the owner approves (`what`). setByKind and setByAgentId say
  * who wrote it (the planner at a plan's commit, a lead, or the owner); version counts its edits.
- * checkRuns is one row per run of a card's command checks: the tree it checked (a git tree sha of
- * the workspace taken before the run, null until it is taken), its status (`running`, then `pass`,
- * `fail`, or `error` when it could not run), one result per command check in `results` (a JSON
- * array: the check, its command, exit code, signal, whether it timed out, its duration and the tail
- * of its merged output), why it could not run (`error`, for an error run only), when it started
- * and finished, and the session it hands the card back to
- * (sessionId: the assignee's session that finished the card), nulled when that session goes.
+ *
+ * checkRuns is one row per run of a card's command checks, holding what the run was fixed to when
+ * it started and what it found:
+ *  - projectId and checks: the card's project and its command checks (a JSON array of id, version
+ *    and command) as they stood when the run started, which the run uses and nothing else;
+ *  - tree: the git tree sha of the workspace the run checked, null until it is taken;
+ *  - status: `running`, then `pass`, `fail`, or `error` when it could not run, with why in `error`;
+ *  - results: one per command check (a JSON array: the check, its command, exit code, signal,
+ *    whether it timed out, its duration and the tail of its merged output);
+ *  - startedAt and finishedAt;
+ *  - sessionId: the assignee's session that finished the card, which the card goes back to, nulled
+ *    when that session goes.
+ * The card's latest run is read by ("taskId", "id" DESC), the order of that read.
  *
  * Every key carries userId like the board's tables (migration 52), so a check or run can only name
- * its own user's card, agent and session. Deleting a card deletes its checks and runs; deleting an
- * agent or session nulls only that column.
+ * its own user's card, agent, session and project. Deleting a card deletes its checks and runs;
+ * deleting an agent, session or project nulls only that column.
  *
  * What the database refuses on its own: a kind, setByKind or status outside its list; a command
  * check without `run` or with `what`, and a human check the other way round; a setByAgentId on a
  * check not set by an agent; a running run with a finish time, or a finished one without; results
- * that are not a JSON array; an error run without its reason, or a reason on any other run; a
- * high-risk reason on a card that is not high-risk.
+ * or checks that are not a JSON array; an error run without its reason, or a reason on any other
+ * run; a high-risk reason on a card that is not high-risk.
  *
- * Adds two tables and two columns with constant defaults, so every card from before it reads as
- * not high-risk with no checks. The down drops them; nothing else is touched.
+ * Adds two tables and two columns with constant defaults, so every card from before it reads as not
+ * high-risk with no checks. The down drops them and destroys what they hold: every acceptance check,
+ * every check run and its results, and every card's high-risk mark and reason. Code from before 66
+ * reads none of it, so a rollback to that code goes through this down.
  */
-
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
   await sequelize.query(sql, { transaction });
 };
@@ -82,6 +89,8 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "userId" BIGINT NOT NULL,
        "taskId" BIGINT NOT NULL,
        "sessionId" UUID,
+       "projectId" BIGINT,
+       "checks" JSONB NOT NULL DEFAULT '[]',
        "tree" TEXT,
        "status" TEXT NOT NULL DEFAULT 'running',
        "results" JSONB NOT NULL DEFAULT '[]',
@@ -91,18 +100,28 @@ export const up = async (transaction: Transaction): Promise<void> => {
        CONSTRAINT "checkRuns_status_check" CHECK ("status" IN ('running', 'pass', 'fail', 'error')),
        CONSTRAINT "checkRuns_finished" CHECK (("status" = 'running') = ("finishedAt" IS NULL)),
        CONSTRAINT "checkRuns_results_array" CHECK (jsonb_typeof("results") = 'array'),
+       CONSTRAINT "checkRuns_checks_array" CHECK (jsonb_typeof("checks") = 'array'),
        CONSTRAINT "checkRuns_error" CHECK (("status" = 'error') = ("error" IS NOT NULL)),
        CONSTRAINT "checkRuns_task_fkey" FOREIGN KEY ("taskId", "userId")
          REFERENCES "tasks" ("id", "userId") ON DELETE CASCADE ON UPDATE CASCADE,
        CONSTRAINT "checkRuns_session_fkey" FOREIGN KEY ("sessionId", "userId")
-         REFERENCES "sessions" ("id", "userId") ON DELETE SET NULL ("sessionId") ON UPDATE CASCADE
+         REFERENCES "sessions" ("id", "userId") ON DELETE SET NULL ("sessionId") ON UPDATE CASCADE,
+       CONSTRAINT "checkRuns_project_fkey" FOREIGN KEY ("projectId", "userId")
+         REFERENCES "projects" ("id", "userId") ON DELETE SET NULL ("projectId") ON UPDATE CASCADE
      )`,
   );
-  await run(transaction, `CREATE INDEX "checkRuns_taskId" ON "checkRuns" ("taskId", "id")`);
+  await run(
+    transaction,
+    `CREATE INDEX "checkRuns_taskId_latest" ON "checkRuns" ("taskId", "id" DESC)`,
+  );
   await run(transaction, `CREATE INDEX "checkRuns_userId" ON "checkRuns" ("userId")`);
   await run(
     transaction,
     `CREATE INDEX "checkRuns_sessionId" ON "checkRuns" ("sessionId") WHERE "sessionId" IS NOT NULL`,
+  );
+  await run(
+    transaction,
+    `CREATE INDEX "checkRuns_projectId" ON "checkRuns" ("projectId") WHERE "projectId" IS NOT NULL`,
   );
   await run(
     transaction,
