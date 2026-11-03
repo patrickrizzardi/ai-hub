@@ -7,12 +7,14 @@ import { useReconnectingSocket } from '../../library/api/useReconnectingSocket';
 import { libraryKeys } from '../../library/api/cache';
 import { orgKeys } from '../../org/api/cache';
 import { applyPushedEntry, inboxKeys } from './cache';
+import { applyLesson } from './lessonCache';
 import { applyPushedTask } from './waitingCache';
 
 /**
  * Keeps the Inbox live on every page, since the top bar's badge shows on all of them: a
  * `libraryChange` rowUpdated (a request an agent proposed, decided, replaced or failed to apply)
- * goes into the list, a `task` rowUpdated adds the card to the waiting cards or takes it off as it
+ * goes into the list, a `lesson` rowUpdated (one recorded or reviewed) goes into the open or decided
+ * lessons, a `task` rowUpdated adds the card to the waiting cards or takes it off as it
  * enters or leaves blocked on the owner, and every open that follows a gap re-reads the Inbox over
  * GET, so a push missed while the socket was down never leaves it stale. The `orgChart` an approved
  * org chart change pushes comes in here too, since it comes from the Inbox: the chart is swapped in
@@ -25,6 +27,9 @@ export const useInboxSocket = (): void => {
       const message = readRowUpdated(data);
       if (message?.kind === 'libraryChange') {
         applyPushedEntry(client, message.row);
+      }
+      if (message?.kind === 'lesson') {
+        applyLesson(client, message.row);
       }
       if (message?.kind === 'task') {
         applyPushedTask(client, message.row);

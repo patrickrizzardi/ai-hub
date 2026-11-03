@@ -2,12 +2,21 @@ import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import type Task from '../../database/models/Task';
 import { blockUnfinished } from '../board/moves';
-import { sightsOf, watchersOf } from '../board/watches';
+import { onPlanFinished } from '../board/plans';
+import type { FinishedPlan } from '../board/plans';
+import { planWatchers, sightsOf, watchersOf } from '../board/watches';
 import type { Watcher } from '../board/watches';
 import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
+import { heldPlanners } from '../planning/sessions';
 import { sendHubMessage } from './dispatch';
-import { boardAnswerMessage, boardWakeMessage, endOfTaskMessage } from './hubMessage';
+import {
+  boardAnswerMessage,
+  boardWakeMessage,
+  endOfTaskMessage,
+  heldPlanWakeMessage,
+  planWakeMessage,
+} from './hubMessage';
 import type { BoardWakeLine } from './hubMessage';
 import { noteWatchWake, onSettledHolding } from './reports';
 import type { SettledHow } from './reports';
@@ -29,6 +38,12 @@ import type { SettledHow } from './reports';
  * the change is not woken by it. When the session that held a changed card is busy, the sessions
  * those wake-ups were confirmed sent to (the send resolved) are noted for its next settle
  * (reports.ts noteWatchWake), which spares the report only to a dispatcher among them.
+ *
+ * A plan finishing: when the owner moves a plan itself into done or cancelled (board/plans.ts
+ * onPlanFinished), every session watching that plan gets one message saying so. A run whose planning
+ * sessions held their commit on the plan (planning/rapid.ts finishFirst, planning/sessions.ts
+ * heldPlanners) gets one message naming those sessions instead, watching the plan or not; it holds
+ * no watch for the hold, so no card change in that plan wakes it.
  *
  * The end-of-task gate: when a session settles still holding cards (reports.ts onSettledHolding),
  * the hub asks it once to set a status. If it settles again with a card it was asked about still
@@ -231,6 +246,31 @@ const noteHolders = (
   }
 };
 
+const wakePlanWatchers = async (userId: number, plan: FinishedPlan): Promise<void> => {
+  const [watchers, held] = await Promise.all([
+    planWatchers(userId, plan.id),
+    heldPlanners(userId, plan.id),
+  ]);
+  const holds = new Map<string, Array<number>>();
+  for (const { sessionId, planSessionId } of held) {
+    holds.set(sessionId, [...(holds.get(sessionId) ?? []), planSessionId]);
+  }
+  const watchText = planWakeMessage(plan);
+  const texts = new Map<string, string>([
+    ...watchers.filter((sessionId) => !holds.has(sessionId)).map((id) => [id, watchText] as const),
+    ...[...holds].map(
+      ([id, planSessionIds]) => [id, heldPlanWakeMessage(plan, planSessionIds)] as const,
+    ),
+  ]);
+  await Promise.all(
+    [...texts].map(async ([sessionId, text]) =>
+      sendHubMessage(userId, sessionId, text, null).catch(
+        failed(`Waking session ${sessionId} with plan ${plan.id} finishing failed`),
+      ),
+    ),
+  );
+};
+
 let watching = false;
 
 // Registers both when the app is built (transport/app.ts); a second app in one process adds nothing.
@@ -241,6 +281,9 @@ export const watchTaskBoard = (): void => {
     const woken = wake(userId, changes);
     woken.catch(failed(`Waking the watchers of user ${userId} failed`));
     noteHolders(changes, woken);
+  });
+  onPlanFinished((userId, plan) => {
+    wakePlanWatchers(userId, plan).catch(failed(`Waking the watchers of plan ${plan.id} failed`));
   });
   onSettledHolding(gate);
 };

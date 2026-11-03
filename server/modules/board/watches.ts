@@ -1,4 +1,5 @@
 import { QueryTypes } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import BoardPlan from '../../database/models/BoardPlan';
@@ -9,7 +10,8 @@ import { assertSees, sightOf } from './visibility';
 
 /*
  * Watches (.claude/plans/board-contract.md, "Watches and the end-of-task gate"): a session watching
- * a card, or a plan and so every card in it, is woken by their changes (sessions/boardWake.ts).
+ * a card, or a plan and so every card in it, is woken by their changes, and a plan watch also by the
+ * owner moving the plan itself into done or cancelled (sessions/boardWake.ts).
  *
  * A session watches only what its agent sees: a card in its sight (visibility.ts), or any plan of
  * its user, since every agent's read_board lists every plan. A plan watch wakes it only for the
@@ -48,6 +50,22 @@ const addWatch = async (
     { replacements: { userId, sessionId, kind, id }, type: QueryTypes.SELECT },
   );
   return rows.length > 0;
+};
+
+// Watches a card or plan as the session inside the caller's transaction, for a card the hub files
+// on the session's behalf (board/moves.ts fileForLead); a watch already there stays one watch.
+export const watchInWrite = async (
+  transaction: Transaction,
+  userId: number,
+  sessionId: string,
+  { kind, id }: WatchTarget,
+): Promise<void> => {
+  await sequelize.query(
+    `INSERT INTO "taskWatches" ("userId", "watcherSessionId", "targetKind", "targetId")
+     VALUES (:userId, :sessionId, :kind, :id)
+     ON CONFLICT ("watcherSessionId", "targetKind", "targetId") DO NOTHING`,
+    { replacements: { userId, sessionId, kind, id }, transaction },
+  );
 };
 
 // Watches the card or plan as the agent's session; false when it already did. A card the agent
@@ -190,6 +208,20 @@ export const watchersOf = async (
   }
   return byCard;
 };
+
+// The user's agent sessions watching the plan itself (a plan watch), by id.
+export const planWatchers = async (userId: number, planId: number): Promise<Array<string>> =>
+  (
+    await sequelize.query<{ sessionId: string }>(
+      `SELECT w."watcherSessionId" AS "sessionId"
+         FROM "taskWatches" w
+         JOIN "sessions" s ON s."id" = w."watcherSessionId" AND s."userId" = w."userId"
+        WHERE w."userId" = :userId AND w."targetKind" = 'plan' AND w."targetId" = :planId
+          AND s."agentId" IS NOT NULL
+        ORDER BY w."id"`,
+      { replacements: { userId, planId }, type: QueryTypes.SELECT },
+    )
+  ).map((row) => row.sessionId);
 
 // Whether each of the agents sees the card, by agent id; read once per agent per call.
 export const sightsOf = async (

@@ -240,6 +240,8 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       ...spentTrigger(task, to),
       triggerFiredAt: triggerFiredAtAfter(task, change, now),
       dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
+      // a card someone moved has been decided about: the hub no longer queues it (migration 64)
+      queueWhenReady: false,
     },
     { transaction: write.transaction },
   );
@@ -303,8 +305,11 @@ const dependentsOf = async (write: Write, taskId: number): Promise<Array<Task>> 
  *    backlog with triggerFiredAt set, a history line by the hub;
  *  - a card falling from at-the-gate to below it flags each dependent that is working
  *    (dependencyFlag), and a card rising to the gate clears the flag of each dependent whose
- *    dependencies are all at the gate again. Nothing moves. A flag raised is a change its watchers
- *    are woken by, made by whoever made the move that raised it (the move setStatus just recorded).
+ *    dependencies are all at the gate again. A flag raised is a change its watchers are woken by,
+ *    made by whoever made the move that raised it (the move setStatus just recorded);
+ *  - a card rising to the gate queues each dependent a plan made to wait in the backlog for its
+ *    dependencies (queueWhenReady, migration 64) whose dependencies are now all at the gate: the hub
+ *    moves it to queued, its history line naming this card. Nothing else moves.
  */
 export const applySideEffects = async (
   write: Write,
@@ -348,13 +353,35 @@ export const applySideEffects = async (
           dependencyStatus: to,
         });
       }
-    } else if (
-      dependent.dependencyFlag &&
-      (await unmetDependencies(write, dependent.id, gate)).length === 0
-    ) {
-      await bumpFlag(write, dependent, false);
+    } else {
+      if (
+        dependent.dependencyFlag &&
+        (await unmetDependencies(write, dependent.id, gate)).length === 0
+      ) {
+        await bumpFlag(write, dependent, false);
+      }
+      await queueIfReady(
+        write,
+        dependent,
+        gate,
+        `Card #${task.id}, the last card it waited on, reached ${to}`,
+      );
     }
   }
+};
+
+// Queues a card a plan left waiting in the backlog (queueWhenReady) once every card it depends on is
+// at the gate, as the hub, `why` its history line; nothing for any other card.
+export const queueIfReady = async (
+  write: Write,
+  task: Task,
+  gate: DependencyGate,
+  why: string,
+): Promise<void> => {
+  if (!task.queueWhenReady || task.status !== 'backlog') return;
+  if ((await unmetDependencies(write, task.id, gate)).length > 0) return;
+  await setStatus(write, task, { to: 'queued', actor: { kind: 'hub' }, note: why });
+  await applySideEffects(write, task, 'backlog', gate);
 };
 
 const bumpFlag = async (write: Write, task: Task, flag: boolean): Promise<void> => {

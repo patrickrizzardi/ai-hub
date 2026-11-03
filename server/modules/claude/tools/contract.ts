@@ -9,6 +9,7 @@ import type {
 } from '../../../../shared/validation/Board';
 import type { HubToolName } from '../../../../shared/validation/Claude';
 import type { LessonView } from '../../../../shared/validation/Lesson';
+import type { PlanSessionView, PlanStep } from '../../../../shared/validation/PlanSession';
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { TodoChanges } from '../../board/todos';
 import type {
@@ -423,6 +424,18 @@ export interface HubOps {
   }) => Promise<LessonView>;
   // the pending and parked lessons the caller may review
   lessonsReviewable: () => Promise<Array<LessonView>>;
+  // guided planning sessions of the caller's agent (planning/sessions.ts): open one, answer, defer
+  // or revisit a question by its key, read one, or list the open and waiting ones
+  planStart: () => Promise<PlanStep>;
+  planAnswer: (request: {
+    planSessionId: number;
+    questionKey: string;
+    answer: Record<string, unknown>;
+  }) => Promise<PlanStep>;
+  planDefer: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
+  planRevisit: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
+  planStatus: (planSessionId: number) => Promise<PlanStep>;
+  planList: () => Promise<Array<PlanSessionView>>;
   // the caller's session's watches; true when the watch was added or removed, false when it
   // already was or was not there
   taskWatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
@@ -434,7 +447,7 @@ export interface HubOps {
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
 // roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
-// board (hubBoard.ts) and the session's own project (hubProject.ts).
+// board (hubBoard.ts), guided planning (hubPlan.ts) and the session's own project (hubProject.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -464,6 +477,12 @@ export type OpsMadeElsewhere =
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
+  | 'planStart'
+  | 'planAnswer'
+  | 'planDefer'
+  | 'planRevisit'
+  | 'planStatus'
+  | 'planList'
   | 'taskWatch'
   | 'taskUnwatch'
   | 'watchHeld';

@@ -15,6 +15,12 @@ export const inboxKeys = {
   answered: ['inbox', 'answered'] as const,
   /** The title of the plan a card belongs to. */
   plan: (id: number) => ['inbox', 'plan', id] as const,
+  /** The approved lessons waiting on the owner (GET /lessons?status=approved). */
+  lessonsOpen: ['inbox', 'lessons', 'open'] as const,
+  /** The lessons the owner dismissed (GET /lessons?status=archived, the owner's own). */
+  lessonsDecided: ['inbox', 'lessons', 'decided'] as const,
+  /** Every lesson the page has seen, by id, so one that left both lists stays readable. */
+  lessonsSeen: ['inbox', 'lessons', 'seen'] as const,
 };
 
 /** The list shape of a request whole: the entry is the detail without its diff inputs. */

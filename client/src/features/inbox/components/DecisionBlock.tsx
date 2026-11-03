@@ -1,3 +1,4 @@
+import type { LessonView } from '@shared/validation/Lesson';
 import type { LibraryChangeDetail } from '@shared/validation/LibraryChange';
 import type { ReactElement } from 'react';
 
@@ -62,6 +63,30 @@ export const ApprovalDecision = ({ answered }: { readonly answered: Answered }):
     </section>
   );
 };
+
+/** What became of a lesson the owner dismissed: when, and the reason kept with it. */
+export const LessonDecision = ({ lesson }: { readonly lesson: LessonView }): ReactElement => (
+  <section
+    aria-label="Decision"
+    className="grid gap-2.5 rounded-control bg-surface px-3.5 py-3 ring-1 ring-line ring-inset"
+  >
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-ui leading-[1.5] text-dim">
+      <Badge tone="crit">Dismissed</Badge>
+      <span>
+        You dismissed this <Ago iso={lesson.updatedAt} />. It is archived with your reason and stays
+        readable.
+      </span>
+    </div>
+    {lesson.statusReason === null ? (
+      <FieldNone>You left no reason.</FieldNone>
+    ) : (
+      <div>
+        <span className="text-small font-medium text-dim">Your reason</span>
+        <Quote className="mt-1">{lesson.statusReason}</Quote>
+      </div>
+    )}
+  </section>
+);
 
 interface DecisionBlockProps {
   readonly detail: LibraryChangeDetail;

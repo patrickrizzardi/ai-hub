@@ -16,6 +16,7 @@ import type {
   TaskUpdate,
   TaskView,
 } from '../../../shared/validation/Board';
+import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { assertMayAssign, assertMayDepend, assertMayEdit } from './permission';
 import type { MoveActor } from './permission';
@@ -31,6 +32,7 @@ import {
   fireTrigger,
   inBoardTransaction,
   lockTask,
+  queueIfReady,
   taskConflict,
 } from './write';
 import type { Write } from './write';
@@ -152,52 +154,82 @@ const setDependencies = async (
   );
 };
 
+/*
+ * Sets the dependencies of a card a plan commits (planning/), inside the caller's write, with the
+ * existence and cycle checks and no agent's sight, since they are cards that same write made before
+ * any sight read could see them. The card, in the backlog, is marked to be queued by the hub once
+ * they all reach the dependency gate (queueWhenReady, write.ts applySideEffects).
+ */
+export const linkPlannedTask = async (
+  write: Write,
+  task: Task,
+  dependsOn: ReadonlyArray<number>,
+): Promise<void> => {
+  if (task.status !== 'backlog') throw new Error(`Planned card ${task.id} is not in the backlog`);
+  await setDependencies(write, task, dependsOn);
+  if (dependsOn.length > 0) {
+    await task.update({ queueWhenReady: true }, { transaction: write.transaction });
+  }
+};
+
+// Creates a card inside the caller's write, after the checks of the file header, and answers the
+// row; the planning module (planning/) creates the cards a plan session makes this way, in the
+// same transaction as the session's own write.
+export const insertTask = async (
+  write: Write,
+  actor: MoveActor,
+  input: TaskCreate,
+): Promise<Task> => {
+  const { userId } = write;
+  await assertRefs(write, input);
+  if (actor.kind === 'agent') {
+    const assignee = input.assignedAgentId ?? null;
+    await assertMayAssign(write, actor, null, assignee);
+    await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
+  }
+  const status = input.status ?? 'backlog';
+  const task = await Task.create(
+    {
+      ...defined({
+        notes: input.notes,
+        projectId: input.projectId,
+        planId: input.planId,
+        assignedAgentId: input.assignedAgentId,
+        exitTest: input.exitTest,
+        links: input.links,
+      }),
+      userId,
+      title: input.title,
+      status,
+    },
+    { transaction: write.transaction },
+  );
+  // a new card has no dependents, so its dependencies cannot make a cycle
+  await setDependencies(write, task, input.dependsOn ?? []);
+  await TaskEvent.create(
+    {
+      taskId: task.id,
+      userId,
+      fromStatus: null,
+      toStatus: status,
+      actorKind: actor.kind,
+      actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
+      actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
+    },
+    { transaction: write.transaction },
+  );
+  write.changed.add(task.id);
+  return task;
+};
+
 export const createTask = async (
   userId: number,
   actor: MoveActor,
   input: TaskCreate,
 ): Promise<TaskView> =>
-  inBoardTransaction(userId, async (write) => {
-    await assertRefs(write, input);
-    if (actor.kind === 'agent') {
-      const assignee = input.assignedAgentId ?? null;
-      await assertMayAssign(write, actor, null, assignee);
-      await assertMayDepend(write, actor, { task: null, assignee }, input.dependsOn ?? []);
-    }
-    const status = input.status ?? 'backlog';
-    const task = await Task.create(
-      {
-        ...defined({
-          notes: input.notes,
-          projectId: input.projectId,
-          planId: input.planId,
-          assignedAgentId: input.assignedAgentId,
-          exitTest: input.exitTest,
-          links: input.links,
-        }),
-        userId,
-        title: input.title,
-        status,
-      },
-      { transaction: write.transaction },
-    );
-    // a new card has no dependents, so its dependencies cannot make a cycle
-    await setDependencies(write, task, input.dependsOn ?? []);
-    await TaskEvent.create(
-      {
-        taskId: task.id,
-        userId,
-        fromStatus: null,
-        toStatus: status,
-        actorKind: actor.kind,
-        actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
-        actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
-      },
-      { transaction: write.transaction },
-    );
-    write.changed.add(task.id);
-    return viewOfTask(userId, task, write.transaction);
-  });
+  inBoardTransaction(userId, async (write) =>
+    viewOfTask(userId, await insertTask(write, actor, input), write.transaction),
+  );
 
 const NO_TRIGGER = {
   triggerKind: null,
@@ -292,6 +324,17 @@ const applyFields = async (
   write.changed.add(task.id);
   // the trigger is met already (its card done, its time past), so it fires as it is set
   if (firesNow !== null) await fireTrigger(write, task, firesNow);
+  // a planned card this edit left waiting on nothing below the gate is queued, as the last of its
+  // dependencies reaching the gate would have queued it
+  if (dependsOn !== undefined && task.queueWhenReady) {
+    const { taskDependencyGate: gate } = await hubSettings();
+    await queueIfReady(
+      write,
+      task,
+      gate,
+      'Its dependencies were changed, and none is left waiting',
+    );
+  }
 };
 
 export const updateTask = async (

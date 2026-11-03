@@ -890,7 +890,8 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   held context nudge is recorded as sent on the session (`contextNudgedAt`) when it is held, so the
   resumed run, which starts over the threshold, does not ask again.
   (3) The resume turn's first message is stored as one row with one sender (the last held message's),
-  the same as an interrupt's, so earlier held senders read as the last one. (4) A held message's
+  the same as an interrupt's, so earlier held senders read as the last one (its fix is the kill in
+  "A merged message row records one sender for all its messages"). (4) A held message's
   `rulesInjected.delivery` describes where it was held, not where it finally lands. (5) The hold
   record of a session deleted while paused stays in memory until a restart, and the `holdNudge`
   line inside `startTurn` is covered only through the stub's direct call, not a real turn. (6) The
@@ -1247,7 +1248,10 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   artifacts and notes each have their own page, are linked, and "are mechanically in sync all the
   time as tasks get checked off". The board already stores plans in `boardPlans` with a markdown
   `body`, and status flows one way (the plan holds intent, the board holds state), so the page reads
-  live card status rather than writing it.
+  live card status rather than writing it. When the page exists, the Inbox's lesson detail links
+  its plan to it: the "from plan P-n <title>" in the status line and the plan under "Where it came
+  from" are plain text until then, because there is nowhere for them to go
+  (`docs/mockups/inbox-library-changes.html`).
 - **Why deferred** — It is its own deliverable with its own approved design; the task board ships
   first and lays the table the page is written against.
 - **Cost later** — Until it exists a plan's body is set and read through the API and the board's plan
@@ -1621,22 +1625,16 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The first lessons written by real after action reviews, or the owner wanting to
   review them.
 
-## Plan record and lesson write gaps from the foundation review
+## Lesson write gaps from the foundation review
 
-- **What** — Four gaps in `server/modules/board/plans.ts` and `server/modules/board/lessons.ts`.
-  (1) The parent/supersedes loop check walks other plans unlocked, so two concurrent PATCHes
-  (A.parent=B, B.parent=A) can both pass and commit a cycle; lock the walked rows or add a trigger.
-  (2) `columnsOf` clears `styleFields` on a style change but a PATCH of `intentSource: 'approved'`
-  alone leaves the old quote's `intentMessageId`; clear it when the source stops being quoted.
-  (3) `moveLesson` overwrites `statusReason` and the reviewer on every move (an owner restore loses
-  the archive reason; marking applied replaces the agent approver), so review history is lost.
-  (4) Nothing writes `applied` plan links, and a lesson can be marked applied with none.
-- **Why deferred** — No reader of plan links, intent source or lesson history exists yet; the review
-  graded all four should-fix or minor, not blockers.
-- **Cost later** — A cyclic plan chain or a stale message id breaks the first reader that walks
-  them; lost reasons can't be recovered.
-- **Trigger** — The sequence engine or plan page reading parent links or intent, the after action
-  review applying a lesson, or the next edit to `columnsOf` or `moveLesson`.
+- **What** — Two gaps in `server/modules/board/lessons.ts`. (1) `moveLesson` overwrites
+  `statusReason` and the reviewer on every move (an owner restore loses the archive reason; marking
+  applied replaces the agent approver), so review history is lost. (2) Nothing writes `applied`
+  plan links, and a lesson can be marked applied with none.
+- **Why deferred** — No reader of lesson history exists yet; the review graded both should-fix or
+  minor, not blockers.
+- **Cost later** — Lost reasons can't be recovered.
+- **Trigger** — The after action review applying a lesson, or the next edit to `moveLesson`.
 
 ## record_lesson and review_lesson descriptions miss rule items
 
@@ -1741,3 +1739,70 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — Agents create plans and nothing shows how far a plan has got; the group chips give
   counts per status across all plans only.
 - **Trigger** — Patrick's answer, or the first plan with more than a handful of cards.
+
+## Decided lessons filter on the client
+
+- **What** — The Inbox's Decided list reads every archived lesson (`GET /lessons?status=archived`)
+  and keeps the ones with `reviewedByKind === 'owner'` on the client; the lessons route has no
+  reviewer filter.
+- **Why deferred** — Archived lessons are few today, and the filter is a backend route change owned
+  by the backend session, not this client build.
+- **Cost later** — One query param plus a where clause on `GET /lessons`, then the client drops its
+  filter in `useDismissedLessons`.
+- **Trigger** — Archived lessons passing about 200, or the next edit to the lessons route.
+
+## A merged message row records one sender for all its messages
+
+- **What** — `server/modules/sessions/turns.ts` starts a turn whose first message carries others as
+  blocks of one message: an interrupt's (the hub's note, the messages the stopped turn never
+  delivered, the new one) and a resume's (every message held while the session was paused,
+  `releaseDeliveries`). The CLI stores that as one `sessionMessages` row, and the row records one
+  sender, `fromSessionId`, the last message's (`register` notes `last.from` under the opening id).
+  Who sent each earlier block is lost. This is the owner-typed-text class, third occurrence:
+  phase 1 of the sequence engine judged the row whole, phase 3 judged each block but trusted the
+  row's one sender for all of them (`git log --grep=sequence-engine`). The kill is a sender per
+  block: each carried message keeps its sender to the stored row (a `blockSenders` list beside
+  `fromSessionId`, or one row per carried message), and `transcript.ts` labels and the planning
+  quote checks read it. Until then the quote checks (`planning/checks.ts` `findOwnerQuote`,
+  `findLeadQuote` through `typedBlocks`) skip any row that merged more than one message
+  (`transcript.ts` `mergedRow`), and the transcript still labels every block of such a row with the
+  last sender. Item (3) of "Loose ends from Pause" is the same producer.
+- **Why deferred** — The kill needs a migration and a change to how the session store writes the
+  sender (`claude/sessionStore.ts` notes one sender per message id), across every path that starts a
+  turn with carried messages; the guard closes the one place a wrong sender grants anything (a quote
+  taken as the owner's intent or the leader's stop rule) for the cost of refusing quotes from those
+  rare rows.
+- **Cost later** — An owner's or lead's words sent as an interrupt that carried other messages, or
+  released after a pause, cannot be quoted: the planner must ask for them again. A transcript shows a
+  carried dispatcher's or child's text as the owner's (or as the last sender's). Fix: a migration for
+  the per-block senders, `register` passing each carried message's sender with its block, the
+  session store writing them, and `mergedRow` replaced by a per-block sender check.
+- **Trigger** — A planner refused a quote the owner typed into an interrupt or during a pause, a
+  transcript seen labelling a carried message with the wrong sender, a new check that trusts a
+  stored row's sender, or the next change to how `releaseDeliveries` or an interrupt builds a
+  turn's first message.
+
+## Planning engine review notes
+
+- **What** — Notes from the four sequence-engine review rounds, none a blocker:
+  `findOwnerQuote` answers yes or no on whether a phrase of three or more words appears in any of the
+  owner's sessions, including ones the agent can't see; `findOwn` scopes plan sessions by user and
+  agent, not run, so a second run of the same agent in another project checks R4 paths and files the
+  approval card against its own run's project; the run's project lookup is written three times
+  (`planning/sessions.ts`, `finish.ts`, `checks.ts`) and stored JSON is cast (`as StoredIntent`,
+  `as StoredOverlap`, `as StoredCommand`) where neighbours `v.parse`; `answeredIn` is repeated in
+  `planning/rapid.ts` to dodge an import cycle; the O1 overlap flags are read outside the answer's
+  transaction, so a plan created in that window goes unflagged until the next read; `leadDecision`
+  reads who leads at decision time, not at filing, so an org edit in between can flip it; the hub's
+  auto-queue history line credits the hub when an editor removed the last dependency; changing the
+  dependency-gate setting doesn't re-check cards already waiting; `pathsOverlap` doesn't collapse
+  `a//b`; `boardWake.ts` `wakePlanWatchers` runs `planWatchers` and `heldPlanners` in one
+  `Promise.all`, so a failure in either drops both; `plan-tools.test.ts` ~698 says the run "watches
+  the plan it waited on" (it no longer does) and pins no negative case (a card change in a held plan
+  wakes nothing; a committed or abandoned session isn't woken).
+- **Why deferred** — None ships wrong or breaks the build; each was graded should-fix or minor, and
+  the delivery rule keeps notes out of fix rounds.
+- **Cost later** — Small each; the run-scoping one files a card in the wrong project if an agent
+  plans from two projects at once.
+- **Trigger** — The next edit to `server/modules/planning/`, an agent planning across two projects,
+  or the smoke test hitting any of them.

@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TaskView } from '@shared/validation/Board';
+import type { LessonView } from '@shared/validation/Lesson';
 import type {
   AgentChangeFields,
   LibraryChangeDetail,
@@ -260,6 +261,8 @@ export interface InboxServer {
   readonly reads: (path: string) => number;
   /** The body of the last POST to `path`. */
   readonly posted: (path: string) => unknown;
+  /** The body of the last PATCH to `path`. */
+  readonly patched: (path: string) => unknown;
   /** The requests the hub holds, by id. */
   readonly changes: Map<number, LibraryChangeDetail>;
   /** The cards the hub holds, by id; GET /board/waiting lists the ones blocked on the owner. */
@@ -270,6 +273,8 @@ export interface InboxServer {
   readonly waitingReads: () => number;
   /** An approval of this request is refused with this message (a 409), as the hub does. */
   readonly refuse: Map<number, string>;
+  /** The lessons the hub holds, by id; GET /lessons lists them by status. */
+  readonly lessons: Map<number, LessonView>;
   /** Delivers one server frame to every open socket, as the hub pushes to the user's sockets. */
   readonly push: (frame: unknown) => Promise<void>;
 }
@@ -284,11 +289,13 @@ const json = (body: unknown, status = 200): Response =>
 export const fakeInboxServer = (
   initial: ReadonlyArray<LibraryChangeDetail>,
   waiting: ReadonlyArray<TaskView> = [],
+  initialLessons: ReadonlyArray<LessonView> = [],
 ): InboxServer => {
   const library = fakeServer();
   const requests: Array<Recorded> = [];
   const changes = new Map(initial.map((detail) => [detail.id, detail]));
   const cards = new Map(waiting.map((card) => [card.id, card]));
+  const lessons = new Map(initialLessons.map((lesson) => [lesson.id, lesson]));
   const refuse = new Map<number, string>();
   const refuseMove = new Map<number, string>();
   const sockets: Array<FakeSocket> = [];
@@ -321,6 +328,55 @@ export const fakeInboxServer = (
     };
     cards.set(id, moved);
     return json(moved);
+  };
+
+  /** PATCH /lessons/:id as server/modules/board/lessons.ts answers it for the owner archiving one. */
+  const patchLesson = (id: number, body: unknown): Response => {
+    const held = lessons.get(id);
+    if (held === undefined) {
+      return json({ error: 'No such lesson' }, 404);
+    }
+    const asked = body as { version: number; status: string; reason?: string };
+    if (asked.version !== held.version || held.status !== 'approved') {
+      return json({ error: 'The lesson changed since you opened it.', current: held }, 409);
+    }
+    const archived: LessonView = {
+      ...held,
+      status: 'archived',
+      statusReason: asked.reason ?? null,
+      reviewedByKind: 'owner',
+      reviewedByAgentId: null,
+      version: held.version + 1,
+      updatedAt: new Date().toISOString(),
+    };
+    lessons.set(id, archived);
+    return json(archived);
+  };
+
+  /** The lessons routes, and the plan title a lesson's header reads. */
+  const answerLesson = (
+    path: string,
+    url: URL,
+    method: string,
+    body: unknown,
+  ): Response | undefined => {
+    if (path === '/lessons' && method === 'GET') {
+      requests.push({ method, path: `${path}${url.search}`, body });
+      const status = url.searchParams.get('status');
+      return json(
+        [...lessons.values()]
+          .filter((lesson) => lesson.status === status)
+          .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id),
+      );
+    }
+    const lessonRoute = /^\/lessons\/(\d+)$/.exec(path);
+    if (lessonRoute?.[1] !== undefined && method === 'PATCH') {
+      requests.push({ method, path, body });
+      return patchLesson(Number(lessonRoute[1]), body);
+    }
+    return /^\/plans\/\d+$/.test(path) && method === 'GET'
+      ? json({ title: 'Planning foundation' })
+      : undefined;
   };
 
   const decide = (id: number, how: string, body: unknown): Response => {
@@ -381,6 +437,10 @@ export const fakeInboxServer = (
       requests.push({ method, path, body });
       return move(Number(moveRoute[1]), body);
     }
+    const lesson = answerLesson(path, url, method, body);
+    if (lesson !== undefined) {
+      return lesson;
+    }
     if (path === '/plan-limits') {
       return json({ limits: null });
     }
@@ -407,9 +467,11 @@ export const fakeInboxServer = (
     requests,
     reads: (path) => requests.filter((r) => r.method === 'GET' && r.path === path).length,
     posted: (path) => requests.filter((r) => r.method === 'POST' && r.path === path).at(-1)?.body,
+    patched: (path) => requests.filter((r) => r.method === 'PATCH' && r.path === path).at(-1)?.body,
     changes,
     cards,
     refuseMove,
+    lessons,
     waitingReads: () =>
       requests.filter((r) => r.method === 'GET' && r.path === '/board/waiting').length,
     refuse,

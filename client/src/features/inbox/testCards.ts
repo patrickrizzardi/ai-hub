@@ -1,4 +1,5 @@
 import type { TaskView } from '@shared/validation/Board';
+import type { LessonView } from '@shared/validation/Lesson';
 
 /*
  * The card fixture the Inbox's tests share. It lives apart from testServer.tsx, which pulls in the
@@ -40,5 +41,32 @@ export const waitingCard = (over: Partial<TaskView> = {}): TaskView => ({
   version: 4,
   createdAt: stamp(60),
   updatedAt: stamp(1),
+  ...over,
+});
+
+/** A lesson an agent approved, waiting on the owner: written by agent 1, from plan 4, card 12. */
+export const approvedLesson = (over: Partial<LessonView> = {}): LessonView => ({
+  id: 21,
+  userId: 1,
+  class: 'Tests over the 1 s limit get a raised timeout instead of a faster setup',
+  cause:
+    'The executor reached for a timeout argument because nothing in its brief said the limit is fixed.',
+  appliesWhen: 'Any phase that adds or edits a test file in the server suite.',
+  changeTargetKind: 'planQuestion',
+  changeTarget: 'Ask: is a slow test fixed by less setup?',
+  endState: 'The planning question list carries it.',
+  cost: 'Two fix rounds on plan P-4.',
+  instanceTaskId: 12,
+  instanceSessionId: null,
+  status: 'approved',
+  statusReason: null,
+  writtenByAgentId: 1,
+  reviewedByKind: 'agent',
+  reviewedByAgentId: 3,
+  fromPlanId: 4,
+  appliedPlanIds: [],
+  version: 2,
+  createdAt: stamp(90),
+  updatedAt: stamp(60),
   ...over,
 });

@@ -37,8 +37,9 @@ export const claudeTools = [
  * delete_agent, delete_rule, delete_runbook, delete_role;
  * server/modules/library/changes.ts), and work the task board
  * (read_board, read_task, accept_task, move_task, update_task, create_task, create_plan, watch,
- * unwatch), and record and review after action review lessons (record_lesson, review_lesson;
- * server/modules/board/). Each
+ * unwatch), record and review after action review lessons (record_lesson, review_lesson;
+ * server/modules/board/), and plan through the guided planning questions (plan_start, plan_answer,
+ * plan_defer, plan_revisit, plan_status; server/modules/planning/). Each
  * is granted one of two ways (server/modules/org/reach.ts grantedHubTools): the ones in
  * attachedHubTools by naming them in the agent's own tool list, and every other one by the agent's
  * org chart lines alone, where a name in the tool list grants nothing. The agent's board settings
@@ -62,6 +63,11 @@ export const hubTools = [
   'mcp__hub__list_projects',
   'mcp__hub__move_task',
   'mcp__hub__pause_agent',
+  'mcp__hub__plan_answer',
+  'mcp__hub__plan_defer',
+  'mcp__hub__plan_revisit',
+  'mcp__hub__plan_start',
+  'mcp__hub__plan_status',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
   'mcp__hub__read_role',
@@ -107,6 +113,11 @@ export const attachedHubTools = [
   'mcp__hub__delete_runbook',
   'mcp__hub__list_projects',
   'mcp__hub__move_task',
+  'mcp__hub__plan_answer',
+  'mcp__hub__plan_defer',
+  'mcp__hub__plan_revisit',
+  'mcp__hub__plan_start',
+  'mcp__hub__plan_status',
   'mcp__hub__read_agent',
   'mcp__hub__read_board',
   'mcp__hub__read_role',

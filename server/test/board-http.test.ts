@@ -540,9 +540,10 @@ describe('plans', () => {
   });
 
   // High tier for the second half (untrusted input naming another user's row). Bug caught: a plan
-  // recorded as quoting the owner with no message to check the quote against; or a quote pointed
-  // at a message in another user's session.
-  test('a quoted intent needs a message of the user own sessions', async () => {
+  // recorded as quoting the owner with no message to check the quote against; a quote pointed at a
+  // message in another user's session; an intent that stops being quoted keeping the old quote's
+  // message, so a reader takes an approved intent for the owner's words.
+  test('a quoted intent needs a message of the user own sessions, and loses it when no longer quoted', async () => {
     const { default: Session } = await import('../database/models/Session');
     const { default: SessionMessage } = await import('../database/models/SessionMessage');
     const messageOf = async (owner: number): Promise<number> => {
@@ -569,6 +570,24 @@ describe('plans', () => {
       intentSource: 'quoted',
       intentMessageId: mine,
     });
+    const approved = await h.api(user, 'PATCH', `${api}/plans/${plan.id}`, {
+      version: 2,
+      intentSource: 'approved',
+    });
+    expect(approved.json).toMatchObject({ intentSource: 'approved', intentMessageId: null });
+  });
+
+  // High tier (data integrity). Bug caught: two edits at once, each fine alone (A's parent B, B's
+  // parent A), both passing a chain walk that cannot see the other's uncommitted link, leaving a
+  // parent chain that loops; or the two deadlocking on each other's row (each holds its own plan and
+  // its key check wants the other's), so one answers 500.
+  test('two edits at once that would make a parent loop: one lands, the other answers 400', async () => {
+    const user = await h.newUser();
+    const [a, b] = [await newPlan(user), await newPlan(user)];
+    const link = (id: number, parentPlanId: number) =>
+      h.api(user, 'PATCH', `${api}/plans/${id}`, { version: 1, parentPlanId });
+    const answers = await Promise.all([link(a.id, b.id), link(b.id, a.id)]);
+    expect(answers.map((answer) => answer.status).toSorted()).toEqual([200, 400]);
   });
 
   // Bug caught: a parent or superseded plan not stored or not read back on the board list; a plan

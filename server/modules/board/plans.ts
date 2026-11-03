@@ -8,6 +8,7 @@ import type {
   BoardPlanCreate,
   BoardPlanPageView,
   BoardPlanUpdate,
+  TaskStatus,
 } from '../../../shared/validation/Board';
 import { sequelize } from '../../database/models';
 import { publishRowUpdated } from '../library/rowUpdated';
@@ -22,13 +23,14 @@ import { defined } from './write';
  * intent came from), renders `body` from the paragraphs when the plan has them, and, for an edit,
  * locks the row, checks `version` (409 with the current plan) and bumps it. It then publishes the
  * plan, without its body or record fields, as a rowUpdated `boardPlan` (a client refetches the plan
- * page, GET /plans/:id, when it shows one); the writer is answered with the page.
+ * page, GET /plans/:id, when it shows one); the writer is answered with the page. An edit that moves
+ * a plan into done or cancelled is told to the onPlanFinished listeners after the commit.
  *
  * The shapes and the pairings inside one body (a quoted intent with its message, style fields with
  * their style) are checked by the shared schemas before a write gets here.
  */
 
-type PlanFields = Omit<BoardPlanUpdate, 'version'>;
+export type PlanFields = Omit<BoardPlanUpdate, 'version'>;
 
 const assertProject = async (
   userId: number,
@@ -51,7 +53,8 @@ const LINK_NAMES: Record<PlanLink, string> = {
 /*
  * Refuses a link to a plan that is not the user's, or, for an existing plan, one whose chain along
  * the same link leads back to it (a plan its own grandparent). The database refuses a plan naming
- * itself; the chain is walked here, once per write that sets the link.
+ * itself; the chain is walked here, once per write that sets the link. The walk reads other plans'
+ * links unlocked, so an edit that sets a link first takes lockPlanLinks (updatePlan).
  */
 const assertLink = async (
   {
@@ -118,9 +121,10 @@ const assertReferences = async (
 
 /*
  * The columns a write sets, from its body and the plan as it stands (undefined for a create): the
- * body rendered from the paragraphs the plan will have, and the style fields cleared when the style
- * changes without new ones. A body sent while the plan has paragraphs is refused rather than
- * silently replaced by the rendered one.
+ * body rendered from the paragraphs the plan will have, the style fields cleared when the style
+ * changes without new ones, and the quoted message cleared when the intent stops being quoted. A
+ * body sent while the plan has paragraphs is refused rather than silently replaced by the rendered
+ * one.
  */
 const columnsOf = (
   input: PlanFields,
@@ -135,26 +139,129 @@ const columnsOf = (
     );
   }
   const styleChanged = input.style !== undefined && input.style !== (current?.style ?? null);
+  // the shared schema pairs a message only with 'quoted', so any other source sent clears it
+  const unquoted = input.intentSource !== undefined && input.intentSource !== 'quoted';
   return {
     ...defined(input),
     ...(paragraphs === null ? {} : { body: renderPlanBody(paragraphs) }),
     ...(styleChanged && input.styleFields === undefined ? { styleFields: null } : {}),
+    ...(unquoted ? { intentMessageId: null } : {}),
   };
+};
+
+// Creates a plan inside the caller's transaction, after the checks of the file header; the caller
+// publishes it once its transaction commits (publishPlan). The planning module's sessions create
+// their plan row this way, in the session's own write.
+export const insertPlan = async (
+  transaction: Transaction,
+  userId: number,
+  input: BoardPlanCreate,
+): Promise<BoardPlan> => {
+  await assertReferences(userId, null, input, transaction);
+  return BoardPlan.create(
+    { ...columnsOf(input, undefined), userId, title: input.title },
+    { transaction },
+  );
+};
+
+// Tells the user's clients a plan changed, without its body or record fields.
+export const publishPlan = (userId: number, plan: BoardPlan): void => {
+  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
 };
 
 export const createPlan = async (
   userId: number,
   input: BoardPlanCreate,
 ): Promise<BoardPlanPageView> => {
-  const plan = await sequelize.transaction(async (transaction) => {
-    await assertReferences(userId, null, input, transaction);
-    return BoardPlan.create(
-      { ...columnsOf(input, undefined), userId, title: input.title },
-      { transaction },
-    );
-  });
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  const plan = await sequelize.transaction(async (transaction) =>
+    insertPlan(transaction, userId, input),
+  );
+  publishPlan(userId, plan);
   return pageOfPlan(plan);
+};
+
+/*
+ * Edits of one user that set a parent or superseded plan run one at a time: an advisory lock held to
+ * the end of the transaction, as dependency edits do in tasks.ts, so two edits each fine alone (A's
+ * parent B, B's parent A) cannot both pass a walk that misses the other's uncommitted link. It is
+ * taken before the plan's row lock: taken after it, the second edit would hold its row while
+ * waiting, and the first edit's key check on that row (its new parent) would wait on it, a
+ * deadlock. A create takes none, since no plan can link to a plan that does not exist yet.
+ */
+const lockPlanLinks = async (
+  userId: number,
+  input: PlanFields,
+  transaction: Transaction,
+): Promise<void> => {
+  const setsLink =
+    (input.parentPlanId ?? null) !== null || (input.supersedesPlanId ?? null) !== null;
+  if (!setsLink) return;
+  await sequelize.query(`SELECT pg_advisory_xact_lock(hashtext('boardPlanLinks'), :userId)`, {
+    replacements: { userId },
+    type: QueryTypes.SELECT,
+    transaction,
+  });
+};
+
+/*
+ * Writes `fields` onto the user's plan inside the caller's transaction: the link lock, the row lock,
+ * the reference checks and the version bump of an edit. `version`, when given, must match the row
+ * (409 with the current plan otherwise); the planning module writes its own plan row with none.
+ * Answers the plan and the status it had before. The caller publishes the plan once its
+ * transaction commits.
+ */
+export const writePlan = async (
+  transaction: Transaction,
+  userId: number,
+  id: number,
+  { version, fields }: { version?: number; fields: PlanFields },
+): Promise<{ plan: BoardPlan; from: TaskStatus }> => {
+  await lockPlanLinks(userId, fields, transaction);
+  const locked = await BoardPlan.findOne({
+    where: { id, userId },
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (locked === null) throw new BoardError('Plan not found', 'notFound');
+  if (version !== undefined && locked.version !== version) {
+    throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
+  }
+  await assertReferences(userId, id, fields, transaction);
+  const from = locked.status;
+  await locked.update(
+    { ...columnsOf(fields, locked), version: locked.version + 1 },
+    { transaction },
+  );
+  return { plan: locked, from };
+};
+
+// A plan an edit moved into done or cancelled, told once the edit has committed.
+export interface FinishedPlan {
+  id: number;
+  title: string;
+  status: TaskStatus;
+}
+
+type PlanFinishedListener = (userId: number, plan: FinishedPlan) => void;
+
+const planFinishedListeners = new Set<PlanFinishedListener>();
+
+// sessions/boardWake.ts wakes the sessions watching the plan; a listener's failure fails no edit.
+export const onPlanFinished = (listener: PlanFinishedListener): void => {
+  planFinishedListeners.add(listener);
+};
+
+const FINISHED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
+
+const tellFinished = (userId: number, plan: BoardPlan, from: TaskStatus): void => {
+  if (!FINISHED.includes(plan.status) || FINISHED.includes(from)) return;
+  for (const listener of planFinishedListeners) {
+    try {
+      listener(userId, { id: plan.id, title: plan.title, status: plan.status });
+    } catch (error) {
+      console.error(`A plan listener failed for user ${userId}`, error);
+    }
+  }
 };
 
 export const updatePlan = async (
@@ -162,25 +269,12 @@ export const updatePlan = async (
   id: number,
   input: BoardPlanUpdate,
 ): Promise<BoardPlanPageView> => {
-  const plan = await sequelize.transaction(async (transaction) => {
-    const locked = await BoardPlan.findOne({
-      where: { id, userId },
-      transaction,
-      lock: transaction.LOCK.UPDATE,
-    });
-    if (locked === null) throw new BoardError('Plan not found', 'notFound');
-    if (locked.version !== input.version) {
-      throw new BoardError('This plan changed since you loaded it', 'conflict', pageOfPlan(locked));
-    }
-    const { version: _version, ...fields } = input;
-    await assertReferences(userId, id, fields, transaction);
-    await locked.update(
-      { ...columnsOf(fields, locked), version: locked.version + 1 },
-      { transaction },
-    );
-    return locked;
-  });
-  publishRowUpdated(userId, { type: 'rowUpdated', kind: 'boardPlan', row: viewOfPlan(plan) });
+  const { version, ...fields } = input;
+  const { plan, from } = await sequelize.transaction(async (transaction) =>
+    writePlan(transaction, userId, id, { version, fields }),
+  );
+  publishPlan(userId, plan);
+  tellFinished(userId, plan, from);
   return pageOfPlan(plan);
 };
 

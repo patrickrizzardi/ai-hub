@@ -5,6 +5,7 @@ import { boardOps } from './hubBoard';
 import { libraryOps } from './hubLibrary';
 import { libraryWriteOps } from './hubLibraryWrite';
 import { orgOps } from './hubOrg';
+import { planOps } from './hubPlan';
 import { projectOps } from './hubProject';
 import { pauseOps } from './pause';
 import { stopOps } from './stop';
@@ -22,5 +23,6 @@ export const opsMadeElsewhere = (
   ...libraryOps(caller),
   ...libraryWriteOps(caller),
   ...boardOps(caller),
+  ...planOps(caller),
   ...projectOps(caller),
 });

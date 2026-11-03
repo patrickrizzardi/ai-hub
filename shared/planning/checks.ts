@@ -1,0 +1,93 @@
+import type {
+  AreasAnswer,
+  HardToUndoAnswer,
+  IntentAnswer,
+  ObjectiveAnswer,
+  UnknownsAnswer,
+} from './answers';
+
+/*
+ * The mechanical checks on routing answers that need nothing but the answer: each says why the
+ * answer is refused, or null when it passes. They run after the answer fits its shape (answers.ts).
+ * The checks that read the owner's messages or the project's workspace start from these and are in
+ * server/modules/planning/checks.ts. Code checks structure, order, references and quotes; whether
+ * the content is any good is a reviewer's call, not these.
+ */
+
+// A quote shorter than this proves nothing: three words are found in almost any conversation.
+export const MIN_QUOTE_WORDS = 3;
+
+// The least an exit test's action can be: "run it" names no action anyone can repeat.
+export const MIN_ACTION_WORDS = 3;
+
+// The most recent messages a quote search reads: of the owner's messages holding the quote's longest
+// run of characters, only the newest this many are matched (server/modules/planning/checks.ts).
+export const QUOTE_CANDIDATES = 500;
+
+export const wordsIn = (text: string): number => text.split(/\s+/).filter(Boolean).length;
+
+const exactlyOne = (
+  fields: Record<string, unknown>,
+  names: readonly [string, string],
+): string | null => {
+  const given = names.filter((name) => fields[name] !== undefined);
+  return given.length === 1 ? null : `Give exactly one of ${names.join(' or ')}`;
+};
+
+// R2: deliverables or unclear, never both; each deliverable's exit test names an action.
+export const objectiveProblem = (answer: ObjectiveAnswer): string | null => {
+  const one = exactlyOne(answer, ['deliverables', 'unclear']);
+  if (one !== null) return one;
+  const { deliverables } = answer;
+  if (deliverables === undefined) return null;
+  if (deliverables.length === 0) return 'Name at least one deliverable, or say what is unclear';
+  const vague = deliverables.findIndex(
+    (deliverable) => wordsIn(deliverable.exitTest.does) < MIN_ACTION_WORDS,
+  );
+  return vague === -1
+    ? null
+    : `Deliverable ${vague + 1}'s exit test does not name an action: say what ${deliverables[vague]?.exitTest.who ?? 'they'} does, step by step, in at least ${MIN_ACTION_WORDS} words`;
+};
+
+// R3, before the owner's messages are searched: a quote or a proposal, and a quote long enough.
+export const intentProblem = (answer: IntentAnswer): string | null => {
+  const one = exactlyOne(answer, ['quote', 'proposal']);
+  if (one !== null) return one;
+  if (answer.quote !== undefined && wordsIn(answer.quote) < MIN_QUOTE_WORDS) {
+    return `A quote needs at least ${MIN_QUOTE_WORDS} of the owner's words, copied exactly`;
+  }
+  return null;
+};
+
+// R4, before the paths are looked up: at least one area, each a path or a system.
+export const areasProblem = (answer: AreasAnswer): string | null => {
+  if (answer.areas.length === 0) return 'Name at least one area the work touches';
+  const bad = answer.areas.findIndex((area) => exactlyOne(area, ['path', 'system']) !== null);
+  return bad === -1 ? null : `Area ${bad + 1} needs exactly one of path or system`;
+};
+
+// R5: a list or an explicit none.
+export const hardToUndoProblem = (answer: HardToUndoAnswer): string | null => {
+  const one = exactlyOne(answer, ['none', 'items']);
+  if (one !== null) return `${one}: none: true, or the items that are hard to undo`;
+  return answer.items?.length === 0 ? 'An empty list is not none: send none: true' : null;
+};
+
+// R6: a list or an explicit none; each unknown is a question and names what was searched for it.
+export const unknownsProblem = (answer: UnknownsAnswer): string | null => {
+  const one = exactlyOne(answer, ['none', 'items']);
+  if (one !== null) return `${one}: none: true, or the unknown questions`;
+  const items = answer.items ?? [];
+  if (answer.items !== undefined && items.length === 0) {
+    return 'An empty list is not none: send none: true';
+  }
+  for (const [index, item] of items.entries()) {
+    if (!item.question.trim().endsWith('?')) {
+      return `Unknown ${index + 1} is not a question: write it as one, ending with a question mark`;
+    }
+    if (item.searched.length === 0) {
+      return `Unknown ${index + 1} names no search. Finding an existing answer is cheaper than a spike: look in the docs, the existing code, prior plans and spikes, and the parked ledger, and list where you looked and what you searched for`;
+    }
+  }
+  return null;
+};

@@ -26,6 +26,8 @@ export interface TaskAttributes {
   triggerSinceSha: string | null;
   triggerFiredAt: Date | null;
   dependencyFlag: boolean;
+  // a planned card waiting in the backlog for its dependencies (migration 64)
+  queueWhenReady: boolean;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -57,6 +59,7 @@ export default class Task
   declare readonly triggerSinceSha: string | null;
   declare readonly triggerFiredAt: Date | null;
   declare readonly dependencyFlag: boolean;
+  declare readonly queueWhenReady: boolean;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -88,6 +91,7 @@ Task.init(
     triggerSinceSha: { type: DataTypes.TEXT, allowNull: true },
     triggerFiredAt: { type: DataTypes.DATE, allowNull: true },
     dependencyFlag: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    queueWhenReady: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

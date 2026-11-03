@@ -7,13 +7,22 @@ import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
 import { cx } from '@/lib/cx';
 
-import { useAnswered, useChanges, useStaleIds, useWaiting } from './api/queries';
+import {
+  useAnswered,
+  useChanges,
+  useDismissedLessons,
+  useOpenLessons,
+  useSeenLessons,
+  useStaleIds,
+  useWaiting,
+} from './api/queries';
 import { ApprovalDetail } from './components/ApprovalDetail';
 import { ChangeDetail } from './components/ChangeDetail';
 import type { InboxFilter } from './components/ChangeList';
 import { ChangeList } from './components/ChangeList';
+import { LessonDetail } from './components/LessonDetail';
 import type { Selected } from './logic/items';
-import { findApproval, mergeItems } from './logic/items';
+import { findApproval, findLesson, mergeItems } from './logic/items';
 
 const phoneQuery = '(max-width: 760px)';
 
@@ -23,8 +32,9 @@ const onPhone = (): boolean =>
 /**
  * The Inbox: what agents ask the owner to decide. The list is on the left and the selected item
  * fills the rest; at phone width the list and the item take turns, with a back button and the
- * actions pinned to the bottom. Today every item is a library change request an agent proposed
- * with a write tool (approve applies it, reject sends the agent the owner's note).
+ * actions pinned to the bottom. An item is a library change request an agent proposed
+ * with a write tool (approve applies it, reject sends the agent the owner's note), a card blocked on
+ * the owner, or an approved lesson (Dismiss archives it with the owner's reason).
  *
  * The first waiting item opens by itself (on a phone the list shows first), and what is open stays
  * open: a newer request arriving does not take the screen from the one being read, and a decided
@@ -34,12 +44,26 @@ export const InboxPage = (): ReactElement => {
   const changes = useChanges();
   const cards = useWaiting();
   const answered = useAnswered();
+  const lessons = useOpenLessons();
+  const dismissed = useDismissedLessons();
+  const seenLessons = useSeenLessons();
   const entries = changes.data ?? [];
   const waitingCards = cards.data ?? [];
-  const items = mergeItems(entries, waitingCards, answered);
+  const openLessons = lessons.data ?? [];
+  const dismissedLessons = dismissed.data ?? [];
+  const items = mergeItems(entries, waitingCards, answered, {
+    open: openLessons,
+    dismissed: dismissedLessons,
+  });
   const staleIds = useStaleIds(
     entries.filter((entry) => entry.status === 'pending').map((entry) => entry.id),
   );
+
+  const problems = [
+    cards.isError ? 'The cards waiting on you did not load.' : null,
+    lessons.isError || dismissed.isError ? 'The lessons waiting on you did not load.' : null,
+  ].filter((problem) => problem !== null);
+  const listProblem = problems.length === 0 ? null : problems.join(' ');
 
   const [selected, setSelected] = useState<Selected | null>(null);
   const [view, setView] = useState<'list' | 'detail'>('list');
@@ -79,6 +103,7 @@ export const InboxPage = (): ReactElement => {
     setView('list');
   };
   const card = findApproval([...items.open, ...items.decided], selected);
+  const lesson = findLesson([...openLessons, ...dismissedLessons], seenLessons, selected);
 
   const renderDetail = (): ReactElement => {
     if (selected === null) {
@@ -100,6 +125,23 @@ export const InboxPage = (): ReactElement => {
           focusTitle={focusTitle}
           onBack={goBack}
           onOpen={(id) => open({ kind: 'change', id })}
+          onDecided={() => setDecidedOpen(true)}
+        />
+      );
+    }
+    if (selected.kind === 'lesson') {
+      return lesson === undefined ? (
+        <EmptyState
+          className="m-auto"
+          title="This lesson is not waiting on you"
+          description="It was dismissed or applied elsewhere, or it is not in the Inbox any more."
+        />
+      ) : (
+        <LessonDetail
+          key={`lesson-${selected.id}`}
+          lesson={lesson}
+          focusTitle={focusTitle}
+          onBack={goBack}
           onDecided={() => setDecidedOpen(true)}
         />
       );
@@ -141,7 +183,9 @@ export const InboxPage = (): ReactElement => {
             entries={entries}
             cards={waitingCards}
             answered={answered}
-            cardsProblem={cards.isError ? 'The cards waiting on you did not load.' : null}
+            openLessons={openLessons}
+            dismissedLessons={dismissedLessons}
+            cardsProblem={listProblem}
             staleIds={staleIds}
             selected={selected}
             onSelect={open}

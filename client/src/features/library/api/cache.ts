@@ -214,7 +214,7 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'lesson':
     default:
       // the sessions page owns session rows, the top bar the plan meters and the Inbox's socket the
-      // pushed org chart; no page holds lessons yet; the library holds none of them
+      // pushed org chart and the lessons; the library holds none of them
       break;
   }
 };

@@ -10,7 +10,7 @@ import type { HubOps } from './contract';
  */
 
 export const WATCH_DESCRIPTION =
-  'Watch a task board card, or a plan and so every card in it you can see: the hub wakes you with a message each time one changes status, unless you made the change. Sending work with dispatch_agent to a session that holds a card, or a session you dispatched accepting one, already watches it for you (the card, or its plan when your agent watches plans by default). Refused for a card you cannot see.';
+  'Watch a task board card, or a plan and so every card in it you can see: the hub wakes you with a message each time one changes status, unless you made the change, and for a plan also when the owner moves the plan itself to done or cancelled. Sending work with dispatch_agent to a session that holds a card, or a session you dispatched accepting one, already watches it for you (the card, or its plan when your agent watches plans by default). Refused for a card you cannot see.';
 
 export const UNWATCH_DESCRIPTION =
   'Stop watching a task board card or a plan, which ends its messages to you. A watch on its plan still wakes you for the card.';

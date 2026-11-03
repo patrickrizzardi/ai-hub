@@ -450,6 +450,79 @@ describe('the dependency-drop flag', () => {
   });
 });
 
+describe('a planned card waiting on its dependencies', () => {
+  // A card a plan committed, in the backlog, depending on two cards; queueWhenReady set as the
+  // planning commit sets it (tasks.ts linkPlannedTask).
+  const planned = async (): Promise<{
+    user: number;
+    first: TaskView;
+    second: TaskView;
+    id: number;
+  }> => {
+    await setGate('done');
+    const user = await h.newUser();
+    const first = await card(user);
+    const second = await card(user);
+    const waiting = await card(user);
+    const { inBoardTransaction, lockTask } = await import('../modules/board/write');
+    await inBoardTransaction(user, async (write) =>
+      board.linkPlannedTask(write, await lockTask(write, waiting.id), [first.id, second.id]),
+    );
+    return { user, first, second, id: waiting.id };
+  };
+
+  const historyOf = async (id: number) => {
+    const { default: TaskEvent } = await import('../database/models/TaskEvent');
+    return (await TaskEvent.findOne({ where: { taskId: id }, order: [['id', 'DESC']] }))?.toJSON();
+  };
+
+  const rowOf = async (id: number) => {
+    const { default: Task } = await import('../database/models/Task');
+    return Task.findByPk(id);
+  };
+
+  const statusOf = async (id: number): Promise<TaskStatus | undefined> => (await rowOf(id))?.status;
+
+  // Bug caught: a planned card left in the backlog for good once its dependencies are done, so the
+  // plan stalls; one queued while a dependency is still short of the gate, so it starts early.
+  test('the hub queues it when the last of its dependencies reaches the gate', async () => {
+    const { user, first, second, id } = await planned();
+    await put(user, first.id, 'done');
+    expect(await statusOf(id)).toBe('backlog');
+    await put(user, second.id, 'done');
+    expect(await statusOf(id)).toBe('queued');
+    expect(await historyOf(id)).toMatchObject({
+      fromStatus: 'backlog',
+      toStatus: 'queued',
+      actorKind: 'hub',
+      note: `Card #${second.id}, the last card it waited on, reached done`,
+    });
+  });
+
+  // Bug caught: the hub queueing a card someone has since decided about (parked, then put back in
+  // the backlog by hand).
+  test('a card someone moved is left where they put it', async () => {
+    const { user, first, second, id } = await planned();
+    await put(user, id, 'parked');
+    await put(user, id, 'backlog');
+    await put(user, first.id, 'done');
+    await put(user, second.id, 'done');
+    expect(await statusOf(id)).toBe('backlog');
+  });
+
+  // Bug caught: a dependency edit that leaves nothing to wait on stranding the card in the backlog,
+  // since no dependency will reach the gate again to queue it.
+  test('an edit that leaves it waiting on nothing queues it', async () => {
+    const { user, first, id } = await planned();
+    await put(user, first.id, 'done');
+    await board.updateTask(user, id, {
+      version: (await rowOf(id))?.version ?? 0,
+      dependsOn: [first.id],
+    });
+    expect(await statusOf(id)).toBe('queued');
+  });
+});
+
 describe('date and file-change triggers', () => {
   type Triggers = typeof import('../modules/board/triggers');
   let triggers: Triggers;
