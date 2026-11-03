@@ -1,4 +1,5 @@
 import type {
+  BoardPlanView,
   DependencyGate,
   TaskStatus,
   TaskTodoView,
@@ -235,6 +236,29 @@ export const closedNewestFirst = (tasks: ReadonlyArray<TaskView>): Array<TaskVie
   tasks
     .filter(isClosed)
     .sort((a, b) => Date.parse(b.statusChangedAt) - Date.parse(a.statusChangedAt) || b.id - a.id);
+
+export interface PlanProgress {
+  readonly plan: BoardPlanView;
+  readonly cards: Array<TaskView>;
+  readonly done: number;
+  /** Cards that count toward the plan: everything but the cancelled. */
+  readonly total: number;
+}
+
+/** Each plan's cards, how many are done, and how many count toward it. */
+export const planProgress = (
+  plans: ReadonlyArray<BoardPlanView>,
+  tasks: ReadonlyArray<TaskView>,
+): Array<PlanProgress> =>
+  plans.map((plan) => {
+    const cards = tasks.filter((task) => task.planId === plan.id);
+    return {
+      plan,
+      cards,
+      done: cards.filter((task) => task.status === 'done').length,
+      total: cards.filter((task) => task.status !== 'cancelled').length,
+    };
+  });
 
 export interface Lane {
   /** The project's id; null is the No project lane. */

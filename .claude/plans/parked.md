@@ -1728,18 +1728,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `projects/NewProjectDialog.tsx`, `projects/ProjectLibrary.tsx`, `projects/projectActivity.ts`,
   `projects/createProject.ts` or `makeRequest` in `library/api/http.tsx`.
 
-## The plan strip was removed from the board
-
-- **What** — The plan-progress strip ("Task board · backend 1/7 done", a status-mix bar per plan)
-  showed only in a project's board view on `/board` and is gone with that view; the approved project
-  page mockup does not show it. Plan progress now shows nowhere, and `planProgress` in
-  `board/logic/model.ts` was deleted with it, so restoring it means rewriting that logic.
-- **Why deferred** — Patrick has not said whether he wants it back above the project's board column;
-  the mockup he approved has none.
-- **Cost later** — Agents create plans and nothing shows how far a plan has got; the group chips give
-  counts per status across all plans only.
-- **Trigger** — Patrick's answer, or the first plan with more than a handful of cards.
-
 ## Decided lessons filter on the client
 
 - **What** — The Inbox's Decided list reads every archived lesson (`GET /lessons?status=archived`)

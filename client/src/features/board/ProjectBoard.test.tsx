@@ -2,7 +2,7 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, test } from 'bun:test';
 
-import { makeTask } from './fixtures';
+import { makePlan, makeTask } from './fixtures';
 import { ProjectBoard } from './ProjectBoard';
 import { BoardHarness, fakeBoardServer } from './testServer';
 
@@ -51,6 +51,7 @@ test("a project's board holds that project's cards only, live, and New card adds
   expect(screen.getByText('1 waiting on you.')).toBeDefined();
   expect(screen.queryByRole('combobox', { name: 'Project' })).toBeNull();
   expect(screen.queryByRole('radiogroup', { name: 'Board scope' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Plans' })).toBeNull();
 
   // a push for another project's card stays off this board; one for this project's lands on it
   await server.push({
@@ -89,4 +90,45 @@ test("a project's board holds that project's cards only, live, and New card adds
     status: 'backlog',
     projectId: 1,
   });
+});
+
+// Bug: the plan strip silently missing after the board moved onto the project page, or counting
+// cancelled cards toward a plan's total. Tier: Medium (the project board's plan progress, through the
+// real component tree with the network mocked at the HTTP boundary).
+test("a project's board shows each of its plans' done cards out of those not cancelled", async () => {
+  const server = fakeBoardServer({
+    plans: [
+      makePlan(1, { title: 'Board backend', projectId: 1 }),
+      makePlan(2, { title: 'Board frontend', projectId: 1 }),
+      makePlan(3, { title: 'Other project plan', projectId: 2 }),
+    ],
+    tasks: [
+      makeTask(1, { planId: 1, status: 'done', projectId: 1 }),
+      makeTask(2, { planId: 1, status: 'done', projectId: 1 }),
+      makeTask(3, { planId: 1, status: 'inProgress', projectId: 1 }),
+      makeTask(4, { planId: 1, status: 'cancelled', projectId: 1 }),
+      makeTask(5, { planId: 2, status: 'done', projectId: 1 }),
+      makeTask(6, { planId: 2, status: 'backlog', projectId: 1 }),
+      makeTask(7, { planId: 2, status: 'cancelled', projectId: 1 }),
+      makeTask(8, { planId: 2, status: 'cancelled', projectId: 1 }),
+      makeTask(9, { planId: null, status: 'done', projectId: 1 }),
+      makeTask(10, { planId: 3, status: 'done', projectId: 2 }),
+    ],
+  });
+  render(
+    <BoardHarness
+      transport={server.transport}
+      path="/projects/1"
+      element={<ProjectBoard projectId={1} />}
+    />,
+  );
+
+  const strip = await screen.findByRole('group', { name: 'Plans' });
+  expect(within(strip).getByRole('group', { name: 'Board backend' }).textContent).toContain(
+    '2/3 done',
+  );
+  expect(within(strip).getByRole('group', { name: 'Board frontend' }).textContent).toContain(
+    '1/2 done',
+  );
+  expect(within(strip).queryByRole('group', { name: 'Other project plan' })).toBeNull();
 });
