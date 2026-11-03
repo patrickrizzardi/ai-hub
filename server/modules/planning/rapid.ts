@@ -12,6 +12,7 @@ import {
   AcceptanceAnswerSchema,
   ApproachAnswerSchema,
   CardsAnswerSchema,
+  checkText,
   commitProblem,
   DEFAULT_TRIGGERS,
   dependencyOrder,
@@ -23,8 +24,10 @@ import {
   spikesNeeded,
   SpikesAnswerSchema,
   SupportAnswerSchema,
+  typedCheck,
 } from '../../../shared/planning/rapid';
 import type {
+  AcceptanceCheck,
   CardPlan,
   CommandAnswer,
   OverlapAnswer,
@@ -33,11 +36,12 @@ import type {
   StoredOverlap,
 } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
-import type { PlanParagraphs } from '../../../shared/validation/Board';
+import type { PlanParagraphs, TaskCheckInput } from '../../../shared/validation/Board';
 import type { LeadWake, PlanOutcome } from '../../../shared/validation/PlanSession';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
+import { setPlannedChecks } from '../board/checks';
 import { fileForLead, fileForOwner } from '../board/moves';
 import { insertPlan, writePlan } from '../board/plans';
 import { insertTask, linkPlannedTask } from '../board/tasks';
@@ -83,7 +87,10 @@ import type { Filing } from './wake';
  *    assigns a card, and only to an agent it leads (board/permission.ts assertMayAssign), so an
  *    agent cannot hand itself work, and a plan's own confirmations cover its intent, overlap and
  *    stop rules, not who does the work; the reply names those cards, and the owner or the
- *    caller's lead assigns them), with its acceptance checks as the exit test (a spike's: its exit questions),
+ *    caller's lead assigns them), with its acceptance checks (board/checks.ts setPlannedChecks: the
+ *    rows the hub runs and the worker cannot edit, and the exitTest the hub renders from them; a
+ *    spike's exitTest is its exit questions, with no checks) and its high-risk mark when it carries
+ *    out an R5 item (O9 hardToUndo),
  *    its dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
  *    one answer line per exit question); cards that wait on nothing are queued together and the rest
  *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
@@ -439,7 +446,10 @@ const executionOf = (
           `${card.key} (card #${created.cards.get(card.key) ?? '?'}): ${card.title}, owner agent #${card.owner}. ${card.outcome}`,
           ...(deps.length === 0 ? [] : [`  depends on ${deps.join('; ')}`]),
           ...(waits.length === 0 ? [] : [`  waits on ${waits.join(', ')}`]),
-          `  done when: ${acceptance.join('; ')}`,
+          ...(card.hardToUndo === undefined
+            ? []
+            : [`  high-risk: carries out R5 item ${card.hardToUndo}`]),
+          `  done when: ${acceptance.map(checkText).join('; ')}`,
         ].join('\n');
       }),
       'none',
@@ -483,9 +493,12 @@ interface CardInput {
   title: string;
   notes: string;
   owner: number;
-  exitTest: string;
+  // a spike's exit questions; a card's exitTest is the hub's rendering of its checks instead
+  exitTest: string | null;
   steps: ReadonlyArray<string>;
   dependsOn: ReadonlyArray<number>;
+  // a card's acceptance checks and why it is high-risk (null: it is not); none for a spike
+  planned: { checks: ReadonlyArray<TaskCheckInput>; highRiskReason: string | null } | null;
 }
 
 // Creates one card of the plan, with its dependencies and steps.
@@ -506,8 +519,9 @@ const createCard = async (ctx: FinishContext, plan: BoardPlan, input: CardInput)
     projectId: plan.projectId,
     planId: plan.id,
     assignedAgentId: own ? null : input.owner,
-    exitTest: input.exitTest,
+    ...(input.exitTest === null ? {} : { exitTest: input.exitTest }),
   });
+  if (input.planned !== null) await setPlannedChecks(write, actor, task, input.planned);
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
   return task;
@@ -527,12 +541,28 @@ const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
   exitTest: spike.exitQuestions.join('\n'),
   steps: spike.exitQuestions.map((question) => `Answer: ${question}`),
   dependsOn: [],
+  planned: null,
 });
+
+// Why a card is high-risk: the R5 item it carries out, in R5's words.
+const riskOf = (answered: Answered, card: CardPlan): string | null => {
+  if (card.hardToUndo === undefined) return null;
+  const item = v.parse(HardToUndoAnswerSchema, answered['R5']).items?.[card.hardToUndo - 1];
+  return `Carries out R5 item ${card.hardToUndo}, hard to undo${item === undefined ? '' : `: ${item.what} (${item.kind})`}`;
+};
 
 const cardInput = (
   plan: BoardPlan,
   card: CardPlan,
-  { acceptance, created }: { acceptance: ReadonlyArray<string>; created: Created },
+  {
+    acceptance,
+    created,
+    highRiskReason,
+  }: {
+    acceptance: ReadonlyArray<AcceptanceCheck>;
+    created: Created;
+    highRiskReason: string | null;
+  },
 ): CardInput => {
   const deps = card.dependsOn ?? [];
   const waits = card.waitsOn ?? [];
@@ -561,10 +591,10 @@ const cardInput = (
       (card.fromParked ?? []).length === 0
         ? null
         : `**Takes on parked entries**:\n${bulleted(card.fromParked ?? [], '')}`,
-      `**Acceptance checks** (set by the plan; changing them needs the leader):\n${bulleted(acceptance, '')}`,
     ]),
     owner: card.owner,
-    exitTest: acceptance.join('\n'),
+    exitTest: null,
+    planned: { checks: acceptance.map(typedCheck), highRiskReason },
     steps: CARD_STEPS,
     dependsOn: [
       ...waits.map((key) => createdId(created.spikes, key, card.key)),
@@ -639,7 +669,11 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   }
   for (const card of dependencyOrder(cards)) {
     const acceptance = checks.find((entry) => entry.card === card.key)?.checks ?? [];
-    const task = await createCard(ctx, plan, cardInput(plan, card, { acceptance, created }));
+    const task = await createCard(
+      ctx,
+      plan,
+      cardInput(plan, card, { acceptance, created, highRiskReason: riskOf(answered, card) }),
+    );
     created.cards.set(card.key, task.id);
     if (card.owner === caller.agentId) created.unassigned.push(task.id);
   }

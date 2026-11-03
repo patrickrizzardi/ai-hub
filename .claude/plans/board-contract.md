@@ -192,9 +192,9 @@ one of these holds:
 - **Back to work:** a move back to inProgress hands the card to the run's session when it still
   runs the assignee (`acceptedSessionId`), and that session is sent a hub message saying what
   failed, watching the card or not, instead of its watcher line.
-- **The owner's approval:** the owner moving such a blocked card to inProgress with `decision:
-  approved` moves it to done instead; a rejection moves it to inProgress, handed back to the run's
-  session, which is woken with the answer as for any wait on the owner.
+- **The owner's approval:** the owner approving such a blocked card (a move to inProgress with
+  `decision: approved`) moves it to done instead; a rejection moves it to inProgress, handed back
+  to the run's session, which is woken with the answer as for any wait on the owner.
 
 **Side effects**
 
@@ -222,16 +222,16 @@ one of these holds:
 
 ## Hub tools (attach-granted: Patrick ticks them per agent in the Library)
 
-| tool                | does                                                                                                             |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
-| `read_task`         | One card in full: checks, risk and latest run, deps with their status, todos, notes, history                     |
-| `accept_task`       | The accept move above                                                                                            |
+| tool                | does                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see.   |
+| `read_task`         | One card in full: checks, risk and latest run, deps with their status, todos, notes, history                       |
+| `accept_task`       | The accept move above                                                                                              |
 | `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles); done on a carded card runs it |
-| `update_task`       | Fields (trigger included, all four kinds; checks and highRisk as a lead only), plus todo add, tick and reorder   |
-| `create_task`       | A new card (backlog by default)                                                                                  |
-| `create_plan`       | A light plan row                                                                                                 |
-| `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                       |
+| `update_task`       | Fields (trigger included, all four kinds; checks and highRisk as a lead only), plus todo add, tick and reorder     |
+| `create_task`       | A new card (backlog by default)                                                                                    |
+| `create_plan`       | A light plan row                                                                                                   |
+| `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                         |
 
 Tools act as the caller (`HubContext`). A version is not required from agents, and the tool reads
 the latest row inside the locked write, with one exception: `update_task` with `notes` requires the

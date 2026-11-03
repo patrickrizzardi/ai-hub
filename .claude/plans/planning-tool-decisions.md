@@ -234,11 +234,17 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   checks them before work starts when the card is high-risk or the ambiguity list is not empty;
   otherwise they are logged and work starts.
 - **Acceptance checks the worker can't touch.** The plan sets the checks that prove a card done
-  (tests, commands, measures) before work starts, and a reviewer grades the checks themselves for
-  strength. The hub runs them, and the worker has no write access to them. Changing a card's done
-  criteria needs the leader's approval. Passing its own tests is never the worker's proof.
+  before work starts (O10: a command the hub runs, or a human look the owner approves), and a
+  reviewer grades the checks themselves for strength. They are stored on the card, where only a
+  lead of its assignee or the owner changes them, and the card's exit test is the hub's rendering
+  of them. The hub runs the commands in the card's project workspace, in the agents' sandbox with no
+  network and the project read-only. Passing its own tests is never the worker's proof: any agent's
+  move to done of a card with checks starts a run instead, and only the hub (or the owner) moves it
+  to done. A per-check network opt-in waits for the first check that must fetch or install.
 - **Proof of done is deterministic or human.** The hub-run checks are the proof; a reviewer from
-  the same model family is advice, not proof. High-risk work also gets the owner's look.
+  the same model family is advice, not proof. High-risk work also gets the owner's look: a card is
+  high-risk when it carries out an item the plan named hard to undo (R5), and its lead may change
+  that. A passing run on a high-risk card, or one with a human look, waits on the owner's approval.
 - **Small cards.** Reliability falls as steps add up, so a card is sized to stay short.
 - **The first-line leader is involved on triggers declared in advance**: a scope question, a
   deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit
@@ -311,8 +317,9 @@ above that specifies it.
 **Next, in order**
 
 1. Live proof of the idle-lead wake on a throwaway stack (the tests stub the run).
-2. Execution, slice 1: backbrief at accept and acceptance checks the worker can't touch, run by the
-   hub (Execution).
+2. Execution, slice 1: backbrief at accept (Execution). Its other half, acceptance checks the
+   worker can't touch, run by the hub and gating done, is built on the planning-tool branch
+   (migration 66).
 3. Execution, slice 2: work, right, fast inside a task; leader triggers; stop and flag; budget
    overrun as a trigger; replanning on outside signals; spike time box, fallback, outside check on
    findings, and reused snippets linked (Execution, Spikes).

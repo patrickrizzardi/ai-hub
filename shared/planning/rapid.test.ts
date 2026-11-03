@@ -39,12 +39,13 @@ const spike = (key: string, covers: SpikePlan['covers']): SpikePlan => ({
   fallback: 'park it',
 });
 
-const NO_CONTEXT = { spikeKeys: [], fired: [] };
+const NO_CONTEXT = { spikeKeys: [], fired: [], hardToUndo: 0 };
 
 describe('O9 cards', () => {
   // Bug caught: a dependency loop committed, which no card can ever start; two cards with no order
   // writing the same file in parallel; a dependency or spike wait on a key that is not there; a
-  // spike nothing waits on; a fired parked entry left out of the scope; a card too big to finish.
+  // spike nothing waits on; a fired parked entry left out of the scope; a card too big to finish; a
+  // card marked high-risk for an R5 item that does not exist (off by one at either end).
   test.each([
     ['independent cards pass', [card('A'), card('B')], NO_CONTEXT, null],
     [
@@ -87,14 +88,32 @@ describe('O9 cards', () => {
     [
       'a spike nothing waits on is refused',
       [card('A')],
-      { spikeKeys: ['S1'], fired: [] },
+      { spikeKeys: ['S1'], fired: [], hardToUndo: 0 },
       'blocks no card',
     ],
     [
       'a fired entry no card takes on is refused',
       [card('A')],
-      { spikeKeys: [], fired: ['Old debt'] },
+      { spikeKeys: [], fired: ['Old debt'], hardToUndo: 0 },
       'joins the scope',
+    ],
+    [
+      'a card carrying out the last R5 item passes',
+      [card('A', { hardToUndo: 2 })],
+      { spikeKeys: [], fired: [], hardToUndo: 2 },
+      null,
+    ],
+    [
+      'a card naming an R5 item past the list is refused',
+      [card('A', { hardToUndo: 3 })],
+      { spikeKeys: [], fired: [], hardToUndo: 2 },
+      'R5 names only 2',
+    ],
+    [
+      'a card naming an R5 item when R5 names none is refused',
+      [card('A', { hardToUndo: 1 })],
+      NO_CONTEXT,
+      'R5 names nothing hard to undo',
     ],
     [
       'a card touching more areas than the cap is refused',

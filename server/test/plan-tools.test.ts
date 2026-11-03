@@ -719,7 +719,9 @@ describe('a rapid operational plan', () => {
   // Bug caught: a rapid run that cannot reach a committed plan; the overlap calls going unconfirmed;
   // the plan row missing its paragraphs, measures, budget, intent or superseded plan; cards not
   // created, created without their dependencies, spikes or acceptance checks, or all queued so a
-  // card starts before the card or spike it waits on; a stop rule accepted from the worker.
+  // card starts before the card or spike it waits on; a stop rule accepted from the worker; a
+  // card's checks left as text the worker can edit, a human look stored as a command, or a plain
+  // string not read as a command.
   test('runs from the overlap check to committed cards', async () => {
     const session = await toRapid();
     const o1 = await planner('plan_status', { planSessionId: session.id });
@@ -809,7 +811,11 @@ describe('a rapid operational plan', () => {
     });
     await session.answer('O9', { cards });
     await session.answer('O10', {
-      checks: ['C1', 'C2', 'C3'].map((key) => ({ card: key, checks: [`bun run test ${key}`] })),
+      checks: [
+        { card: 'C1', checks: ['bun run test C1'] },
+        { card: 'C2', checks: [{ command: 'bun run test C2' }, { human: 'the board reads well' }] },
+        { card: 'C3', checks: [{ command: 'bun run test C3' }] },
+      ],
     });
     await session.answer('O11', {
       budget: { minutes: 120 },
@@ -879,7 +885,44 @@ describe('a rapid operational plan', () => {
       byTitle.get('Spike: Fifty cards in one write')?.id ?? 0,
     ]);
     expect(await depsOf('Card C3')).toEqual([byTitle.get('Card C2')?.id ?? 0]);
-    expect(byTitle.get('Card C1')?.exitTest).toBe('bun run test C1');
+    // the checks are rows the hub runs, typed, and the exit test is the hub's rendering of them;
+    // they are no longer free text in the notes, where the worker could edit them
+    const { default: TaskCheck } = await import('../database/models/TaskCheck');
+    const checksOf = async (title: string) =>
+      (
+        await TaskCheck.findAll({
+          where: { taskId: byTitle.get(title)?.id ?? 0 },
+          order: [['id', 'ASC']],
+        })
+      ).map(({ kind, run, what, setByKind, setByAgentId }) => ({
+        kind,
+        run,
+        what,
+        setByKind,
+        setByAgentId,
+      }));
+    expect(await checksOf('Card C2')).toEqual([
+      {
+        kind: 'command',
+        run: 'bun run test C2',
+        what: null,
+        setByKind: 'agent',
+        setByAgentId: plannerId,
+      },
+      {
+        kind: 'human',
+        run: null,
+        what: 'the board reads well',
+        setByKind: 'agent',
+        setByAgentId: plannerId,
+      },
+    ]);
+    expect(byTitle.get('Card C1')?.exitTest).toBe('- run: bun run test C1');
+    expect(byTitle.get('Card C2')?.exitTest).toBe(
+      '- run: bun run test C2\n- look: the board reads well',
+    );
+    expect(byTitle.get('Card C1')?.notes).not.toContain('bun run test C1');
+    expect(byTitle.get('Card C1')?.highRisk).toBe(false);
     expect(byTitle.get('Card C2')?.assignedAgentId).toBeNull();
     // the cards that wait are the hub's to queue once what they wait on is done (board-moves.test.ts)
     expect(byTitle.get('Card C1')?.queueWhenReady).toBe(true);
