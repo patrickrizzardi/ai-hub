@@ -30,8 +30,6 @@ let accountId: number;
 
 beforeAll(async () => {
   db = await startScratchDatabase();
-  const { migrate } = await import('../database/migrate');
-  await migrate();
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'r@test.local', password: 'unused', name: 'R' });
@@ -42,11 +40,11 @@ beforeAll(async () => {
   turns = await import('../modules/sessions/turns');
   runLog = await import('../modules/sessions/runLog');
   execute = await import('../modules/claude/execute');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 const newSession = async (): Promise<string> => {
   const id = crypto.randomUUID();

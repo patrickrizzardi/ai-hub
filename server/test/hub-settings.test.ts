@@ -14,11 +14,11 @@ let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness();
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
 afterEach(() => {
   delete Bun.env['HUB_TASK_DEPENDENCY_GATE'];

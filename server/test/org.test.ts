@@ -15,11 +15,11 @@ beforeAll(async () => {
   // a token count stand-in: the real meter boots the CLI on the first agent created, over a second
   h = await startHarness({ measureTokens: async (texts) => texts.map((text) => text.length) });
   await seedWorlds();
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
 // Agents made in one insert, for a test that is not about the agent routes.
 const newAgents = async (user: number, names: Array<string>): Promise<Array<number>> => {

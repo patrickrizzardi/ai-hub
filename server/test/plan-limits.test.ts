@@ -13,11 +13,11 @@ let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness();
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
 const report = (sevenDay: number): Record<string, unknown> => ({
   status: 'allowed',

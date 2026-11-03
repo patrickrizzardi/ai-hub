@@ -19,18 +19,16 @@ let userId: number;
 
 beforeAll(async () => {
   db = await startScratchDatabase();
-  const { migrate } = await import('../database/migrate');
-  await migrate();
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'u@test.local', password: 'unused', name: 'U' });
   userId = user.id;
   accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 const newSession = async (): Promise<string> => {
   const { default: Session } = await import('../database/models/Session');

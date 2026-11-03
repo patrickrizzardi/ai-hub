@@ -16,7 +16,7 @@ import type { Harness } from './harness';
  * The task board's endpoints through the real HTTP layer and a real database (transport/http/
  * board.ts, modules/board/). Medium tier: one test per contract of an endpoint group, answers checked
  * against the shared schemas, the data they read seeded once in beforeAll. The move engine's edges are in board-moves.test.ts. Run with the compose stack up:
- * see harness.ts. The setup hooks carry the timeouts every harness file's do (see board-moves.test.ts).
+ * see harness.ts.
  */
 
 type TaskView = v.InferOutput<typeof TaskViewSchema>;
@@ -116,48 +116,60 @@ beforeAll(async () => {
     measureHubToolTokens: async () => Promise.resolve(1),
   });
   const { default: Project } = await import('../database/models/Project');
-  const boardUser = await h.newUser();
-  const project = await Project.create({ userId: boardUser, name: 'p', workspacePath: '/w' });
-  const agentId = await makeAgent(boardUser, 'Coder');
-  const dependency = await newCard(boardUser, 'first');
-  await h.api(boardUser, 'POST', `${api}/tasks`, {
-    title: 'second',
-    projectId: project.id,
-    assignedAgentId: agentId,
-    dependsOn: [dependency.id],
-  });
-  await h.api(boardUser, 'POST', `${api}/tasks/${dependency.id}/todos`, { text: 'step' });
-  await h.api(boardUser, 'POST', `${api}/plans`, { title: 'plan', projectId: project.id });
-
-  const waitingUser = await h.newUser();
-  const other = await h.newUser();
-  await blockOn(waitingUser, 'older ask', 'patrick');
-  leadAsker = await leadBlocksOnPatrick(waitingUser);
-  await blockOn(waitingUser, 'lead ask', 'lead');
-  await blockOn(other, 'not mine', 'patrick');
-  await blockOn(waitingUser, 'newer ask', 'patrick');
-
-  const owner = await h.newUser();
-  const ownerTask = await newCard(owner, 'mine');
-  const todo = await h.api(owner, 'POST', `${api}/tasks/${ownerTask.id}/todos`, { text: 't' });
-  const plan = await h.api(owner, 'POST', `${api}/plans`, { title: 'p' });
+  const [boardUser, waitingUser, other, owner, stranger] = await Promise.all([
+    h.newUser(),
+    h.newUser(),
+    h.newUser(),
+    h.newUser(),
+    h.newUser(),
+  ]);
+  // the users' worlds share nothing, so they are built side by side; each one's own order is kept
+  const [board, , , mine] = await Promise.all([
+    (async () => {
+      const project = await Project.create({ userId: boardUser, name: 'p', workspacePath: '/w' });
+      const agentId = await makeAgent(boardUser, 'Coder');
+      const dependency = await newCard(boardUser, 'first');
+      await h.api(boardUser, 'POST', `${api}/tasks`, {
+        title: 'second',
+        projectId: project.id,
+        assignedAgentId: agentId,
+        dependsOn: [dependency.id],
+      });
+      await h.api(boardUser, 'POST', `${api}/tasks/${dependency.id}/todos`, { text: 'step' });
+      await h.api(boardUser, 'POST', `${api}/plans`, { title: 'plan', projectId: project.id });
+      return { project, agentId, dependency };
+    })(),
+    (async () => {
+      await blockOn(waitingUser, 'older ask', 'patrick');
+      leadAsker = await leadBlocksOnPatrick(waitingUser);
+      await blockOn(waitingUser, 'lead ask', 'lead');
+      await blockOn(waitingUser, 'newer ask', 'patrick');
+    })(),
+    blockOn(other, 'not mine', 'patrick'),
+    (async () => {
+      const ownerTask = await newCard(owner, 'mine');
+      const todo = await h.api(owner, 'POST', `${api}/tasks/${ownerTask.id}/todos`, { text: 't' });
+      const plan = await h.api(owner, 'POST', `${api}/plans`, { title: 'p' });
+      return { ownerTask, todo, plan };
+    })(),
+  ]);
   seed = {
     boardUser,
-    projectId: project.id,
-    agentId,
-    dependencyId: dependency.id,
+    projectId: board.project.id,
+    agentId: board.agentId,
+    dependencyId: board.dependency.id,
     waitingUser,
     owner,
-    stranger: await h.newUser(),
-    ownerTask: ownerTask.id,
-    ownerTodo: todo.json.id as number,
-    ownerPlan: plan.json.id as number,
+    stranger,
+    ownerTask: mine.ownerTask.id,
+    ownerTodo: mine.todo.json.id as number,
+    ownerPlan: mine.plan.json.id as number,
   };
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
 describe('GET /board', () => {
   // Bug caught: the board answering a task without dependsOn or its agent's name.

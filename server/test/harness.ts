@@ -12,15 +12,22 @@ import type {
   measureTokens,
 } from '../modules/claude/tokenMeter';
 import type { RulePicker } from '../modules/relevance/picker';
-import { adminQuery } from '../database/admin';
+import { isScratchName } from './template-database';
 
 /*
  * The test target for the HTTP layer: everything a test of an endpoint needs, built once so the
  * next resource reuses it instead of inventing its own.
  *
  * What it starts, per test file:
- *  - a scratch database on the compose Postgres (the one the app uses), migrated with the real
- *    migrations and dropped afterwards, so queries, constraints and transactions are the real ones;
+ *  - a scratch database on the compose Postgres (the one the app uses), copied from the migrated
+ *    template database (template-database.ts), so queries, constraints and
+ *    transactions are the real ones. The migrations run once per set of migrations, in the bun test
+ *    preload (preload.ts, from bunfig.toml), before any file's hooks start; a file's own setup is a
+ *    CREATE DATABASE ... TEMPLATE, a file copy, which is what keeps it inside the suite's 1 second
+ *    limit. The preload makes the copy before the file loads and connects the models to it. A file's
+ *    stop closes its connections but does not drop the database (DROP DATABASE forces a checkpoint,
+ *    too slow for a hook): the preload sweeps the databases of earlier runs. The database is already
+ *    migrated: a test does not run migrate itself;
  *  - the real app (transport/app.ts) listening on a random port, so a request goes through the
  *    real HTTP layer, hooks, error mapping and rate-limiter wiring. The rate limiter keeps its
  *    counters in the compose Dragonfly, so that service must be up too;
@@ -28,7 +35,8 @@ import { adminQuery } from '../database/admin';
  *  - two things replaced, both ours and both seams a test cannot reach any other way: the sign-in
  *    stub and the git runner (modules/git/git.ts) the projects module calls (see below).
  *
- * Run it where the compose network is: `docker compose run --rm server bun test <file>`. A file
+ * Run it where the compose network is: `docker compose run --rm server bun run test` (a single file:
+ * `bun test <file>`, which loads the same preload). A file
  * that uses the harness must run in its own module registry, which `bun test --parallel` (the
  * package.json test script) and a run of a single file both give; two harness files in one
  * non-isolated process would share the first file's database connection.
@@ -51,20 +59,22 @@ import { adminQuery } from '../database/admin';
  * picks, how long it takes and whether it fails, and spends nothing. What the hub does with a pick
  * (the timeout, the record, the appended text, the usage row) stays the real code.
  *
- * The token seam, optional: with `measureTokens` given, the measureTokens the token counts are
- * taken with (modules/claude/tokenMeter.ts) is that function instead. The real one boots the CLI
- * and asks Anthropic's token-count endpoint, which a test cannot reach; everything that decides
- * what text is measured and where its count is stored stays the real code. `measureHubToolTokens`
- * replaces the measurement of the hub's own tools the same way, for the same reason, and
- * `measureToolTokens` that of an agent's built-in tool schemas.
+ * The token seam: the measureTokens the token counts are taken with (modules/claude/tokenMeter.ts)
+ * is always replaced. The real one boots a CLI process per measurement and asks Anthropic's
+ * token-count endpoint, which a test cannot reach, and saving an agent or rule starts it in the
+ * background. The stand-in counts one token per character (a tool list counts its length, the hub's
+ * tools one), or is the function a test gives as `measureTokens`; everything that decides what text
+ * is measured and where its count is stored stays the real code. `measureHubToolTokens` replaces
+ * the measurement of the hub's own tools the same way, and `measureToolTokens` that of an agent's
+ * built-in tool schemas.
  *
  * Websockets: WS_ALLOWED_ORIGINS is set to TEST_ORIGIN, and `connect` opens /api/v1/ws as a user
  * with that Origin unless told otherwise; `upgradeStatus` asks for the same upgrade and returns the
  * status it was answered with.
  *
- * startScratchDatabase alone gives a test an empty scratch database and the real Sequelize
- * connection to it, with no migration run and no app (the migration chain test,
- * server/migration-tests/chain.migration.ts, applies the migrations itself).
+ * startScratchDatabase alone gives a test a migrated scratch database and the real Sequelize
+ * connection to it, with no app (the migration chain test, server/migration-tests/chain.migration.ts,
+ * does not use it: it applies the migrations itself, on purpose).
  *
  * The git seam: the `git` the projects module calls (modules/git/git.ts) is built with no options,
  * so it allows only the https transport (the projects schema admits only github.com addresses).
@@ -311,57 +321,34 @@ export interface ScratchDatabase {
   stop: () => Promise<void>;
 }
 
-// Points the models at a scratch database; must run before anything imports them, since they read
-// POSTGRES_DB and the pool size once, at import. Every test file is its own process with its own
-// pool, about 25 at a time against one Postgres, so each pool stays small and holds no idle
-// connection.
-const useDatabase = (databaseName: string): void => {
-  Bun.env['POSTGRES_DB'] = databaseName;
-  Bun.env['DB_POOL_MAX'] = '3';
-  Bun.env['DB_POOL_MIN'] = '0';
-};
-
-// Creates an empty scratch database and points the models at it (see useDatabase).
-const createScratchDatabase = async (): Promise<() => Promise<void>> => {
-  const databaseName = `hub_test_${crypto.randomUUID().replaceAll('-', '')}`;
-  await adminQuery(`CREATE DATABASE "${databaseName}"`);
-  useDatabase(databaseName);
-  return async () => {
-    await adminQuery(`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`);
-  };
-};
-
 /*
- * Refuses to go on when the models are connected to any database but this file's scratch one. That
- * happens when the test file imports, at its top, a module that imports the models: they connect
- * before the scratch database is named, to the app's own database, and the tests would then write
- * their rows there.
+ * Refuses to go on when the models are connected to any database but a scratch one. The preload
+ * (preload.ts) connects them to this file's own before the file loads; they are somewhere else only
+ * when it did not run for this file, and the tests would then write their rows to the app's own
+ * database.
  */
-const assertScratch = async (sequelize: Sequelize, drop: () => Promise<void>): Promise<void> => {
+const assertScratch = (sequelize: Sequelize): void => {
   const connected = sequelize.getDatabaseName();
-  if (connected !== Bun.env['POSTGRES_DB']) {
-    await drop();
+  if (!isScratchName(connected)) {
     throw new Error(
-      `The models are connected to "${connected}", not the scratch database: a static import in the test file loads them too early; import them inside beforeAll instead`,
+      `The models are connected to "${connected}", not a scratch database: the preload (server/test/preload.ts) makes one for a test file that imports './harness', and did not for this file`,
     );
   }
 };
 
 export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   startOnce();
-  const drop = await createScratchDatabase();
   const { sequelize } = await import('../database/models');
-  await assertScratch(sequelize, drop);
+  assertScratch(sequelize);
   return {
     sequelize,
     stop: async () => {
       await sequelize.close();
-      await drop();
     },
   };
 };
 
-// The agent, picker and token seams the caller asked for, and the git seam always (see the header).
+// The agent and picker seams the caller asked for, and the token and git seams always (see the header).
 const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promise<void> => {
   if (options.runner !== undefined) {
     const { runner } = options;
@@ -378,19 +365,20 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
     }));
   }
 
-  if (
-    options.measureTokens !== undefined ||
-    options.measureHubToolTokens !== undefined ||
-    options.measureToolTokens !== undefined
-  ) {
-    const realMeter = await import('../modules/claude/tokenMeter');
-    await mock.module('../modules/claude/tokenMeter', () => ({
-      ...realMeter,
-      measureTokens: options.measureTokens ?? realMeter.measureTokens,
-      measureHubToolTokens: options.measureHubToolTokens ?? realMeter.measureHubToolTokens,
-      measureToolTokens: options.measureToolTokens ?? realMeter.measureToolTokens,
-    }));
-  }
+  // always replaced: saving an agent or rule starts the real meter in the background, and each of
+  // its measurements boots a CLI process, which costs a second of CPU and reaches no network here
+  const realMeter = await import('../modules/claude/tokenMeter');
+  const countCharacters: typeof realMeter.measureTokens = async (texts) =>
+    Promise.resolve(texts.map((text) => text.length));
+  const countTools: typeof realMeter.measureToolTokens = async (tools) =>
+    Promise.resolve(tools.length);
+  const countHubTools: typeof realMeter.measureHubToolTokens = async () => Promise.resolve(1);
+  await mock.module('../modules/claude/tokenMeter', () => ({
+    ...realMeter,
+    measureTokens: options.measureTokens ?? countCharacters,
+    measureHubToolTokens: options.measureHubToolTokens ?? countHubTools,
+    measureToolTokens: options.measureToolTokens ?? countTools,
+  }));
 
   const realGit = await import('../modules/git/git');
   await mock.module('../modules/git/git', () => ({
@@ -412,9 +400,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   await Promise.all([workspaceRoot, outsideRoot, fixtureRoot].map(async (dir) => mkdir(dir)));
   const port = await freePort();
 
-  const dropDatabase = await createScratchDatabase();
-
-  // Before anything imports the models: they read these once, at import.
+  // Before the modules that read these once, at import, load (the models, already loaded by the preload, do not).
   Bun.env['PROJECTS_ROOT'] = workspaceRoot;
   Bun.env['PORT'] = String(port);
   // the limiter is on in the real app; this only keeps a busy test file from tripping it
@@ -446,9 +432,7 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   await replaceSeams(options, fixtureRoot);
 
   const { sequelize } = await import('../database/models');
-  await assertScratch(sequelize, dropDatabase);
-  const { migrate } = await import('../database/migrate');
-  await migrate();
+  assertScratch(sequelize);
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const { createApp } = await import('../transport/app');
@@ -547,7 +531,6 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   const stop: Harness['stop'] = async () => {
     await app.close();
     await sequelize.close();
-    await dropDatabase();
     await rm(scratch, { recursive: true, force: true });
   };
 

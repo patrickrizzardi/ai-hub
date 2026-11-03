@@ -1,4 +1,5 @@
 [test]
-# Registers the DOM globals the client's tests need (client/test-setup.ts). Server tests share the
-# run and never touch them.
-preload = ["./client/test-setup.ts"]
+# client/test-setup.ts registers the DOM globals the client's tests need; server tests share the
+# run and never touch them. server/test/preload.ts builds the migrated template database the
+# server tests' scratch databases are copied from.
+preload = ["./client/test-setup.ts", "./server/test/preload.ts"]

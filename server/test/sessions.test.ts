@@ -213,13 +213,11 @@ beforeAll(async () => {
     measureTokens: fakeMeasureTokens,
     picker: fakePicker,
   });
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
-
-const LIVENESS = 30_000;
+});
 
 // A user with a Claude account, a project and an agent attached to it.
 const setUpUser = async (): Promise<{ user: number; projectId: number; agentId: number }> => {
@@ -314,33 +312,25 @@ const touch = async (
 describe('a path with no route', () => {
   // High tier (authentication). Bug caught: the route map, an unsigned caller told 404 on a
   // made-up path and 401 on a real one, so probing reveals which routes exist.
-  test(
-    'answers 401 unsigned and 404 signed in',
-    async () => {
-      const unsigned = await fetch(`${h.baseUrl}/api/v1/no-such-route`);
-      expect(unsigned.status).toBe(401);
-      const signedIn = await h.api(await h.newUser(), 'GET', '/api/v1/no-such-route');
-      expect(signedIn.status).toBe(404);
-    },
-    LIVENESS,
-  );
+  test('answers 401 unsigned and 404 signed in', async () => {
+    const unsigned = await fetch(`${h.baseUrl}/api/v1/no-such-route`);
+    expect(unsigned.status).toBe(401);
+    const signedIn = await h.api(await h.newUser(), 'GET', '/api/v1/no-such-route');
+    expect(signedIn.status).toBe(404);
+  });
 });
 
 describe('the health route', () => {
   // Medium tier (an endpoint). Bug caught: the check left behind authentication (the compose
   // healthcheck sends no credentials, so the container would be unhealthy forever), or the public
   // list widened to more than the one path, or a body that carries anything beyond ok.
-  test(
-    'answers 200 { ok: true } with no sign-in while the routes beside it stay protected',
-    async () => {
-      const health = await fetch(`${h.baseUrl}/api/v1/health`);
-      expect(health.status).toBe(200);
-      expect(await health.json()).toEqual({ ok: true });
-      expect((await fetch(`${h.baseUrl}/api/v1/sessions`)).status).toBe(401);
-      expect((await fetch(`${h.baseUrl}/api/v1/health/other`)).status).toBe(401);
-    },
-    LIVENESS,
-  );
+  test('answers 200 { ok: true } with no sign-in while the routes beside it stay protected', async () => {
+    const health = await fetch(`${h.baseUrl}/api/v1/health`);
+    expect(health.status).toBe(200);
+    expect(await health.json()).toEqual({ ok: true });
+    expect((await fetch(`${h.baseUrl}/api/v1/sessions`)).status).toBe(401);
+    expect((await fetch(`${h.baseUrl}/api/v1/health/other`)).status).toBe(401);
+  });
 });
 
 describe('opening the session socket', () => {
@@ -352,14 +342,10 @@ describe('opening the session socket', () => {
     ['a lookalike origin', 'signed-in', `${TEST_ORIGIN}.evil.example`, 403],
     ['nobody signed in', 'anonymous', TEST_ORIGIN, 401],
     ['nobody signed in, no origin', 'anonymous', null, 401],
-  ] as const)(
-    'refuses %s',
-    async (_case, who, origin, status) => {
-      const user = await h.newUser();
-      expect(await h.upgradeStatus(who === 'anonymous' ? null : user, { origin })).toBe(status);
-    },
-    LIVENESS,
-  );
+  ] as const)('refuses %s', async (_case, who, origin, status) => {
+    const user = await h.newUser();
+    expect(await h.upgradeStatus(who === 'anonymous' ? null : user, { origin })).toBe(status);
+  });
 
   // Paired with the refusals above: without them these would also pass if nothing could connect.
   // A client with no Origin header (curl, a bot, a backend such as the hub's own test client) is no
@@ -369,58 +355,50 @@ describe('opening the session socket', () => {
   test.each([
     ['a signed-in user from the allowed origin', TEST_ORIGIN],
     ['a signed-in client that sends no Origin header', null],
-  ] as const)(
-    'accepts %s',
-    async (_case, origin) => {
-      const client = await opened(h.connect(await h.newUser(), { origin }));
-      client.send({ type: 'ping' });
-      expect(await client.next((m) => m.type === 'pong')).toEqual({ type: 'pong' });
-      await client.close();
-    },
-    LIVENESS,
-  );
+  ] as const)('accepts %s', async (_case, origin) => {
+    const client = await opened(h.connect(await h.newUser(), { origin }));
+    client.send({ type: 'ping' });
+    expect(await client.next((m) => m.type === 'pong')).toEqual({ type: 'pong' });
+    await client.close();
+  });
 
   // High tier (authentication). Bug caught: a websocket route open to anyone on an app without the
   // requireUser hook (a hook removed, or a route made public), because the helper stopped
   // authenticating on its own. A bare app has no hook, so only the helper can refuse here.
-  test(
-    'a route registered through the helper refuses a caller with no user without the hook',
-    async () => {
-      const { registerWsRoute } = await import('../transport/ws/register');
-      const port = await freePort();
-      const app = new YinzerFlow({
-        port,
-        host: '127.0.0.1',
-        websocket: { allowedOrigins: [TEST_ORIGIN] },
-      });
-      registerWsRoute(app, {
-        path: '/probe',
-        allowedOrigins: [TEST_ORIGIN],
-        handlers: {
-          message: (ws) => {
-            ws.send('{"type":"answered"}');
-          },
+  test('a route registered through the helper refuses a caller with no user without the hook', async () => {
+    const { registerWsRoute } = await import('../transport/ws/register');
+    const port = await freePort();
+    const app = new YinzerFlow({
+      port,
+      host: '127.0.0.1',
+      websocket: { allowedOrigins: [TEST_ORIGIN] },
+    });
+    registerWsRoute(app, {
+      path: '/probe',
+      allowedOrigins: [TEST_ORIGIN],
+      handlers: {
+        message: (ws) => {
+          ws.send('{"type":"answered"}');
         },
-      });
-      await app.listen();
-      try {
-        expect(await upgradeStatus(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN })).toBe(
-          401,
-        );
-        const user = await h.newUser();
-        const signedIn = await opened(
-          openSocket(`ws://127.0.0.1:${port}/probe`, {
-            origin: TEST_ORIGIN,
-            'x-test-user': String(user),
-          }),
-        );
-        await signedIn.close();
-      } finally {
-        await app.close();
-      }
-    },
-    LIVENESS,
-  );
+      },
+    });
+    await app.listen();
+    try {
+      expect(await upgradeStatus(`ws://127.0.0.1:${port}/probe`, { origin: TEST_ORIGIN })).toBe(
+        401,
+      );
+      const user = await h.newUser();
+      const signedIn = await opened(
+        openSocket(`ws://127.0.0.1:${port}/probe`, {
+          origin: TEST_ORIGIN,
+          'x-test-user': String(user),
+        }),
+      );
+      await signedIn.close();
+    } finally {
+      await app.close();
+    }
+  });
 });
 
 describe("one user's session, reached by another", () => {
@@ -435,7 +413,7 @@ describe("one user's session, reached by another", () => {
     aSocket = await opened(h.connect(a.user));
     bSocket = await opened(h.connect(b.user));
     sessionId = await startSession(aSocket, a.agentId, a.projectId);
-  }, LIVENESS);
+  });
 
   afterAll(async () => {
     await Promise.all([aSocket.close(), bSocket.close()]);
@@ -467,136 +445,120 @@ describe("one user's session, reached by another", () => {
       () => ({ type: 'send', agentId: b.agentId, projectId: a.projectId, text: 'hi' }),
       'No such project for this agent',
     ],
-  ])(
-    'B cannot %s',
-    async (_case, message, refusal) => {
-      const runs = calls.length;
-      bSocket.send(message());
-      expect(await nextError(bSocket)).toBe(refusal);
-      expect(calls.length).toBe(runs);
-    },
-    LIVENESS,
-  );
+  ])('B cannot %s', async (_case, message, refusal) => {
+    const runs = calls.length;
+    bSocket.send(message());
+    expect(await nextError(bSocket)).toBe(refusal);
+    expect(calls.length).toBe(runs);
+  });
 
   // High tier (authorization). Bug caught: a refused subscribe that still joins the channel, so
   // B receives A's live turn.
-  test(
-    "B receives none of A's events after trying to subscribe",
-    async () => {
-      bSocket.send({ type: 'subscribe', sessionId });
-      await nextError(bSocket);
-      aSocket.send({ type: 'send', sessionId, text: 'again' });
-      await aSocket.next(
-        (m) =>
-          m.type === 'turnEnd' &&
-          aSocket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
-      );
-      // frames to one socket arrive in order, so once the pong is here anything published before it is too
-      bSocket.send({ type: 'ping' });
-      await bSocket.next((m) => m.type === 'pong');
-      expect(bSocket.received.filter((m) => m.sessionId === sessionId)).toEqual([]);
-    },
-    LIVENESS,
-  );
+  test("B receives none of A's events after trying to subscribe", async () => {
+    bSocket.send({ type: 'subscribe', sessionId });
+    await nextError(bSocket);
+    aSocket.send({ type: 'send', sessionId, text: 'again' });
+    await aSocket.next(
+      (m) =>
+        m.type === 'turnEnd' &&
+        aSocket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
+    );
+    // frames to one socket arrive in order, so once the pong is here anything published before it is too
+    bSocket.send({ type: 'ping' });
+    await bSocket.next((m) => m.type === 'pong');
+    expect(bSocket.received.filter((m) => m.sessionId === sessionId)).toEqual([]);
+  });
 
   // High tier (authorization). Bug caught: user A's rule or runbook injected into user B's agent's
   // prompt, A's GLOB rule sent to B's agent when it touches a matching file, or A's RELEVANCE rule
   // in the index B's relevance picker is shown (and so sent with B's message), whether B attaches
   // it through the API or an agent's id list holds it some other way (a loader dropping its userId
   // filter).
-  test(
-    "A's rules and runbooks never reach B's agent",
-    async () => {
-      const rule = await h.api(a.user, 'POST', '/api/v1/rules', {
-        name: 'Secret rule',
-        description: 'd',
-        content: 'secretrule',
-        trigger: { by: 'ALWAYS' },
-      });
-      const globRule = await h.api(a.user, 'POST', '/api/v1/rules', {
-        name: 'Secret glob rule',
-        description: 'd',
-        content: 'secretglob',
-        trigger: { by: 'GLOB', globs: ['**/*.ts'] },
-      });
-      const relevanceRule = await h.api(a.user, 'POST', '/api/v1/rules', {
-        name: 'Secret relevance rule',
-        description: 'Applies when anything at all is asked',
-        content: 'secretrelevance',
-        trigger: { by: 'RELEVANCE' },
-      });
-      const runbook = await h.api(a.user, 'POST', '/api/v1/runbooks', {
-        name: 'Secret runbook',
-        description: 'secretrunbook',
-        content: 'c',
-      });
-      const ruleIds = [
-        rule.json.id as number,
-        globRule.json.id as number,
-        relevanceRule.json.id as number,
-      ];
-      const runbookIds = [runbook.json.id as number];
-      const attach = await h.api(b.user, 'PUT', `/api/v1/agents/${b.agentId}`, {
-        ...agentBody('Helper', [b.projectId]),
-        ruleIds,
-      });
-      expect(attach.status).toBe(404);
+  test("A's rules and runbooks never reach B's agent", async () => {
+    const rule = await h.api(a.user, 'POST', '/api/v1/rules', {
+      name: 'Secret rule',
+      description: 'd',
+      content: 'secretrule',
+      trigger: { by: 'ALWAYS' },
+    });
+    const globRule = await h.api(a.user, 'POST', '/api/v1/rules', {
+      name: 'Secret glob rule',
+      description: 'd',
+      content: 'secretglob',
+      trigger: { by: 'GLOB', globs: ['**/*.ts'] },
+    });
+    const relevanceRule = await h.api(a.user, 'POST', '/api/v1/rules', {
+      name: 'Secret relevance rule',
+      description: 'Applies when anything at all is asked',
+      content: 'secretrelevance',
+      trigger: { by: 'RELEVANCE' },
+    });
+    const runbook = await h.api(a.user, 'POST', '/api/v1/runbooks', {
+      name: 'Secret runbook',
+      description: 'secretrunbook',
+      content: 'c',
+    });
+    const ruleIds = [
+      rule.json.id as number,
+      globRule.json.id as number,
+      relevanceRule.json.id as number,
+    ];
+    const runbookIds = [runbook.json.id as number];
+    const attach = await h.api(b.user, 'PUT', `/api/v1/agents/${b.agentId}`, {
+      ...agentBody('Helper', [b.projectId]),
+      ruleIds,
+    });
+    expect(attach.status).toBe(404);
 
-      const { buildRunOptions } = await import('../modules/sessions/runOptions');
-      const agent = await h.api(b.user, 'GET', `/api/v1/agents/${b.agentId}`);
-      const forged = await buildRunOptions(
-        { ...agent.json, userId: b.user, ruleIds, runbookIds },
-        h.workspaceRoot,
-        't',
-        { hubTools: null, lineContext: [], mode: 'work' },
-      );
-      expect(forged.context).toEqual([]);
-      expect(forged.hooks).toBeUndefined();
-      // the same ids are injected for their owner, so the empty list above is the filter's doing
-      const own = await buildRunOptions(
-        { ...agent.json, userId: a.user, ruleIds, runbookIds },
-        h.workspaceRoot,
-        't',
-        { hubTools: null, lineContext: [], mode: 'work' },
-      );
-      expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
-      expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
+    const { buildRunOptions } = await import('../modules/sessions/runOptions');
+    const agent = await h.api(b.user, 'GET', `/api/v1/agents/${b.agentId}`);
+    const forged = await buildRunOptions(
+      { ...agent.json, userId: b.user, ruleIds, runbookIds },
+      h.workspaceRoot,
+      't',
+      { hubTools: null, lineContext: [], mode: 'work' },
+    );
+    expect(forged.context).toEqual([]);
+    expect(forged.hooks).toBeUndefined();
+    // the same ids are injected for their owner, so the empty list above is the filter's doing
+    const own = await buildRunOptions(
+      { ...agent.json, userId: a.user, ruleIds, runbookIds },
+      h.workspaceRoot,
+      't',
+      { hubTools: null, lineContext: [], mode: 'work' },
+    );
+    expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
+    expect(await touch(own.hooks, sessionId, `${h.workspaceRoot}/x.ts`)).toContain('secretglob');
 
-      const { loadRelevanceRules } = await import('../modules/claude/context/loadContext');
-      expect(
-        await loadRelevanceRules({ userId: b.user, ruleIds, roleIds: [], excludedRuleIds: [] }),
-      ).toEqual([]);
-      expect(
-        (
-          await loadRelevanceRules({ userId: a.user, ruleIds, roleIds: [], excludedRuleIds: [] })
-        ).map((r) => r.content),
-      ).toEqual(['secretrelevance']);
-    },
-    LIVENESS,
-  );
+    const { loadRelevanceRules } = await import('../modules/claude/context/loadContext');
+    expect(
+      await loadRelevanceRules({ userId: b.user, ruleIds, roleIds: [], excludedRuleIds: [] }),
+    ).toEqual([]);
+    expect(
+      (await loadRelevanceRules({ userId: a.user, ruleIds, roleIds: [], excludedRuleIds: [] })).map(
+        (r) => r.content,
+      ),
+    ).toEqual(['secretrelevance']);
+  });
 
   // High tier (authorization). Bug caught: REST reading or listing another user's session, its
   // children, tree or runs, or answering in a way that tells a probe the id exists.
-  test(
-    "B cannot read or list A's session over REST",
-    async () => {
-      const theirs = await h.api(b.user, 'GET', `/api/v1/sessions/${sessionId}`);
-      const missing = await h.api(b.user, 'GET', `/api/v1/sessions/${crypto.randomUUID()}`);
-      expect(theirs.status).toBe(404);
-      expect(theirs.json).toEqual(missing.json);
-      const list = await h.api(b.user, 'GET', '/api/v1/sessions');
-      expect(list.status).toBe(200);
-      expect(list.json).toEqual([]);
-      expect((await h.api(b.user, 'GET', '/api/v1/sessions?topLevel=true')).json).toEqual([]);
-      for (const part of ['children', 'tree', 'runs']) {
-        const path = `/api/v1/sessions/${sessionId}/${part}`;
-        expect((await h.api(b.user, 'GET', path)).status).toBe(404);
-        expect((await h.api(a.user, 'GET', path)).status).toBe(200);
-      }
-      expect((await h.api(a.user, 'GET', `/api/v1/sessions/${sessionId}`)).status).toBe(200);
-    },
-    LIVENESS,
-  );
+  test("B cannot read or list A's session over REST", async () => {
+    const theirs = await h.api(b.user, 'GET', `/api/v1/sessions/${sessionId}`);
+    const missing = await h.api(b.user, 'GET', `/api/v1/sessions/${crypto.randomUUID()}`);
+    expect(theirs.status).toBe(404);
+    expect(theirs.json).toEqual(missing.json);
+    const list = await h.api(b.user, 'GET', '/api/v1/sessions');
+    expect(list.status).toBe(200);
+    expect(list.json).toEqual([]);
+    expect((await h.api(b.user, 'GET', '/api/v1/sessions?topLevel=true')).json).toEqual([]);
+    for (const part of ['children', 'tree', 'runs']) {
+      const path = `/api/v1/sessions/${sessionId}/${part}`;
+      expect((await h.api(b.user, 'GET', path)).status).toBe(404);
+      expect((await h.api(a.user, 'GET', path)).status).toBe(200);
+    }
+    expect((await h.api(a.user, 'GET', `/api/v1/sessions/${sessionId}`)).status).toBe(200);
+  });
 });
 
 describe('the launch checks', () => {
@@ -607,41 +569,37 @@ describe('the launch checks', () => {
     ['a project not attached to the agent', 'unattached'],
     ['a resume after the project was detached', 'detached'],
     ['a resume after the agent was deleted', 'deleted'],
-  ] as const)(
-    'refuses %s',
-    async (_case, kind) => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      try {
-        let message: object;
-        let refusal: string;
-        if (kind === 'unattached') {
-          const other = await h.api(u.user, 'POST', '/api/v1/projects', { name: 'Other' });
-          message = { type: 'send', agentId: u.agentId, projectId: other.json.id, text: 'hi' };
-          refusal = 'No such project for this agent';
-        } else {
-          const sessionId = await startSession(socket, u.agentId, u.projectId);
-          const change =
-            kind === 'detached'
-              ? await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, agentBody('Helper', []))
-              : await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
-          expect(change.status).toBeLessThan(300);
-          message = { type: 'send', sessionId, text: 'still there?' };
-          refusal =
-            kind === 'detached'
-              ? 'No such project for this agent'
-              : "This session's agent or project no longer exists";
-        }
-        const runs = calls.length;
-        socket.send(message);
-        expect(await nextError(socket)).toBe(refusal);
-        expect(calls.length).toBe(runs);
-      } finally {
-        await socket.close();
+  ] as const)('refuses %s', async (_case, kind) => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    try {
+      let message: object;
+      let refusal: string;
+      if (kind === 'unattached') {
+        const other = await h.api(u.user, 'POST', '/api/v1/projects', { name: 'Other' });
+        message = { type: 'send', agentId: u.agentId, projectId: other.json.id, text: 'hi' };
+        refusal = 'No such project for this agent';
+      } else {
+        const sessionId = await startSession(socket, u.agentId, u.projectId);
+        const change =
+          kind === 'detached'
+            ? await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, agentBody('Helper', []))
+            : await h.api(u.user, 'DELETE', `/api/v1/agents/${u.agentId}`);
+        expect(change.status).toBeLessThan(300);
+        message = { type: 'send', sessionId, text: 'still there?' };
+        refusal =
+          kind === 'detached'
+            ? 'No such project for this agent'
+            : "This session's agent or project no longer exists";
       }
-    },
-    LIVENESS,
-  );
+      const runs = calls.length;
+      socket.send(message);
+      expect(await nextError(socket)).toBe(refusal);
+      expect(calls.length).toBe(runs);
+    } finally {
+      await socket.close();
+    }
+  });
 });
 
 describe('a conversation over the session socket', () => {
@@ -651,54 +609,50 @@ describe('a conversation over the session socket', () => {
   // another folder or under another title, instead of resuming, or a turn run with no title, which
   // makes the CLI spend an API call of its own on one every turn; a new session's send answered
   // with no `sent` naming the session it created, or after the session's first event.
-  test(
-    'streams a turn in order, then resumes the same session in the same agent and project',
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      const sessionId = await startSession(socket, u.agentId, u.projectId);
-      expect(socket.received.filter((m) => m.sessionId === sessionId)).toEqual([
-        { type: 'sent', sessionId, id: expect.any(String) },
-        ...stubEvents(sessionId).map((event) =>
-          event.type === 'turnEnd' ? { ...event, resultUuid: expect.any(String) } : event,
-        ),
-      ]);
+  test('streams a turn in order, then resumes the same session in the same agent and project', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    const sessionId = await startSession(socket, u.agentId, u.projectId);
+    expect(socket.received.filter((m) => m.sessionId === sessionId)).toEqual([
+      { type: 'sent', sessionId, id: expect.any(String) },
+      ...stubEvents(sessionId).map((event) =>
+        event.type === 'turnEnd' ? { ...event, resultUuid: expect.any(String) } : event,
+      ),
+    ]);
 
-      socket.send({ type: 'send', sessionId, text: 'and again' });
-      await socket.next(
-        (m) =>
-          m.type === 'turnEnd' &&
-          socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
-      );
+    socket.send({ type: 'send', sessionId, text: 'and again' });
+    await socket.next(
+      (m) =>
+        m.type === 'turnEnd' &&
+        socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
+    );
 
-      const [first, second] = calls.filter((c) => c.session.id === sessionId);
-      expect(first?.session.resume).toBe(false);
-      expect(second?.session.resume).toBe(true);
-      expect(second?.prompt).toBe('and again');
-      expect(second?.session.accountId).toBe(first?.session.accountId);
-      expect(second?.options).toEqual(first?.options);
-      // an agent with no runbooks is sent its definition and no runbooks section
-      expect(first?.options).toMatchObject({
-        model: 'haiku',
-        effort: 'low',
-        tools: ['Read'],
-        systemPrompt: 'You are Helper.',
-        title: 'hello',
-        context: [],
-      });
-      expect(first?.options.cwd.startsWith(h.workspaceRoot)).toBe(true);
+    const [first, second] = calls.filter((c) => c.session.id === sessionId);
+    expect(first?.session.resume).toBe(false);
+    expect(second?.session.resume).toBe(true);
+    expect(second?.prompt).toBe('and again');
+    expect(second?.session.accountId).toBe(first?.session.accountId);
+    expect(second?.options).toEqual(first?.options);
+    // an agent with no runbooks is sent its definition and no runbooks section
+    expect(first?.options).toMatchObject({
+      model: 'haiku',
+      effort: 'low',
+      tools: ['Read'],
+      systemPrompt: 'You are Helper.',
+      title: 'hello',
+      context: [],
+    });
+    expect(first?.options.cwd.startsWith(h.workspaceRoot)).toBe(true);
 
-      const row = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
-      expect(row.json).toMatchObject({
-        id: sessionId,
-        agentId: u.agentId,
-        projectId: u.projectId,
-        title: 'hello',
-      });
-      await socket.close();
-    },
-    LIVENESS,
-  );
+    const row = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+    expect(row.json).toMatchObject({
+      id: sessionId,
+      agentId: u.agentId,
+      projectId: u.projectId,
+      title: 'hello',
+    });
+    await socket.close();
+  });
 });
 
 describe("an agent's live status", () => {
@@ -706,54 +660,50 @@ describe("an agent's live status", () => {
   // that never shows live while its session runs, or stays live after the turn ended, a flip not
   // pushed to the owner's open client (the Live chip and the row's dot go stale), or a list that
   // does not say it.
-  test(
-    'is live while a session has a running turn, idle after, pushed to the owner and listed',
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      const listedLive = async (): Promise<boolean> =>
-        (
-          (await h.api(u.user, 'GET', '/api/v1/agents')).json as Array<{
-            id: number;
-            live: boolean;
-          }>
-        ).find((row) => row.id === u.agentId)?.live ?? false;
-      const isAgentPush =
-        (live: boolean) =>
-        (m: { type: string; kind?: string; row?: { id: number; live: boolean } }) =>
-          m.type === 'rowUpdated' &&
-          m.kind === 'agent' &&
-          m.row?.id === u.agentId &&
-          m.row.live === live;
-      expect(await listedLive()).toBe(false);
+  test('is live while a session has a running turn, idle after, pushed to the owner and listed', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    const listedLive = async (): Promise<boolean> =>
+      (
+        (await h.api(u.user, 'GET', '/api/v1/agents')).json as Array<{
+          id: number;
+          live: boolean;
+        }>
+      ).find((row) => row.id === u.agentId)?.live ?? false;
+    const isAgentPush =
+      (live: boolean) =>
+      (m: { type: string; kind?: string; row?: { id: number; live: boolean } }) =>
+        m.type === 'rowUpdated' &&
+        m.kind === 'agent' &&
+        m.row?.id === u.agentId &&
+        m.row.live === live;
+    expect(await listedLive()).toBe(false);
 
-      const before = calls.length;
-      socket.send({
-        type: 'send',
-        agentId: u.agentId,
-        projectId: u.projectId,
-        text: `${HOLD} live`,
-      });
-      let turn: HeldTurn | undefined = undefined;
-      const deadline = Date.now() + 5000;
-      while (turn === undefined && Date.now() < deadline) {
-        const started = calls.slice(before).find((c) => held.has(c.session.id));
-        turn = started === undefined ? undefined : held.get(started.session.id);
-        await Bun.sleep(10);
-      }
-      if (turn === undefined) throw new Error('the turn never started');
+    const before = calls.length;
+    socket.send({
+      type: 'send',
+      agentId: u.agentId,
+      projectId: u.projectId,
+      text: `${HOLD} live`,
+    });
+    let turn: HeldTurn | undefined = undefined;
+    const deadline = Date.now() + 5000;
+    while (turn === undefined && Date.now() < deadline) {
+      const started = calls.slice(before).find((c) => held.has(c.session.id));
+      turn = started === undefined ? undefined : held.get(started.session.id);
+      await Bun.sleep(10);
+    }
+    if (turn === undefined) throw new Error('the turn never started');
 
-      const went = await socket.next(isAgentPush(true));
-      expect(went.row.promptTokens).toBeGreaterThan(0);
-      expect(await listedLive()).toBe(true);
+    const went = await socket.next(isAgentPush(true));
+    expect(went.row.promptTokens).toBeGreaterThan(0);
+    expect(await listedLive()).toBe(true);
 
-      turn.release();
-      await socket.next(isAgentPush(false));
-      expect(await listedLive()).toBe(false);
-      await socket.close();
-    },
-    LIVENESS,
-  );
+    turn.release();
+    await socket.next(isAgentPush(false));
+    expect(await listedLive()).toBe(false);
+    await socket.close();
+  });
 });
 
 describe("an agent's runbooks and rules in its system prompt", () => {
@@ -845,239 +795,218 @@ describe("an agent's runbooks and rules in its system prompt", () => {
   // cannot see by design, a GLOB or RELEVANCE rule leaking into the prompt, a rules section sent
   // for an agent that has no ALWAYS rule, or a part sent outside its tag (the definition outside
   // agent-definition, the rules in the `rules` tag a relevance rule is appended in).
-  test(
-    'sends the definition, the runbook names by name, then the ALWAYS rules in full by name, nothing else',
-    async () => {
-      const u = await setUpRunbooks();
-      const { options, text } = await promptOf(u);
-      expect(options.systemPrompt).toBe('You are Helper.');
-      const order = [
-        '<agent-definition>\nYou are Helper.\n</agent-definition>',
-        '<runbooks>\nThese are the runbooks you have',
-        'Alpha backups',
-        'How Alpha backups are done',
-        'Zulu deploys',
-        'How Zulu deploys are done',
-        '<always-rules>\nThese rules always apply',
-        'Alpha tone',
-        'Keep a calm tone.\n\nNever use alphaword.',
-        'Zeta replies',
-        'Begin every reply with zetaword.',
-      ].map((needle) => text.indexOf(needle));
-      expect(order.every((at) => at >= 0)).toBe(true);
-      expect(order).toEqual([...order].sort((a, b) => a - b));
-      expect(text).not.toContain('<rules>');
-      expect(text).not.toContain('## Runbooks');
-      for (const absent of [
-        'bodyonly',
-        'Glob rule',
-        'globword',
-        'Relevance rule',
-        'relevantword',
-      ]) {
-        expect(text).not.toContain(absent);
-      }
-      // saved Zulu and Zeta first, so name order is the reverse of the order they were saved in
-      const [zeta, alpha, glob, relevance] = u.ruleIds;
-      expect(options.context).toMatchObject([
-        { source: 'runbookIndex', runbookIds: [...u.runbookIds].reverse() },
-        { source: 'alwaysRules', ruleIds: [alpha, zeta] },
-      ]);
+  test('sends the definition, the runbook names by name, then the ALWAYS rules in full by name, nothing else', async () => {
+    const u = await setUpRunbooks();
+    const { options, text } = await promptOf(u);
+    expect(options.systemPrompt).toBe('You are Helper.');
+    const order = [
+      '<agent-definition>\nYou are Helper.\n</agent-definition>',
+      '<runbooks>\nThese are the runbooks you have',
+      'Alpha backups',
+      'How Alpha backups are done',
+      'Zulu deploys',
+      'How Zulu deploys are done',
+      '<always-rules>\nThese rules always apply',
+      'Alpha tone',
+      'Keep a calm tone.\n\nNever use alphaword.',
+      'Zeta replies',
+      'Begin every reply with zetaword.',
+    ].map((needle) => text.indexOf(needle));
+    expect(order.every((at) => at >= 0)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(text).not.toContain('<rules>');
+    expect(text).not.toContain('## Runbooks');
+    for (const absent of ['bodyonly', 'Glob rule', 'globword', 'Relevance rule', 'relevantword']) {
+      expect(text).not.toContain(absent);
+    }
+    // saved Zulu and Zeta first, so name order is the reverse of the order they were saved in
+    const [zeta, alpha, glob, relevance] = u.ruleIds;
+    expect(options.context).toMatchObject([
+      { source: 'runbookIndex', runbookIds: [...u.runbookIds].reverse() },
+      { source: 'alwaysRules', ruleIds: [alpha, zeta] },
+    ]);
 
-      // the same agent left with only its GLOB and RELEVANCE rules has no rules section at all
-      const onlyTriggered = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-        ...agentBody('Helper', [u.projectId]),
-        runbookIds: u.runbookIds,
-        ruleIds: [glob, relevance],
-      });
-      expect(onlyTriggered.status).toBe(200);
-      const without = await promptOf(u);
-      expect(without.options.context.map((part) => part.source)).toEqual(['runbookIndex']);
-      expect(without.text).not.toContain('<always-rules>');
-      expect(without.text).not.toContain('zetaword');
-      expect(without.text).not.toContain('alphaword');
-    },
-    LIVENESS,
-  );
+    // the same agent left with only its GLOB and RELEVANCE rules has no rules section at all
+    const onlyTriggered = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
+      ...agentBody('Helper', [u.projectId]),
+      runbookIds: u.runbookIds,
+      ruleIds: [glob, relevance],
+    });
+    expect(onlyTriggered.status).toBe(200);
+    const without = await promptOf(u);
+    expect(without.options.context.map((part) => part.source)).toEqual(['runbookIndex']);
+    expect(without.text).not.toContain('<always-rules>');
+    expect(without.text).not.toContain('zetaword');
+    expect(without.text).not.toContain('alphaword');
+  });
 
   // High tier (data integrity between what is stored and what is sent). Bug caught: the count
   // worker measures a runbook's header or an ALWAYS rule as one text and the turn is sent another,
   // so the stored headerTokens or contentTokens silently stops describing what the model receives,
   // or a renamed rule keeps the count of its old name.
-  test(
-    "stores as a runbook's headerTokens and a rule's contentTokens the count of the exact text sent",
-    async () => {
-      const u = await setUpRunbooks();
-      const { measureRow } = await import('../modules/library/tokenCounts');
-      // measureRow measures [header, content]; each entry is the text one count is stored for
-      const measure = async (table: 'rules' | 'runbooks', id: number, which: 0 | 1) => {
-        measured.length = 0;
-        await measureRow(table, id);
-        return measured[which] ?? '';
-      };
-      const headers = new Map<number, string>();
-      for (const id of u.runbookIds) headers.set(id, await measure('runbooks', id, 0));
-      const [zeta, alpha] = u.ruleIds;
-      const always = [alpha ?? 0, zeta ?? 0];
-      const contents = new Map<number, string>();
-      for (const id of always) contents.set(id, await measure('rules', id, 1));
+  test("stores as a runbook's headerTokens and a rule's contentTokens the count of the exact text sent", async () => {
+    const u = await setUpRunbooks();
+    const { measureRow } = await import('../modules/library/tokenCounts');
+    // measureRow measures [header, content]; each entry is the text one count is stored for
+    const measure = async (table: 'rules' | 'runbooks', id: number, which: 0 | 1) => {
+      measured.length = 0;
+      await measureRow(table, id);
+      return measured[which] ?? '';
+    };
+    const headers = new Map<number, string>();
+    for (const id of u.runbookIds) headers.set(id, await measure('runbooks', id, 0));
+    const [zeta, alpha] = u.ruleIds;
+    const always = [alpha ?? 0, zeta ?? 0];
+    const contents = new Map<number, string>();
+    for (const id of always) contents.set(id, await measure('rules', id, 1));
 
-      const { options, text } = await promptOf(u);
-      const sentLines = text.split('\n');
-      for (const id of u.runbookIds) {
-        const header = headers.get(id) ?? '';
-        expect(sentLines).toContain(header);
-        const stored = await h.api(u.user, 'GET', `/api/v1/runbooks/${id}`);
-        expect(stored.json.headerTokens).toBe(fakeCount(header));
-      }
-      // the rules section is its introduction, then exactly the measured texts, in the order sent
-      const rulesPart = options.context.find((part) => part.source === 'alwaysRules');
-      expect(
-        rulesPart?.text.endsWith(
-          `${always.map((id) => contents.get(id)).join('\n\n')}\n</always-rules>`,
-        ),
-      ).toBe(true);
-      for (const id of always) {
-        const stored = await h.api(u.user, 'GET', `/api/v1/rules/${id}`);
-        expect(stored.json.contentTokens).toBe(fakeCount(contents.get(id) ?? ''));
-      }
+    const { options, text } = await promptOf(u);
+    const sentLines = text.split('\n');
+    for (const id of u.runbookIds) {
+      const header = headers.get(id) ?? '';
+      expect(sentLines).toContain(header);
+      const stored = await h.api(u.user, 'GET', `/api/v1/runbooks/${id}`);
+      expect(stored.json.headerTokens).toBe(fakeCount(header));
+    }
+    // the rules section is its introduction, then exactly the measured texts, in the order sent
+    const rulesPart = options.context.find((part) => part.source === 'alwaysRules');
+    expect(
+      rulesPart?.text.endsWith(
+        `${always.map((id) => contents.get(id)).join('\n\n')}\n</always-rules>`,
+      ),
+    ).toBe(true);
+    for (const id of always) {
+      const stored = await h.api(u.user, 'GET', `/api/v1/rules/${id}`);
+      expect(stored.json.contentTokens).toBe(fakeCount(contents.get(id) ?? ''));
+    }
 
-      // a rename changes the text sent, so the stored count is dropped and measured on the new one
-      const renamed = await h.api(u.user, 'PUT', `/api/v1/rules/${zeta}`, {
-        ...ruleBodies[0],
-        roleIds: [],
-        name: 'Zeta replies renamed',
-        description: 'About Zeta replies',
-      });
-      expect(renamed.json.contentTokens).toBeNull();
-      const remeasured = await measure('rules', zeta ?? 0, 1);
-      expect((await promptOf(u)).text).toContain(remeasured);
-      const stored = await h.api(u.user, 'GET', `/api/v1/rules/${zeta}`);
-      expect(stored.json.contentTokens).toBe(fakeCount(remeasured));
-    },
-    LIVENESS,
-  );
+    // a rename changes the text sent, so the stored count is dropped and measured on the new one
+    const renamed = await h.api(u.user, 'PUT', `/api/v1/rules/${zeta}`, {
+      ...ruleBodies[0],
+      roleIds: [],
+      name: 'Zeta replies renamed',
+      description: 'About Zeta replies',
+    });
+    expect(renamed.json.contentTokens).toBeNull();
+    const remeasured = await measure('rules', zeta ?? 0, 1);
+    expect((await promptOf(u)).text).toContain(remeasured);
+    const stored = await h.api(u.user, 'GET', `/api/v1/rules/${zeta}`);
+    expect(stored.json.contentTokens).toBe(fakeCount(remeasured));
+  });
 
   // Medium tier (the agent GET). Bug caught: the breakdown drifting from what a turn is sent: a
   // part the turn sends missing from it or out of order, an ALWAYS rule counted at less than its
   // full content, a runbook counted with its body, a GLOB or RELEVANCE rule counted up front, or a
   // total that is not the sum of its items.
-  test(
-    "the agent's GET lists what a turn sends in order, with a total that is the sum of the items",
-    async () => {
-      const u = await setUpRunbooks();
-      const { measureMissing } = await import('../modules/library/tokenCounts');
-      await measureMissing();
-      const { options } = await promptOf(u);
-      const get = async (): Promise<ContextBreakdown> =>
-        (await h.api(u.user, 'GET', `/api/v1/agents/${u.agentId}`)).json.contextBreakdown;
+  test("the agent's GET lists what a turn sends in order, with a total that is the sum of the items", async () => {
+    const u = await setUpRunbooks();
+    // this test's rows only: measureMissing would measure every row the earlier tests left
+    const { measureAgent, measureRow } = await import('../modules/library/tokenCounts');
+    await measureRow('runbooks', u.runbookIds[0] ?? 0);
+    await measureRow('runbooks', u.runbookIds[1] ?? 0);
+    for (const id of u.ruleIds) await measureRow('rules', id);
+    await measureAgent(u.agentId);
+    const { options } = await promptOf(u);
+    const get = async (): Promise<ContextBreakdown> =>
+      (await h.api(u.user, 'GET', `/api/v1/agents/${u.agentId}`)).json.contextBreakdown;
 
-      const b = await get();
-      expect(b.items.map((item) => item.kind)).toEqual([
-        'tools',
-        'cli',
-        'hub',
-        'agent',
-        'runbooks',
-        'rules',
-        'environment',
-      ]);
-      expect(b.complete).toBe(true);
-      const counts = b.items.map((item) => item.tokens ?? Number.NaN);
-      expect(b.upFrontTokens).toBe(counts.reduce((sum, n) => sum + n, 0));
-      expect(b.items.map((item) => item.runningTokens)).toEqual(
-        counts.map((_n, i) => counts.slice(0, i + 1).reduce((sum, n) => sum + n, 0)),
-      );
+    const b = await get();
+    expect(b.items.map((item) => item.kind)).toEqual([
+      'tools',
+      'cli',
+      'hub',
+      'agent',
+      'runbooks',
+      'rules',
+      'environment',
+    ]);
+    expect(b.complete).toBe(true);
+    const counts = b.items.map((item) => item.tokens ?? Number.NaN);
+    expect(b.upFrontTokens).toBe(counts.reduce((sum, n) => sum + n, 0));
+    expect(b.items.map((item) => item.runningTokens)).toEqual(
+      counts.map((_n, i) => counts.slice(0, i + 1).reduce((sum, n) => sum + n, 0)),
+    );
 
-      // the entries are the very parts the dispatched turn was given, in the same order
-      const entryIds = (kind: string): Array<number> =>
-        (b.items.find((item) => item.kind === kind)?.entries ?? []).map((entry) => entry.id);
-      expect(options.context).toMatchObject([
-        { source: 'runbookIndex', runbookIds: entryIds('runbooks') },
-        { source: 'alwaysRules', ruleIds: entryIds('rules') },
-      ]);
-      // an ALWAYS rule is counted in full, a runbook by its header line alone
-      const [zeta, alpha, glob, relevance] = ruleBodies;
-      expect(b.items.find((item) => item.kind === 'rules')?.entries?.map((e) => e.tokens)).toEqual([
-        fakeCount(renderRule(alpha ?? ruleBodies[0]!)),
-        fakeCount(renderRule(zeta ?? ruleBodies[0]!)),
-      ]);
-      expect(
-        b.items.find((item) => item.kind === 'runbooks')?.entries?.map((e) => e.tokens),
-      ).toEqual(
-        ['Alpha backups', 'Zulu deploys'].map((name) =>
-          fakeCount(renderHeader({ name, description: `How ${name} are done` })),
-        ),
-      );
+    // the entries are the very parts the dispatched turn was given, in the same order
+    const entryIds = (kind: string): Array<number> =>
+      (b.items.find((item) => item.kind === kind)?.entries ?? []).map((entry) => entry.id);
+    expect(options.context).toMatchObject([
+      { source: 'runbookIndex', runbookIds: entryIds('runbooks') },
+      { source: 'alwaysRules', ruleIds: entryIds('rules') },
+    ]);
+    // an ALWAYS rule is counted in full, a runbook by its header line alone
+    const [zeta, alpha, glob, relevance] = ruleBodies;
+    expect(b.items.find((item) => item.kind === 'rules')?.entries?.map((e) => e.tokens)).toEqual([
+      fakeCount(renderRule(alpha ?? ruleBodies[0]!)),
+      fakeCount(renderRule(zeta ?? ruleBodies[0]!)),
+    ]);
+    expect(b.items.find((item) => item.kind === 'runbooks')?.entries?.map((e) => e.tokens)).toEqual(
+      ['Alpha backups', 'Zulu deploys'].map((name) =>
+        fakeCount(renderHeader({ name, description: `How ${name} are done` })),
+      ),
+    );
 
-      // the GLOB and RELEVANCE rules are on demand, and add nothing to the total up front
-      expect(
-        b.onDemand.rules.map(({ name, trigger, globs }) => ({ name, trigger, globs })),
-      ).toEqual([
-        { name: 'Glob rule', trigger: 'GLOB', globs: ['*.md'] },
-        { name: 'Relevance rule', trigger: 'RELEVANCE', globs: undefined },
-      ]);
-      for (const [rule, onDemand] of [glob, relevance].map(
-        (r, i) => [r, b.onDemand.rules[i]] as const,
-      )) {
-        expect(onDemand?.tokens).toBeGreaterThan(fakeCount(renderRule(rule ?? ruleBodies[0]!)));
-      }
-      expect(b.onDemand.complete).toBe(true);
-      const [zetaId, alphaId] = u.ruleIds;
-      const onlyAlways = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-        ...agentBody('Helper', [u.projectId]),
-        runbookIds: u.runbookIds,
-        ruleIds: [zetaId, alphaId],
-      });
-      expect(onlyAlways.status).toBe(200);
-      const without = await get();
-      expect(without.onDemand.rules).toEqual([]);
-      expect(without.upFrontTokens).toBe(b.upFrontTokens);
+    // the GLOB and RELEVANCE rules are on demand, and add nothing to the total up front
+    expect(b.onDemand.rules.map(({ name, trigger, globs }) => ({ name, trigger, globs }))).toEqual([
+      { name: 'Glob rule', trigger: 'GLOB', globs: ['*.md'] },
+      { name: 'Relevance rule', trigger: 'RELEVANCE', globs: undefined },
+    ]);
+    for (const [rule, onDemand] of [glob, relevance].map(
+      (r, i) => [r, b.onDemand.rules[i]] as const,
+    )) {
+      expect(onDemand?.tokens).toBeGreaterThan(fakeCount(renderRule(rule ?? ruleBodies[0]!)));
+    }
+    expect(b.onDemand.complete).toBe(true);
+    const [zetaId, alphaId] = u.ruleIds;
+    const onlyAlways = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
+      ...agentBody('Helper', [u.projectId]),
+      runbookIds: u.runbookIds,
+      ruleIds: [zetaId, alphaId],
+    });
+    expect(onlyAlways.status).toBe(200);
+    const without = await get();
+    expect(without.onDemand.rules).toEqual([]);
+    expect(without.upFrontTokens).toBe(b.upFrontTokens);
 
-      // computed on read: the list leaves it out
-      const list = await h.api(u.user, 'GET', '/api/v1/agents');
-      expect(list.json[0]).not.toHaveProperty('contextBreakdown');
-    },
-    LIVENESS,
-  );
+    // computed on read: the list leaves it out
+    const list = await h.api(u.user, 'GET', '/api/v1/agents');
+    expect(list.json[0]).not.toHaveProperty('contextBreakdown');
+  });
 
   // Medium tier (the agent GET). Bug caught: a count not measured yet reported as 0, so an agent
   // whose rule has not been measured looks smaller than it is and nothing says the total is short.
-  test(
-    'a count not measured yet is reported pending and the total says it is incomplete',
-    async () => {
-      const u = await setUpUser();
-      const rule = await h.api(u.user, 'POST', '/api/v1/rules', {
-        name: 'Fresh rule',
-        description: 'd',
-        content: 'Just saved.',
-        trigger: { by: 'ALWAYS' },
-      });
-      const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
-        ...agentBody('Helper', [u.projectId]),
-        ruleIds: [rule.json.id],
-      });
-      expect(saved.status).toBe(200);
-      const get = async (): Promise<ContextBreakdown> =>
-        (await h.api(u.user, 'GET', `/api/v1/agents/${u.agentId}`)).json.contextBreakdown;
+  test('a count not measured yet is reported pending and the total says it is incomplete', async () => {
+    const u = await setUpUser();
+    const rule = await h.api(u.user, 'POST', '/api/v1/rules', {
+      name: 'Fresh rule',
+      description: 'd',
+      content: 'Just saved.',
+      trigger: { by: 'ALWAYS' },
+    });
+    const saved = await h.api(u.user, 'PUT', `/api/v1/agents/${u.agentId}`, {
+      ...agentBody('Helper', [u.projectId]),
+      ruleIds: [rule.json.id],
+    });
+    expect(saved.status).toBe(200);
+    const get = async (): Promise<ContextBreakdown> =>
+      (await h.api(u.user, 'GET', `/api/v1/agents/${u.agentId}`)).json.contextBreakdown;
 
-      const pending = await get();
-      expect(pending.complete).toBe(false);
-      const rules = pending.items.find((item) => item.kind === 'rules');
-      expect(rules?.tokens).toBeNull();
-      expect(rules?.entries?.[0]?.tokens).toBeNull();
-      // a pending item adds nothing to the total, which is then the measured items only
-      const known = pending.items.reduce((sum, item) => sum + (item.tokens ?? 0), 0);
-      expect(pending.upFrontTokens).toBe(known);
+    const pending = await get();
+    expect(pending.complete).toBe(false);
+    const rules = pending.items.find((item) => item.kind === 'rules');
+    expect(rules?.tokens).toBeNull();
+    expect(rules?.entries?.[0]?.tokens).toBeNull();
+    // a pending item adds nothing to the total, which is then the measured items only
+    const known = pending.items.reduce((sum, item) => sum + (item.tokens ?? 0), 0);
+    expect(pending.upFrontTokens).toBe(known);
 
-      const { measureMissing } = await import('../modules/library/tokenCounts');
-      await measureMissing();
-      const measured = await get();
-      expect(measured.complete).toBe(true);
-      expect(measured.items.find((item) => item.kind === 'rules')?.tokens).toBeGreaterThan(0);
-    },
-    LIVENESS,
-  );
+    const { measureAgent, measureRow } = await import('../modules/library/tokenCounts');
+    await measureRow('rules', rule.json.id);
+    await measureAgent(u.agentId);
+    const measured = await get();
+    expect(measured.complete).toBe(true);
+    expect(measured.items.find((item) => item.kind === 'rules')?.tokens).toBeGreaterThan(0);
+  });
 
   // Sends a message into the session and waits for the turn it starts to end.
   const say = async (socket: SocketClient, sessionId: string, text: string): Promise<void> => {
@@ -1094,143 +1023,131 @@ describe("an agent's runbooks and rules in its system prompt", () => {
   // session started never reaching it (the CLI replays the prompt it started with), reaching it on
   // a later message too, missing the item that was detached, or carrying a rule that is not part
   // of the prompt (GLOB and RELEVANCE rules arrive when triggered).
-  test(
-    'an edit to the library reaches a running session on its next message, once',
-    async () => {
-      const u = await setUpRunbooks();
-      const [, alpha, glob, relevance] = u.ruleIds;
-      const [zulu] = u.runbookIds;
-      const socket = await opened(h.connect(u.user));
-      try {
-        const sessionId = await startSession(socket, u.agentId, u.projectId);
-        const saved = async (path: string, body: Record<string, unknown>): Promise<void> => {
-          expect((await h.api(u.user, 'PUT', path, body)).status).toBe(200);
-        };
-        const late = await h.api(u.user, 'POST', '/api/v1/rules', {
-          name: 'Late',
-          description: 'Added after the start',
-          content: 'Answer in haiku.',
-          trigger: { by: 'ALWAYS' },
-        });
-        await saved(`/api/v1/rules/${alpha}`, {
-          ...ruleBodies[1],
-          description: 'About Alpha tone',
-          content: 'A calmer tone.',
-          roleIds: [],
-        });
-        await saved(`/api/v1/runbooks/${zulu}`, {
-          name: 'Zulu deploys',
-          description: 'A new line',
-          content: 'A body nobody is sent',
-          roleIds: [],
-        });
-        await saved(`/api/v1/agents/${u.agentId}`, {
-          ...agentBody('Helper', [u.projectId]),
-          definition: 'You are Helper, edited.',
-          runbookIds: u.runbookIds,
-          // Zeta detached, Late attached; the GLOB and RELEVANCE rules stay
-          ruleIds: [alpha, glob, relevance, late.json.id],
-        });
+  test('an edit to the library reaches a running session on its next message, once', async () => {
+    const u = await setUpRunbooks();
+    const [, alpha, glob, relevance] = u.ruleIds;
+    const [zulu] = u.runbookIds;
+    const socket = await opened(h.connect(u.user));
+    try {
+      const sessionId = await startSession(socket, u.agentId, u.projectId);
+      const saved = async (path: string, body: Record<string, unknown>): Promise<void> => {
+        expect((await h.api(u.user, 'PUT', path, body)).status).toBe(200);
+      };
+      const late = await h.api(u.user, 'POST', '/api/v1/rules', {
+        name: 'Late',
+        description: 'Added after the start',
+        content: 'Answer in haiku.',
+        trigger: { by: 'ALWAYS' },
+      });
+      await saved(`/api/v1/rules/${alpha}`, {
+        ...ruleBodies[1],
+        description: 'About Alpha tone',
+        content: 'A calmer tone.',
+        roleIds: [],
+      });
+      await saved(`/api/v1/runbooks/${zulu}`, {
+        name: 'Zulu deploys',
+        description: 'A new line',
+        content: 'A body nobody is sent',
+        roleIds: [],
+      });
+      await saved(`/api/v1/agents/${u.agentId}`, {
+        ...agentBody('Helper', [u.projectId]),
+        definition: 'You are Helper, edited.',
+        runbookIds: u.runbookIds,
+        // Zeta detached, Late attached; the GLOB and RELEVANCE rules stay
+        ruleIds: [alpha, glob, relevance, late.json.id],
+      });
 
-        await say(socket, sessionId, 'second');
-        await say(socket, sessionId, 'third');
-        const [first, second, third] = receivedBy(sessionId);
-        expect(first).toBe('hello');
-        expect(second?.startsWith('second\n\n<library-update>\n')).toBe(true);
-        expect(second?.endsWith('\n</library-update>')).toBe(true);
-        for (const sent of [
-          'You are Helper, edited.',
-          '### Alpha tone\n\nA calmer tone.',
-          '- **Zulu deploys**: A new line',
-          'New rule "Late":\n### Late\n\nAnswer in haiku.',
-          'No longer apply, ignore them: rule "Zeta replies".',
-        ]) {
-          expect(second).toContain(sent);
-        }
-        // a rule that is not part of the prompt, and an item that did not change, are not sent again
-        expect(second).not.toContain('globword');
-        expect(second).not.toContain('Alpha backups');
-        expect(third).toBe('third');
-      } finally {
-        await socket.close();
+      await say(socket, sessionId, 'second');
+      await say(socket, sessionId, 'third');
+      const [first, second, third] = receivedBy(sessionId);
+      expect(first).toBe('hello');
+      expect(second?.startsWith('second\n\n<library-update>\n')).toBe(true);
+      expect(second?.endsWith('\n</library-update>')).toBe(true);
+      for (const sent of [
+        'You are Helper, edited.',
+        '### Alpha tone\n\nA calmer tone.',
+        '- **Zulu deploys**: A new line',
+        'New rule "Late":\n### Late\n\nAnswer in haiku.',
+        'No longer apply, ignore them: rule "Zeta replies".',
+      ]) {
+        expect(second).toContain(sent);
       }
-    },
-    LIVENESS,
-  );
+      // a rule that is not part of the prompt, and an item that did not change, are not sent again
+      expect(second).not.toContain('globword');
+      expect(second).not.toContain('Alpha backups');
+      expect(third).toBe('third');
+    } finally {
+      await socket.close();
+    }
+  });
 
   // Medium tier (what a running session is served and told of its org chart). Bug caught: the hub
   // tools a session is served, or the text it is told about its lines, staying what they were when
   // it started, or the two disagreeing (a tool with no text about it).
-  test(
-    'a line drawn after a session started grants its hub tools and is told in the next message',
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      try {
-        const sessionId = await startSession(socket, u.agentId, u.projectId);
-        const target = await h.newAgent(u.user, { name: 'Worker', projectIds: [u.projectId] });
-        const from = await h.newSeat(u.user, u.agentId);
-        await h.newLine(u.user, from, await h.newSeat(u.user, target), 'delegate');
+  test('a line drawn after a session started grants its hub tools and is told in the next message', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    try {
+      const sessionId = await startSession(socket, u.agentId, u.projectId);
+      const target = await h.newAgent(u.user, { name: 'Worker', projectIds: [u.projectId] });
+      const from = await h.newSeat(u.user, u.agentId);
+      await h.newLine(u.user, from, await h.newSeat(u.user, target), 'delegate');
 
-        await say(socket, sessionId, 'second');
-        const second = calls.filter((call) => call.session.id === sessionId).at(-1);
-        expect(second?.options.tools).toContain('mcp__hub__dispatch_agent');
-        expect(receivedBy(sessionId).at(-1)).toContain(`Worker (agentId ${target})`);
-        const { default: Session } = await import('../database/models/Session');
-        expect((await Session.findByPk(sessionId))?.grantedHubTools).toContain(
-          'mcp__hub__dispatch_agent',
-        );
-      } finally {
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+      await say(socket, sessionId, 'second');
+      const second = calls.filter((call) => call.session.id === sessionId).at(-1);
+      expect(second?.options.tools).toContain('mcp__hub__dispatch_agent');
+      expect(receivedBy(sessionId).at(-1)).toContain(`Worker (agentId ${target})`);
+      const { default: Session } = await import('../database/models/Session');
+      expect((await Session.findByPk(sessionId))?.grantedHubTools).toContain(
+        'mcp__hub__dispatch_agent',
+      );
+    } finally {
+      await socket.close();
+    }
+  });
 
   // High tier (data integrity of what the agent is told). Bug caught: two messages racing for one
   // change both carrying it (or neither), a session from before migration 58 given a note for edits
   // it cannot be shown, or a note that never reached the agent staying claimed.
-  test(
-    'one of two racing messages claims a change, a session with no record gets one with no note, and a release gives it back',
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      let sessionId: string;
-      try {
-        sessionId = await startSession(socket, u.agentId, u.projectId);
-      } finally {
-        await socket.close();
-      }
-      const { claimLibrary } = await import('../modules/sessions/libraryDelivery');
-      const { default: Session } = await import('../database/models/Session');
-      const items = (definition: string) =>
-        libraryItems({ definition, rules: [], runbooks: [], lineContext: [] });
-      const told = toDelivered(items('You are Helper.'));
-      const now = items('You are Helper, edited.');
-      const stored = async () => (await Session.findByPk(sessionId))?.deliveredLibrary;
+  test('one of two racing messages claims a change, a session with no record gets one with no note, and a release gives it back', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    let sessionId: string;
+    try {
+      sessionId = await startSession(socket, u.agentId, u.projectId);
+    } finally {
+      await socket.close();
+    }
+    const { claimLibrary } = await import('../modules/sessions/libraryDelivery');
+    const { default: Session } = await import('../database/models/Session');
+    const items = (definition: string) =>
+      libraryItems({ definition, rules: [], runbooks: [], lineContext: [] });
+    const told = toDelivered(items('You are Helper.'));
+    const now = items('You are Helper, edited.');
+    const stored = async () => (await Session.findByPk(sessionId))?.deliveredLibrary;
 
-      await Session.update({ deliveredLibrary: told }, { where: { id: sessionId } });
-      const racing = await Promise.all([
-        claimLibrary(sessionId, told, now),
-        claimLibrary(sessionId, told, now),
-      ]);
-      expect(racing.filter((claim) => claim !== null)).toHaveLength(1);
-      expect(await stored()).toEqual(toDelivered(now));
+    await Session.update({ deliveredLibrary: told }, { where: { id: sessionId } });
+    const racing = await Promise.all([
+      claimLibrary(sessionId, told, now),
+      claimLibrary(sessionId, told, now),
+    ]);
+    expect(racing.filter((claim) => claim !== null)).toHaveLength(1);
+    expect(await stored()).toEqual(toDelivered(now));
 
-      // handing the message over failed: the record goes back, and the next message carries it
-      await racing.find((claim) => claim !== null)?.release();
-      expect(await stored()).toEqual(told);
-      const again = await claimLibrary(sessionId, told, now);
-      expect(again?.note).toContain('You are Helper, edited.');
+    // handing the message over failed: the record goes back, and the next message carries it
+    await racing.find((claim) => claim !== null)?.release();
+    expect(await stored()).toEqual(told);
+    const again = await claimLibrary(sessionId, told, now);
+    expect(again?.note).toContain('You are Helper, edited.');
 
-      // a session with no record: stored as it stands, no note
-      await Session.update({ deliveredLibrary: null }, { where: { id: sessionId } });
-      const legacy = await claimLibrary(sessionId, null, now);
-      expect(legacy?.note).toBeNull();
-      expect(await stored()).toEqual(toDelivered(now));
-    },
-    LIVENESS,
-  );
+    // a session with no record: stored as it stands, no note
+    await Session.update({ deliveredLibrary: null }, { where: { id: sessionId } });
+    const legacy = await claimLibrary(sessionId, null, now);
+    expect(legacy?.note).toBeNull();
+    expect(await stored()).toEqual(toDelivered(now));
+  });
 });
 
 describe('glob-triggered rules', () => {
@@ -1243,7 +1160,7 @@ describe('glob-triggered rules', () => {
   beforeAll(async () => {
     u = await setUpUser();
     socket = await opened(h.connect(u.user));
-  }, LIVENESS);
+  });
 
   afterAll(async () => {
     await socket.close();
@@ -1290,83 +1207,67 @@ describe('glob-triggered rules', () => {
     ['a .ts file outside the project', '/elsewhere/a.ts', false],
     ['a .ts file in a sibling folder sharing the prefix', `${cwd}-other/a.ts`, false],
     ['a .ts path climbing out of the project', `${cwd}/../other/a.ts`, false],
-  ] as const)(
-    'touching %s',
-    async (_case, filePath, sent) => {
-      const rules = await saveRules([
-        {
-          name: `TS ${crypto.randomUUID()}`,
-          content: 'tsword',
-          trigger: { by: 'GLOB', globs: ['**/*.ts'] },
-        },
-      ]);
-      const text = await touch(await hooksFor(rules), await newSession(), filePath);
-      if (sent) expect(text).toContain('tsword');
-      else expect(text).toBeNull();
-    },
-    LIVENESS,
-  );
+  ] as const)('touching %s', async (_case, filePath, sent) => {
+    const rules = await saveRules([
+      {
+        name: `TS ${crypto.randomUUID()}`,
+        content: 'tsword',
+        trigger: { by: 'GLOB', globs: ['**/*.ts'] },
+      },
+    ]);
+    const text = await touch(await hooksFor(rules), await newSession(), filePath);
+    if (sent) expect(text).toContain('tsword');
+    else expect(text).toBeNull();
+  });
 
   // High tier (data integrity). Bug caught: a rule sent again on a later match in the same session,
   // or again after a resume (a new process, so a new hook with nothing in memory), or never sent
   // in a second session because the record is not per session.
-  test(
-    'sends a rule once per session, a resumed one included, and again in another session',
-    async () => {
-      const [rule] = await saveRules([
-        { name: 'TS once', content: 'onceword', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
-      ]);
-      if (rule === undefined) throw new Error('no rule');
-      const first = await newSession();
-      const hooks = await hooksFor([rule]);
-      expect(await touch(hooks, first, `${cwd}/a.ts`)).toBe(renderRule(rule));
-      expect(await touch(hooks, first, `${cwd}/b.ts`)).toBeNull();
-      expect(await touch(await hooksFor([rule]), first, `${cwd}/a.ts`)).toBeNull();
-      const second = await newSession();
-      expect(await touch(await hooksFor([rule]), second, `${cwd}/a.ts`)).toBe(renderRule(rule));
-    },
-    LIVENESS,
-  );
+  test('sends a rule once per session, a resumed one included, and again in another session', async () => {
+    const [rule] = await saveRules([
+      { name: 'TS once', content: 'onceword', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
+    ]);
+    if (rule === undefined) throw new Error('no rule');
+    const first = await newSession();
+    const hooks = await hooksFor([rule]);
+    expect(await touch(hooks, first, `${cwd}/a.ts`)).toBe(renderRule(rule));
+    expect(await touch(hooks, first, `${cwd}/b.ts`)).toBeNull();
+    expect(await touch(await hooksFor([rule]), first, `${cwd}/a.ts`)).toBeNull();
+    const second = await newSession();
+    expect(await touch(await hooksFor([rule]), second, `${cwd}/a.ts`)).toBe(renderRule(rule));
+  });
 
   // High tier (data integrity). Bug caught: several rules matched by one touch sent out of name
   // order (or in a locale's order), in a format other than the one an ALWAYS rule is sent and
   // measured in, or a rule of another trigger sent by the hook.
-  test(
-    'sends every matching rule in name order, joined by a blank line, and only GLOB rules',
-    async () => {
-      // saved Zeta first, so name order is not the order they were saved or loaded in
-      const [zeta, always, alpha] = await saveRules([
-        { name: 'Zeta ts', content: 'zetats', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
-        { name: 'Always ts', content: 'alwaysts', trigger: { by: 'ALWAYS' } },
-        { name: 'Alpha ts', content: 'alphats', trigger: { by: 'GLOB', globs: ['*.md', '*.ts'] } },
-      ]);
-      if (zeta === undefined || always === undefined || alpha === undefined) {
-        throw new Error('rules not saved');
-      }
-      const hooks = await hooksFor([zeta, always, alpha]);
-      const text = await touch(hooks, await newSession(), `${cwd}/a.ts`);
-      expect(text).toBe([renderRule(alpha), renderRule(zeta)].join('\n\n'));
-    },
-    LIVENESS,
-  );
+  test('sends every matching rule in name order, joined by a blank line, and only GLOB rules', async () => {
+    // saved Zeta first, so name order is not the order they were saved or loaded in
+    const [zeta, always, alpha] = await saveRules([
+      { name: 'Zeta ts', content: 'zetats', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
+      { name: 'Always ts', content: 'alwaysts', trigger: { by: 'ALWAYS' } },
+      { name: 'Alpha ts', content: 'alphats', trigger: { by: 'GLOB', globs: ['*.md', '*.ts'] } },
+    ]);
+    if (zeta === undefined || always === undefined || alpha === undefined) {
+      throw new Error('rules not saved');
+    }
+    const hooks = await hooksFor([zeta, always, alpha]);
+    const text = await touch(hooks, await newSession(), `${cwd}/a.ts`);
+    expect(text).toBe([renderRule(alpha), renderRule(zeta)].join('\n\n'));
+  });
 
   // High tier (data integrity). Bug caught: a record that fails either breaking the turn (the hook
   // throws) or sending the rule unrecorded, so it is sent again at the next match.
-  test(
-    'sends nothing when the record fails, and the rule at the next match that records it',
-    async () => {
-      const rules = await saveRules([
-        { name: 'TS failing', content: 'failword', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
-      ]);
-      const session = await newSession();
-      const failing = await hooksFor(rules, async () => {
-        throw new Error('the database is gone');
-      });
-      expect(await touch(failing, session, `${cwd}/a.ts`)).toBeNull();
-      expect(await touch(await hooksFor(rules), session, `${cwd}/a.ts`)).toContain('failword');
-    },
-    LIVENESS,
-  );
+  test('sends nothing when the record fails, and the rule at the next match that records it', async () => {
+    const rules = await saveRules([
+      { name: 'TS failing', content: 'failword', trigger: { by: 'GLOB', globs: ['**/*.ts'] } },
+    ]);
+    const session = await newSession();
+    const failing = await hooksFor(rules, async () => {
+      throw new Error('the database is gone');
+    });
+    expect(await touch(failing, session, `${cwd}/a.ts`)).toBeNull();
+    expect(await touch(await hooksFor(rules), session, `${cwd}/a.ts`)).toContain('failword');
+  });
 });
 
 describe('relevance-triggered rules', () => {
@@ -1486,74 +1387,70 @@ describe('relevance-triggered rules', () => {
   // text (the session's title), a picker shown another trigger's rules or anything but the user's
   // words, a usage row missing or recording the wrong picks, or the rulesInjected event missing
   // or arriving after the turn's own events.
-  test(
-    'sends a picked rule with the message once per session and records every pick',
-    async () => {
-      const u = await setUpAgent();
-      const socket = await opened(h.connect(u.user));
-      try {
-        pickWith = picking(u.login);
-        const text = 'build the login endpoint';
-        const sessionId = await sendTurn(socket, {
-          agentId: u.agentId,
-          projectId: u.projectId,
-          text,
-        });
-        const [first] = runsOf(sessionId);
-        expect(first?.prompt).toBe(withRules(text, [loginBody]));
-        expect(first?.prompt).toContain('relevanceloginword');
-        const system = composeSystemPrompt(
-          first?.options.systemPrompt ?? '',
-          first?.options.context ?? [],
-        );
-        expect(system.text).not.toContain('relevanceloginword');
-        expect(picks.at(-1)?.message).toBe(text);
-        expect(picks.at(-1)?.ruleIds.toSorted((x, y) => x - y)).toEqual([u.login, u.dependency]);
-        // after the `sent` of the message, before the turn's own events
-        expect(socket.received.filter((m) => m.sessionId === sessionId)[1]).toEqual({
-          type: 'rulesInjected',
-          sessionId,
-          rules: [{ id: u.login, name: loginBody.name }],
-          delivery: 'newTurn',
-        });
-        const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
-        expect(session.json.title).toBe(text);
-        await rowCount(sessionId, 1);
-        expect((await usageRows(sessionId))[0]).toMatchObject({
-          purpose: 'relevance',
-          userId: u.user,
-          agentId: u.agentId,
-          model: 'claude-haiku-test',
-          outcome: 'ok',
-          timeoutMs: PICK_TIMEOUT_MS,
-          inputTokens: 40,
-          cacheWriteTokens: 300,
-          cacheReadTokens: 1500,
-          outputTokens: 9,
-          estimatedUsd: '0.001200',
-          ruleCount: 2,
-          pickedRuleIds: [u.login],
-          injectedRuleIds: [u.login],
-        });
+  test('sends a picked rule with the message once per session and records every pick', async () => {
+    const u = await setUpAgent();
+    const socket = await opened(h.connect(u.user));
+    try {
+      pickWith = picking(u.login);
+      const text = 'build the login endpoint';
+      const sessionId = await sendTurn(socket, {
+        agentId: u.agentId,
+        projectId: u.projectId,
+        text,
+      });
+      const [first] = runsOf(sessionId);
+      expect(first?.prompt).toBe(withRules(text, [loginBody]));
+      expect(first?.prompt).toContain('relevanceloginword');
+      const system = composeSystemPrompt(
+        first?.options.systemPrompt ?? '',
+        first?.options.context ?? [],
+      );
+      expect(system.text).not.toContain('relevanceloginword');
+      expect(picks.at(-1)?.message).toBe(text);
+      expect(picks.at(-1)?.ruleIds.toSorted((x, y) => x - y)).toEqual([u.login, u.dependency]);
+      // after the `sent` of the message, before the turn's own events
+      expect(socket.received.filter((m) => m.sessionId === sessionId)[1]).toEqual({
+        type: 'rulesInjected',
+        sessionId,
+        rules: [{ id: u.login, name: loginBody.name }],
+        delivery: 'newTurn',
+      });
+      const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+      expect(session.json.title).toBe(text);
+      await rowCount(sessionId, 1);
+      expect((await usageRows(sessionId))[0]).toMatchObject({
+        purpose: 'relevance',
+        userId: u.user,
+        agentId: u.agentId,
+        model: 'claude-haiku-test',
+        outcome: 'ok',
+        timeoutMs: PICK_TIMEOUT_MS,
+        inputTokens: 40,
+        cacheWriteTokens: 300,
+        cacheReadTokens: 1500,
+        outputTokens: 9,
+        estimatedUsd: '0.001200',
+        ruleCount: 2,
+        pickedRuleIds: [u.login],
+        injectedRuleIds: [u.login],
+      });
 
-        // picked again: the pick runs and is recorded, the rule is not sent again
-        const again = 'now add a password reset to the login';
-        await sendTurn(socket, { sessionId, text: again });
-        expect(runsOf(sessionId)[1]?.prompt).toBe(again);
-        expect(picks.at(-1)?.message).toBe(again);
-        await rowCount(sessionId, 2);
-        expect((await usageRows(sessionId))[1]).toMatchObject({
-          outcome: 'ok',
-          pickedRuleIds: [u.login],
-          injectedRuleIds: [],
-        });
-        expect(socket.received.filter((m) => m.type === 'rulesInjected')).toHaveLength(1);
-      } finally {
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+      // picked again: the pick runs and is recorded, the rule is not sent again
+      const again = 'now add a password reset to the login';
+      await sendTurn(socket, { sessionId, text: again });
+      expect(runsOf(sessionId)[1]?.prompt).toBe(again);
+      expect(picks.at(-1)?.message).toBe(again);
+      await rowCount(sessionId, 2);
+      expect((await usageRows(sessionId))[1]).toMatchObject({
+        outcome: 'ok',
+        pickedRuleIds: [u.login],
+        injectedRuleIds: [],
+      });
+      expect(socket.received.filter((m) => m.type === 'rulesInjected')).toHaveLength(1);
+    } finally {
+      await socket.close();
+    }
+  });
 
   // Medium tier. Bug caught: the picker called (spending a model call and writing a row) for a
   // message whose sender marked it as the same task, or with the kill switch set.
@@ -1580,7 +1477,6 @@ describe('relevance-triggered rules', () => {
         await socket.close();
       }
     },
-    LIVENESS,
   );
 
   // Medium tier. Bug caught: a picker that hangs holding the user's message past its cap, or one
@@ -1622,203 +1518,186 @@ describe('relevance-triggered rules', () => {
         await socket.close();
       }
     },
-    LIVENESS,
   );
 
   // Medium tier. Bug caught: a failed record of the picked rule (here the rule deleted while the
   // pick ran, so the database refuses the row) breaking the dispatch or sending the rule anyway,
   // instead of the bare message going out, with the pick still recorded as having injected nothing.
-  test(
-    'sends the bare message when recording the picked rule fails',
-    async () => {
-      const u = await setUpAgent();
-      const socket = await opened(h.connect(u.user));
-      const logged = spyOn(console, 'error').mockImplementation(() => undefined);
-      try {
-        pickWith = async () => {
-          expect((await h.api(u.user, 'DELETE', `/api/v1/rules/${u.login}`)).status).toBe(204);
-          return { ruleIds: [u.login], model: 'claude-haiku-test', usage: USAGE };
-        };
-        const text = 'build the login endpoint';
-        const sessionId = await sendTurn(socket, {
-          agentId: u.agentId,
-          projectId: u.projectId,
-          text,
-        });
-        expect(runsOf(sessionId)[0]?.prompt).toBe(text);
-        expect(socket.received.filter((m) => m.type === 'rulesInjected')).toEqual([]);
-        expect(logged.mock.calls.flat().join(' ')).toContain('Recording relevance rules');
-        await rowCount(sessionId, 1);
-        expect((await usageRows(sessionId))[0]).toMatchObject({
-          outcome: 'ok',
-          pickedRuleIds: [u.login],
-          injectedRuleIds: [],
-        });
-      } finally {
-        logged.mockRestore();
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+  test('sends the bare message when recording the picked rule fails', async () => {
+    const u = await setUpAgent();
+    const socket = await opened(h.connect(u.user));
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      pickWith = async () => {
+        expect((await h.api(u.user, 'DELETE', `/api/v1/rules/${u.login}`)).status).toBe(204);
+        return { ruleIds: [u.login], model: 'claude-haiku-test', usage: USAGE };
+      };
+      const text = 'build the login endpoint';
+      const sessionId = await sendTurn(socket, {
+        agentId: u.agentId,
+        projectId: u.projectId,
+        text,
+      });
+      expect(runsOf(sessionId)[0]?.prompt).toBe(text);
+      expect(socket.received.filter((m) => m.type === 'rulesInjected')).toEqual([]);
+      expect(logged.mock.calls.flat().join(' ')).toContain('Recording relevance rules');
+      await rowCount(sessionId, 1);
+      expect((await usageRows(sessionId))[0]).toMatchObject({
+        outcome: 'ok',
+        pickedRuleIds: [u.login],
+        injectedRuleIds: [],
+      });
+    } finally {
+      logged.mockRestore();
+      await socket.close();
+    }
+  });
 
   // Medium tier. Bug caught: a slow pick for one mid-turn message letting the next one overtake it
   // into the running turn, or a mid-turn message's rules not appended or reported as a new turn;
   // and the `sent` replies to two sends on one connection, for different sessions, coming back out
   // of send order (the client pairs each reply with its oldest unanswered send) because the first
   // send's slow pick let the second finish first, or a cancel held behind a send still in its pick.
-  test(
-    'keeps messages in order when the first pick is slower, and a cancel never waits behind a send',
-    async () => {
-      const u = await setUpAgent();
-      const socket = await opened(h.connect(u.user));
-      try {
-        const { sessionId, turn } = await heldSession(socket, u);
-        pickWith = async (message) => {
-          if (message === 'first') await Bun.sleep(80);
-          return { ruleIds: message === 'first' ? [u.login] : [], model: null, usage: null };
-        };
-        socket.send({ type: 'send', sessionId, text: 'first' });
-        socket.send({ type: 'send', sessionId, text: 'second' });
-        await eventually(async () => turn.sent.length === 2);
-        expect(turn.sent).toEqual([withRules('first', [loginBody]), 'second']);
-        expect(socket.received.find((m) => m.type === 'rulesInjected')).toMatchObject({
-          sessionId,
-          delivery: 'midTurn',
-        });
-        expect(runsOf(sessionId)).toHaveLength(1);
+  test('keeps messages in order when the first pick is slower, and a cancel never waits behind a send', async () => {
+    const u = await setUpAgent();
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { sessionId, turn } = await heldSession(socket, u);
+      pickWith = async (message) => {
+        if (message === 'first') await Bun.sleep(80);
+        return { ruleIds: message === 'first' ? [u.login] : [], model: null, usage: null };
+      };
+      socket.send({ type: 'send', sessionId, text: 'first' });
+      socket.send({ type: 'send', sessionId, text: 'second' });
+      await eventually(async () => turn.sent.length === 2);
+      expect(turn.sent).toEqual([withRules('first', [loginBody]), 'second']);
+      expect(socket.received.find((m) => m.type === 'rulesInjected')).toMatchObject({
+        sessionId,
+        delivery: 'midTurn',
+      });
+      expect(runsOf(sessionId)).toHaveLength(1);
 
-        // one connection, two sessions: the first send's pick runs to the picker's cap, long after
-        // the second send (a new session) could have finished; the cancel of the held turn goes
-        // out behind both and must be handled at once
-        const earlier = await startSession(socket, u.agentId, u.projectId);
-        pickWith = async (message, _rules, signal) =>
-          message === 'ordered one'
-            ? new Promise((_resolve, reject) => {
-                signal.addEventListener('abort', () => {
-                  reject(new Error('aborted'));
-                });
-              })
-            : { ruleIds: [], model: null, usage: null };
-        const before = socket.received.length;
-        socket.send({ type: 'send', sessionId: earlier, text: 'ordered one' });
-        socket.send({
-          type: 'send',
-          agentId: u.agentId,
-          projectId: u.projectId,
-          text: 'ordered two',
-        });
-        socket.send({ type: 'cancel', sessionId });
-        // a pause is not held behind the sends either: it lands while the first is in its pick, so
-        // that message is held rather than starting a run (a pause in the send queue would come
-        // after it, and the run would start)
-        socket.send({ type: 'pause', sessionId: earlier });
-        await eventually(async () => turn.cancelled());
-        expect(runsOf(earlier)).toHaveLength(1);
-        const acked = (): Array<string> =>
-          socket.received
-            .slice(before)
-            .filter((m) => m.type === 'sent')
-            .map((m) => m.sessionId as string);
-        await eventually(async () => acked().length === 2);
-        expect(acked()[0]).toBe(earlier);
-        expect(runsOf(earlier)).toHaveLength(1);
+      // one connection, two sessions: the first send's pick runs to the picker's cap, long after
+      // the second send (a new session) could have finished; the cancel of the held turn goes
+      // out behind both and must be handled at once
+      const earlier = await startSession(socket, u.agentId, u.projectId);
+      pickWith = async (message, _rules, signal) =>
+        message === 'ordered one'
+          ? new Promise((_resolve, reject) => {
+              signal.addEventListener('abort', () => {
+                reject(new Error('aborted'));
+              });
+            })
+          : { ruleIds: [], model: null, usage: null };
+      const before = socket.received.length;
+      socket.send({ type: 'send', sessionId: earlier, text: 'ordered one' });
+      socket.send({
+        type: 'send',
+        agentId: u.agentId,
+        projectId: u.projectId,
+        text: 'ordered two',
+      });
+      socket.send({ type: 'cancel', sessionId });
+      // a pause is not held behind the sends either: it lands while the first is in its pick, so
+      // that message is held rather than starting a run (a pause in the send queue would come
+      // after it, and the run would start)
+      socket.send({ type: 'pause', sessionId: earlier });
+      await eventually(async () => turn.cancelled());
+      expect(runsOf(earlier)).toHaveLength(1);
+      const acked = (): Array<string> =>
+        socket.received
+          .slice(before)
+          .filter((m) => m.type === 'sent')
+          .map((m) => m.sessionId as string);
+      await eventually(async () => acked().length === 2);
+      expect(acked()[0]).toBe(earlier);
+      expect(runsOf(earlier)).toHaveLength(1);
 
-        turn.release();
-        // the held turn's own first message was picked for too
-        await rowCount(sessionId, 3);
-      } finally {
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+      turn.release();
+      // the held turn's own first message was picked for too
+      await rowCount(sessionId, 3);
+    } finally {
+      await socket.close();
+    }
+  });
 
   // Medium tier. Bug caught: a message whose pick finished after the running turn ended lost
   // (send() answering null into a turn nobody reads) instead of starting a new turn with its rules.
-  test(
-    'starts a new turn with the message when the turn ended during the pick',
-    async () => {
-      const u = await setUpAgent();
-      const socket = await opened(h.connect(u.user));
-      try {
-        const { sessionId, turn } = await heldSession(socket, u);
-        pickWith = async () => {
-          turn.release();
-          await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
-          return { ruleIds: [u.dependency], model: null, usage: null };
-        };
-        const before = socket.received.length;
-        socket.send({ type: 'send', sessionId, text: 'upgrade lodash' });
-        await socket.next(
-          (m) =>
-            m.type === 'turnEnd' &&
-            m.sessionId === sessionId &&
-            socket.received
-              .slice(before)
-              .filter((x) => x.type === 'turnEnd' && x.sessionId === sessionId)
-              .indexOf(m) === 1,
-        );
-        expect(turn.sent).toEqual([]);
-        const [, second] = runsOf(sessionId);
-        expect(second?.prompt).toBe(withRules('upgrade lodash', [dependencyBody]));
-        expect(second?.session.resume).toBe(true);
-        expect(socket.received.find((m) => m.type === 'rulesInjected')).toMatchObject({
-          delivery: 'newTurn',
-        });
-      } finally {
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+  test('starts a new turn with the message when the turn ended during the pick', async () => {
+    const u = await setUpAgent();
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { sessionId, turn } = await heldSession(socket, u);
+      pickWith = async () => {
+        turn.release();
+        await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+        return { ruleIds: [u.dependency], model: null, usage: null };
+      };
+      const before = socket.received.length;
+      socket.send({ type: 'send', sessionId, text: 'upgrade lodash' });
+      await socket.next(
+        (m) =>
+          m.type === 'turnEnd' &&
+          m.sessionId === sessionId &&
+          socket.received
+            .slice(before)
+            .filter((x) => x.type === 'turnEnd' && x.sessionId === sessionId)
+            .indexOf(m) === 1,
+      );
+      expect(turn.sent).toEqual([]);
+      const [, second] = runsOf(sessionId);
+      expect(second?.prompt).toBe(withRules('upgrade lodash', [dependencyBody]));
+      expect(second?.session.resume).toBe(true);
+      expect(socket.received.find((m) => m.type === 'rulesInjected')).toMatchObject({
+        delivery: 'newTurn',
+      });
+    } finally {
+      await socket.close();
+    }
+  });
   // Medium tier. Bug caught: a turn the pick left to start, because the running one ended during it,
   // working in the folder the session had when the message arrived, not the one its own agent
   // moved it to meanwhile (change_project), so the agent's next work lands in the project it left.
-  test(
-    'a turn started after the pick works in the folder the session was moved to meanwhile',
-    async () => {
-      const u = await setUpAgent();
-      const socket = await opened(h.connect(u.user));
-      try {
-        const { default: Project } = await import('../database/models/Project');
-        const { default: AgentProject } = await import('../database/models/AgentProject');
-        const { default: Session } = await import('../database/models/Session');
-        const otherId = await h.newProject(u.user, 'Other');
-        await AgentProject.create({ agentId: u.agentId, projectId: otherId, userId: u.user });
-        const folderOf = async (id: number): Promise<string> =>
-          (await Project.findByPk(id))?.workspacePath ?? '';
-        const { sessionId, turn } = await heldSession(socket, u);
-        pickWith = async () => {
-          // the running turn's agent moves its session, and the turn ends, while the pick runs
-          await Session.update(
-            { projectId: otherId, noProject: false },
-            { where: { id: sessionId } },
-          );
-          turn.release();
-          await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
-          return { ruleIds: [], model: null, usage: null };
-        };
-        const before = socket.received.length;
-        socket.send({ type: 'send', sessionId, text: 'carry on over there' });
-        await socket.next(
-          (m) =>
-            m.type === 'turnEnd' &&
-            m.sessionId === sessionId &&
-            socket.received
-              .slice(before)
-              .filter((x) => x.type === 'turnEnd' && x.sessionId === sessionId)
-              .indexOf(m) === 1,
+  test('a turn started after the pick works in the folder the session was moved to meanwhile', async () => {
+    const u = await setUpAgent();
+    const socket = await opened(h.connect(u.user));
+    try {
+      const { default: Project } = await import('../database/models/Project');
+      const { default: AgentProject } = await import('../database/models/AgentProject');
+      const { default: Session } = await import('../database/models/Session');
+      const otherId = await h.newProject(u.user, 'Other');
+      await AgentProject.create({ agentId: u.agentId, projectId: otherId, userId: u.user });
+      const folderOf = async (id: number): Promise<string> =>
+        (await Project.findByPk(id))?.workspacePath ?? '';
+      const { sessionId, turn } = await heldSession(socket, u);
+      pickWith = async () => {
+        // the running turn's agent moves its session, and the turn ends, while the pick runs
+        await Session.update(
+          { projectId: otherId, noProject: false },
+          { where: { id: sessionId } },
         );
-        const [first, second] = runsOf(sessionId);
-        expect(first?.options.cwd).toBe(await folderOf(u.projectId));
-        expect(second?.options.cwd).toBe(await folderOf(otherId));
-      } finally {
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+        turn.release();
+        await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+        return { ruleIds: [], model: null, usage: null };
+      };
+      const before = socket.received.length;
+      socket.send({ type: 'send', sessionId, text: 'carry on over there' });
+      await socket.next(
+        (m) =>
+          m.type === 'turnEnd' &&
+          m.sessionId === sessionId &&
+          socket.received
+            .slice(before)
+            .filter((x) => x.type === 'turnEnd' && x.sessionId === sessionId)
+            .indexOf(m) === 1,
+      );
+      const [first, second] = runsOf(sessionId);
+      expect(first?.options.cwd).toBe(await folderOf(u.projectId));
+      expect(second?.options.cwd).toBe(await folderOf(otherId));
+    } finally {
+      await socket.close();
+    }
+  });
 
   describe('a message sent with interrupt', () => {
     // The session events after `before` that belong to the session, by type.
@@ -1843,114 +1722,106 @@ describe('relevance-triggered rules', () => {
       { case: 'with skipRelevance', turn: 'running', queued: false, skip: true, noted: true },
       { case: 'with no turn running', turn: 'none', queued: false, skip: false, noted: false },
       { case: 'racing a turn ending', turn: 'ending', queued: true, skip: false, noted: false },
-    ] as const)(
-      '$case',
-      async ({ turn: running, queued, skip, noted }) => {
-        const u = await setUpAgent();
-        const socket = await opened(h.connect(u.user));
-        try {
-          const first = running === 'ending' ? `${HOLD} on, ${IGNORES_CANCEL}` : `${HOLD} on`;
-          const { sessionId, turn } = await heldSession(socket, u, first);
-          if (queued) {
-            socket.send({ type: 'send', sessionId, text: 'queued first' });
-            await eventually(async () => turn.sent.length === 1);
-            await socket.next(
-              (m) => m.type === 'sent' && m.sessionId === sessionId && m.id === turn.ids[0],
-            );
-          }
-          if (running === 'none') {
-            turn.release();
-            await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
-          }
-          pickWith = picking(u.login);
-          const picksBefore = picks.length;
-          const before = socket.received.length;
-          const text = 'stop, build the login instead';
-          socket.send({ type: 'send', sessionId, text, interrupt: true, skipRelevance: skip });
-          if (running === 'ending') {
-            await eventually(async () => turn.cancelled());
-            turn.release();
-          }
-          await eventually(async () => runsOf(sessionId).length === 2);
-          const next = runsOf(sessionId)[1];
-          const sent = skip ? text : withRules(text, [loginBody]);
-          const carried = running === 'none' ? [] : turn.sent;
-          const blocks = [...(noted ? [INTERRUPT_NOTE_BLOCK] : []), ...carried, sent];
-          expect(next?.prompt).toEqual(blocks.length === 1 ? sent : blocks);
-          expect(next?.carried).toEqual(running === 'none' ? [] : turn.ids);
-          expect(next?.session.resume).toBe(true);
+    ] as const)('$case', async ({ turn: running, queued, skip, noted }) => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const first = running === 'ending' ? `${HOLD} on, ${IGNORES_CANCEL}` : `${HOLD} on`;
+        const { sessionId, turn } = await heldSession(socket, u, first);
+        if (queued) {
+          socket.send({ type: 'send', sessionId, text: 'queued first' });
+          await eventually(async () => turn.sent.length === 1);
           await socket.next(
-            (m) =>
-              m.type === 'sent' &&
-              m.sessionId === sessionId &&
-              m.id === next?.openingId &&
-              socket.received.indexOf(m) >= before,
+            (m) => m.type === 'sent' && m.sessionId === sessionId && m.id === turn.ids[0],
           );
-          expect(turn.cancelled()).toBe(running !== 'none');
-          expect(picks.length).toBe(picksBefore + (skip ? 0 : 1));
-          await socket.next(
-            (m) =>
-              m.type === 'turnEnd' &&
-              m.sessionId === sessionId &&
-              socket.received.indexOf(m) > before &&
-              typesAfter(socket, sessionId, before).filter((t) => t === 'turnEnd').length ===
-                (running === 'none' ? 1 : 2),
-          );
-          const handover = skip ? [] : ['rulesInjected'];
-          const stopped = running === 'none' ? [] : stubEvents(sessionId).map((e) => e.type);
-          expect(typesAfter(socket, sessionId, before)).toEqual([
-            ...stopped,
-            ...(noted ? ['turnInterrupted'] : []),
-            'sent',
-            ...handover,
-            ...stubEvents(sessionId).map((e) => e.type),
-          ]);
-          if (noted) {
-            expect(socket.received.find((m) => m.type === 'turnEnd')).toMatchObject({
-              sessionId,
-              cancelled: true,
-              undelivered: turn.ids,
-            });
-          }
-          const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
-          expect(session.json.title).toBe(first);
-        } finally {
-          await socket.close();
         }
-      },
-      LIVENESS,
-    );
+        if (running === 'none') {
+          turn.release();
+          await socket.next((m) => m.type === 'turnEnd' && m.sessionId === sessionId);
+        }
+        pickWith = picking(u.login);
+        const picksBefore = picks.length;
+        const before = socket.received.length;
+        const text = 'stop, build the login instead';
+        socket.send({ type: 'send', sessionId, text, interrupt: true, skipRelevance: skip });
+        if (running === 'ending') {
+          await eventually(async () => turn.cancelled());
+          turn.release();
+        }
+        await eventually(async () => runsOf(sessionId).length === 2);
+        const next = runsOf(sessionId)[1];
+        const sent = skip ? text : withRules(text, [loginBody]);
+        const carried = running === 'none' ? [] : turn.sent;
+        const blocks = [...(noted ? [INTERRUPT_NOTE_BLOCK] : []), ...carried, sent];
+        expect(next?.prompt).toEqual(blocks.length === 1 ? sent : blocks);
+        expect(next?.carried).toEqual(running === 'none' ? [] : turn.ids);
+        expect(next?.session.resume).toBe(true);
+        await socket.next(
+          (m) =>
+            m.type === 'sent' &&
+            m.sessionId === sessionId &&
+            m.id === next?.openingId &&
+            socket.received.indexOf(m) >= before,
+        );
+        expect(turn.cancelled()).toBe(running !== 'none');
+        expect(picks.length).toBe(picksBefore + (skip ? 0 : 1));
+        await socket.next(
+          (m) =>
+            m.type === 'turnEnd' &&
+            m.sessionId === sessionId &&
+            socket.received.indexOf(m) > before &&
+            typesAfter(socket, sessionId, before).filter((t) => t === 'turnEnd').length ===
+              (running === 'none' ? 1 : 2),
+        );
+        const handover = skip ? [] : ['rulesInjected'];
+        const stopped = running === 'none' ? [] : stubEvents(sessionId).map((e) => e.type);
+        expect(typesAfter(socket, sessionId, before)).toEqual([
+          ...stopped,
+          ...(noted ? ['turnInterrupted'] : []),
+          'sent',
+          ...handover,
+          ...stubEvents(sessionId).map((e) => e.type),
+        ]);
+        if (noted) {
+          expect(socket.received.find((m) => m.type === 'turnEnd')).toMatchObject({
+            sessionId,
+            cancelled: true,
+            undelivered: turn.ids,
+          });
+        }
+        const session = await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`);
+        expect(session.json.title).toBe(first);
+      } finally {
+        await socket.close();
+      }
+    });
 
     // Medium tier. Bug caught: a message sent while an interrupt waits for the stopped turn to end
     // overtaking it (starting a turn of its own, or carried into the note's message ahead of the
     // interrupt), instead of waiting its turn and going into the new turn after it.
-    test(
-      'keeps a message sent during the interrupt behind it',
-      async () => {
-        const u = await setUpAgent();
-        const socket = await opened(h.connect(u.user));
-        try {
-          const { sessionId } = await heldSession(socket, u);
-          pickWith = async (message) => {
-            if (message.endsWith('now')) await Bun.sleep(80);
-            return { ruleIds: [], model: null, usage: null };
-          };
-          const text = `${HOLD} change of plan now`;
-          socket.send({ type: 'send', sessionId, text, interrupt: true });
-          socket.send({ type: 'send', sessionId, text: 'and one more thing' });
-          await eventually(async () => held.get(sessionId)?.sent.length === 1);
-          expect(runsOf(sessionId).map((run) => run.prompt)).toEqual([
-            `${HOLD} on`,
-            [INTERRUPT_NOTE_BLOCK, text],
-          ]);
-          expect(held.get(sessionId)?.sent).toEqual(['and one more thing']);
-          held.get(sessionId)?.release();
-        } finally {
-          await socket.close();
-        }
-      },
-      LIVENESS,
-    );
+    test('keeps a message sent during the interrupt behind it', async () => {
+      const u = await setUpAgent();
+      const socket = await opened(h.connect(u.user));
+      try {
+        const { sessionId } = await heldSession(socket, u);
+        pickWith = async (message) => {
+          if (message.endsWith('now')) await Bun.sleep(80);
+          return { ruleIds: [], model: null, usage: null };
+        };
+        const text = `${HOLD} change of plan now`;
+        socket.send({ type: 'send', sessionId, text, interrupt: true });
+        socket.send({ type: 'send', sessionId, text: 'and one more thing' });
+        await eventually(async () => held.get(sessionId)?.sent.length === 1);
+        expect(runsOf(sessionId).map((run) => run.prompt)).toEqual([
+          `${HOLD} on`,
+          [INTERRUPT_NOTE_BLOCK, text],
+        ]);
+        expect(held.get(sessionId)?.sent).toEqual(['and one more thing']);
+        held.get(sessionId)?.release();
+      } finally {
+        await socket.close();
+      }
+    });
 
     // Medium tier. Bug caught: "Stop and send" delivering the message the page had already queued
     // twice, because an interrupt needed text of its own: with none it carries the queued message
@@ -2209,195 +2080,187 @@ describe("a session's transcript", () => {
   // lists a tool result's text, the CLI's bookkeeping or its interruption marker as words, leaves a
   // tool call out of the order it happened in, pages wrongly (after, limit), or answers another
   // user's session.
-  test(
-    "returns the words in order with the hub's additions cut off, pages, and refuses another user",
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      let sessionId: string;
-      try {
-        sessionId = await startSession(socket, u.agentId, u.projectId);
-      } finally {
-        await socket.close();
-      }
-      const { sessionStore } = await import('../modules/claude/sessionStore');
-      await sessionStore.append({ projectKey: 'unused', sessionId }, entries(sessionId));
+  test("returns the words in order with the hub's additions cut off, pages, and refuses another user", async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    let sessionId: string;
+    try {
+      sessionId = await startSession(socket, u.agentId, u.projectId);
+    } finally {
+      await socket.close();
+    }
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    await sessionStore.append({ projectKey: 'unused', sessionId }, entries(sessionId));
 
-      const path = `/api/v1/sessions/${sessionId}/messages`;
-      const all = await h.api(u.user, 'GET', path);
-      expect(all.status).toBe(200);
-      const transcript = v.parse(TranscriptSchema, all.json);
-      expect(transcript.total).toBe(9);
-      expect(transcript.messages).toEqual([
-        {
-          type: 'message',
-          index: 0,
-          role: 'user',
-          text: 'build login',
-          timestamp: at(1),
-          midTurn: false,
-          rulesAdded: true,
-          interrupted: false,
-          fromHub: false,
-          from: { kind: 'user' },
-        },
-        {
-          type: 'message',
-          index: 1,
-          role: 'assistant',
-          text: 'Listing.',
-          timestamp: at(2),
-          midTurn: false,
-          rulesAdded: false,
-          interrupted: false,
-          fromHub: false,
-        },
-        { type: 'thinking', index: 2, text: 'List the files first.', timestamp: at(2) },
-        { type: 'toolUse', index: 3, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
-        {
-          type: 'toolResult',
-          index: 4,
-          id: 't1',
-          ok: true,
-          output: 'a secret file listing',
-          durationMs: 1000,
-        },
-        {
-          type: 'message',
-          index: 5,
-          role: 'user',
-          text: 'also add logout',
-          timestamp: at(4),
-          midTurn: true,
-          rulesAdded: false,
-          interrupted: false,
-          fromHub: false,
-          from: { kind: 'user' },
-        },
-        {
-          type: 'message',
-          index: 6,
-          role: 'assistant',
-          text: 'Done: login and logout.',
-          timestamp: at(5),
-          midTurn: false,
-          rulesAdded: false,
-          interrupted: false,
-          fromHub: false,
-        },
-        {
-          type: 'message',
-          index: 7,
-          role: 'user',
-          text: 'also hash them\n\nstop, use sessions',
-          timestamp: at(7),
-          midTurn: false,
-          rulesAdded: true,
-          interrupted: true,
-          fromHub: false,
-          from: { kind: 'user' },
-        },
-        {
-          type: 'message',
-          index: 8,
-          role: 'user',
-          text: wakeUp.slice('<hub-message>\n'.length, -'\n</hub-message>'.length),
-          timestamp: at(8),
-          midTurn: true,
-          rulesAdded: false,
-          interrupted: false,
-          fromHub: true,
-          // stored with no sender, as every row before senders were recorded
-          from: { kind: 'hub' },
-        },
-      ]);
-      expect(all.text).not.toContain('argon2id');
-      expect(all.text).not.toContain('library-update');
-      expect(all.text).not.toContain('Request interrupted');
-      expect(all.text).not.toContain('hub-note');
-      expect(all.text).not.toContain('<hub-message>');
+    const path = `/api/v1/sessions/${sessionId}/messages`;
+    const all = await h.api(u.user, 'GET', path);
+    expect(all.status).toBe(200);
+    const transcript = v.parse(TranscriptSchema, all.json);
+    expect(transcript.total).toBe(9);
+    expect(transcript.messages).toEqual([
+      {
+        type: 'message',
+        index: 0,
+        role: 'user',
+        text: 'build login',
+        timestamp: at(1),
+        midTurn: false,
+        rulesAdded: true,
+        interrupted: false,
+        fromHub: false,
+        from: { kind: 'user' },
+      },
+      {
+        type: 'message',
+        index: 1,
+        role: 'assistant',
+        text: 'Listing.',
+        timestamp: at(2),
+        midTurn: false,
+        rulesAdded: false,
+        interrupted: false,
+        fromHub: false,
+      },
+      { type: 'thinking', index: 2, text: 'List the files first.', timestamp: at(2) },
+      { type: 'toolUse', index: 3, id: 't1', name: 'Bash', label: 'ls', startedAt: at(2) },
+      {
+        type: 'toolResult',
+        index: 4,
+        id: 't1',
+        ok: true,
+        output: 'a secret file listing',
+        durationMs: 1000,
+      },
+      {
+        type: 'message',
+        index: 5,
+        role: 'user',
+        text: 'also add logout',
+        timestamp: at(4),
+        midTurn: true,
+        rulesAdded: false,
+        interrupted: false,
+        fromHub: false,
+        from: { kind: 'user' },
+      },
+      {
+        type: 'message',
+        index: 6,
+        role: 'assistant',
+        text: 'Done: login and logout.',
+        timestamp: at(5),
+        midTurn: false,
+        rulesAdded: false,
+        interrupted: false,
+        fromHub: false,
+      },
+      {
+        type: 'message',
+        index: 7,
+        role: 'user',
+        text: 'also hash them\n\nstop, use sessions',
+        timestamp: at(7),
+        midTurn: false,
+        rulesAdded: true,
+        interrupted: true,
+        fromHub: false,
+        from: { kind: 'user' },
+      },
+      {
+        type: 'message',
+        index: 8,
+        role: 'user',
+        text: wakeUp.slice('<hub-message>\n'.length, -'\n</hub-message>'.length),
+        timestamp: at(8),
+        midTurn: true,
+        rulesAdded: false,
+        interrupted: false,
+        fromHub: true,
+        // stored with no sender, as every row before senders were recorded
+        from: { kind: 'hub' },
+      },
+    ]);
+    expect(all.text).not.toContain('argon2id');
+    expect(all.text).not.toContain('library-update');
+    expect(all.text).not.toContain('Request interrupted');
+    expect(all.text).not.toContain('hub-note');
+    expect(all.text).not.toContain('<hub-message>');
 
-      const second = await h.api(u.user, 'GET', `${path}?after=0&limit=1`);
-      expect(second.json.messages.map((m: { index: number }) => m.index)).toEqual([1]);
-      expect(second.json.total).toBe(9);
-      expect((await h.api(u.user, 'GET', `${path}?after=8`)).json).toEqual({
-        messages: [],
-        total: 9,
-      });
-      expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
+    const second = await h.api(u.user, 'GET', `${path}?after=0&limit=1`);
+    expect(second.json.messages.map((m: { index: number }) => m.index)).toEqual([1]);
+    expect(second.json.total).toBe(9);
+    expect((await h.api(u.user, 'GET', `${path}?after=8`)).json).toEqual({
+      messages: [],
+      total: 9,
+    });
+    expect((await h.api(u.user, 'GET', `${path}?limit=1001`)).status).toBe(400);
 
-      const other = await h.newUser();
-      expect((await h.api(other, 'GET', path)).status).toBe(404);
-    },
-    LIVENESS,
-  );
+    const other = await h.newUser();
+    expect((await h.api(other, 'GET', path)).status).toBe(404);
+  });
 });
 
 describe("a session's API requests", () => {
   // Medium tier (an endpoint), with the authorization negative. Bug caught: requests listed out
   // of order or paged wrongly (after, limit), the session id or anything beyond the numbers
   // returned, or another user's session answered.
-  test(
-    'lists the recorded requests in order, pages, and refuses another user',
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      let sessionId: string;
-      try {
-        sessionId = await startSession(socket, u.agentId, u.projectId);
-      } finally {
-        await socket.close();
-      }
-      const { default: SessionRequest } = await import('../database/models/SessionRequest');
-      const runId = crypto.randomUUID();
-      const at = new Date('2026-10-29T06:00:00.000Z');
-      for (const requestIndex of [0, 1, 2]) {
-        await SessionRequest.create({
-          sessionId,
-          runId,
-          requestIndex,
-          model: 'claude-sonnet-5-5',
-          cliVersion: '2.1.312',
-          inputTokens: 3,
-          outputTokens: 40,
-          cacheReadTokens: requestIndex === 2 ? 3616 : 4029,
-          cacheCreationTokens: 127,
-          cacheCreation5mTokens: 0,
-          cacheCreation1hTokens: 127,
-          missTokens: requestIndex === 0 ? null : requestIndex === 2 ? 540 : 0,
-          missExpected: requestIndex === 0 ? 'firstRequest' : null,
-          missAlarm: requestIndex === 2,
-          createdAt: new Date(at.getTime() + requestIndex * 1000),
-        });
-      }
-
-      const path = `/api/v1/sessions/${sessionId}/requests`;
-      const all = await h.api(u.user, 'GET', path);
-      expect(all.status).toBe(200);
-      const { requests } = v.parse(SessionRequestsSchema, all.json);
-      expect(requests.map((r) => [r.requestIndex, r.missTokens, r.missAlarm])).toEqual([
-        [0, null, false],
-        [1, 0, false],
-        [2, 540, true],
-      ]);
-      expect(requests[2]).toMatchObject({
+  test('lists the recorded requests in order, pages, and refuses another user', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    let sessionId: string;
+    try {
+      sessionId = await startSession(socket, u.agentId, u.projectId);
+    } finally {
+      await socket.close();
+    }
+    const { default: SessionRequest } = await import('../database/models/SessionRequest');
+    const runId = crypto.randomUUID();
+    const at = new Date('2026-10-29T06:00:00.000Z');
+    for (const requestIndex of [0, 1, 2]) {
+      await SessionRequest.create({
+        sessionId,
         runId,
-        cacheReadTokens: 3616,
-        missExpected: null,
-        createdAt: '2026-10-29T06:00:02.000Z',
+        requestIndex,
+        model: 'claude-sonnet-5-5',
+        cliVersion: '2.1.312',
+        inputTokens: 3,
+        outputTokens: 40,
+        cacheReadTokens: requestIndex === 2 ? 3616 : 4029,
+        cacheCreationTokens: 127,
+        cacheCreation5mTokens: 0,
+        cacheCreation1hTokens: 127,
+        missTokens: requestIndex === 0 ? null : requestIndex === 2 ? 540 : 0,
+        missExpected: requestIndex === 0 ? 'firstRequest' : null,
+        missAlarm: requestIndex === 2,
+        createdAt: new Date(at.getTime() + requestIndex * 1000),
       });
-      expect(all.text).not.toContain(sessionId);
+    }
 
-      const [first] = requests;
-      const page = await h.api(u.user, 'GET', `${path}?after=${first?.id}&limit=1`);
-      expect(page.json.requests.map((r: { requestIndex: number }) => r.requestIndex)).toEqual([1]);
-      expect((await h.api(u.user, 'GET', `${path}?limit=0`)).status).toBe(400);
+    const path = `/api/v1/sessions/${sessionId}/requests`;
+    const all = await h.api(u.user, 'GET', path);
+    expect(all.status).toBe(200);
+    const { requests } = v.parse(SessionRequestsSchema, all.json);
+    expect(requests.map((r) => [r.requestIndex, r.missTokens, r.missAlarm])).toEqual([
+      [0, null, false],
+      [1, 0, false],
+      [2, 540, true],
+    ]);
+    expect(requests[2]).toMatchObject({
+      runId,
+      cacheReadTokens: 3616,
+      missExpected: null,
+      createdAt: '2026-10-29T06:00:02.000Z',
+    });
+    expect(all.text).not.toContain(sessionId);
 
-      const other = await h.newUser();
-      expect((await h.api(other, 'GET', path)).status).toBe(404);
-    },
-    LIVENESS,
-  );
+    const [first] = requests;
+    const page = await h.api(u.user, 'GET', `${path}?after=${first?.id}&limit=1`);
+    expect(page.json.requests.map((r: { requestIndex: number }) => r.requestIndex)).toEqual([1]);
+    expect((await h.api(u.user, 'GET', `${path}?limit=0`)).status).toBe(400);
+
+    const other = await h.newUser();
+    expect((await h.api(other, 'GET', path)).status).toBe(404);
+  });
 });
 
 describe("a session's state, runs and tree", () => {
@@ -2441,98 +2304,92 @@ describe("a session's state, runs and tree", () => {
   // the socket, a run's open and close not pushed as session rows in order, or a closed run pushed
   // as idle beside the previous run's outcome; a read between a turn's end and its close landing
   // in the database (held here at the write) showing idle with the run's outcome still missing.
-  test(
-    'shows a run as running, then how it ended, and lists the runs newest first',
-    async () => {
-      const u = await setUpUser();
-      const { default: Run } = await import('../database/models/Run');
-      const write = Run.update.bind(Run) as (...args: Array<unknown>) => Promise<unknown>;
-      const reached = Promise.withResolvers<void>();
-      const letThrough = Promise.withResolvers<void>();
-      // holds every run's close at the database write until the test lets it through
-      const slowClose = spyOn(Run, 'update').mockImplementation((async (
-        ...args: Array<unknown>
-      ) => {
-        reached.resolve();
-        await letThrough.promise;
-        return write(...args);
-      }) as unknown as typeof Run.update);
-      const socket = await opened(h.connect(u.user));
-      try {
-        const sessionId = await holdRun(u.user, socket, u, `${HOLD} first`);
-        const isRow = (m: { type: string; kind?: string; row?: { id: string } }): boolean =>
-          m.type === 'rowUpdated' && m.kind === 'session' && m.row?.id === sessionId;
-        // a run's open is pushed before it is ended: a push still reading when the close lands
-        // reads again and sends only the newer row, which is the contract, not a lost state
-        const pushedRunning = async (runCount: number): Promise<void> => {
-          await socket.next(
-            (m) => isRow(m) && m.row.state === 'running' && m.row.runCount === runCount,
-          );
-        };
-        const running = await viewWhen(u.user, sessionId, (view) => view.runCount === 1);
-        expect(running).toMatchObject({ state: 'running', lastOutcome: null });
-        expect(running.lastRunAt).not.toBeNull();
-        await pushedRunning(1);
-        held.get(sessionId)?.release();
-        // the turn has ended and its close has reached the write but not landed: still one open run
-        await reached.promise;
-        const closing = v.parse(
-          SessionViewSchema,
-          (await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
+  test('shows a run as running, then how it ended, and lists the runs newest first', async () => {
+    const u = await setUpUser();
+    const { default: Run } = await import('../database/models/Run');
+    const write = Run.update.bind(Run) as (...args: Array<unknown>) => Promise<unknown>;
+    const reached = Promise.withResolvers<void>();
+    const letThrough = Promise.withResolvers<void>();
+    // holds every run's close at the database write until the test lets it through
+    const slowClose = spyOn(Run, 'update').mockImplementation((async (...args: Array<unknown>) => {
+      reached.resolve();
+      await letThrough.promise;
+      return write(...args);
+    }) as unknown as typeof Run.update);
+    const socket = await opened(h.connect(u.user));
+    try {
+      const sessionId = await holdRun(u.user, socket, u, `${HOLD} first`);
+      const isRow = (m: { type: string; kind?: string; row?: { id: string } }): boolean =>
+        m.type === 'rowUpdated' && m.kind === 'session' && m.row?.id === sessionId;
+      // a run's open is pushed before it is ended: a push still reading when the close lands
+      // reads again and sends only the newer row, which is the contract, not a lost state
+      const pushedRunning = async (runCount: number): Promise<void> => {
+        await socket.next(
+          (m) => isRow(m) && m.row.state === 'running' && m.row.runCount === runCount,
         );
-        expect(closing).toMatchObject({ state: 'running', lastOutcome: null, runCount: 1 });
-        letThrough.resolve();
-        const finished = await viewWhen(u.user, sessionId, (view) => view.lastOutcome !== null);
-        expect(finished).toMatchObject({ state: 'idle', lastOutcome: 'finished', runCount: 1 });
+      };
+      const running = await viewWhen(u.user, sessionId, (view) => view.runCount === 1);
+      expect(running).toMatchObject({ state: 'running', lastOutcome: null });
+      expect(running.lastRunAt).not.toBeNull();
+      await pushedRunning(1);
+      held.get(sessionId)?.release();
+      // the turn has ended and its close has reached the write but not landed: still one open run
+      await reached.promise;
+      const closing = v.parse(
+        SessionViewSchema,
+        (await h.api(u.user, 'GET', `/api/v1/sessions/${sessionId}`)).json,
+      );
+      expect(closing).toMatchObject({ state: 'running', lastOutcome: null, runCount: 1 });
+      letThrough.resolve();
+      const finished = await viewWhen(u.user, sessionId, (view) => view.lastOutcome !== null);
+      expect(finished).toMatchObject({ state: 'idle', lastOutcome: 'finished', runCount: 1 });
 
-        await holdRun(u.user, socket, { sessionId }, `${HOLD} second`);
-        await viewWhen(u.user, sessionId, (view) => view.state === 'running');
-        await pushedRunning(2);
-        socket.send({ type: 'cancel', sessionId });
-        const stopped = await viewWhen(u.user, sessionId, (view) => view.lastOutcome === 'stopped');
-        expect(stopped).toMatchObject({ state: 'idle', runCount: 2 });
+      await holdRun(u.user, socket, { sessionId }, `${HOLD} second`);
+      await viewWhen(u.user, sessionId, (view) => view.state === 'running');
+      await pushedRunning(2);
+      socket.send({ type: 'cancel', sessionId });
+      const stopped = await viewWhen(u.user, sessionId, (view) => view.lastOutcome === 'stopped');
+      expect(stopped).toMatchObject({ state: 'idle', runCount: 2 });
 
-        // the same states arrived on the socket, as session rows in order, none a closed run's
-        // row with the previous run's outcome (a push read before the close landed)
-        await socket.next((m) => isRow(m) && m.row.lastOutcome === 'stopped');
-        const pushed: Array<SessionView> = socket.received.filter(isRow).map((m) => m.row);
-        const at = (state: string, lastOutcome: string | null, runCount: number): number =>
-          pushed.findIndex(
-            (row) =>
-              row.state === state && row.lastOutcome === lastOutcome && row.runCount === runCount,
-          );
-        const order = [
-          at('running', null, 1),
-          at('idle', 'finished', 1),
-          at('running', 'finished', 2),
-          at('idle', 'stopped', 2),
-        ];
-        expect(order.every((index, i) => index > (order[i - 1] ?? -1))).toBe(true);
-        expect(at('idle', null, 1)).toBe(-1);
-        expect(at('idle', 'finished', 2)).toBe(-1);
+      // the same states arrived on the socket, as session rows in order, none a closed run's
+      // row with the previous run's outcome (a push read before the close landed)
+      await socket.next((m) => isRow(m) && m.row.lastOutcome === 'stopped');
+      const pushed: Array<SessionView> = socket.received.filter(isRow).map((m) => m.row);
+      const at = (state: string, lastOutcome: string | null, runCount: number): number =>
+        pushed.findIndex(
+          (row) =>
+            row.state === state && row.lastOutcome === lastOutcome && row.runCount === runCount,
+        );
+      const order = [
+        at('running', null, 1),
+        at('idle', 'finished', 1),
+        at('running', 'finished', 2),
+        at('idle', 'stopped', 2),
+      ];
+      expect(order.every((index, i) => index > (order[i - 1] ?? -1))).toBe(true);
+      expect(at('idle', null, 1)).toBe(-1);
+      expect(at('idle', 'finished', 2)).toBe(-1);
 
-        const path = `/api/v1/sessions/${sessionId}/runs`;
-        const { runs } = v.parse(SessionRunsSchema, (await h.api(u.user, 'GET', path)).json);
-        expect(runs.map((run) => [run.outcome, run.error, run.reply])).toEqual([
-          ['stopped', null, ''],
-          ['finished', null, ''],
-        ]);
-        expect(runs.every((run) => run.runMs !== null && run.endedAt !== null)).toBe(true);
-        const [newest, oldest] = runs;
-        expect(stopped.lastRunAt).toBe(newest?.endedAt ?? '');
-        const page = await h.api(u.user, 'GET', `${path}?limit=1`);
-        expect(page.json.runs.map((run: { id: number }) => run.id)).toEqual([newest?.id]);
-        const older = await h.api(u.user, 'GET', `${path}?after=${newest?.id}`);
-        expect(older.json.runs.map((run: { id: number }) => run.id)).toEqual([oldest?.id]);
-        expect((await h.api(u.user, 'GET', `${path}?after=0`)).status).toBe(400);
-      } finally {
-        letThrough.resolve();
-        slowClose.mockRestore();
-        await socket.close();
-      }
-    },
-    LIVENESS,
-  );
+      const path = `/api/v1/sessions/${sessionId}/runs`;
+      const { runs } = v.parse(SessionRunsSchema, (await h.api(u.user, 'GET', path)).json);
+      expect(runs.map((run) => [run.outcome, run.error, run.reply])).toEqual([
+        ['stopped', null, ''],
+        ['finished', null, ''],
+      ]);
+      expect(runs.every((run) => run.runMs !== null && run.endedAt !== null)).toBe(true);
+      const [newest, oldest] = runs;
+      expect(stopped.lastRunAt).toBe(newest?.endedAt ?? '');
+      const page = await h.api(u.user, 'GET', `${path}?limit=1`);
+      expect(page.json.runs.map((run: { id: number }) => run.id)).toEqual([newest?.id]);
+      const older = await h.api(u.user, 'GET', `${path}?after=${newest?.id}`);
+      expect(older.json.runs.map((run: { id: number }) => run.id)).toEqual([oldest?.id]);
+      expect((await h.api(u.user, 'GET', `${path}?after=0`)).status).toBe(400);
+    } finally {
+      letThrough.resolve();
+      slowClose.mockRestore();
+      await socket.close();
+    }
+  });
 
   // Medium tier (the list, children and tree reads, and the cost push). Bug caught: a dispatched
   // session listed among the top-level ones, children out of order or missing, the tree missing a
@@ -2540,158 +2397,145 @@ describe("a session's state, runs and tree", () => {
   // hanging the request or counting a session more than once; a usage row that pushes no row for its
   // session or leaves an ancestor's subtree cost stale on the client, pushes a session it does not
   // move, or a pushed row that differs from the tree route's entry for that session.
-  test(
-    'lists top-level sessions, children and the whole tree with its costs, through a loop',
-    async () => {
-      const u = await setUpUser();
-      const socket = await opened(h.connect(u.user));
-      let root: string;
-      try {
-        root = await startSession(socket, u.agentId, u.projectId);
-      } finally {
-        await socket.close();
-      }
-      const { default: Session } = await import('../database/models/Session');
-      const { default: Usage } = await import('../database/models/Usage');
-      const { sequelize } = await import('../database/models');
-      const { accountId } = (await Session.findByPk(root)) ?? { accountId: 0 };
-      const base = Date.now();
-      const session = async (parentSessionId: string | null, order: number): Promise<string> => {
-        const id = crypto.randomUUID();
-        await Session.create({ id, accountId, userId: u.user, parentSessionId });
-        await sequelize.query(`UPDATE "sessions" SET "createdAt" = :at WHERE "id" = :id`, {
-          replacements: { at: new Date(base + order * 1000), id },
-        });
-        return id;
-      };
-      const childOne = await session(root, 1);
-      const childTwo = await session(root, 2);
-      const grandchild = await session(childOne, 3);
-      const otherTop = await session(null, 4);
-      const spend = async (sessionId: string, costMicros: number): Promise<void> => {
-        await Usage.create({
-          accountId,
-          sessionId,
-          model: 'haiku',
-          resultUuid: crypto.randomUUID(),
-          inputTokens: 1,
-          outputTokens: 1,
-          cacheReadTokens: 0,
-          cacheCreationTokens: 0,
-          costMicros,
-          thinkingTokens: 0,
-          webSearchRequests: 0,
-          durationMs: 1,
-          durationApiMs: 1,
-          numTurns: 1,
-          isError: false,
-        });
-      };
-      await spend(root, 100);
-      await spend(root, 5);
-      await spend(childOne, 20);
-      await spend(grandchild, 3);
+  test('lists top-level sessions, children and the whole tree with its costs, through a loop', async () => {
+    const u = await setUpUser();
+    const socket = await opened(h.connect(u.user));
+    let root: string;
+    try {
+      root = await startSession(socket, u.agentId, u.projectId);
+    } finally {
+      await socket.close();
+    }
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Usage } = await import('../database/models/Usage');
+    const { sequelize } = await import('../database/models');
+    const { accountId } = (await Session.findByPk(root)) ?? { accountId: 0 };
+    const base = Date.now();
+    const session = async (parentSessionId: string | null, order: number): Promise<string> => {
+      const id = crypto.randomUUID();
+      await Session.create({ id, accountId, userId: u.user, parentSessionId });
+      await sequelize.query(`UPDATE "sessions" SET "createdAt" = :at WHERE "id" = :id`, {
+        replacements: { at: new Date(base + order * 1000), id },
+      });
+      return id;
+    };
+    const childOne = await session(root, 1);
+    const childTwo = await session(root, 2);
+    const grandchild = await session(childOne, 3);
+    const otherTop = await session(null, 4);
+    const spend = async (sessionId: string, costMicros: number): Promise<void> => {
+      await Usage.create({
+        accountId,
+        sessionId,
+        model: 'haiku',
+        resultUuid: crypto.randomUUID(),
+        inputTokens: 1,
+        outputTokens: 1,
+        cacheReadTokens: 0,
+        cacheCreationTokens: 0,
+        costMicros,
+        thinkingTokens: 0,
+        webSearchRequests: 0,
+        durationMs: 1,
+        durationApiMs: 1,
+        numTurns: 1,
+        isError: false,
+      });
+    };
+    await spend(root, 100);
+    await spend(root, 5);
+    await spend(childOne, 20);
+    await spend(grandchild, 3);
 
-      const ids = (response: { json: Array<{ id: string }> }): Array<string> =>
-        response.json.map((view) => view.id);
-      const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
-      expect(ids(top).toSorted()).toEqual([root, otherTop].toSorted());
-      expect(ids(await h.api(u.user, 'GET', '/api/v1/sessions'))).toHaveLength(5);
-      expect((await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=yes')).status).toBe(400);
+    const ids = (response: { json: Array<{ id: string }> }): Array<string> =>
+      response.json.map((view) => view.id);
+    const top = await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=true');
+    expect(ids(top).toSorted()).toEqual([root, otherTop].toSorted());
+    expect(ids(await h.api(u.user, 'GET', '/api/v1/sessions'))).toHaveLength(5);
+    expect((await h.api(u.user, 'GET', '/api/v1/sessions?topLevel=yes')).status).toBe(400);
 
-      const children = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/children`);
-      expect(
-        children.json.map((view: SessionView) => [view.id, view.state, view.runCount]),
-      ).toEqual([
-        [childOne, 'idle', 0],
-        [childTwo, 'idle', 0],
-      ]);
+    const children = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/children`);
+    expect(children.json.map((view: SessionView) => [view.id, view.state, view.runCount])).toEqual([
+      [childOne, 'idle', 0],
+      [childTwo, 'idle', 0],
+    ]);
 
-      const tree = async (): Promise<Array<[string, string | null, number, number]>> => {
-        const response = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/tree`);
-        expect(response.status).toBe(200);
-        return response.json.map((entry: unknown) => {
-          const parsed = v.parse(SessionTreeEntrySchema, entry);
-          return [
-            parsed.id,
-            parsed.parentSessionId,
-            parsed.ownCostMicros,
-            parsed.subtreeCostMicros,
-          ];
-        });
-      };
-      expect(await tree()).toEqual([
-        [root, null, 105, 128],
-        [childOne, root, 20, 23],
-        [childTwo, root, 0, 0],
-        [grandchild, childOne, 3, 3],
-      ]);
+    const tree = async (): Promise<Array<[string, string | null, number, number]>> => {
+      const response = await h.api(u.user, 'GET', `/api/v1/sessions/${root}/tree`);
+      expect(response.status).toBe(200);
+      return response.json.map((entry: unknown) => {
+        const parsed = v.parse(SessionTreeEntrySchema, entry);
+        return [parsed.id, parsed.parentSessionId, parsed.ownCostMicros, parsed.subtreeCostMicros];
+      });
+    };
+    expect(await tree()).toEqual([
+      [root, null, 105, 128],
+      [childOne, root, 20, 23],
+      [childTwo, root, 0, 0],
+      [grandchild, childOne, 3, 3],
+    ]);
 
-      // a turn's usage written for the grandchild (its result reports 10 in all, 3 already
-      // recorded) is pushed as the grandchild's row and each ancestor's, and no other session's
-      const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
-      const watching = await opened(h.connect(u.user));
-      try {
-        const used = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0 };
-        await recordUsage(
-          {
-            type: 'result',
-            subtype: 'success',
-            is_error: false,
-            uuid: crypto.randomUUID(),
-            duration_ms: 1,
-            duration_api_ms: 1,
-            num_turns: 1,
-            modelUsage: {
-              haiku: { ...used, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 1e-5 },
-            },
-          } as unknown as Parameters<typeof recordUsage>[0],
-          { id: grandchild, accountId },
-          baselineFrom([{ type: 'cost-state', modelUsage: { haiku: { costUSD: 3e-6 } } }]),
-        );
-        const pushedRow = async (id: string, subtree: number): Promise<unknown> =>
-          (
-            await watching.next(
-              (m) =>
-                m.type === 'rowUpdated' && m.row?.id === id && m.row.subtreeCostMicros === subtree,
-            )
-          ).row;
-        const pushed = [
-          await pushedRow(grandchild, 10),
-          await pushedRow(childOne, 30),
-          await pushedRow(root, 135),
-        ];
-        const entries = (await h.api(u.user, 'GET', `/api/v1/sessions/${root}/tree`)).json;
-        for (const row of pushed) {
-          expect(row).toEqual(
-            entries.find(
-              (entry: { id: string }) => entry.id === v.parse(SessionTreeEntrySchema, row).id,
-            ),
-          );
-        }
-        expect(watching.received.filter((m) => [childTwo, otherTop].includes(m.row?.id))).toEqual(
-          [],
-        );
-      } finally {
-        await watching.close();
-      }
-
-      // a loop written by hand: the root under its own grandchild
-      await sequelize.query(
-        `UPDATE "sessions" SET "parentSessionId" = :grandchild WHERE "id" = :root`,
+    // a turn's usage written for the grandchild (its result reports 10 in all, 3 already
+    // recorded) is pushed as the grandchild's row and each ancestor's, and no other session's
+    const { baselineFrom, recordUsage } = await import('../modules/claude/usage');
+    const watching = await opened(h.connect(u.user));
+    try {
+      const used = { inputTokens: 1, outputTokens: 1, cacheReadInputTokens: 0 };
+      await recordUsage(
         {
-          replacements: { grandchild, root },
-        },
+          type: 'result',
+          subtype: 'success',
+          is_error: false,
+          uuid: crypto.randomUUID(),
+          duration_ms: 1,
+          duration_api_ms: 1,
+          num_turns: 1,
+          modelUsage: {
+            haiku: { ...used, cacheCreationInputTokens: 0, webSearchRequests: 0, costUSD: 1e-5 },
+          },
+        } as unknown as Parameters<typeof recordUsage>[0],
+        { id: grandchild, accountId },
+        baselineFrom([{ type: 'cost-state', modelUsage: { haiku: { costUSD: 3e-6 } } }]),
       );
-      expect(await tree()).toEqual([
-        [root, grandchild, 105, 135],
-        [childOne, root, 20, 135],
-        [childTwo, root, 0, 0],
-        [grandchild, childOne, 10, 135],
-      ]);
-    },
-    LIVENESS,
-  );
+      const pushedRow = async (id: string, subtree: number): Promise<unknown> =>
+        (
+          await watching.next(
+            (m) =>
+              m.type === 'rowUpdated' && m.row?.id === id && m.row.subtreeCostMicros === subtree,
+          )
+        ).row;
+      const pushed = [
+        await pushedRow(grandchild, 10),
+        await pushedRow(childOne, 30),
+        await pushedRow(root, 135),
+      ];
+      const entries = (await h.api(u.user, 'GET', `/api/v1/sessions/${root}/tree`)).json;
+      for (const row of pushed) {
+        expect(row).toEqual(
+          entries.find(
+            (entry: { id: string }) => entry.id === v.parse(SessionTreeEntrySchema, row).id,
+          ),
+        );
+      }
+      expect(watching.received.filter((m) => [childTwo, otherTop].includes(m.row?.id))).toEqual([]);
+    } finally {
+      await watching.close();
+    }
+
+    // a loop written by hand: the root under its own grandchild
+    await sequelize.query(
+      `UPDATE "sessions" SET "parentSessionId" = :grandchild WHERE "id" = :root`,
+      {
+        replacements: { grandchild, root },
+      },
+    );
+    expect(await tree()).toEqual([
+      [root, grandchild, 105, 135],
+      [childOne, root, 20, 135],
+      [childTwo, root, 0, 0],
+      [grandchild, childOne, 10, 135],
+    ]);
+  });
 });
 
 describe('renaming and retiring a session', () => {
@@ -2705,7 +2549,7 @@ describe('renaming and retiring a session', () => {
     other = (await setUpUser()).user;
     socket = await opened(h.connect(owner.user));
     sessionId = await startSession(socket, owner.agentId, owner.projectId);
-  }, LIVENESS);
+  });
 
   afterAll(async () => {
     await socket.close();
@@ -2722,143 +2566,135 @@ describe('renaming and retiring a session', () => {
   // accepted, another user able to edit the session, a retire that bumps updatedAt (the session's
   // last activity, which orders the list), and a message to a retired session that leaves it
   // retired, so the user talks to a session the default list still hides.
-  test(
-    'renames and retires a session, refuses bad edits, and a message brings it back',
-    async () => {
-      const before = await view();
-      expect(before.retired).toBe(false);
+  test('renames and retires a session, refuses bad edits, and a message brings it back', async () => {
+    const before = await view();
+    expect(before.retired).toBe(false);
 
-      const renamed = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, {
-        title: '  Billing export fix  ',
-      });
-      expect(renamed.status).toBe(200);
-      expect([renamed.json.title, renamed.json.retired]).toEqual(['Billing export fix', false]);
+    const renamed = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, {
+      title: '  Billing export fix  ',
+    });
+    expect(renamed.status).toBe(200);
+    expect([renamed.json.title, renamed.json.retired]).toEqual(['Billing export fix', false]);
 
-      const retired = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, {
-        retired: true,
-      });
-      expect([retired.status, retired.json.title, retired.json.retired]).toEqual([
-        200,
-        'Billing export fix',
-        true,
-      ]);
-      expect((await view()).updatedAt).toBe(before.updatedAt);
+    const retired = await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, {
+      retired: true,
+    });
+    expect([retired.status, retired.json.title, retired.json.retired]).toEqual([
+      200,
+      'Billing export fix',
+      true,
+    ]);
+    expect((await view()).updatedAt).toBe(before.updatedAt);
 
-      for (const body of [{}, { title: '   ' }, { title: 'x'.repeat(201) }, { retired: 'yes' }]) {
-        expect(
-          (await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, body)).status,
-        ).toBe(400);
-      }
-      const stranger = await h.api(other, 'PATCH', `/api/v1/sessions/${sessionId}`, {
-        title: 'mine now',
-      });
-      expect(stranger.status).toBe(404);
-      expect([(await view()).title, (await view()).retired]).toEqual(['Billing export fix', true]);
-
-      socket.send({ type: 'send', sessionId, text: 'are you there' });
-      await socket.next(
-        (m) =>
-          m.type === 'turnEnd' &&
-          socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
+    for (const body of [{}, { title: '   ' }, { title: 'x'.repeat(201) }, { retired: 'yes' }]) {
+      expect((await h.api(owner.user, 'PATCH', `/api/v1/sessions/${sessionId}`, body)).status).toBe(
+        400,
       );
-      expect([(await view()).retired, (await view()).title]).toEqual([false, 'Billing export fix']);
-    },
-    LIVENESS,
-  );
+    }
+    const stranger = await h.api(other, 'PATCH', `/api/v1/sessions/${sessionId}`, {
+      title: 'mine now',
+    });
+    expect(stranger.status).toBe(404);
+    expect([(await view()).title, (await view()).retired]).toEqual(['Billing export fix', true]);
+
+    socket.send({ type: 'send', sessionId, text: 'are you there' });
+    await socket.next(
+      (m) =>
+        m.type === 'turnEnd' &&
+        socket.received.filter((x) => x.type === 'turnEnd').indexOf(m) === 1,
+    );
+    expect([(await view()).retired, (await view()).title]).toEqual([false, 'Billing export fix']);
+  });
 });
 
 describe('the model-call summary', () => {
   // Medium tier (an endpoint), with the authorization negative. Bug caught: the summary counting
   // another user's calls, a since filter ignored, or an aggregate wrong (timeouts in the pick rate,
   // a p95 that is not one, the estimate summed as text).
-  test(
-    "sums the user's own calls only",
-    async () => {
-      const [a, b] = await Promise.all([h.newUser(), h.newUser()]);
-      const { recordModelCall } = await import('../modules/modelCalls/modelCalls');
-      const row = {
-        purpose: 'relevance' as const,
-        agentId: null,
-        sessionId: null,
-        model: 'claude-haiku-test',
-        timeoutMs: 2500,
-        inputTokens: 10,
-        cacheWriteTokens: 100,
-        cacheReadTokens: 1000,
-        outputTokens: 5,
-        estimatedUsd: 0.001,
-        ruleCount: 4,
-        injectedRuleIds: [],
-      };
-      await recordModelCall({
-        ...row,
-        userId: a,
-        outcome: 'ok',
-        latencyMs: 100,
-        pickedRuleIds: [1, 2],
-      });
-      await recordModelCall({
-        ...row,
-        userId: a,
-        outcome: 'ok',
-        latencyMs: 200,
-        pickedRuleIds: [],
-      });
-      await recordModelCall({
-        ...row,
-        userId: a,
-        outcome: 'timeout',
-        latencyMs: 2500,
-        timeoutMs: 2500,
-        inputTokens: null,
-        cacheWriteTokens: null,
-        cacheReadTokens: null,
-        outputTokens: null,
-        estimatedUsd: null,
-        pickedRuleIds: [],
-      });
-      await recordModelCall({
-        ...row,
-        userId: b,
-        outcome: 'error',
-        latencyMs: 50,
-        timeoutMs: 1000,
-        pickedRuleIds: [],
-      });
+  test("sums the user's own calls only", async () => {
+    const [a, b] = await Promise.all([h.newUser(), h.newUser()]);
+    const { recordModelCall } = await import('../modules/modelCalls/modelCalls');
+    const row = {
+      purpose: 'relevance' as const,
+      agentId: null,
+      sessionId: null,
+      model: 'claude-haiku-test',
+      timeoutMs: 2500,
+      inputTokens: 10,
+      cacheWriteTokens: 100,
+      cacheReadTokens: 1000,
+      outputTokens: 5,
+      estimatedUsd: 0.001,
+      ruleCount: 4,
+      injectedRuleIds: [],
+    };
+    await recordModelCall({
+      ...row,
+      userId: a,
+      outcome: 'ok',
+      latencyMs: 100,
+      pickedRuleIds: [1, 2],
+    });
+    await recordModelCall({
+      ...row,
+      userId: a,
+      outcome: 'ok',
+      latencyMs: 200,
+      pickedRuleIds: [],
+    });
+    await recordModelCall({
+      ...row,
+      userId: a,
+      outcome: 'timeout',
+      latencyMs: 2500,
+      timeoutMs: 2500,
+      inputTokens: null,
+      cacheWriteTokens: null,
+      cacheReadTokens: null,
+      outputTokens: null,
+      estimatedUsd: null,
+      pickedRuleIds: [],
+    });
+    await recordModelCall({
+      ...row,
+      userId: b,
+      outcome: 'error',
+      latencyMs: 50,
+      timeoutMs: 1000,
+      pickedRuleIds: [],
+    });
 
-      const summary = await h.api(a, 'GET', '/api/v1/model-calls/summary?purpose=relevance');
-      expect(summary.status).toBe(200);
-      expect(summary.json).toEqual({
-        purpose: 'relevance',
-        since: null,
-        calls: 3,
-        outcomes: { ok: 2, timeout: 1, error: 0 },
-        timeoutRate: 1 / 3,
-        tokens: { input: 20, cacheWrite: 200, cacheRead: 2000, output: 10 },
-        estimatedUsd: 0.002,
-        latencyMs: { average: expect.closeTo(2800 / 3, 6), p95: expect.closeTo(2270, 6) },
-        picksPerCall: 1,
-        emptyPickRate: 0.5,
-        timeoutCapsMs: [2500],
-      });
-      const theirs = await h.api(b, 'GET', '/api/v1/model-calls/summary?purpose=relevance');
-      expect(theirs.json).toMatchObject({
-        calls: 1,
-        outcomes: { ok: 0, timeout: 0, error: 1 },
-        timeoutCapsMs: [1000],
-      });
-      const later = await h.api(
-        a,
-        'GET',
-        `/api/v1/model-calls/summary?purpose=relevance&since=${new Date(Date.now() + 60_000).toISOString()}`,
-      );
-      expect(later.json).toMatchObject({ calls: 0, timeoutRate: null, picksPerCall: null });
-      expect(
-        (await h.api(a, 'GET', '/api/v1/model-calls/summary?purpose=relevance&since=soon')).status,
-      ).toBe(400);
-    },
-    LIVENESS,
-  );
+    const summary = await h.api(a, 'GET', '/api/v1/model-calls/summary?purpose=relevance');
+    expect(summary.status).toBe(200);
+    expect(summary.json).toEqual({
+      purpose: 'relevance',
+      since: null,
+      calls: 3,
+      outcomes: { ok: 2, timeout: 1, error: 0 },
+      timeoutRate: 1 / 3,
+      tokens: { input: 20, cacheWrite: 200, cacheRead: 2000, output: 10 },
+      estimatedUsd: 0.002,
+      latencyMs: { average: expect.closeTo(2800 / 3, 6), p95: expect.closeTo(2270, 6) },
+      picksPerCall: 1,
+      emptyPickRate: 0.5,
+      timeoutCapsMs: [2500],
+    });
+    const theirs = await h.api(b, 'GET', '/api/v1/model-calls/summary?purpose=relevance');
+    expect(theirs.json).toMatchObject({
+      calls: 1,
+      outcomes: { ok: 0, timeout: 0, error: 1 },
+      timeoutCapsMs: [1000],
+    });
+    const later = await h.api(
+      a,
+      'GET',
+      `/api/v1/model-calls/summary?purpose=relevance&since=${new Date(Date.now() + 60_000).toISOString()}`,
+    );
+    expect(later.json).toMatchObject({ calls: 0, timeoutRate: null, picksPerCall: null });
+    expect(
+      (await h.api(a, 'GET', '/api/v1/model-calls/summary?purpose=relevance&since=soon')).status,
+    ).toBe(400);
+  });
 });
 
 describe('token counts measured while the text changes', () => {
@@ -2915,6 +2751,5 @@ describe('token counts measured while the text changes', () => {
         contentTokens: fakeCount(table === 'rules' ? renderRule(edit) : edit.content),
       });
     },
-    LIVENESS,
   );
 });

@@ -71,8 +71,6 @@ const fakeStartup = async (args: { options: Record<string, unknown> }): Promise<
 
 beforeAll(async () => {
   db = await startScratchDatabase();
-  const { migrate } = await import('../database/migrate');
-  await migrate();
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'n@test.local', password: 'unused', name: 'N' });
@@ -80,11 +78,11 @@ beforeAll(async () => {
   accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
   ({ startTurn: run } = await import('../modules/claude/execute'));
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 const options: RunOptions = {
   model: 'sonnet',

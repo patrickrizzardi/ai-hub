@@ -23,18 +23,16 @@ let userId: number;
 
 beforeAll(async () => {
   db = await startScratchDatabase();
-  const { migrate } = await import('../database/migrate');
-  await migrate();
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'r@test.local', password: 'unused', name: 'R' });
   userId = user.id;
   accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 // cost in micros, cache-read and output tokens
 type Totals = [cost: number, cacheRead: number, output: number];

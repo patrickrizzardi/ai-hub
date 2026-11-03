@@ -175,8 +175,6 @@ const options: RunOptions = {
 
 beforeAll(async () => {
   db = await startScratchDatabase();
-  const { migrate } = await import('../database/migrate');
-  await migrate();
   const { default: User } = await import('../database/models/User');
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'w@test.local', password: 'unused', name: 'W' });
@@ -186,11 +184,11 @@ beforeAll(async () => {
   ({ startTurn: run } = await import('../modules/claude/execute'));
   settings = await import('../modules/settings/hubSettings');
   hubMessages = await import('../modules/sessions/hubMessage');
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 afterEach(() => {
   jest.useRealTimers();

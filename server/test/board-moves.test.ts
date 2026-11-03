@@ -16,8 +16,7 @@ import type { Harness } from './harness';
  * over the real migrations and a real database. High tier: a wrong move, gate or cycle ships a
  * board that lies about what may start, so the edges are tables, one named test per case. The
  * endpoints are tested through HTTP in board-http.test.ts. Run with the compose stack up: see
- * harness.ts. The setup hooks carry the timeouts every harness file's do (the migrations take longer
- * than the 1 second limit); running-checks.md says those wait on Patrick's review.
+ * harness.ts.
  */
 
 type Board = typeof import('../modules/board/moves') & typeof import('../modules/board/tasks');
@@ -40,11 +39,11 @@ beforeAll(async () => {
   setRowUpdatePublisher((_user, message) => {
     if (message.type === 'rowUpdated') published.push(message);
   });
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
 const owner = { kind: 'owner' } as const;
 

@@ -98,32 +98,11 @@ beforeAll(async () => {
   });
   const user = await h.newUser();
   await h.newAccount(user);
-  const project = (await h.api(user, 'POST', '/api/v1/projects', { name: 'alpha' })).json
-    .id as number;
+  const project = await h.newProject(user, 'alpha');
   const agent = async (name: string): Promise<number> =>
-    (
-      await h.api(user, 'POST', '/api/v1/agents', {
-        name,
-        definition: name,
-        defaultModel: 'haiku',
-        defaultEffort: 'low',
-        tools: ['Read', ...BOARD_TOOLS],
-        ruleIds: [],
-        runbookIds: [],
-        roleIds: [],
-        excludedRuleIds: [],
-        excludedRunbookIds: [],
-        projectIds: [project],
-      })
-    ).json.id as number;
-  const [leadId, workerId] = [await agent('Lead'), await agent('Worker')];
-  const seat = async (agentId: number): Promise<number> =>
-    (await h.api(user, 'POST', '/api/v1/org/seats', { agentId })).json.id as number;
-  await h.api(user, 'POST', '/api/v1/org/lines', {
-    fromSeatId: await seat(leadId),
-    toSeatId: await seat(workerId),
-    kind: 'delegate',
-  });
+    h.newAgent(user, { name, tools: ['Read', ...BOARD_TOOLS], projectIds: [project] });
+  const [leadId, workerId] = await Promise.all([agent('Lead'), agent('Worker')]);
+  await h.newLine(user, await h.newSeat(user, leadId), await h.newSeat(user, workerId));
   const start = async (agentId: number, text: string): Promise<Call> => {
     const socket = h.connect(user);
     await socket.opened;
@@ -138,48 +117,39 @@ beforeAll(async () => {
     }
     throw new Error('the run did not start');
   };
-  w = {
-    user,
-    workerId,
-    project,
-    lead: await start(leadId, 'lead run'),
-    worker: await start(workerId, 'worker run'),
-  };
-  await seedQueuedCards();
-}, 120_000);
+  const [lead, worker] = await Promise.all([
+    start(leadId, 'lead run'),
+    start(workerId, 'worker run'),
+  ]);
+  w = { user, workerId, project, lead, worker };
+  planId = Number(
+    /Plan (\d+)/.exec(
+      textOf(await w.lead('create_plan', { title: 'Pool', projectId: project })),
+    )?.[1],
+  );
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
-// One queued card per test that needs one, planned and queued by the lead in beforeAll, so a test
-// starts at the call it proves.
-const POOL = 8;
-const queuedCards: Array<number> = [];
+// A queued card, planned and queued by the lead, made by the test that needs it so that it starts
+// at the call it proves. The plan is the lead's, made once in beforeAll.
+let planId = 0;
 
-const seedQueuedCards = async (): Promise<void> => {
+const takeCard = async (): Promise<number> => {
   const { workerId, project, lead } = w;
-  const plan = textOf(await lead('create_plan', { title: 'Pool', projectId: project }));
-  const planId = Number(/Plan (\d+)/.exec(plan)?.[1]);
-  for (let index = 0; index < POOL; index += 1) {
-    const made = textOf(
-      await lead('create_task', {
-        title: 'Build it',
-        planId,
-        projectId: project,
-        assignedAgentId: workerId,
-        exitTest: 'it runs',
-      }),
-    );
-    const id = Number(/#(\d+)/.exec(made)?.[1]);
-    await lead('move_task', { id, to: 'queued' });
-    queuedCards.push(id);
-  }
-};
-
-const takeCard = (): number => {
-  const id = queuedCards.pop();
-  if (id === undefined) throw new Error('the queued cards ran out: raise POOL');
+  const made = textOf(
+    await lead('create_task', {
+      title: 'Build it',
+      planId,
+      projectId: project,
+      assignedAgentId: workerId,
+      exitTest: 'it runs',
+    }),
+  );
+  const id = Number(/#(\d+)/.exec(made)?.[1]);
+  await lead('move_task', { id, to: 'queued' });
   return id;
 };
 
@@ -187,7 +157,7 @@ describe('the board tools', () => {
   // Bug caught: a card the lead planned and queued missing from the worker's board, or listed
   // without what it waits on.
   test('a queued card is on the worker board as ready to start', async () => {
-    const id = takeCard();
+    const id = await takeCard();
     const listed = textOf(await w.worker('read_board', {}));
     expect(listed).toContain(`#${id} queued "Build it"`);
     expect(listed).toContain('queued: ready to start');
@@ -197,14 +167,14 @@ describe('the board tools', () => {
   // Bug caught: accept wired to the wrong identity, a lead accepting its worker's card, or a refusal
   // that does not say why.
   test('the lead cannot accept its worker card, and is told only the agent card can', async () => {
-    const refused = await w.lead('accept_task', { id: takeCard() });
+    const refused = await w.lead('accept_task', { id: await takeCard() });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('Only the agent card');
   });
 
   // Bug caught: a second accept by the holder starting the card again instead of saying it is held.
   test('the worker accepts its card, and a second accept says it is already accepted', async () => {
-    const id = takeCard();
+    const id = await takeCard();
     const accepted = textOf(await w.worker('accept_task', { id }));
     expect(accepted).toContain('now inProgress');
     expect(accepted).toContain('update_task addSteps');
@@ -215,7 +185,7 @@ describe('the board tools', () => {
 
   // Bug caught: an agent write that never reaches the owner's open board.
   test('an accept reaches the owner board socket with the holding session', async () => {
-    const id = takeCard();
+    const id = await takeCard();
     const board = h.connect(w.user);
     await board.opened;
     await w.worker('accept_task', { id });
@@ -232,7 +202,7 @@ describe('the board tools', () => {
 
   // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it.
   test('the worker finishes its card: the board counts it and the history names the worker', async () => {
-    const id = takeCard();
+    const id = await takeCard();
     await w.worker('accept_task', { id });
     await w.worker('update_task', { id, addSteps: ['do it'] });
     expect(textOf(await w.worker('move_task', { id, to: 'done' }))).toContain('now done');
@@ -245,7 +215,7 @@ describe('the board tools', () => {
   // Bug caught: a notes edit that overwrites a newer one without sending the current text back.
   test('a worker edit against a stale version is refused with the owner current notes', async () => {
     const { user, worker } = w;
-    const id = takeCard();
+    const id = await takeCard();
     await worker('accept_task', { id });
     const version = Number(/Version: (\d+)/.exec(textOf(await worker('read_task', { id })))?.[1]);
     const ownerEdit = await h.api(user, 'PATCH', `/api/v1/tasks/${id}`, {
@@ -262,7 +232,7 @@ describe('the board tools', () => {
   // Bug caught: update_task's input dropping a date trigger (the tool's schema not carrying it),
   // or the seen-card rule of cardDone refusing a trigger that names no card.
   test('a lead parks its worker card on a date with update_task, and read_task shows it', async () => {
-    const id = takeCard();
+    const id = await takeCard();
     expect(textOf(await w.lead('move_task', { id, to: 'parked' }))).toContain('now parked');
     const at = '2099-01-01T00:00:00.000Z';
     const saved = await w.lead('update_task', { id, trigger: { kind: 'date', at } });
@@ -272,7 +242,7 @@ describe('the board tools', () => {
 
   // Bug caught: a block with no reason accepted.
   test('a block with no reason is refused and says a reason is needed', async () => {
-    const id = takeCard();
+    const id = await takeCard();
     await w.worker('accept_task', { id });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
   });

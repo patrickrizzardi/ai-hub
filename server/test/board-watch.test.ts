@@ -18,8 +18,7 @@ import type { Harness } from './harness';
  * (the default watch, the narrowed report, the wake-ups, the report a watch wake-up spares, the moves
  * that must wake nobody), each started from its own lead and worker. A dispatch with no card keeping its settle
  * report, and wait_for_agents and stop_agent taking theirs, are hub-tools.test.ts's "getting the
- * results back" flows, which run through the same narrowed path. The setup hook carries the timeout
- * every harness file's does; running-checks.md says those wait on Patrick's review.
+ * results back" flows, which run through the same narrowed path.
  */
 
 interface Run {
@@ -178,7 +177,7 @@ beforeAll(async () => {
   const [leadId, workerId] = [await agent('Lead'), await agent('Worker')];
   await h.newLine(user, await h.newSeat(user, leadId), await h.newSeat(user, workerId));
   w = { user, project, leadId, workerId };
-}, 120_000);
+});
 
 // A run a test left open counts against the account's running sessions, so each test ends the runs
 // it started.
@@ -191,7 +190,7 @@ afterAll(async () => {
   for (const open of gates.values()) open('ok');
   await ownerSocket?.close();
   await h.stop();
-}, 60_000);
+});
 
 // One socket for the owner, opened by the first start and closed with the file: a session started
 // over a socket outlives it, and the handshake and close are not what a start test is about.

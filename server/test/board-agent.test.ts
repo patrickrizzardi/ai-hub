@@ -11,8 +11,7 @@ import type { Harness } from './harness';
  * so the edges are tables and each case is a named row; the mechanism is tested here once, and the
  * tool layer that calls it is one flow in board-tools.test.ts. Seven contracts, each a test or a
  * table of named rows: the moves, accept, an assignee's unblock, who may edit, the notes version,
- * visibility, and the cross-user negative. Run with the compose stack up: see harness.ts. The setup hook carries
- * the timeout every harness file's does; running-checks.md says those wait on Patrick's review.
+ * visibility, and the cross-user negative. Run with the compose stack up: see harness.ts.
  */
 
 type Moves = typeof import('../modules/board/moves');
@@ -134,11 +133,11 @@ beforeAll(async () => {
     queuedGrant,
     blockedGrant,
   };
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
+});
 
 // A card of the world's user in `status`, assigned to `assignee`, put there by the owner.
 const cardAt = async (

@@ -12,13 +12,11 @@ let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness();
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
-
-const LIVENESS = 30_000;
+});
 
 // reads: the item's read-only sub-resources (paths after the item's own), also refused to user B
 const resources: Array<
@@ -76,7 +74,6 @@ describe('another user’s library items', () => {
       expect(mine.status).toBe(200);
       expect(mine.json.name).toBe(body['name']);
     },
-    LIVENESS,
   );
 });
 
@@ -127,7 +124,6 @@ describe('an agent that links another user’s rule or runbook', () => {
         [],
       );
     },
-    LIVENESS,
   );
 });
 
@@ -159,6 +155,5 @@ describe('a duplicate name', () => {
       );
       expect((await h.api(userB, 'POST', path, body('Same'))).status).toBe(201);
     },
-    LIVENESS,
   );
 });

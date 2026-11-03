@@ -13,14 +13,11 @@ let h: Harness;
 
 beforeAll(async () => {
   h = await startHarness();
-}, 120_000);
+});
 
 afterAll(async () => {
   await h.stop();
-}, 60_000);
-
-// Liveness timeouts, about 10x what these take: the package script's global 1s is for pure tests.
-const LIVENESS = 30_000;
+});
 
 const exists = (path: string): Promise<boolean> =>
   access(path).then(
@@ -63,145 +60,125 @@ describe('creating a project', () => {
   // that already has a remote, hands an agent a workspace that cannot commit or pushes elsewhere;
   // a description dropped on save (ignored on create, cleared by a rename that leaves it out, or
   // not changed by an update that gives it), so agents read a wrong one in list_projects.
-  test(
-    'with no address makes a local-only git repository inside PROJECTS_ROOT, and keeps its description',
-    async () => {
-      const user = await h.newUser();
-      const created = await createProject(user, { name: 'Scratch', description: '  Try things  ' });
-      expect(created.description).toBe('Try things');
+  test('with no address makes a local-only git repository inside PROJECTS_ROOT, and keeps its description', async () => {
+    const user = await h.newUser();
+    const created = await createProject(user, { name: 'Scratch', description: '  Try things  ' });
+    expect(created.description).toBe('Try things');
 
-      expect(created.githubUrl).toBeNull();
-      expect(dirname(created.workspacePath)).toBe(h.workspaceRoot);
-      expect(await exists(join(created.workspacePath, '.git'))).toBe(true);
-      expect(await readFile(join(created.workspacePath, '.git', 'config'), 'utf8')).not.toContain(
-        '[remote',
-      );
-      const read = await h.api(user, 'GET', `/api/v1/projects/${created.id}`);
-      expect(read.json).toEqual(created);
+    expect(created.githubUrl).toBeNull();
+    expect(dirname(created.workspacePath)).toBe(h.workspaceRoot);
+    expect(await exists(join(created.workspacePath, '.git'))).toBe(true);
+    expect(await readFile(join(created.workspacePath, '.git', 'config'), 'utf8')).not.toContain(
+      '[remote',
+    );
+    const read = await h.api(user, 'GET', `/api/v1/projects/${created.id}`);
+    expect(read.json).toEqual(created);
 
-      const path = `/api/v1/projects/${created.id}`;
-      const renamed = await h.api(user, 'PUT', path, { name: 'Sandbox' });
-      const described = await h.api(user, 'PUT', path, { name: 'Sandbox', description: 'Spikes' });
-      expect([renamed.json.description, described.json.description]).toEqual([
-        'Try things',
-        'Spikes',
-      ]);
-      expect((await h.api(user, 'GET', path)).json.description).toBe('Spikes');
-    },
-    LIVENESS,
-  );
+    const path = `/api/v1/projects/${created.id}`;
+    const renamed = await h.api(user, 'PUT', path, { name: 'Sandbox' });
+    const described = await h.api(user, 'PUT', path, { name: 'Sandbox', description: 'Spikes' });
+    expect([renamed.json.description, described.json.description]).toEqual([
+      'Try things',
+      'Spikes',
+    ]);
+    expect((await h.api(user, 'GET', path)).json.description).toBe('Spikes');
+  });
 
   // High tier (secrets, data integrity). Bug caught: a clone that stores the GitHub token in
   // .git/config (the usual https://token@ address) or in the row leaves it readable by every agent
   // in that project; a POST that waits for git, or answers 'ready' before the clone is, hands the
   // client a project with no workspace; a finished clone never pushed leaves the client on
   // 'cloning' for good.
-  test(
-    'with an address answers at once as cloning, then the clone finishes and is pushed as ready, with the token in neither the clone nor the row',
-    async () => {
-      await h.fixtureRepo('acme', 'widget');
-      const user = await h.newUser();
-      const client = h.connect(user);
-      await client.opened;
-      const created = await createProject(user, {
-        name: 'Widget',
-        githubUrl: 'https://github.com/acme/widget.git',
-      });
+  test('with an address answers at once as cloning, then the clone finishes and is pushed as ready, with the token in neither the clone nor the row', async () => {
+    await h.fixtureRepo('acme', 'widget');
+    const user = await h.newUser();
+    const client = h.connect(user);
+    await client.opened;
+    const created = await createProject(user, {
+      name: 'Widget',
+      githubUrl: 'https://github.com/acme/widget.git',
+    });
 
-      expect(created.githubUrl).toBe('https://github.com/acme/widget');
-      expect(created.status).toBe('cloning');
-      const pushed = await client.next(
-        (message) =>
-          message.type === 'rowUpdated' &&
-          message.kind === 'project' &&
-          message.row.id === created.id,
-        LIVENESS,
-      );
-      await client.close();
-      expect(pushed.row.status).toBe('ready');
-      expect(pushed.row.failure).toBeNull();
-      expect((await h.api(user, 'GET', `/api/v1/projects/${created.id}`)).json.status).toBe(
-        'ready',
-      );
-      expect(await readFile(join(created.workspacePath, 'README.md'), 'utf8')).toContain(
-        'acme/widget',
-      );
-      const config = await readFile(join(created.workspacePath, '.git', 'config'), 'utf8');
-      const header = Buffer.from(`x-access-token:${TEST_GITHUB_TOKEN}`).toString('base64');
-      for (const secret of [TEST_GITHUB_TOKEN, header]) {
-        expect(config).not.toContain(secret);
-        expect(JSON.stringify(created)).not.toContain(secret);
-        expect(JSON.stringify(pushed)).not.toContain(secret);
-      }
-    },
-    LIVENESS,
-  );
+    expect(created.githubUrl).toBe('https://github.com/acme/widget');
+    expect(created.status).toBe('cloning');
+    const pushed = await client.next(
+      (message) =>
+        message.type === 'rowUpdated' &&
+        message.kind === 'project' &&
+        message.row.id === created.id,
+    );
+    await client.close();
+    expect(pushed.row.status).toBe('ready');
+    expect(pushed.row.failure).toBeNull();
+    expect((await h.api(user, 'GET', `/api/v1/projects/${created.id}`)).json.status).toBe('ready');
+    expect(await readFile(join(created.workspacePath, 'README.md'), 'utf8')).toContain(
+      'acme/widget',
+    );
+    const config = await readFile(join(created.workspacePath, '.git', 'config'), 'utf8');
+    const header = Buffer.from(`x-access-token:${TEST_GITHUB_TOKEN}`).toString('base64');
+    for (const secret of [TEST_GITHUB_TOKEN, header]) {
+      expect(config).not.toContain(secret);
+      expect(JSON.stringify(created)).not.toContain(secret);
+      expect(JSON.stringify(pushed)).not.toContain(secret);
+    }
+  });
 
   // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory
   // behind, never tells the client (a row stuck on 'cloning'), or whose message carries git's
   // output (which can echo credentials and paths).
-  test(
-    'a clone that fails is pushed as failed with fixed text and leaves no directory',
-    async () => {
-      const user = await h.newUser();
-      const client = h.connect(user);
-      await client.opened;
-      const before = await readdir(h.workspaceRoot);
+  test('a clone that fails is pushed as failed with fixed text and leaves no directory', async () => {
+    const user = await h.newUser();
+    const client = h.connect(user);
+    await client.opened;
+    const before = await readdir(h.workspaceRoot);
 
-      const res = await h.api(user, 'POST', '/api/v1/projects', {
-        name: 'Missing',
-        githubUrl: 'https://github.com/acme/does-not-exist',
-      });
-      expect(res.status).toBe(201);
-      expect(res.json.status).toBe('cloning');
-      const pushed = await client.next(
-        (message) =>
-          message.type === 'rowUpdated' &&
-          message.kind === 'project' &&
-          message.row.id === res.json.id,
-        LIVENESS,
-      );
-      await client.close();
+    const res = await h.api(user, 'POST', '/api/v1/projects', {
+      name: 'Missing',
+      githubUrl: 'https://github.com/acme/does-not-exist',
+    });
+    expect(res.status).toBe(201);
+    expect(res.json.status).toBe('cloning');
+    const pushed = await client.next(
+      (message) =>
+        message.type === 'rowUpdated' &&
+        message.kind === 'project' &&
+        message.row.id === res.json.id,
+    );
+    await client.close();
 
-      expect(pushed.row.status).toBe('failed');
-      expect(pushed.row.failure).toContain('Could not clone');
-      const read = await h.api(user, 'GET', `/api/v1/projects/${res.json.id}`);
-      expect(read.json.status).toBe('failed');
-      for (const text of [JSON.stringify(pushed), read.text]) {
-        expect(text).not.toContain(TEST_GITHUB_TOKEN);
-        expect(text).not.toContain(h.workspaceRoot);
-      }
-      expect(await readdir(h.workspaceRoot)).toEqual(before);
-    },
-    LIVENESS,
-  );
+    expect(pushed.row.status).toBe('failed');
+    expect(pushed.row.failure).toContain('Could not clone');
+    const read = await h.api(user, 'GET', `/api/v1/projects/${res.json.id}`);
+    expect(read.json.status).toBe('failed');
+    for (const text of [JSON.stringify(pushed), read.text]) {
+      expect(text).not.toContain(TEST_GITHUB_TOKEN);
+      expect(text).not.toContain(h.workspaceRoot);
+    }
+    expect(await readdir(h.workspaceRoot)).toEqual(before);
+  });
 });
 
 describe('deleting a project', () => {
   // High tier (destructive, data integrity). Bug caught: a delete that removes a path taken from
   // the row without checking it is a workspace would wipe any directory a corrupted row names.
-  test(
-    'removes its workspace, and never a directory outside PROJECTS_ROOT',
-    async () => {
-      const user = await h.newUser();
-      const created = await createProject(user, { name: 'Doomed' });
+  test('removes its workspace, and never a directory outside PROJECTS_ROOT', async () => {
+    const user = await h.newUser();
+    const created = await createProject(user, { name: 'Doomed' });
 
-      const precious = join(h.outsideRoot, 'precious');
-      await mkdir(precious);
-      await writeFile(join(precious, 'keep.txt'), 'keep');
-      const { default: Project } = await import('../database/models/Project');
-      const rogue = await Project.create({ userId: user, name: 'Rogue', workspacePath: precious });
+    const precious = join(h.outsideRoot, 'precious');
+    await mkdir(precious);
+    await writeFile(join(precious, 'keep.txt'), 'keep');
+    const { default: Project } = await import('../database/models/Project');
+    const rogue = await Project.create({ userId: user, name: 'Rogue', workspacePath: precious });
 
-      expect((await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`)).status).toBe(204);
-      expect(await exists(created.workspacePath)).toBe(false);
-      expect((await h.api(user, 'GET', `/api/v1/projects/${created.id}`)).status).toBe(404);
+    expect((await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`)).status).toBe(204);
+    expect(await exists(created.workspacePath)).toBe(false);
+    expect((await h.api(user, 'GET', `/api/v1/projects/${created.id}`)).status).toBe(404);
 
-      expect((await h.api(user, 'DELETE', `/api/v1/projects/${rogue.id}`)).status).toBe(204);
-      expect(await Project.findByPk(rogue.id)).toBeNull();
-      expect(await exists(join(precious, 'keep.txt'))).toBe(true);
-    },
-    LIVENESS,
-  );
+    expect((await h.api(user, 'DELETE', `/api/v1/projects/${rogue.id}`)).status).toBe(204);
+    expect(await Project.findByPk(rogue.id)).toBeNull();
+    expect(await exists(join(precious, 'keep.txt'))).toBe(true);
+  });
 });
 
 describe('clones that end without a finished row', () => {
@@ -210,168 +187,152 @@ describe('clones that end without a finished row', () => {
   // High tier (data integrity, destructive). Bug caught: a start that leaves a stuck 'cloning'
   // row for good (the client never leaves "cloning", the half-made directory stays), or one that
   // also touches a 'ready' project that has nothing to do with the interrupted clone.
-  test(
-    'at start a stuck cloning row becomes failed with fixed text and its directory is gone, and a ready row is untouched',
-    async () => {
-      const user = await h.newUser();
-      const { default: Project } = await import('../database/models/Project');
-      const { failInterruptedClones } = await import('../modules/projects/projects');
-      const stuckPath = join(h.workspaceRoot, crypto.randomUUID());
-      const readyPath = join(h.workspaceRoot, crypto.randomUUID());
-      for (const path of [stuckPath, readyPath]) {
-        await mkdir(path);
-        await writeFile(join(path, 'half.txt'), 'x');
-      }
-      const stuck = await Project.create({
-        userId: user,
-        name: 'Stuck',
-        githubUrl: 'https://github.com/acme/stuck',
-        workspacePath: stuckPath,
-        status: 'cloning',
-      });
-      const ready = await Project.create({ userId: user, name: 'Fine', workspacePath: readyPath });
+  test('at start a stuck cloning row becomes failed with fixed text and its directory is gone, and a ready row is untouched', async () => {
+    const user = await h.newUser();
+    const { default: Project } = await import('../database/models/Project');
+    const { failInterruptedClones } = await import('../modules/projects/projects');
+    const stuckPath = join(h.workspaceRoot, crypto.randomUUID());
+    const readyPath = join(h.workspaceRoot, crypto.randomUUID());
+    for (const path of [stuckPath, readyPath]) {
+      await mkdir(path);
+      await writeFile(join(path, 'half.txt'), 'x');
+    }
+    const stuck = await Project.create({
+      userId: user,
+      name: 'Stuck',
+      githubUrl: 'https://github.com/acme/stuck',
+      workspacePath: stuckPath,
+      status: 'cloning',
+    });
+    const ready = await Project.create({ userId: user, name: 'Fine', workspacePath: readyPath });
 
-      expect(await failInterruptedClones()).toBeGreaterThanOrEqual(1);
+    expect(await failInterruptedClones()).toBeGreaterThanOrEqual(1);
 
-      await stuck.reload();
-      expect(stuck.status).toBe('failed');
-      expect(stuck.failure).toBe(FAILED_AT_START);
-      expect(stuck.workspacePath).toBeNull();
-      expect(await exists(stuckPath)).toBe(false);
-      await ready.reload();
-      expect(ready.status).toBe('ready');
-      expect(ready.failure).toBeNull();
-      expect(ready.workspacePath).toBe(readyPath);
-      expect(await exists(join(readyPath, 'half.txt'))).toBe(true);
-    },
-    LIVENESS,
-  );
+    await stuck.reload();
+    expect(stuck.status).toBe('failed');
+    expect(stuck.failure).toBe(FAILED_AT_START);
+    expect(stuck.workspacePath).toBeNull();
+    expect(await exists(stuckPath)).toBe(false);
+    await ready.reload();
+    expect(ready.status).toBe('ready');
+    expect(ready.failure).toBeNull();
+    expect(ready.workspacePath).toBe(readyPath);
+    expect(await exists(join(readyPath, 'half.txt'))).toBe(true);
+  });
 
   // High tier (data integrity). Bug caught: a clone that finishes after its project was deleted
   // resurrects the row (or reports it) and leaves the directory it made on disk for good.
-  test(
-    'a clone that finishes after its project was deleted leaves no row and no directory',
-    async () => {
-      await h.fixtureRepo('acme', 'late');
-      const { git } = await import('../modules/git/git');
-      const { default: Project } = await import('../database/models/Project');
-      const realClone = git.clone;
-      let release: () => void = () => undefined;
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
+  test('a clone that finishes after its project was deleted leaves no row and no directory', async () => {
+    await h.fixtureRepo('acme', 'late');
+    const { git } = await import('../modules/git/git');
+    const { default: Project } = await import('../database/models/Project');
+    const realClone = git.clone;
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    // the clone starts only once the project is deleted, which is the order a late clone ends in
+    const clone: { made: boolean | null } = { made: null };
+    git.clone = async (url, directory) => {
+      await held;
+      await realClone(url, directory);
+      clone.made = await exists(directory);
+    };
+    try {
+      const user = await h.newUser();
+      const created = await createProject(user, {
+        name: 'Late',
+        githubUrl: 'https://github.com/acme/late',
       });
-      // the clone starts only once the project is deleted, which is the order a late clone ends in
-      const clone: { made: boolean | null } = { made: null };
-      git.clone = async (url, directory) => {
-        await held;
-        await realClone(url, directory);
-        clone.made = await exists(directory);
-      };
-      try {
-        const user = await h.newUser();
-        const created = await createProject(user, {
-          name: 'Late',
-          githubUrl: 'https://github.com/acme/late',
-        });
-        expect((await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`)).status).toBe(204);
-        release();
+      expect((await h.api(user, 'DELETE', `/api/v1/projects/${created.id}`)).status).toBe(204);
+      release();
 
-        // the clone makes the directory, then finishClone finds no row and must remove it again
-        const deadline = Date.now() + LIVENESS;
-        while (
-          Date.now() < deadline &&
-          (clone.made === null || (await exists(created.workspacePath)))
-        ) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        expect(clone.made).toBe(true);
-        expect(await exists(created.workspacePath)).toBe(false);
-        expect(await Project.findByPk(created.id)).toBeNull();
-      } finally {
-        git.clone = realClone;
+      // the clone makes the directory, then finishClone finds no row and must remove it again
+      const deadline = Date.now() + 500;
+      while (
+        Date.now() < deadline &&
+        (clone.made === null || (await exists(created.workspacePath)))
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 20));
       }
-    },
-    LIVENESS,
-  );
+      expect(clone.made).toBe(true);
+      expect(await exists(created.workspacePath)).toBe(false);
+      expect(await Project.findByPk(created.id)).toBeNull();
+    } finally {
+      git.clone = realClone;
+    }
+  });
 });
 
 describe('ownership', () => {
   // High tier (authorization). Bug caught: a project endpoint that forgets to scope by user lets
   // user B read, rename, delete or attach user A's project (an IDOR).
-  test(
-    'user B cannot read, change, delete or attach user A’s project',
-    async () => {
-      const userA = await h.newUser();
-      const userB = await h.newUser();
-      const project = await createProject(userA, { name: 'Mine' });
-      const path = `/api/v1/projects/${project.id}`;
+  test('user B cannot read, change, delete or attach user A’s project', async () => {
+    const userA = await h.newUser();
+    const userB = await h.newUser();
+    const project = await createProject(userA, { name: 'Mine' });
+    const path = `/api/v1/projects/${project.id}`;
 
-      expect((await h.api(userB, 'GET', path)).status).toBe(404);
-      expect((await h.api(userB, 'GET', `${path}/agents`)).status).toBe(404);
-      expect((await h.api(userB, 'PUT', path, { name: 'Taken' })).status).toBe(404);
-      expect((await h.api(userB, 'DELETE', path)).status).toBe(404);
-      expect((await h.api(userB, 'GET', '/api/v1/projects')).json).toEqual([]);
+    expect((await h.api(userB, 'GET', path)).status).toBe(404);
+    expect((await h.api(userB, 'GET', `${path}/agents`)).status).toBe(404);
+    expect((await h.api(userB, 'PUT', path, { name: 'Taken' })).status).toBe(404);
+    expect((await h.api(userB, 'DELETE', path)).status).toBe(404);
+    expect((await h.api(userB, 'GET', '/api/v1/projects')).json).toEqual([]);
 
-      // the attach path: B's own agent cannot be given A's project
-      const agent = await h.api(userB, 'POST', '/api/v1/agents', agentBody('B’s agent'));
-      expect(agent.status).toBe(201);
-      const attach = await h.api(userB, 'PUT', `/api/v1/agents/${agent.json.id}`, {
-        ...agentBody('B’s agent', [project.id]),
-      });
-      expect(attach.status).toBe(404);
+    // the attach path: B's own agent cannot be given A's project
+    const agent = await h.api(userB, 'POST', '/api/v1/agents', agentBody('B’s agent'));
+    expect(agent.status).toBe(201);
+    const attach = await h.api(userB, 'PUT', `/api/v1/agents/${agent.json.id}`, {
+      ...agentBody('B’s agent', [project.id]),
+    });
+    expect(attach.status).toBe(404);
 
-      // and if the module check were ever skipped, the composite foreign keys still refuse it
-      const { default: AgentProject } = await import('../database/models/AgentProject');
-      await expect(
-        AgentProject.create({ agentId: agent.json.id, projectId: project.id, userId: userB }),
-      ).rejects.toThrow();
+    // and if the module check were ever skipped, the composite foreign keys still refuse it
+    const { default: AgentProject } = await import('../database/models/AgentProject');
+    await expect(
+      AgentProject.create({ agentId: agent.json.id, projectId: project.id, userId: userB }),
+    ).rejects.toThrow();
 
-      // A's project is untouched
-      const mine = await h.api(userA, 'GET', path);
-      expect(mine.json.name).toBe('Mine');
-      expect(await exists(project.workspacePath)).toBe(true);
-    },
-    LIVENESS,
-  );
+    // A's project is untouched
+    const mine = await h.api(userA, 'GET', path);
+    expect(mine.json.name).toBe('Mine');
+    expect(await exists(project.workspacePath)).toBe(true);
+  });
 });
 
 describe('attaching projects to an agent', () => {
   // High tier (data integrity, idempotent writes). Bug caught: an update that appends instead of
   // replacing (or doubles on a retry) leaves an agent permitted in projects the user removed, and
   // one that treats a missing list as empty silently detaches everything.
-  test(
-    'PUT /agents replaces the set, twice gives the same agent, and the list is required',
-    async () => {
-      const user = await h.newUser();
-      const first = await createProject(user, { name: 'First' });
-      const second = await createProject(user, { name: 'Second' });
-      const created = await h.api(user, 'POST', '/api/v1/agents', agentBody('Worker', [first.id]));
-      expect(created.status).toBe(201);
-      expect(created.json.projectIds).toEqual([first.id]);
-      const agentPath = `/api/v1/agents/${created.json.id}`;
+  test('PUT /agents replaces the set, twice gives the same agent, and the list is required', async () => {
+    const user = await h.newUser();
+    const first = await createProject(user, { name: 'First' });
+    const second = await createProject(user, { name: 'Second' });
+    const created = await h.api(user, 'POST', '/api/v1/agents', agentBody('Worker', [first.id]));
+    expect(created.status).toBe(201);
+    expect(created.json.projectIds).toEqual([first.id]);
+    const agentPath = `/api/v1/agents/${created.json.id}`;
 
-      const both = agentBody('Worker', [second.id, first.id]);
-      const once = await h.api(user, 'PUT', agentPath, both);
-      const twice = await h.api(user, 'PUT', agentPath, both);
-      // the same set both times, in one canonical order (updatedAt moves on every save, so the
-      // whole row is not compared)
-      expect(once.json.projectIds).toEqual([first.id, second.id]);
-      expect(twice.json.projectIds).toEqual([first.id, second.id]);
-      expect((await h.api(user, 'GET', agentPath)).json.projectIds).toEqual([first.id, second.id]);
+    const both = agentBody('Worker', [second.id, first.id]);
+    const once = await h.api(user, 'PUT', agentPath, both);
+    const twice = await h.api(user, 'PUT', agentPath, both);
+    // the same set both times, in one canonical order (updatedAt moves on every save, so the
+    // whole row is not compared)
+    expect(once.json.projectIds).toEqual([first.id, second.id]);
+    expect(twice.json.projectIds).toEqual([first.id, second.id]);
+    expect((await h.api(user, 'GET', agentPath)).json.projectIds).toEqual([first.id, second.id]);
 
-      await h.api(user, 'PUT', agentPath, agentBody('Worker', [second.id]));
-      expect((await h.api(user, 'GET', agentPath)).json.projectIds).toEqual([second.id]);
-      expect((await h.api(user, 'GET', `/api/v1/projects/${first.id}/agents`)).json).toEqual([]);
-      expect((await h.api(user, 'GET', `/api/v1/projects/${second.id}/agents`)).json).toEqual([
-        { id: created.json.id, name: 'Worker' },
-      ]);
+    await h.api(user, 'PUT', agentPath, agentBody('Worker', [second.id]));
+    expect((await h.api(user, 'GET', agentPath)).json.projectIds).toEqual([second.id]);
+    expect((await h.api(user, 'GET', `/api/v1/projects/${first.id}/agents`)).json).toEqual([]);
+    expect((await h.api(user, 'GET', `/api/v1/projects/${second.id}/agents`)).json).toEqual([
+      { id: created.json.id, name: 'Worker' },
+    ]);
 
-      const missing = await h.api(user, 'PUT', agentPath, agentBody('Worker'));
-      expect(missing.status).toBe(400);
-      expect((await h.api(user, 'GET', agentPath)).json.projectIds).toEqual([second.id]);
-    },
-    LIVENESS,
-  );
+    const missing = await h.api(user, 'PUT', agentPath, agentBody('Worker'));
+    expect(missing.status).toBe(400);
+    expect((await h.api(user, 'GET', agentPath)).json.projectIds).toEqual([second.id]);
+  });
 });
 
 describe('launching in a project', () => {
@@ -379,60 +340,55 @@ describe('launching in a project', () => {
   // the agent is not attached to, that differs in its refusal between "not yours" and "not
   // attached" (a probe learns which ids exist), that takes a list, or that runs in a directory
   // outside PROJECTS_ROOT (the hub's own tree) or one that is gone.
-  test(
-    'resolveLaunchProject answers only for an attached, owned, existing workspace, with one refusal',
-    async () => {
-      const { resolveLaunchProject } = await import('../modules/projects/launch');
-      const { LibraryError } = await import('../modules/library/errors');
-      const { default: Project } = await import('../database/models/Project');
-      const { default: AgentProject } = await import('../database/models/AgentProject');
+  test('resolveLaunchProject answers only for an attached, owned, existing workspace, with one refusal', async () => {
+    const { resolveLaunchProject } = await import('../modules/projects/launch');
+    const { LibraryError } = await import('../modules/library/errors');
+    const { default: Project } = await import('../database/models/Project');
+    const { default: AgentProject } = await import('../database/models/AgentProject');
 
-      const userA = await h.newUser();
-      const userB = await h.newUser();
-      const attached = await createProject(userA, { name: 'Attached' });
-      const loose = await createProject(userA, { name: 'Loose' });
-      const agentA = (await h.api(userA, 'POST', '/api/v1/agents', agentBody('A', [attached.id])))
-        .json.id as number;
-      const agentB = (await h.api(userB, 'POST', '/api/v1/agents', agentBody('B'))).json
-        .id as number;
+    const userA = await h.newUser();
+    const userB = await h.newUser();
+    const attached = await createProject(userA, { name: 'Attached' });
+    const loose = await createProject(userA, { name: 'Loose' });
+    const agentA = (await h.api(userA, 'POST', '/api/v1/agents', agentBody('A', [attached.id])))
+      .json.id as number;
+    const agentB = (await h.api(userB, 'POST', '/api/v1/agents', agentBody('B'))).json.id as number;
 
-      expect(await resolveLaunchProject(userA, agentA, attached.id)).toEqual({
-        cwd: attached.workspacePath,
-      });
+    expect(await resolveLaunchProject(userA, agentA, attached.id)).toEqual({
+      cwd: attached.workspacePath,
+    });
 
-      const refusal = async (attempt: Promise<unknown>): Promise<string> => {
-        const error = await attempt.then(
-          () => null,
-          (thrown: unknown) => thrown,
-        );
-        expect(error).toBeInstanceOf(LibraryError);
-        expect((error as InstanceType<typeof LibraryError>).kind).toBe('notFound');
-        return (error as Error).message;
-      };
+    const refusal = async (attempt: Promise<unknown>): Promise<string> => {
+      const error = await attempt.then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(LibraryError);
+      expect((error as InstanceType<typeof LibraryError>).kind).toBe('notFound');
+      return (error as Error).message;
+    };
 
-      // a rogue row whose workspace is outside PROJECTS_ROOT, attached the legitimate way
-      const rogue = await Project.create({
-        userId: userA,
-        name: 'Rogue',
-        workspacePath: h.outsideRoot,
-      });
-      await AgentProject.create({ agentId: agentA, projectId: rogue.id, userId: userA });
+    // a rogue row whose workspace is outside PROJECTS_ROOT, attached the legitimate way
+    const rogue = await Project.create({
+      userId: userA,
+      name: 'Rogue',
+      workspacePath: h.outsideRoot,
+    });
+    await AgentProject.create({ agentId: agentA, projectId: rogue.id, userId: userA });
 
-      const messages = await Promise.all([
-        refusal(resolveLaunchProject(userA, agentA, loose.id)), // owned, not attached
-        refusal(resolveLaunchProject(userB, agentB, attached.id)), // someone else's
-        refusal(resolveLaunchProject(userA, agentB, attached.id)), // someone else's agent
-        refusal(resolveLaunchProject(userA, agentA, 999_999_999)), // does not exist
-        refusal(resolveLaunchProject(userA, agentA, [attached.id, loose.id] as unknown as number)),
-        refusal(resolveLaunchProject(userA, agentA, rogue.id)), // attached, but outside the root
-      ]);
-      expect(new Set(messages).size).toBe(1);
+    const messages = await Promise.all([
+      refusal(resolveLaunchProject(userA, agentA, loose.id)), // owned, not attached
+      refusal(resolveLaunchProject(userB, agentB, attached.id)), // someone else's
+      refusal(resolveLaunchProject(userA, agentB, attached.id)), // someone else's agent
+      refusal(resolveLaunchProject(userA, agentA, 999_999_999)), // does not exist
+      refusal(resolveLaunchProject(userA, agentA, [attached.id, loose.id] as unknown as number)),
+      refusal(resolveLaunchProject(userA, agentA, rogue.id)), // attached, but outside the root
+    ]);
+    expect(new Set(messages).size).toBe(1);
 
-      await rm(attached.workspacePath, { recursive: true });
-      await refusal(resolveLaunchProject(userA, agentA, attached.id)); // attached, directory gone
-    },
-    LIVENESS,
-  );
+    await rm(attached.workspacePath, { recursive: true });
+    await refusal(resolveLaunchProject(userA, agentA, attached.id)); // attached, directory gone
+  });
 });
 
 describe('the scratch folders of sessions with no project', () => {

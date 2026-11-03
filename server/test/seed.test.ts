@@ -18,14 +18,12 @@ const count = async (sql: string): Promise<number> => {
 
 beforeAll(async () => {
   db = await startScratchDatabase();
-  const { migrate } = await import('../database/migrate');
-  await migrate();
   ({ seed } = await import('../database/seed'));
-}, 120_000);
+});
 
 afterAll(async () => {
   await db.stop();
-}, 60_000);
+});
 
 describe('the seed', () => {
   // Medium tier. Bug caught: a second run (every deploy runs it) adding a second user or account

@@ -197,7 +197,7 @@ export const agentCounts = async (
   return { definitionTokens: measuredDefinition, toolsTokens: measuredTools, stored };
 };
 
-const measureAgent = async (id: number): Promise<void> => {
+export const measureAgent = async (id: number): Promise<void> => {
   const agent = await Agent.findByPk(id);
   if (agent === null) return;
   if ((await agentCounts(agent)).stored) {
