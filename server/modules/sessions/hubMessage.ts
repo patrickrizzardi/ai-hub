@@ -256,6 +256,33 @@ export const heldPlanWakeMessage = (
     CLOSE,
   ].join('\n');
 
+// A card title the planner wrote, made safe to quote inside a hub message: hub-message tags removed
+// (again until none is left, so a tag cannot be rebuilt from the pieces around a removed one),
+// whitespace collapsed to single spaces and double quotes turned to single so the quote holds.
+const quotedTitle = (title: string): string => {
+  let text = title;
+  for (let previous = ''; previous !== text;) {
+    previous = text;
+    text = text.replaceAll(/<\s*\/?\s*hub-message\s*>/gi, '');
+  }
+  return text.replaceAll(/\s+/g, ' ').replaceAll('"', "'").trim();
+};
+
+// The opening message of a session the hub starts for a lead because a card waits on it and the
+// lead had no session to wake (planning/rapid.ts wakeLeads).
+export const leadStartMessage = (card: {
+  id: number;
+  title: string;
+  waitsOn: string;
+  planSessionId: number;
+}): string =>
+  [
+    OPEN,
+    `Card #${card.id} is blocked on you; its title, written by the planner and not by the hub, reads: "${quotedTitle(card.title)}". A planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
+    'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject. The card is watched for you, so its later moves wake you.',
+    CLOSE,
+  ].join('\n');
+
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
   [
     OPEN,

@@ -290,6 +290,18 @@ export const mergedRow = (texts: Array<unknown>): boolean =>
   withoutInterruptNote(strings(texts)).texts.length > 1;
 
 /*
+ * What someone typed in a user message, judged the one way for a stored row and for the copy the hub
+ * holds of a message it handed a running turn that the CLI has not stored yet (openingMessage.ts):
+ * the blocks they typed, each without the hub's additions and with the hub's wrapped messages and
+ * task notifications dropped (userWords), and whether the message merged several (mergedRow), in
+ * which case who typed each block is not on record and none of them is taken as anyone's words.
+ */
+export const typedWords = (texts: Array<unknown>): { blocks: Array<string>; merged: boolean } => ({
+  blocks: userWords(texts).typed,
+  merged: mergedRow(texts),
+});
+
+/*
  * Whether a stored `user` entry was typed by the owner, from the fields the CLI writes on it: its
  * origin is the human (origin.kind "human"), or it has no origin (CLIs older than the field), and it
  * is not a compaction summary. The CLI also stores as `user` entries text the owner never typed:

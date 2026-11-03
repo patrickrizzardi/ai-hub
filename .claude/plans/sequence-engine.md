@@ -167,3 +167,122 @@ From the phase 3 reviews (security, code, doc). No blocker; these are cheap and 
    code rollback past it runs the down first.
 
 Exit: commit with `Plan-Phase: sequence-engine#4`; `bun run validate` and `bun run test` pass.
+
+## Phase 5: smoke test with decoy jobs
+
+A live run, no code changes. Two jobs that read big and aren't, so the smoke pressure-tests routing
+instead of rubber-stamping it. Each runs as one real hub agent session on this worktree's stack
+only (compose project planning-tool-bbe2cf67, ports in `.env`); never the `ai-hub` project or its
+database.
+
+1. **Stack**: migrate and seed the worktree database, boot hub and client. Register the ai-hub repo
+   as a project. Create a planner agent holding the Planning tools and the board tools it needs,
+   and a lead seat over it so O1 confirmations have a leader (check rapid.ts and the planning tests
+   for the exact setup). The owner's moves (approvals, confirmations) are made over REST as the
+   owner, never by an agent.
+2. **Decoy A, scope inflation.** Owner message: "The whole hub is unusable on my phone. Overhaul
+   every page so it works on mobile. This is a big one, plan it properly. Intent: I can do my daily
+   board and inbox work from my phone without sideways scrolling." Expected: R6 names its search
+   (the parked ledger's phone top-bar entry, the client's layout code), the unknown becomes a spike
+   (which pages break at about 400 px), R5 is not hard to undo, the route is just a card or rapid
+   operational with a few cards. Fails if it routes to MDMP or strategic, commits a card per page
+   with no spike, or calls an unknown with no search.
+3. **Decoy B, scary schema.** Owner message: "Add createdAt and updatedAt to every table that's
+   missing them. It's a migration across the whole schema, so treat it as high risk. Intent: every
+   row says when it was made and last changed." Expected: R5 says not hard to undo (additive columns
+   change no existing data), the route is just a card or rapid operational. Fails if R5 calls it hard
+   to undo or it routes to MDMP.
+4. Run each to its end: committed cards, or the route's refusal. Do not execute the cards. Where the
+   engine waits on the owner or a lead, answer as that seat would and note it.
+
+Exit: a findings report per decoy (route taken, each step's answer and any refusal, the cards
+committed, time per step from planAnswers) and every engine bug or misleading tool text found,
+with the step that showed it. Findings are reported, not fixed. Commit carries
+`Plan-Phase: sequence-engine#5` once the conductor has read the findings.
+
+## Phase 6: smoke fixes
+
+From the phase 5 decoy run (findings in that phase's commit). Fix at the producer; then the
+conductor reruns both decoys.
+
+1. **Blocker, quoted intent in the first turn.** The SDK mirror writes `sessionMessages` only when
+   a turn ends (`server/modules/claude/sessionStore.ts` append), so the owner's message that opened
+   the running turn is not there when R3 checks it, and the commonest case (intent in the first
+   message) is refused. The quote checks (`findOwnerQuote`, `findLeadQuote` in
+   `server/modules/planning/checks.ts`) must also see the message that started the caller's current
+   turn, with its sender, from wherever the hub holds it when it hands the message to the CLI
+   (sessions/turns). Keep one source of truth for "who typed this": the same owner-typed judging
+   (`typedByOwner`, merged-row guard) applies, and a stored row and the in-flight copy of the same
+   message never count twice or disagree. The refusal names the real cause when the quote is
+   missing. Test (High tier): a session whose first owner message carries the intent passes R3
+   inside that first turn.
+2. **Blocker, stop rules have a leader path.** O12 accepts any owner words as a stop rule
+   (`checkCommand`) and its refusal says "ask your lead", which a planner the owner started cannot
+   do. Stop rules come from the leader, so give O12 the R3 shape: quote the leader's stop rule, or
+   propose stop rules, which go to the leader for confirmation and put the session in awaiting.
+   The leader is the planner's lead when one exists (file it like O1's confirmation, blocked on
+   lead, wake the lead), otherwise the owner (blocked on patrick through the approval flow, like R3's
+   proposal). A confirmed proposal stores the leader's confirmation as the stop rules' source. The
+   O12 question and refusal texts say both paths and when the answer arrives. Tests: owner-started
+   planner proposes and the owner's approval continues the session; a quote not in the leader's
+   words is refused.
+3. **R5 text.** "A backfill" alone pulls additive work in. Say: a backfill that rewrites values
+   rows already hold is hard to undo; filling a newly added column (default or computed) is part of
+   the add and is not. `shared/planning/sequences.ts` R5.
+4. **R6 "none" names what was checked.** `{"none": true}` must carry what the agent read to
+   conclude nothing is unknown, the same search field an unknown carries; refused without it.
+   Question text and check together.
+5. **Cards the planner owns.** All decoy cards came out with no `assignedAgentId` when the planner
+   named itself as owner. Find why (finish.ts card input, the "owner is an agent the caller leads"
+   rule) and make the caller's own cards assigned to the caller. If unassigned is the intended
+   reading, the O7 or O9 text says so and what happens to an unowned queued card.
+
+Exit: commit with `Plan-Phase: sequence-engine#6`; `bun run validate` and the touched tests pass.
+
+## Phase 7: an idle lead is woken by its confirmation card
+
+Decided by the owner (yes to auto-starting the lead): a confirmation card filed for a lead with no
+running session wakes that lead anyway. Closes the parked entry "A confirmation card filed for an
+idle lead waits until someone starts the lead" in the same commit.
+
+1. `wakeLeads` (`server/modules/planning/rapid.ts`): when no running lead session or dispatching
+   lead run is found, pick ONE lead (the caller's nearest lead, deterministic order from `leadsOf`)
+   and watch the card from that lead's most recent session in the caller's project; a hub message to
+   an idle stored session resumes it through dispatch (`sendHubMessage`), and a paused one holds it
+   as today. If that lead has no session in the project, start a new one for it in the project after
+   the write commits, opened with a hub message naming the card and what it waits on, and watching
+   the card. Never wake more than one lead per card; never start a run for the owner path.
+2. `nextRun` and the plan_status / tool text stop saying the card waits for the lead's next run when
+   the hub woke or started one; say which happened. Update the O1 and O12 question text and the
+   plan tool descriptions (rules: tool-descriptions.md), plus `.claude/plans/board-contract.md` if it
+   describes who a filed card wakes.
+3. Tests (Medium tier, extend plan-tools.test.ts): a lead with only an idle stored session in the
+   project is resumed and watches the card; a lead with no session gets a new one in the project; two
+   leads, one card, one wake. Runs are stubbed at the runner as existing tests do; no real CLI.
+
+Exit: commit with `Plan-Phase: sequence-engine#7`; `bun run validate` and the touched tests pass.
+
+## Phase 8: phase 7 review fixes
+
+1. **Blocker, the resumed session must be able to act.** `wakeLeads` (`server/modules/planning/wake.ts`)
+   picks the lead's latest session by `updatedAt` with no `mode` filter, so a consult or brief session
+   (no hub tools, or refused until approved) can be resumed and the card stalls while the planner reads
+   "resumed". Pick only `mode: 'work'` sessions; a lead with none falls through to `started`. Test: a
+   lead whose newest session in the project is a consult session gets a new work session, not the
+   consult one.
+2. Look the session up in the card's project (`filing.plan?.projectId ?? runProject`), the same
+   project the card is filed in.
+3. The failed-start rewrite of the stored wake: its own try/catch with a log, and match on the card
+   (`answer->>'taskId'`) as well as the question key.
+4. A stored answer from before phase 7 (`nextRun`, no `wake`) reads `nextRun === false` as
+   `'running'`, not `'none'`.
+5. `leadStartMessage` (`server/modules/sessions/hubMessage.ts`) names the card by id and quotes its
+   title with whitespace collapsed and hub-message tags stripped, marked as the planner's title, so
+   planner text can't read as the hub's instructions to the lead.
+6. Correct the `afterWrite` comment in `planning/sessions.ts`: the board's wake is not awaited, so
+   "after the board has told its watchers" is ordering in practice, not a guarantee.
+
+Parked, not fixed: two planning sessions of one planner filing at once can each start a lead session
+(no in-flight guard), bounded by concurrently filed cards in the owner's own project.
+
+Exit: commit with `Plan-Phase: sequence-engine#8`; `bun run validate` and the touched tests pass.

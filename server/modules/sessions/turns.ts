@@ -3,6 +3,7 @@ import { publicMessage, TurnError } from '../claude/execute';
 import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
 import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
 import { sessionIdle, sessionRunning } from './liveAgents';
+import { forgetOpening, noteOpening } from './openingMessage';
 import { openRun } from './runLog';
 
 /*
@@ -36,6 +37,9 @@ import { openRun } from './runLog';
  * id; one dropped with a cancelled turn has its note taken with it; an interrupt takes the notes of
  * the messages it carries (dispatch.ts); a turn that failed forgets all of its notes, since its
  * process will store nothing more.
+ *
+ * The message a turn starts with is also kept in openingMessage.ts until the turn ends, since the
+ * CLI stores it only as the turn ends and the planning tools quote it during the turn.
  *
  * Every turn started here is also recorded in the runs table (runLog.ts): its row is opened when
  * the turn starts and closed when the turn ends, under the run id the turn is started with, so
@@ -341,10 +345,16 @@ const register = (
   onSent?.(openingId);
   const turn = start(prompt, resume, carried, { runId, openingId });
   running.set(sessionId, { turn, userId, agentId, noted, said, start });
+  noteOpening(sessionId, {
+    id: openingId,
+    blocks: typeof prompt === 'string' ? [prompt] : prompt,
+    from,
+  });
   sessionRunning({ sessionId, userId, agentId });
   markBusy(sessionId);
   const record = openRun({ runId, sessionId, userId });
   const settle = (): void => {
+    forgetOpening(sessionId, openingId);
     for (const id of said) words.delete(id);
     if (running.get(sessionId)?.turn === turn) {
       running.delete(sessionId);

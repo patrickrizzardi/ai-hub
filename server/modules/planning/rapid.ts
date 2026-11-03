@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import {
   AreasAnswerSchema,
@@ -25,6 +26,7 @@ import {
 } from '../../../shared/planning/rapid';
 import type {
   CardPlan,
+  CommandAnswer,
   OverlapAnswer,
   SpikePlan,
   StoredCommand,
@@ -32,6 +34,7 @@ import type {
 } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
+import type { LeadWake, PlanOutcome } from '../../../shared/validation/PlanSession';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
@@ -40,10 +43,12 @@ import { insertPlan, writePlan } from '../board/plans';
 import { insertTask, linkPlannedTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
 import { watchInWrite } from '../board/watches';
-import { runningSessionsOf } from '../sessions/liveAgents';
 import type { FinishContext, SessionWrite } from './finish';
+import { storedMessageId } from './quotes';
 import { leadsOf, planTitleOf } from './reads';
 import { CARD_STEPS, clipped } from './steps';
+import { startLead, wakeLeads } from './wake';
+import type { Filing } from './wake';
 
 /*
  * The rapid operational sequence's writes (.claude/plans/planning-tool-decisions.md, "Rapid
@@ -54,9 +59,15 @@ import { CARD_STEPS, clipped } from './steps';
  *    anything was flagged, the calls go on a card for the caller's lead to confirm, blocked on lead
  *    (board/moves.ts fileForLead), or on the owner through the approval flow when no seat leads the
  *    caller, and the session waits (sessions.ts settle takes the answer in). The calls are the card's
- *    blocked reason, written by the hub from the stored answer. Every running session of a lead, and
- *    the run that dispatched the caller when it is a lead's, watches the card, so the filing wakes
- *    it; with none, the card waits for a lead's next run, and the stored answer says so (nextRun).
+ *    blocked reason, written by the hub from the stored answer. The lead is woken (wakeLeads): every
+ *    running session of a lead, and the run that dispatched the caller when it is a lead's, watches
+ *    the card; with none running, the nearest lead's latest session in the project does and is
+ *    resumed by the filing's wake, and a lead with no session there is started one after the write
+ *    (startLead). The stored answer says which (wake).
+ *  - O12's proposed stop rules (recordCommand) go to the leader the same way as O1's calls: a card
+ *    blocked on the caller's lead, who is woken the same way, or on the owner through the approval flow when no
+ *    seat leads the caller, and the session waits. The confirmed proposal becomes the stop rules,
+ *    each recording the leader who confirmed it and the card (confirmedCommand).
  *  - The commit (finishRapid), once nothing the sequence needs is open: the checks across answers
  *    run again (shared/planning/rapid.ts commitProblem), and an answer that no longer fits is
  *    reopened with why instead. Then it is held while a plan O1 called finishFirst is neither done
@@ -67,9 +78,12 @@ import { CARD_STEPS, clipped } from './steps';
  *    commits. The held plans are read with a share lock: the owner's edit that finishes one waits
  *    for this write to commit (board/plans.ts writePlan locks the row for update), so it finds the
  *    session held, and an edit that got there first is seen finished. Otherwise it creates a card per spike and per card, each in the plan
- *    and the caller's project, assigned to its owner when the owner is an agent the caller leads (an
- *    agent cannot assign itself, so a card the caller owns is left unassigned, as the card route
- *    leaves its card), with its acceptance checks as the exit test (a spike's: its exit questions),
+ *    and the caller's project, assigned to its owner when the owner is an agent the caller leads (a
+ *    card the caller owns itself is left unassigned and queued or in the backlog: only a lead
+ *    assigns a card, and only to an agent it leads (board/permission.ts assertMayAssign), so an
+ *    agent cannot hand itself work, and a plan's own confirmations cover its intent, overlap and
+ *    stop rules, not who does the work; the reply names those cards, and the owner or the
+ *    caller's lead assigns them), with its acceptance checks as the exit test (a spike's: its exit questions),
  *    its dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
  *    one answer line per exit question); cards that wait on nothing are queued together and the rest
  *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
@@ -98,13 +112,27 @@ const runProject = async (ctx: SessionWrite): Promise<number | null> =>
 const intentOf = (answered: Answered): StoredIntent =>
   (answered['R3'] as StoredIntent | undefined) ?? {};
 
-// The plan record's intent fields, from R3: quoted with its message, or approved.
-const intentFields = (
+// The plan record's intent fields, from R3: quoted with its message, or approved. A quote found in
+// the message the running turn started with has no stored row yet, so the link is left empty then
+// and filled once the CLI has stored it: here if it already has, else when the turn ends
+// (sessions.ts linkIntentMessages).
+const intentFieldsOf = async (
+  userId: number,
   intent: StoredIntent,
-): { intentSource: 'quoted' | 'approved' | null; intentMessageId?: number } =>
-  intent.quote !== undefined && intent.messageId !== undefined
-    ? { intentSource: 'quoted', intentMessageId: intent.messageId }
-    : { intentSource: intent.approved === true ? 'approved' : null };
+  transaction: Transaction,
+): Promise<{ intentSource: 'quoted' | 'approved' | null; intentMessageId?: number }> => {
+  if (intent.quote === undefined) {
+    return { intentSource: intent.approved === true ? 'approved' : null };
+  }
+  const messageId =
+    intent.messageId ??
+    (intent.messageUuid === undefined
+      ? null
+      : await storedMessageId(userId, intent.messageUuid, transaction));
+  return messageId === null
+    ? { intentSource: 'quoted' }
+    : { intentSource: 'quoted', intentMessageId: messageId };
+};
 
 const missionLines = (answered: Answered): Paragraph => {
   const deliverable = v.parse(ObjectiveAnswerSchema, answered['R2']).deliverables?.[0];
@@ -137,70 +165,72 @@ const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'
       : 'Approve to confirm the calls. Reject with a note to send the agent back to answer the overlap question again; the note reaches the agent. Any other move withdraws the question, and the agent answers it again.',
   ].join('\n');
 
-// The sessions woken by the card as it is filed for the caller's lead: every running session of a
-// lead, and the run that dispatched the caller when it is a lead's. Each watches the card, so the
-// hub's move into blocked wakes it now and the card's later moves wake it again.
-const wakeLeads = async (
+// Files `filing` for the caller's leader and makes the session wait: on a card blocked on lead,
+// whose lead is woken (wakeLeads), or on the owner through the approval flow when no seat leads
+// the caller, which starts no run. Answers who confirms and how the lead was woken (null for the
+// owner).
+const fileForLeader = async (
   ctx: SessionWrite,
-  leads: ReadonlyArray<number>,
-  taskId: number,
-): Promise<number> => {
+  filing: Filing,
+): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; wake?: LeadWake }> => {
   const { write, caller } = ctx;
-  const run = await Session.findOne({
-    attributes: ['parentSessionId'],
-    where: { id: caller.sessionId, userId: caller.userId },
-    transaction: write.transaction,
-  });
-  const parent =
-    run?.parentSessionId === null || run?.parentSessionId === undefined
-      ? null
-      : await Session.findOne({
-          attributes: ['id', 'agentId'],
-          where: { id: run.parentSessionId, userId: caller.userId },
-          transaction: write.transaction,
-        });
-  const woken = new Set(leads.flatMap((lead) => runningSessionsOf(lead)));
-  if (parent?.agentId !== null && parent?.agentId !== undefined && leads.includes(parent.agentId)) {
-    woken.add(parent.id);
-  }
-  for (const sessionId of woken) {
-    await watchInWrite(write.transaction, caller.userId, sessionId, { kind: 'task', id: taskId });
-  }
-  return woken.size;
-};
-
-// Files the overlap calls for confirmation and makes the session wait; answers who confirms, and
-// whether a lead was woken (false: the card waits for a lead's next run).
-const fileConfirmation = async (
-  ctx: SessionWrite,
-  plan: BoardPlan,
-  answer: OverlapAnswer,
-): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; nextRun: boolean }> => {
-  const { write, caller, session } = ctx;
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const leads = await leadsOf(caller.userId, caller.agentId);
   const confirmBy = leads.length === 0 ? 'patrick' : 'lead';
   const task = await insertTask(write, actor, {
-    title: clipped(`Confirm overlap calls: ${plan.title}`),
-    notes: confirmNotes(session.id, plan, confirmBy),
-    projectId: plan.projectId,
-    planId: plan.id,
+    title: clipped(filing.title),
+    notes: filing.notes(confirmBy),
+    projectId: filing.plan?.projectId ?? (await runProject(ctx)),
+    ...(filing.plan === null ? {} : { planId: filing.plan.id }),
   });
-  let nextRun = false;
-  if (confirmBy === 'patrick') {
-    await fileForOwner(write, actor, task, callsText(answer));
-  } else {
-    await fileForLead(write, actor, task, callsText(answer));
-    await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
-      kind: 'task',
-      id: task.id,
-    });
-    nextRun = (await wakeLeads(ctx, leads, task.id)) === 0;
-  }
   await ctx.bump({ status: 'awaiting' });
-  ctx.outcomes.push({ kind: 'awaiting', on: 'overlap', taskId: task.id, by: confirmBy, nextRun });
-  return { taskId: task.id, confirmBy, nextRun };
+  if (confirmBy === 'patrick') {
+    await fileForOwner(write, actor, task, filing.reason);
+    ctx.outcomes.push({
+      kind: 'awaiting',
+      on: filing.on,
+      taskId: task.id,
+      by: confirmBy,
+      wake: null,
+    });
+    return { taskId: task.id, confirmBy };
+  }
+  await fileForLead(write, actor, task, filing.reason);
+  await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
+    kind: 'task',
+    id: task.id,
+  });
+  const woken = await wakeLeads(ctx, leads, { id: task.id, projectId: task.projectId });
+  // a start that fails after the commit amends what the caller is told
+  const told: Extract<PlanOutcome, { kind: 'awaiting' }> = {
+    kind: 'awaiting',
+    on: filing.on,
+    taskId: task.id,
+    by: confirmBy,
+    wake: woken.wake,
+  };
+  ctx.outcomes.push(told);
+  if (woken.wake === 'started') {
+    ctx.afterWrite.push(async () =>
+      startLead(ctx, filing, { ...woken, card: { id: task.id, title: task.title } }, told),
+    );
+  }
+  return { taskId: task.id, confirmBy, wake: woken.wake };
 };
+
+// Files the overlap calls for confirmation (fileForLeader).
+const fileConfirmation = async (
+  ctx: SessionWrite,
+  plan: BoardPlan,
+  answer: OverlapAnswer,
+): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; wake?: LeadWake }> =>
+  fileForLeader(ctx, {
+    on: 'overlap',
+    title: `Confirm overlap calls: ${plan.title}`,
+    notes: (by) => confirmNotes(ctx.session.id, plan, by),
+    reason: callsText(answer),
+    plan,
+  });
 
 // O1: creates or updates the plan row, and files the calls for confirmation when there are any.
 export const recordOverlap = async (
@@ -220,6 +250,58 @@ export const recordOverlap = async (
   return { calls: answer.calls, ...(await fileConfirmation(ctx, plan, answer)) };
 };
 
+// The proposed stop rules as the hub writes them into the card's blocked reason, from the stored
+// answer: the text the leader confirms, which the planner cannot edit (as callsText).
+const stopRulesText = (rules: ReadonlyArray<string>): string =>
+  ['Confirm or reject these proposed stop rules:', ...rules.map((rule) => `- ${rule}`)].join('\n');
+
+const commandNotes = (sessionId: number, plan: BoardPlan | null, by: 'lead' | 'patrick'): string =>
+  [
+    `Planning session ${sessionId}${plan === null ? '' : `, writing plan #${plan.id} "${plan.title}"`}, proposes stop rules for its plan and waits on your answer. The rules are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say. Stop rules are set by the leader, so a confirmed proposal becomes the plan's stop rules with you recorded as their source.`,
+    '',
+    by === 'lead'
+      ? 'To confirm the stop rules, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the stop rules again with your reason, and the hub ends the card cancelled.'
+      : 'Approve to confirm the stop rules. Reject with a note to send the agent back to answer the stop rules again; the note reaches the agent. Any other move withdraws the question, and the agent answers it again.',
+  ].join('\n');
+
+// O12 with proposed stop rules: files them for the caller's leader, who confirms them (sessions.ts
+// settle then turns them into the stop rules, confirmedCommand), and stores the answer with the card.
+// Quoted stop rules were found by the check and are stored as they came.
+export const recordCommand = async (
+  ctx: SessionWrite,
+  answer: CommandAnswer,
+): Promise<StoredCommand> => {
+  const proposed = answer.proposedStopRules ?? [];
+  const { stopRules: _quoted, proposedStopRules: _proposed, ...rest } = answer;
+  const plan =
+    ctx.session.planId === null
+      ? null
+      : await BoardPlan.findOne({
+          where: { id: ctx.session.planId, userId: ctx.caller.userId },
+          transaction: ctx.write.transaction,
+        });
+  const filed = await fileForLeader(ctx, {
+    on: 'command',
+    title: `Confirm stop rules: ${plan?.title ?? `planning session ${ctx.session.id}`}`,
+    notes: (by) => commandNotes(ctx.session.id, plan, by),
+    reason: stopRulesText(proposed),
+    plan,
+  });
+  return { ...rest, stopRules: [], proposedStopRules: proposed, ...filed };
+};
+
+// The leader's confirmation of proposed stop rules: the proposed words become the stop rules, each
+// recording who confirmed it and on which card.
+export const confirmedCommand = (stored: StoredCommand, by: 'lead' | 'patrick'): StoredCommand => ({
+  ...stored,
+  stopRules: (stored.proposedStopRules ?? []).map((quote) => ({
+    quote,
+    confirmedBy: by,
+    ...(stored.taskId === undefined ? {} : { taskId: stored.taskId }),
+  })),
+  approved: true,
+});
+
 // O1's first answer: the plan row.
 const createRow = async (
   ctx: SessionWrite,
@@ -237,7 +319,7 @@ const createRow = async (
       intent: intent.quote ?? intent.proposal ?? '',
       mission: lines(missionLines(answered)),
     },
-    ...intentFields(intent),
+    ...(await intentFieldsOf(caller.userId, intent, write.transaction)),
     supersedesPlanId,
   });
   await ctx.bump({ planId: plan.id });
@@ -316,6 +398,8 @@ const missionOf = (answered: Answered): string => {
 interface Created {
   spikes: Map<string, number>;
   cards: Map<string, number>;
+  // the cards the caller owns itself, left unassigned
+  unassigned: Array<number>;
 }
 
 const executionOf = (
@@ -384,7 +468,11 @@ const commandSignalOf = (answered: Answered): string => {
   return [
     `**Leader triggers**:\n${bulleted(command.triggers ?? DEFAULT_TRIGGERS, '')}`,
     `**Stop rules** (from the leader):\n${bulleted(
-      command.stopRules.map((rule) => rule.quote),
+      command.stopRules.map((rule) =>
+        rule.confirmedBy === undefined
+          ? rule.quote
+          : `${rule.quote} (proposed by the planner, confirmed by ${rule.confirmedBy === 'lead' ? 'its lead' : 'the owner'}${rule.taskId === undefined ? '' : ` on card #${rule.taskId}`})`,
+      ),
       '',
     )}`,
     `**Reviewers**: ${command.reviewers.join(', ')}`,
@@ -411,7 +499,7 @@ const createCard = async (ctx: FinishContext, plan: BoardPlan, input: CardInput)
       input.notes,
       '',
       own
-        ? `**Owner**: agent #${input.owner}, the planner; unassigned, since an agent does not assign itself`
+        ? `**Owner**: agent #${input.owner}, the planner; unassigned, since only a lead assigns a card and only to an agent it leads: the owner or the planner's lead assigns it before it can be started`
         : `**Owner**: agent #${input.owner}`,
     ].join('\n'),
     status: input.dependsOn.length === 0 ? 'queued' : 'backlog',
@@ -543,14 +631,17 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     : [];
   const { cards } = v.parse(CardsAnswerSchema, answered['O9']);
   const { checks } = v.parse(AcceptanceAnswerSchema, answered['O10']);
-  const created: Created = { spikes: new Map(), cards: new Map() };
+  const created: Created = { spikes: new Map(), cards: new Map(), unassigned: [] };
   for (const spike of spikePlans) {
-    created.spikes.set(spike.key, (await createCard(ctx, plan, spikeInput(plan, spike))).id);
+    const task = await createCard(ctx, plan, spikeInput(plan, spike));
+    created.spikes.set(spike.key, task.id);
+    if (spike.owner === caller.agentId) created.unassigned.push(task.id);
   }
   for (const card of dependencyOrder(cards)) {
     const acceptance = checks.find((entry) => entry.card === card.key)?.checks ?? [];
     const task = await createCard(ctx, plan, cardInput(plan, card, { acceptance, created }));
     created.cards.set(card.key, task.id);
+    if (card.owner === caller.agentId) created.unassigned.push(task.id);
   }
   const mission = v.parse(MissionAnswerSchema, answered['O4']);
   const support = v.parse(SupportAnswerSchema, answered['O11']);
@@ -570,7 +661,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       level: 'operational',
       style: 'rapid',
       paragraphs: { ...paragraphs, intent: intent.quote ?? intent.proposal ?? paragraphs.intent },
-      ...intentFields(intent),
+      ...(await intentFieldsOf(caller.userId, intent, write.transaction)),
       measures: v.parse(MeasuresAnswerSchema, answered['O5']).measures,
       budgetMinutes: support.budget.minutes,
       budgetCostUsd: support.budget.costUsd ?? null,
@@ -584,5 +675,6 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     kind: 'committed',
     planId: plan.id,
     taskIds: [...created.spikes.values(), ...created.cards.values()],
+    unassigned: created.unassigned,
   });
 };

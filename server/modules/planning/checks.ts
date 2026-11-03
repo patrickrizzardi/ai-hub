@@ -1,4 +1,3 @@
-import { QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import {
   AreasAnswerSchema,
@@ -14,7 +13,6 @@ import {
   intentProblem,
   MIN_QUOTE_WORDS,
   objectiveProblem,
-  QUOTE_CANDIDATES,
   unknownsProblem,
   wordsIn,
 } from '../../../shared/planning/checks';
@@ -45,12 +43,11 @@ import {
   supportProblem,
   unprovenSeams,
 } from '../../../shared/planning/rapid';
-import type { StoredCommand } from '../../../shared/planning/rapid';
+import type { StoredCommand, StoredStopRule } from '../../../shared/planning/rapid';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
-import { sequelize } from '../../database/models';
 import { delegateReach } from '../org/reach';
-import { mergedRow, typedByOwner, userWords } from '../sessions/transcript';
-import { ancestorIntents, findLeadQuote, overlapFlags, parkedFor, pathsProblem } from './reads';
+import { findLeadQuote, findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
+import { ancestorIntents, overlapFlags, parkedFor, pathsProblem } from './reads';
 import type { PlanContext } from './reads';
 
 /*
@@ -59,13 +56,12 @@ import type { PlanContext } from './reads';
  * its kind runs, the pure ones from shared/planning/checks.ts and rapid.ts, and these that look
  * outside the answer (reads.ts):
  *  - intent (R3): a quote must be the owner's own words, found in one block of a message the owner
- *    typed in one of this user's sessions (a stored user message with no sending session, not a task
- *    notification or compaction summary (sessions/transcript.ts typedByOwner), read without the
- *    rules and notes the hub appended, as a transcript shows it, and without its blocks that the hub
- *    wrapped as its own or that are a task's notification (transcript.ts hubBlock)), on word
- *    boundaries. A row that merged several messages (an interrupt's carried ones, a resume's held
- *    ones) records one sender for all of them, so no quote counts from it (transcript.ts mergedRow). Whitespace may differ; nothing else may. The answer is stored with that message's
- *    id.
+ *    typed that opened a turn: a stored message in one of this user's sessions, or the message the
+ *    caller's running turn started with, which the hub holds until the CLI stores it (planning/
+ *    quotes.ts, sessions/transcript.ts typedWords: a block the hub wrapped as its own, a task's
+ *    notification or a compaction summary never counts, nor does any block of a message that merged
+ *    several), on word boundaries. Whitespace may differ; nothing else may. The answer is stored
+ *    with that message's id, or its uuid when it is not stored yet.
  *  - areas (R4), situation (O3) and cards (O9): every path must exist in the workspace of the
  *    caller's session's project, resolved inside it (a path whose real location is outside the
  *    workspace counts as missing).
@@ -75,7 +71,8 @@ import type { PlanContext } from './reads';
  *    parent's are carried word for word (whitespace may differ).
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
  *  - command (O12): each stop rule is quoted from a message the owner typed, or one a session of an
- *    agent that leads the caller sent into the caller's run, judged the same way.
+ *    agent that leads the caller sent into the caller's run, judged the same way; or the rules are
+ *    proposed for the leader to confirm, which checks nothing here (sessions.ts files the card).
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
 
@@ -103,93 +100,19 @@ const pure =
     return Promise.resolve(why === null ? { answer } : { refused: why });
   };
 
-const squeezed = (text: string): string => text.replace(/\s+/g, ' ').trim();
-
-// The texts of a stored user message, as the transcript reads them; null for an entry the owner did
-// not type (meta entries, side chains, task notifications, compaction summaries: typedByOwner).
-const textsOf = (payload: Record<string, unknown>): Array<unknown> | null => {
-  if (payload['isMeta'] === true || payload['isSidechain'] === true) return null;
-  if (!typedByOwner(payload)) return null;
-  return messageTexts(payload);
-};
-
-// The text blocks of a stored user message; null when it has no message content.
-const messageTexts = (payload: Record<string, unknown>): Array<unknown> | null => {
-  const { message } = payload;
-  if (typeof message !== 'object' || message === null) return null;
-  const { content } = message as Record<string, unknown>;
-  if (typeof content === 'string') return [content];
-  if (!Array.isArray(content)) return null;
-  return content.flatMap((block: unknown) =>
-    typeof block === 'object' &&
-    block !== null &&
-    (block as Record<string, unknown>)['type'] === 'text'
-      ? [(block as Record<string, unknown>)['text']]
-      : [],
-  );
-};
-
-// The longest run of the quote with nothing JSON escapes in it, which the stored text holds
-// verbatim when the quote is there: a cheap filter before each message is read whole.
-const filterOf = (quote: string): string =>
-  quote
-    .split(/[\s"\\]+/)
-    .reduce((longest, token) => (token.length > longest.length ? token : longest), '')
-    .replace(/[\\%_]/g, (character) => `\\${character}`);
-
-/*
- * The blocks of a stored user message its sender typed, each without the hub's notes and squeezed:
- * none for a block the hub wrapped as its own or a task's notification (transcript.ts hubBlock), and
- * none at all for a row that merged several messages under the last one's sender (transcript.ts
- * mergedRow), so a quote counts only from a row that holds one message.
- */
-const typedBlocks = (texts: Array<unknown>): Array<string> =>
-  mergedRow(texts) ? [] : userWords(texts).typed.map(squeezed);
-
-const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// The quote as a pattern over squeezed text, starting and ending on word boundaries, so "plan the
-// work" is not found inside "deplan the workers".
-export const quotePattern = (quote: string): RegExp =>
-  new RegExp(`(?<![\\p{L}\\p{N}])${escaped(squeezed(quote))}(?![\\p{L}\\p{N}])`, 'u');
-
-// The id of the newest message the owner typed that holds the quote, or null.
-export const findOwnerQuote = async (userId: number, quote: string): Promise<number | null> => {
-  const wanted = quotePattern(quote);
-  const rows = await sequelize.query<{ id: number; payload: Record<string, unknown> }>(
-    `SELECT m."id", m."payload" FROM "sessionMessages" m
-       JOIN "sessions" s ON s."id" = m."sessionId"
-      WHERE s."userId" = :userId AND m."type" = 'user' AND m."subpath" = ''
-        AND m."fromSessionId" IS NULL AND m."payload"::text LIKE :filter
-      ORDER BY m."id" DESC
-      LIMIT ${QUOTE_CANDIDATES}`,
-    {
-      replacements: { userId, filter: `%${filterOf(quote)}%` },
-      type: QueryTypes.SELECT,
-    },
-  );
-  for (const row of rows) {
-    const texts = textsOf(row.payload);
-    if (texts === null) continue;
-    if (typedBlocks(texts).some((block) => wanted.test(block))) return row.id;
-  }
-  return null;
-};
-
 const checkIntent = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
   const answer = parsed(IntentAnswerSchema, raw);
   if (isChecked(answer)) return answer;
   const why = intentProblem(answer);
   if (why !== null) return { refused: why };
   if (answer.quote === undefined) return { answer };
-  const messageId = await findOwnerQuote(ctx.userId, answer.quote);
-  if (messageId === null) {
+  const found = await findOwnerQuote(ctx, answer.quote);
+  if ('missing' in found) {
     return {
-      refused:
-        'That quote is not in any message the owner wrote: copy their words exactly (only whitespace may differ), or send a proposal for them to approve instead',
+      refused: `${missingText(found, { wrote: 'the owner wrote', speaker: 'the owner' })}; or send a proposal for them to approve instead`,
     };
   }
-  const stored: StoredIntent = { quote: answer.quote, messageId };
+  const stored: StoredIntent = { quote: answer.quote, ...sourceOf(found) };
   return { answer: stored };
 };
 
@@ -318,41 +241,33 @@ const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {
   );
 });
 
-// The blocks of a stored user message a lead's session sent that the lead typed (typedBlocks: none
-// from a row that merged a message held for the run while it was paused, or carried by an interrupt,
-// with the lead's).
-const leadWords = (payload: Record<string, unknown>): Array<string> => {
-  if (payload['isMeta'] === true || payload['isSidechain'] === true) return [];
-  const texts = messageTexts(payload);
-  return texts === null ? [] : typedBlocks(texts);
-};
-
 const checkCommand = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
   const answer = parsed(CommandAnswerSchema, raw);
   if (isChecked(answer)) return answer;
   const why = commandProblem(answer);
   if (why !== null) return { refused: why };
-  const stopRules: StoredCommand['stopRules'] = [];
-  for (const [index, rule] of answer.stopRules.entries()) {
+  // proposed rules are the leader's to confirm: nothing to find
+  if (answer.proposedStopRules !== undefined) return { answer };
+  const stopRules: Array<StoredStopRule> = [];
+  for (const [index, rule] of (answer.stopRules ?? []).entries()) {
     if (wordsIn(rule.quote) < MIN_QUOTE_WORDS) {
       return {
         refused: `Stop rule ${index + 1} needs at least ${MIN_QUOTE_WORDS} of the leader's words, copied exactly`,
       };
     }
-    const pattern = quotePattern(rule.quote);
-    const messageId =
-      (await findOwnerQuote(ctx.userId, rule.quote)) ??
-      (await findLeadQuote(ctx, (payload) =>
-        leadWords(payload).some((block) => pattern.test(block)),
-      ));
-    if (messageId === null) {
+    const owner = await findOwnerQuote(ctx, rule.quote);
+    const found = 'missing' in owner ? await findLeadQuote(ctx, rule.quote) : owner;
+    if ('missing' in found) {
+      const merged =
+        ('missing' in owner && owner.missing === 'merged') || found.missing === 'merged';
       return {
-        refused: `Stop rule ${index + 1} is not in any message the owner typed or your lead sent you: stop rules come from the leader, never the worker. Ask your lead for them and quote their words exactly (only whitespace may differ)`,
+        refused: `Stop rule ${index + 1} is not in any message the owner typed or your lead sent you that opened a turn${merged ? ', or only in a message that carried several messages at once, whose one recorded sender cannot vouch for it' : ''}: stop rules come from the leader, never the worker. Quote their words exactly (only whitespace may differ; the message this turn started with counts), or propose the rules in proposedStopRules for your leader to confirm`,
       };
     }
-    stopRules.push({ quote: rule.quote, messageId });
+    stopRules.push({ quote: rule.quote, ...sourceOf(found) });
   }
-  const stored: StoredCommand = { ...answer, stopRules };
+  const { stopRules: _quoted, proposedStopRules: _proposed, ...rest } = answer;
+  const stored: StoredCommand = { ...rest, stopRules };
   return { answer: stored };
 };
 

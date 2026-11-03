@@ -3,7 +3,9 @@ import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
+import { setLeadStarter } from '../modules/planning/wake';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
+import { startLeadSession } from '../modules/sessions/leadStart';
 import { watchSessions } from '../modules/sessions/sessions';
 import { isExpectedError, toErrorResponse } from './errors';
 import { registerHooks } from './hooks';
@@ -82,6 +84,8 @@ export const createApp = async (): Promise<YinzerFlow> => {
   // a run the hub starts itself, for a session no connection has run since the hub started (a
   // hand-over's note, a wake-up, a question), publishes to the session's channel all the same
   setHubAttach((sessionId) => sessionEmit(app, sessionId));
+  // a lead whose confirmation card has no session to wake is started one
+  setLeadStarter(startLeadSession);
   // a session an agent dispatches is followed by whoever follows that agent's session
   setFollowDispatched(followDispatched);
   // an agent going live or idle is pushed the same way

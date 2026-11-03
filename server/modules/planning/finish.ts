@@ -50,6 +50,8 @@ export interface SessionWrite {
   session: PlanSession;
   rows: ReadonlyArray<PlanAnswer>;
   outcomes: Array<PlanOutcome>;
+  // work that needs the write's commit first (starting a session), run in order once it has
+  afterWrite: Array<() => Promise<void>>;
   // the steps a finisher added, and the plans it wrote, published once the write has committed
   todos: Array<TaskTodoView>;
   plans: Array<BoardPlan>;

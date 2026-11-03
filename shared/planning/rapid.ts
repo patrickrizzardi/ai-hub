@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
+import type { LeadWake } from '../validation/PlanSession';
 import { ShortText, Text, UnknownsAnswerSchema } from './answers';
 
 /*
@@ -92,7 +93,9 @@ export interface StoredOverlap extends OverlapAnswer {
   taskId?: number;
   // who the confirmation card waits on: the agent's lead, or the owner when no seat leads it
   confirmBy?: 'lead' | 'patrick';
-  // no session of a lead was running to wake as the card was filed: it waits for a lead's next run
+  // how the hub woke the lead for the card; none: it waits for a lead's next run
+  wake?: LeadWake;
+  // stored before wake existed: true when the card waited for a lead's next run
   nextRun?: boolean;
   approved?: boolean;
 }
@@ -260,18 +263,42 @@ export const SupportAnswerSchema = v.strictObject({
 });
 export type SupportAnswer = v.InferOutput<typeof SupportAnswerSchema>;
 
-// O12: the leader triggers (the defaults when left out), the stop rules quoted from the leader or the
-// owner, and who reviews.
+// O12: the leader triggers (the defaults when left out), the stop rules, and who reviews. The stop
+// rules are quoted from the leader (stopRules), or proposed for the leader to confirm
+// (proposedStopRules): exactly one of the two.
 export const CommandAnswerSchema = v.strictObject({
   triggers: v.optional(list(ShortText, RAPID_CAPS.triggers)),
-  stopRules: list(v.strictObject({ quote: Text }), RAPID_CAPS.stopRules),
+  stopRules: v.optional(list(v.strictObject({ quote: Text }), RAPID_CAPS.stopRules)),
+  proposedStopRules: v.optional(list(Text, RAPID_CAPS.stopRules)),
   reviewers: list(ShortText, RAPID_CAPS.reviewers),
 });
 export type CommandAnswer = v.InferOutput<typeof CommandAnswerSchema>;
 
-// O12 as stored: each stop rule with the message it was found in.
-export interface StoredCommand extends CommandAnswer {
-  stopRules: Array<{ quote: string; messageId?: number }>;
+// One stop rule as stored: the words, and where they came from. A quote carries the stored message
+// it was found in, or the uuid of the message the running turn was handed and the CLI has not
+// stored yet; a confirmed proposal carries the card the leader answered and which leader it was.
+export interface StoredStopRule {
+  quote: string;
+  messageId?: number;
+  messageUuid?: string;
+  confirmedBy?: 'lead' | 'patrick';
+  taskId?: number;
+}
+
+// O12 as stored. A proposal waits for the leader's answer (taskId, confirmBy and wake, as for
+// the other waits) with no stopRules until it is confirmed; the confirmation turns the proposed
+// words into stopRules, each with its source, and sets approved.
+export interface StoredCommand {
+  triggers?: Array<string> | undefined;
+  reviewers: Array<string>;
+  stopRules: Array<StoredStopRule>;
+  proposedStopRules?: Array<string>;
+  taskId?: number;
+  confirmBy?: 'lead' | 'patrick';
+  wake?: LeadWake;
+  // stored before wake existed: true when the card waited for a lead's next run
+  nextRun?: boolean;
+  approved?: boolean;
 }
 
 const given = (fields: Record<string, unknown>, names: ReadonlyArray<string>): number =>
@@ -591,10 +618,18 @@ export const supportProblem = (answer: SupportAnswer): string | null => {
   return twice === null ? null : `Environment "${twice}" is named twice`;
 };
 
-// O12 before the quotes are searched: at least one stop rule and one reviewer.
+// O12 before the quotes are searched: stop rules quoted, or proposed for the leader to confirm
+// (never both, never none), and at least one reviewer.
 export const commandProblem = (answer: CommandAnswer): string | null => {
-  if (answer.stopRules.length === 0) {
-    return 'Name at least one stop rule, quoted from your lead or the owner';
+  const quoted = answer.stopRules?.length ?? 0;
+  const proposed = answer.proposedStopRules?.length ?? 0;
+  // Both fields present is refused even when one is empty: checks.ts routes on which field is
+  // present, so a quoted list beside an empty proposal would be filed as a blank proposal.
+  if (answer.stopRules !== undefined && answer.proposedStopRules !== undefined) {
+    return 'Give stopRules (quoted from the leader) or proposedStopRules (for the leader to confirm), not both';
+  }
+  if (quoted === 0 && proposed === 0) {
+    return 'Name at least one stop rule: quote your lead or the owner in stopRules, or propose them in proposedStopRules for your leader to confirm';
   }
   if (answer.reviewers.length === 0) return 'Name who reviews';
   return null;

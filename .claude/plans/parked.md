@@ -1763,8 +1763,9 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   block: each carried message keeps its sender to the stored row (a `blockSenders` list beside
   `fromSessionId`, or one row per carried message), and `transcript.ts` labels and the planning
   quote checks read it. Until then the quote checks (`planning/checks.ts` `findOwnerQuote`,
-  `findLeadQuote` through `typedBlocks`) skip any row that merged more than one message
-  (`transcript.ts` `mergedRow`), and the transcript still labels every block of such a row with the
+  `findLeadQuote`, both in `planning/quotes.ts`, through `transcript.ts` `typedWords`) skip any row
+  that merged more than one message (`transcript.ts` `mergedRow`), and the same rule judges the
+  opening message of a running turn (`sessions/openingMessage.ts`), and the transcript still labels every block of such a row with the
   last sender. Item (3) of "Loose ends from Pause" is the same producer.
 - **Why deferred** — The kill needs a migration and a change to how the session store writes the
   sender (`claude/sessionStore.ts` notes one sender per message id), across every path that starts a
@@ -1798,7 +1799,12 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `a//b`; `boardWake.ts` `wakePlanWatchers` runs `planWatchers` and `heldPlanners` in one
   `Promise.all`, so a failure in either drops both; `plan-tools.test.ts` ~698 says the run "watches
   the plan it waited on" (it no longer does) and pins no negative case (a card change in a held plan
-  wakes nothing; a committed or abandoned session isn't woken).
+  wakes nothing; a committed or abandoned session isn't woken); a message sent into a turn that is
+  already running is stored as a queued-command entry that neither quote check reads
+  (`planning/quotes.ts`), so an owner or lead message sent mid-turn cannot be quoted, stored or not
+  (the plan tool descriptions say so; the fix reads `attachment` entries of type `queued_command`
+  as messages and keeps every message handed to the running turn in
+  `sessions/openingMessage.ts`, not only the first).
 - **Why deferred** — None ships wrong or breaks the build; each was graded should-fix or minor, and
   the delivery rule keeps notes out of fix rounds.
 - **Cost later** — Small each; the run-scoping one files a card in the wrong project if an agent
@@ -1917,3 +1923,40 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   regression of which actions count as a user move.
 - **Trigger** — The next edit to `useCanvasCamera.ts` or `OrgPage.tsx`'s camera cache, or a report
   of a chart not refitting after a view switch.
+
+## Phase 6 review notes: the in-flight quote link, and hub boilerplate read as typed words
+
+- **What** — From the phase 6 code and security reviews, none a blocker. A plan row is written
+  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/sessions.ts`) finds the
+  stored row on a later turn end; a crash or lost message mid-turn leaves it unlinked for good, and
+  the select-then-write takes no lock (an owner edit to `intentSource` in between can pair a link with
+  a non-quoted plan; one throw stops the loop; two overlapping turn ends write twice). The function
+  runs on every turn end of every session, joining on `answer->>'messageUuid'` with no index.
+  `WAIT_TEXT` (`claude/tools/planning.ts`) and `WAIT_NAMES` (`planning/sessions.ts`) are one map
+  twice. `plan-tools.test.ts`'s `eventually` repeats `until` and real-time polls. Untested:
+  `forgetOpening`'s id guard, an interrupt- or resume-started turn quoting the owner, a non-lead
+  agent session as a first message's sender, and the `command` wait's wake. Hub messages built as a
+  hub block plus the sender's text (`backBriefMessage`, `consultMessage`, `approvalMessage` in
+  `hubMessage.ts`) are judged whole by `withoutHubMessage`, so the hub's boilerplate counts as the
+  sender's typed words (stored and in-flight alike); the fix strips the leading hub block and judges
+  the rest.
+- **Why deferred** — The quote itself is checked against the hub's copy, so intent is never forged;
+  only the provenance link is lost. The boilerplate is the hub's own text and carries no authority a
+  planner could use against the owner. The delivery rule keeps notes out of fix rounds.
+- **Cost later** — An unlinked quoted plan breaks the board's "quoted needs a message id" reading for
+  anything that later trusts it; the uuid join grows with every turn end.
+- **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
+  measurement showing `linkIntentMessages` in the profile, or the next edit to
+  `sessions/transcript.ts` or `hubMessage.ts`.
+
+## Two planning sessions filing at once can each start a lead session
+
+- **What** — `wakeLeads` (`server/modules/planning/wake.ts`) decides "the lead has no work session in
+  the project" inside the filing's transaction, but the session row is created after commit by
+  `startSession`. Two planning sessions of one planner filing in the same window both start one.
+- **Why deferred** — A duplicate start, not a loop: each needs a full routing sequence to reach a
+  filing, inside the owner's own project; an in-flight guard (advisory lock per user, lead and
+  project) is new locking across planning and dispatch for a case no run has hit.
+- **Cost later** — An extra lead run per collision, billed to the owner.
+- **Trigger** — A lead seen with two hub-started sessions from the same minute, or parallel planners
+  in one project becoming normal.

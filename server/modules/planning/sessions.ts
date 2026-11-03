@@ -13,12 +13,13 @@ import {
 } from '../../../shared/planning/engine';
 import type { AnswerStates } from '../../../shared/planning/engine';
 import { routeOf } from '../../../shared/planning/route';
-import { OverlapAnswerSchema } from '../../../shared/planning/rapid';
-import type { StoredOverlap } from '../../../shared/planning/rapid';
+import { CommandAnswerSchema, OverlapAnswerSchema } from '../../../shared/planning/rapid';
+import type { StoredCommand, StoredOverlap } from '../../../shared/planning/rapid';
 import { questionOf, questions } from '../../../shared/planning/sequences';
 import type { SequenceName } from '../../../shared/planning/sequences';
 import type { TaskTodoView } from '../../../shared/validation/Board';
 import type {
+  LeadWake,
   PlanOutcome,
   PlanSessionView,
   PlanShown,
@@ -33,15 +34,16 @@ import PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import Session from '../../database/models/Session';
 import { closeFiled, fileForOwner, leadDecision, ownerDecision } from '../board/moves';
-import { publishPlan } from '../board/plans';
+import { publishPlan, writePlan } from '../board/plans';
 import { insertTask } from '../board/tasks';
 import { publishTodos } from '../board/todos';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
+import { onTurnEnd } from '../sessions/turns';
 import { checkAnswer } from './checks';
 import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
-import { recordOverlap } from './rapid';
+import { confirmedCommand, recordCommand, recordOverlap } from './rapid';
 import { overlapFlags, parkedFor } from './reads';
 import type { PlanContext } from './reads';
 
@@ -107,29 +109,42 @@ const loadRows = async (write: Write, session: PlanSession): Promise<Array<PlanA
 const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
   { key: 'R3', on: 'intent' },
   { key: 'O1', on: 'overlap' },
+  { key: 'O12', on: 'command' },
 ];
+
+// What each wait is for, as the replies name it.
+const WAIT_NAMES: Record<PlanWait, string> = {
+  intent: 'proposed intent',
+  overlap: 'overlap calls',
+  command: 'proposed stop rules',
+};
 
 interface Wait {
   key: string;
   on: PlanWait;
   taskId: number;
   by: 'lead' | 'patrick';
-  nextRun: boolean;
-  stored: StoredIntent | StoredOverlap;
+  wake: LeadWake | null;
+  stored: StoredIntent | StoredOverlap | StoredCommand;
 }
+
+// An answer stored before the wake was recorded said only whether the card waited for the lead's
+// next run (nextRun true) or a running session was woken (false).
+const legacyWake = (nextRun: boolean | undefined): LeadWake =>
+  nextRun === false ? 'running' : 'none';
 
 // The answer the session waits on: one that stands, filed a card, and is not approved yet.
 const waitOf = (rows: ReadonlyArray<PlanAnswer>): Wait | null => {
   for (const { key, on } of WAITS) {
     const row = rows.find((candidate) => candidate.questionKey === key);
-    const stored = row?.answer as (StoredIntent & StoredOverlap) | null | undefined;
+    const stored = row?.answer as (StoredIntent & StoredOverlap & StoredCommand) | null | undefined;
     if (row?.status === 'answered' && stored?.taskId !== undefined && stored.approved !== true) {
       return {
         key,
         on,
         taskId: stored.taskId,
         by: stored.confirmBy ?? 'patrick',
-        nextRun: stored.nextRun ?? false,
+        wake: stored.confirmBy === 'lead' ? (stored.wake ?? legacyWake(stored.nextRun)) : null,
         stored,
       };
     }
@@ -143,9 +158,7 @@ const awaitingOf = (
   rows: ReadonlyArray<PlanAnswer>,
 ): PlanSessionView['awaiting'] => {
   const wait = session.status === 'awaiting' ? waitOf(rows) : null;
-  return wait === null
-    ? null
-    : { taskId: wait.taskId, on: wait.on, by: wait.by, nextRun: wait.nextRun };
+  return wait === null ? null : { taskId: wait.taskId, on: wait.on, by: wait.by, wake: wait.wake };
 };
 
 export const viewOf = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): PlanSessionView => {
@@ -221,6 +234,7 @@ interface Pass {
   caller: PlanCaller;
   session: PlanSession;
   outcomes: Array<PlanOutcome>;
+  afterWrite: Array<() => Promise<void>>;
   todos: Array<TaskTodoView>;
   plans: Array<BoardPlan>;
 }
@@ -294,13 +308,20 @@ const settle = async (pass: Pass): Promise<void> => {
       ? await leadDecision(write, wait.taskId, caller.agentId)
       : await ownerDecision(write, wait.taskId);
   if (answer.state === 'waiting') return;
-  const what = wait.on === 'intent' ? 'proposed intent' : 'overlap calls';
+  const what = WAIT_NAMES[wait.on];
   const who = wait.by === 'lead' ? 'Your lead' : 'The owner';
   if (answer.state === 'decided' && answer.decision === 'approved') {
     await putAnswer(
       write,
       { session, rows, key: wait.key },
-      { status: 'answered', answer: { ...wait.stored, approved: true }, note: null },
+      {
+        status: 'answered',
+        answer:
+          wait.on === 'command'
+            ? confirmedCommand(wait.stored as StoredCommand, wait.by)
+            : { ...wait.stored, approved: true },
+        note: null,
+      },
     );
     await closeFiled(
       write,
@@ -356,7 +377,7 @@ const closedText = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): stri
   if (session.status === 'awaiting') {
     const wait = waitOf(rows);
     const whose = wait?.by === 'lead' ? "your lead's" : "the owner's";
-    const what = wait?.on === 'overlap' ? 'the overlap calls' : 'the proposed intent';
+    const what = wait === null ? 'the proposed intent' : `the ${WAIT_NAMES[wait.on]}`;
     return `Plan session ${session.id} waits on ${whose} answer to card #${wait?.taskId ?? '?'}, ${what}. You are woken with the answer; then call plan_status to go on`;
   }
   return null;
@@ -381,9 +402,10 @@ const inSession = async (
 ): Promise<PlanStep> => {
   const todos: Array<TaskTodoView> = [];
   const plans: Array<BoardPlan> = [];
+  const afterWrite: Array<() => Promise<void>> = [];
   const step = await inBoardTransaction(caller.userId, async (write) => {
     const session = await findOwn(caller, id, write);
-    const pass: Pass = { write, caller, session, outcomes: [], todos, plans };
+    const pass: Pass = { write, caller, session, outcomes: [], afterWrite, todos, plans };
     if (session.status === 'awaiting') await settle(pass);
     const refused = await work(pass, await loadRows(write, session));
     return {
@@ -394,6 +416,10 @@ const inSession = async (
   });
   publishTodos(caller.userId, todos);
   for (const plan of plans) publishPlan(caller.userId, plan);
+  // after the write commits; the board's own wake of its watchers is not awaited, so a session
+  // started here usually, not provably, comes after it and is not also woken by the move that filed
+  // its card; each step answers its own failure
+  for (const next of afterWrite) await next();
   return withShown(caller, step);
 };
 
@@ -537,13 +563,14 @@ const fileIntent = async (pass: Pass, proposal: string): Promise<StoredIntent> =
     on: 'intent',
     taskId: task.id,
     by: 'patrick',
-    nextRun: false,
+    wake: null,
   });
   return { proposal, taskId: task.id };
 };
 
-// What an answer of `key` records beyond its row: R3's proposal files its approval card, and O1
-// writes the plan row and files its calls (rapid.ts recordOverlap).
+// What an answer of `key` records beyond its row: R3's proposal files its approval card, O1
+// writes the plan row and files its calls (rapid.ts recordOverlap), and O12's proposed stop rules
+// file a card for the leader (rapid.ts recordCommand).
 const recordAnswer = async (
   pass: Pass,
   rows: ReadonlyArray<PlanAnswer>,
@@ -557,6 +584,15 @@ const recordAnswer = async (
       { ...pass, rows, bump: async (values) => bump(pass, values) },
       answeredIn(rows),
       v.parse(OverlapAnswerSchema, checked),
+    );
+  }
+  if (
+    key === 'O12' &&
+    v.safeParse(v.object({ proposedStopRules: v.array(v.string()) }), checked).success
+  ) {
+    return recordCommand(
+      { ...pass, rows, bump: async (values) => bump(pass, values) },
+      v.parse(CommandAnswerSchema, checked),
     );
   }
   return checked;
@@ -652,3 +688,40 @@ export const revisitQuestion = async (
     await bump(pass);
     return null;
   });
+
+/*
+ * Fills the link from a plan to the message its intent was quoted from, once the CLI has stored
+ * that message. An R3 quote found in the message the running turn started with has no stored row to
+ * point at while the turn runs (quotes.ts), so the plan was written quoted with no link, and the
+ * answer kept the message's uuid. The CLI stores the message as the turn ends, so this runs when
+ * the session's turn has ended; a plan whose message is still not stored is tried again at that
+ * session's next turn end.
+ */
+export const linkIntentMessages = async (userId: number, sessionId: string): Promise<void> => {
+  const links = await sequelize.query<{ planId: number; messageId: number }>(
+    `SELECT ps."planId", m."id" AS "messageId"
+       FROM "sessionMessages" m
+       JOIN "planAnswers" a ON a."questionKey" = 'R3' AND a."status" = 'answered'
+        AND a."answer"->>'messageUuid' = m."uuid"
+       JOIN "planSessions" ps ON ps."id" = a."planSessionId" AND ps."userId" = a."userId"
+       JOIN "boardPlans" p ON p."id" = ps."planId" AND p."userId" = ps."userId"
+      WHERE m."sessionId" = :sessionId AND m."subpath" = '' AND m."type" = 'user'
+        AND ps."userId" = :userId AND p."intentSource" = 'quoted' AND p."intentMessageId" IS NULL`,
+    { replacements: { userId, sessionId }, type: QueryTypes.SELECT },
+  );
+  for (const { planId, messageId } of links) {
+    const plan = await inBoardTransaction(userId, async (write) => {
+      const { plan: written } = await writePlan(write.transaction, userId, planId, {
+        fields: { intentMessageId: messageId },
+      });
+      return written;
+    });
+    publishPlan(userId, plan);
+  }
+};
+
+onTurnEnd(({ sessionId, userId }) => {
+  linkIntentMessages(userId, sessionId).catch((error: unknown) => {
+    console.error(`Linking the plan intents quoted in session ${sessionId} failed`, error);
+  });
+});
