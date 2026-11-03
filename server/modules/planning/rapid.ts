@@ -78,7 +78,7 @@ import type { Filing } from './wake';
  *    reopened with why instead. Then it is held while a plan O1 called finishFirst is neither done
  *    nor cancelled. A hold writes nothing: a rapid session that is open with every question answered
  *    is held by definition, and the owner finishing a plan it holds on wakes its run with a message
- *    naming the planning session (sessions.ts heldPlanners, sessions/boardWake.ts), not with a plan
+ *    naming the planning session (lookups.ts heldPlanners, sessions/boardWake.ts), not with a plan
  *    watch, so no card change in that plan wakes it and nothing is left behind once the session
  *    commits. The held plans are read with a share lock: the owner's edit that finishes one waits
  *    for this write to commit (board/plans.ts writePlan locks the row for update), so it finds the
@@ -123,7 +123,7 @@ const intentOf = (answered: Answered): StoredIntent =>
 // The plan record's intent fields, from R3: quoted with its message, or approved. A quote found in
 // the message the running turn started with has no stored row yet, so the link is left empty then
 // and filled once the CLI has stored it: here if it already has, else when the turn ends
-// (sessions.ts linkIntentMessages).
+// (lookups.ts linkIntentMessages).
 const intentFieldsOf = async (
   userId: number,
   intent: StoredIntent,
@@ -164,9 +164,13 @@ const callsText = (answer: OverlapAnswer): string =>
     ),
   ].join('\n');
 
+// How the notes of a card a session files for confirmation open (followed by a comma or a space); sessions.ts abandonSession tells
+// those cards from anyone else's on the plan by it.
+export const filedNotes = (sessionId: number): string => `Planning session ${sessionId}`;
+
 const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'): string =>
   [
-    `Planning session ${sessionId}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made calls on them. The calls are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say.`,
+    `${filedNotes(sessionId)}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made calls on them. The calls are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say.`,
     '',
     by === 'lead'
       ? 'To confirm the calls, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the overlap question again with your reason, and the hub ends the card cancelled.'
@@ -265,7 +269,7 @@ const stopRulesText = (rules: ReadonlyArray<string>): string =>
 
 const commandNotes = (sessionId: number, plan: BoardPlan | null, by: 'lead' | 'patrick'): string =>
   [
-    `Planning session ${sessionId}${plan === null ? '' : `, writing plan #${plan.id} "${plan.title}"`}, proposes stop rules for its plan and waits on your answer. The rules are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say. Stop rules are set by the leader, so a confirmed proposal becomes the plan's stop rules with you recorded as their source.`,
+    `${filedNotes(sessionId)}${plan === null ? '' : `, writing plan #${plan.id} "${plan.title}"`}, proposes stop rules for its plan and waits on your answer. The rules are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say. Stop rules are set by the leader, so a confirmed proposal becomes the plan's stop rules with you recorded as their source.`,
     '',
     by === 'lead'
       ? 'To confirm the stop rules, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the stop rules again with your reason, and the hub ends the card cancelled.'

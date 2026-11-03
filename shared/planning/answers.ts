@@ -68,7 +68,7 @@ export interface StoredIntent {
   quote?: string;
   // the stored message the quote was found in; or, for a message the hub has handed the running turn
   // and the CLI has not stored yet, the uuid the hub stamped on it (the plan row's link to the
-  // stored message is filled once the turn has ended: planning/quotes.ts linkIntentMessages)
+  // stored message is filled once the turn has ended: planning/lookups.ts linkIntentMessages)
   messageId?: number;
   messageUuid?: string;
   proposal?: string;

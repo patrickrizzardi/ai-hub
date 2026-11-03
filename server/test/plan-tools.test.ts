@@ -92,6 +92,7 @@ const PLAN_TOOLS = [
   'mcp__hub__plan_answer',
   'mcp__hub__plan_defer',
   'mcp__hub__plan_revisit',
+  'mcp__hub__plan_abandon',
   'mcp__hub__plan_status',
 ];
 
@@ -1092,6 +1093,25 @@ describe('a lead with no session running', () => {
     expect(text.match(/<\s*\/?\s*hub-message/g)).toHaveLength(2);
   });
 
+  // Low tier by its look, but a bug that shipped: a reason ending in a full stop printed two in
+  // the board wake.
+  test('a wake line does not double the full stop a reason ends in', async () => {
+    const { boardWakeMessage } = await import('../modules/sessions/hubMessage');
+    const text = boardWakeMessage([
+      {
+        kind: 'moved',
+        id: 3,
+        title: 'T',
+        via: 'card',
+        by: 'agent Lead',
+        from: 'blocked',
+        to: 'cancelled',
+        reason: 'Duplicate of plan 1.',
+      },
+    ]);
+    expect(text).toContain('Reason: Duplicate of plan 1. (you watch the card)');
+  });
+
   // Medium tier. Bug caught: every lead woken for one card (two leads answering one confirmation),
   // or a new session started for the second lead although the first was resumed.
   test('with two leads wakes one, the nearest, for the one card', async () => {
@@ -1121,6 +1141,57 @@ describe('a lead with no session running', () => {
   });
 });
 
+describe('a planning session abandoned before it commits', () => {
+  // High tier (data integrity: rows the hub cancels). Bug caught: a plan rejected at O1 with no way
+  // out, leaving a backlog plan row and a session the planner can never end.
+  test('after the lead rejects O1, ends the session and cancels the plan row it made', async () => {
+    const { session, confirmId } = await fileWorkerCalls();
+    const { moveTask } = await import('../modules/board/moves');
+    await moveTask(user, { kind: 'agent', agentId: leadId, sessionId: leadSession }, confirmId, {
+      to: 'backlog',
+      reason: 'Duplicate of plan 1.',
+    });
+    const status = await worker('plan_status', { planSessionId: session.id });
+    expect(status).toContain('Duplicate of plan 1. O1 is reopened');
+    expect(status).toContain('plan_abandon');
+    const ended = await worker('plan_abandon', {
+      planSessionId: session.id,
+      reason: 'The work is a duplicate.',
+    });
+    expect(ended).toContain('The session is abandoned: The work is a duplicate. Plan #');
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const row = await PlanSession.findByPk(session.id);
+    expect(row?.status).toBe('abandoned');
+    expect((await BoardPlan.findByPk(row?.planId ?? 0))?.status).toBe('cancelled');
+    expect(await worker('plan_abandon', { planSessionId: session.id, reason: 'again' })).toContain(
+      'there is nothing to abandon',
+    );
+  });
+
+  // High tier (as above). Bug caught: an abandon while the card still waits leaving the card
+  // blocked on the lead for good, or the lead still watching it; a plan someone else put a card on
+  // cancelled under them.
+  test('while the card waits, cancels it, ends the lead watch, and keeps a plan with a foreign card', async () => {
+    const { session, confirmId } = await fileWorkerCalls();
+    const { default: PlanSession } = await import('../database/models/PlanSession');
+    const { default: Task } = await import('../database/models/Task');
+    const { default: BoardPlan } = await import('../database/models/BoardPlan');
+    const planId = (await PlanSession.findByPk(session.id))?.planId ?? 0;
+    await Task.create({ userId: user, planId, title: 'Owner card', notes: 'mine' });
+    expect(await watchersOf(confirmId)).toContain(leadSession);
+    const ended = await worker('plan_abandon', {
+      planSessionId: session.id,
+      reason: 'Changed my mind',
+    });
+    expect(ended).toContain('The session is abandoned: Changed my mind.');
+    expect(ended).toContain('No plan row was cancelled');
+    expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+    expect(await watchersOf(confirmId)).not.toContain(leadSession);
+    expect((await BoardPlan.findByPk(planId))?.status).toBe('backlog');
+  });
+});
+
 describe('overlap calls of an agent with a lead', () => {
   // High tier. Bug caught: the calls confirmed by the worker itself, so a plan duplicating open
   // work goes ahead; the lead confirming text the worker could edit instead of the stored calls; a
@@ -1132,12 +1203,15 @@ describe('overlap calls of an agent with a lead', () => {
     expect(await worker('plan_status', { planSessionId: session.id })).toContain(
       'woke its latest work session in this project',
     );
-    await until(() =>
+    const woken = await until(() =>
       runs.find(
         (candidate) =>
           candidate.sessionId === leadSession && candidate.prompt.includes(`#${confirmId}`),
       ),
     );
+    // the resumed lead is told which planning session waits and how to answer, as a started one is
+    expect(woken.prompt).toContain(`a planning session (${session.id}) of an agent you lead`);
+    expect(woken.prompt).toContain('Move the card to inProgress to confirm');
     expect(await watchersOf(confirmId)).toContain(leadSession);
     const { default: Task } = await import('../database/models/Task');
     const confirm = await Task.findByPk(confirmId);
@@ -1213,6 +1287,8 @@ describe('overlap calls of an agent with a lead', () => {
       expect(status).toContain('Current question O1');
       const { default: Task } = await import('../database/models/Task');
       expect((await Task.findByPk(confirmId))?.status).toBe('cancelled');
+      // the lead has answered: the hub closing the card does not wake it for another turn
+      expect(await watchersOf(confirmId)).not.toContain(leadAtWork.sessionId);
     } finally {
       for (const release of releases.splice(0)) release();
     }

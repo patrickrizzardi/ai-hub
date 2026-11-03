@@ -1927,7 +1927,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 ## Phase 6 review notes: the in-flight quote link
 
 - **What** — From the phase 6 code and security reviews, none a blocker. A plan row is written
-  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/sessions.ts`) finds the
+  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/lookups.ts`) finds the
   stored row on a later turn end; a crash or lost message mid-turn leaves it unlinked for good, and
   the select-then-write takes no lock (an owner edit to `intentSource` in between can pair a link with
   a non-quoted plan; one throw stops the loop; two overlapping turn ends write twice). The function
@@ -1942,7 +1942,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   anything that later trusts it; the uuid join grows with every turn end.
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
-  `planning/sessions.ts` `linkIntentMessages`.
+  `planning/lookups.ts` `linkIntentMessages`.
 
 ## Two planning sessions filing at once can each start a lead session
 

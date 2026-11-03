@@ -18,6 +18,7 @@ import {
   planAnswerTool,
   planDeferTool,
   planRevisitTool,
+  planAbandonTool,
   planStartTool,
   planStatusTool,
 } from './planning';
@@ -97,6 +98,7 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
+  mcp__hub__plan_abandon: (ops) => asMember(planAbandonTool(ops)),
   mcp__hub__plan_answer: (ops) => asMember(planAnswerTool(ops)),
   mcp__hub__plan_defer: (ops) => asMember(planDeferTool(ops)),
   mcp__hub__plan_revisit: (ops) => asMember(planRevisitTool(ops)),
@@ -206,6 +208,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       planAnswer: notForUse,
       planDefer: notForUse,
       planRevisit: notForUse,
+      planAbandon: notForUse,
       planStatus: notForUse,
       planList: notForUse,
       taskWatch: notForUse,

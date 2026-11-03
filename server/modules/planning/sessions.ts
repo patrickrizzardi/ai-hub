@@ -1,4 +1,4 @@
-import { Op, QueryTypes } from 'sequelize';
+import { Op } from 'sequelize';
 import * as v from 'valibot';
 import type { StoredIntent } from '../../../shared/planning/answers';
 import {
@@ -11,13 +11,12 @@ import {
   reopenedBy,
   reopenedByAnswer,
 } from '../../../shared/planning/engine';
-import type { AnswerStates } from '../../../shared/planning/engine';
 import { routeOf } from '../../../shared/planning/route';
 import { CommandAnswerSchema, OverlapAnswerSchema } from '../../../shared/planning/rapid';
 import type { StoredCommand, StoredOverlap } from '../../../shared/planning/rapid';
 import { questionOf, questions } from '../../../shared/planning/sequences';
 import type { SequenceName } from '../../../shared/planning/sequences';
-import type { TaskTodoView } from '../../../shared/validation/Board';
+import type { TaskStatus, TaskTodoView } from '../../../shared/validation/Board';
 import type {
   LeadWake,
   PlanOutcome,
@@ -26,7 +25,7 @@ import type {
   PlanStep,
   PlanWait,
 } from '../../../shared/validation/PlanSession';
-import { sequelize } from '../../database/models';
+import Task from '../../database/models/Task';
 import type BoardPlan from '../../database/models/BoardPlan';
 import PlanAnswer from '../../database/models/PlanAnswer';
 import type { PlanAnswerAttributes } from '../../database/models/PlanAnswer';
@@ -34,18 +33,19 @@ import PlanSession from '../../database/models/PlanSession';
 import type { PlanSessionAttributes } from '../../database/models/PlanSession';
 import Session from '../../database/models/Session';
 import { closeFiled, fileForOwner, leadDecision, ownerDecision } from '../board/moves';
-import { publishPlan, writePlan } from '../board/plans';
+import { publishPlan, tellFinished, writePlan } from '../board/plans';
 import { insertTask } from '../board/tasks';
 import { publishTodos } from '../board/todos';
 import { inBoardTransaction } from '../board/write';
 import type { Write } from '../board/write';
-import { onTurnEnd } from '../sessions/turns';
 import { checkAnswer } from './checks';
 import { answeredIn, finishers } from './finish';
 import type { PlanCaller } from './finish';
-import { confirmedCommand, recordCommand, recordOverlap } from './rapid';
+import { statesOf, WAIT_NAMES, WAITS } from './lookups';
+import { confirmedCommand, filedNotes, recordCommand, recordOverlap } from './rapid';
 import { overlapFlags, parkedFor } from './reads';
 import type { PlanContext } from './reads';
+import { endLeadWatches } from './wake';
 
 /*
  * Guided planning sessions: the rows behind plan_start, plan_answer, plan_defer, plan_revisit and
@@ -94,30 +94,11 @@ export class PlanningError extends Error {
 
 const ORDER = new Map(questions.map((question, index) => [question.key, index]));
 
-const statesOf = (rows: ReadonlyArray<PlanAnswer>): AnswerStates =>
-  Object.fromEntries(
-    rows.map((row) => [row.questionKey, { status: row.status, answer: row.answer }]),
-  );
-
 const loadRows = async (write: Write, session: PlanSession): Promise<Array<PlanAnswer>> =>
   PlanAnswer.findAll({
     where: { planSessionId: session.id, userId: write.userId },
     transaction: write.transaction,
   });
-
-// The answers that can wait on a card, and what each waits for.
-const WAITS: ReadonlyArray<{ key: string; on: PlanWait }> = [
-  { key: 'R3', on: 'intent' },
-  { key: 'O1', on: 'overlap' },
-  { key: 'O12', on: 'command' },
-];
-
-// What each wait is for, as the replies name it.
-const WAIT_NAMES: Record<PlanWait, string> = {
-  intent: 'proposed intent',
-  overlap: 'overlap calls',
-  command: 'proposed stop rules',
-};
 
 interface Wait {
   key: string;
@@ -237,6 +218,8 @@ interface Pass {
   afterWrite: Array<() => Promise<void>>;
   todos: Array<TaskTodoView>;
   plans: Array<BoardPlan>;
+  // plans a write ended, with the status each had, told to their watchers once it has committed
+  ended: Array<{ plan: BoardPlan; from: TaskStatus }>;
 }
 
 const bump = async (pass: Pass, values: Partial<PlanSessionAttributes> = {}): Promise<void> => {
@@ -308,6 +291,7 @@ const settle = async (pass: Pass): Promise<void> => {
       ? await leadDecision(write, wait.taskId, caller.agentId)
       : await ownerDecision(write, wait.taskId);
   if (answer.state === 'waiting') return;
+  if (wait.by === 'lead') await endLeadWatches(pass, wait.taskId);
   const what = WAIT_NAMES[wait.on];
   const who = wait.by === 'lead' ? 'Your lead' : 'The owner';
   if (answer.state === 'decided' && answer.decision === 'approved') {
@@ -366,6 +350,31 @@ const settle = async (pass: Pass): Promise<void> => {
   });
 };
 
+// Cancels the plan row a session created when nothing but the cards this session filed for
+// confirmation hangs on it (those carry the session's filedNotes); answers the plan's id, or null
+// when it keeps the plan: there is none yet, or a card of someone else's is on it.
+const cancelEmptyPlan = async (pass: Pass): Promise<number | null> => {
+  const { write, session } = pass;
+  if (session.planId === null) return null;
+  const others = await Task.count({
+    where: {
+      userId: write.userId,
+      planId: session.planId,
+      [Op.and]: [
+        { notes: { [Op.notLike]: `${filedNotes(session.id)},%` } },
+        { notes: { [Op.notLike]: `${filedNotes(session.id)} %` } },
+      ],
+    },
+    transaction: write.transaction,
+  });
+  if (others > 0) return null;
+  const { plan, from } = await writePlan(write.transaction, write.userId, session.planId, {
+    fields: { status: 'cancelled' },
+  });
+  if (from !== 'cancelled') pass.ended.push({ plan, from });
+  return plan.id;
+};
+
 // Why a session that is not open takes no change, or null when it is open.
 const closedText = (session: PlanSession, rows: ReadonlyArray<PlanAnswer>): string | null => {
   if (session.status === 'committed') {
@@ -402,10 +411,11 @@ const inSession = async (
 ): Promise<PlanStep> => {
   const todos: Array<TaskTodoView> = [];
   const plans: Array<BoardPlan> = [];
+  const ended: Array<{ plan: BoardPlan; from: TaskStatus }> = [];
   const afterWrite: Array<() => Promise<void>> = [];
   const step = await inBoardTransaction(caller.userId, async (write) => {
     const session = await findOwn(caller, id, write);
-    const pass: Pass = { write, caller, session, outcomes: [], afterWrite, todos, plans };
+    const pass: Pass = { write, caller, session, outcomes: [], afterWrite, todos, plans, ended };
     if (session.status === 'awaiting') await settle(pass);
     const refused = await work(pass, await loadRows(write, session));
     return {
@@ -416,6 +426,10 @@ const inSession = async (
   });
   publishTodos(caller.userId, todos);
   for (const plan of plans) publishPlan(caller.userId, plan);
+  for (const { plan, from } of ended) {
+    publishPlan(caller.userId, plan);
+    tellFinished(caller.userId, plan, from);
+  }
   // after the write commits; the board's own wake of its watchers is not awaited, so a session
   // started here usually, not provably, comes after it and is not also woken by the move that filed
   // its card; each step answers its own failure
@@ -475,6 +489,36 @@ export const readSession = async (caller: PlanCaller, id: number): Promise<PlanS
     return null;
   });
 
+// Ends a session that is open or waiting, at any question, with the agent's reason: the card it
+// waits on is cancelled (its lead's watches ended), and the plan row it created is cancelled when
+// no other card is on it. A decision already made on the card is taken in first (inSession), so an
+// answer that has come is not lost.
+export const abandonSession = async (
+  caller: PlanCaller,
+  id: number,
+  reason: string,
+): Promise<PlanStep> =>
+  inSession(caller, id, async (pass, rows) => {
+    const { session } = pass;
+    if (session.status === 'committed' || session.status === 'abandoned') {
+      return `Plan session ${session.id} is ${session.status}; there is nothing to abandon`;
+    }
+    const wait = session.status === 'awaiting' ? waitOf(rows) : null;
+    if (wait !== null) {
+      if (wait.by === 'lead') await endLeadWatches(pass, wait.taskId);
+      await closeFiled(
+        pass.write,
+        wait.taskId,
+        `Abandoned; planning session ${session.id} ended: ${reason}`,
+        'cancelled',
+      );
+    }
+    const planCancelled = await cancelEmptyPlan(pass);
+    await bump(pass, { status: 'abandoned' });
+    pass.outcomes.push({ kind: 'abandoned', reason, planCancelled });
+    return null;
+  });
+
 // The agent's open and waiting sessions, newest first.
 export const listSessions = async (caller: PlanCaller): Promise<Array<PlanSessionView>> => {
   const sessions = await PlanSession.findAll({
@@ -495,45 +539,6 @@ export const listSessions = async (caller: PlanCaller): Promise<Array<PlanSessio
       session,
       rows.filter((row) => row.planSessionId === session.id),
     ),
-  );
-};
-
-/*
- * The planning sessions whose rapid commit is held on the plan (rapid.ts finishFirst), with the run
- * each belongs to: open, every question answered, and O1 calling the plan finishFirst. A hold is
- * nothing more than that, so a session that commits or is abandoned is no longer one, and no record
- * outlives it. sessions/boardWake.ts wakes these runs when the owner finishes the plan.
- */
-export const heldPlanners = async (
-  userId: number,
-  planId: number,
-): Promise<Array<{ sessionId: string; planSessionId: number }>> => {
-  const candidates = await sequelize.query<{ id: number; sessionId: string }>(
-    `SELECT s."id", s."sessionId" FROM "planSessions" s
-       JOIN "planAnswers" a ON a."planSessionId" = s."id" AND a."userId" = s."userId"
-      WHERE s."userId" = :userId AND s."sequence" = 'rapid' AND s."status" = 'open'
-        AND s."sessionId" IS NOT NULL AND a."questionKey" = 'O1' AND a."status" = 'answered'
-        AND a."answer" @> CAST(:held AS jsonb)
-      ORDER BY s."id"`,
-    {
-      replacements: {
-        userId,
-        held: JSON.stringify({ calls: [{ planId, call: 'finishFirst' }] }),
-      },
-      type: QueryTypes.SELECT,
-    },
-  );
-  if (candidates.length === 0) return [];
-  const rows = await PlanAnswer.findAll({
-    where: { userId, planSessionId: { [Op.in]: candidates.map(({ id }) => id) } },
-  });
-  return candidates.flatMap((session) =>
-    isFinished(
-      'rapid',
-      statesOf(rows.filter((row) => Number(row.planSessionId) === Number(session.id))),
-    )
-      ? [{ sessionId: session.sessionId, planSessionId: Number(session.id) }]
-      : [],
   );
 };
 
@@ -688,40 +693,3 @@ export const revisitQuestion = async (
     await bump(pass);
     return null;
   });
-
-/*
- * Fills the link from a plan to the message its intent was quoted from, once the CLI has stored
- * that message. An R3 quote found in the message the running turn started with has no stored row to
- * point at while the turn runs (quotes.ts), so the plan was written quoted with no link, and the
- * answer kept the message's uuid. The CLI stores the message as the turn ends, so this runs when
- * the session's turn has ended; a plan whose message is still not stored is tried again at that
- * session's next turn end.
- */
-export const linkIntentMessages = async (userId: number, sessionId: string): Promise<void> => {
-  const links = await sequelize.query<{ planId: number; messageId: number }>(
-    `SELECT ps."planId", m."id" AS "messageId"
-       FROM "sessionMessages" m
-       JOIN "planAnswers" a ON a."questionKey" = 'R3' AND a."status" = 'answered'
-        AND a."answer"->>'messageUuid' = m."uuid"
-       JOIN "planSessions" ps ON ps."id" = a."planSessionId" AND ps."userId" = a."userId"
-       JOIN "boardPlans" p ON p."id" = ps."planId" AND p."userId" = ps."userId"
-      WHERE m."sessionId" = :sessionId AND m."subpath" = '' AND m."type" = 'user'
-        AND ps."userId" = :userId AND p."intentSource" = 'quoted' AND p."intentMessageId" IS NULL`,
-    { replacements: { userId, sessionId }, type: QueryTypes.SELECT },
-  );
-  for (const { planId, messageId } of links) {
-    const plan = await inBoardTransaction(userId, async (write) => {
-      const { plan: written } = await writePlan(write.transaction, userId, planId, {
-        fields: { intentMessageId: messageId },
-      });
-      return written;
-    });
-    publishPlan(userId, plan);
-  }
-};
-
-onTurnEnd(({ sessionId, userId }) => {
-  linkIntentMessages(userId, sessionId).catch((error: unknown) => {
-    console.error(`Linking the plan intents quoted in session ${sessionId} failed`, error);
-  });
-});

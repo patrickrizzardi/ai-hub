@@ -38,6 +38,7 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__plan_answer',
   'mcp__hub__plan_defer',
   'mcp__hub__plan_revisit',
+  'mcp__hub__plan_abandon',
 ];
 
 // The tools the agent's board settings can grant as well (Board.ts boardHeldTools).

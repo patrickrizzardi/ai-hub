@@ -440,6 +440,7 @@ export interface HubOps {
   }) => Promise<PlanStep>;
   planDefer: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
   planRevisit: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
+  planAbandon: (request: { planSessionId: number; reason: string }) => Promise<PlanStep>;
   planStatus: (planSessionId: number) => Promise<PlanStep>;
   planList: () => Promise<Array<PlanSessionView>>;
   // the caller's session's watches; true when the watch was added or removed, false when it
@@ -487,6 +488,7 @@ export type OpsMadeElsewhere =
   | 'planAnswer'
   | 'planDefer'
   | 'planRevisit'
+  | 'planAbandon'
   | 'planStatus'
   | 'planList'
   | 'taskWatch'
@@ -531,6 +533,12 @@ export const projectLines = (project: LibraryRef | null): Array<string> =>
 // What a list row adds for a project rule or runbook; nothing for a global item.
 export const projectTag = (project: LibraryRef | null): string =>
   project === null ? '' : `project ${project.name} (projectId ${project.id})`;
+
+// Text a sentence follows: it ends in one full stop, none added after a full stop, ! or ?.
+export const endSentence = (text: string): string => {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+};
 
 // A thrown error as the agent reads it.
 // `after` is a line the refusal ends with, such as what the agent does next.

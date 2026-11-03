@@ -585,6 +585,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__delete_runbook',
       'mcp__hub__list_projects',
       'mcp__hub__move_task',
+      'mcp__hub__plan_abandon',
       'mcp__hub__plan_answer',
       'mcp__hub__plan_defer',
       'mcp__hub__plan_revisit',

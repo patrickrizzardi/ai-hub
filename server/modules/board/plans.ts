@@ -253,7 +253,7 @@ export const onPlanFinished = (listener: PlanFinishedListener): void => {
 
 const FINISHED: ReadonlyArray<TaskStatus> = ['done', 'cancelled'];
 
-const tellFinished = (userId: number, plan: BoardPlan, from: TaskStatus): void => {
+export const tellFinished = (userId: number, plan: BoardPlan, from: TaskStatus): void => {
   if (!FINISHED.includes(plan.status) || FINISHED.includes(from)) return;
   for (const listener of planFinishedListeners) {
     try {

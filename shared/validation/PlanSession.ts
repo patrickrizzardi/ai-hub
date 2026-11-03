@@ -104,7 +104,8 @@ export type PlanOutcome =
   | { kind: 'committed'; planId: number; taskIds: Array<number>; unassigned: Array<number> }
   | { kind: 'card'; taskId: number }
   | { kind: 'sequence'; sequence: SequenceName }
-  | { kind: 'abandoned' };
+  // reason: the agent's, null at the route choice; planCancelled: the plan row it cancelled, if any
+  | { kind: 'abandoned'; reason: string | null; planCancelled: number | null };
 
 export interface PlanStep {
   session: PlanSessionView;

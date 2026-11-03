@@ -2,7 +2,7 @@ import type { LeadWake, PlanOutcome, PlanWait } from '../../../shared/validation
 import { sequelize } from '../../database/models';
 import type BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
-import { watchAs, watchInWrite } from '../board/watches';
+import { dropWatchesOfOthers, watchAs, watchInWrite } from '../board/watches';
 import { runningSessionsOf } from '../sessions/liveAgents';
 import type { SessionWrite } from './finish';
 
@@ -77,6 +77,17 @@ export const wakeLeads = async (
   if (latest === null) return { wake: 'started', lead: nearest, projectId };
   await watch(latest.id);
   return { wake: 'resumed', lead: nearest, projectId };
+};
+
+// A lead has answered the card it was woken for: its sessions stop watching it, so the hub's own
+// move that closes the card afterwards does not wake the lead for a turn with nothing left to do.
+// Inside the write that takes the answer in, before the card is closed.
+export const endLeadWatches = async (
+  ctx: Pick<SessionWrite, 'write' | 'caller'>,
+  taskId: number,
+): Promise<void> => {
+  const { write, caller } = ctx;
+  await dropWatchesOfOthers(write.transaction, caller.userId, taskId, caller.agentId);
 };
 
 // What starts a session for a lead (sessions/leadStart.ts, set when the app is built: the sessions

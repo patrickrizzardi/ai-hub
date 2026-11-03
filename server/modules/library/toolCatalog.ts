@@ -123,6 +123,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Plan Revisit',
     description: 'Reopens an earlier planning answer and the answers built on it',
   },
+  mcp__hub__plan_abandon: {
+    category: 'planning',
+    label: 'Plan Abandon',
+    description:
+      'Ends a planning session without committing it, cancelling its open card and empty plan',
+  },
   mcp__hub__plan_status: {
     category: 'planning',
     label: 'Plan Status',

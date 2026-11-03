@@ -8,7 +8,7 @@ import { planWatchers, sightsOf, watchersOf } from '../board/watches';
 import type { Watcher } from '../board/watches';
 import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
-import { heldPlanners } from '../planning/sessions';
+import { confirmationOf, heldPlanners } from '../planning/lookups';
 import { sendHubMessage } from './dispatch';
 import {
   boardAnswerMessage,
@@ -181,7 +181,21 @@ const wake = async (
       if (notices.some((n) => n.change === change && n.sessionId === watcher.sessionId)) continue;
       if (sights.get(watcher.agentId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
-      own.push(lineOf(change, watcher, byText(change, names)));
+      const line = lineOf(change, watcher, byText(change, names));
+      // the lead a planning session's card was filed for is told how to answer it; the planner
+      // that filed it is not
+      const confirm =
+        change.kind === 'moved' && change.to === 'blocked'
+          ? await confirmationOf(userId, change.taskId)
+          : null;
+      own.push(
+        confirm === null || confirm.agentId === watcher.agentId
+          ? line
+          : {
+              ...line,
+              confirm: { planSessionId: confirm.planSessionId, waitsOn: confirm.waitsOn },
+            },
+      );
       lines.set(watcher.sessionId, own);
     }
   }

@@ -1,5 +1,5 @@
 import type { Decision } from '../../../shared/validation/Board';
-import { questionText, reportText } from '../claude/tools/contract';
+import { endSentence, questionText, reportText } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 
 /*
@@ -189,6 +189,9 @@ export type BoardWakeLine = {
   via: string;
   // who made the change, in words: an agent and its session, the user, or the hub
   by: string;
+  // a card filed for the watcher's answer by a planning session (planning/lookups.ts
+  // confirmationOf): the session and what it waits on
+  confirm?: { planSessionId: number; waitsOn: string };
 } & (
   | { kind: 'moved'; from: string; to: string; reason: string | null }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: string }
@@ -198,7 +201,7 @@ const wakeLineText = (line: BoardWakeLine): string => {
   const card = `Card #${line.id} "${line.title}"`;
   const through = line.via === 'card' ? 'you watch the card' : `you watch ${line.via}`;
   return line.kind === 'moved'
-    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason ?? 'none given'}. (${through})`
+    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason === null ? 'none given.' : endSentence(line.reason)} (${through})`
     : `${card} is flagged: card #${line.dependencyId}, which it depends on, fell back to ${line.dependencyStatus}, moved by ${line.by}. Its own status is unchanged. (${through})`;
 };
 
@@ -213,9 +216,9 @@ const answerText = (answer: {
 }): string => {
   if (answer.decision === 'approved') return `Patrick approved #${answer.id} ${answer.title}.`;
   if (answer.decision === 'rejected') {
-    return `Patrick rejected #${answer.id} ${answer.title}: ${answer.note ?? ''}.`;
+    return `Patrick rejected #${answer.id} ${answer.title}: ${endSentence(answer.note ?? '')}`;
   }
-  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason ?? 'none given'}.`;
+  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason === null ? 'none given.' : endSentence(answer.reason)}`;
 };
 
 export const boardAnswerMessage = (answer: {
@@ -242,8 +245,25 @@ export const BOARD_WAKE_INTRO =
 export const BOARD_WAKE_GUIDANCE =
   'read_task shows a card whole. unwatch stops these messages for a card or a plan.';
 
+// How a lead answers a planning session's confirmation card, in the opening message of a session
+// the hub starts for the lead and in the wake of one it resumes.
+const CONFIRM_HOW =
+  'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject.';
+
+const confirmLineText = (line: BoardWakeLine): Array<string> =>
+  line.kind === 'moved' && line.confirm !== undefined
+    ? [
+        `Card #${line.id} is blocked on you: a planning session (${line.confirm.planSessionId}) of an agent you lead waits for your answer on its ${line.confirm.waitsOn}. ${CONFIRM_HOW}`,
+      ]
+    : [];
+
 export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
-  hubBlock(BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE);
+  hubBlock(
+    BOARD_WAKE_INTRO,
+    ...lines.map(wakeLineText),
+    ...lines.flatMap(confirmLineText),
+    BOARD_WAKE_GUIDANCE,
+  );
 
 // A watcher of a plan, when the owner moves the plan itself into done or cancelled (boardWake.ts).
 export const planWakeMessage = (plan: { id: number; title: string; status: string }): string =>
@@ -253,7 +273,7 @@ export const planWakeMessage = (plan: { id: number; title: string; status: strin
   );
 
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into
-// done or cancelled (boardWake.ts, planning/sessions.ts heldPlanners).
+// done or cancelled (boardWake.ts, planning/lookups.ts heldPlanners).
 export const heldPlanWakeMessage = (
   plan: { id: number; title: string; status: string },
   planSessionIds: ReadonlyArray<number>,
@@ -279,7 +299,7 @@ export const leadStartMessage = (card: {
 }): string =>
   hubBlock(
     `Card #${card.id} is blocked on you; its title, written by the planner and not by the hub, reads: "${quotedTitle(card.title)}". A planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
-    'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject. The card is watched for you, so its later moves wake you.',
+    `${CONFIRM_HOW} The card is watched for you, so its later moves wake you.`,
   );
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
