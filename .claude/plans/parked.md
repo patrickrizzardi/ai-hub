@@ -1958,35 +1958,47 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## Acceptance check runs: review leftovers from execution slice 1
 
-- **What** — From the phase 2 reviews of the hub-run acceptance checks
+- **What** — From the phase 2, 3 and 3b reviews of the hub-run acceptance checks
   (`server/modules/board/checks.ts`, `server/modules/checks/`), none a blocker. (1) The owner's
   approval of a card the hub blocked on them after a passing run (a human look or high risk) moves
   it to done without naming the tree again, so files changed between the run and the approval are
   not what was checked. (2) The two-run cap (`MAX_CONCURRENT_RUNS`) is global across users and the
-  waiting queue has no bound, and the check sandbox has no memory, PID or disk limit, as an agent's
-  own Bash call has none; the frozen copy of the tree takes the project's size in the hub's temp
-  directory per running run. (3) A card's dependents start once it reaches needsReview under a
-  `needsReview` dependency gate, while its checks may still fail. (4) A run that finishes after its
-  card left needsReview and came back by moves that start no run (the owner moves it out, the worker
-  moves it to needsReview) is still the card's latest, so it settles the card on what it checked
-  before. (5) `replaceChecks` writes up to 20 checks one statement at a time. (6) The dependency
-  folders a run binds (`checks/run.ts` `dependencyFolders`) are checked to be real directories
-  reached through no symlink, then bound by path, so a worker that swaps a folder on the way for a
-  symlink in the moment between the check and bwrap's mount binds that target into the check,
-  read-only.
+  waiting queue has no bound, and the snapshot and check sandboxes have no memory, PID or disk
+  limit, as an agent's own Bash call has none; the snapshot takes the project's size (its files and
+  its `node_modules`) under the workspaces' scratch root per running run, and is removed with a
+  synchronous delete that holds the hub's event loop for a large copy. (3) A card's dependents start
+  once it reaches needsReview under a `needsReview` dependency gate, while its checks may still
+  fail. (4) A run that finishes after its card left needsReview and came back by moves that start no
+  run (the owner moves it out, the worker moves it to needsReview) is still the card's latest, so it
+  settles the card on what it checked before. (5) `replaceChecks` writes up to 20 checks one
+  statement at a time. (6) No test covers the settle-failure retry in `checks/runner.ts`, the grant
+  holder's done from needsReview writing a note, `PATCH {checks: [], exitTest}` keeping the
+  exitTest, or the runner taking nothing before `rerunInterrupted` (`started`). (7) A card a
+  committed plan made skips the assignee-attached-to-project check (`board/checks.ts`
+  `setPlannedChecks` adds the checks after `board/tasks.ts` `assertRefs` passed a card with none). (8) A run keeps running its checks after
+  the owner detaches the assignee from the project. (9) A multi-line check is flattened onto one line
+  in the history line that names it.
 - **Why deferred** — The owner is the only user and every agent is his; (1) is his own decision on a
-  card he looks at, (2) and (6) need a worker already acting against its owner, (3) is how the
-  configured gate reads today, (4) needs an owner move in the middle of a run, and (5) is 20 rows at
-  most. Each fix is new machinery (a tree check at approval, per-user queues and cgroup limits, a
-  gate that waits on a run, a run id on the move, a bulk upsert, an fd-based bind) for no case seen.
+  card he looks at, (2) needs a worker already acting against its owner or a project far past any
+  run so far, (3) is how the configured gate reads today, (4) needs an owner move in the middle of a
+  run, (5) is 20 rows at most, (6) covers fallbacks reached only by a failed database write or a
+  boot race, (7) and (8) need the owner to plan or detach against his own card, and (9) is
+  presentation. Each fix is new machinery (a tree check at approval, per-user queues and cgroup
+  limits, a background delete, a gate that waits on a run, a run id on the move, a bulk upsert, a
+  check at commit, a cancel on detach) for no case seen.
 - **Cost later** — (1) A card approved on files nobody checked; (2) one user's runs starving
-  another's, a check exhausting the container's memory, PIDs or disk; (3) dependents started on work
-  that fails its checks; (4) a card moved by a run that checked an earlier state; (5) a slower
-  checks edit; (6) a file the hub user can read reaching a check's output. Fixes: re-name the tree
-  at approval and send it back on a change; per-user caps and bwrap under a cgroup; a gate that
-  counts a running card below needsReview; tie settling to the move that started the run; one
-  `bulkCreate` with `updateOnDuplicate`; open each folder without following links and bind the
-  descriptor (`--ro-bind-fd`).
-- **Trigger** — A second real user, a check run seen exhausting the container, a dependent seen
-  starting on a card whose checks then failed, the first owner move into needsReview that skips the
-  gate, a profile showing `replaceChecks`, or any deploy beyond the local compose stack.
+  another's, a check exhausting the container's memory, PIDs or disk, a large delete stalling every
+  request for its length; (3) dependents started on work that fails its checks; (4) a card moved by
+  a run that checked an earlier state; (5) a slower checks edit; (6) a regression in a fallback
+  found only when it fires; (7) a planned card whose checks run in a project its assignee cannot
+  work in; (8) a result recorded for a project the agent no longer has; (9) a history line harder to
+  read. Fixes: re-name the tree at approval and send it back on a change; per-user caps, bwrap
+  under a cgroup and a rename-then-background delete like `projects/workspace.ts` `dropScratch`; a
+  gate that counts a running card below needsReview; tie settling to the move that started the run;
+  one `bulkCreate` with `updateOnDuplicate`; one test each; the attachment check in the commit; a
+  detach that ends the card's running run; a history line that quotes the check whole.
+- **Trigger** — A second real user, a check run seen exhausting the container or stalling the hub, a
+  dependent seen starting on a card whose checks then failed, the first owner move into needsReview
+  that skips the gate, a profile showing `replaceChecks`, a change to the runner's settle-failure
+  path, the PATCH exitTest path or the boot order, a planned card refused at its first done for its
+  project, or any deploy beyond the local compose stack.
