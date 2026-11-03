@@ -253,3 +253,33 @@ with `taskId` on a switched line skips brief mode. Migration chain test passes.
 
 Exit: commits carrying `Plan-Phase: execution-slice-1#4`; `bun run validate`, `bun run test` and
 `bun run test:migrations` pass.
+
+## Phase 4b: phase 4 review fixes
+
+1. **Blocker, the wait is enforced in code.** A waiting backbrief only blocked the card: the
+   worker's session kept full tools, and a `taskId` dispatch on a switched line started in work
+   mode, so "always waits for the leader" was an instruction, not a gate. The session's mode follows
+   the card: a `taskId` dispatch on a switched line starts in a restricted mode that allows only
+   Read, Grep, Glob, `read_task` and `accept_task` (`server/modules/claude/modeHook.ts`); an accept
+   that waits puts the accepting session in that mode; the leader's approval returns it to work; a
+   rejection keeps it restricted so the worker can brief again. `modeHook` reads the mode per call.
+   Tests (High): a waiting worker's write tool and dispatch are refused, its `accept_task` and
+   `read_task` allowed; approval restores them; a `taskId` dispatch on a switched line can't write
+   before accepting.
+2. **A cancel cancels.** The leader's (or owner's) move of a waiting card to cancelled cancels it
+   and records the backbrief as `cancelled`; any other non-approval returns it to queued with the
+   reason. The owner's Inbox Reject stays a reject to queued. Texts and the test row updated.
+3. **No orphaned approval.** An approval when the card has no current holder (reassigned while
+   waiting, or the worker's session gone) returns the card to queued with a hub note saying why,
+   instead of inProgress with nobody on it.
+4. While its backbrief waits, the assignee can't edit the card (`assertMayEdit`), so the card the
+   leader approves is the card the brief described.
+5. The waiting state clears whenever the card leaves blocked (`setStatus`), not only through
+   `answerBrief`.
+6. A lead's watch placed only to answer the backbrief ends when it answers (as planning's
+   confirmation cards do), unless that lead dispatched the worker (whose default watch covers the
+   card's later moves).
+7. Tests: a second accept on a waiting card is refused (409); an approval is refused when a
+   dependency fell below the gate while the card waited. Fix the `checks-gate.test.ts` comment.
+
+Exit: commits carrying `Plan-Phase: execution-slice-1#4b`; `bun run validate` and `bun run test` pass.
