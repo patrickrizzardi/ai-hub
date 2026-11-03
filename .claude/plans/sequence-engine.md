@@ -139,3 +139,31 @@ From the phase 2 reviews (code, security, doc). Fix at the producer in each case
    plan row and the last answer fills it; abandon at R7; O12 needs one stop rule and one reviewer.
 
 Exit: commit with `Plan-Phase: sequence-engine#3`; `bun run validate` and `bun run test` pass.
+
+## Phase 4: last review fixes
+
+From the phase 3 reviews (security, code, doc). No blocker; these are cheap and close live gaps.
+
+1. **Merged-row guard (third occurrence of the owner-typed-text class).** `turns.ts` stores a row
+   built from several messages (interrupt, pause release) with one sender, the last one's. Until
+   per-block senders exist (parked as the class's kill), the quote checks (`findOwnerQuote`,
+   `findLeadQuote`) skip any stored row that merged more than one message, so a quote only counts
+   from a row holding one message. Test: a merged row carrying a dispatcher's plain text plus the
+   owner's text is not accepted as an owner quote. Park the per-block sender fix in
+   `.claude/plans/parked.md` with all four fields, naming `turns.ts` and the class.
+2. **finishFirst watch.** Read the finishFirst plans with a share lock in `unfinishedFirst`, so the
+   owner's finishing edit waits for the hold's commit and sees its watch. The hold's watch must wake
+   the planner only when that plan finishes (done or cancelled), not on every card change in it,
+   and is removed when the planning session commits or is abandoned.
+3. **Authz test (High tier).** A third agent holding a grant on blocked, who does not lead the
+   planner, moves the confirmation card to inProgress: it confirms nothing.
+4. **Docs.** O1 names the 10-flag ceiling and the 500-plan candidate window (drop "up to 50");
+   board-contract.md's table section lists `tasks.queueWhenReady` (migration 64) and
+   `boardPlans.parentPlanId` and the other migration 62 columns, citing the migrations; the default
+   watch line says it covers cards the receiving session holds, on any dispatch_agent send or
+   accept; plan_defer's parenthetical is accurate; O1 says the owner's rejection closes the card done
+   and a lead's cancelled; O9 names the reason values; O4 says a plan with no intent paragraph
+   requires nothing for it. Migration 64's header names that the down loses the flags and that a
+   code rollback past it runs the down first.
+
+Exit: commit with `Plan-Phase: sequence-engine#4`; `bun run validate` and `bun run test` pass.
