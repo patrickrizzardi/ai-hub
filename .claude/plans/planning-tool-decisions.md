@@ -72,6 +72,48 @@ proposals until built.
   bands. Not a global setting.
 - **Guards are split**: engine-level guards apply to every plan; style-level guards to one style.
 
+## Level and style grid (draft for the owner to strike lines from)
+
+One line per style: when it runs, what is distinctive about it, and what it writes. Its only job is
+to prove the foundation can hold every style before any style is built.
+
+| Level | Style | Runs when | Distinctive steps | Writes |
+|---|---|---|---|---|
+| Any | Routing | Every time, first | Teams involved, reversibility, unknowns, size | Level, style, rigor; may end at "no plan, just a card" |
+| Strategic | Design thinking | The problem itself is unclear | Who hurts and how, define the problem, ideas, scope of a first prototype | Situation, intent, end state, lines of effort |
+| Strategic | Pre-mortem | A hard-to-undo bet | Assume it failed, list why, guard each reason | Risks with guards, attached to the chosen plan |
+| Strategic | OKR format | Always at strategic, as the goal shape | Objective plus measurable key results | Measures of effectiveness |
+| Operational | Rapid (default) | Most deliverables | Mission, one course of action (two if hard to undo), quick check, go | Execution, support, cards |
+| Operational | MDMP | Large or hard-to-undo work | Mission analysis, two or more courses of action from separate contexts, compare, decide | Execution, support, cards, the rejected options |
+| Operational | Shape Up | Fixed time, flexible scope | Appetite, rough solution, rabbit holes, what is out | Appetite, cut list; acceptance checks never cut |
+| Operational | Wardley mapping | Build versus buy, or where the value sits | Users, needs, components by maturity | Component map, build/buy/reuse calls |
+| Operational | Research | A question to answer, not a thing to build | Hypothesis, variables, measurement, kill criteria | Hypothesis, method, kill criteria, findings slot |
+| Operational | Simulation | A model whose output must match reality | Research steps plus reference data and validation | Reference data, validation method, tolerance |
+| Operational | Marketing brief | A campaign | Audience, message, channel, measures | Brief, measures |
+| Tactical | Troop leading procedures | A card or small set of cards | Receive, plan, backbrief, check, execute | Card steps, acceptance checks, backbrief |
+| Tactical | Sprint | A batch of cards in a time box | Pick cards to fit the box, run, review | Card set, box end |
+| Tactical | Spike | An unknown blocks a card | Exit questions, predicted answer, time box, fallback | Findings, snippet reference, outside check |
+| Any | Recon | Before planning, or alone | Terrain, constraints, hazards, prior art | Recon report attached to the plan or card |
+| Any | After action review | A plan closes | Planned, happened, why different, keep, change | Lessons, pending leader approval |
+
+**What the grid says the foundation must hold**
+- **Rigor is a modifier, not a style.** Precision applies to research, simulation or any build
+  (orbital mechanics in a game that only needs erosion to look right), so it is a column on the
+  plan (`standard` or `precision`), not a row in the grid.
+- **Common plan fields**: level, style, rigor, parent, supersedes link, status, OPORD paragraphs,
+  intent with its source (quoted with the message it came from, or approved), measures, budget and
+  actuals.
+- **Style fields** vary (appetite and cut list, hypothesis and kill criteria, reference data and
+  tolerance, component map), so they live in one structured field validated by a schema per style,
+  not a column each.
+- **Cards gain**: a spike kind (exit questions, predicted answer, time box, fallback, findings,
+  snippet reference), acceptance checks the worker can't edit, and the backbrief.
+- **Guided session state**: plan, sequence, current step, and each answer with its time and
+  whether it is deferred.
+- **Sequences are rows**: style, order, OPORD paragraph, branch condition, required output shape.
+- **Routing can end in no plan at all.** A small job becomes a card with a checklist and never
+  touches the plan table.
+
 ## The plan record
 
 - **OPORD-shaped, filled in order.** Each question writes one paragraph (situation, mission and
