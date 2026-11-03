@@ -1719,9 +1719,11 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   goes with it, so a later re-shoot needs the script rebuilt. (12) Two older grips are still
   hand-written beside the shared `ui/Splitter`: the session pane's tree grip
   (`sessions/components/AgentPane.tsx` SplitGrip, in percent) and the text box grip
-  (`ui/TextArea.tsx`). Beside Activity the chat now opens at up to 760 px (62% of the column), which
-  gives the agent list's splitter 256 px of travel at 2560 x 1440 but only 33 px at 1920 x 1080; the
-  chat's own grip still makes more room there. (13) The Library's bulk role edit of rules or runbooks still lets a project
+  (`ui/TextArea.tsx`). Beside Activity the chat opens at 620 px where the column leaves the chart
+  480 px, which gives the agent list's splitter 119 px of travel at 2560 x 1440; at 1920 x 1080 it
+  keeps the old 412 px, where the list sits at its floor with no travel and Activity's Pause and Stop
+  sit below the fold, until the chat's own grip makes it taller. (13) The Library's bulk role edit
+  of rules or runbooks still lets a project
   item be ticked; adding a role to it is refused by the server (409, its own message shown in the
   review), where the list could leave project items unticked.
 - **Why deferred** — None ships wrong for the single owner; each is a small, separate change.
@@ -1729,7 +1731,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   regression in the cache wiring or the rail's state priority passes the suite; a long session
   holds one small cached mutation per attach; a POST that hangs leaves the dialog shut only by a
   reload; a 5xx attach reads as riskier than it is; two grips drift from the shared splitter's
-  keys and look, and at 1080p the agent list barely resizes until the chat is dragged taller; a bulk
+  keys and look, and at 1080p the agent list cannot resize until the chat is dragged taller; a bulk
   role edit that includes a project item is refused whole.
 - **Trigger** — The first request to rename or remove a project, a second user, or the next edit to
   `projects/NewProjectDialog.tsx`, `projects/projectActivity.ts`, `projects/createProject.ts` or
