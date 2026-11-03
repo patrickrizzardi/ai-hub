@@ -4,7 +4,12 @@ import { Op, QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import { AreasAnswerSchema, ObjectiveAnswerSchema } from '../../../shared/planning/answers';
 import type { StoredIntent } from '../../../shared/planning/answers';
-import { entriesFor, ledgerEntries, similarPlans } from '../../../shared/planning/ledger';
+import {
+  entriesFor,
+  ledgerEntries,
+  OVERLAP_CANDIDATES,
+  similarPlans,
+} from '../../../shared/planning/ledger';
 import type { Flag, LedgerEntry } from '../../../shared/planning/ledger';
 import type { Answered } from '../../../shared/planning/sequences';
 import { sequelize } from '../../database/models';
@@ -106,9 +111,6 @@ const planWordsOf = (answered: Answered): string => {
     .filter((part) => part !== undefined)
     .join('\n');
 };
-
-// The most open plans an overlap check reads, newest first.
-const OVERLAP_CANDIDATES = 500;
 
 // The open plans (neither done nor cancelled) of the caller's project that look like the new one,
 // the session's own plan left out.

@@ -238,7 +238,7 @@ interface Words {
   // every block is the hub's or a background task's (hubBlock)
   fromHub: boolean;
   // the blocks someone typed, each without the hub's additions: what a quote of the owner's or a
-  // lead's words is looked for in (planning/checks.ts)
+  // lead's words is looked for in, in a row that holds one message (mergedRow, planning/checks.ts)
   typed: Array<string>;
 }
 
@@ -278,6 +278,16 @@ export const userWords = (texts: Array<unknown>): Words => {
     typed,
   };
 };
+
+/*
+ * Whether a stored user entry holds more than one message. The first message of a turn an interrupt
+ * or a resume started carries the messages before it as blocks of one row, and the row records one
+ * sender for all of them, the last one's (sessions/turns.ts). A message anyone sends is one block, so
+ * a row of more than one block, the interrupt's note aside, merged several, and who wrote each block
+ * but the last is not on record.
+ */
+export const mergedRow = (texts: Array<unknown>): boolean =>
+  withoutInterruptNote(strings(texts)).texts.length > 1;
 
 /*
  * Whether a stored `user` entry was typed by the owner, from the fields the CLI writes on it: its

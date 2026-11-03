@@ -1,4 +1,4 @@
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import * as v from 'valibot';
 import type { StoredIntent } from '../../../shared/planning/answers';
 import {
@@ -25,6 +25,7 @@ import type {
   PlanStep,
   PlanWait,
 } from '../../../shared/validation/PlanSession';
+import { sequelize } from '../../database/models';
 import type BoardPlan from '../../database/models/BoardPlan';
 import PlanAnswer from '../../database/models/PlanAnswer';
 import type { PlanAnswerAttributes } from '../../database/models/PlanAnswer';
@@ -468,6 +469,45 @@ export const listSessions = async (caller: PlanCaller): Promise<Array<PlanSessio
       session,
       rows.filter((row) => row.planSessionId === session.id),
     ),
+  );
+};
+
+/*
+ * The planning sessions whose rapid commit is held on the plan (rapid.ts finishFirst), with the run
+ * each belongs to: open, every question answered, and O1 calling the plan finishFirst. A hold is
+ * nothing more than that, so a session that commits or is abandoned is no longer one, and no record
+ * outlives it. sessions/boardWake.ts wakes these runs when the owner finishes the plan.
+ */
+export const heldPlanners = async (
+  userId: number,
+  planId: number,
+): Promise<Array<{ sessionId: string; planSessionId: number }>> => {
+  const candidates = await sequelize.query<{ id: number; sessionId: string }>(
+    `SELECT s."id", s."sessionId" FROM "planSessions" s
+       JOIN "planAnswers" a ON a."planSessionId" = s."id" AND a."userId" = s."userId"
+      WHERE s."userId" = :userId AND s."sequence" = 'rapid' AND s."status" = 'open'
+        AND s."sessionId" IS NOT NULL AND a."questionKey" = 'O1' AND a."status" = 'answered'
+        AND a."answer" @> CAST(:held AS jsonb)
+      ORDER BY s."id"`,
+    {
+      replacements: {
+        userId,
+        held: JSON.stringify({ calls: [{ planId, call: 'finishFirst' }] }),
+      },
+      type: QueryTypes.SELECT,
+    },
+  );
+  if (candidates.length === 0) return [];
+  const rows = await PlanAnswer.findAll({
+    where: { userId, planSessionId: { [Op.in]: candidates.map(({ id }) => id) } },
+  });
+  return candidates.flatMap((session) =>
+    isFinished(
+      'rapid',
+      statesOf(rows.filter((row) => Number(row.planSessionId) === Number(session.id))),
+    )
+      ? [{ sessionId: session.sessionId, planSessionId: Number(session.id) }]
+      : [],
   );
 };
 

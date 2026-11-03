@@ -30,6 +30,8 @@ export const OVERLAP_MIN_SHARED = 3;
 export const OVERLAP_MIN_SHARE = 0.4;
 // The most flags shown, highest share first.
 export const OVERLAP_MAX_FLAGS = 10;
+// The most open plans an overlap check reads, newest first (planning/reads.ts overlapFlags).
+export const OVERLAP_CANDIDATES = 500;
 
 export interface PlanText {
   id: number;

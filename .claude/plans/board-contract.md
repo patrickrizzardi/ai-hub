@@ -14,7 +14,7 @@ The order of the flow, used by the dependency gate: backlog < queued < inProgres
 inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
 dependency.
 
-## Tables (migrations 52 and 54)
+## Tables (migrations 52, 54, 62 and 64)
 
 All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
 keys, as in migration 50.
@@ -22,7 +22,14 @@ keys, as in migration 50.
 **boardPlans**: `id`, `userId`, `projectId` (null, SET NULL), `title`, `status` (one of the
 statuses above), `body` (markdown, default ''), `version` (int, starts 1), `createdAt`,
 `updatedAt`. Plans live in the database, never as files; the board list carries plans without
-their body, and `GET /plans/:id` returns the body.
+their body, and `GET /plans/:id` returns the body. Migration 62 adds the plan record's fields, each
+nullable or with a constant default: `level` (`strategic` | `operational` | `tactical`, null),
+`style` (null; checked in shared code), `rigor` (`standard` | `precision`, default `standard`),
+`parentPlanId` and `supersedesPlanId` (null; the user's own plans, not this one, SET NULL on
+delete), `paragraphs` (JSON object of the OPORD paragraphs, null; `body` is rendered from it),
+`intentSource` (`quoted` | `approved`, null), `intentMessageId` (null; the stored owner message the
+intent was quoted from, SET NULL when it goes), `styleFields` (JSON object, null), `measures` (JSON
+array, default `[]`), `budgetMinutes` and `budgetCostUsd` (null, not negative).
 
 **tasks**
 
@@ -42,6 +49,9 @@ their body, and `GET /plans/:id` returns the body.
   the wire), `triggerFiredAt`
 - `dependencyFlag` (bool): true when a dependency fell back below the gate after this card was
   accepted; shown as a "dependency reopened" chip
+- `queueWhenReady` (bool, default false, backlog cards only; migration 64): a card a committed plan
+  made with dependencies, which the hub moves to queued when the last of its dependencies reaches
+  the dependency gate; any status change clears it
 - `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
 
 **taskDependencies**: `taskId`, `dependsOnId`, `userId`, primary key on both ids, and a check
@@ -193,10 +203,14 @@ cards assigned to agents in its delegate reach, and cards in statuses it holds g
 - **Wake on change:** a watcher session is woken, by a message into it, on every status change of
   a watched task or of any task in a watched plan. The message names the card, its old and new
   status, the reason, and who moved it. A plan's watchers are also woken when the owner moves the
-  plan itself into done or cancelled.
-- **Default watch:** when a dispatcher sends a session a message about a card it has assigned, the
-  dispatcher watches that card, or its plan if its `defaultWatch` is plan, unless it already
-  watches it.
+  plan itself into done or cancelled. So is the run of a planning session whose rapid commit is held on
+  that plan (a finishFirst call), with a message naming the session; that hold is no watch, so the
+  plan's card changes do not wake it.
+- **Default watch:** the session that dispatched a session watches each card that session holds
+  (accepted and inProgress), whenever it sends that session a message through `dispatch_agent` and
+  whenever that session accepts a card: the card, or its plan if the dispatcher's `defaultWatch` is
+  plan and the card has one, unless it already watches either or does not see the card. It applies
+  whether or not the dispatcher holds the watch tools.
 - **Reports narrowed:** a dispatched session that holds an accepted card no longer wakes its
   dispatcher on every settle. Status changes do instead. A dispatch with no card keeps today's
   settle report.

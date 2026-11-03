@@ -10,7 +10,11 @@ import { sequelize } from '../models';
  *
  * What the database refuses on its own: the flag on a card that is not in the backlog.
  *
- * Adds a column with a default and a check every existing row passes; the down drops both.
+ * Adds a column with a default and a check every existing row passes; the down drops both, and with
+ * the column every flag: the cards waiting in the backlog stay there, and nothing queues them when
+ * their dependencies are done. Code from before this migration moves a card without clearing the
+ * flag, which the check refuses for a flagged card leaving the backlog, so a rollback of the code
+ * past this migration runs this down first.
  */
 
 const run = async (transaction: Transaction, sql: string): Promise<void> => {

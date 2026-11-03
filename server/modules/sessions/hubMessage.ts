@@ -239,7 +239,20 @@ export const planWakeMessage = (plan: { id: number; title: string; status: strin
   [
     OPEN,
     `Plan #${plan.id} "${plan.title}", which you watch, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
-    'A planning session whose commit waited on this plan goes on with plan_status. unwatch stops these messages for the plan.',
+    'unwatch stops these messages for the plan.',
+    CLOSE,
+  ].join('\n');
+
+// A run whose planning sessions held their commit on a plan, when the owner moves that plan into
+// done or cancelled (boardWake.ts, planning/sessions.ts heldPlanners).
+export const heldPlanWakeMessage = (
+  plan: { id: number; title: string; status: string },
+  planSessionIds: ReadonlyArray<number>,
+): string =>
+  [
+    OPEN,
+    `Plan #${plan.id} "${plan.title}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
+    `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
     CLOSE,
   ].join('\n');
 

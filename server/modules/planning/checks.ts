@@ -49,7 +49,7 @@ import type { StoredCommand } from '../../../shared/planning/rapid';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
 import { sequelize } from '../../database/models';
 import { delegateReach } from '../org/reach';
-import { typedByOwner, userWords } from '../sessions/transcript';
+import { mergedRow, typedByOwner, userWords } from '../sessions/transcript';
 import { ancestorIntents, findLeadQuote, overlapFlags, parkedFor, pathsProblem } from './reads';
 import type { PlanContext } from './reads';
 
@@ -63,7 +63,8 @@ import type { PlanContext } from './reads';
  *    notification or compaction summary (sessions/transcript.ts typedByOwner), read without the
  *    rules and notes the hub appended, as a transcript shows it, and without its blocks that the hub
  *    wrapped as its own or that are a task's notification (transcript.ts hubBlock)), on word
- *    boundaries. Whitespace may differ; nothing else may. The answer is stored with that message's
+ *    boundaries. A row that merged several messages (an interrupt's carried ones, a resume's held
+ *    ones) records one sender for all of them, so no quote counts from it (transcript.ts mergedRow). Whitespace may differ; nothing else may. The answer is stored with that message's
  *    id.
  *  - areas (R4), situation (O3) and cards (O9): every path must exist in the workspace of the
  *    caller's session's project, resolved inside it (a path whose real location is outside the
@@ -74,7 +75,7 @@ import type { PlanContext } from './reads';
  *    parent's are carried word for word (whitespace may differ).
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
  *  - command (O12): each stop rule is quoted from a message the owner typed, or one a session of an
- *    agent that leads the caller sent into the caller's run, judged block by block the same way.
+ *    agent that leads the caller sent into the caller's run, judged the same way.
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
 
@@ -136,6 +137,15 @@ const filterOf = (quote: string): string =>
     .reduce((longest, token) => (token.length > longest.length ? token : longest), '')
     .replace(/[\\%_]/g, (character) => `\\${character}`);
 
+/*
+ * The blocks of a stored user message its sender typed, each without the hub's notes and squeezed:
+ * none for a block the hub wrapped as its own or a task's notification (transcript.ts hubBlock), and
+ * none at all for a row that merged several messages under the last one's sender (transcript.ts
+ * mergedRow), so a quote counts only from a row that holds one message.
+ */
+const typedBlocks = (texts: Array<unknown>): Array<string> =>
+  mergedRow(texts) ? [] : userWords(texts).typed.map(squeezed);
+
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // The quote as a pattern over squeezed text, starting and ending on word boundaries, so "plan the
@@ -161,7 +171,7 @@ export const findOwnerQuote = async (userId: number, quote: string): Promise<num
   for (const row of rows) {
     const texts = textsOf(row.payload);
     if (texts === null) continue;
-    if (userWords(texts).typed.some((block) => wanted.test(squeezed(block)))) return row.id;
+    if (typedBlocks(texts).some((block) => wanted.test(block))) return row.id;
   }
   return null;
 };
@@ -308,13 +318,13 @@ const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {
   );
 });
 
-// The blocks of a stored user message a lead's session sent that the lead typed, each without the
-// hub's notes; none for a block the hub wrapped as its own or a task's notification (a message held
-// for the run while it was paused is a block of the lead's row too: transcript.ts hubBlock).
+// The blocks of a stored user message a lead's session sent that the lead typed (typedBlocks: none
+// from a row that merged a message held for the run while it was paused, or carried by an interrupt,
+// with the lead's).
 const leadWords = (payload: Record<string, unknown>): Array<string> => {
   if (payload['isMeta'] === true || payload['isSidechain'] === true) return [];
   const texts = messageTexts(payload);
-  return texts === null ? [] : userWords(texts).typed.map(squeezed);
+  return texts === null ? [] : typedBlocks(texts);
 };
 
 const checkCommand = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {

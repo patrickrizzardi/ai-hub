@@ -60,8 +60,13 @@ import { CARD_STEPS, clipped } from './steps';
  *  - The commit (finishRapid), once nothing the sequence needs is open: the checks across answers
  *    run again (shared/planning/rapid.ts commitProblem), and an answer that no longer fits is
  *    reopened with why instead. Then it is held while a plan O1 called finishFirst is neither done
- *    nor cancelled, the planning run watching that plan so the owner finishing it wakes the run
- *    (sessions/boardWake.ts). Otherwise it creates a card per spike and per card, each in the plan
+ *    nor cancelled. A hold writes nothing: a rapid session that is open with every question answered
+ *    is held by definition, and the owner finishing a plan it holds on wakes its run with a message
+ *    naming the planning session (sessions.ts heldPlanners, sessions/boardWake.ts), not with a plan
+ *    watch, so no card change in that plan wakes it and nothing is left behind once the session
+ *    commits. The held plans are read with a share lock: the owner's edit that finishes one waits
+ *    for this write to commit (board/plans.ts writePlan locks the row for update), so it finds the
+ *    session held, and an edit that got there first is seen finished. Otherwise it creates a card per spike and per card, each in the plan
  *    and the caller's project, assigned to its owner when the owner is an agent the caller leads (an
  *    agent cannot assign itself, so a card the caller owns is left unassigned, as the card route
  *    leaves its card), with its acceptance checks as the exit test (a spike's: its exit questions),
@@ -490,7 +495,7 @@ const createdId = (made: ReadonlyMap<string, number>, key: string, from: string)
   return id;
 };
 
-// The plans O1 called finishFirst that are neither done nor cancelled.
+// The plans O1 called finishFirst that are neither done nor cancelled, share-locked (see the header).
 const unfinishedFirst = async (ctx: FinishContext, answered: Answered): Promise<Array<number>> => {
   const overlap = answered['O1'] as StoredOverlap;
   const ids = overlap.calls
@@ -505,6 +510,7 @@ const unfinishedFirst = async (ctx: FinishContext, answered: Answered): Promise<
       status: { [Op.notIn]: ['done', 'cancelled'] },
     },
     transaction: ctx.write.transaction,
+    lock: ctx.write.transaction.LOCK.SHARE,
   });
   return open.map((plan) => plan.id).toSorted((a, b) => a - b);
 };
@@ -523,13 +529,6 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   }
   const held = await unfinishedFirst(ctx, answered);
   if (held.length > 0) {
-    // the planning run watches each plan, so it is woken when the plan is done or cancelled
-    for (const planId of held) {
-      await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
-        kind: 'plan',
-        id: planId,
-      });
-    }
     ctx.outcomes.push({ kind: 'held', planIds: held });
     return;
   }

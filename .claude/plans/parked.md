@@ -900,7 +900,8 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
   held context nudge is recorded as sent on the session (`contextNudgedAt`) when it is held, so the
   resumed run, which starts over the threshold, does not ask again.
   (3) The resume turn's first message is stored as one row with one sender (the last held message's),
-  the same as an interrupt's, so earlier held senders read as the last one. (4) A held message's
+  the same as an interrupt's, so earlier held senders read as the last one (its fix is the kill in
+  "A merged message row records one sender for all its messages"). (4) A held message's
   `rulesInjected.delivery` describes where it was held, not where it finally lands. (5) The hold
   record of a session deleted while paused stays in memory until a restart, and the `holdNudge`
   line inside `startTurn` is covered only through the stub's direct call, not a real turn. (6) The
@@ -1706,3 +1707,34 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — One query param plus a where clause on `GET /lessons`, then the client drops its
   filter in `useDismissedLessons`.
 - **Trigger** — Archived lessons passing about 200, or the next edit to the lessons route.
+
+## A merged message row records one sender for all its messages
+
+- **What** — `server/modules/sessions/turns.ts` starts a turn whose first message carries others as
+  blocks of one message: an interrupt's (the hub's note, the messages the stopped turn never
+  delivered, the new one) and a resume's (every message held while the session was paused,
+  `releaseDeliveries`). The CLI stores that as one `sessionMessages` row, and the row records one
+  sender, `fromSessionId`, the last message's (`register` notes `last.from` under the opening id).
+  Who sent each earlier block is lost. This is the owner-typed-text class, third occurrence:
+  phase 1 of the sequence engine judged the row whole, phase 3 judged each block but trusted the
+  row's one sender for all of them (`git log --grep=sequence-engine`). The kill is a sender per
+  block: each carried message keeps its sender to the stored row (a `blockSenders` list beside
+  `fromSessionId`, or one row per carried message), and `transcript.ts` labels and the planning
+  quote checks read it. Until then the quote checks (`planning/checks.ts` `findOwnerQuote`,
+  `findLeadQuote` through `typedBlocks`) skip any row that merged more than one message
+  (`transcript.ts` `mergedRow`), and the transcript still labels every block of such a row with the
+  last sender. Item (3) of "Loose ends from Pause" is the same producer.
+- **Why deferred** — The kill needs a migration and a change to how the session store writes the
+  sender (`claude/sessionStore.ts` notes one sender per message id), across every path that starts a
+  turn with carried messages; the guard closes the one place a wrong sender grants anything (a quote
+  taken as the owner's intent or the leader's stop rule) for the cost of refusing quotes from those
+  rare rows.
+- **Cost later** — An owner's or lead's words sent as an interrupt that carried other messages, or
+  released after a pause, cannot be quoted: the planner must ask for them again. A transcript shows a
+  carried dispatcher's or child's text as the owner's (or as the last sender's). Fix: a migration for
+  the per-block senders, `register` passing each carried message's sender with its block, the
+  session store writing them, and `mergedRow` replaced by a per-block sender check.
+- **Trigger** — A planner refused a quote the owner typed into an interrupt or during a pause, a
+  transcript seen labelling a carried message with the wrong sender, a new check that trusts a
+  stored row's sender, or the next change to how `releaseDeliveries` or an interrupt builds a
+  turn's first message.
