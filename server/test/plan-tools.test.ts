@@ -1046,9 +1046,9 @@ describe('overlap calls of an agent with a lead', () => {
   // the worker told nothing.
   test("resume the lead's idle session, and the worker moving the card itself confirms nothing", async () => {
     const { session, filed, confirmId } = await fileWorkerCalls();
-    expect(filed).toContain('woke its latest session in this project');
+    expect(filed).toContain('woke its latest work session in this project');
     expect(await worker('plan_status', { planSessionId: session.id })).toContain(
-      'woke its latest session in this project',
+      'woke its latest work session in this project',
     );
     await until(() =>
       runs.find(
