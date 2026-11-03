@@ -1798,7 +1798,8 @@
               'The server has no watch mode, so a fast-forward to main changes the code but not the running process, and the hot-reloaded client meets an old API.',
             appliesWhen: 'Any landing that touches server code while the hub is running.',
             changeTargetKind: 'check',
-            changeTarget: 'The landing step restarts the server container when server files changed',
+            changeTarget:
+              'The landing step restarts the server container when server files changed',
             endState: 'A landing that touches server code ends with a healthy restarted server.',
             cost: null,
             fromPlan: { id: 'P-3', title: 'Library board tab' },
@@ -2541,7 +2542,10 @@
               '</a>';
           } else if (it.kind === 'lesson') {
             chipsHtml +=
-              '<span class="chip">' + esc(it.fromPlan.id) + '</span>' + (it.card ? '<span class="chip">' + esc(it.card) + '</span>' : '');
+              '<span class="chip">' +
+              esc(it.fromPlan.id) +
+              '</span>' +
+              (it.card ? '<span class="chip">' + esc(it.card) + '</span>' : '');
             name = it.class;
             meta =
               'Approved by <b>' +
@@ -2695,7 +2699,8 @@
           );
         }
         function lessonFooter() {
-          var hint = '<span class="hint" id="hint">Dismissing archives the lesson with your reason. It stays readable.</span>';
+          var hint =
+            '<span class="hint" id="hint">Dismissing archives the lesson with your reason. It stays readable.</span>';
           if (state.rejecting) {
             return (
               '<footer class="dfoot"><div class="note"><label for="note">Why? The reason is kept with the lesson</label>' +
@@ -3059,7 +3064,8 @@
             state.note = '';
             renderDetail(true);
             focusSel('[data-act="reject"]');
-          } else if (act === 'send') decide(byId(state.sel).kind === 'lesson' ? 'dismissed' : 'rejected');
+          } else if (act === 'send')
+            decide(byId(state.sel).kind === 'lesson' ? 'dismissed' : 'rejected');
           else if (act === 'approve') decide('approved');
         });
         document.addEventListener('input', function (e) {
