@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CommandResult } from '../modules/checks/run';
 
 /*
- * The hub's own run of an acceptance check (modules/checks/run.ts) and the tree a run is tied to
- * (modules/git/git.ts workingTree), in a real git workspace under a scratch PROJECTS_ROOT, with
+ * The hub's own run of an acceptance check (modules/checks/run.ts), the tree a run is tied to and
+ * the frozen copy of it the check runs against (modules/git/git.ts workingTree), and the dependency
+ * folders bound over that copy, in a real git workspace under a scratch PROJECTS_ROOT, with
  * bwrap as production runs it. High tier: the runner executes commands an agent wrote, so what the
  * command can see and reach is the security boundary, and the exit code is the proof of done. Each
  * command is tiny, so each case is well under a second. Run inside the compose server service,
@@ -17,6 +18,7 @@ import type { CommandResult } from '../modules/checks/run';
 let root: string;
 let workspace: string;
 let runCommand: typeof import('../modules/checks/run').runCommand;
+let dependencyFolders: typeof import('../modules/checks/run').dependencyFolders;
 let git: typeof import('../modules/git/git').git;
 
 const sh = async (
@@ -54,10 +56,10 @@ beforeAll(async () => {
   await mkdir(workspace);
   await sh(workspace, ['init', '--quiet', '--initial-branch=main']);
   await writeFile(join(workspace, 'a.txt'), 'one\n');
-  await writeFile(join(workspace, '.gitignore'), 'ignored/\n');
+  await writeFile(join(workspace, '.gitignore'), 'ignored/\nnode_modules\n');
   await sh(workspace, ['add', '.']);
   await sh(workspace, ['commit', '--quiet', '-m', 'first']);
-  ({ runCommand } = await import('../modules/checks/run'));
+  ({ runCommand, dependencyFolders } = await import('../modules/checks/run'));
   ({ git } = await import('../modules/git/git'));
 });
 
@@ -80,7 +82,8 @@ describe('a check run in the sandbox', () => {
   // is the proof of done); a hung command never killed, so the card waits forever; output past the
   // cap kept whole or cut from the wrong end; a hub secret reaching the command's environment; the
   // command reaching a compose service (the database) over the network; a check writing into the
-  // worker's tree.
+  // worker's tree; a NUL in the output, which the database refuses in text, failing the result's
+  // write so the run never records.
   test.each<[string, string, { timeoutMs?: number }, (result: CommandResult) => void]>([
     [
       'a command that exits 0 passes, its output merged',
@@ -144,6 +147,14 @@ describe('a check run in the sandbox', () => {
       },
     ],
     [
+      'a NUL in the output is dropped',
+      "printf 'a\\000b'",
+      {},
+      (result) => {
+        expect(result.tail).toBe('ab');
+      },
+    ],
+    [
       'the project is read-only',
       'touch a.txt 2>&1; echo > new.txt',
       {},
@@ -155,7 +166,9 @@ describe('a check run in the sandbox', () => {
     ],
   ])('%s', async (_name, command, options, expectations) => {
     Bun.env['CHECK_SECRET_PROBE'] = SECRET;
-    expectations(await runCommand({ cwd: workspace, command, ...options }));
+    expectations(
+      await runCommand({ cwd: workspace, tree: workspace, dependencies: [], command, ...options }),
+    );
   });
 });
 
@@ -190,5 +203,58 @@ describe('the tree a run checked', () => {
     await git.workingTree(workspace);
     expect(existsSync(marker)).toBe(false);
     await rm(join(workspace, '.gitattributes'));
+  });
+});
+
+describe('the frozen copy a check runs against', () => {
+  // Bug caught: the copy missing an untracked file the tree holds, or holding an ignored one; the
+  // hub following a symlinked .git/info/exclude and reading some other file as its patterns (here
+  // they would leave c.txt out of the tree).
+  test('is the named tree, read with no exclude file reached through a link', async () => {
+    const patterns = join(root, `patterns-${crypto.randomUUID()}`);
+    await writeFile(patterns, 'c.txt\n');
+    const exclude = join(workspace, '.git', 'info', 'exclude');
+    await mkdir(join(workspace, '.git', 'info'), { recursive: true });
+    await rm(exclude, { force: true });
+    await symlink(patterns, exclude);
+    await writeFile(join(workspace, 'c.txt'), 'three\n');
+    await mkdir(join(workspace, 'ignored'), { recursive: true });
+    await writeFile(join(workspace, 'ignored/x.txt'), 'x\n');
+    const copy = await mkdtemp(join(root, 'copy-'));
+    expect(await git.workingTree(workspace, copy)).toMatch(/^[0-9a-f]{40}$/);
+    expect((await readdir(copy)).toSorted()).toEqual(['.gitignore', 'a.txt', 'c.txt']);
+    await rm(exclude);
+    await rm(join(workspace, 'c.txt'));
+    await rm(copy, { recursive: true });
+  });
+
+  // Bug caught: a check not finding the workspace's installed packages, so every JavaScript
+  // project's check fails; a node_modules the worker made a symlink binding a directory outside its
+  // project into the check; a check writing into the worker's packages.
+  test('gets a real node_modules read-only, and none reached through a link', async () => {
+    const outside = await mkdtemp(join(root, 'outside-'));
+    await writeFile(join(outside, 'secret.txt'), 'outside\n');
+    await mkdir(join(workspace, 'node_modules', 'pkg'), { recursive: true });
+    await writeFile(join(workspace, 'node_modules', 'pkg', 'index.js'), 'installed\n');
+    await mkdir(join(workspace, 'web'));
+    await writeFile(join(workspace, 'web', 'page.txt'), 'page\n');
+    await symlink(outside, join(workspace, 'web', 'node_modules'));
+    const copy = await mkdtemp(join(root, 'copy-'));
+    await git.workingTree(workspace, copy);
+    const folders = await dependencyFolders(workspace, copy);
+    expect(folders.map((folder) => folder.name)).toEqual(['node_modules']);
+    const result = await runCommand({
+      cwd: workspace,
+      tree: copy,
+      dependencies: folders,
+      command: 'cat node_modules/pkg/index.js; ls web; touch node_modules/new 2>&1',
+    });
+    expect(result.tail).toContain('installed');
+    expect(result.tail).toContain('page.txt');
+    expect(result.tail).not.toContain('secret');
+    expect(result.tail).toContain('Read-only file system');
+    await rm(join(workspace, 'node_modules'), { recursive: true });
+    await rm(join(workspace, 'web'), { recursive: true });
+    await rm(copy, { recursive: true });
   });
 });

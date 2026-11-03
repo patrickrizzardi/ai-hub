@@ -11,17 +11,24 @@ import type TaskTodo from '../../database/models/TaskTodo';
 import type {
   BoardPlanPageView,
   BoardPlanView,
-  CheckRunView,
-  TaskCheckView,
+  TaskDetailView,
   TaskTodoView,
   TaskView,
 } from '../../../shared/validation/Board';
+import type {
+  CheckResultSummary,
+  CheckRunStatus,
+  CheckRunSummary,
+  CheckRunView,
+  TaskCheckView,
+} from '../../../shared/validation/Checks';
 
 /*
  * The wire shapes of the board's rows (shared/validation/Board.ts): dates as ISO text, a card with
  * the ids it depends on, the name of its agent, while blocked who blocked it, and its acceptance
- * checks with their latest run. One read of each table serves any number of cards, so the board's
- * list costs a fixed number of queries.
+ * checks with their latest run's status and outcomes (the output tails only in a single card's
+ * detail, viewOfTaskDetail). One read of each table serves any number of cards, so the board's list
+ * costs a fixed number of queries.
  */
 
 export const viewOfTodo = (todo: TaskTodo): TaskTodoView => ({
@@ -126,28 +133,64 @@ const viewOfRun = (run: CheckRun): CheckRunView => ({
   finishedAt: run.finishedAt === null ? null : run.finishedAt.toISOString(),
 });
 
-// Each card's latest check run, in one read for all of them.
+interface LatestRunRow {
+  id: number | string;
+  taskId: number | string;
+  status: CheckRunStatus;
+  tree: string | null;
+  error: string | null;
+  startedAt: Date;
+  finishedAt: Date | null;
+  results: Array<CheckResultSummary>;
+}
+
+/*
+ * Each card's latest check run, in one read for all of them, carrying only the summary: the run's
+ * own columns and, per check, its id, exit code, whether it timed out and its duration, picked out
+ * of the results in the database, so no output tail leaves it. The ("taskId", "id" DESC) index
+ * serves the DISTINCT ON.
+ */
 const latestRunsOf = async (
   userId: number,
   taskIds: ReadonlyArray<number>,
   transaction: Transaction | undefined,
-): Promise<Map<number, CheckRun>> => {
-  const ids = await sequelize.query<{ id: number }>(
-    `SELECT DISTINCT ON ("taskId") "id" FROM "checkRuns"
-      WHERE "userId" = :userId AND "taskId" IN (:taskIds)
-      ORDER BY "taskId", "id" DESC`,
+): Promise<Map<number, CheckRunSummary>> => {
+  const rows = await sequelize.query<LatestRunRow>(
+    `WITH "latest" AS (
+       SELECT DISTINCT ON ("taskId") "id" FROM "checkRuns"
+        WHERE "userId" = :userId AND "taskId" IN (:taskIds)
+        ORDER BY "taskId", "id" DESC
+     )
+     SELECT r."id", r."taskId", r."status", r."tree", r."error", r."startedAt", r."finishedAt",
+            COALESCE((
+              SELECT jsonb_agg(jsonb_build_object(
+                       'checkId', e."item" -> 'checkId',
+                       'exitCode', e."item" -> 'exitCode',
+                       'timedOut', e."item" -> 'timedOut',
+                       'durationMs', e."item" -> 'durationMs') ORDER BY e."position")
+                FROM jsonb_array_elements(r."results") WITH ORDINALITY AS e("item", "position")
+            ), '[]'::jsonb) AS "results"
+       FROM "checkRuns" r JOIN "latest" USING ("id")`,
     {
       replacements: { userId, taskIds },
       type: QueryTypes.SELECT,
       ...(transaction === undefined ? {} : { transaction }),
     },
   );
-  if (ids.length === 0) return new Map();
-  const runs = await CheckRun.findAll({
-    where: { userId, id: { [Op.in]: ids.map((row) => Number(row.id)) } },
-    ...(transaction === undefined ? {} : { transaction }),
-  });
-  return new Map(runs.map((run) => [run.taskId, run]));
+  return new Map(
+    rows.map((row) => [
+      Number(row.taskId),
+      {
+        id: Number(row.id),
+        status: row.status,
+        tree: row.tree,
+        error: row.error,
+        startedAt: new Date(row.startedAt).toISOString(),
+        finishedAt: row.finishedAt === null ? null : new Date(row.finishedAt).toISOString(),
+        results: row.results,
+      },
+    ]),
+  );
 };
 
 // The cards as views, in the order given. `userId` scopes the reads of agents and dependencies.
@@ -231,7 +274,7 @@ export const viewsOfTasks = async (
       highRisk: task.highRisk,
       highRiskReason: task.highRiskReason,
       checks: checksOf.get(task.id) ?? [],
-      latestRun: run === undefined ? null : viewOfRun(run),
+      latestRun: run ?? null,
       version: task.version,
       createdAt: task.createdAt.toISOString(),
       updatedAt: task.updatedAt.toISOString(),
@@ -247,4 +290,21 @@ export const viewOfTask = async (
   const [view] = await viewsOfTasks(userId, [task], transaction);
   if (view === undefined) throw new Error('A card has no view');
   return view;
+};
+
+// One card with its latest check run whole, output tails included: GET /tasks/:id and read_task.
+export const viewOfTaskDetail = async (
+  userId: number,
+  task: Task,
+  transaction?: Transaction,
+): Promise<TaskDetailView> => {
+  const [view, run] = await Promise.all([
+    viewOfTask(userId, task, transaction),
+    CheckRun.findOne({
+      where: { userId, taskId: task.id },
+      order: [['id', 'DESC']],
+      ...(transaction === undefined ? {} : { transaction }),
+    }),
+  ]);
+  return { ...view, latestRun: run === null ? null : viewOfRun(run) };
 };

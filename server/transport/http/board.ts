@@ -14,6 +14,7 @@ import type {
   BoardGrantView,
   BoardPlanPageView,
   BoardView,
+  TaskDetailView,
   TaskEventView,
   TaskTodoRemoved,
   TaskTodoView,
@@ -22,7 +23,7 @@ import type {
 import { findGrants, replaceGrants } from '../../modules/board/grants';
 import { moveTask } from '../../modules/board/moves';
 import { createPlan, findPlan, updatePlan } from '../../modules/board/plans';
-import { findBoard, findHistory, findWaiting } from '../../modules/board/reads';
+import { findBoard, findHistory, findTask, findWaiting } from '../../modules/board/reads';
 import { createTask, updateTask } from '../../modules/board/tasks';
 import { addTodo, changeTodo, removeTodo } from '../../modules/board/todos';
 import type { AuthedContext } from '../hooks/auth';
@@ -66,6 +67,10 @@ export const registerBoardRoutes = (api: RouteGroup): void => {
 
   api.put('/board/grants', async (ctx: AuthedContext): Promise<Array<BoardGrantView>> =>
     replaceGrants(ctx.state.userId, v.parse(BoardGrantsPutSchema, ctx.request.body)),
+  );
+
+  api.get('/tasks/:id', async (ctx: AuthedContext): Promise<TaskDetailView> =>
+    findTask(ctx.state.userId, idParam(ctx)),
   );
 
   api.get('/tasks/:id/history', async (ctx: AuthedContext): Promise<Array<TaskEventView>> =>

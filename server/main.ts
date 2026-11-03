@@ -1,5 +1,4 @@
 import { startTriggerSweep } from './modules/board/triggers';
-import { rerunInterrupted } from './modules/checks/runner';
 import { startCountWorker } from './modules/library/countWorker';
 import { failInterruptedClones } from './modules/projects/projects';
 import { sweepScratch } from './modules/projects/workspace';
@@ -24,8 +23,3 @@ await app.listen();
 startCountWorker();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();
-// acceptance check runs the last process left running are run again (modules/checks/runner.ts)
-const rerun = await rerunInterrupted();
-if (rerun > 0) {
-  console.warn(`Running ${rerun} acceptance check run(s) the last hub process left open`);
-}

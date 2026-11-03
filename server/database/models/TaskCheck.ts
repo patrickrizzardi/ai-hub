@@ -1,6 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { ActorKind, CheckKind } from '../../../shared/validation/Board';
+import type { ActorKind } from '../../../shared/validation/Board';
+import type { CheckKind } from '../../../shared/validation/Checks';
 
 // One acceptance check of a card (migration 66; shared/validation/Board.ts, modules/board/checks.ts).
 export interface TaskCheckAttributes {

@@ -1,4 +1,6 @@
-import type { CheckResult, TaskStatus, TaskView } from '../../../../shared/validation/Board';
+import type { TaskDetailView, TaskStatus, TaskView } from '../../../../shared/validation/Board';
+import type { CheckResult } from '../../../../shared/validation/Checks';
+import { checkOutputBlock } from '../../board/checks';
 
 /*
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
@@ -98,12 +100,12 @@ const resultText = (result: CheckResult): string => {
   const failed = result.timedOut || result.exitCode !== 0;
   return [
     `- ${result.run}: ${failed ? 'FAILED, ' : 'passed, '}${outcome}`,
-    ...(failed && result.tail !== '' ? ['  Output (its end):', result.tail] : []),
+    ...(failed ? [checkOutputBlock(result.run, result.tail)] : []),
   ].join('\n');
 };
 
 // What proves the card done, and how its latest run went (read_task).
-export const checksText = (task: TaskView): Array<string> => {
+export const checksText = (task: TaskDetailView): Array<string> => {
   const run = task.latestRun;
   return [
     ...(task.highRisk

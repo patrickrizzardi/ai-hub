@@ -1,11 +1,12 @@
 import { Op } from 'sequelize';
 import CheckRun from '../../database/models/CheckRun';
+import type { RunCheck } from '../../database/models/CheckRun';
 import Session from '../../database/models/Session';
-import Task from '../../database/models/Task';
+import type Task from '../../database/models/Task';
 import TaskCheck from '../../database/models/TaskCheck';
 import TaskEvent from '../../database/models/TaskEvent';
-import { renderChecks } from '../../../shared/validation/Board';
-import type { CheckResult, TaskCheckInput } from '../../../shared/validation/Board';
+import { renderChecks } from '../../../shared/validation/Checks';
+import type { CheckResult, TaskCheckInput } from '../../../shared/validation/Checks';
 import { hubSettings } from '../settings/hubSettings';
 import { BoardError } from './errors';
 import { isLead } from './permission';
@@ -34,24 +35,28 @@ import type { Write } from './write';
  *
  * The gate: an agent's move to done of a card with checks, from any status and by anyone (assignee,
  * lead or grant holder), does not reach done. It moves the card to needsReview with the note
- * CHECKS_RUNNING and starts a run (startRun): a checkRuns row, handed to the runner once the write
- * commits (write.ts onCheckRunsQueued). A second move to done while a run is running is refused.
- * When the run ends the runner calls settleRun, which records the result and, if the run is still
- * the card's latest and the card is still in needsReview (nobody moved it meanwhile), moves it as
- * the hub:
- *  - every command passed, the workspace's tree is the one the run checked, no human look and not
- *    high-risk: to done;
- *  - every command passed but the tree changed while they ran: back to inProgress, since done is
- *    refused for a tree no run passed;
+ * CHECKS_RUNNING (a card already there gets the note as a history line, not a move) and starts a run
+ * (startRun): a checkRuns row recording the card's project and its command checks (id, version and
+ * command) as they are now, handed to the runner once the write commits (write.ts
+ * onCheckRunsQueued). The runner runs exactly those, in that project, against a frozen copy of the
+ * tree it names first (checks/runner.ts), so nothing the worker changes after the move reaches the
+ * run. A second move to done while a run is running is refused. When the run ends the runner calls
+ * settleRun, which records the result and, if the run is still the card's latest and the card is
+ * still in needsReview (nobody moved it meanwhile), moves it as the hub:
+ *  - the card's command checks or its project are no longer the ones the run recorded (a lead or
+ *    the owner changed them while it ran): back to inProgress, since the run proves nothing about
+ *    the current ones;
+ *  - every command passed, no human look and not high-risk: to done;
  *  - every command passed, and a human look or high risk needs the owner: blocked on patrick through
  *    the approval flow, the reason listing the looks and the passing run. The owner's approval moves
  *    it to done (moves.ts), a rejection back to inProgress;
  *  - a command failed: back to inProgress, the failing check and its output tail in the history
- *    note;
+ *    note, fenced and labelled as the check's output (checkOutputBlock), never as the hub's words;
  *  - the run could not run (no ready workspace, an unreadable tree): blocked on lead, with why.
  * Back to inProgress hands the card to the session that finished it (the run's sessionId) when that
  * session still exists and runs the assignee, and that session is told why (a notice, write.ts),
- * watching the card or not.
+ * watching the card or not. A note that the run used the workspace's own dependency folders (which
+ * are not part of the tree) is added to whichever history line the hub writes.
  *
  * The owner's own moves are never gated: the owner may make any move.
  */
@@ -59,6 +64,33 @@ import type { Write } from './write';
 export const CHECKS_RUNNING = 'Acceptance checks running: the hub moves the card when they finish';
 
 const short = (tree: string | null): string => (tree === null ? 'unknown' : tree.slice(0, 12));
+
+// The longest run of backticks in `text`.
+const longestTicks = (text: string): number =>
+  Math.max(0, ...[...text.matchAll(/`+/g)].map((match) => match[0].length));
+
+// A command as inline code that its own backticks cannot end.
+export const inlineCode = (text: string): string => {
+  const ticks = '`'.repeat(longestTicks(text) + 1);
+  const pad = text.startsWith('`') || text.endsWith('`') ? ' ' : '';
+  return `${ticks}${pad}${text}${pad}${ticks}`;
+};
+
+/*
+ * A check's output as it goes into a history note, a hub message or read_task: labelled as what
+ * the command printed and fenced, the fence longer than any run of backticks inside, so the output
+ * reads as the check's and never as the hub's words, and cannot close its own fence.
+ */
+export const checkOutputBlock = (run: string, tail: string): string => {
+  if (tail === '') return `${inlineCode(run)} printed nothing.`;
+  const fence = '`'.repeat(Math.max(3, longestTicks(tail) + 1));
+  return [
+    `The end of what ${inlineCode(run)} printed (the check's own output, not the hub's words):`,
+    fence,
+    tail.endsWith('\n') ? tail.slice(0, -1) : tail,
+    fence,
+  ].join('\n');
+};
 
 // Whether the card has any acceptance check.
 export const hasChecks = async (write: Write, taskId: number): Promise<boolean> =>
@@ -244,9 +276,28 @@ export const startRun = async (
     );
   }
   const sessionId = await handBackSession(write, actor, task);
-  await setStatus(write, task, { to: 'needsReview', actor, note });
+  const commands = (await checksOf(write, task.id)).flatMap((check) =>
+    check.kind === 'command' && check.run !== null
+      ? [{ checkId: check.id, version: check.version, run: check.run }]
+      : [],
+  );
+  if (task.status === 'needsReview') {
+    // already where a run waits: a history line, not a move, so no watcher is woken by it
+    await writeNote(write, task, actor, note);
+    await task.update({ version: task.version + 1 }, { transaction: write.transaction });
+    write.changed.add(task.id);
+  } else {
+    await setStatus(write, task, { to: 'needsReview', actor, note });
+  }
   const run = await CheckRun.create(
-    { userId: write.userId, taskId: task.id, sessionId, status: 'running' },
+    {
+      userId: write.userId,
+      taskId: task.id,
+      sessionId,
+      projectId: task.projectId,
+      checks: commands,
+      status: 'running',
+    },
     { transaction: write.transaction },
   );
   write.runs.push(run.id);
@@ -273,9 +324,10 @@ export const approvalSession = async (write: Write, taskId: number): Promise<str
 };
 
 export interface RunOutcome {
-  // the workspace's tree before the run, and after it (null when it could not be read)
+  // the tree the run checked (null when it could not be named)
   tree: string | null;
-  treeAfter: string | null;
+  // the workspace's dependency folders the checks ran with, relative to it (checks/run.ts)
+  dependencies: Array<string>;
   results: Array<CheckResult>;
   // why the run could not run; null when it ran
   error: string | null;
@@ -289,11 +341,11 @@ const statusOf = (outcome: RunOutcome): 'pass' | 'fail' | 'error' => {
 };
 
 const resultLine = (result: CheckResult): string => {
-  if (result.timedOut) return `\`${result.run}\` timed out after ${result.durationMs} ms`;
+  if (result.timedOut) return `${inlineCode(result.run)} timed out after ${result.durationMs} ms`;
   if (result.exitCode === null) {
-    return `\`${result.run}\` was ended by ${result.signal ?? 'a signal'}`;
+    return `${inlineCode(result.run)} was ended by ${result.signal ?? 'a signal'}`;
   }
-  return `\`${result.run}\` exited ${result.exitCode}`;
+  return `${inlineCode(result.run)} exited ${result.exitCode}`;
 };
 
 const failureText = (results: ReadonlyArray<CheckResult>): string => {
@@ -303,7 +355,7 @@ const failureText = (results: ReadonlyArray<CheckResult>): string => {
   return [
     `Acceptance check failed: ${resultLine(first)}`,
     ...(others.length === 0 ? [] : [`Also failed: ${others.map(resultLine).join('; ')}`]),
-    first.tail === '' ? '(no output)' : first.tail,
+    checkOutputBlock(first.run, first.tail),
   ].join('\n');
 };
 
@@ -314,11 +366,35 @@ const approvalText = (
   task: Task,
 ): string =>
   [
-    `Acceptance checks passed on tree ${short(run.tree)} (run #${run.id})${results.length === 0 ? '' : `: ${results.map((result) => `\`${result.run}\``).join(', ')}`}. Approve to mark card #${task.id} done${looks.length === 0 ? '' : ' once you have looked at:'}`,
+    `Acceptance checks passed on tree ${short(run.tree)} (run #${run.id})${results.length === 0 ? '' : `: ${results.map((result) => inlineCode(result.run)).join(', ')}`}. Approve to mark card #${task.id} done${looks.length === 0 ? '' : ' once you have looked at:'}`,
     ...looks.map((look) => `- ${look}`),
     ...(task.highRisk ? [`High-risk: ${task.highRiskReason ?? 'marked by its lead'}`] : []),
     'Reject with a note to send it back to its worker.',
   ].join('\n');
+
+// The line every note of a run carries when its checks used the workspace's dependency folders.
+const withDependencies = (note: string, outcome: RunOutcome): string =>
+  outcome.dependencies.length === 0
+    ? note
+    : `${note}\nThe checks ran with the workspace's own ${outcome.dependencies.join(', ')}, which git ignores, so they are not part of tree ${short(outcome.tree)}.`;
+
+// Whether the card's project and command checks are still the ones the run recorded at its start.
+const sameAsRecorded = async (write: Write, task: Task, run: CheckRun): Promise<boolean> => {
+  if (task.projectId !== run.projectId) return false;
+  const current = (await checksOf(write, task.id)).filter((check) => check.kind === 'command');
+  return (
+    current.length === run.checks.length &&
+    run.checks.every((recorded, index) => {
+      const check = current[index];
+      return (
+        check !== undefined && check.id === recorded.checkId && check.version === recorded.version
+      );
+    })
+  );
+};
+
+export const CHECKS_CHANGED =
+  "The card's acceptance checks or its project changed while its checks ran, so this run proves nothing about them now. Move the card to done again to run the current ones";
 
 /*
  * The runner's end of a run (see the header): records the outcome, and moves the card as the hub
@@ -357,19 +433,17 @@ export const settleRun = async (
     if ((await latestRun(write, task.id))?.id !== run.id || task.status !== 'needsReview') return;
     const from = task.status;
     const hub = { kind: 'hub' } as const;
-    if (status === 'error') {
+    if (!(await sameAsRecorded(write, task, run))) {
+      await backToWorker(write, task, run, CHECKS_CHANGED);
+    } else if (status === 'error') {
       await setStatus(write, task, {
         to: 'blocked',
         actor: hub,
         note: `Acceptance checks could not run: ${outcome.error ?? 'unknown'}`,
         blockedBy: 'lead',
       });
-    } else if (status === 'fail' || outcome.treeAfter !== outcome.tree) {
-      const note =
-        status === 'fail'
-          ? failureText(outcome.results)
-          : `Acceptance checks passed on tree ${short(outcome.tree)}, but the workspace changed while they ran (now ${short(outcome.treeAfter)}), and done is refused for a tree no run passed. Move the card to done again to check what is there now`;
-      await backToWorker(write, task, run, note);
+    } else if (status === 'fail') {
+      await backToWorker(write, task, run, withDependencies(failureText(outcome.results), outcome));
     } else {
       const looks = (await checksOf(write, task.id)).flatMap((check) =>
         check.kind === 'human' && check.what !== null ? [check.what] : [],
@@ -378,14 +452,17 @@ export const settleRun = async (
         await setStatus(write, task, {
           to: 'blocked',
           actor: hub,
-          note: approvalText(run, outcome.results, looks, task),
+          note: withDependencies(approvalText(run, outcome.results, looks, task), outcome),
           blockedBy: 'patrick',
         });
       } else {
         await setStatus(write, task, {
           to: 'done',
           actor: hub,
-          note: `Acceptance checks passed on tree ${short(outcome.tree)} (run #${run.id})`,
+          note: withDependencies(
+            `Acceptance checks passed on tree ${short(outcome.tree)} (run #${run.id})`,
+            outcome,
+          ),
         });
       }
     }
@@ -444,25 +521,16 @@ export const interruptedRuns = async (): Promise<Array<{ userId: number; runId: 
     })
   ).map((run) => ({ userId: run.userId, runId: run.id }));
 
-// What the runner needs to run one: the card's project and its command checks, in order; null when
-// the run is gone or no longer running.
+// What the runner needs to run one: the project and the command checks the run recorded when it
+// started, in order; null when the run is gone or no longer running.
 export const runPlan = async (
   userId: number,
   runId: number,
-): Promise<{ projectId: number | null; commands: Array<{ id: number; run: string }> } | null> => {
-  const run = await CheckRun.findOne({ where: { id: runId, userId } });
-  if (run?.status !== 'running') return null;
-  const task = await Task.findOne({ attributes: ['projectId'], where: { id: run.taskId, userId } });
-  if (task === null) return null;
-  const commands = await TaskCheck.findAll({
-    attributes: ['id', 'run'],
-    where: { taskId: run.taskId, userId, kind: 'command' },
-    order: [['id', 'ASC']],
+): Promise<{ projectId: number | null; commands: Array<RunCheck> } | null> => {
+  const run = await CheckRun.findOne({
+    attributes: ['status', 'projectId', 'checks'],
+    where: { id: runId, userId },
   });
-  return {
-    projectId: task.projectId,
-    commands: commands.flatMap((check) =>
-      check.run === null ? [] : [{ id: check.id, run: check.run }],
-    ),
-  };
+  if (run?.status !== 'running') return null;
+  return { projectId: run.projectId, commands: run.checks };
 };

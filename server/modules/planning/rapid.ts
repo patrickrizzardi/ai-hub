@@ -36,7 +36,8 @@ import type {
   StoredOverlap,
 } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
-import type { PlanParagraphs, TaskCheckInput } from '../../../shared/validation/Board';
+import type { PlanParagraphs } from '../../../shared/validation/Board';
+import type { TaskCheckInput } from '../../../shared/validation/Checks';
 import type { LeadWake, PlanOutcome } from '../../../shared/validation/PlanSession';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';

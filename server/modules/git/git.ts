@@ -1,4 +1,5 @@
-import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { GitError } from './errors';
@@ -10,8 +11,8 @@ import { GitError } from './errors';
  * clone a GitHub repository into a directory that does not, and two local reads of a workspace:
  * the commit its main branch points at (mainTip), and the paths that differ between two commits
  * (changedPaths); and the tree of the workspace as it is on disk (workingTree), which writes only
- * into a scratch directory of its own. Each is an argv array handed to Bun.spawn, never a shell, so no input is ever
- * parsed as a command line.
+ * into a scratch directory of its own and, when asked, a frozen copy of that tree's files. Each is
+ * an argv array handed to Bun.spawn, never a shell, so no input is ever parsed as a command line.
  *
  * What a clone is allowed to do is fixed here and nothing a caller passes can change it:
  *  - The process gets a clean environment (PATH and the git settings below), not the hub's, so the
@@ -49,9 +50,14 @@ import { GitError } from './errors';
  *  - The workspace's .git/config is never read, since the scratch repository's config is the one in
  *    force, and it is empty: a clean or smudge filter, fsmonitor or hook the workspace's config
  *    names (which its agent can write) never runs here. The workspace's .gitignore files and
- *    .git/info/exclude still decide what is left out.
+ *    .git/info/exclude still decide what is left out; the exclude file only when it is a regular
+ *    file (opened without following a symlink, up to EXCLUDE_MAX_BYTES), and from a copy in the
+ *    scratch directory, so a link cannot have the hub read some other file as its patterns.
  *  - The tree is HEAD's tree with every change on disk added (`add -A`, untracked files included,
  *    ignored ones not), so the same files always name the same tree.
+ *  - Asked for a copy, it writes that tree's files from the scratch index into the directory given
+ *    (checkout-index), so what a check then runs against is the named tree and nothing else: no
+ *    ignored file, and no edit made in the workspace after the tree was named.
  *
  * The address is the caller's to validate: this module does not check that it names a GitHub
  * repository (shared/validation/Project.ts does that for projects).
@@ -106,8 +112,9 @@ export interface Git {
   // is false when the list was cut short
   changedPaths: (directory: string, from: string, to: string) => Promise<ChangedPaths>;
   // the tree sha of the workspace as it is on disk: HEAD's tree (or none, before the first commit)
-  // with every change added, untracked files included and ignored ones not
-  workingTree: (directory: string) => Promise<string>;
+  // with every change added, untracked files included and ignored ones not; with `copyTo`, an
+  // empty directory, that tree's files are written there too
+  workingTree: (directory: string, copyTo?: string) => Promise<string>;
 }
 
 export interface ChangedPaths {
@@ -369,7 +376,38 @@ const changedPaths = async (directory: string, from: string, to: string): Promis
 // Hashing a whole workspace's files can take a while on a big tree; past this it is killed.
 const TREE_TIMEOUT_MS = 60_000;
 
-const workingTree = async (directory: string): Promise<string> => {
+// An exclude file past this is not a list of patterns anyone wrote by hand.
+const EXCLUDE_MAX_BYTES = 1024 * 1024;
+
+// The workspace's .git/info/exclude, copied to `into`, when it is a regular file: opened without
+// following a symlink, so what is read is the file itself and nothing it points at. Answers the
+// copy's path, or null when there is no such file.
+const copyExclude = async (gitDir: string, into: string): Promise<string | null> => {
+  const handle = await open(
+    join(gitDir, 'info', 'exclude'),
+    // oxlint-disable-next-line no-bitwise -- open(2) takes its flags as one bit set
+    constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+  ).catch(() => null);
+  if (handle === null) return null;
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) return null;
+    if (stats.size > EXCLUDE_MAX_BYTES) {
+      console.error(`${gitDir}/info/exclude is ${stats.size} bytes, past the hub's limit`);
+      throw new GitError(READ_FAILED, 'readFailed');
+    }
+    const { buffer, bytesRead } = await handle.read({
+      buffer: Buffer.alloc(EXCLUDE_MAX_BYTES),
+      position: 0,
+    });
+    await writeFile(into, buffer.subarray(0, bytesRead));
+    return into;
+  } finally {
+    await handle.close();
+  }
+};
+
+const workingTree = async (directory: string, copyTo?: string): Promise<string> => {
   const gitDir = await ownGitDir(directory);
   const head = await readLine(directory, gitDir, [
     'rev-parse',
@@ -385,6 +423,7 @@ const workingTree = async (directory: string): Promise<string> => {
     await mkdir(join(scratchGit, 'objects'), { recursive: true });
     await mkdir(join(scratchGit, 'refs'));
     await writeFile(join(scratchGit, 'HEAD'), 'ref: refs/heads/main\n');
+    const exclude = await copyExclude(gitDir, join(scratch, 'exclude'));
     const env = {
       ...baseEnv({}),
       GIT_ALLOW_PROTOCOL: '',
@@ -394,7 +433,7 @@ const workingTree = async (directory: string): Promise<string> => {
       GIT_INDEX_FILE: join(scratch, 'index'),
       GIT_ALTERNATE_OBJECT_DIRECTORIES: join(gitDir, 'objects'),
       ...configEnv([
-        ['core.excludesFile', join(gitDir, 'info', 'exclude')],
+        ...(exclude === null ? [] : [['core.excludesFile', exclude] as const]),
         ['core.fsmonitor', 'false'],
         ['core.hooksPath', '/dev/null'],
       ]),
@@ -418,6 +457,9 @@ const workingTree = async (directory: string): Promise<string> => {
     await step(['add', '--all', '--', '.']);
     const tree = (await step(['write-tree'], SMALL_READ_BYTES)).stdout.toString('utf8').trim();
     if (!isSha(tree)) throw new GitError(READ_FAILED, 'readFailed');
+    if (copyTo !== undefined) {
+      await step(['checkout-index', '--all', '--force', `--prefix=${join(resolve(copyTo), '/')}`]);
+    }
     return tree;
   } finally {
     await rm(scratch, { recursive: true, force: true });

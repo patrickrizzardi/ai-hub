@@ -63,11 +63,14 @@ array, default `[]`), `budgetMinutes` and `budgetCostUsd` (null, not negative).
 `updatedAt`. In id order, the card's acceptance checks.
 
 **checkRuns** (migration 66): `id`, `userId`, `taskId` (CASCADE), `sessionId` (the assignee's
-session the card goes back to on a failure; null, SET NULL), `tree` (the git tree sha of the
-workspace the run checked, null until named), `status` (`running` | `pass` | `fail` | `error`),
-`results` (JSON array, one per command check: `checkId`, `run`, `exitCode`, `signal`, `timedOut`,
-`durationMs`, `tail`, the last 4000 characters of its merged stdout and stderr), `error` (why it
-could not run, for an error only), `startedAt`, `finishedAt` (null while running).
+session the card goes back to on a failure; null, SET NULL), `projectId` (the card's project when
+the run started, the workspace it checks; null, SET NULL), `checks` (JSON array: the card's command
+checks when the run started, each `checkId`, `version`, `run`; the run executes exactly these),
+`tree` (the git tree sha of the workspace the run checked, null until named), `status`
+(`running` | `pass` | `fail` | `error`), `results` (JSON array, one per command check: `checkId`,
+`run`, `exitCode`, `signal`, `timedOut`, `durationMs`, `tail`, the last 4000 characters of its
+merged stdout and stderr), `error` (why it could not run, for an error only), `startedAt`,
+`finishedAt` (null while running).
 
 **taskDependencies**: `taskId`, `dependsOnId`, `userId`, primary key on both ids, and a check
 that they differ. The module refuses a cycle.
@@ -94,16 +97,20 @@ handling parked cards).
 
 ## REST (`/api/v1`, owner)
 
-- `GET /board?project=<id>|none` returns `{ plans, tasks, todos }`. With no param, the global
-  board. `none` means only cards with no project. Each task carries `dependsOn: number[]`,
-  `assignedAgent: { id, name } | null`, and `blockedByActor: { kind: 'owner' | 'agent' | 'hub',
+- `GET /board?project=<id>|none` returns `{ plans, tasks, todos }`. With no param, the global board.
+  `none` means only cards with no project. Each task carries `dependsOn: number[]`, `assignedAgent:
+{ id, name } | null`, and `blockedByActor: { kind: 'owner' | 'agent' | 'hub',
 agentId, name } | null`: who made the latest move into blocked, set only while the card is
   blocked. Each also carries `highRisk`, `highRiskReason`, `checks` (its taskChecks: `id`, `kind`,
   `run`, `what`, `setByKind`, `setByAgentId`, `version`) and `latestRun` (its latest checkRuns row,
-  `id`, `status`, `tree`, `results`, `error`, `startedAt`, `finishedAt`, or null). Cards are shown by
-  `#id`; there is no per-project key in v1.
+  `id`, `status`, `tree`, `error`, `startedAt`, `finishedAt`, and `results` with only each check's
+  `checkId`, `exitCode`, `timedOut` and `durationMs`; or null). The same light run rides
+  `GET /board/waiting` and every `task` frame; a check's command, signal and output tail come only
+  from `GET /tasks/:id` and `read_task`. Cards are shown by `#id`; there is no per-project key in v1.
 - `GET /board/waiting` returns `TaskView[]` for every card blocked with `blockedBy: patrick`, for
   the Inbox and its count; the `task` frames keep it live.
+- `GET /tasks/:id` returns one card as the board carries it, with `latestRun` whole: each result's
+  `run`, `signal` and `tail` too.
 - `GET /tasks/:id/history` returns `TaskEvent[]`, oldest first, with the actor's name resolved.
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
@@ -111,7 +118,10 @@ agentId, name } | null`: who made the latest move into blocked, set only while t
   highRiskReason. It returns the task. `checks` is the whole list, replacing it (`[]` removes
   them), each `{ command }` or `{ human }`, up to 20 of 1 to 4000 characters; the card's `exitTest`
   becomes the hub's rendering of them (`- run: <command>` and `- look: <what>`, one a line), and an
-  `exitTest` sent for a card that has checks (or gets them in the same request) is a 400.
+  `exitTest` sent for a card that has checks (or gets them in the same request) is a 400; with
+  `checks: []` the `exitTest` sent in the same request is the one kept. A card with checks whose
+  assignee is not attached to its project (the agent's `projectIds`) is a 400, checked whenever a
+  write sets its project, assignee or checks.
   `highRiskReason` goes only with `highRisk: true` (400 otherwise). Each change to checks or risk
   writes a history line that moves nothing (`fromStatus` equals `toStatus`).
   `trigger` is null (clears it) or one of `{ kind: 'text', text }`, `{ kind: 'cardDone', taskId,
@@ -175,20 +185,33 @@ one of these holds:
 
 **Acceptance check runs**
 
+- **What a run is fixed to:** the run records the card's project and its command checks (ids,
+  versions, commands) as it starts, and uses only those. A card already in needsReview gets the
+  "Acceptance checks running" line as a note, not a needsReview → needsReview move, so no watcher is
+  woken by it.
 - **Running:** at most two runs at once across the hub. A run names the workspace's tree first
   (HEAD's tree plus every change on disk, untracked files included and ignored ones not, hashed
-  into a scratch repository so the worker's index and `.git` are untouched), then runs every
-  command check in order with `sh -c` in the agents' bubblewrap sandbox, with no network, the
-  project read-only, an environment of PATH, HOME and LANG only, a fresh HOME and /tmp, and a
-  10-minute limit after which it is killed; then names the tree again. A run left `running` by a
-  restart runs again at boot.
+  into a scratch repository so the worker's index and `.git` are untouched; `.git/info/exclude`
+  counts only when it is a regular file) and writes that tree's files into a scratch directory, the
+  frozen copy. It then runs every command check in order with `sh -c` in the agents' bubblewrap
+  sandbox, the frozen copy bound read-only at the workspace's path, the workspace's own
+  `node_modules` folders (at the root and one folder down, real directories reached through no
+  symlink, and only where the tree has none) bound read-only over it, with no network, an
+  environment of PATH, HOME and LANG only, a fresh HOME and /tmp, and a 10-minute limit after which
+  it is killed. Ignored files and anything the worker changes after the tree is named never reach
+  a check. The runner takes no run until the runs a restart left `running` are queued again, first.
 - **Settling:** the result is recorded, and if the run is still the card's latest and the card is
-  still in needsReview, the hub moves it: every command passed on an unchanged tree with no human
-  check and not high-risk → done; every command passed but the tree changed meanwhile → inProgress
-  (done is refused for a tree no run passed); every command passed and a human check or high risk
-  remains → blocked, `blockedBy: patrick`, the reason listing the looks and the passing run; a
-  command failed → inProgress, the history note naming the failing check with its output tail; the
-  run could not run (no ready workspace, no readable repository) → blocked, `blockedBy: lead`.
+  still in needsReview, the hub moves it: the card's command checks or project are no longer the
+  ones the run recorded → inProgress (the run proves nothing about the current ones); every command
+  passed with no human check and not high-risk → done; every command passed and a human check or
+  high risk remains → blocked, `blockedBy: patrick`, the reason listing the looks and the passing
+  run; a command failed → inProgress, the history note naming the failing check with its output
+  tail, fenced and labelled as the check's output; the run could not run (no ready workspace, no
+  readable repository), or its result could not be recorded → blocked, `blockedBy: lead`. A note
+  says when the checks ran with the workspace's `node_modules`, which are not part of the tree.
+- **Check output is untrusted:** wherever a check's output appears (a history note, a hub message,
+  `read_task`) it is fenced and labelled as what the command printed, and every hub message removes
+  `hub-message` tags from all it carries, so output cannot end the hub's block or open one.
 - **Back to work:** a move back to inProgress hands the card to the run's session when it still
   runs the assignee (`acceptedSessionId`), and that session is sent a hub message saying what
   failed, watching the card or not, instead of its watcher line.
@@ -240,7 +263,7 @@ silently overwrites the other's notes.
 
 **Checks and risk.** A card's `checks`, `highRisk` and `highRiskReason` decide what proves it done,
 so an agent changes them only as a lead of its assignee: never the assignee, the creator or a grant
-holder.
+holder. On a card with checks the same holds for `projectId`, the workspace its checks run in.
 
 **Assignee and dependencies.** These two fields decide who may move a card and when, so an agent
 changes them only as a lead: `assignedAgentId` only when its delegate reach covers both the current

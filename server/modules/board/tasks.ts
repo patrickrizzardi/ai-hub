@@ -2,6 +2,7 @@ import type { Transaction } from 'sequelize';
 import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
+import AgentProject from '../../database/models/AgentProject';
 import BoardPlan from '../../database/models/BoardPlan';
 import Project from '../../database/models/Project';
 import Task from '../../database/models/Task';
@@ -42,7 +43,10 @@ import type { Write } from './write';
  * Creating a card and editing its fields (status changes are moves.ts). Both run in the board's
  * write transaction (write.ts). A body that names a project, plan, agent or card that is not the
  * user's answers 400 before anything is written; the composite keys of migration 52 would refuse
- * it too, but with a message that is not for a user.
+ * it too, but with a message that is not for a user. A card with acceptance checks, assigned to an
+ * agent and in a project, is refused, 400, unless the project is attached to that agent (its
+ * projectIds), checked whenever a write sets its project, its assignee or its checks: the hub runs
+ * a card's checks in its project, and only in one its assignee may work in.
  *
  * Dependencies: `dependsOn` replaces the card's whole list. A list that makes the card wait,
  * directly or through other cards, on itself answers 409 with the card. Dependency edits of one
@@ -74,13 +78,51 @@ const ownedBy = async (write: Write, count: Count, id: number, label: string): P
   if (found === 0) throw new BoardError(`${label} ${id} does not exist`, 'invalid');
 };
 
+// A card as an edit finds it, and whether it has acceptance checks once the edit is written.
+interface Current {
+  projectId: number | null;
+  assignedAgentId: number | null;
+  checked: boolean;
+}
+
+// The project and the assignee a card with checks has after a write that sets either of them or
+// its checks must be an attached pair (see the header). A new card has no checks yet.
+const assertAttached = async (
+  write: Write,
+  refs: {
+    projectId?: number | null | undefined;
+    assignedAgentId?: number | null | undefined;
+    checks?: ReadonlyArray<unknown> | undefined;
+  },
+  current: Current | null,
+): Promise<void> => {
+  if (current?.checked !== true) return;
+  if (refs.projectId === undefined && refs.assignedAgentId === undefined && !refs.checks) return;
+  const projectId = refs.projectId === undefined ? current.projectId : refs.projectId;
+  const agentId =
+    refs.assignedAgentId === undefined ? current.assignedAgentId : refs.assignedAgentId;
+  if (projectId === null || agentId === null) return;
+  const linked = await AgentProject.count({
+    where: { agentId, projectId, userId: write.userId },
+    transaction: write.transaction,
+  });
+  if (linked === 0) {
+    throw new BoardError(
+      `Agent ${agentId}, the card's assignee, is not attached to project ${projectId}: a card with acceptance checks goes only in one of its assignee's projects (the agent's projectIds), since the hub runs its checks there`,
+      'invalid',
+    );
+  }
+};
+
 const assertRefs = async (
   write: Write,
   refs: {
     projectId?: number | null | undefined;
     planId?: number | null | undefined;
     assignedAgentId?: number | null | undefined;
+    checks?: ReadonlyArray<unknown> | undefined;
   },
+  current: Current | null,
 ): Promise<void> => {
   if (refs.projectId !== undefined && refs.projectId !== null) {
     await ownedBy(write, async (o) => Project.count(o), refs.projectId, 'Project');
@@ -91,6 +133,7 @@ const assertRefs = async (
   if (refs.assignedAgentId !== undefined && refs.assignedAgentId !== null) {
     await ownedBy(write, async (o) => Agent.count(o), refs.assignedAgentId, 'Agent');
   }
+  await assertAttached(write, refs, current);
 };
 
 const lockDependencyEdits = async (write: Write): Promise<void> => {
@@ -182,7 +225,7 @@ export const insertTask = async (
   input: TaskCreate,
 ): Promise<Task> => {
   const { userId } = write;
-  await assertRefs(write, input);
+  await assertRefs(write, input, null);
   if (actor.kind === 'agent') {
     const assignee = input.assignedAgentId ?? null;
     await assertMayAssign(write, actor, null, assignee);
@@ -317,7 +360,11 @@ const gateValues = async (
       'invalid',
     );
   }
-  if (checks !== undefined) values.exitTest = await replaceChecks(write, actor, task, checks);
+  if (checks !== undefined) {
+    const rendered = await replaceChecks(write, actor, task, checks);
+    // removing every check leaves the exitTest the same request sent, if it sent one
+    values.exitTest = rendered === null && exitTest !== undefined ? exitTest : rendered;
+  }
   if (highRisk !== undefined) {
     const reason = highRisk ? (highRiskReason ?? task.highRiskReason) : null;
     if (highRisk !== task.highRisk || reason !== task.highRiskReason) {
@@ -336,7 +383,13 @@ const applyFields = async (
   input: TaskFields,
   { actor, prepared }: { actor: MoveActor; prepared: PreparedFileTrigger | null },
 ): Promise<void> => {
-  await assertRefs(write, input);
+  const checked =
+    input.checks === undefined ? await hasChecks(write, task.id) : input.checks.length > 0;
+  await assertRefs(write, input, {
+    projectId: task.projectId,
+    assignedAgentId: task.assignedAgentId,
+    checked,
+  });
   const { dependsOn, trigger, checks, highRisk, highRiskReason, ...fields } = input;
   const values: Partial<TaskAttributes> = {
     ...defined(fields),
@@ -432,8 +485,13 @@ export const updateTaskAsAgent = async (
     const task = await lockTask(write, taskId);
     await assertSees(userId, actor.agentId, taskId);
     await assertMayEdit(write, actor, task);
-    const { assignedAgentId, dependsOn, checks, highRisk, highRiskReason } = changes.fields;
+    const { assignedAgentId, dependsOn, checks, highRisk, highRiskReason, projectId } =
+      changes.fields;
     if (checks !== undefined) await assertMayGate(write, actor, task, 'acceptance checks');
+    // the project is where the checks run, so on a card with checks it is a lead's to change too
+    if (projectId !== undefined && (await hasChecks(write, task.id))) {
+      await assertMayGate(write, actor, task, 'project, where its acceptance checks run');
+    }
     if (highRisk !== undefined || highRiskReason !== undefined) {
       await assertMayGate(write, actor, task, 'high-risk mark');
     }

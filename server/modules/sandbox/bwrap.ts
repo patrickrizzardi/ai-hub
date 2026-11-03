@@ -11,7 +11,10 @@ import { join } from 'node:path';
  *
  * Inside, the process sees:
  *  - its project directory, at the same path as outside, and nothing else under the workspaces
- *    root: read-write, or read-only when asked, so a write into it then fails in the kernel;
+ *    root: read-write, or read-only when asked, so a write into it then fails in the kernel. What is
+ *    bound there is the project directory itself, or another directory the caller names in its
+ *    place (an acceptance check's frozen copy of the project's tree), with read-only directories
+ *    the caller names bound over paths inside it (the project's own dependency folders);
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the extra paths its caller binds at their own path (the agent's CLI binary, read-only, and the
@@ -36,6 +39,11 @@ import { join } from 'node:path';
 export interface SandboxSpec {
   // the project directory, the only writable path besides HOME and /tmp unless readOnly
   cwd: string;
+  // what is bound at cwd: cwd itself when left out
+  source?: string;
+  // read-only directories bound over paths inside cwd, after it; each path must already exist in
+  // what is bound at cwd, as the mount point
+  inside?: ReadonlyArray<{ source: string; path: string }>;
   // true mounts the project directory read-only
   readOnly: boolean;
   // 'shared': the hub's network; 'none': a network namespace of its own with loopback only
@@ -52,6 +60,8 @@ export interface SandboxSpec {
 
 export const sandboxArgs = ({
   cwd,
+  source = cwd,
+  inside = [],
   readOnly,
   network,
   home,
@@ -102,8 +112,9 @@ export const sandboxArgs = ({
     path,
   ]),
   readOnly ? '--ro-bind' : '--bind',
+  source,
   cwd,
-  cwd,
+  ...inside.flatMap(({ source: from, path }) => ['--ro-bind', from, path]),
   // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
   // else fails instead of landing in a throwaway directory the process then believes was written
   '--remount-ro',

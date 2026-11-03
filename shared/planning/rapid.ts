@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
-import type { TaskCheckInput } from '../validation/Board';
+import type { TaskCheckInput } from '../validation/Checks';
 import type { LeadWake } from '../validation/PlanSession';
 import { HardToUndoAnswerSchema, ShortText, Text, UnknownsAnswerSchema } from './answers';
 

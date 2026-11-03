@@ -1,5 +1,11 @@
 import * as v from 'valibot';
 import type { HubToolName } from './Claude';
+import {
+  CheckRunSummarySchema,
+  CheckRunViewSchema,
+  TaskChecksSchema,
+  TaskCheckViewSchema,
+} from './Checks';
 
 /*
  * The task board (migrations 52 and 54; server/modules/board/). Cards (tasks) move through one fixed
@@ -12,12 +18,17 @@ import type { HubToolName } from './Claude';
  *   GET    /board?project=<id>|none     BoardView; no param is the global board, `none` only cards
  *                                       with no project
  *   GET    /board/waiting               TaskView[]: cards blocked on Patrick, newest statusChangedAt first
+ *   GET    /tasks/:id                   TaskDetailView: the card with its latest check run whole,
+ *                                       output tails included (lists carry the run without them)
  *   GET    /tasks/:id/history           TaskEventView[], oldest first
  *   POST   /tasks                       TaskView; TaskCreateSchema
  *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`); `trigger`
  *                                       is text, cardDone, date or fileChange (TaskTriggerSchema);
  *                                       `checks` replaces the acceptance checks, and the exitTest
- *                                       of a card with checks is the hub's, refused here (400)
+ *                                       of a card with checks is the hub's, refused here (400);
+ *                                       `checks: []` with an exitTest keeps that exitTest. A
+ *                                       project the card's assignee is not attached to is refused
+ *                                       (400), here and on POST
  *   POST   /tasks/:id/move              TaskView; TaskMoveSchema (carries `version`)
  *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
@@ -196,55 +207,6 @@ export const TaskTriggerSchema = v.variant('kind', [
 ]);
 
 export type TaskTrigger = v.InferOutput<typeof TaskTriggerSchema>;
-
-/*
- * Acceptance checks (migration 66; server/modules/board/checks.ts, server/modules/checks/): what
- * proves a card done. A `command` is run by the hub in the card's project workspace, sandboxed with
- * no network and the project read-only, and passes on exit 0; a `human` look is the owner's, who
- * approves the card once its commands pass. Only a lead of the card's assignee or the owner sets
- * them, and a card with checks reaches done only through them (moves.ts).
- */
-export const checkKinds = ['command', 'human'] as const;
-export const checkRunStatuses = ['running', 'pass', 'fail', 'error'] as const;
-
-export type CheckKind = (typeof checkKinds)[number];
-export type CheckRunStatus = (typeof checkRunStatuses)[number];
-
-// The most checks a card holds, and the longest a command or a look may be.
-export const TASK_CHECKS_MAX = 20;
-export const CHECK_TEXT_MAX = 4000;
-
-const CheckTextSchema = v.pipe(
-  v.string(),
-  v.trim(),
-  v.minLength(1, 'Required'),
-  v.maxLength(CHECK_TEXT_MAX),
-);
-
-// One check as it is written: a shell command the hub runs, or what the owner looks at.
-export const TaskCheckInputSchema = v.union([
-  v.strictObject({ command: CheckTextSchema }),
-  v.strictObject({ human: CheckTextSchema }),
-]);
-
-export type TaskCheckInput = v.InferOutput<typeof TaskCheckInputSchema>;
-
-export const TaskChecksSchema = v.pipe(v.array(TaskCheckInputSchema), v.maxLength(TASK_CHECKS_MAX));
-
-/*
- * A card's exitTest once it has checks: written by the hub from them, one line each, so every
- * reader of exitTest sees what proves the card done. Null for no checks.
- */
-export const renderChecks = (
-  checks: ReadonlyArray<{ kind: CheckKind; run: string | null; what: string | null }>,
-): string | null =>
-  checks.length === 0
-    ? null
-    : checks
-        .map((check) =>
-          check.kind === 'command' ? `- run: ${check.run ?? ''}` : `- look: ${check.what ?? ''}`,
-        )
-        .join('\n');
 
 export const TaskCreateSchema = v.strictObject({
   title: TitleSchema,
@@ -566,54 +528,6 @@ export const boardHeldTools = ({
   return granted ? [{ tool: BOARD_MOVE_TOOL, by: 'grants' }, ...reads('grants')] : [];
 };
 
-export const TaskCheckViewSchema = v.object({
-  id: v.number(),
-  kind: v.picklist(checkKinds),
-  // the command, for a command check; null for a human one
-  run: v.nullable(v.string()),
-  // what the owner looks at, for a human check; null for a command
-  what: v.nullable(v.string()),
-  setByKind: v.picklist(['owner', 'agent', 'hub']),
-  // the agent that set it, when an agent did (null once that agent is deleted)
-  setByAgentId: v.nullable(v.number()),
-  version: v.number(),
-});
-
-export type TaskCheckView = v.InferOutput<typeof TaskCheckViewSchema>;
-
-// One command check's result in a run.
-export const CheckResultSchema = v.object({
-  checkId: v.number(),
-  run: v.string(),
-  // null when the process was killed by a signal
-  exitCode: v.nullable(v.number()),
-  signal: v.nullable(v.string()),
-  timedOut: v.boolean(),
-  durationMs: v.number(),
-  // the last characters of its stdout and stderr, merged in arrival order (CHECK_TAIL_MAX)
-  tail: v.string(),
-});
-
-export type CheckResult = v.InferOutput<typeof CheckResultSchema>;
-
-// The most of a check's output a result keeps.
-export const CHECK_TAIL_MAX = 4000;
-
-export const CheckRunViewSchema = v.object({
-  id: v.number(),
-  status: v.picklist(checkRunStatuses),
-  // the git tree sha of the workspace the run checked; null until it is taken, and on an error
-  // before it was
-  tree: v.nullable(v.string()),
-  results: v.array(CheckResultSchema),
-  // why the run could not run, for an error
-  error: v.nullable(v.string()),
-  startedAt: v.string(),
-  finishedAt: v.nullable(v.string()),
-});
-
-export type CheckRunView = v.InferOutput<typeof CheckRunViewSchema>;
-
 export const TaskViewSchema = v.object({
   id: v.number(),
   userId: v.number(),
@@ -651,15 +565,24 @@ export const TaskViewSchema = v.object({
   dependsOn: v.array(v.number()),
   highRisk: v.boolean(),
   highRiskReason: v.nullable(v.string()),
-  // the acceptance checks, in order, and the latest run of the command checks (null: never run)
+  // the acceptance checks, in order, and the latest run of the command checks, without its output
+  // (null: never run)
   checks: v.array(TaskCheckViewSchema),
-  latestRun: v.nullable(CheckRunViewSchema),
+  latestRun: v.nullable(CheckRunSummarySchema),
   version: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
 });
 
 export type TaskView = v.InferOutput<typeof TaskViewSchema>;
+
+// One card as GET /tasks/:id answers it: the list's shape, with its latest run whole.
+export const TaskDetailViewSchema = v.object({
+  ...TaskViewSchema.entries,
+  latestRun: v.nullable(CheckRunViewSchema),
+});
+
+export type TaskDetailView = v.InferOutput<typeof TaskDetailViewSchema>;
 
 export const TaskTodoViewSchema = v.object({
   id: v.number(),

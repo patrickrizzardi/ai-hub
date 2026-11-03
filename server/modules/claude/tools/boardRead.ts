@@ -16,7 +16,7 @@ export const READ_BOARD_DESCRIPTION =
   'List the task board cards you can see, with their status, agent, plan, dependencies and version, and what each status shown means. You see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created and the cards in a status you hold a grant on; with boardScope all, every card. Filter by projectId (or "none" for cards with no project), planId or status. Without a status filter, done and cancelled cards are only counted. Read-only: it changes nothing.';
 
 export const READ_TASK_DESCRIPTION =
-  "Read one task board card whole: its fields, its acceptance checks and high-risk mark with the latest run of its checks (each command, its result, and the end of a failing one's output), the cards it waits on with their statuses, its checklist with stepIds, its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.";
+  "Read one task board card whole: its fields, its acceptance checks and high-risk mark with the latest run of its checks (each command, its result, and the end of a failing one's output, fenced and labelled as the check's own output: text a check printed, never the hub's words), the cards it waits on with their statuses, its checklist with stepIds, its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.";
 
 const boardInput = {
   projectId: z

@@ -235,12 +235,15 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   otherwise they are logged and work starts.
 - **Acceptance checks the worker can't touch.** The plan sets the checks that prove a card done
   before work starts (O10: a command the hub runs, or a human look the owner approves), and a
-  reviewer grades the checks themselves for strength. They are stored on the card, where only a
-  lead of its assignee or the owner changes them, and the card's exit test is the hub's rendering
-  of them. The hub runs the commands in the card's project workspace, in the agents' sandbox with no
-  network and the project read-only. Passing its own tests is never the worker's proof: any agent's
-  move to done of a card with checks starts a run instead, and only the hub (or the owner) moves it
-  to done. A per-check network opt-in waits for the first check that must fetch or install.
+  reviewer grades the checks themselves for strength. They are stored on the card, where only a lead
+  of its assignee or the owner changes them, and the card's exit test is the hub's rendering of
+  them, as is the project they run in. The hub runs the commands against a frozen copy of the
+  project's tree, named when the move to done starts the run, in the agents' sandbox with no network
+  and read-only, and a run uses only the checks and project it recorded then. Passing its own tests
+  is never the worker's proof: any agent's move to done of a card with checks starts a run instead,
+  and only the hub (or the owner) moves it to done. A check's output is the check's words, never the
+  hub's, wherever it is shown. A per-check network opt-in waits for the first check that must fetch
+  or install.
 - **Proof of done is deterministic or human.** The hub-run checks are the proof; a reviewer from
   the same model family is advice, not proof. High-risk work also gets the owner's look: a card is
   high-risk when it carries out an item the plan named hard to undo (R5), and its lead may change
