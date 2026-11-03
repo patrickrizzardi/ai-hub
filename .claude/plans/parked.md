@@ -1948,7 +1948,9 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 - **What** — `wakeLeads` (`server/modules/planning/wake.ts`) decides "the lead has no work session in
   the project" inside the filing's transaction, but the session row is created after commit by
-  `startSession`. Two planning sessions of one planner filing in the same window both start one.
+  `startLeadFor`. Two planning sessions of one planner filing in the same window both start one, and
+  so do two accepts that wait on the same lead's answer to their backbriefs
+  (`server/modules/board/backbrief.ts`, which wakes the lead the same way).
 - **Why deferred** — A duplicate start, not a loop: each needs a full routing sequence to reach a
   filing, inside the owner's own project; an in-flight guard (advisory lock per user, lead and
   project) is new locking across planning and dispatch for a case no run has hit.

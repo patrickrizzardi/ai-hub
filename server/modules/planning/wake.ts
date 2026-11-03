@@ -3,13 +3,16 @@ import { sequelize } from '../../database/models';
 import type BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import { dropWatchesOf, watchAs, watchInWrite } from '../board/watches';
+import type { Write } from '../board/write';
 import { runningSessionsOf } from '../sessions/liveAgents';
 import type { SessionWrite } from './finish';
 import { leadsOf } from './reads';
 
 /*
- * How the lead a planning session files a card for is woken (rapid.ts fileForLeader): wakeLeads
- * inside the session's write, startLead after it.
+ * How the lead a card waits on is woken: wakeLeads inside the write that blocks the card on the
+ * lead, startLeadFor after it. Two callers: a planning session filing a confirmation card for its
+ * leader (rapid.ts fileForLeader, through startLead), and a worker's accept that waits on its
+ * leader's answer to its backbrief (board/backbrief.ts).
  */
 
 // The question each wait is the answer to.
@@ -22,7 +25,7 @@ const WAITS_ON: Record<PlanWait, string> = {
   command: 'proposed stop rules',
 };
 
-// The sessions woken by the card as it is filed for the caller's lead, and how:
+// The sessions woken by the card as it is blocked on the caller's lead, and how:
 //  - running: every running session of a lead, and the run that dispatched the caller when it is a
 //    lead's, each watching the card, so the hub's move into blocked wakes it now;
 //  - with none running, ONE lead, the caller's nearest (leadsOf order), woken the same way through
@@ -32,11 +35,12 @@ const WAITS_ON: Record<PlanWait, string> = {
 //  - a lead with no work session in the project is started one after the write (startLead), so the
 //    answer is started here and the caller's outcome is amended if the start fails.
 export const wakeLeads = async (
-  ctx: SessionWrite,
+  write: Write,
+  // the session the card is filed for: the planning session's run, or the accepting worker's
+  caller: { userId: number; sessionId: string },
   leads: ReadonlyArray<number>,
   card: { id: number; projectId: number | null },
 ): Promise<{ wake: LeadWake; lead: number; projectId: number | null }> => {
-  const { write, caller } = ctx;
   const run = await Session.findOne({
     attributes: ['parentSessionId'],
     where: { id: caller.sessionId, userId: caller.userId },
@@ -97,6 +101,11 @@ export const endLeadWatches = async (
   );
 };
 
+// What a card waits on its lead for, which the opening message of a started session names: a
+// planning session's confirmation (its id, and what it waits on in words), or a worker's backbrief.
+export type LeadWait =
+  { kind: 'plan'; planSessionId: number; waitsOn: string } | { kind: 'backbrief' };
+
 // What starts a session for a lead (sessions/leadStart.ts, set when the app is built: the sessions
 // module reaches this one through the planning tools, so this module cannot import it).
 export interface LeadStart {
@@ -104,8 +113,7 @@ export interface LeadStart {
   agentId: number;
   projectId: number | null;
   card: { id: number; title: string };
-  waitsOn: string;
-  planSessionId: number;
+  on: LeadWait;
 }
 
 let starter: (input: LeadStart) => Promise<string> = async () =>
@@ -126,10 +134,34 @@ export interface Filing {
   plan: BoardPlan | null;
 }
 
-// Starts a session for the lead, once the write has committed, opened with a message naming the
-// card and what it waits on, and has it watch the card so the card's later moves wake it. When the
-// start fails the card still waits for the lead's next run: the outcome the caller is told and the
-// stored answer both say none instead.
+/*
+ * Starts a session for the lead once the write that blocked the card on it has committed, opened with
+ * a message naming the card and what it waits on, and has it watch the card so the card's later moves
+ * wake it. Answers the session, or null when the start failed (logged): the card then waits for the
+ * lead's next run. A failed watch is logged and leaves the session started.
+ */
+export const startLeadFor = async (start: LeadStart): Promise<string | null> => {
+  const { userId, agentId: lead, card } = start;
+  try {
+    const sessionId = await starter(start);
+    await watchAs(userId, lead, sessionId, { kind: 'task', id: card.id }).catch(
+      (error: unknown) => {
+        console.error(
+          `Session ${sessionId} of lead ${lead} could not watch card ${card.id}`,
+          error,
+        );
+      },
+    );
+    return sessionId;
+  } catch (error) {
+    console.error(`Starting a session of lead ${lead} for card ${card.id} failed`, error);
+    return null;
+  }
+};
+
+// A planning session's card: starts the lead's session (startLeadFor). When the start fails the card
+// still waits for the lead's next run: the outcome the caller is told and the stored answer both say
+// none instead.
 export const startLead = async (
   ctx: SessionWrite,
   filing: Filing,
@@ -138,45 +170,33 @@ export const startLead = async (
 ): Promise<void> => {
   const { caller } = ctx;
   const { card } = started;
+  const sessionId = await startLeadFor({
+    userId: caller.userId,
+    agentId: started.lead,
+    projectId: started.projectId,
+    card,
+    on: { kind: 'plan', planSessionId: ctx.session.id, waitsOn: WAITS_ON[filing.on] },
+  });
+  if (sessionId !== null) return;
+  outcome.wake = 'none';
   try {
-    const sessionId = await starter({
-      userId: caller.userId,
-      agentId: started.lead,
-      projectId: started.projectId,
-      card,
-      waitsOn: WAITS_ON[filing.on],
-      planSessionId: ctx.session.id,
-    });
-    await watchAs(caller.userId, started.lead, sessionId, { kind: 'task', id: card.id }).catch(
-      (error: unknown) => {
-        console.error(
-          `Session ${sessionId} of lead ${started.lead} could not watch card ${card.id}`,
-          error,
-        );
+    await sequelize.query(
+      `UPDATE "planAnswers" SET "answer" = jsonb_set("answer", '{wake}', '"none"')
+       WHERE "planSessionId" = :planSessionId AND "userId" = :userId AND "questionKey" = :key
+         AND ("answer"->>'taskId')::int = :taskId`,
+      {
+        replacements: {
+          planSessionId: ctx.session.id,
+          userId: caller.userId,
+          key: WAIT_KEYS[filing.on],
+          taskId: card.id,
+        },
       },
     );
-  } catch (error) {
-    console.error(`Starting a session of lead ${started.lead} for card ${card.id} failed`, error);
-    outcome.wake = 'none';
-    try {
-      await sequelize.query(
-        `UPDATE "planAnswers" SET "answer" = jsonb_set("answer", '{wake}', '"none"')
-         WHERE "planSessionId" = :planSessionId AND "userId" = :userId AND "questionKey" = :key
-           AND ("answer"->>'taskId')::int = :taskId`,
-        {
-          replacements: {
-            planSessionId: ctx.session.id,
-            userId: caller.userId,
-            key: WAIT_KEYS[filing.on],
-            taskId: card.id,
-          },
-        },
-      );
-    } catch (rewriteError) {
-      console.error(
-        `Storing that no session was started for card ${card.id} failed; the stored answer still says started`,
-        rewriteError,
-      );
-    }
+  } catch (rewriteError) {
+    console.error(
+      `Storing that no session was started for card ${card.id} failed; the stored answer still says started`,
+      rewriteError,
+    );
   }
 };

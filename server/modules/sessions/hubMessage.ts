@@ -192,6 +192,9 @@ export type BoardWakeLine = {
   // a card filed for the watcher's answer by a planning session (planning/lookups.ts
   // confirmationOf): the session and what it waits on
   confirm?: { planSessionId: number; waitsOn: string };
+  // a card whose worker's accept waits on the watcher's answer to its backbrief
+  // (board/backbrief.ts)
+  brief?: true;
 } & (
   | { kind: 'moved'; from: string; to: string; reason: string | null }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: string }
@@ -250,12 +253,24 @@ export const BOARD_WAKE_GUIDANCE =
 const CONFIRM_HOW =
   'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject.';
 
-const confirmLineText = (line: BoardWakeLine): Array<string> =>
-  line.kind === 'moved' && line.confirm !== undefined
+// How a lead answers a worker's backbrief, in the opening message of a session the hub starts for
+// the lead and in the wake of one it resumes or finds running.
+const BACKBRIEF_HOW =
+  "read_task shows the card whole, its blocked reason holding the backbrief as the hub stored it, in the worker's own words. To approve, move the card to inProgress, with a reason holding your answers to the ambiguities it lists: the card becomes the worker's and the worker is woken with your reason. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
+
+const confirmLineText = (line: BoardWakeLine): Array<string> => {
+  if (line.kind !== 'moved') return [];
+  if (line.confirm !== undefined) {
+    return [
+      `Card #${line.id} is blocked on you: a planning session (${line.confirm.planSessionId}) of an agent you lead waits for your answer on its ${line.confirm.waitsOn}. ${CONFIRM_HOW}`,
+    ];
+  }
+  return line.brief === true
     ? [
-        `Card #${line.id} is blocked on you: a planning session (${line.confirm.planSessionId}) of an agent you lead waits for your answer on its ${line.confirm.waitsOn}. ${CONFIRM_HOW}`,
+        `Card #${line.id} is blocked on you: the agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. ${BACKBRIEF_HOW}`,
       ]
     : [];
+};
 
 export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
   hubBlock(
@@ -300,6 +315,14 @@ export const leadStartMessage = (card: {
   hubBlock(
     `Card #${card.id} is blocked on you; its title, written by the planner and not by the hub, reads: "${quotedTitle(card.title)}". A planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
     `${CONFIRM_HOW} The card is watched for you, so its later moves wake you.`,
+  );
+
+// The opening message of a session the hub starts for a lead because a worker's accept waits on its
+// answer to a backbrief and the lead had no session to wake (board/backbrief.ts).
+export const backbriefLeadStartMessage = (card: { id: number; title: string }): string =>
+  hubBlock(
+    `Card #${card.id} is blocked on you; its title, written by an agent and not by the hub, reads: "${quotedTitle(card.title)}". The agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. This message is from the hub, not from the user.`,
+    `${BACKBRIEF_HOW} The card is watched for you, so its later moves wake you.`,
   );
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
