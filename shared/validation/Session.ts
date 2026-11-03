@@ -83,6 +83,10 @@ export const SessionSchema = v.object({
   // list keeps it out of every filter but Retired. Nothing else changes: it keeps running and
   // reporting, and the next message sent to it clears the flag.
   retired: v.boolean(),
+  // When the hub first nudged the session's agent because its context had grown large (migration
+  // 61, server/modules/claude/execute.ts); null until it has. The nudge goes at most once per
+  // session. Never sent to a client (SessionViewSchema below leaves it out).
+  contextNudgedAt: v.nullable(v.date()),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -106,6 +110,7 @@ export type SessionCreationAttributes = Optional<
   | 'handedOver'
   | 'noProject'
   | 'retired'
+  | 'contextNudgedAt'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -184,6 +189,7 @@ export const SessionViewSchema = v.object({
     'deliveredLibrary',
     'paused',
     'handedOver',
+    'contextNudgedAt',
     'createdAt',
     'updatedAt',
   ]).entries,

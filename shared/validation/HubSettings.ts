@@ -14,8 +14,9 @@ import type { DependencyGate } from './Board';
  * runNudgeSeconds      a run's active time (waiting in wait_for_agents or ask_agent left out) after
  *                      which the hub asks the agent once to finish its step and report; 0 turns it
  *                      off
- * contextNudgeTokens   the context size at which the hub asks the agent once per run to finish its
- *                      step and report; 0 turns it off
+ * contextNudgeTokens   the context size at which the hub asks the agent, once per session, to finish
+ *                      its step and report; 0 turns it off. The report of a session at or over it
+ *                      also carries a note on its context for the agent that dispatched it
  * stallSeconds         how long a run may send nothing while no tool call is open before the hub
  *                      stops it; 0 turns it off
  * cacheMissTokens      how many tokens a request may fail to read from the prompt cache, with

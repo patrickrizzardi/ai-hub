@@ -90,6 +90,8 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       contextMax: 200_000,
       undelivered: [],
       systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
     };
   })();
   return {

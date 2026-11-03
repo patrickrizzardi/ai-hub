@@ -65,7 +65,8 @@ export const OnDemandRuleSchema = v.object({
  * so not in `upFrontTokens`: what one use adds. interruptNote: the note in front of a message that
  * interrupted the agent (sessions/interruptNote.ts). wakeUp, for an agent with the dispatch tool:
  * the fixed text around the report of a session it dispatched (sessions/hubMessage.ts); the report
- * itself (the agent's closing reply and the hub's figures) comes on top. runNudge and contextNudge,
+ * itself (the agent's closing reply, the hub's figures and, for a session with a large context, the
+ * hub's note on it) comes on top. runNudge and contextNudge,
  * while the setting that sends each is on: the hub's message asking the agent to finish its step
  * and report, sent into a running run (sessions/hubMessage.ts, claude/runWatch.ts).
  */

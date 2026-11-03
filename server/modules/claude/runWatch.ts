@@ -10,10 +10,15 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *    time a wait_for_agents or ask_agent call was open, so a lead waiting on its agents, or an agent
  *    waiting for the answer to its question, does not trip it; a long tool call of any other kind
  *    counts.
- *  - The context nudge (contextNudgeTokens): the first time in the run that the context after a
- *    model step is at or over it, the same ask, worded for a large context. A run that starts over
- *    it asks at its first step. The reading is the one the session's context event carries
- *    (execute.ts), so it is available after every step, mid-run.
+ *  - The context nudge (contextNudgeTokens): the first time that the context after a model step is
+ *    at or over it, the same ask, worded for a large context. It goes once per SESSION, not once
+ *    per run: a run that resumes a session which was nudged before (`contextNudged`, stored on the
+ *    session row, execute.ts) is never nudged for its context, however large it starts. Otherwise a
+ *    session that stays large would be told to wrap up and start no new work at the first step of
+ *    every task it is given. A run that starts over the threshold, in a session never nudged, asks
+ *    at its first step. The reading is the one the session's context event carries (execute.ts), so
+ *    it is available after every step, mid-run. What the session's dispatcher is told about a large
+ *    context is a separate matter (claude/tools/contract.ts reportText).
  *  - The stall watchdog (stallMs): when nothing at all has arrived on the stream for that long and
  *    no tool call is open, the run is taken for hung and stopped. Every message counts as activity,
  *    a subagent's and the CLI's progress messages included. A tool call is open from its tool_use
@@ -23,8 +28,9 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
  *    there.
  *
  * A nudge is a hub message the run's caller sends into the run (execute.ts), which the CLI hands the
- * model at its next tool boundary; nothing is stopped and the agent may ignore it. Each fires at
- * most once per run, and every run starts with fresh clocks. stop() clears every timer: called
+ * model at its next tool boundary; nothing is stopped and the agent may ignore it. The run nudge and
+ * the stall watchdog fire at most once per run, and every run starts with fresh clocks; the context
+ * nudge at most once per session (above). stop() clears every timer: called
  * when the run ends, however it ends, so nothing outlives it.
  *
  * Timers are the global setTimeout and Date.now, so a test drives them with fake timers.
@@ -33,6 +39,8 @@ import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 export interface RunWatchSettings {
   runNudgeMs: number;
   contextNudgeTokens: number;
+  // the session's agent was already context-nudged, in an earlier run or by an earlier message
+  contextNudged: boolean;
   stallMs: number;
 }
 
@@ -185,7 +193,7 @@ export const createRunWatch = (settings: RunWatchSettings, actions: RunWatchActi
     touch();
   };
 
-  let contextNudged = false;
+  let { contextNudged } = settings;
   const context: RunWatch['context'] = (tokens) => {
     if (stopped || contextNudged || settings.contextNudgeTokens === 0) return;
     if (tokens < settings.contextNudgeTokens) return;

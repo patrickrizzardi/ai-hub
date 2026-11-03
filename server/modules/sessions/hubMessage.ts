@@ -8,8 +8,9 @@ import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
  *
  * The wake-up (sessions/reports.ts), when a session the agent dispatched has finished and it was
  * not waiting for it: the session's report, the same text wait_for_agents gives, and a line on
- * what to do next. It is delivered like any message to the agent, starting a run when the agent is
- * idle and going into its running run otherwise. A back brief's wake-up says that is what it is and
+ * what to do next. When that session's context is large the report carries the hub's note on it
+ * (claude/tools/contract.ts reportText). It is delivered like any message to the agent, starting a
+ * run when the agent is idle and going into its running run otherwise. A back brief's wake-up says that is what it is and
  * leaves the next step to the report's own approve-or-addendum line (claude/tools/contract.ts). The
  * back brief messages and the nudges are described below.
  *
@@ -26,7 +27,7 @@ export const WAKE_UP_INTRO =
   'An agent you dispatched has finished its work. This message is from the hub, not from the user.';
 
 export const WAKE_UP_GUIDANCE =
-  'To follow up on the same job, send to this sessionId with dispatch_agent: the agent keeps its memory of what it did. For a new job, or once its context has grown large, dispatch a fresh agent instead: it starts lean.';
+  'To follow up on the same job, send to this sessionId with dispatch_agent: the agent keeps its memory of what it did. For a new job, or when the report says its context is large, dispatch a fresh agent instead: it starts lean.';
 
 export const BACK_BRIEF_WAKE_UP_INTRO =
   'An agent you dispatched has sent its back brief. This message is from the hub, not from the user.';
@@ -246,8 +247,8 @@ export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE]
 
 /*
  * The two nudges (claude/runWatch.ts): sent into a running run when it has been working for a long
- * time, or when its context has grown large, and taken by the model at its next tool boundary. They
- * ask, and stop nothing. The text is fixed, so what one costs is measured exactly in the context
+ * time (once per run), or when its context has grown large (once per session), and taken by the
+ * model at its next tool boundary. They ask, and stop nothing. The text is fixed, so what one costs is measured exactly in the context
  * breakdown, and a transcript flags it as the hub's like any hub message.
  */
 export const RUN_NUDGE_TEXT =

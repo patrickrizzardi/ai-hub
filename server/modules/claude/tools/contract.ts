@@ -61,7 +61,21 @@ export type ConsultRequest =
  * stop (stopped), cut short by an interrupt whose new message never started a run (interrupted),
  * or stopped by the hub because it went silent with no tool call running (stalled,
  * claude/runWatch.ts). `interruptions` counts the runs an interrupt cut short on the way.
+ *
+ * `context` is the hub's note on the session's context size, for every path that hands a report to
+ * a dispatcher (reportText): present when the context after the last run is at or over the
+ * context nudge setting, or a context nudge reached the model in that run; null otherwise, and
+ * always when the setting is 0 or the last run left no reading.
  */
+export interface ReportContext {
+  // the context after the last run's last model step, and the model's window
+  tokens: number;
+  window: number;
+  // the hub's context nudge reached the model in the last run, so its reply is likely the checklist
+  // the nudge asked for and not the answer to the task
+  nudged: boolean;
+}
+
 export interface AgentReport {
   sessionId: string;
   // how the last run ended, the same as its row in the runs table says
@@ -76,6 +90,7 @@ export interface AgentReport {
   tokens: TurnTokens;
   // the last run was a back brief (mode brief): the session waits for its dispatcher's approval
   backBrief: boolean;
+  context: ReportContext | null;
 }
 
 export type WaitEntry =
@@ -494,14 +509,33 @@ const tokensText = ({ input, output, cacheRead, cacheWrite }: TurnTokens): strin
 const backBriefText = (sessionId: string): string =>
   `This is a back brief, awaiting your approval: the agent has restated its task and how it will do it, and has not started the work. To approve it, call dispatch_agent with sessionId ${sessionId} and approve: true (any text you give goes with the approval); the agent then starts the work. To change the task instead, send an addendum: dispatch_agent with sessionId ${sessionId} and your text, without approve; the agent then briefs you again.`;
 
-// One finished session as the agent reads it: how it ended, the hub's measurements, its reply, and
-// for a back brief what to do with it.
+// The hub's note on a session whose context is large: the figure, the choice it leaves the
+// dispatcher, and, when the reply it is reading answers the hub's context nudge, that the reply is
+// the checklist that nudge asked for. The nudge itself goes once per session (claude/execute.ts), so
+// the figure is stated on every report, not only the first.
+export const contextNoteText = (
+  sessionId: string,
+  { tokens, window, nudged }: ReportContext,
+): string =>
+  [
+    `Hub note on session ${sessionId}: its context is ${count(tokens)} of ${count(window)} tokens.`,
+    'If the next job needs what it already holds, send to this sessionId; otherwise dispatch a fresh agent, whose text must hold everything it needs.',
+    ...(nudged
+      ? [
+          'During this run the hub asked it to stop and reply with a short checklist because its context had grown large (the hub asks once per session, so sending to this sessionId again will not repeat it). The closing reply above is that checklist, not necessarily the answer to your task, and the task may be unfinished.',
+        ]
+      : []),
+  ].join(' ');
+
+// One finished session as the agent reads it: how it ended, the hub's measurements, its reply, the
+// hub's note on a large context, and for a back brief what to do with it.
 export const reportText = (report: AgentReport): string =>
   [
     `Session ${report.sessionId}: ${endedText(report)}. Ran ${seconds(report.runMs)}, used ${tokensText(report.tokens)}.`,
     report.reply.trim() === ''
       ? 'It wrote no closing reply.'
       : `${CLOSING_REPLY_MARKER}${report.reply.trim()}`,
+    ...(report.context === null ? [] : [contextNoteText(report.sessionId, report.context)]),
     ...(report.backBrief ? [backBriefText(report.sessionId)] : []),
   ].join('\n');
 

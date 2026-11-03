@@ -23,6 +23,8 @@ import type { PromptPart } from './platformPrompt';
 import { sessionStore } from './sessionStore';
 import { defaultSettings } from './settings';
 import type { ProjectSettings } from './settings';
+import { createTurnControl } from './turnControl';
+import type { TurnControl } from './turnControl';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
 import { createContextTracker, contextEvent, contextWindow } from './contextTracker';
@@ -133,6 +135,12 @@ export interface TurnResult {
   systemPrompt: Array<PromptPart>;
   // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
   stalled: boolean;
+  // the context nudge setting the run read when it started; 0 is off. With contextUsed it tells a
+  // report whether the session's context is large (sessions/reports.ts)
+  contextNudgeTokens: number;
+  // the hub's context nudge reached the model in this run (the model began it): the run's closing
+  // reply is then likely the checklist it asked for, not the answer to the task
+  contextNudged: boolean;
 }
 
 // Inside a turn events are emitted without their session id; createSafeEmit stamps it on.
@@ -194,10 +202,6 @@ export const publicMessage = (e: unknown): string =>
 
 const STALLED_MESSAGE =
   'The run stalled: nothing arrived from the agent while no tool call was running, so the hub stopped it.';
-
-// How long a cancelled turn gets to wind down on its own before the process is killed. A kill ends
-// the stream without a result message, so no usage row is written for it.
-const CANCEL_GRACE_MS = 10_000;
 
 interface BlockStream {
   // fills as the stream goes; a live event's `block` is an index into it
@@ -262,63 +266,6 @@ const createSafeEmit = (
   };
 };
 
-interface TurnControl {
-  // asks the agent to stop; the turn then ends with a cancelled result
-  cancel: () => void;
-  // hands over the query once it exists
-  attach: (query: Query) => void;
-  // the turn's first message has started, so an interrupt now stops it; sends one if cancel() came
-  // first
-  arm: () => void;
-  // the turn is over: later cancels do nothing and the kill timer is cleared
-  finish: () => void;
-  isFinished: () => boolean;
-}
-
-/*
- * Cancellation of one turn. interrupt() is the clean stop: the stream still yields a result, so
- * usage is recorded. If the agent has not wound down after CANCEL_GRACE_MS, the turn's
- * AbortController kills it, which yields no result.
- *
- * The interrupt is sent only once the turn's first message has started (arm). One sent earlier,
- * while the CLI is still starting up and has not taken the message, is lost: the live run saw a
- * cancel a second after a turn began leave the turn to run to its end. A cancel before then is
- * held and sent the moment the message starts; the backstop still kills a turn whose first message
- * never reports starting.
- */
-const createTurnControl = (abort: AbortController): TurnControl => {
-  let query: Query | null = null;
-  let requested = false;
-  let armed = false;
-  let finished = false;
-  let backstop: ReturnType<typeof setTimeout> | null = null;
-
-  const interrupt = (): void => {
-    if (query !== null && armed) query.interrupt().catch(() => undefined);
-  };
-  const cancel = (): void => {
-    if (requested || finished) return;
-    requested = true;
-    interrupt();
-    backstop = setTimeout(() => {
-      abort.abort();
-    }, CANCEL_GRACE_MS);
-  };
-  const attach = (q: Query): void => {
-    query = q;
-  };
-  const arm = (): void => {
-    if (armed) return;
-    armed = true;
-    if (requested && !finished) interrupt();
-  };
-  const finish = (): void => {
-    finished = true;
-    if (backstop !== null) clearTimeout(backstop);
-  };
-  return { cancel, attach, arm, finish, isFinished: () => finished };
-};
-
 // A nudge the hub pushed into a turn: its kind and its text as the client shows it.
 interface HubNudge {
   kind: 'run' | 'context';
@@ -352,6 +299,10 @@ interface TurnRun {
   hubSent: Map<string, HubNudge>;
   // whether the stall watchdog stopped the turn
   stalled: () => boolean;
+  // the kinds of nudge the model has begun in this turn (a nudge pushed but not begun is not here)
+  nudgesTaken: Set<HubNudge['kind']>;
+  // the context nudge setting the turn started with
+  contextNudgeTokens: number;
   // ends the CLI's input; the CLI then finishes what it already holds and exits
   closeInput: () => void;
   // whether the turn's abort controller has fired (the cancel backstop or a stall kill)
@@ -374,6 +325,7 @@ const trackDelivery = (c: CommandLifecycle, run: TurnRun): void => {
   const nudge = run.hubSent.get(c.command_uuid);
   if (nudge !== undefined) {
     run.hubSent.delete(c.command_uuid);
+    run.nudgesTaken.add(nudge.kind);
     run.emit({ type: 'nudge', ...nudge });
     return;
   }
@@ -440,6 +392,8 @@ const finishTurn = async (
     undelivered,
     systemPrompt: run.systemPrompt,
     stalled,
+    contextNudgeTokens: run.contextNudgeTokens,
+    contextNudged: run.nudgesTaken.has('context'),
   };
 };
 
@@ -522,13 +476,28 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
 
 // The caller mints the id, so an existing row may belong to another account. Refused before the
 // transcript loads, and worded as "not found" so a probe learns nothing about which ids exist.
-const claimSession = async (session: SessionRef): Promise<void> => {
+// Answers whether the session has been sent its context nudge before (sessions.contextNudgedAt).
+const claimSession = async (session: SessionRef): Promise<boolean> => {
   const [row] = await Session.findOrCreate({
     where: { id: session.id },
     defaults: { id: session.id, accountId: session.accountId },
   });
   if (row.accountId !== session.accountId) {
     throw new TurnError('No such session for this account');
+  }
+  return row.contextNudgedAt !== null;
+};
+
+// Records that the session's context nudge has gone, so no later run sends it again (runWatch.ts).
+// A failure is logged and the nudge may then be sent once more; it never fails the run.
+const markContextNudged = async (sessionId: string): Promise<void> => {
+  try {
+    await Session.update(
+      { contextNudgedAt: new Date() },
+      { where: { id: sessionId, contextNudgedAt: null }, silent: true },
+    );
+  } catch (error) {
+    console.error(`Session ${sessionId}: recording the context nudge failed`, error);
   }
 };
 
@@ -641,10 +610,18 @@ export const startTurn = (
     input.close();
   };
   let stalled = false;
+  // the write that records this run's context nudge, awaited before the run ends so the next run
+  // of the session reads it
+  let marking: Promise<void> = Promise.resolve();
   const watchActions: RunWatchActions = {
     nudge: (kind) => {
       const message = kind === 'run' ? RUN_NUDGE_MESSAGE : CONTEXT_NUDGE_MESSAGE;
-      if (control.isFinished() || inputClosed || holdNudge?.(message) === true) return;
+      if (control.isFinished() || inputClosed) return;
+      const held = holdNudge?.(message) === true;
+      // A held nudge (a paused session) reaches the model in the resumed run's first message, so it
+      // counts as sent: the resumed run, which starts over the threshold, must not ask again.
+      if (kind === 'context') marking = markContextNudged(session.id);
+      if (held) return;
       const text = kind === 'run' ? RUN_NUDGE_TEXT : CONTEXT_NUDGE_TEXT;
       hubSent.set(input.push(message, 'next'), { kind, text });
       console.log(`Session ${session.id}: ${kind} nudge sent`);
@@ -665,12 +642,13 @@ export const startTurn = (
       // Resolved before anything is spawned or written: an unknown model fails here, not
       // mid-stream.
       const max = contextWindow(modelFamily(options.model));
-      const [limits] = await Promise.all([hubSettings(), claimSession(session)]);
+      const [limits, nudgedBefore] = await Promise.all([hubSettings(), claimSession(session)]);
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
         {
           runNudgeMs: limits.runNudgeSeconds * 1000,
           contextNudgeTokens: limits.contextNudgeTokens,
+          contextNudged: nudgedBefore,
           stallMs: limits.stallSeconds * 1000,
         },
         watchActions,
@@ -701,6 +679,8 @@ export const startTurn = (
         watch,
         tools: createToolTracker(emit),
         hubSent,
+        nudgesTaken: new Set(),
+        contextNudgeTokens: limits.contextNudgeTokens,
         stalled: () => stalled,
         closeInput,
         aborted: () => abort.signal.aborted,
@@ -735,6 +715,8 @@ export const startTurn = (
       requests?.finish().catch(() => undefined);
       control.finish();
       input.close();
+      // the run's end is reported once the next run can read that its context nudge went
+      await marking;
     }
   };
 

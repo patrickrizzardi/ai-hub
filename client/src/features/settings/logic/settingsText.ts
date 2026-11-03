@@ -46,7 +46,7 @@ export const settingTexts: Readonly<Record<HubSettingName, SettingText>> = {
   contextNudgeTokens: {
     label: 'Nudge a large context',
     description:
-      'At this context size, the hub asks the agent once per run to finish its step and report.',
+      'At this context size, the hub asks the agent, once per session, to finish its step and report.',
     unit: 'tokens',
     fieldLabel: 'Nudge at',
     offPhrase: 'Off saves 0, so a large context is never nudged',

@@ -464,8 +464,11 @@
   for an agent with the dispatch tool the fixed text of a wake-up, and the run and context nudges
   while their settings are on) with what one use adds. How many times a session received each is
   not shown: the breakdown is built per agent, on the agent's
-  GET, and no view of one session's context exists. The wake-up's report (the child's closing reply
-  and the hub's figures) varies per use and is not counted, only said to come on top.
+  GET, and no view of one session's context exists. The wake-up's report (the child's closing reply,
+  the hub's figures and, above the context nudge setting, the hub's note on the child's context,
+  `contextNoteText` in `claude/tools/contract.ts`) varies per use and is not counted, only said to
+  come on top. The context nudge is sent once per session (`sessions.contextNudgedAt`), so its count
+  per session is 0 or 1.
 - **Why deferred** — Per-session counts need a session view of the breakdown, a different read than
   the per-agent one, and a record of which messages carried a note or a wake-up; the transcript can
   tell them apart (`interrupted`, `fromHub`; a nudge is `fromHub` too, told from a wake-up by its
@@ -893,7 +896,9 @@ turn'`). Edits to a definition, ALWAYS rules and runbook lines now reach a runni
 - **What** — Five gaps around held messages (`sessions/turns.ts`, `sessions/pause.ts`). (1) A
   question that reaches a paused dispatcher through the inbox is never marked delivered once the
   dispatcher resumes. (2) A held nudge becomes a block in the resume turn's first message: no `nudge`
-  event is sent for it, and its "this run has been going a long time" text opens a fresh run.
+  event is sent for it, and its "this run has been going a long time" text opens a fresh run. A
+  held context nudge is recorded as sent on the session (`contextNudgedAt`) when it is held, so the
+  resumed run, which starts over the threshold, does not ask again.
   (3) The resume turn's first message is stored as one row with one sender (the last held message's),
   the same as an interrupt's, so earlier held senders read as the last one. (4) A held message's
   `rulesInjected.delivery` describes where it was held, not where it finally lands. (5) The hold

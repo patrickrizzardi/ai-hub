@@ -66,6 +66,8 @@ const result = (overrides: Partial<TurnResult> = {}): TurnResult => ({
   contextMax: 200_000,
   undelivered: [],
   systemPrompt: [],
+  contextNudgeTokens: 0,
+  contextNudged: false,
   stalled: false,
   ...overrides,
 });

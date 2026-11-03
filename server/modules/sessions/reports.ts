@@ -54,6 +54,12 @@ import type { TurnEnded } from './turns';
  * question once it is opened, an answer once it is recorded. How it is then delivered (in a wait,
  * into a running run, as a new run) sends no further flow.
  *
+ * A report also carries the hub's note on the session's context (contextOf, contract.ts
+ * ReportContext) when it is at or over the context nudge setting after the last run, and says when
+ * that run was answering the hub's context nudge. The nudge goes once per session; the note goes on
+ * every report above the setting, to every path that hands a report over, so the dispatcher can
+ * choose between continuing the session and dispatching a fresh agent.
+ *
  * A report says whether its session's last run was a back brief, a run in brief mode
  * (shared/validation/Session.ts), noted when each run starts (noteRunMode), so the dispatcher is
  * told it waits for approval rather than that the work is done.
@@ -99,6 +105,19 @@ const noTokens: TurnTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 
 
 const cutShort = (run: TurnEnded): boolean => run.interrupted && run.result?.cancelled === true;
 
+// The hub's note on the session's context after its last run (contract.ts ReportContext): null when
+// the context nudge setting was off for that run, the run left no reading, or the context is under
+// the setting and no context nudge reached the model. Read from the last run alone: its reading is
+// the session's context now, and its nudge is the one its reply answers.
+const contextOf = (last: TurnEnded): AgentReport['context'] => {
+  const { result } = last;
+  if (result === null || result.contextUsed === null || result.contextNudgeTokens === 0) {
+    return null;
+  }
+  if (result.contextUsed < result.contextNudgeTokens && !result.contextNudged) return null;
+  return { tokens: result.contextUsed, window: result.contextMax, nudged: result.contextNudged };
+};
+
 // The report of the session's runs since it last settled: how the last one ended, its reply.
 const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): AgentReport | null => {
   const last = runs.at(-1);
@@ -113,6 +132,7 @@ const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): Age
     runMs,
     tokens,
     backBrief: briefing.has(sessionId),
+    context: contextOf(last),
   };
 };
 

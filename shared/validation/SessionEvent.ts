@@ -49,7 +49,8 @@ import type { Sender } from './Transcript';
  *                   began the hub message at its next tool boundary. `kind` run: the run has been
  *                   going a long time; `kind` context: its context has grown large. `text` is the
  *                   hub's wording without its wrapper, as a reloaded transcript shows it (fromHub).
- *                   Sent once per kind per run at most, when the nudge is delivered, not when it is
+ *                   Sent once per run at most for kind run and once per session for kind context
+ *                   (sessions.contextNudgedAt), when the nudge is delivered, not when it is
  *                   sent; the agent usually wraps up with a checklist right after. Other hub
  *                   messages (a wake-up, an answer) send no event
  * turnInterrupted   a message sent with `interrupt` stopped the running turn (sessions/dispatch.ts).

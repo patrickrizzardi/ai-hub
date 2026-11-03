@@ -12,7 +12,7 @@ import {
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import { Op } from 'sequelize';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
-import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
+import type { RunOptions, startTurn, Turn, TurnResult } from '../modules/claude/execute';
 import type { AgentReport } from '../modules/claude/tools/contract';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { startScratchDatabase } from './harness';
@@ -27,11 +27,12 @@ import type { ScratchDatabase } from './harness';
  * interrupt the way the test says. The clock is faked (bun's fake timers move setTimeout and
  * Date.now together), so nothing here sleeps.
  *
- * Medium tier (a run's behaviour). Six tests where a Medium-tier unit gets about three, because the
- * brief named six separate contracts and each catches a bug the others cannot: the run nudge's
- * clock (once per run, wait time left out, fresh per run), the context nudge's threshold, the stall
- * stop and what the dispatcher is told, the stall's exemption for open tool calls (a Bash command
- * and a wait), the kill path when the agent does not wind down, and 0 turning each feature off.
+ * Medium tier (a run's behaviour). Seven tests where a Medium-tier unit gets about three, because the
+ * brief named seven separate contracts and each catches a bug the others cannot: the run nudge's
+ * clock (once per run, wait time left out, fresh per run), the context nudge's threshold and its
+ * once per session, the note a dispatcher is given on a large context, the stall stop and what the
+ * dispatcher is told, the stall's exemption for open tool calls (a Bash command and a wait), the
+ * kill path when the agent does not wind down, and 0 turning each feature off.
  */
 
 let db: ScratchDatabase;
@@ -362,9 +363,11 @@ describe('the run time nudge', () => {
 
 describe('the context size nudge', () => {
   // Medium tier. Bug caught: the nudge never sent because the context is read only at the end of
-  // a run, sent below the threshold, sent at every step past it, or not sent early in a run that
-  // starts over the threshold.
-  test('fires once, at the first step at or over the threshold, in every run', async () => {
+  // a run, sent below the threshold, sent at every step past it, not sent early in a run that
+  // starts over the threshold, or sent again at the first step of every later run of a session that
+  // stays large (the Research Writer a lead kept resuming was told to stop and reply with a
+  // checklist 8 times, and its closing reply was never the answer).
+  test('fires once per session, at the first step at or over the threshold', async () => {
     await only({ contextNudgeTokens: 1000 });
     const log = spyOn(console, 'log').mockImplementation(() => undefined);
     try {
@@ -383,11 +386,129 @@ describe('the context size nudge', () => {
       await finish(first);
       expect(texts(first.fake).filter((text) => text === nudge)).toHaveLength(1);
 
+      // the session is marked once the nudge has gone, before its run reports as ended
+      const { default: Session } = await import('../database/models/Session');
+      expect((await Session.findByPk(first.sessionId))?.contextNudgedAt).toBeInstanceOf(Date);
+
+      // a later run of the same session, over the threshold from its first step, is not asked again
       const second = await startRun(first.sessionId);
-      const early = second.fake.nextPrompt();
       second.fake.feed(...step(10, 1200, 0));
-      expect((await early).message.content).toBe(nudge);
+      await second.fake.idle();
+      await db.sequelize.query('SELECT 1');
+      expect(texts(second.fake)).toEqual(['hello']);
       await finish(second);
+
+      // another session is its own: over the threshold at its first step, it is asked
+      const other = await startRun();
+      const early = other.fake.nextPrompt();
+      other.fake.feed(...step(10, 1200, 0));
+      expect((await early).message.content).toBe(nudge);
+      await finish(other);
+    } finally {
+      log.mockRestore();
+    }
+  });
+});
+
+// Runs one message of the session through turns.ts, as a dispatched session runs, lets `drive` play
+// the fake CLI's side, ends the run, and answers with the run's result and the report its
+// dispatcher is handed (sessions/reports.ts).
+const runAndReport = async (
+  sessionId: string,
+  drive: (started: Started) => Promise<void>,
+): Promise<{ ended: TurnResult; report: AgentReport }> => {
+  const { deliver } = await import('../modules/sessions/turns');
+  const { reportTo } = await import('../modules/sessions/reports');
+  const reports: Array<AgentReport> = [];
+  reportTo(sessionId, { wake: (report) => reports.push(report) });
+  const events: Array<SessionEvent> = [];
+  let turn: Turn | null = null;
+  current = null;
+  deliver(
+    { sessionId, userId, agentId: 1 },
+    'hello',
+    (prompt) => {
+      turn = run(prompt, { accountId, id: sessionId }, options, {
+        emit: (event) => events.push(event),
+      });
+      return turn;
+    },
+    false,
+  );
+  if (turn === null) throw new Error('no turn started');
+  const started = await attach(turn, events, sessionId);
+  await drive(started);
+  started.fake.feed(result('completed'));
+  const ended = await (turn as Turn).done;
+  for (let i = 0; i < 50 && reports.length === 0; i += 1) await db.sequelize.query('SELECT 1');
+  const [report] = reports;
+  if (report === undefined) throw new Error('the session reported nothing');
+  return { ended, report };
+};
+
+describe("the dispatcher's note on a large context", () => {
+  // Medium tier. Bug caught: a dispatcher handed a checklist as if it were the answer to its task
+  // with nothing to say the hub asked for it (it reported "stop messages I did not send"); a
+  // session that stays large giving it no figure after its one nudge, so it keeps resuming a
+  // session it should replace; the checklist claim made for a reply no nudge produced; or a note
+  // on a session under the threshold, or with the setting off.
+  test('gives the figure on every report at or over the threshold and names the checklist only when the nudge ran', async () => {
+    await only({ contextNudgeTokens: 1000 });
+    const log = spyOn(console, 'log').mockImplementation(() => undefined);
+    try {
+      const { reportText } = await import('../modules/claude/tools/contract');
+      const sessionId = await ownedSession();
+
+      // the run that crosses the threshold is nudged, begins the nudge, and replies with its checklist
+      const first = await runAndReport(sessionId, async ({ fake }) => {
+        const pushed = fake.nextPrompt();
+        fake.feed(...step(1200, 0, 0));
+        const sent = await pushed;
+        fake.feed(lifecycle(sent.uuid ?? ''));
+        await fake.idle();
+      });
+      const figure = `its context is ${first.ended.contextUsed?.toLocaleString('en-US')} of ${first.ended.contextMax.toLocaleString('en-US')} tokens`;
+      const checklist = 'not necessarily the answer to your task';
+      expect(first.report.context).toEqual({
+        tokens: first.ended.contextUsed ?? 0,
+        window: first.ended.contextMax,
+        nudged: true,
+      });
+      expect(reportText(first.report)).toContain(`Hub note on session ${sessionId}: ${figure}`);
+      expect(reportText(first.report)).toContain(checklist);
+      // the wake-up message a dispatcher is sent carries the same note
+      expect(hubMessages.wakeUpMessage(first.report)).toContain(checklist);
+
+      // the next run starts over the threshold and is not nudged again: the figure stays, the
+      // checklist claim goes
+      const second = await runAndReport(sessionId, async ({ fake }) => {
+        fake.feed(...step(10, 1500, 0));
+        await fake.idle();
+        await db.sequelize.query('SELECT 1');
+        expect(texts(fake)).toEqual(['hello']);
+      });
+      expect(reportText(second.report)).toContain(
+        `Hub note on session ${sessionId}: its context is ${second.ended.contextUsed?.toLocaleString('en-US')}`,
+      );
+      expect(reportText(second.report)).toContain('dispatch a fresh agent');
+      expect(reportText(second.report)).not.toContain(checklist);
+
+      // under the threshold: no note
+      const small = await runAndReport(await ownedSession(), async ({ fake }) => {
+        fake.feed(...step(10, 100, 0));
+        await fake.idle();
+      });
+      expect(small.report.context).toBeNull();
+      expect(reportText(small.report)).not.toContain('Hub note');
+
+      // the setting off: no note, however large the context
+      await only({ contextNudgeTokens: 0 });
+      const off = await runAndReport(sessionId, async ({ fake }) => {
+        fake.feed(...step(10, 5000, 0));
+        await fake.idle();
+      });
+      expect(off.report.context).toBeNull();
+      expect(reportText(off.report)).not.toContain('Hub note');
     } finally {
       log.mockRestore();
     }

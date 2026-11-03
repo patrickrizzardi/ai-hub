@@ -156,6 +156,8 @@ const stubRunner: typeof startTurn = (
       contextMax: 200_000,
       undelivered: undelivered.map((id, i) => ({ id, text: sent[i] ?? '' })),
       systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
     };
   })();
   // the id the caller gives, as the real send() stamps it, else a new one
@@ -1974,6 +1976,7 @@ describe("a session's transcript", () => {
     runMs: 1200,
     tokens: { input: 1, output: 2, cacheRead: 3, cacheWrite: 4 },
     backBrief: false,
+    context: null,
   });
 
   // The entries of a real two-message turn as the SDK mirrors them, in the shapes a live run

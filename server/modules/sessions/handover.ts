@@ -296,6 +296,7 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
       runMs: 0,
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       backBrief: false,
+      context: null,
     };
     if (!reportToWaits(report)) toReceiver(userId, receiverId, wakeUpMessage(report), session.id);
     publishFlow(userId, {

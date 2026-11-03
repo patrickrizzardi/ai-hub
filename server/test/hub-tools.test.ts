@@ -158,6 +158,8 @@ const stubRunner: typeof startTurn = (
       contextMax: 200_000,
       undelivered: [],
       systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
     };
   })();
   return {

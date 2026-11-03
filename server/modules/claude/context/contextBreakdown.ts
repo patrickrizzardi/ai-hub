@@ -260,7 +260,7 @@ const nudgeItems = (settings: HubSettingValues, measured: MeasuredTexts): Array<
           kind: 'contextNudge' as const,
           label: 'Hub: context size nudge',
           tokens: total([measured.of(CONTEXT_NUDGE_MESSAGE), MID_RUN_MESSAGE_TOKENS]),
-          note: `Sent at most once per run, once the context reaches ${settings.contextNudgeTokens.toLocaleString('en-US')} tokens.`,
+          note: `Sent at most once per session, the first time its context reaches ${settings.contextNudgeTokens.toLocaleString('en-US')} tokens.`,
         },
       ]),
 ];
@@ -286,7 +286,7 @@ const perUseItems = (
             kind: 'wakeUp' as const,
             label: 'Hub: report of a dispatched agent',
             tokens: total([measured.of(WAKE_UP_FIXED_TEXT), blockJoin]),
-            note: "Sent when an agent it dispatched finishes while it is not waiting for it; the agent's closing reply and the hub's figures come on top.",
+            note: "Sent when an agent it dispatched finishes while it is not waiting for it; the agent's closing reply and the hub's figures come on top, and, when that agent's context is large, the hub's note on it.",
           },
         ]
       : []),
