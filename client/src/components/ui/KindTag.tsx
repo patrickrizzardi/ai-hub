@@ -2,7 +2,7 @@ import type { ReactElement } from 'react';
 
 import { cx } from '@/lib/cx';
 
-export type Kind = 'change' | 'review' | 'approval';
+export type Kind = 'change' | 'review' | 'approval' | 'lesson';
 
 const kinds: Record<Kind, string> = {
   // a change request: the raised fill with a strong hairline, neutral because it asks for a verdict
@@ -11,6 +11,8 @@ const kinds: Record<Kind, string> = {
   review: 'bg-acc-soft text-acc',
   // a card waiting on the owner's yes or no: amber, as anything that holds work up
   approval: 'bg-warn-soft text-warn',
+  // a lesson an after action review learned: green, as the mockup draws it
+  lesson: 'bg-ok-soft text-ok',
 };
 
 /**

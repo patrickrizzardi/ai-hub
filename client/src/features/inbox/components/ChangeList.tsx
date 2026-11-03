@@ -1,4 +1,5 @@
 import type { TaskView } from '@shared/validation/Board';
+import type { LessonView } from '@shared/validation/Lesson';
 import type { LibraryChangeEntry } from '@shared/validation/LibraryChange';
 import type { ReactElement, ReactNode, Ref } from 'react';
 
@@ -10,21 +11,23 @@ import { ListBox, ListItem } from '@/components/ui/ListItem';
 import { PanelHeader } from '@/components/ui/Panel';
 import { cx } from '@/lib/cx';
 
-import { useProjects } from '../../library/api/queries';
+import { useAgents, useProjects } from '../../library/api/queries';
 import type { InboxItem, Selected } from '../logic/items';
 import { isSelected, mergeItems } from '../logic/items';
+import { lessonTargetLine, lessonWriter } from '../logic/lessons';
 import { changeSummary, operationWord, proposerName } from '../logic/present';
 import type { Answered } from '../logic/waiting';
 import { askerName, cardRef } from '../logic/waiting';
 import { Ago } from './DetailParts';
 
 /** The kinds an item can be filtered to. */
-export type InboxFilter = 'all' | 'change' | 'approval';
+export type InboxFilter = 'all' | 'change' | 'approval' | 'lesson';
 
 const filters: ReadonlyArray<{ readonly value: InboxFilter; readonly label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'change', label: 'Changes' },
   { value: 'approval', label: 'Approvals' },
+  { value: 'lesson', label: 'Lessons' },
 ];
 
 const Mark = ({
@@ -101,12 +104,55 @@ const CardStatus = ({
   );
 };
 
+/** The third line of a lesson's row: the kind of change and its target, then that it was dismissed. */
+const LessonStatus = ({ lesson }: { readonly lesson: LessonView }): ReactElement => (
+  <span className="flex items-center gap-2 leading-[1.4] text-dim">
+    <span>{lessonTargetLine(lesson)}</span>
+    {lesson.status === 'archived' ? (
+      <Mark tone="crit">
+        Dismissed <Ago iso={lesson.updatedAt} />
+      </Mark>
+    ) : null}
+  </span>
+);
+
+/** A lesson's row: who wrote it, how long ago, and the class of problem it names. */
+const LessonRow = ({
+  lesson,
+  selected,
+  onSelect,
+}: {
+  readonly lesson: LessonView;
+  readonly selected: boolean;
+  readonly onSelect: () => void;
+}): ReactElement => {
+  const agents = useAgents().data;
+  return (
+    <ListItem
+      title={
+        <span className="flex items-center gap-2">
+          <KindTag kind="lesson" />
+          <span className="truncate text-row font-semibold">{lessonWriter(lesson, agents)}</span>
+        </span>
+      }
+      trailing={<Ago iso={lesson.createdAt} short />}
+      meta={<span className="text-ui leading-[1.35] text-prose">{lesson.class}</span>}
+      footer={<LessonStatus lesson={lesson} />}
+      selected={selected}
+      onSelect={onSelect}
+    />
+  );
+};
+
 interface ChangeListProps {
   readonly entries: ReadonlyArray<LibraryChangeEntry>;
   /** The cards waiting on the owner, and the ones answered since the page opened. */
   readonly cards: ReadonlyArray<TaskView>;
   readonly answered: ReadonlyArray<Answered>;
-  /** Why the waiting cards could not be read, when they could not. */
+  /** The lessons waiting on the owner, and the ones the owner dismissed. */
+  readonly openLessons: ReadonlyArray<LessonView>;
+  readonly dismissedLessons: ReadonlyArray<LessonView>;
+  /** Why the waiting cards or lessons could not be read, when they could not. */
   readonly cardsProblem: string | null;
   /** The waiting requests an approval would refuse. */
   readonly staleIds: ReadonlySet<number>;
@@ -120,14 +166,17 @@ interface ChangeListProps {
 }
 
 /**
- * The left list: what waits on the user (library changes and cards together, newest first), then
- * a folded "Decided" group holding what was approved, rejected, replaced or answered elsewhere.
+ * The left list: what waits on the user (library changes, cards and lessons together, newest
+ * first), then a folded "Decided" group holding what was approved, rejected, replaced, dismissed
+ * or answered elsewhere.
  * Filter chips narrow both.
  */
 export const ChangeList = ({
   entries,
   cards,
   answered,
+  openLessons,
+  dismissedLessons,
   cardsProblem,
   staleIds,
   selected,
@@ -138,15 +187,28 @@ export const ChangeList = ({
   onDecidedOpenChange,
   scrollRef,
 }: ChangeListProps): ReactElement => {
-  const all = mergeItems(entries, cards, answered);
+  const all = mergeItems(entries, cards, answered, {
+    open: openLessons,
+    dismissed: dismissedLessons,
+  });
   const waitingAll = all.open.length;
   const count = (kind: InboxFilter): number =>
     all.open.filter((item) => kind === 'all' || item.kind === kind).length;
   const waiting = all.open.filter((item) => filter === 'all' || item.kind === filter);
   const decided = all.decided.filter((item) => filter === 'all' || item.kind === filter);
 
-  const row = (item: InboxItem): ReactElement =>
-    item.kind === 'change' ? (
+  const row = (item: InboxItem): ReactElement => {
+    if (item.kind === 'lesson') {
+      return (
+        <LessonRow
+          key={`lesson-${item.id}`}
+          lesson={item.lesson}
+          selected={isSelected(item, selected)}
+          onSelect={() => onSelect({ kind: 'lesson', id: item.id })}
+        />
+      );
+    }
+    return item.kind === 'change' ? (
       <ListItem
         key={`change-${item.id}`}
         title={
@@ -179,6 +241,7 @@ export const ChangeList = ({
         onSelect={() => onSelect({ kind: 'approval', id: item.id })}
       />
     );
+  };
 
   return (
     <>
