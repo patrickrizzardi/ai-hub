@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migrations 52 and 54; shared/validation/Board.ts).
+// A card on the task board (migrations 52, 54, 64 and 66; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
@@ -28,6 +28,10 @@ export interface TaskAttributes {
   dependencyFlag: boolean;
   // a planned card waiting in the backlog for its dependencies (migration 64)
   queueWhenReady: boolean;
+  // carries out a plan's hard-to-undo item, or a lead marked it so (migration 66): a passing run
+  // still waits on the owner's approval
+  highRisk: boolean;
+  highRiskReason: string | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -60,6 +64,8 @@ export default class Task
   declare readonly triggerFiredAt: Date | null;
   declare readonly dependencyFlag: boolean;
   declare readonly queueWhenReady: boolean;
+  declare readonly highRisk: boolean;
+  declare readonly highRiskReason: string | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -92,6 +98,8 @@ Task.init(
     triggerFiredAt: { type: DataTypes.DATE, allowNull: true },
     dependencyFlag: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     queueWhenReady: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    highRisk: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    highRiskReason: { type: DataTypes.TEXT, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

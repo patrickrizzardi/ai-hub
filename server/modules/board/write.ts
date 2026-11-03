@@ -1,9 +1,10 @@
-import type { Transaction } from 'sequelize';
+import type { Transaction, WhereOptions } from 'sequelize';
 import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Task from '../../database/models/Task';
 import type { TaskAttributes } from '../../database/models/Task';
 import TaskEvent from '../../database/models/TaskEvent';
+import type { TaskEventAttributes } from '../../database/models/TaskEvent';
 import { meetsGate } from '../../../shared/validation/Board';
 import type {
   BlockedBy,
@@ -29,8 +30,12 @@ import { viewOfTask, viewsOfTasks } from './views';
  *
  * Every status change the write made, side effects included, and every card a dependency's drop
  * flagged, is also handed to the onBoardChanges listeners after the commit, in the order made
- * (sessions/boardWake.ts wakes the watchers with them). A write that rolled back hands over
- * nothing, and a listener's failure fails no write.
+ * (sessions/boardWake.ts wakes the watchers with them). The acceptance check runs the write started
+ * (checks.ts) are handed to the onCheckRunsQueued listener the same way (checks/runner.ts runs
+ * them). A write that rolled back hands over nothing, and a listener's failure fails no write.
+ *
+ * A history line with the same status on both sides is a note, not a move (writeNote: a card's
+ * checks or risk changed, its checks started again): the readers of moves into blocked skip it.
  */
 
 // The session a wait on the owner is answered to (moves.ts askerOf), and the owner's decision
@@ -45,6 +50,11 @@ export interface Answer {
 
 type Actor = MoveActor | { kind: 'hub' };
 
+export interface Notice {
+  sessionId: string;
+  text: string;
+}
+
 // What a watcher of a card is woken by: a status change, as made, who made it and why, and the
 // session that held the card before it (its acceptedSessionId); or the card flagged because a card
 // it depends on fell back below the gate, by that card's mover.
@@ -58,6 +68,9 @@ export type BoardChange = { taskId: number; title: string; planId: number | null
       // the owner answering a wait on them: the session that blocked the card, when it still
       // exists, and whether the card was handed back to it (moves.ts)
       answers: Answer | null;
+      // a hub message for one session about this move, which it gets instead of its watcher line
+      // (an acceptance check run's failure, to the session that finished the card: checks.ts)
+      notice: Notice | null;
     }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: TaskStatus }
 );
@@ -67,6 +80,8 @@ export interface Write {
   transaction: Transaction;
   changed: Set<number>;
   changes: Array<BoardChange>;
+  // the acceptance check runs this write started (checks.ts startRun), run once it commits
+  runs: Array<number>;
 }
 
 type ChangeListener = (userId: number, changes: ReadonlyArray<BoardChange>) => void;
@@ -75,6 +90,28 @@ const changeListeners = new Set<ChangeListener>();
 
 export const onBoardChanges = (listener: ChangeListener): void => {
   changeListeners.add(listener);
+};
+
+type RunsListener = (userId: number, runIds: ReadonlyArray<number>) => void;
+
+let runsListener: RunsListener | null = null;
+
+// The one runner of acceptance checks (checks/runner.ts); a second registration replaces it.
+export const onCheckRunsQueued = (listener: RunsListener): void => {
+  runsListener = listener;
+};
+
+const tellRuns = (userId: number, runIds: ReadonlyArray<number>): void => {
+  if (runIds.length === 0) return;
+  if (runsListener === null) {
+    console.error(`No check runner is registered for runs ${runIds.join(', ')} of user ${userId}`);
+    return;
+  }
+  try {
+    runsListener(userId, runIds);
+  } catch (error) {
+    console.error(`Starting check runs of user ${userId} failed`, error);
+  }
 };
 
 const tellChanges = (userId: number, changes: ReadonlyArray<BoardChange>): void => {
@@ -98,14 +135,16 @@ export const inBoardTransaction = async <T>(
 ): Promise<T> => {
   const changed = new Set<number>();
   const changes: Array<BoardChange> = [];
+  const runs: Array<number> = [];
   const result = await sequelize.transaction(async (transaction) =>
-    work({ userId, transaction, changed, changes }),
+    work({ userId, transaction, changed, changes, runs }),
   );
   // committed: nothing below may fail the caller, whose write is done
   await committed?.(result).catch((error: unknown) => {
     console.error(`A post-commit step of user ${userId}'s board write failed`, error);
   });
   tellChanges(userId, changes);
+  tellRuns(userId, runs);
   await publishTasks(userId, [...changed]).catch((error: unknown) => {
     console.error(`Publishing the cards user ${userId} changed failed`, error);
   });
@@ -196,6 +235,8 @@ export interface StatusChange {
   answers?: Answer;
   // the parked card's trigger just fired
   fired?: boolean;
+  // a hub message for one session about this move (BoardChange)
+  notice?: Notice;
 }
 
 // Parking again starts the trigger afresh; a fired trigger keeps its mark on the backlog card.
@@ -271,7 +312,38 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     note,
     heldBy,
     answers: change.answers ?? null,
+    notice: change.notice ?? null,
   });
+};
+
+// The history lines that moved a card into blocked: a note written while it was blocked is not one.
+export const INTO_BLOCKED: WhereOptions<TaskEventAttributes> = {
+  toStatus: 'blocked',
+  fromStatus: { [Op.ne]: 'blocked' },
+};
+
+// A history line that is not a move (see the header): the card stays where it is, and nobody is
+// woken by it.
+export const writeNote = async (
+  write: Write,
+  task: Task,
+  actor: Actor,
+  note: string,
+): Promise<void> => {
+  await TaskEvent.create(
+    {
+      taskId: task.id,
+      userId: write.userId,
+      fromStatus: task.status,
+      toStatus: task.status,
+      actorKind: actor.kind,
+      actorAgentId: actor.kind === 'agent' ? actor.agentId : null,
+      actorSessionId: actor.kind === 'agent' ? actor.sessionId : null,
+      note,
+      at: new Date(),
+    },
+    { transaction: write.transaction },
+  );
 };
 
 // A parked card's trigger fired: the hub moves it to backlog with triggerFiredAt set, and `why` is

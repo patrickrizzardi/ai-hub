@@ -3,20 +3,25 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Agent from '../../database/models/Agent';
 import type BoardPlan from '../../database/models/BoardPlan';
+import CheckRun from '../../database/models/CheckRun';
 import type Task from '../../database/models/Task';
+import TaskCheck from '../../database/models/TaskCheck';
 import TaskDependency from '../../database/models/TaskDependency';
 import type TaskTodo from '../../database/models/TaskTodo';
 import type {
   BoardPlanPageView,
   BoardPlanView,
+  CheckRunView,
+  TaskCheckView,
   TaskTodoView,
   TaskView,
 } from '../../../shared/validation/Board';
 
 /*
  * The wire shapes of the board's rows (shared/validation/Board.ts): dates as ISO text, a card with
- * the ids it depends on, the name of its agent and, while blocked, who blocked it. One read of the dependency and agent tables
- * serves any number of cards, so the board's list costs a fixed number of queries.
+ * the ids it depends on, the name of its agent, while blocked who blocked it, and its acceptance
+ * checks with their latest run. One read of each table serves any number of cards, so the board's
+ * list costs a fixed number of queries.
  */
 
 export const viewOfTodo = (todo: TaskTodo): TaskTodoView => ({
@@ -80,7 +85,8 @@ const blockersOf = async (
        FROM "taskEvents" e
        LEFT JOIN "agents" a ON a."id" = e."actorAgentId" AND a."userId" = e."userId"
        LEFT JOIN "users" u ON u."id" = e."userId"
-      WHERE e."userId" = :userId AND e."toStatus" = 'blocked' AND e."taskId" IN (:blockedIds)
+      WHERE e."userId" = :userId AND e."toStatus" = 'blocked' AND e."fromStatus" <> 'blocked'
+        AND e."taskId" IN (:blockedIds)
       ORDER BY e."taskId", e."at" DESC, e."id" DESC`,
     {
       replacements: { userId, blockedIds },
@@ -100,6 +106,50 @@ const blockersOf = async (
   );
 };
 
+const viewOfCheck = (check: TaskCheck): TaskCheckView => ({
+  id: check.id,
+  kind: check.kind,
+  run: check.run,
+  what: check.what,
+  setByKind: check.setByKind,
+  setByAgentId: check.setByAgentId,
+  version: check.version,
+});
+
+const viewOfRun = (run: CheckRun): CheckRunView => ({
+  id: run.id,
+  status: run.status,
+  tree: run.tree,
+  results: run.results,
+  error: run.error,
+  startedAt: run.startedAt.toISOString(),
+  finishedAt: run.finishedAt === null ? null : run.finishedAt.toISOString(),
+});
+
+// Each card's latest check run, in one read for all of them.
+const latestRunsOf = async (
+  userId: number,
+  taskIds: ReadonlyArray<number>,
+  transaction: Transaction | undefined,
+): Promise<Map<number, CheckRun>> => {
+  const ids = await sequelize.query<{ id: number }>(
+    `SELECT DISTINCT ON ("taskId") "id" FROM "checkRuns"
+      WHERE "userId" = :userId AND "taskId" IN (:taskIds)
+      ORDER BY "taskId", "id" DESC`,
+    {
+      replacements: { userId, taskIds },
+      type: QueryTypes.SELECT,
+      ...(transaction === undefined ? {} : { transaction }),
+    },
+  );
+  if (ids.length === 0) return new Map();
+  const runs = await CheckRun.findAll({
+    where: { userId, id: { [Op.in]: ids.map((row) => Number(row.id)) } },
+    ...(transaction === undefined ? {} : { transaction }),
+  });
+  return new Map(runs.map((run) => [run.taskId, run]));
+};
+
 // The cards as views, in the order given. `userId` scopes the reads of agents and dependencies.
 export const viewsOfTasks = async (
   userId: number,
@@ -107,7 +157,8 @@ export const viewsOfTasks = async (
   transaction?: Transaction,
 ): Promise<Array<TaskView>> => {
   if (tasks.length === 0) return [];
-  const [dependencies, agents, blockers] = await Promise.all([
+  const taskIds = tasks.map((task) => task.id);
+  const [dependencies, agents, blockers, checks, runs] = await Promise.all([
     TaskDependency.findAll({
       where: { userId, taskId: { [Op.in]: tasks.map((task) => task.id) } },
       order: [['dependsOnId', 'ASC']],
@@ -130,7 +181,17 @@ export const viewsOfTasks = async (
       tasks.filter((task) => task.status === 'blocked').map((task) => task.id),
       transaction,
     ),
+    TaskCheck.findAll({
+      where: { userId, taskId: { [Op.in]: taskIds } },
+      order: [['id', 'ASC']],
+      ...(transaction === undefined ? {} : { transaction }),
+    }),
+    latestRunsOf(userId, taskIds, transaction),
   ]);
+  const checksOf = new Map<number, Array<TaskCheckView>>();
+  for (const check of checks) {
+    checksOf.set(check.taskId, [...(checksOf.get(check.taskId) ?? []), viewOfCheck(check)]);
+  }
   const dependsOn = new Map<number, Array<number>>();
   for (const { taskId, dependsOnId } of dependencies) {
     dependsOn.set(taskId, [...(dependsOn.get(taskId) ?? []), dependsOnId]);
@@ -138,6 +199,7 @@ export const viewsOfTasks = async (
   const names = new Map(agents.map((agent) => [agent.id, agent.name]));
   return tasks.map((task) => {
     const agentName = task.assignedAgentId === null ? undefined : names.get(task.assignedAgentId);
+    const run = runs.get(task.id);
     return {
       id: task.id,
       userId: task.userId,
@@ -166,6 +228,10 @@ export const viewsOfTasks = async (
       triggerFiredAt: task.triggerFiredAt === null ? null : task.triggerFiredAt.toISOString(),
       dependencyFlag: task.dependencyFlag,
       dependsOn: dependsOn.get(task.id) ?? [],
+      highRisk: task.highRisk,
+      highRiskReason: task.highRiskReason,
+      checks: checksOf.get(task.id) ?? [],
+      latestRun: run === undefined ? null : viewOfRun(run),
       version: task.version,
       createdAt: task.createdAt.toISOString(),
       updatedAt: task.updatedAt.toISOString(),

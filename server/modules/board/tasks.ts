@@ -17,6 +17,7 @@ import type {
   TaskView,
 } from '../../../shared/validation/Board';
 import { hubSettings } from '../settings/hubSettings';
+import { assertMayGate, hasChecks, noteRisk, replaceChecks } from './checks';
 import { BoardError } from './errors';
 import { assertMayAssign, assertMayDepend, assertMayEdit } from './permission';
 import type { MoveActor } from './permission';
@@ -289,17 +290,63 @@ const triggerValues = async (
   };
 };
 
+/*
+ * The acceptance checks and risk a write sets (checks.ts), as column values, with their history
+ * lines; who may set them is asked before (assertMayGate). A card with checks has the hub's exitTest,
+ * so an exitTest in the same write as checks that leave any, or on a card that has them and keeps
+ * them, is refused.
+ */
+const gateValues = async (
+  write: Write,
+  actor: MoveActor,
+  task: Task,
+  input: Pick<TaskFields, 'checks' | 'highRisk' | 'highRiskReason' | 'exitTest'>,
+): Promise<Partial<TaskAttributes>> => {
+  const { checks, highRisk, highRiskReason, exitTest } = input;
+  const values: Partial<TaskAttributes> = {};
+  if (highRiskReason !== undefined && highRisk !== true) {
+    throw new BoardError(
+      'highRiskReason goes only with highRisk true, in the same request',
+      'invalid',
+    );
+  }
+  const checked = checks === undefined ? await hasChecks(write, task.id) : checks.length > 0;
+  if (exitTest !== undefined && checked) {
+    throw new BoardError(
+      "This card's exitTest is written by the hub from its acceptance checks: change checks instead (a lead of its assignee, or the owner)",
+      'invalid',
+    );
+  }
+  if (checks !== undefined) values.exitTest = await replaceChecks(write, actor, task, checks);
+  if (highRisk !== undefined) {
+    const reason = highRisk ? (highRiskReason ?? task.highRiskReason) : null;
+    if (highRisk !== task.highRisk || reason !== task.highRiskReason) {
+      Object.assign(values, { highRisk, highRiskReason: reason });
+      await noteRisk(write, actor, task, { highRisk, reason });
+    }
+  }
+  return values;
+};
+
 // Writes `fields` onto the locked card after the checks of the file header, and bumps its version.
 // `prepared` is the workspace read for a file trigger in `input`, made before the transaction.
 const applyFields = async (
   write: Write,
   task: Task,
   input: TaskFields,
-  prepared: PreparedFileTrigger | null,
+  { actor, prepared }: { actor: MoveActor; prepared: PreparedFileTrigger | null },
 ): Promise<void> => {
   await assertRefs(write, input);
-  const { dependsOn, trigger, ...fields } = input;
-  const values: Partial<TaskAttributes> = defined(fields);
+  const { dependsOn, trigger, checks, highRisk, highRiskReason, ...fields } = input;
+  const values: Partial<TaskAttributes> = {
+    ...defined(fields),
+    ...(await gateValues(write, actor, task, {
+      checks,
+      highRisk,
+      highRiskReason,
+      exitTest: fields.exitTest,
+    })),
+  };
   const projectId = fields.projectId === undefined ? task.projectId : fields.projectId;
   if (
     task.triggerKind === 'fileChange' &&
@@ -347,7 +394,7 @@ export const updateTask = async (
   return inBoardTransaction(userId, async (write) => {
     const task = await lockTask(write, taskId);
     await assertVersion(write, task, version);
-    await applyFields(write, task, fields, prepared);
+    await applyFields(write, task, fields, { actor: { kind: 'owner' }, prepared });
     return viewOfTask(userId, task, write.transaction);
   });
 };
@@ -361,7 +408,8 @@ export interface AgentTaskChanges {
 
 /*
  * update_task: an agent's change to a card it may edit (permission.ts assertMayEdit): its fields
- * and its checklist in one write. A card the agent does not see is "not found". Fields other than
+ * and its checklist in one write. Its acceptance checks and high-risk mark only as a lead of its
+ * assignee (checks.ts assertMayGate). A card the agent does not see is "not found". Fields other than
  * notes are written onto the latest row inside the lock, with no version. `notes` needs the version
  * the agent last read, and a card that has been written since refuses it with 409 and the card as
  * it is now, so neither the agent nor the owner overwrites the other's notes unseen. The checklist
@@ -384,7 +432,11 @@ export const updateTaskAsAgent = async (
     const task = await lockTask(write, taskId);
     await assertSees(userId, actor.agentId, taskId);
     await assertMayEdit(write, actor, task);
-    const { assignedAgentId, dependsOn } = changes.fields;
+    const { assignedAgentId, dependsOn, checks, highRisk, highRiskReason } = changes.fields;
+    if (checks !== undefined) await assertMayGate(write, actor, task, 'acceptance checks');
+    if (highRisk !== undefined || highRiskReason !== undefined) {
+      await assertMayGate(write, actor, task, 'high-risk mark');
+    }
     if (assignedAgentId !== undefined) await assertMayAssign(write, actor, task, assignedAgentId);
     if (dependsOn !== undefined) {
       const assignee = assignedAgentId === undefined ? task.assignedAgentId : assignedAgentId;
@@ -410,7 +462,7 @@ export const updateTaskAsAgent = async (
       }
     }
     if (Object.keys(defined(changes.fields)).length > 0) {
-      await applyFields(write, task, changes.fields, prepared);
+      await applyFields(write, task, changes.fields, { actor, prepared });
     }
     const todos = await applyTodoChanges(write, task.id, changes.todos);
     return { task: await viewOfTask(userId, task, write.transaction), todos };

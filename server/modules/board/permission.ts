@@ -6,7 +6,7 @@ import type Task from '../../database/models/Task';
 import { delegateReach } from '../org/reach';
 import { BoardError } from './errors';
 import { sightOf } from './visibility';
-import { taskConflict } from './write';
+import { INTO_BLOCKED, taskConflict } from './write';
 import type { Write } from './write';
 
 /*
@@ -48,7 +48,7 @@ const FINISHING: ReadonlyArray<TaskStatus> = ['needsReview', 'blocked', 'done'];
 // Where an agent's move to done may start: finished work. Dropping work is cancelled.
 const DONE_FROM: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview'];
 
-const isLead = async (userId: number, agentId: number, task: Task): Promise<boolean> => {
+export const isLead = async (userId: number, agentId: number, task: Task): Promise<boolean> => {
   if (task.assignedAgentId === null) return false;
   const { targets } = await delegateReach(userId, agentId);
   return targets.some((target) => target.agentId === task.assignedAgentId);
@@ -63,7 +63,7 @@ const holdsGrant = async (write: Write, agentId: number, status: TaskStatus): Pr
 // Whether the card's latest move into blocked was this agent's own.
 const blockedItself = async (write: Write, agentId: number, task: Task): Promise<boolean> => {
   const latest = await TaskEvent.findOne({
-    where: { taskId: task.id, userId: write.userId, toStatus: 'blocked' },
+    where: { taskId: task.id, userId: write.userId, ...INTO_BLOCKED },
     order: [
       ['at', 'DESC'],
       ['id', 'DESC'],

@@ -21,10 +21,10 @@ const STOP_AFTER_REFUSAL =
 
 // Added to a successful accept: the worker's next steps on the board.
 const AFTER_ACCEPT =
-  'Next: break the card into steps with update_task addSteps, tick them as you go, and end with move_task to needsReview or done (or blocked with a reason); a card with no steps cannot finish without noSteps and a reason. Set a status before you end.';
+  'Next: break the card into steps with update_task addSteps, tick them as you go, and end with move_task to needsReview or done (or blocked with a reason); a card with no steps cannot finish without noSteps and a reason. Set a status before you end. If the card has acceptance checks, read_task shows them: the hub runs them when you move it to done, and only passing them finishes it.';
 
 export const MOVE_TASK_DESCRIPTION =
-  'Move a task board card to another status. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; to drop work use cancelled), and a blocked card you blocked yourself back to inProgress; a card blocked on patrick leaves blocked only by the owner; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. Starting a queued card is accept_task, never this. Any move into inProgress is refused while a card it waits on is below the dependency gate. A move to blocked needs a reason and a blockedBy: "lead" by default, "patrick" only for a call no plan or fact can settle. blockedBy "patrick" asks him for an approve-or-reject decision, so the reason must be a proposal that Approve alone completes: "Order the quiet case fan, $34", not "which fan?". He answers Approve, or Reject with a note, and you are woken with it. Optional reason is kept in the card history. Moving your card from inProgress to needsReview or done needs at least one step on it, or noSteps with the reason it needs none.';
+  'Move a task board card to another status. You may move your own card out of inProgress to needsReview, blocked or done (done only from inProgress, needsReview or inReview; to drop work use cancelled), and a blocked card you blocked yourself back to inProgress; a card blocked on patrick leaves blocked only by the owner; a lead may move the cards of the agents it leads; a status you hold a grant on may be moved out of. Starting a queued card is accept_task, never this. Any move into inProgress is refused while a card it waits on is below the dependency gate. A move to blocked needs a reason and a blockedBy: "lead" by default, "patrick" only for a call no plan or fact can settle. blockedBy "patrick" asks him for an approve-or-reject decision, so the reason must be a proposal that Approve alone completes: "Order the quiet case fan, $34", not "which fan?". He answers Approve, or Reject with a note, and you are woken with it. Optional reason is kept in the card history. Moving your card from inProgress to needsReview or done needs at least one step on it, or noSteps with the reason it needs none. A card with acceptance checks (read_task lists them) never reaches done by this move, whoever makes it: the card goes to needsReview and the hub runs its command checks in the project workspace (no network, the project read-only), and when they finish the hub moves it to done if every one passed; to blocked on patrick if a human look or high risk needs his approval (his approval makes it done); or back to inProgress, handed to the session that finished it, which is told what failed, if a check failed or the workspace changed while they ran. A move to done while its checks are running is refused.';
 
 const acceptInput = { id: z.number().int().positive().describe('The card number') };
 
@@ -57,10 +57,18 @@ export const acceptTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof accep
     }
   });
 
+// Added when a move to done started the card's acceptance checks instead.
+const CHECKS_STARTED =
+  'Its acceptance checks are running: the hub moves the card when they finish. If one fails, the card comes back to you in inProgress with what failed.';
+
 export const moveTaskTool = (ops: HubOps): ReturnType<typeof tool<typeof moveInput>> =>
   tool('move_task', MOVE_TASK_DESCRIPTION, moveInput, async (request) => {
     try {
-      return toolText(movedText(await ops.taskMove(request), 'moved'));
+      const moved = await ops.taskMove(request);
+      const started = request.to === 'done' && moved.latestRun?.status === 'running';
+      return toolText(
+        started ? `${movedText(moved, 'moved')}\n${CHECKS_STARTED}` : movedText(moved, 'moved'),
+      );
     } catch (error) {
       return failure('Move refused', error);
     }

@@ -1,10 +1,17 @@
-import type { BlockedBy, Decision, TaskStatus, TaskView } from '../../../shared/validation/Board';
+import type {
+  BlockedBy,
+  Decision,
+  DependencyGate,
+  TaskStatus,
+  TaskView,
+} from '../../../shared/validation/Board';
 import Session from '../../database/models/Session';
 import TaskEvent from '../../database/models/TaskEvent';
 import Task from '../../database/models/Task';
 import TaskTodo from '../../database/models/TaskTodo';
 import { delegatorReach } from '../org/reach';
 import { hubSettings } from '../settings/hubSettings';
+import { approvalSession, awaitsApproval, CHECKS_RUNNING, hasChecks, startRun } from './checks';
 import { BoardError } from './errors';
 import { assertMoveAllowed } from './permission';
 import type { MoveActor, MoveVia } from './permission';
@@ -14,6 +21,7 @@ import {
   defined,
   inBoardTransaction,
   lockTask,
+  INTO_BLOCKED,
   setStatus,
   taskConflict,
   unmetDependencies,
@@ -43,6 +51,11 @@ import { assertSees } from './visibility';
  * (acceptedSessionId). The move to inProgress carries the owner's `decision` (approved, or rejected with
  * the note in `reason`), which is the history line ("Approved", "Rejected: <note>"); a decision on
  * any other move is refused. The dependency gate binds that move into inProgress like any other.
+ *
+ * Acceptance checks (checks.ts): an agent's move to done of a card with checks moves it to
+ * needsReview and starts a run instead, whoever the agent is; the hub moves the card when the run
+ * ends. The owner's approval of a card the hub blocked on them after a passing run (awaitsApproval)
+ * moves it to done rather than inProgress, and answers the session that finished it.
  *
  * acceptTask is the one way an agent starts a queued card. Accepting and an assignee's unblocking
  * of its own blocked card record the acting session on the card (acceptedSessionId); leaving
@@ -74,15 +87,21 @@ const askerOf = async (
   decided: { decision: Decision | null; note: string | null },
 ): Promise<Answer | null> => {
   const blocking = await TaskEvent.findOne({
-    attributes: ['actorSessionId'],
-    where: { taskId: task.id, userId: write.userId, toStatus: 'blocked' },
+    attributes: ['actorSessionId', 'actorKind'],
+    where: { taskId: task.id, userId: write.userId, ...INTO_BLOCKED },
     order: [['id', 'DESC']],
     transaction: write.transaction,
   });
-  if (blocking?.actorSessionId === null || blocking?.actorSessionId === undefined) return null;
+  // the hub blocks a card on the owner only to approve a passing check run (checks.ts), and the
+  // session that finished the card is the one answered
+  const asking =
+    blocking?.actorKind === 'hub'
+      ? await approvalSession(write, task.id)
+      : (blocking?.actorSessionId ?? null);
+  if (asking === null) return null;
   const session = await Session.findOne({
     attributes: ['id', 'agentId'],
-    where: { id: blocking.actorSessionId, userId: write.userId },
+    where: { id: asking, userId: write.userId },
     transaction: write.transaction,
   });
   if (session === null) return null;
@@ -160,6 +179,50 @@ const checkedNoSteps = async (
   return reason;
 };
 
+// An agent's done on a card with acceptance checks starts a run instead (checks.ts); true when it
+// did.
+const startedChecks = async (
+  write: Write,
+  actor: MoveActor,
+  task: Task,
+  move: { to: TaskStatus; note: string | null },
+): Promise<boolean> => {
+  if (actor.kind !== 'agent' || move.to !== 'done' || !(await hasChecks(write, task.id))) {
+    return false;
+  }
+  const { note } = move;
+  await startRun(write, actor, task, note === null ? CHECKS_RUNNING : `${CHECKS_RUNNING}. ${note}`);
+  return true;
+};
+
+// Where the move goes: where it asked, except that the owner approving a passing check run moves
+// the card to done, not back to work (checks.ts awaitsApproval).
+const targetOf = async (
+  write: Write,
+  task: Task,
+  move: { actor: MoveActor; to: TaskStatus; decision: Decision | undefined; answering: boolean },
+): Promise<TaskStatus> => {
+  const { actor, to, decision, answering } = move;
+  if (actor.kind !== 'owner' || !answering || decision !== 'approved') return to;
+  return (await awaitsApproval(write, task)) ? 'done' : to;
+};
+
+// Every move into inProgress waits for the card's dependencies to reach the gate.
+const assertDependenciesMet = async (
+  write: Write,
+  task: Task,
+  gate: DependencyGate,
+): Promise<void> => {
+  const unmet = await unmetDependencies(write, task.id, gate);
+  if (unmet.length > 0) {
+    throw await taskConflict(
+      write,
+      task,
+      `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
+    );
+  }
+};
+
 const performMove = async (
   userId: number,
   actor: MoveActor,
@@ -190,19 +253,15 @@ const performMove = async (
         noSteps: request.noSteps,
       });
       const note = noStepsNote ?? checkedNote(request.to, reason, decision, answering);
-      if (request.to === 'inProgress') {
-        const unmet = await unmetDependencies(write, task.id, gate);
-        if (unmet.length > 0) {
-          throw await taskConflict(
-            write,
-            task,
-            `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
-          );
-        }
+      if (await startedChecks(write, actor, task, { to: request.to, note })) {
+        await applySideEffects(write, task, from, gate);
+        return viewOfTask(userId, task, write.transaction);
       }
+      const to = await targetOf(write, task, { actor, to: request.to, decision, answering });
+      if (to === 'inProgress') await assertDependenciesMet(write, task, gate);
       const answered =
         actor.kind === 'owner' && answering
-          ? await askerOf(write, task, request.to, {
+          ? await askerOf(write, task, to, {
               decision: decision ?? null,
               note: decision === 'rejected' ? reason : null,
             })
@@ -214,7 +273,7 @@ const performMove = async (
       const accepting =
         acceptedByAgent ?? (answered?.handedBack === true ? answered.sessionId : undefined);
       await setStatus(write, task, {
-        to: request.to,
+        to,
         actor,
         note,
         ...defined({

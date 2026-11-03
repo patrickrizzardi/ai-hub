@@ -12,6 +12,7 @@ import { heldPlanners } from '../planning/sessions';
 import { sendHubMessage } from './dispatch';
 import {
   boardAnswerMessage,
+  boardNoticeMessage,
   boardWakeMessage,
   endOfTaskMessage,
   heldPlanWakeMessage,
@@ -29,7 +30,8 @@ import type { SettledHow } from './reports';
  *
  * The owner's answer to a wait on them (board/moves.ts askerOf) wakes the session that blocked the
  * card, watching it or not, with a message carrying their reason; that session gets it instead of
- * the watcher line for the same move, never both.
+ * the watcher line for the same move, never both. A move's notice (an acceptance check run that
+ * failed, board/checks.ts) reaches its one session the same way.
  *
  * Wake on change: after a board write commits (board/write.ts onBoardChanges), every session
  * watching a card it changed, through the card or its plan (board/watches.ts), and whose agent sees
@@ -157,7 +159,10 @@ const wake = async (
   const answers = changes.flatMap((change) =>
     change.kind === 'moved' && change.answers !== null ? [{ change, ...change.answers }] : [],
   );
-  if (all.length === 0 && answers.length === 0) return new Map();
+  const notices = changes.flatMap((change) =>
+    change.kind === 'moved' && change.notice !== null ? [{ change, ...change.notice }] : [],
+  );
+  if (all.length === 0 && answers.length === 0 && notices.length === 0) return new Map();
   const [sights, names] = await Promise.all([
     sightsOf(
       userId,
@@ -172,6 +177,8 @@ const wake = async (
       if (actor.kind === 'agent' && actor.sessionId === watcher.sessionId) continue;
       // the asker is sent the answer below, not a second message for the same move
       if (answers.some((a) => a.change === change && a.sessionId === watcher.sessionId)) continue;
+      // so is the session a notice goes to
+      if (notices.some((n) => n.change === change && n.sessionId === watcher.sessionId)) continue;
       if (sights.get(watcher.agentId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
       own.push(lineOf(change, watcher, byText(change, names)));
@@ -195,6 +202,11 @@ const wake = async (
         note,
         handedBack,
       }),
+      cards: [change.taskId],
+    })),
+    ...notices.map(({ change, sessionId, text }) => ({
+      sessionId,
+      text: boardNoticeMessage(text),
       cards: [change.taskId],
     })),
   ];

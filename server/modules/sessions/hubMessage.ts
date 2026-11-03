@@ -225,6 +225,11 @@ export const boardAnswerMessage = (answer: {
     CLOSE,
   ].join('\n');
 
+// A hub message to one session about a card's move (board/write.ts Notice: an acceptance check
+// run's failure, to the session that finished the card).
+export const boardNoticeMessage = (text: string): string =>
+  [OPEN, `${text} This message is from the hub, not from the user.`, CLOSE].join('\n');
+
 export const BOARD_WAKE_INTRO =
   'A task board card you watch changed. This message is from the hub, not from the user.';
 

@@ -2,7 +2,7 @@ import { tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { taskStatuses } from '../../../../shared/validation/Board';
 import type { AgentBoard, AgentTaskDetail } from '../../board/agentReads';
-import { cardHeader, cardLine, refText, statusLegend } from './boardText';
+import { cardHeader, cardLine, checksText, refText, statusLegend } from './boardText';
 import { failure, toolText } from './contract';
 import type { HubOps } from './contract';
 
@@ -16,7 +16,7 @@ export const READ_BOARD_DESCRIPTION =
   'List the task board cards you can see, with their status, agent, plan, dependencies and version, and what each status shown means. You see the cards assigned to you or to agents you lead, the cards yours wait on, the cards you created and the cards in a status you hold a grant on; with boardScope all, every card. Filter by projectId (or "none" for cards with no project), planId or status. Without a status filter, done and cancelled cards are only counted. Read-only: it changes nothing.';
 
 export const READ_TASK_DESCRIPTION =
-  'Read one task board card whole: its fields, the cards it waits on with their statuses, its checklist with stepIds, its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.';
+  "Read one task board card whole: its fields, its acceptance checks and high-risk mark with the latest run of its checks (each command, its result, and the end of a failing one's output), the cards it waits on with their statuses, its checklist with stepIds, its notes and its history. A card you cannot see (read_board says which) answers Card not found. Use the version it shows when you edit the notes with update_task. Read-only: it changes nothing.";
 
 const boardInput = {
   projectId: z
@@ -56,9 +56,17 @@ const boardText = (board: AgentBoard): string => {
   ].join('\n');
 };
 
+// "created as queued", "queued to inProgress", or "noted on queued" for a line that moved nothing.
+const historyMove = (event: AgentTaskDetail['history'][number]): string => {
+  if (event.fromStatus === null) return `created as ${event.toStatus}`;
+  if (event.fromStatus === event.toStatus) return `noted on ${event.toStatus}`;
+  return `${event.fromStatus} to ${event.toStatus}`;
+};
+
 const detailText = ({ task, dependencies, todos, history }: AgentTaskDetail): string =>
   [
     ...cardHeader(task),
+    ...checksText(task),
     `Waits on: ${dependencies.length === 0 ? 'nothing' : dependencies.map((dep) => `${refText(dep)}${dep.title === null ? '' : ` "${dep.title}"`}`).join(', ')}`,
     '',
     'Checklist:',
@@ -69,7 +77,7 @@ const detailText = ({ task, dependencies, todos, history }: AgentTaskDetail): st
     'History:',
     ...history.map(
       (event) =>
-        `- ${event.at} ${event.fromStatus === null ? 'created as' : `${event.fromStatus} to`} ${event.toStatus} by ${event.actorName ?? event.actorKind}${event.note === null ? '' : `: ${event.note}`}`,
+        `- ${event.at} ${historyMove(event)} by ${event.actorName ?? event.actorKind}${event.note === null ? '' : `: ${event.note}`}`,
     ),
     '',
     'Notes:',

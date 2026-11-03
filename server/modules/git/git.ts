@@ -1,4 +1,5 @@
-import { lstat } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { GitError } from './errors';
 
@@ -8,7 +9,8 @@ import { GitError } from './errors';
  * what is logged when it fails. Four operations: init a repository in a directory that exists,
  * clone a GitHub repository into a directory that does not, and two local reads of a workspace:
  * the commit its main branch points at (mainTip), and the paths that differ between two commits
- * (changedPaths). Each is an argv array handed to Bun.spawn, never a shell, so no input is ever
+ * (changedPaths); and the tree of the workspace as it is on disk (workingTree), which writes only
+ * into a scratch directory of its own. Each is an argv array handed to Bun.spawn, never a shell, so no input is ever
  * parsed as a command line.
  *
  * What a clone is allowed to do is fixed here and nothing a caller passes can change it:
@@ -38,6 +40,18 @@ import { GitError } from './errors';
  *    short and marked incomplete past that), and it is parsed (a sha, a NUL-separated path list),
  *    never handed on as text. A failure logs git's message and throws a GitError with fixed
  *    text.
+ *
+ * What naming the working tree is allowed to do (workingTree, the tree an acceptance check run
+ * checked), on top of a read's limits:
+ *  - Nothing in the workspace is written, its .git included: git runs against a scratch repository
+ *    (GIT_DIR) with a scratch index (GIT_INDEX_FILE) and stores every object it hashes there, and
+ *    reads the workspace's own objects as an alternate. The worker's index and branch are untouched.
+ *  - The workspace's .git/config is never read, since the scratch repository's config is the one in
+ *    force, and it is empty: a clean or smudge filter, fsmonitor or hook the workspace's config
+ *    names (which its agent can write) never runs here. The workspace's .gitignore files and
+ *    .git/info/exclude still decide what is left out.
+ *  - The tree is HEAD's tree with every change on disk added (`add -A`, untracked files included,
+ *    ignored ones not), so the same files always name the same tree.
  *
  * The address is the caller's to validate: this module does not check that it names a GitHub
  * repository (shared/validation/Project.ts does that for projects).
@@ -91,6 +105,9 @@ export interface Git {
   // listed as both their old and new path; capped (4 MiB of output, 20,000 paths), and `complete`
   // is false when the list was cut short
   changedPaths: (directory: string, from: string, to: string) => Promise<ChangedPaths>;
+  // the tree sha of the workspace as it is on disk: HEAD's tree (or none, before the first commit)
+  // with every change added, untracked files included and ignored ones not
+  workingTree: (directory: string) => Promise<string>;
 }
 
 export interface ChangedPaths {
@@ -349,6 +366,64 @@ const changedPaths = async (directory: string, from: string, to: string): Promis
   return { paths: paths.slice(0, DIFF_MAX_PATHS), complete };
 };
 
+// Hashing a whole workspace's files can take a while on a big tree; past this it is killed.
+const TREE_TIMEOUT_MS = 60_000;
+
+const workingTree = async (directory: string): Promise<string> => {
+  const gitDir = await ownGitDir(directory);
+  const head = await readLine(directory, gitDir, [
+    'rev-parse',
+    '--verify',
+    '--quiet',
+    'HEAD^{tree}',
+  ]);
+  if (head !== null && !isSha(head)) throw new GitError(READ_FAILED, 'readFailed');
+  const scratch = await mkdtemp(join(tmpdir(), 'tree-'));
+  try {
+    // the least a directory needs to be a repository git will run against
+    const scratchGit = join(scratch, 'git');
+    await mkdir(join(scratchGit, 'objects'), { recursive: true });
+    await mkdir(join(scratchGit, 'refs'));
+    await writeFile(join(scratchGit, 'HEAD'), 'ref: refs/heads/main\n');
+    const env = {
+      ...baseEnv({}),
+      GIT_ALLOW_PROTOCOL: '',
+      GIT_NO_LAZY_FETCH: '1',
+      GIT_DIR: scratchGit,
+      GIT_WORK_TREE: resolve(directory),
+      GIT_INDEX_FILE: join(scratch, 'index'),
+      GIT_ALTERNATE_OBJECT_DIRECTORIES: join(gitDir, 'objects'),
+      ...configEnv([
+        ['core.excludesFile', join(gitDir, 'info', 'exclude')],
+        ['core.fsmonitor', 'false'],
+        ['core.hooksPath', '/dev/null'],
+      ]),
+    };
+    const step = async (args: Array<string>, stdoutCap?: number): Promise<GitResult> => {
+      const result = await run({
+        args,
+        cwd: directory,
+        env,
+        timeoutMs: TREE_TIMEOUT_MS,
+        ...(stdoutCap === undefined ? {} : { stdoutCap }),
+      });
+      if (!result.ok) {
+        const why = result.timedOut ? 'timed out' : result.stderr.trim();
+        console.error(`git ${args[0] ?? ''} of the working tree in ${directory} failed: ${why}`);
+        throw new GitError(READ_FAILED, 'readFailed');
+      }
+      return result;
+    };
+    if (head !== null) await step(['read-tree', head]);
+    await step(['add', '--all', '--', '.']);
+    const tree = (await step(['write-tree'], SMALL_READ_BYTES)).stdout.toString('utf8').trim();
+    if (!isSha(tree)) throw new GitError(READ_FAILED, 'readFailed');
+    return tree;
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+};
+
 const CLONE_FAILED =
   'Could not clone that repository. Check the address, and that the server token can read it.';
 
@@ -390,7 +465,7 @@ export const createGit = (options: GitOptions = {}): Git => {
     throw new GitError(CLONE_FAILED, 'cloneFailed');
   };
 
-  return { init, clone, mainTip, changedPaths };
+  return { init, clone, mainTip, changedPaths, workingTree };
 };
 
 // What the hub runs. Built with no options: https only, github.com only.

@@ -14,7 +14,7 @@ The order of the flow, used by the dependency gate: backlog < queued < inProgres
 inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
 dependency.
 
-## Tables (migrations 52, 54, 62 and 64)
+## Tables (migrations 52, 54, 62, 64 and 66)
 
 All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
 keys, as in migration 50.
@@ -52,7 +52,22 @@ array, default `[]`), `budgetMinutes` and `budgetCostUsd` (null, not negative).
 - `queueWhenReady` (bool, default false, backlog cards only; migration 64): a card a committed plan
   made with dependencies, which the hub moves to queued when the last of its dependencies reaches
   the dependency gate; any status change clears it
+- `highRisk` (bool, default false) and `highRiskReason` (text, null unless high-risk; migration
+  66): a passing check run on a high-risk card still waits on the owner's approval. A plan's commit
+  sets it on a card that carries out an R5 item; a lead of the assignee or the owner changes it
 - `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
+
+**taskChecks** (migration 66): `id`, `userId`, `taskId` (CASCADE), `kind` (`command` | `human`),
+`run` (the command, for a command check), `what` (what the owner looks at, for a human one),
+`setByKind` (`owner` | `agent` | `hub`), `setByAgentId` (null, SET NULL), `version`, `createdAt`,
+`updatedAt`. In id order, the card's acceptance checks.
+
+**checkRuns** (migration 66): `id`, `userId`, `taskId` (CASCADE), `sessionId` (the assignee's
+session the card goes back to on a failure; null, SET NULL), `tree` (the git tree sha of the
+workspace the run checked, null until named), `status` (`running` | `pass` | `fail` | `error`),
+`results` (JSON array, one per command check: `checkId`, `run`, `exitCode`, `signal`, `timedOut`,
+`durationMs`, `tail`, the last 4000 characters of its merged stdout and stderr), `error` (why it
+could not run, for an error only), `startedAt`, `finishedAt` (null while running).
 
 **taskDependencies**: `taskId`, `dependsOnId`, `userId`, primary key on both ids, and a check
 that they differ. The module refuses a cycle.
@@ -83,13 +98,22 @@ handling parked cards).
   board. `none` means only cards with no project. Each task carries `dependsOn: number[]`,
   `assignedAgent: { id, name } | null`, and `blockedByActor: { kind: 'owner' | 'agent' | 'hub',
 agentId, name } | null`: who made the latest move into blocked, set only while the card is
-  blocked. Cards are shown by `#id`; there is no per-project key in v1.
+  blocked. Each also carries `highRisk`, `highRiskReason`, `checks` (its taskChecks: `id`, `kind`,
+  `run`, `what`, `setByKind`, `setByAgentId`, `version`) and `latestRun` (its latest checkRuns row,
+  `id`, `status`, `tree`, `results`, `error`, `startedAt`, `finishedAt`, or null). Cards are shown by
+  `#id`; there is no per-project key in v1.
 - `GET /board/waiting` returns `TaskView[]` for every card blocked with `blockedBy: patrick`, for
   the Inbox and its count; the `task` frames keep it live.
 - `GET /tasks/:id/history` returns `TaskEvent[]`, oldest first, with the actor's name resolved.
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
-  projectId, planId, assignedAgentId, exitTest, links, dependsOn, trigger. It returns the task.
+  projectId, planId, assignedAgentId, exitTest, links, dependsOn, trigger, checks, highRisk,
+  highRiskReason. It returns the task. `checks` is the whole list, replacing it (`[]` removes
+  them), each `{ command }` or `{ human }`, up to 20 of 1 to 4000 characters; the card's `exitTest`
+  becomes the hub's rendering of them (`- run: <command>` and `- look: <what>`, one a line), and an
+  `exitTest` sent for a card that has checks (or gets them in the same request) is a 400.
+  `highRiskReason` goes only with `highRisk: true` (400 otherwise). Each change to checks or risk
+  writes a history line that moves nothing (`fromStatus` equals `toStatus`).
   `trigger` is null (clears it) or one of `{ kind: 'text', text }`, `{ kind: 'cardDone', taskId,
 text? }`, `{ kind: 'date', at, text? }` (`at` an ISO time with its zone) and
   `{ kind: 'fileChange', path, text? }` (`path` relative to the repository root: a file, a folder,
@@ -144,6 +168,33 @@ one of these holds:
   owner's move; no agent rule above applies to it.
 - **Start is accept only:** for every agent, queued → inProgress happens only through
   `accept_task`; a lead or grant holder cannot start work on another agent's behalf.
+- **Acceptance checks gate done:** an agent's move to done of a card with checks, allowed by the
+  rules above, does not reach done, whoever the agent is. The card moves to needsReview (history
+  note "Acceptance checks running…") and the hub starts a run of its command checks; a move to done
+  while one is running is refused (409). The owner's moves are never gated.
+
+**Acceptance check runs**
+
+- **Running:** at most two runs at once across the hub. A run names the workspace's tree first
+  (HEAD's tree plus every change on disk, untracked files included and ignored ones not, hashed
+  into a scratch repository so the worker's index and `.git` are untouched), then runs every
+  command check in order with `sh -c` in the agents' bubblewrap sandbox, with no network, the
+  project read-only, an environment of PATH, HOME and LANG only, a fresh HOME and /tmp, and a
+  10-minute limit after which it is killed; then names the tree again. A run left `running` by a
+  restart runs again at boot.
+- **Settling:** the result is recorded, and if the run is still the card's latest and the card is
+  still in needsReview, the hub moves it: every command passed on an unchanged tree with no human
+  check and not high-risk → done; every command passed but the tree changed meanwhile → inProgress
+  (done is refused for a tree no run passed); every command passed and a human check or high risk
+  remains → blocked, `blockedBy: patrick`, the reason listing the looks and the passing run; a
+  command failed → inProgress, the history note naming the failing check with its output tail; the
+  run could not run (no ready workspace, no readable repository) → blocked, `blockedBy: lead`.
+- **Back to work:** a move back to inProgress hands the card to the run's session when it still
+  runs the assignee (`acceptedSessionId`), and that session is sent a hub message saying what
+  failed, watching the card or not, instead of its watcher line.
+- **The owner's approval:** the owner moving such a blocked card to inProgress with `decision:
+  approved` moves it to done instead; a rejection moves it to inProgress, handed back to the run's
+  session, which is woken with the answer as for any wait on the owner.
 
 **Side effects**
 
@@ -174,10 +225,10 @@ one of these holds:
 | tool                | does                                                                                                             |
 | ------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see. |
-| `read_task`         | One card in full: deps with their status, todos, notes, history                                                  |
+| `read_task`         | One card in full: checks, risk and latest run, deps with their status, todos, notes, history                     |
 | `accept_task`       | The accept move above                                                                                            |
-| `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles)                              |
-| `update_task`       | Fields (trigger included, all four kinds), plus todo add, tick and reorder                                       |
+| `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles); done on a carded card runs it |
+| `update_task`       | Fields (trigger included, all four kinds; checks and highRisk as a lead only), plus todo add, tick and reorder   |
 | `create_task`       | A new card (backlog by default)                                                                                  |
 | `create_plan`       | A light plan row                                                                                                 |
 | `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                       |
@@ -186,6 +237,10 @@ Tools act as the caller (`HubContext`). A version is not required from agents, a
 the latest row inside the locked write, with one exception: `update_task` with `notes` requires the
 version the agent last read, and a mismatch is refused with the current row, so neither writer
 silently overwrites the other's notes.
+
+**Checks and risk.** A card's `checks`, `highRisk` and `highRiskReason` decide what proves it done,
+so an agent changes them only as a lead of its assignee: never the assignee, the creator or a grant
+holder.
 
 **Assignee and dependencies.** These two fields decide who may move a card and when, so an agent
 changes them only as a lead: `assignedAgentId` only when its delegate reach covers both the current
