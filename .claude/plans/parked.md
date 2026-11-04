@@ -415,13 +415,32 @@
 
 - **What** — `PATCH /api/v1/settings` (`server/transport/http/settings.ts`) lets any signed-in user
   change the settings every agent and every user runs under: the width limit, the tool timeout, the
-  nudges and the stall watchdog.
+  nudges and the stall watchdog. The services routes (`server/transport/http/services.ts`) are the
+  same: any signed-in user may switch a service on or off, change its allowed versions and the idle
+  timeout, and start, stop or wipe any instance, a wipe deleting that instance's data.
 - **Why deferred** — The hub has one user, its owner (see "Auth is a stub"), so the caller and the
   owner are the same person; a role model does not exist to check against.
 - **Cost later** — With a second user, that user can raise the width limit (more agents on the
   owner's subscription at once) or switch the stall watchdog off for everyone. The fix is one check
   in the route (an owner or admin role on the user) and a 403; the module needs no change.
 - **Trigger** — A second user, the auth stub being replaced, or roles being added.
+
+## Deleting a project leaves its service containers
+
+- **What** — Deleting a project deletes its `serviceInstances` rows (migration 72, ON DELETE
+  CASCADE), but its Postgres and Dragonfly containers and their data volumes stay in the services
+  daemon. The hub's start logs them as containers with no instance row and leaves them
+  (`server/modules/services/instances.ts` reconcile).
+- **Why deferred** — Nothing attaches a service to a project yet: attachments, which own a
+  project's instances and its user and databases on a shared one, are build-order phase 3
+  (`docs/services.md`). Removing a project's instances belongs with detaching, where the hub also
+  drops the project's MySQL user and databases (`deprovision`), and building it before attachments
+  exist would guess their shape.
+- **Cost later** — Each deleted project that had services keeps a stopped container and its volume
+  on the daemon's disk, and the memory of any that were running until the daemon restarts. The fix
+  is a project-delete step that wipes the project's instances and deprovisions it from shared ones
+  before the rows go, plus a reconcile that removes labelled containers with no row.
+- **Trigger** — Phase 3's attachments, or the first project deleted with a service attached.
 
 ## The top bar scrolls sideways on a phone
 
