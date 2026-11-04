@@ -95,7 +95,8 @@ describe('envNameRefusal', () => {
     ['', 'envNameInvalid'],
     ['A'.repeat(129), 'envNameInvalid'],
   ])('%p', (name, code) => {
-    expect(envNameRefusal(name, taken, 'Shop')?.code ?? null).toBe(code);
+    const got: string | null = envNameRefusal(name, taken, 'Shop')?.code ?? null;
+    expect(got).toBe(code);
   });
 });
 

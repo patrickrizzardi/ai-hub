@@ -94,9 +94,6 @@ const passwordOf = async (attachmentId: number): Promise<string> => {
   return found.get(row.secretId) ?? '';
 };
 
-const portOf = async (instanceId: number): Promise<number> =>
-  (await m.Instance.findByPk(instanceId))?.port ?? 0;
-
 beforeAll(async () => {
   db = await startScratchDatabase();
   fake = await startFakeDaemon();
@@ -513,10 +510,11 @@ describe('projectRuntimeEnv', () => {
     ]).toEqual([[`project:${shop}:session:s-1`], [`project:${shop}:session:s-1`]]);
     sandbox.release();
     expect(w.instances.leaseHolders(pg.instance.id)).toEqual([]);
-    expect({
+    const shown: Record<string, string | undefined> = {
       ...sandbox.env,
       REDIS_URL: sandbox.env['REDIS_URL']?.replace(/:[^:@]+@/, ':pw@'),
-    }).toEqual({
+    };
+    expect(shown).toEqual({
       DB_HOST: '127.0.0.1',
       DB_PORT: '5432',
       DB_USER: `hub_p${shop}`,
