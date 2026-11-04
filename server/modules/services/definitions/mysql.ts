@@ -29,6 +29,11 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
  * works either way. So clientTls says which versions need it, and the hub's admin connection uses
  * it too. The server's certificate is the self-signed one it makes on first start, so it is not
  * verified: the connection runs on the services network, which only the hub and the daemon join.
+ *
+ * The oldest server this works with is 5.7.6, which brought CREATE USER IF NOT EXISTS and ALTER USER
+ * ... IDENTIFIED BY; an allowed version is a free-form tag, so an older one fails its provisioning.
+ * A read's own time limit (max_execution_time) came in 5.7.8 and is set only on a server that has
+ * it; an older server's reads are bounded by the connection's deadline alone.
  */
 
 const ADMIN_USER = 'root';
@@ -71,6 +76,15 @@ export const databasesToDrop = (
 
 const clientTls = (version: string): boolean => !version.startsWith('5.');
 
+// Whether the server (its VERSION(), `5.7.44` or `8.4.3-log`) has max_execution_time, from 5.7.8; a
+// version that does not read as one is taken to lack it, since the connection's deadline still holds.
+export const capsReadTime = (serverVersion: string): boolean => {
+  const parts = /^(\d+)\.(\d+)\.(\d+)/.exec(serverVersion);
+  if (parts === null) return false;
+  const [major, minor, patch] = parts.slice(1).map(Number) as [number, number, number];
+  return major > 5 || (major === 5 && (minor > 7 || (minor === 7 && patch >= 8)));
+};
+
 // matched here rather than with LIKE, whose `_` and escapes would need getting right twice
 const schemata = async (sql: SQL): Promise<Array<string>> =>
   (
@@ -102,7 +116,10 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
     // a statement waits at most this long for a table or metadata lock (a client holding one on a
     // database being dropped), and a read runs at most the work's whole deadline
     await sql.unsafe(`SET SESSION lock_wait_timeout = ${ADMIN_LOCK_WAIT_SECONDS}`);
-    await sql.unsafe(`SET SESSION max_execution_time = ${ADMIN_WORK_MS}`);
+    const [server] = await sql<Array<{ version: string }>>`SELECT VERSION() AS version`;
+    if (capsReadTime(server?.version ?? '')) {
+      await sql.unsafe(`SET SESSION max_execution_time = ${ADMIN_WORK_MS}`);
+    }
     return work(sql);
   };
   try {

@@ -5,7 +5,12 @@ import { serverConfig, withAdmin } from '../database/admin';
 import { generatePassword, passwordLiteral } from '../modules/services/definition';
 import type { AdminTarget, ProjectGrant } from '../modules/services/definition';
 import { dragonfly } from '../modules/services/definitions/dragonfly';
-import { databasesToDrop, mysql, namesCollide } from '../modules/services/definitions/mysql';
+import {
+  capsReadTime,
+  databasesToDrop,
+  mysql,
+  namesCollide,
+} from '../modules/services/definitions/mysql';
 import { postgres, scramVerifier } from '../modules/services/definitions/postgres';
 import { scratchName } from './template-database';
 
@@ -258,6 +263,21 @@ describe("MySQL's names on a shared server", () => {
     ['a', 'b', false],
   ])('%p and %p collide: %p', (a, b, collide) => {
     expect(namesCollide(a, b)).toBe(collide);
+  });
+
+  // High tier (a version parser). Bug caught: a 5.7 server older than 5.7.8 (an allowed version is a
+  // free-form tag) having every admin connection refused on the unknown max_execution_time, or a
+  // server that has it running the admin's reads with no time limit of their own.
+  test.each([
+    ['5.7.7', false],
+    ['5.7.8', true],
+    ['5.7.44-log', true],
+    ['5.6.51', false],
+    ['8.0.0', true],
+    ['9.7.0', true],
+    ['not a version', false],
+  ])('MySQL %p caps a read: %p', (version, caps) => {
+    expect(capsReadTime(version)).toBe(caps);
   });
 
   // High tier (data loss). Bug caught: a deprovision that drops another project's database because
