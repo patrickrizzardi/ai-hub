@@ -19,8 +19,7 @@ import { API_VERSION } from '../modules/services/daemon';
  * body of a pull (`pullBody`, which adds no image), the paths it never answers (`hang`), the paths
  * it answers only after a wait, doing what they ask once it is over (`delay`, a daemon slow to
  * create a container), and the paths it refuses with a status and message (`fail`). A daemon that
- * does not
- * answer at all is a client pointed at a socket nobody listens on. `calls` records each request's
+ * does not answer at all is a client pointed at a socket nobody listens on. `calls` records each request's
  * method and path, without the version prefix, and each container keeps the whole body it was
  * created with.
  */

@@ -10,8 +10,8 @@
  * instance, checking again under its lock with stillDue, which turns false once a lease is taken or
  * a timer is started or cancelled after this one ran out: a stop that waited for the lock behind a
  * start that armed a fresh timer is not that timer's to make). A new lease cancels the timer. A
- * timeout of 0 starts no
- * timer, and a timeout that cannot be read is logged and taken as defaultMinutes, so arming a timer
+ * timeout of 0 starts no timer, and a timeout that cannot be read is logged and taken as
+ * defaultMinutes, so arming a timer
  * never fails the start that asked for it. Every change to an instance's leases or timer calls
  * onChange, so its row can be pushed. After close, nothing starts a timer again.
  */

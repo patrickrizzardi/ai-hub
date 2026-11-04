@@ -30,8 +30,9 @@ import type { InstanceEvent } from './state';
  * within startTimeoutMs (60 s). Two callers at once share one start. A failed start leaves the
  * instance failed with the reason and the container's last log lines, both scrubbed of its admin
  * password (containers.ts instanceRedactor), stops the container so its restart policy does not
- * loop it, and throws ServiceStartError carrying those lines; its lock is released either way, at
- * most one daemon call after the deadline. A start of a service switched off, or of a version no
+ * loop it, and throws ServiceStartError carrying those lines; its lock is released either way, once
+ * the call in flight when the deadline passed has finished (each daemon call is bounded) and the
+ * failure path has done its own bounded calls. A start of a service switched off, or of a version no
  * longer allowed, is refused before anything changes.
  *
  * A running instance whose container restarted without the hub (a daemon restart, the restart

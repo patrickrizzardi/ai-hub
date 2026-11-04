@@ -58,17 +58,38 @@
 ## A confined agent has only the tools the image ships
 
 - **What** — The agent sandbox mounts the system folders read-only, so an agent runs what the server
-  image ships: `bun`, a Bun-backed `node`, `git` and `curl`. There is no npm, Python, make, gcc or
-  Docker, and a project has no way to declare the tools it needs.
-- **Why deferred** — The owner accepts the image's toolset for now. A per-project install cannot run
-  inside the sandbox (everything outside the project folder is read-only there), so it would have to
-  run before the sandbox starts, and run from a repository's own config that is that repository's
-  code running unconfined.
+  image ships: `bun`, a Bun-backed `node`, `git` and `curl`. There is no npm, Python, Rust, Go, make,
+  gcc, ssh or Docker, and a project has no way to declare the tools it needs. Agents get no Docker
+  by design: the hub runs a project's databases and caches for it (docs/services.md).
+- **Direction (decided, not built)** — A Toolchains feature, a sibling of Services and not a kind of
+  service (a toolchain is a program the agent runs, with nothing to start or provision). Same
+  pattern: a catalog of definitions in code, one file per toolchain (Node, Rust, Python, Go first),
+  versions the owner allows in Settings and projects pick, side by side. The hub downloads the
+  official release on first use, outside the sandbox, checks its checksum (an unverifiable download
+  refuses to install) and unpacks it into a cache volume; the sandbox mounts the chosen folders
+  read-only and puts them on PATH. Build output (`target/`, `node_modules`, the cargo registry) stays
+  in the writable project folder or a per-project cache. Installs go through the egress proxy over
+  HTTPS. It touches code the hub downloads and then executes, so it plans at the OPORD tier. The
+  Settings page needs approved mockups first. Required on that page: a locked group "Built into the
+  image" with Bun (switch locked on, the image's version, "Ships with the image, so it's always
+  on"), git ("We suggest you use our git tools rather than git in bash. They have more control for
+  agents."; in the shell git is read-only in practice, since the hub owns the repository, so commits,
+  branches, pushes, PRs and CI go through the hub's git tools) and curl; the Node row says the
+  image's own `node` is a Bun-backed shim and that Node added here is the real thing. Agents' tool
+  descriptions should also steer them to the hub's git tools when this lands.
+- **ssh** — The client is a tool in the same catalog, but the network is the blocker: the sandbox's
+  proxy tunnels only to ports 443 and 80. ssh needs a per-project outbound allow-list of exact
+  host:port pairs (the address checks still apply, private ranges stay blocked) with a ProxyCommand
+  over the proxy, and a write-only ssh key secret kind for dev and test only (an agent holding a key
+  can act on that server). Off by default; GitHub needs none of it.
+- **Why deferred** — The owner accepts the image's toolset until Services lands. A per-project
+  install cannot run inside the sandbox (everything outside the project folder is read-only there),
+  and installing from a repository's own config would be that repository's code running unconfined.
 - **Cost later** — A project that needs another toolchain cannot run until the image changes for
-  every project. Giving agents Docker would need a separate locked-down daemon of their own, because
-  mounting the host's socket is root on the machine and ends the isolation.
-- **Trigger** — The first project that needs a tool the image lacks, or the first agent that needs
-  containers.
+  every project. Baking toolchains into the image is the stopgap: one version of each, a rebuild and
+  restart for every change, every project carrying every toolchain.
+- **Trigger** — Services phase 5 landing (the owner asked for the main toolchains to be built right
+  after it), or earlier the first project that needs a tool the image lacks.
 
 ## A glob rule touched by a subagent reaches only the subagent
 
@@ -138,6 +159,42 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   owner wants, and that WebFetch to a public page works; (2) a session install or clone the owner
   calls slow; (3) the first IPv6 network on a stack; (4) a slot leak seen in a long session; (5)
   memory pressure with many sessions running, or the next Dockerfile edit.
+
+## A daemon call the hub gave up on can still be carried out
+
+- **What** — Every call to the services daemon is bounded (30 s; a stop gets its grace plus 30 s).
+  When the client's timeout fires on `createContainer` or `startContainer`, the daemon may still
+  finish the request. The failed start's stop then finds nothing running, and the daemon completes
+  the start: a running `unless-stopped` container behind a `failed` row, with no idle timer
+  (`server/modules/services/start.ts`, `daemon.ts`). Found by the round-3 lifecycle review; the same
+  class as the deadline leak that round fixed, in the case the abort signal cannot reach.
+- **Why deferred** — It needs a daemon that takes over 30 s to start one container, which the spike
+  never saw (Postgres and Dragonfly 1 to 2 s, MySQL 12 to 20 s cold), and the next hub boot's
+  reconcile adopts the container. A fix that is not itself racy (force-remove after a wait, or poll
+  until the daemon settles) needs the daemon's behaviour under overload measured first.
+- **Cost later** — A stray database container holding memory and a port until someone presses Stop
+  or the hub restarts; no data is lost.
+- **Trigger** — The first observed start timeout in real use, or a periodic reconcile being built
+  (see "Reconcile runs once, at the hub's start").
+
+## Services lifecycle: five small review notes
+
+- **What** — (1) A start whose deadline passes during the inspect, create or start still stores
+  "It was not healthy after N s" (`start.ts`, `phase` starts as `health`); the test asserts that
+  wording. (2) The idle stop checks `stillDue()`, then waits on a database read before it cancels
+  the timer, so a lease taken in that one round trip is not honoured and the holder's next
+  `ensureRunning` restarts the instance (`instances.ts`, `stopLocked`). (3) `close()` during a start
+  in flight makes `failStart` write `failed` and stop a healthy container; `close()` is wired to
+  nothing but tests today (`reconcile.ts`, `services.ts`). (4) `keeper.generations` keeps one number
+  per instance id ever touched (`keeper.ts`). (5) The deadline can hold the instance lock for about
+  130 s: the call in flight plus the failure path's own bounded calls.
+- **Why deferred** — Each is cosmetic, brief, latent or bounded by the number of rows; none loses
+  data or leaves a container unmanaged.
+- **Cost later** — (1) a misleading failure reason; (2) a short outage for a lease holder; (3) a
+  wrong `failed` row on shutdown once `close()` is wired; (4) a few bytes per instance; (5) a slow
+  Stop or Wipe behind a stuck start.
+- **Trigger** — (3) wiring `close()` into the hub's shutdown; (1) and (5) the next edit of
+  `start.ts`; (2) and (4) the next edit of `keeper.ts`.
 
 ## A clone has no size limit
 
