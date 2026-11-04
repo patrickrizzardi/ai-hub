@@ -7,7 +7,10 @@
  * lease ends (released or expired), onLeasesGone runs, and instances.ts starts the idle timer if the
  * instance is running (startIdle). startIdle, for an instance no lease holds, starts its timer for
  * the idle timeout; when it runs out with still no lease, onIdle runs (instances.ts stops the
- * instance, checking again under its lock). A new lease cancels the timer. A timeout of 0 starts no
+ * instance, checking again under its lock with stillDue, which turns false once a lease is taken or
+ * a timer is started or cancelled after this one ran out: a stop that waited for the lock behind a
+ * start that armed a fresh timer is not that timer's to make). A new lease cancels the timer. A
+ * timeout of 0 starts no
  * timer, and a timeout that cannot be read is logged and taken as defaultMinutes, so arming a timer
  * never fails the start that asked for it. Every change to an instance's leases or timer calls
  * onChange, so its row can be pushed. After close, nothing starts a timer again.
@@ -42,7 +45,8 @@ export interface KeeperOptions {
   idleMinutes: () => Promise<number>;
   // the timeout used when idleMinutes throws
   defaultMinutes: number;
-  onIdle: (instanceId: number) => void;
+  // stillDue: no lease, and no timer started or cancelled since this one ran out
+  onIdle: (instanceId: number, stillDue: () => boolean) => void;
   // the last lease on the instance has ended
   onLeasesGone: (instanceId: number) => void;
   onChange: (instanceId: number) => void;
@@ -65,6 +69,9 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
   const { clock, leaseTtlMs } = options;
   const leases = new Map<string, { instanceId: number; timer: Timer }>();
   const idle = new Map<number, { timer: Timer; stopAt: number }>();
+  // per instance, moved on by every timer started or cancelled, so a timer that ran out can tell
+  // whether one came after it
+  const generations = new Map<number, number>();
   let closed = false;
   // read through a call: a check after an await must see a close that came during it
   const isClosed = (): boolean => closed;
@@ -72,7 +79,10 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
   const count = (instanceId: number): number =>
     [...leases.values()].filter((lease) => lease.instanceId === instanceId).length;
 
+  const generationOf = (instanceId: number): number => generations.get(instanceId) ?? 0;
+
   const cancelIdle = (instanceId: number): void => {
+    generations.set(instanceId, generationOf(instanceId) + 1);
     const found = idle.get(instanceId);
     if (found === undefined) return;
     clock.clearTimeout(found.timer);
@@ -81,6 +91,7 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
 
   const startIdle = async (instanceId: number): Promise<void> => {
     cancelIdle(instanceId);
+    const generation = generationOf(instanceId);
     if (closed || count(instanceId) > 0) return;
     const minutes = await options.idleMinutes().catch((error: unknown) => {
       console.error(
@@ -89,12 +100,15 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
       );
       return options.defaultMinutes;
     });
-    // closed, a lease taken, or another timer started, while the setting was read
-    if (isClosed() || minutes === 0 || count(instanceId) > 0 || idle.has(instanceId)) return;
+    // closed, a lease taken, or another timer started or cancelled, while the setting was read
+    const moved = generationOf(instanceId) !== generation;
+    if (isClosed() || minutes === 0 || count(instanceId) > 0 || moved) return;
     const ms = minutes * 60_000;
     const timer = clock.setTimeout(() => {
       idle.delete(instanceId);
-      if (count(instanceId) === 0) options.onIdle(instanceId);
+      const stillDue = (): boolean =>
+        !isClosed() && count(instanceId) === 0 && generationOf(instanceId) === generation;
+      if (stillDue()) options.onIdle(instanceId, stillDue);
     }, ms);
     idle.set(instanceId, { timer, stopAt: clock.now() + ms });
     options.onChange(instanceId);

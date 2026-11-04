@@ -182,6 +182,7 @@ beforeEach(async () => {
     pullError: null,
     pullBody: null,
     hang: null,
+    delay: null,
     fail: null,
   });
 });
@@ -321,7 +322,8 @@ describe('the one door', () => {
   // High tier (the instance's admin password, untrusted log text reaching storage and every
   // client). Bug caught: a failed start that loses the container's log lines, leaves the row
   // starting, or leaves the container running for its restart policy to loop; or that stores,
-  // pushes or throws a log line carrying the admin password as it is.
+  // pushes or throws a log line carrying the admin password as it is, including when the daemon
+  // fails the inspect that reads the password, so nothing could scrub the lines.
   test('a failed start throws and stores the log lines, scrubbed, and stops the container', async () => {
     const instances = make();
     fake.behaviour.health = 'unhealthy';
@@ -338,6 +340,16 @@ describe('the one door', () => {
     expect(after.state).toBe('failed');
     expect(after.failure).toBe(['Its health check failed', ...scrubbed].join('\n'));
     expect(onlyContainer().status).toBe('exited');
+    fake.behaviour.health = 'healthy';
+    instances.onStarted(async () => {
+      fake.behaviour.fail = { path: /\/json$/, status: 500, message: 'inspect broke' };
+      throw new Error('provisioning failed');
+    });
+    const unread = await errorOf(instances.ensureRunning(instance.id));
+    expect([
+      (unread as { logLines: Array<string> }).logLines,
+      (await instances.find(instance.id)).failure,
+    ]).toEqual([[], 'provisioning failed']);
   });
 
   // High tier. Bug caught: a start that waits forever on a health check that never passes; a failed
@@ -371,7 +383,8 @@ describe('the one door', () => {
 
   // High tier (liveness of the lock every action takes). Bug caught: a daemon call or a start hook
   // that never answers holding the instance's lock forever, so every later start dedups onto the
-  // hung one and no stop gets through; and an answer read whole however large it is.
+  // hung one and no stop gets through; an answer read whole however large it is; a close (the
+  // hub shutting down) leaving an image pull running for up to its ten minutes under the lock.
   test('a hung daemon or hook fails the start in time and frees the lock; answers are capped', async () => {
     const instances = make({ startTimeoutMs: 100, daemon: { callTimeoutMs: 50 } });
     const instance = await instances.findOrCreate(postgres18());
@@ -395,6 +408,45 @@ describe('the one door', () => {
     expect(
       ((await errorOf(small.listContainers('ai-hub.service-instance'))) as Error).message,
     ).toBe("GET /containers/json: the daemon's answer ran past 64 bytes");
+    fake.images.clear();
+    fake.behaviour.hang = /^\/images\/create$/;
+    const pulling = errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => fake.calls.includes('POST /images/create'),
+      (seen) => seen,
+    );
+    instances.close();
+    expect(((await pulling) as Error).message).toBe(
+      'Postgres 18 did not start: The services module has closed',
+    );
+  });
+
+  // High tier (what runs in the daemon after a start has failed). Bug caught: a start whose
+  // deadline passes while a daemon call is in flight carrying on once that call answers (the
+  // create, then a start sent after the failed start's stop), so a container runs under its
+  // restart policy behind a failed row with no idle timer.
+  test('a deadline that passes during the create leaves no container running, and its stop is the last call', async () => {
+    const instances = make({ startTimeoutMs: 50 });
+    const instance = await instances.findOrCreate(postgres18());
+    fake.behaviour.delay = { path: /^\/containers\/create$/, ms: 150 };
+    const error = await errorOf(instances.ensureRunning(instance.id));
+    await eventually(
+      async () => fake.containers.size,
+      (made) => made === 1,
+    );
+    // a start the abandoned work still sent would follow the create's answer at once
+    await Bun.sleep(20);
+    expect([
+      (error as Error).message,
+      onlyContainer().status,
+      fake.calls.at(-1),
+      (await instances.find(instance.id)).state,
+    ]).toEqual([
+      'Postgres 18 did not start: It was not healthy after 0.05 s',
+      'created',
+      `POST /containers/${onlyContainer().name}/stop`,
+      'failed',
+    ]);
   });
 
   // High tier (authorization of what may run). Bug caught: an instance made or started for a
@@ -483,7 +535,8 @@ describe('the one door', () => {
 
 describe('start hooks', () => {
   // High tier. Bug caught: a start hook's failure (a project's user not made) swallowed, so the
-  // instance reads running and the agent's turn runs against a server without its user.
+  // instance reads running and the agent's turn runs against a server without its user; an error
+  // with no message stored as an empty failure, so the failed row says nothing of why.
   test('a hook that throws fails the start', async () => {
     const instances = make();
     instances.onStarted(async () => {
@@ -493,6 +546,13 @@ describe('start hooks', () => {
     const error = await errorOf(instances.ensureRunning(instance.id));
     expect((error as Error).message).toBe('Postgres 18 did not start: provisioning shop failed');
     expect((await instances.find(instance.id)).failure).toBe('provisioning shop failed');
+    const blank = make();
+    blank.onStarted(async () => {
+      throw new Error('');
+    });
+    const shared = await blank.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    await errorOf(blank.ensureRunning(shared.id));
+    expect((await blank.find(shared.id)).failure).toBe('The start failed and gave no reason');
   });
 
   // High tier (the wiped-volume path). Bug caught: the hooks not run on the start after a wipe, so
@@ -637,6 +697,36 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect(onlyContainer().status).toBe('exited');
   });
 
+  // High tier (the idle timer against a start). Bug caught: an idle timer that ran out while a start
+  // held the instance's lock stopping, once the lock was free, the instance that start had just
+  // brought up and armed a fresh timer for (the owner pressing Start as the idle timeout expired).
+  test('an idle stop that waited behind a start leaves the started instance running', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    // the daemon lost the container, so the next start makes a new one, and its image check is slow
+    fake.containers.clear();
+    fake.calls.length = 0;
+    fake.behaviour.delay = { path: /^\/images\//, ms: 50 };
+    const started = instances.ensureRunning(instance.id);
+    await eventually(
+      async () => fake.calls.some((call) => call.startsWith('GET /images/')),
+      (seen) => seen,
+    );
+    // the first start's timer runs out while this start holds the lock
+    clock.advance(30 * 60_000);
+    await started;
+    // queued behind the idle stop, so it runs once that stop has had its turn
+    await instances.start(instance.id).done;
+    const view = await instances.find(instance.id);
+    expect([
+      view.state,
+      view.idleStopAt,
+      fake.calls.filter((call) => call.endsWith('/stop')).length,
+    ]).toEqual(['running', new Date(60 * 60_000).toISOString(), 0]);
+  });
+
   // High tier. Bug caught: the idle timer armed on a failed instance when a lease ends, whose stop
   // half an hour later erases the failed start's log lines; a Stop of a failed instance clearing
   // them before its container has stopped.
@@ -714,7 +804,8 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
   // High tier. Bug caught: a hub restart that leaves rows saying running for containers that are
   // gone, misses a container still running (no idle timer, so it never stops), leaves a container
   // that is up but not healthy yet unmanaged instead of waiting for it, or, with the daemon down,
-  // keeps rows reading running.
+  // keeps rows reading running, or stores (and so answers clients) a failure naming the socket's
+  // file path.
   test('reconcile adopts running containers, waits for unhealthy ones, marks lost ones stopped, and fails all when the daemon is down', async () => {
     const before = make();
     const kept = await before.findOrCreate(postgres18());
@@ -751,12 +842,68 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     );
     expect(back.state).toBe('running');
     const down = make({ socket: '/nowhere/docker.sock' });
-    await down.reconcile();
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await down.reconcile();
+    } finally {
+      logged.mockRestore();
+    }
     const failed = await down.find(kept.id);
-    expect([
-      failed.state,
-      failed.failure?.startsWith('The services daemon did not answer'),
-    ]).toEqual(['failed', true]);
+    expect([failed.state, failed.failure]).toEqual([
+      'failed',
+      'The services daemon did not answer GET /_ping (ENOENT)',
+    ]);
+  });
+
+  // High tier (reconcile's liveness). Bug caught: one row whose inspect the daemon refuses ending
+  // reconcile, so the rows after it are never judged and a running one gets no idle timer.
+  test('reconcile judges every row when one row fails', async () => {
+    const before = make();
+    const first = await before.findOrCreate(postgres18());
+    const second = await before.findOrCreate({ service: 'mysql', version: '9.7', projectId: null });
+    await before.ensureRunning(first.id);
+    await before.ensureRunning(second.id);
+    before.close();
+    const firstName = [...fake.containers.keys()].find((name) =>
+      name.startsWith('hub-svc-postgres-'),
+    );
+    fake.behaviour.fail = {
+      path: new RegExp(`^/containers/${firstName ?? ''}/json$`),
+      status: 500,
+      message: 'inspect broke',
+    };
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const after = make();
+      await after.reconcile();
+      const view = await after.find(second.id);
+      expect([view.state, view.idleStopAt === null, String(logged.mock.calls[0]?.[0])]).toEqual([
+        'running',
+        false,
+        `Services: reconciling instance ${first.id} failed; it is left as it was`,
+      ]);
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  // High tier. Bug caught: the module closing (the hub shutting down) while reconcile waits for
+  // the daemon taken as a daemon that never answered, so every instance that was up is written
+  // failed on the way down.
+  test('a close while reconcile waits for the daemon writes nothing', async () => {
+    const instance = await make().findOrCreate(postgres18());
+    await modules.model.update({ state: 'running' }, { where: { id: instance.id } });
+    const instances = make({ socket: '/nowhere/docker.sock', reconcileRetryMs: [60_000] });
+    const logged = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const reconciled = instances.reconcile();
+      instances.close();
+      await reconciled;
+    } finally {
+      logged.mockRestore();
+    }
+    const view = await instances.find(instance.id);
+    expect([view.state, view.failure]).toEqual(['running', null]);
   });
 
   // High tier. Bug caught: a daemon a moment slower to start than the hub (both start together)

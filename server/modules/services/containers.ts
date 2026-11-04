@@ -33,14 +33,18 @@ export const isUp = (container: ContainerState | null): boolean =>
   container.status === 'running' &&
   (container.health === 'healthy' || container.health === 'none');
 
+// Makes the volume, then the container; throws the signal's reason between and after the two, so
+// a start whose deadline passed makes nothing more.
 export const createServiceContainer = async (
   daemon: Daemon,
   row: ServiceInstance,
   definition: ServiceDefinition,
-  { image, stopTimeoutSeconds }: { image: string; stopTimeoutSeconds: number },
+  options: { image: string; stopTimeoutSeconds: number; signal: AbortSignal },
 ): Promise<void> => {
+  const { image, stopTimeoutSeconds, signal } = options;
   const labels = { [CONTAINER_LABEL]: row.containerKey, 'ai-hub.service': row.service };
   await daemon.createVolume(volumeName(row), labels);
+  signal.throwIfAborted();
   await daemon.createContainer({
     name: containerName(row),
     image,
@@ -53,6 +57,7 @@ export const createServiceContainer = async (
     healthcheck: definition.healthcheck,
     stopTimeoutSeconds,
   });
+  signal.throwIfAborted();
 };
 
 // Waits ms on the clock; rejects with the signal's reason once it aborts.
@@ -99,9 +104,40 @@ export const waitHealthy = async (
 };
 
 /*
+ * What `work` settles to, or the signal's reason as soon as the signal aborts, whether or not work
+ * has noticed; work that ignores the signal is left running. For a start hook, which makes no
+ * daemon call, so nothing it does after the abort reaches the instance's container.
+ */
+export const untilAborted = async <T>(signal: AbortSignal, work: Promise<T>): Promise<T> =>
+  new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason);
+      return;
+    }
+    const onAbort = (): void => {
+      reject(signal.reason);
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    work.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(error);
+      },
+    );
+  });
+
+/*
  * Runs work with a signal that aborts after ms on the clock, or once `closing` aborts (the module
- * closing), and rejects then with expired() (or the closing reason) whether or not work has
- * noticed, so a hung daemon call or start hook never holds an instance's lock past the deadline.
+ * closing), and rejects then with expired() (or the closing reason), whatever work threw on its way
+ * out. It settles only once work has, so what the caller does next (a failed start's stop) is the
+ * last daemon call. Work therefore ends within one bounded step of the abort: it checks the signal
+ * after every daemon call, each of which ends within its own limit (daemon.ts), and races the
+ * signal on anything unbounded (a health poll's sleep, a start hook through untilAborted), so the
+ * lock above it is held at most the deadline plus one daemon call.
  */
 export const withinDeadline = async <T>(
   limit: { clock: Clock; closing: AbortSignal; ms: number; expired: () => Error },
@@ -116,23 +152,16 @@ export const withinDeadline = async <T>(
   const timer = clock.setTimeout(() => {
     controller.abort(limit.expired());
   }, limit.ms);
-  const aborted = new Promise<never>((_, reject) => {
-    controller.signal.addEventListener(
-      'abort',
-      () => {
-        reject(controller.signal.reason);
-      },
-      { once: true },
-    );
-  });
   try {
     if (closing.aborted) onClose();
-    return await Promise.race([work(controller.signal), aborted]);
+    const result = await work(controller.signal);
+    controller.signal.throwIfAborted();
+    return result;
+  } catch (error) {
+    throw controller.signal.aborted ? controller.signal.reason : error;
   } finally {
     clock.clearTimeout(timer);
     closing.removeEventListener('abort', onClose);
-    // anything work left running stops waiting
-    controller.abort(new Error('The start this belonged to is over'));
   }
 };
 
@@ -144,17 +173,23 @@ export const sameStart = (row: ServiceInstance, container: ContainerState): bool
 /*
  * The redactor for an instance's admin password, which lives in its container's environment: every
  * text the hub takes from the container or from a failed start (log lines, a failure's reason)
- * passes through it before it is stored, pushed, answered or logged. None when the container is
- * gone, since then neither its password nor its logs can be read.
+ * passes through it before it is stored, pushed, answered or logged. Null when the password could
+ * not be read (the container is gone, or the daemon did not answer the inspect): then nothing taken
+ * from the container is kept, since nothing could scrub it.
  */
 export const instanceRedactor = (
   definition: ServiceDefinition,
   container: ContainerState | null,
-): Redactor => {
+): Redactor | null => {
   const password = container?.env[definition.adminPasswordEnv] ?? '';
-  return createRedactor(
-    password === '' ? [] : [{ label: `${definition.label} admin password`, value: password }],
-  );
+  if (password === '') return null;
+  return createRedactor([{ label: `${definition.label} admin password`, value: password }]);
+};
+
+// A failure's reason, never empty, so a failed row always says why.
+const reasonOf = (error: unknown): string => {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.trim() === '' ? 'The start failed and gave no reason' : text;
 };
 
 export const adminTargetOf = (
@@ -177,7 +212,9 @@ export const adminTargetOf = (
  * What a failed start leaves to show, and the container stopped so `unless-stopped` does not
  * restart a broken service over and over: why it failed and the container's last LOG_LINES log
  * lines, both scrubbed of the admin password (instanceRedactor). Never throws: a daemon that does
- * not answer leaves no lines.
+ * not answer leaves no lines, and so does a password it could not read, since the lines could not
+ * be scrubbed of it. The reason is the hub's own text (a daemon's refusal, a timeout, a hook's
+ * error), so it is kept either way, scrubbed when the password was read.
  */
 export const stopFailed = async (
   daemon: Daemon,
@@ -187,8 +224,9 @@ export const stopFailed = async (
 ): Promise<{ reason: string; lines: Array<string> }> => {
   const container = await daemon.inspectContainer(name).catch(() => null);
   const redactor = instanceRedactor(definition, container);
-  const reason = redactor.text(error instanceof Error ? error.message : String(error));
-  const lines = redactor.value(await daemon.logsTail(name, LOG_LINES).catch(() => []));
+  const reason = redactor === null ? reasonOf(error) : redactor.text(reasonOf(error));
+  const lines =
+    redactor === null ? [] : redactor.value(await daemon.logsTail(name, LOG_LINES).catch(() => []));
   await daemon.stopContainer(name, FAILED_STOP_SECONDS).catch(() => undefined);
   return { reason, lines };
 };

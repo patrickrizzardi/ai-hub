@@ -61,6 +61,10 @@ const table: Record<InstanceEvent, Partial<Record<ServiceState, ServiceState>>> 
   unreachable: { starting: 'failed', running: 'failed', stopping: 'failed' },
 };
 
+// Stopped or failed: an instance the hub counts as not up, with no start or stop of its under way.
+export const isSettled = (state: ServiceState): boolean =>
+  state === 'stopped' || state === 'failed';
+
 export class InvalidTransition extends ServicesError {
   constructor(message: string) {
     super(message, 'conflict');

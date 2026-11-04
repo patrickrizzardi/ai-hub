@@ -23,7 +23,7 @@ export const serviceInstances = (): Instances => {
 
 /*
  * On the hub's start: adopts the service containers that are running, starts their idle timers,
- * and marks stopped the rows whose containers are gone (instances.ts reconcile). It never stops the
+ * and marks stopped the rows whose containers are gone (reconcile.ts). It never stops the
  * hub: a daemon that does not answer is logged, and its instances read failed until they start.
  */
 export const startServicesReconcile = (): void => {
