@@ -12,6 +12,8 @@ import { createInstances } from '../server/modules/services/instances';
 import { registry } from '../server/modules/services/registry';
 import type { ServiceInstanceView } from '../shared/validation/Services';
 
+// cspell:words nopass REPLICAOF
+
 /*
  * The services' end-to-end proof against a real services-host (compose.yml), not part of
  * `bun run test`. Run it in the server service of a stack whose services-host is up and whose
@@ -22,9 +24,13 @@ import type { ServiceInstanceView } from '../shared/validation/Services';
  *
  * Through the real daemon client and instance lifecycle it starts Postgres 18, MySQL 8.4, MySQL 5.7
  * (side by side) and Dragonfly at once, each with a generated admin password and its sizing flags,
- * with two concurrent callers on the Postgres start; provisions one project's user and database on
- * each, twice, to show the second changes nothing; writes a table (a key in Dragonfly) as the
- * project's user, MySQL 8.4 over TLS and 5.7 without; wipes Postgres, MySQL 8.4 and Dragonfly,
+ * with two concurrent callers on the Postgres start; provisions one project's user (named from the
+ * project id, apart from its database) and database on each, twice, to show the second changes
+ * nothing; writes a table (a key in Dragonfly) as the project's user, MySQL 8.4 over TLS and 5.7
+ * without, and connects to MySQL 8.4 with the exposed URL alone; shows the Dragonfly project user
+ * runs a cache's commands and is refused ACL, CONFIG, DEBUG, REPLICAOF and SHUTDOWN; shows a failing
+ * Postgres statement leaves its text (a password in it) out of the server's log, and whether
+ * Dragonfly's log names its requirepass; wipes Postgres, MySQL 8.4 and Dragonfly,
  * starts them again and provisions again, to show the user and an empty database come back; and
  * stops everything. It leaves nothing behind: the containers, volumes, instance rows, service
  * settings, project and user it made are removed at the end, pass or fail, and it says how many
@@ -140,7 +146,10 @@ const makeInstances = async (projectId: number): Promise<Array<Made>> => {
   for (const request of requests) {
     const instance = await instances.findOrCreate(request);
     const databases = instance.service === 'dragonfly' ? [] : ['smoke_app'];
-    made.push({ instance, grant: { user: 'smoke_app', password: generatePassword(), databases } });
+    made.push({
+      instance,
+      grant: { user: `smoke_p${projectId}`, password: generatePassword(), databases, reserved: [] },
+    });
     log(
       `instance ${instance.id}: ${instance.service} ${instance.version} on port ${instance.port}`,
     );
@@ -199,7 +208,9 @@ const writeAsProject = async ({ instance, grant }: Made): Promise<void> => {
   if (instance.service === 'dragonfly') {
     const client = await dragonflyAs(admin, grant);
     await client.set('smoke', '1');
-    log(`dragonfly as smoke_app: SET smoke, GET smoke -> ${String(await client.get('smoke'))}`);
+    log(
+      `dragonfly as the project user: SET smoke, GET smoke -> ${String(await client.get('smoke'))}`,
+    );
     client.close();
     return;
   }
@@ -208,7 +219,7 @@ const writeAsProject = async ({ instance, grant }: Made): Promise<void> => {
     await sql`CREATE TABLE IF NOT EXISTS t (id int PRIMARY KEY)`;
     const [row] = await sql<Array<{ version: string }>>`SELECT version() AS version`;
     await sql.close();
-    log(`postgres as smoke_app: table made; ${row?.version.split(' on ')[0] ?? ''}`);
+    log(`postgres as the project user: table made; ${row?.version.split(' on ')[0] ?? ''}`);
     return;
   }
   const sql = mysqlAs(admin, grant);
@@ -218,8 +229,94 @@ const writeAsProject = async ({ instance, grant }: Made): Promise<void> => {
                                    WHERE variable_name = 'Ssl_cipher') AS cipher`;
   await sql.close();
   log(
-    `mysql ${instance.version} as smoke_app: table made; server ${row?.version ?? ''}; TLS cipher ${row?.cipher === '' || row?.cipher === null ? 'none' : String(row?.cipher)}`,
+    `mysql ${instance.version} as the project user: table made; server ${row?.version ?? ''}; TLS cipher ${row?.cipher === '' || row?.cipher === null ? 'none' : String(row?.cipher)}`,
   );
+};
+
+const dragonflyCommands = async ({ instance, grant }: Made): Promise<void> => {
+  const client = await dragonflyAs(await instances.adminTarget(instance.id), grant);
+  const answer = async (command: string, args: Array<string>): Promise<string> =>
+    client.send(command, args).then(
+      (value: unknown) => `ok ${JSON.stringify(value)}`,
+      (error: unknown) => `refused (${error instanceof Error ? error.message : String(error)})`,
+    );
+  try {
+    for (const [command, ...args] of [
+      ['SET', 'k', '1'],
+      ['INCR', 'k'],
+      ['EXPIRE', 'k', '60'],
+      ['GET', 'k'],
+      ['SCAN', '0'],
+      ['KEYS', '*'],
+      ['FLUSHDB'],
+      ['FLUSHALL'],
+      ['ACL', 'SETUSER', 'default', 'nopass'],
+      ['ACL', 'WHOAMI'],
+      ['CONFIG', 'SET', 'maxmemory', '1mb'],
+      ['DEBUG', 'SLEEP', '0'],
+      ['REPLICAOF', 'NO', 'ONE'],
+      ['SHUTDOWN', 'NOSAVE'],
+    ] as Array<[string, ...Array<string>]>) {
+      log(
+        `dragonfly as the project user: ${[command, ...args].join(' ')} -> ${await answer(command, args)}`,
+      );
+    }
+  } finally {
+    client.close();
+  }
+  const row = await ServiceInstance.findByPk(instance.id);
+  const name = row === null ? '' : containerName(row);
+  const container = await daemon.inspectContainer(name);
+  const requirepass = container?.env['DFLY_requirepass'] ?? '';
+  const lines = await daemon.logsTail(name, 500);
+  log(
+    `dragonfly log: ${lines.length} lines, requirepass ${requirepass !== '' && lines.some((line) => line.includes(requirepass)) ? 'APPEARS' : 'does not appear'}`,
+  );
+};
+
+const postgresLog = async ({ instance }: Made): Promise<void> => {
+  const admin = await instances.adminTarget(instance.id);
+  const marker = generatePassword();
+  const sql = new SQL({
+    adapter: 'postgres',
+    hostname: admin.host,
+    port: admin.port,
+    username: admin.user,
+    password: admin.password,
+    database: 'postgres',
+    max: 1,
+  });
+  const failed = await sql.unsafe(`ALTER ROLE "smoke_absent" PASSWORD '${marker}'`).then(
+    () => 'ran',
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
+  await sql.close();
+  const row = await ServiceInstance.findByPk(instance.id);
+  const lines = await daemon.logsTail(row === null ? '' : containerName(row), 200);
+  log(
+    `postgres: a failing ALTER ROLE (${failed}); its password ${lines.some((line) => line.includes(marker)) ? 'APPEARS' : 'does not appear'} in the server's last ${lines.length} log lines`,
+  );
+};
+
+const mysqlByUrl = async ({ instance, grant }: Made): Promise<void> => {
+  const admin = await instances.adminTarget(instance.id);
+  const { url } = registry
+    .get('mysql')
+    .exposedValues(
+      { host: admin.host, port: admin.port, version: instance.version },
+      { user: grant.user, password: grant.password, database: grant.databases[0] ?? '' },
+    );
+  const sql = new SQL(url);
+  try {
+    const [row] = await sql<Array<{ cipher: string | null }>>`
+      SELECT (SELECT variable_value FROM performance_schema.session_status
+               WHERE variable_name = 'Ssl_cipher') AS cipher`;
+    log(
+      `mysql ${instance.version} by its exposed URL (${url.replace(grant.password, '***')}): connected, TLS cipher ${row?.cipher === '' || row?.cipher === null ? 'none' : String(row?.cipher)}`,
+    );
+  } finally {
+    await sql.close();
+  }
 };
 
 const wipeAndRestart = async (made: Array<Made>): Promise<void> => {
@@ -242,7 +339,7 @@ const wipeAndRestart = async (made: Array<Made>): Promise<void> => {
       client.close();
     } else {
       log(
-        `after wipe: ${entry.instance.service} ${entry.instance.version} smoke_app tables ${await tableCount(entry)}`,
+        `after wipe: ${entry.instance.service} ${entry.instance.version} project tables ${await tableCount(entry)}`,
       );
     }
   }
@@ -255,6 +352,13 @@ const run = async (): Promise<void> => {
   await startAll(made);
   await provisionTwice('before wipe:', made);
   for (const entry of made) await writeAsProject(entry);
+  for (const entry of made) {
+    if (entry.instance.service === 'dragonfly') await dragonflyCommands(entry);
+    if (entry.instance.service === 'postgres') await postgresLog(entry);
+    if (entry.instance.service === 'mysql' && entry.instance.version === '8.4') {
+      await mysqlByUrl(entry);
+    }
+  }
   await wipeAndRestart(made.filter(({ instance }) => instance.version !== '5.7'));
   for (const { instance } of made) {
     const view = await instances.stop(instance.id).done;

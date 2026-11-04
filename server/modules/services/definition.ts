@@ -24,12 +24,22 @@ export interface AdminTarget {
   version: string;
 }
 
-// A project's user on an instance and the databases it owns. Names are checked by the definition
-// (namePattern) before any statement uses them.
+/*
+ * A project's user on an instance and the databases it owns. Names are checked by the definition
+ * (namePattern) before any statement uses them.
+ *  - user: the project's own name on the instance, unique to it there and never made from a
+ *    database name (the attachments derive it from the project id), since provision brings an
+ *    existing user's password up to date: two projects that reached one name would share a user.
+ *  - reserved: the databases other grants own on the same instance (only a shared-instance service
+ *    has any; the attachments pass the rest none). Provision refuses a database that collides with
+ *    one (namesCollide in definitions/mysql.ts), and deprovision never drops one, nor a scratch
+ *    database of one.
+ */
 export interface ProjectGrant {
   user: string;
   password: string;
   databases: ReadonlyArray<string>;
+  reserved: ReadonlyArray<string>;
 }
 
 // The values a project's environment can take from a service: what a client connects with.
@@ -80,11 +90,12 @@ export interface ServiceDefinition {
   // creates the project's user and databases, or brings them up to date; safe to call any number of
   // times, and called on every start
   provision: (admin: AdminTarget, grant: ProjectGrant) => Promise<ProvisionReport>;
-  // drops the project's databases, its scratch databases and its user; missing ones are skipped
+  // drops the project's databases, its scratch databases and its user; missing ones are skipped,
+  // and so is any database another grant owns (`reserved`)
   deprovision: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
   exposedValues: (
     address: { host: string; port: number; version: string },
-    grant: Omit<ProjectGrant, 'databases'> & { database: string },
+    grant: Pick<ProjectGrant, 'user' | 'password'> & { database: string },
   ) => ExposedValues;
 }
 

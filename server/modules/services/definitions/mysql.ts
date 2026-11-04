@@ -7,6 +7,16 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
  * user whose grants cover only its own databases and its scratch databases named `<database>_*`,
  * which a test suite may create for itself. The official image's root is the admin.
  *
+ * Projects share the server, so their names must not overlap. A scratch grant `shop\_%` would also
+ * cover another project's `shop_test`, so the attachments refuse a database name that collides with
+ * one another grant on the instance owns (namesCollide: equal, or one is the other plus `_` and
+ * more), provision refuses one that collides with `reserved` all the same, and deprovision drops
+ * none of `reserved`, none that extends one of them, and never a system schema. Names that are, or
+ * whose scratch names could be, a system schema (mysql, sys, information_schema and
+ * performance_schema, so information and performance too) are refused outright. A project's user
+ * is named apart from its databases (definition.ts ProjectGrant), so one project's provision never
+ * resets another's password.
+ *
  * MySQL 8 and later authenticate a new user with caching_sha2_password, whose first login fails
  * without TLS (ERR_MYSQL_PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED); 5.7 uses mysql_native_password and
  * works either way. So clientTls says which versions need it, and the hub's admin connection uses
@@ -16,8 +26,41 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
 
 const ADMIN_USER = 'root';
 
-// MySQL's user names stop at 32 characters; the system schemas and the admin are not a project's
-const NAME = /^(?!(?:root|mysql|sys|information_schema|performance_schema)$)[a-z][a-z0-9_]{0,31}$/;
+// MySQL's user names stop at 32 characters; the system schemas, the names whose scratch databases
+// would match one (information_*, performance_*), and the admin are not a project's
+const NAME =
+  /^(?!(?:root|mysql|sys|information_schema|performance_schema|information|performance)$)[a-z][a-z0-9_]{0,31}$/;
+
+const SYSTEM_SCHEMAS = new Set(['mysql', 'sys', 'information_schema', 'performance_schema']);
+
+/*
+ * Whether two database names on one shared instance overlap: equal, or one is the other followed by
+ * `_` and more, so the first one's scratch grant (`<name>\_%`) or its deprovision would reach the
+ * other. The attachments refuse a new name that collides with one already attached to the instance.
+ */
+export const namesCollide = (a: string, b: string): boolean =>
+  a === b || a.startsWith(`${b}_`) || b.startsWith(`${a}_`);
+
+// Whether a database belongs to another grant: one of `reserved`, or a scratch database of one.
+const ownedByOther = (name: string, reserved: ReadonlyArray<string>): boolean =>
+  reserved.some((other) => name === other || name.startsWith(`${other}_`));
+
+/*
+ * The databases deprovision drops for `own` among the schemas the server holds: each of `own` and
+ * each scratch database of one (`<database>_...`), minus what another grant owns and the system
+ * schemas. Pure, so the rule is tested without a server.
+ */
+export const databasesToDrop = (
+  own: ReadonlyArray<string>,
+  existing: ReadonlyArray<string>,
+  reserved: ReadonlyArray<string>,
+): Array<string> =>
+  existing.filter(
+    (name) =>
+      own.some((database) => name === database || name.startsWith(`${database}_`)) &&
+      !ownedByOther(name, reserved) &&
+      !SYSTEM_SCHEMAS.has(name),
+  );
 
 const clientTls = (version: string): boolean => !version.startsWith('5.');
 
@@ -76,6 +119,14 @@ export const mysql: ServiceDefinition = {
 
   provision: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
+    for (const database of grant.databases) {
+      const other = grant.reserved.find((name) => namesCollide(database, name));
+      if (other !== undefined) {
+        throw new Error(
+          `MySQL database "${database}" overlaps "${other}", which another project uses on this server`,
+        );
+      }
+    }
     const password = passwordLiteral(grant.password);
     return withAdmin(admin, async (sql) => {
       const [found] = await sql<
@@ -102,25 +153,28 @@ export const mysql: ServiceDefinition = {
   deprovision: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
     await withAdmin(admin, async (sql) => {
-      for (const database of grant.databases) {
-        const scratch = await sql<Array<{ name: string }>>`
-          SELECT schema_name AS name FROM information_schema.schemata
-           WHERE schema_name LIKE ${`${grantName(database)}\\_%`}`;
-        for (const { name } of scratch) {
-          await sql.unsafe(`DROP DATABASE IF EXISTS \`${name.replaceAll('`', '``')}\``);
-        }
-        await sql.unsafe(`DROP DATABASE IF EXISTS \`${database}\``);
+      // matched here rather than with LIKE, whose `_` and escapes would need getting right twice
+      const existing = await sql<Array<{ name: string }>>`
+        SELECT schema_name AS name FROM information_schema.schemata`;
+      const drop = databasesToDrop(
+        grant.databases,
+        existing.map(({ name }) => name),
+        grant.reserved,
+      );
+      for (const name of drop) {
+        await sql.unsafe(`DROP DATABASE IF EXISTS \`${name.replaceAll('`', '``')}\``);
       }
       await sql.unsafe(`DROP USER IF EXISTS '${grant.user}'@'%'`);
     });
   },
 
-  exposedValues: ({ host, port }, { user, password, database }) => ({
+  // over TLS where the version needs it (clientTls): Bun's client reads `sslmode` from the URL
+  exposedValues: ({ host, port, version }, { user, password, database }) => ({
     host,
     port,
     user,
     password,
     database,
-    url: `mysql://${user}:${password}@${host}:${port}/${database}`,
+    url: `mysql://${user}:${password}@${host}:${port}/${database}${clientTls(version) ? '?sslmode=require' : ''}`,
   }),
 };

@@ -2,12 +2,19 @@ import { RedisClient } from 'bun';
 import { checkNames, passwordLiteral } from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
+// cspell:words nopass REPLICAOF
+
 /*
- * Dragonfly (the Redis protocol), one container per project (instance-per-project), so a FLUSHALL
- * reaches only that project. It has no databases to create: provision makes the project's ACL user,
- * with every command on every key. Dragonfly keeps ACL users in memory only, so the user is gone
- * after every restart, and provision, which runs on every start, makes it again. The admin is the
- * default user with the instance's requirepass.
+ * Dragonfly (the Redis protocol), one container per project (instance-per-project), so nothing a
+ * project's user does reaches another project. It has no databases to create: provision makes the
+ * project's ACL user, with every command on every key except the @admin and @dangerous categories,
+ * so the user cannot change the ACL (and lock the hub out with `ACL SETUSER default nopass`), the
+ * server's configuration, replication or its life (CONFIG, SHUTDOWN, DEBUG, REPLICAOF). @dangerous
+ * also holds KEYS, FLUSHDB and FLUSHALL, so the project's user has none of them (SCAN and DEL
+ * remain; checked against Dragonfly 1.38 by scripts/services-smoke.ts). Dragonfly
+ * keeps ACL users in memory only, so the user is gone after every restart, and provision, which runs
+ * on every start, makes it again (instances.ts runs the start hooks again after a restart the hub
+ * did not make). The admin is the default user with the instance's requirepass.
  *
  * Dragonfly needs 256 MiB of --maxmemory per thread, so the thread count follows the memory.
  */
@@ -80,6 +87,8 @@ export const dragonfly: ServiceDefinition = {
         `>${grant.password}`,
         '~*',
         '+@all',
+        '-@admin',
+        '-@dangerous',
       ]);
       return { userCreated: !existed, databasesCreated: [] };
     });

@@ -1,6 +1,9 @@
 import { SQL } from 'bun';
+import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
 import { checkNames, passwordLiteral } from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
+
+// cspell:words SASLprep
 
 /*
  * Postgres, one container per project (instance-per-project): no project can see another's
@@ -9,13 +12,42 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
  *
  * A project's databases are owned by its role, and CONNECT and TEMPORARY are taken from PUBLIC on
  * each, so a second role on the same instance (none today) would not get in by default.
+ *
+ * The project's password never reaches the server: CREATE ROLE and ALTER ROLE send a SCRAM-SHA-256
+ * verifier computed here (scramVerifier), which the server stores as it is. And the server is
+ * started with log_min_error_statement=panic, so a statement that fails is not written to its log,
+ * whose last lines the hub keeps when a start fails.
  */
 
 const ADMIN_USER = 'postgres';
 
 // Postgres's identifier rules without quoting, short of its 63-byte limit, and none of the names
-// the server reserves for itself
-const NAME = /^(?!pg_)(?!postgres$)[a-z_][a-z0-9_]{0,62}$/;
+// the server reserves for itself: pg_*, its admin, the template databases, and the role names CREATE
+// ROLE refuses (public, none, and the current_user family)
+const NAME =
+  /^(?!pg_)(?!(?:postgres|template0|template1|public|none|current_user|session_user|current_role)$)[a-z_][a-z0-9_]{0,62}$/;
+
+const SCRAM_ITERATIONS = 4096;
+
+/*
+ * The SCRAM-SHA-256 verifier Postgres stores for a password (RFC 5802, RFC 7677):
+ * SCRAM-SHA-256$<iterations>:<salt>$<StoredKey>:<ServerKey>, base64. A password of
+ * generatePassword's alphabet needs no SASLprep. The salt is random unless given (for a test
+ * against a published vector).
+ */
+export const scramVerifier = (
+  password: string,
+  {
+    salt = randomBytes(16),
+    iterations = SCRAM_ITERATIONS,
+  }: { salt?: Buffer; iterations?: number } = {},
+): string => {
+  const salted = pbkdf2Sync(password, salt, iterations, 32, 'sha256');
+  const clientKey = createHmac('sha256', salted).update('Client Key').digest();
+  const storedKey = createHash('sha256').update(clientKey).digest();
+  const serverKey = createHmac('sha256', salted).update('Server Key').digest();
+  return `SCRAM-SHA-256$${iterations}:${salt.toString('base64')}$${storedKey.toString('base64')}:${serverKey.toString('base64')}`;
+};
 
 const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>): Promise<T> => {
   const sql = new SQL({
@@ -64,6 +96,9 @@ export const postgres: ServiceDefinition = {
     `shared_buffers=${Math.max(16, Math.floor(memoryMb / 4))}MB`,
     '-c',
     'max_connections=100',
+    // a failing statement is not logged with its text (it may name a role or a database)
+    '-c',
+    'log_min_error_statement=panic',
   ],
   adminUser: ADMIN_USER,
   adminPasswordEnv: 'POSTGRES_PASSWORD',
@@ -80,7 +115,9 @@ export const postgres: ServiceDefinition = {
 
   provision: async (admin, grant) => {
     checkNames(postgres, [grant.user, ...grant.databases]);
-    const password = passwordLiteral(grant.password);
+    // checked for its alphabet, then sent only as its verifier, which holds no quote
+    passwordLiteral(grant.password);
+    const password = `'${scramVerifier(grant.password)}'`;
     return withAdmin(admin, async (sql) => {
       const [role] = await sql<
         Array<{ found: number }>
