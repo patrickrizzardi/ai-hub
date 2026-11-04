@@ -2480,3 +2480,17 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   paths into a bwrap sandbox like an agent's (`claude/confine.ts`).
 - **Cost later** — A file-trigger read can be pointed at a hub repository.
 - **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers.
+
+## Plain config values imported as secrets are scrubbed from agent output
+
+- **What** — Every project variable is a secret, and the redactor (`server/modules/secrets/redact.ts`)
+  scrubs any value of `REDACT_MIN_LENGTH` (8) characters or more from what agents write. Thrively's
+  `DB_NAME` is `thrively`, so its GitHub URLs reach the owner as
+  `https://github.com/[secret: DB_NAME]-ai/[secret: DB_NAME]/pull/356`. Fix: a project variable is
+  either a secret (redacted, as now) or plain config (not redacted, its value shown on the Secrets
+  page), set per variable on the Secrets page and at .env import; a value that is part of the
+  project's GitHub URL or name is never redacted.
+- **Why deferred** — The owner sequenced it after the git-enforcement plan (2026-11-04).
+- **Cost later** — Links and names in agent replies keep arriving scrubbed for any project whose
+  plain config values are 8 or more characters.
+- **Trigger** — The git-enforcement plan's close, after the git approvals checklist.
