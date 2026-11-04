@@ -7,7 +7,6 @@ import type { RedactionEntry, Redactor } from '../secrets/redact';
 import { projectEnvironment } from '../secrets/store';
 import { withLaunchValues } from '../secrets/userRedactor';
 import { ServicesError } from '../services/errors';
-import { LEASE_HEARTBEAT_MS } from '../services/keeper';
 import { serviceRuntime } from '../services/services';
 import { ServiceStartError } from '../services/startError';
 import { accountForTurn } from '../sessions/account';
@@ -36,8 +35,9 @@ export interface TurnAccess {
  * The services a turn's agent reaches (services/runtimeEnv.ts projectRuntimeEnv, for the sandbox):
  * the variables, the routes that make the variables' 127.0.0.1 ports answer, and the values the
  * turn's redactor scrubs on top of the user's (each password, and each URL that holds one). The
- * turn holds a lease on every instance from here until release, beating it every
- * LEASE_HEARTBEAT_MS; release is the turn's, from its one `finally`, however it ends, and runs once.
+ * turn holds a lease on every instance from the moment projectRuntimeEnv takes it until release,
+ * beaten all the while (services/keeper.ts hold); release is the turn's, from its one `finally`,
+ * however it ends, runs once and never throws.
  */
 export interface TurnServices {
   env: Record<string, string>;
@@ -61,7 +61,12 @@ const startFailure = (error: ServiceStartError): string => {
   const kept: Array<string> = [];
   let length = head.length + intro.length;
   for (const line of error.logLines.toReversed()) {
-    if (length + 1 + line.length > SERVICE_DETAIL_MAX_LENGTH) break;
+    const room = SERVICE_DETAIL_MAX_LENGTH - length - 1;
+    if (line.length > room) {
+      // a newest line too long on its own keeps its end, cut to fit, rather than nothing
+      if (kept.length === 0 && room > 0) kept.unshift(line.slice(line.length - room));
+      break;
+    }
     kept.unshift(line);
     length += 1 + line.length;
   }
@@ -75,18 +80,21 @@ const startFailure = (error: ServiceStartError): string => {
  * fails the turn with kind `service`, its reason and log lines, and the agent never runs; any other
  * refusal of the services module (a service switched off, a password that will not open) fails it
  * the same way with its own message. `scrub` is the turn's redactor as loaded so far, for a message
- * that could hold one of the user's values.
+ * that could hold one of the user's values. `signal` is the turn's Stop (turnControl.ts): it ends
+ * the wait for a start at once, and the abort's reason is thrown for the turn to end as stopped.
  */
 export const turnServices = async (
   projectId: number | null,
   sessionId: string,
-  scrub: (text: string) => string,
+  { scrub, signal }: { scrub: (text: string) => string; signal: AbortSignal },
 ): Promise<TurnServices> => {
   if (projectId === null) return NO_SERVICES;
   if ((await ServiceAttachment.count({ where: { projectId } })) === 0) return NO_SERVICES;
   const runtime = await serviceRuntime()
-    .projectRuntimeEnv(projectId, { consumer: 'sandbox', sessionId })
+    .projectRuntimeEnv(projectId, { consumer: 'sandbox', sessionId, signal })
     .catch((error: unknown) => {
+      // a Stop while the services started: the turn ends as stopped (stopBeforeSpawn.ts)
+      if (signal.aborted) throw signal.reason;
       if (error instanceof ServiceStartError) {
         throw new TurnError(scrub(startFailure(error)), { kind: 'service', cause: error });
       }
@@ -100,23 +108,11 @@ export const turnServices = async (
       }
       throw error;
     });
-  let warned = false;
-  const beat = setInterval(() => {
-    if (runtime.heartbeat() || warned) return;
-    warned = true;
-    console.warn(`Session ${sessionId}: a service lease expired while its turn ran`);
-  }, LEASE_HEARTBEAT_MS);
-  let released = false;
   return {
     env: runtime.env,
     routes: runtime.routes,
     redaction: runtime.secretsForRedaction,
-    release: () => {
-      if (released) return;
-      released = true;
-      clearInterval(beat);
-      runtime.release();
-    },
+    release: runtime.release,
   };
 };
 
@@ -126,11 +122,19 @@ export const turnServices = async (
  * values, with the services' own in front when there are any. The caller releases `services`.
  */
 export const turnProject = async (
-  { userId, sessionId, projectId }: { userId: number; sessionId: string; projectId: number | null },
+  {
+    userId,
+    sessionId,
+    projectId,
+    signal,
+  }: { userId: number; sessionId: string; projectId: number | null; signal: AbortSignal },
   user: { redactor: Redactor; entries: ReadonlyArray<RedactionEntry> },
 ): Promise<{ secrets: Record<string, string>; services: TurnServices; redactor: Redactor }> => {
   const secrets = await turnEnvironment(userId, projectId);
-  const services = await turnServices(projectId, sessionId, user.redactor.text);
+  const services = await turnServices(projectId, sessionId, {
+    scrub: user.redactor.text,
+    signal,
+  });
   return {
     secrets,
     services,

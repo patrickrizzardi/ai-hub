@@ -26,7 +26,8 @@ import { sessionStore } from './sessionStore';
 import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
 import { cliEnv, defaultSettings } from './settings';
-import { accessOf, NO_SERVICES, redactingStore, turnAccount, turnProject } from './turnAccess';
+import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess';
+import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
 import type { TurnAccess, TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
@@ -643,11 +644,10 @@ export const startTurn = (
       const live: LiveSession = { ...session, accountId: account.accountId };
       const row = await claimSession(live);
       const nudgedBefore = row.contextNudgedAt !== null;
-      // waits for every instance the project attaches; the agent never starts without them
-      const project = await turnProject(
-        { userId: session.userId, sessionId: session.id, projectId: row.projectId },
-        loaded,
-      );
+      // waits for every instance the project attaches; a Stop meanwhile ends the turn stopped
+      const ids = { userId: session.userId, sessionId: session.id, projectId: row.projectId };
+      const project = await projectOrStopped(ids, loaded, control.signal);
+      if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits });
       ({ services, redactor } = project);
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
@@ -725,13 +725,13 @@ export const startTurn = (
       if (!turnEndSent) emit({ type: 'error', message: classifyRunError({ thrown: e }).detail });
       throw e;
     } finally {
-      // the services' leases end with the turn, however it ended
-      services.release();
       watch?.stop();
       // a run that ended without its result still records the requests it made
       requests?.finish().catch(() => undefined);
       control.finish();
       input.close();
+      // the services' leases end with the turn, however it ended (release never throws)
+      services.release();
       // the run's end is reported once the next run can read that its context nudge went
       await marking;
     }
