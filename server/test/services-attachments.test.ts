@@ -523,6 +523,24 @@ describe('one broken attachment on a shared server', () => {
     }
   });
 
+  // High tier (one project's failure must not reach another's). Bug caught: a database error while
+  // the start hook records one attachment's failure escaping the hook, so the shared server's start
+  // fails for every project on it.
+  test('starts the server for the others when recording a broken attachment fails', async () => {
+    const w = world();
+    const { shopView } = await twoOnMysql(w);
+    w.servers.failFor.add(`hub_p${blog}`);
+    const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
+    const update = spyOn(m.Attachment, 'update').mockRejectedValue(new Error('connection lost'));
+    try {
+      await w.instances.stop(shopView.instance.id).done;
+      expect((await w.instances.ensureRunning(shopView.instance.id)).state).toBe('running');
+    } finally {
+      update.mockRestore();
+      quiet.mockRestore();
+    }
+  });
+
   // High tier (what a detach drops stays dropped). Bug caught: a start hook re-run that loaded the
   // attachments before a detach dropped one, and provisions it after, making its user and database
   // again with no rows (a user nobody holds the password of, a leftover that refuses later attaches).
