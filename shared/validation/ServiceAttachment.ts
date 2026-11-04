@@ -51,7 +51,14 @@ export type EnvValueKind = (typeof envValueKinds)[number];
  *   attachmentInUse      a session of the project holds the instance (remove it once it ends)
  *   serviceInUse         settings: the service cannot be switched off while projects attach it
  *   versionInUse         settings: a version cannot leave the list while projects attach it
- *   provisionFailed      the service refused the user or the databases; nothing was kept
+ *   provisionFailed      attach: the service refused the user or the databases; nothing was kept
+ *   editFailed           edit: the service refused the new databases; nothing changed
+ *   detachFailed         detach: the service would not drop the databases or the user; it was kept
+ *   sessionCopyFailed    a launch: the service would not make the session's copies
+ *   attachmentBroken     a launch: the attachment's user or databases could not be made (its
+ *                        password will not open, the service refuses it); the attachment's failure
+ *   sessionScopeNeedsSession  a launch with no session of a project with a session-scoped attachment
+ *   databaseNamesOverlap a name that extends another of the same list with `_` (`shop`, `shop_test`)
  *   startFailed          the instance did not start
  *   entryFixed           a default variable's value kind cannot change, nor a default be removed
  */
@@ -70,6 +77,12 @@ export const servicesErrorCodes = [
   'serviceInUse',
   'versionInUse',
   'provisionFailed',
+  'editFailed',
+  'detachFailed',
+  'sessionCopyFailed',
+  'attachmentBroken',
+  'sessionScopeNeedsSession',
+  'databaseNamesOverlap',
   'startFailed',
   'entryFixed',
 ] as const;
@@ -177,6 +190,10 @@ export const AttachmentViewSchema = v.object({
   instance: ServiceInstanceViewSchema,
   // the project's sessions that hold the instance now: a removal waits for them
   sessionsUsing: v.array(v.object({ id: v.string(), name: v.string() })),
+  // why the attachment's user or databases could not be made on the instance's last start or
+  // launch (its password will not open, the service refused it), scrubbed of every password; null
+  // when they were. A launch of the project fails while it is set; other projects are unaffected
+  failure: v.nullable(v.string()),
   lastUsedAt: v.nullable(v.string()),
   createdAt: v.string(),
   updatedAt: v.string(),

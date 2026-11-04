@@ -19,13 +19,15 @@ export interface ServiceAttachmentAttributes {
   dbUser: string;
   secretId: number;
   lastUsedAt: Date | null;
+  // why its last provisioning failed, scrubbed; null once one succeeds
+  failure: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
 export type ServiceAttachmentCreationAttributes = Omit<
   ServiceAttachmentAttributes,
-  'lastUsedAt' | 'createdAt' | 'updatedAt'
+  'lastUsedAt' | 'failure' | 'createdAt' | 'updatedAt'
 >;
 
 export default class ServiceAttachment
@@ -42,6 +44,7 @@ export default class ServiceAttachment
   declare readonly dbUser: string;
   declare readonly secretId: number;
   declare readonly lastUsedAt: Date | null;
+  declare readonly failure: string | null;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -59,6 +62,7 @@ ServiceAttachment.init(
     dbUser: { type: DataTypes.TEXT, allowNull: false },
     secretId: { type: DataTypes.BIGINT, allowNull: false },
     lastUsedAt: { type: DataTypes.DATE, allowNull: true },
+    failure: { type: DataTypes.TEXT, allowNull: true },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
   },

@@ -16,7 +16,8 @@ import { sequelize } from '../models';
  *    comes from the project's id, never from a database name, since provisioning brings an existing
  *    user's password up to date and two projects must never reach one user. secretId is its
  *    generated password, a sealed secret of kind `service` the database will not let go while the
- *    attachment stands. Deleting the project deletes its attachments (the hub deprovisions them
+ *    attachment stands. failure is why its last provisioning failed (its password would not open,
+ *    the service refused its user), scrubbed, or null. Deleting the project deletes its attachments (the hub deprovisions them
  *    first, modules/projects/projects.ts deleteProject); an instance cannot be deleted while an
  *    attachment uses it, nor its password. Those two keys are checked at commit, since a project's
  *    delete cascades to the instance, the secret and the attachment as separate steps, and a check
@@ -89,6 +90,7 @@ export const up = async (transaction: Transaction): Promise<void> => {
        "dbUser" TEXT NOT NULL,
        "secretId" BIGINT NOT NULL,
        "lastUsedAt" TIMESTAMP WITH TIME ZONE,
+       "failure" TEXT,
        "createdAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        "updatedAt" TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT now(),
        CONSTRAINT "serviceAttachments_scope_check" CHECK ("scope" IN ('project', 'session')),
