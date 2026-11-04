@@ -1,5 +1,12 @@
 import { SQL } from 'bun';
-import { checkNames, DATABASE_ENV, passwordLiteral } from '../definition';
+import {
+  ADMIN_LOCK_WAIT_SECONDS,
+  ADMIN_WORK_MS,
+  adminDeadline,
+  checkNames,
+  DATABASE_ENV,
+  passwordLiteral,
+} from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
 /*
@@ -91,10 +98,17 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
     connectionTimeout: 10,
     ...(clientTls(admin.version) ? { tls: { rejectUnauthorized: false } } : {}),
   });
+  const run = async (): Promise<T> => {
+    // a statement waits at most this long for a table or metadata lock (a client holding one on a
+    // database being dropped), and a read runs at most the work's whole deadline
+    await sql.unsafe(`SET SESSION lock_wait_timeout = ${ADMIN_LOCK_WAIT_SECONDS}`);
+    await sql.unsafe(`SET SESSION max_execution_time = ${ADMIN_WORK_MS}`);
+    return work(sql);
+  };
   try {
-    return await work(sql);
+    return await adminDeadline('MySQL', run(), async () => sql.close({ timeout: 0 }));
   } finally {
-    await sql.close();
+    await sql.close({ timeout: 0 });
   }
 };
 
@@ -180,6 +194,23 @@ export const mysql: ServiceDefinition = {
   },
 
   listDatabases: async (admin) => withAdmin(admin, async (sql) => schemata(sql)),
+
+  // mysql.db holds each database-level grant with its name as GRANT read it, a LIKE pattern (`_`
+  // and `%` escaped for a plain name, `shop\_%` for the scratch grant), so a name is matched with LIKE
+  granteesOf: async (admin, databases) =>
+    withAdmin(admin, async (sql) => {
+      const out = new Map<string, Array<string>>();
+      for (const database of databases) {
+        const rows = await sql<
+          Array<{ user: string }>
+        >`SELECT DISTINCT User AS user FROM mysql.db WHERE ${database} LIKE Db`;
+        out.set(
+          database,
+          rows.map(({ user }) => user),
+        );
+      }
+      return out;
+    }),
 
   hasDatabases: true,
   namesCollide,

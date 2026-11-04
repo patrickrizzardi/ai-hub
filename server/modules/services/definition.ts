@@ -120,6 +120,13 @@ export interface ServiceDefinition {
   namesCollide: (a: string, b: string) => boolean;
   // every database the server holds, system ones included: what a shared server already has
   listDatabases: (admin: AdminTarget) => Promise<Array<string>>;
+  // a shared server's: per database named, the users a database-level grant reaches it for (one
+  // that names it, or a pattern that matches it), so an attach can tell its own project's orphan
+  // (a crash between the provision and the rows) from another's leftover
+  granteesOf?: (
+    admin: AdminTarget,
+    databases: ReadonlyArray<string>,
+  ) => Promise<Map<string, Array<string>>>;
   // drops these databases of the user (a session's copies) and their scratch databases, never one
   // of `reserved`; the user stays. Missing ones are skipped.
   dropDatabases: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
@@ -128,6 +135,41 @@ export interface ServiceDefinition {
   // what a client library must be told to connect to this version, as sentences
   notes: (version: string) => Array<string>;
 }
+
+/*
+ * How long one admin connection's work may take, connecting included, before it is abandoned
+ * (adminDeadline), and how long one statement may wait for a lock: the attachments run this work
+ * under a project's lock, which that project's launches queue behind, and MySQL's own lock wait
+ * defaults to a year (a client holding a table lock would make a DROP DATABASE hang for good).
+ */
+export const ADMIN_WORK_MS = 30_000;
+export const ADMIN_LOCK_WAIT_SECONDS = 5;
+
+/*
+ * Runs one admin connection's work within ADMIN_WORK_MS, closing the connection when the time runs
+ * out (`close`, which must end the work's statement in flight) and throwing an error that names
+ * the service and holds nothing of a statement.
+ */
+export const adminDeadline = async <T>(
+  label: string,
+  work: Promise<T>,
+  close: () => Promise<void>,
+): Promise<T> => {
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  const expired = new Promise<never>((_resolve, reject) => {
+    timers.push(
+      setTimeout(() => {
+        close().catch(() => undefined);
+        reject(new Error(`${label} did not finish within ${ADMIN_WORK_MS / 1000} s`));
+      }, ADMIN_WORK_MS),
+    );
+  });
+  try {
+    return await Promise.race([work, expired]);
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
+  }
+};
 
 // A password of 24 random bytes, base64url: safe in a URL, an environment variable and SQL quotes.
 export const generatePassword = (): string =>

@@ -1,5 +1,5 @@
 import { RedisClient } from 'bun';
-import { checkNames, passwordLiteral } from '../definition';
+import { adminDeadline, checkNames, passwordLiteral } from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
 // cspell:words nopass REPLICAOF
@@ -44,10 +44,16 @@ const withAdmin = async <T>(
     `redis://${admin.user}:${encodeURIComponent(admin.password)}@${admin.host}:${admin.port}`,
     { autoReconnect: false, connectionTimeout: 10_000, enableOfflineQueue: false },
   );
-  try {
+  const run = async (): Promise<T> => {
     // with the offline queue off, a command sent before the connection is up fails at once
     await client.connect();
-    return await work(client);
+    return work(client);
+  };
+  try {
+    return await adminDeadline('Dragonfly', run(), async () => {
+      client.close();
+      return Promise.resolve();
+    });
   } finally {
     client.close();
   }

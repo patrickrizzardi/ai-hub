@@ -1,6 +1,13 @@
 import { SQL } from 'bun';
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
-import { checkNames, DATABASE_ENV, passwordLiteral } from '../definition';
+import {
+  ADMIN_LOCK_WAIT_SECONDS,
+  ADMIN_WORK_MS,
+  adminDeadline,
+  checkNames,
+  DATABASE_ENV,
+  passwordLiteral,
+} from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
 // cspell:words SASLprep
@@ -60,10 +67,17 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
     max: 1,
     connectionTimeout: 10,
   });
+  const run = async (): Promise<T> => {
+    // a statement waits at most this long for a lock (a session holding one on a database being
+    // dropped) and runs at most the work's whole deadline
+    await sql.unsafe(`SET lock_timeout = '${ADMIN_LOCK_WAIT_SECONDS}s'`);
+    await sql.unsafe(`SET statement_timeout = '${ADMIN_WORK_MS / 1000}s'`);
+    return work(sql);
+  };
   try {
-    return await work(sql);
+    return await adminDeadline('Postgres', run(), async () => sql.close({ timeout: 0 }));
   } finally {
-    await sql.close();
+    await sql.close({ timeout: 0 });
   }
 };
 
