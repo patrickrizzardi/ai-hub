@@ -1,0 +1,166 @@
+// cspell:words CGNAT addrs
+/*
+ * Spike prototype, not wired into the hub. The hub-side half of an agent sandbox's network: runs
+ * in the hub's own network namespace and listens only on unix sockets in one launch's scratch
+ * directory, which bwrap binds into the sandbox. The sandbox itself has a network namespace of its
+ * own with loopback only (`network: 'none'` in sandbox/bwrap.ts), so these sockets are its only way
+ * out.
+ *
+ *   proxy.sock   an HTTP proxy (CONNECT for HTTPS, absolute-form requests for plain HTTP). It
+ *                resolves the name itself, refuses any destination whose address is loopback,
+ *                private, link-local, CGNAT, multicast or otherwise not public, and connects to the
+ *                exact address it checked, so a name that later resolves elsewhere cannot slip by.
+ *   svc-<n>.sock a raw TCP pipe to one allowed service host:port (a Postgres, MySQL or Dragonfly
+ *                the hub started for the session), with no policy check: the hub chose the target.
+ *
+ * Usage: bun egress-proxy.ts <dir> [host:port ...]   (svc-0.sock for the first service, and so on)
+ */
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import net from 'node:net';
+import { join } from 'node:path';
+
+const v4Blocked: Array<[string, number]> = [
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.88.99.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
+  ['224.0.0.0', 4],
+  ['240.0.0.0', 4],
+];
+const v4 = (ip: string): number => ip.split('.').reduce((n, o) => n * 256 + Number(o), 0);
+const inV4 = (ip: string, [base, bits]: [string, number]): boolean =>
+  bits === 0 || Math.floor(v4(ip) / 2 ** (32 - bits)) === Math.floor(v4(base) / 2 ** (32 - bits));
+
+export const isPublic = (ip: string): boolean => {
+  if (isIP(ip) === 4) return !v4Blocked.some((r) => inV4(ip, r));
+  const lower = ip.toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(lower);
+  if (mapped) return isPublic(mapped[1]!);
+  // only global unicast 2000::/3 is public; that excludes ::1, ::, fc00::/7, fe80::/10, ff00::/8
+  if (!/^[23]/.test(lower)) return false;
+  // 2001:db8::/32 documentation, 2002::/16 6to4 (can wrap a private v4), 2001::/32 Teredo
+  return !/^2001:0?db8:|^2002:|^2001:0{0,4}:/.test(lower);
+};
+
+const resolvePublic = async (host: string): Promise<string> => {
+  const addrs = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
+  if (addrs.length === 0 || !addrs.every((a) => isPublic(a.address))) {
+    throw new Error(`${host} is not a public destination`);
+  }
+  return addrs[0]!.address;
+};
+
+const proxy = (client: net.Socket): void => {
+  let head = Buffer.alloc(0);
+  const onData = async (chunk: Buffer): Promise<void> => {
+    head = Buffer.concat([head, chunk]);
+    const end = head.indexOf('\r\n\r\n');
+    if (end < 0) return;
+    client.off('data', onData);
+    client.pause();
+    const [line = '', ...rest] = head.subarray(0, end).toString('latin1').split('\r\n');
+    const [method = '', target = ''] = line.split(' ');
+    let host: string;
+    let port: number;
+    let first: Buffer;
+    if (method === 'CONNECT') {
+      const m = /^\[?([^\]]+?)\]?:(\d+)$/.exec(target);
+      if (!m) return void client.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+      [host, port] = [m[1]!, Number(m[2])];
+      first = head.subarray(end + 4);
+    } else {
+      let url: URL;
+      try {
+        url = new URL(target);
+      } catch {
+        return void client.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+      }
+      if (url.protocol !== 'http:') return void client.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+      // WHATWG keeps the brackets on an IPv6 hostname
+      [host, port] = [url.hostname.replace(/^\[(.*)\]$/, '$1'), Number(url.port || 80)];
+      const origin = `${method} ${url.pathname}${url.search} HTTP/1.1`;
+      first = Buffer.concat([
+        Buffer.from([origin, ...rest].join('\r\n') + '\r\n\r\n', 'latin1'),
+        head.subarray(end + 4),
+      ]);
+    }
+    let ip: string;
+    try {
+      ip = await resolvePublic(host);
+    } catch (error) {
+      console.error(`refused ${method} ${host}:${port}: ${(error as Error).message}`);
+      return void client.end('HTTP/1.1 403 Forbidden\r\n\r\n');
+    }
+    if (process.env['EGRESS_LOG']) console.error(`allowed ${method} ${host}:${port} -> ${ip}`);
+    const upstream = net.connect({ host: ip, port }, () => {
+      if (method === 'CONNECT') client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (first.length > 0) upstream.write(first);
+      client.pipe(upstream).pipe(client);
+      client.resume();
+    });
+    upstream.on('error', () => client.destroy());
+    client.on('error', () => upstream.destroy());
+  };
+  client.on('data', onData);
+  client.on('error', () => undefined);
+};
+
+const pipeTo =
+  (host: string, port: number) =>
+  (client: net.Socket): void => {
+    const upstream = net.connect({ host, port });
+    client.pipe(upstream).pipe(client);
+    upstream.on('error', () => client.destroy());
+    client.on('error', () => upstream.destroy());
+  };
+
+// Starts the sockets for one launch; resolves once every socket is listening. close() stops them
+// and destroys every open connection, so nothing outlives the launch.
+export const startEgress = async (
+  dir: string,
+  services: ReadonlyArray<string>,
+): Promise<{ close: () => void }> => {
+  const open = new Set<net.Socket>();
+  const track =
+    (handler: (s: net.Socket) => void) =>
+    (s: net.Socket): void => {
+      open.add(s);
+      s.on('close', () => open.delete(s));
+      handler(s);
+    };
+  const servers = [
+    net.createServer(track(proxy)).listen(join(dir, 'proxy.sock')),
+    ...services.map((spec, i) => {
+      const at = spec.lastIndexOf(':');
+      return net
+        .createServer(track(pipeTo(spec.slice(0, at), Number(spec.slice(at + 1)))))
+        .listen(join(dir, `svc-${i}.sock`));
+    }),
+  ];
+  await Promise.all(
+    servers.map((s) => new Promise((ok) => (s.listening ? ok(null) : s.once('listening', ok)))),
+  );
+  return {
+    close: () => {
+      for (const s of servers) s.close();
+      for (const s of open) s.destroy();
+    },
+  };
+};
+
+if (import.meta.main) {
+  const [dir, ...services] = process.argv.slice(2);
+  if (!dir) throw new Error('usage: egress-proxy.ts <dir> [host:port ...]');
+  await startEgress(dir, services);
+  console.error(`egress proxy ready in ${dir}`);
+}
