@@ -28,7 +28,9 @@ import type { ServiceInstanceView } from '../shared/validation/Services';
  * project id, apart from its database) and database on each, twice, to show the second changes
  * nothing; writes a table (a key in Dragonfly) as the project's user, MySQL 8.4 over TLS and 5.7
  * without, and connects to MySQL 8.4 with the exposed URL alone; shows the Dragonfly project user
- * runs a cache's commands and is refused ACL, CONFIG, DEBUG, REPLICAOF and SHUTDOWN; shows a failing
+ * runs a cache's commands, KEYS, the flushes, PUBLISH and a short SUBSCRIBE, and is refused ACL,
+ * CONFIG, DEBUG, REPLICAOF, CLIENT (LIST, SETNAME, PAUSE, and KILL of the hub's admin connection)
+ * and SHUTDOWN; shows a failing
  * Postgres statement leaves its text (a password in it) out of the server's log, and whether
  * Dragonfly's log names its requirepass; wipes Postgres, MySQL 8.4 and Dragonfly,
  * starts them again and provisions again, to show the user and an empty database come back; and
@@ -233,8 +235,45 @@ const writeAsProject = async ({ instance, grant }: Made): Promise<void> => {
   );
 };
 
+// A short SUBSCRIBE as the project user, and a PUBLISH to it from another of its connections.
+const dragonflyPubSub = async (
+  admin: AdminTarget,
+  grant: ProjectGrant,
+  client: RedisClient,
+): Promise<string> => {
+  const subscriber = await dragonflyAs(admin, grant);
+  try {
+    const received = new Promise<string>((resolve) => {
+      subscriber
+        .subscribe('smoke-channel', (message: string) => {
+          resolve(`received ${JSON.stringify(message)}`);
+        })
+        .catch((error: unknown) => {
+          resolve(`SUBSCRIBE refused (${error instanceof Error ? error.message : String(error)})`);
+        });
+    });
+    await Bun.sleep(200);
+    const published = await client.send('PUBLISH', ['smoke-channel', 'hello']).then(
+      (value: unknown) => `PUBLISH ok ${JSON.stringify(value)}`,
+      (error: unknown) =>
+        `PUBLISH refused (${error instanceof Error ? error.message : String(error)})`,
+    );
+    const got = await Promise.race([received, Bun.sleep(2000).then(() => 'nothing in 2 s')]);
+    return `${published}; SUBSCRIBE ${got}`;
+  } finally {
+    subscriber.close();
+  }
+};
+
 const dragonflyCommands = async ({ instance, grant }: Made): Promise<void> => {
-  const client = await dragonflyAs(await instances.adminTarget(instance.id), grant);
+  const admin = await instances.adminTarget(instance.id);
+  const client = await dragonflyAs(admin, grant);
+  // a connection of the hub's admin, for the project user to try to end
+  const hub = new RedisClient(
+    `redis://${admin.user}:${encodeURIComponent(admin.password)}@${admin.host}:${admin.port}`,
+  );
+  await hub.connect();
+  const hubId = String(await hub.send('CLIENT', ['ID']));
   const answer = async (command: string, args: Array<string>): Promise<string> =>
     client.send(command, args).then(
       (value: unknown) => `ok ${JSON.stringify(value)}`,
@@ -255,14 +294,22 @@ const dragonflyCommands = async ({ instance, grant }: Made): Promise<void> => {
       ['CONFIG', 'SET', 'maxmemory', '1mb'],
       ['DEBUG', 'SLEEP', '0'],
       ['REPLICAOF', 'NO', 'ONE'],
+      ['CLIENT', 'LIST'],
+      ['CLIENT', 'SETNAME', 'smoke'],
+      ['CLIENT', 'PAUSE', '10'],
+      ['CLIENT', 'KILL', 'ID', hubId],
       ['SHUTDOWN', 'NOSAVE'],
     ] as Array<[string, ...Array<string>]>) {
-      log(
-        `dragonfly as the project user: ${[command, ...args].join(' ')} -> ${await answer(command, args)}`,
-      );
+      const shown =
+        command === 'CLIENT' && args[0] === 'KILL'
+          ? 'CLIENT KILL ID <the hub admin connection>'
+          : [command, ...args].join(' ');
+      log(`dragonfly as the project user: ${shown} -> ${await answer(command, args)}`);
     }
+    log(`dragonfly as the project user: ${await dragonflyPubSub(admin, grant, client)}`);
   } finally {
     client.close();
+    hub.close();
   }
   const row = await ServiceInstance.findByPk(instance.id);
   const name = row === null ? '' : containerName(row);

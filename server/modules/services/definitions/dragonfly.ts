@@ -7,12 +7,18 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
 /*
  * Dragonfly (the Redis protocol), one container per project (instance-per-project), so nothing a
  * project's user does reaches another project. It has no databases to create: provision makes the
- * project's ACL user, with every command on every key except the @admin and @dangerous categories,
- * so the user cannot change the ACL (and lock the hub out with `ACL SETUSER default nopass`), the
- * server's configuration, replication or its life (CONFIG, SHUTDOWN, DEBUG, REPLICAOF). @dangerous
- * also holds KEYS, FLUSHDB and FLUSHALL, which are given back one by one: test suites flush
- * between tests, the instance belongs to one project, and none of the three can reach the hub's
- * access to it (checked against Dragonfly 1.38 by scripts/services-smoke.ts). Dragonfly
+ * project's ACL user, with every command on every key and every pub/sub channel except the @admin
+ * and @dangerous categories, so the user cannot change the ACL (and lock the hub out with
+ * `ACL SETUSER default nopass`), the server's configuration, replication or its life (CONFIG,
+ * SHUTDOWN, DEBUG, REPLICAOF). @dangerous also holds KEYS, FLUSHDB and FLUSHALL, which are given
+ * back one by one: test suites flush between tests, the instance belongs to one project, and none
+ * of the three can reach the hub's access to it. CLIENT is in neither category and is taken out
+ * whole, since CLIENT KILL ends the hub's admin connection and CLIENT PAUSE stops the server;
+ * Dragonfly takes no rule for one subcommand (`+client|setname` is refused), so CLIENT SETNAME,
+ * SETINFO, ID and LIST go too. A client library that names its connection and ignores a refusal
+ * (node-redis, which sends CLIENT SETINFO) works; one that fails on it does not. Channels are open
+ * (`&*`), since test suites use pub/sub and every channel is the project's own. All of this is
+ * checked against Dragonfly 1.38 by scripts/services-smoke.ts. Dragonfly
  * keeps ACL users in memory only, so the user is gone after every restart, and provision, which runs
  * on every start, makes it again (instances.ts runs the start hooks again after a restart the hub
  * did not make). The admin is the default user with the instance's requirepass.
@@ -87,13 +93,15 @@ export const dragonfly: ServiceDefinition = {
         'resetpass',
         `>${grant.password}`,
         '~*',
+        '&*',
         '+@all',
         '-@admin',
         '-@dangerous',
-        // after the category it takes out: a later rule wins
+        // after the categories: a later rule wins
         '+keys',
         '+flushdb',
         '+flushall',
+        '-client',
       ]);
       return { userCreated: !existed, databasesCreated: [] };
     });
