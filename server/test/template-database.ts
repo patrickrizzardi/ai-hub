@@ -48,7 +48,22 @@ const SCRATCH_MAX_AGE_MS = 10 * 60 * 1000;
 export const scratchName = (): string =>
   `${SCRATCH_PREFIX}${Date.now().toString(36)}_${crypto.randomUUID().replaceAll('-', '')}`;
 
-export const isScratchName = (name: string): boolean => name.startsWith(SCRATCH_PREFIX);
+// A scratch name, or one a test made from one by adding `_` and more (a scratch role's second
+// database): exactly the shape scratchName writes, so the sweep never takes another database for
+// one, whatever `_` or `"` it holds.
+const SCRATCH_NAME = /^hub_test_[0-9a-z]+_[0-9a-f]{32}(?:_[a-z0-9_]+)?$/;
+
+export const isScratchName = (name: string): boolean => SCRATCH_NAME.test(name);
+
+// An identifier quoted for a statement, whatever it holds.
+const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+
+// The age a scratch name carries, in ms, or null for a name that is not one.
+const ageOf = (name: string): number | null => {
+  if (!isScratchName(name)) return null;
+  const created = Number.parseInt(name.slice(SCRATCH_PREFIX.length).split('_')[0] ?? '', 36);
+  return Number.isNaN(created) ? null : Date.now() - created;
+};
 
 // Copies the template into a scratch database for this process and points the models at it: they
 // read POSTGRES_DB and the pool size once, at import, so this runs before they load. Every test
@@ -139,18 +154,16 @@ export const sweepScratch = async (): Promise<void> => {
     );
     if (lock[0]?.got !== true) return;
     try {
+      // starts_with, not LIKE, whose `_` matches any character; isScratchName then checks the rest
       const { rows } = await client.query<{ datname: string }>(
-        'SELECT datname FROM pg_database WHERE datname LIKE $1',
-        [`${SCRATCH_PREFIX}%`],
+        'SELECT datname FROM pg_database WHERE starts_with(datname, $1)',
+        [SCRATCH_PREFIX],
       );
       for (const { datname } of rows) {
-        const created = Number.parseInt(
-          datname.slice(SCRATCH_PREFIX.length).split('_')[0] ?? '',
-          36,
-        );
-        if (Number.isNaN(created) || Date.now() - created < SCRATCH_MAX_AGE_MS) continue;
+        const age = ageOf(datname);
+        if (age === null || age < SCRATCH_MAX_AGE_MS) continue;
         try {
-          await client.query(`DROP DATABASE IF EXISTS "${datname}"`);
+          await client.query(`DROP DATABASE IF EXISTS ${quoted(datname)}`);
         } catch (error) {
           if ((error as { code?: string }).code !== '55006') throw error;
         }
@@ -159,17 +172,14 @@ export const sweepScratch = async (): Promise<void> => {
       // (services-provision.test.ts); one that still owns a database left above stays for the next
       // sweep (2BP01, dependent_objects_still_exist)
       const { rows: roles } = await client.query<{ rolname: string }>(
-        'SELECT rolname FROM pg_roles WHERE rolname LIKE $1',
-        [`${SCRATCH_PREFIX}%`],
+        'SELECT rolname FROM pg_roles WHERE starts_with(rolname, $1)',
+        [SCRATCH_PREFIX],
       );
       for (const { rolname } of roles) {
-        const created = Number.parseInt(
-          rolname.slice(SCRATCH_PREFIX.length).split('_')[0] ?? '',
-          36,
-        );
-        if (Number.isNaN(created) || Date.now() - created < SCRATCH_MAX_AGE_MS) continue;
+        const age = ageOf(rolname);
+        if (age === null || age < SCRATCH_MAX_AGE_MS) continue;
         try {
-          await client.query(`DROP ROLE IF EXISTS "${rolname}"`);
+          await client.query(`DROP ROLE IF EXISTS ${quoted(rolname)}`);
         } catch (error) {
           if ((error as { code?: string }).code !== '2BP01') throw error;
         }
