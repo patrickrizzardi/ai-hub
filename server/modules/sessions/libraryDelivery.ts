@@ -26,7 +26,7 @@ import { grantedHubTools } from '../org/reach';
  * Claiming is the decision, as recording a relevance rule is (ruleInjections.ts): one UPDATE that
  * sets the record to the library now only while it still holds what the caller read, so of two
  * messages racing for the same change exactly one carries the note, and a message that loses the
- * claim carries none. A session's messages already go through one at a time (dispatch.ts
+ * claim carries none. A session's messages already go through one at a time (sessionOrder.ts
  * inSessionOrder); the claim keeps the guarantee where that order does not reach. When handing the
  * message over then fails, the claim is released, which puts the record back, so a note that never
  * reached the agent is carried by the next message.

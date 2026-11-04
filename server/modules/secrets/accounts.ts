@@ -58,7 +58,7 @@ import { loadRedactor } from './userRedactor';
  *   turn ran on) cascades, so the delete would take every such session, with its transcript and
  *   usage, and a running one mid-run; and usage.accountId cascades, so a session that ran on it
  *   before moving to another account would lose what it spent on it. Its token goes with it. A
- *   session pinned to it loses the pin (migration 67) and goes back to following its tree and
+ *   session pinned to it loses the pin (migration 70) and goes back to following its tree and
  *   project.
  * - Every change that moves the account sessions would run on (the default, a project's account, a
  *   rename, a delete), and a token removed, pushes those sessions' fresh views

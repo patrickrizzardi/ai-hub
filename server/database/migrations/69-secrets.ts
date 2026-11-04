@@ -70,7 +70,7 @@ const refuseStoredTokens = async (transaction: Transaction): Promise<void> => {
   );
   if (held > 0) {
     throw new Error(
-      `Cannot run migration 66: ${held} ${held === 1 ? 'account holds' : 'accounts hold'} a token ` +
+      `Cannot run migration 69: ${held} ${held === 1 ? 'account holds' : 'accounts hold'} a token ` +
         'in accounts.token, which this migration drops. Note each token so it can be entered again ' +
         "on its account's Secrets card once the new hub is up, set accounts.token to '' on those " +
         'rows, then migrate again.',
@@ -212,7 +212,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   const stored = await countOf(transaction, `SELECT count(*)::int AS "n" FROM "secrets"`);
   if (stored > 0) {
     throw new Error(
-      `Cannot roll back migration 66: ${stored} ${stored === 1 ? 'secret is' : 'secrets are'} ` +
+      `Cannot roll back migration 69: ${stored} ${stored === 1 ? 'secret is' : 'secrets are'} ` +
         'stored, and the rollback would drop every value with no way back. Keep each value ' +
         'somewhere of your own first (the hub never shows one), then set accounts."secretId" to ' +
         'null, delete every row of secrets, and roll back again.',

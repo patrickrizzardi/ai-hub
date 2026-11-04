@@ -35,7 +35,7 @@
     "sysfs",
     "tmpfs",
     "bytea", // Postgres's binary column type (migration 22)
-    "btrim", // Postgres's trim of both ends (migration 66)
+    "btrim", // Postgres's trim of both ends (migration 69)
     "conrelid", // Postgres catalog columns the migration chain test and the rehearsal read (pg_constraint, pg_index, pg_trigger, pg_enum)
     "enumtypid",
     "indexrelid",

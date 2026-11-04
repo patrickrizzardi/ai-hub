@@ -4,7 +4,7 @@ import { LibraryNameSchema } from './LibraryItem';
 import { queryNumber } from './queryNumber';
 
 /*
- * The secrets store (server/modules/secrets, migration 66): every key and token the hub holds,
+ * The secrets store (server/modules/secrets, migration 69): every key and token the hub holds,
  * sealed with SECRETS_ENCRYPTION_KEY. A value is write-only. The API takes one in and never gives
  * one back: every view below carries what a list, a card or the change log shows (the name, the
  * kind, the dates, what uses it) and never the value or its ciphertext.

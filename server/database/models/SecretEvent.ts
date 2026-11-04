@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { SecretEventAction, SecretKind } from '../../../shared/validation/Secret';
 
 /*
- * One line of the secrets change log (migration 66; shared/validation/Secret.ts SecretEventView).
+ * One line of the secrets change log (migration 69; shared/validation/Secret.ts SecretEventView).
  * secretId and projectId have no foreign key, so a line outlives what it is about. Written only by
  * modules/secrets/events.ts.
  */

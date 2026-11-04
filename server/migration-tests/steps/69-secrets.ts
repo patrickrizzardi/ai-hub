@@ -4,14 +4,14 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 66 (secrets, secretEvents, and accounts' name, isDefault and secretId in place of
+ * Migration 69 (secrets, secretEvents, and accounts' name, isDefault and secretId in place of
  * token), over a user with one account that has plan limits, a project on it and a session, and a
  * second user with two accounts. High tier (secrets, data integrity, a migration): the constraints
  * here are what keep a token on its own user's rows and a user to one default account whatever the
  * application does.
  */
 
-const MIGRATION = '66-secrets';
+const MIGRATION = '69-secrets';
 
 const fixture = { solo: 0, soloAccount: 0, project: 0, pair: 0, older: 0, newer: 0, session: '' };
 
@@ -166,7 +166,7 @@ const step: Step = {
         fixture.newer,
       ]);
       expect(await errorOf(q.migrate(MIGRATION, 'up'))).toBe(
-        'Cannot run migration 66: 2 accounts hold a token in accounts.token, which this migration ' +
+        'Cannot run migration 69: 2 accounts hold a token in accounts.token, which this migration ' +
           "drops. Note each token so it can be entered again on its account's Secrets card once " +
           "the new hub is up, set accounts.token to '' on those rows, then migrate again.",
       );
@@ -221,7 +221,7 @@ const step: Step = {
       secretSql({ user: String(fixture.solo), kind: 'git', name: 'GitHub token' }),
     );
     expect(await errorOf(db.migrate(MIGRATION, 'down'))).toBe(
-      'Cannot roll back migration 66: 1 secret is stored, and the rollback would drop every value ' +
+      'Cannot roll back migration 69: 1 secret is stored, and the rollback would drop every value ' +
         'with no way back. Keep each value somewhere of your own first (the hub never shows one), ' +
         'then set accounts."secretId" to null, delete every row of secrets, and roll back again.',
     );

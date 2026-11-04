@@ -32,7 +32,8 @@ import type { Emit } from './noting';
 import { storeMode } from './modes';
 import { noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
-import { deliver, holdNudge, holdSession, runningTurn, sendInto, stopTurn } from './turns';
+import { inSessionOrder } from './sessionOrder';
+import { deliver, holdNudge, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
 
 /*
@@ -76,7 +77,7 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * Before a message is handed over, the hub asks the relevance picker which of the agent's
  * RELEVANCE rules it calls for and appends the ones the session has not been sent (relevance.ts):
  * one path for a message that starts a turn and one that goes into a running turn. A session's
- * messages are handed over one at a time, in the order they arrived (inSessionOrder), while a
+ * messages are handed over one at a time, in the order they arrived (sessionOrder.ts), while a
  * running turn carries on untouched.
  *
  * A message sent with `interrupt` does not wait for the running turn's next tool boundary. In the
@@ -253,34 +254,6 @@ const turnStarter =
       throw error;
     }
   };
-
-// Each session's messages, one after another in the order they arrived, keyed by user and session.
-const queues = new Map<string, Promise<void>>();
-
-/*
- * Runs `work` once every earlier message of the session has been handed over, so a slow pick for
- * one message cannot let the next overtake it. Called before the first await of a dispatch, so
- * the order is the order the messages arrived in. A message that fails does not hold up the next.
- * The session counts as busy (turns.ts holdSession) from here until `work` settles. Ids are uuids,
- * stored lowercase, so the lowercased id is the one the turns are kept under.
- */
-const inSessionOrder = async <T>(
-  userId: number,
-  sessionId: string,
-  work: () => Promise<T>,
-): Promise<T> => {
-  const key = `${userId}:${sessionId.toLowerCase()}`;
-  const release = holdSession(sessionId.toLowerCase());
-  const result = (queues.get(key) ?? Promise.resolve()).then(work);
-  result.then(release, release);
-  const settled = (): void => undefined;
-  // the queue's last link forgets the key once it settles, unless a later message has joined
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (queues.get(key) === tail) queues.delete(key);
-  });
-  queues.set(key, tail);
-  return result;
-};
 
 interface Handover {
   userId: number;

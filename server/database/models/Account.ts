@@ -38,7 +38,7 @@ Account.init(
       },
       onDelete: 'CASCADE',
     },
-    // unique per user (migration 66)
+    // unique per user (migration 69)
     name: {
       type: DataTypes.TEXT,
       allowNull: false,

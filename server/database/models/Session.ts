@@ -51,7 +51,7 @@ Session.init(
       onDelete: 'CASCADE',
     },
     // The account the owner pinned the session to, which it and every session below it run on
-    // (migration 67, sessions/account.ts); null follows its ancestors and its project.
+    // (migration 70, sessions/account.ts); null follows its ancestors and its project.
     pinnedAccountId: {
       type: DataTypes.BIGINT,
       allowNull: true,

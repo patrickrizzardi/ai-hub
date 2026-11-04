@@ -2113,22 +2113,22 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The next change to readSecret, the import or the advisory locks; a project with more
   than 50 secrets; a turn failing on a lastUsedAt write.
 
-## Secrets migrations 66 and 67: notes from the review
+## Secrets migrations 69 and 70: notes from the review
 
 - **What** — (1) The database does not hold an account's secret to kind 'model':
   `accounts_secret_fkey` names (id, userId) only, so a row written around the store could point an
-  account at a git or project secret, whose value would then run turns; (2) migration 67 adds the
+  account at a git or project secret, whose value would then run turns; (2) migration 70 adds the
   column, its key and its index in one transaction, holding an ACCESS EXCLUSIVE lock on sessions
-  while the key is checked and the index is built over every row; (3) 67's down drops every pin,
+  while the key is checked and the index is built over every row; (3) 70's down drops every pin,
   with no refusal while pins exist.
 - **Why deferred** — (1) Only the store writes accounts.secretId and it writes model secrets only;
   a kind check needs the kind on the key (a composite key with a constant) or a trigger. (2) The
-  sessions table is small and the hub is stopped to migrate (66's header). (3) A pin is the owner's
+  sessions table is small and the hub is stopped to migrate (69's header). (3) A pin is the owner's
   choice to redo, not data that cannot be recreated.
 - **Cost later** — (1) A hand-edited row running turns on the wrong credential; (2) a long lock on a
   large sessions table; (3) every pin lost on a rollback, to be set again by hand.
 - **Trigger** — A second writer of accounts.secretId, a sessions table past a million rows or a
-  migration run with the hub up, or a rollback of 67 on a database with pins.
+  migration run with the hub up, or a rollback of 70 on a database with pins.
 
 ## Secrets: test gaps the review listed and the fix round did not close
 
@@ -2139,7 +2139,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `secrets/store.ts` redactionEntries on its own, `guarded`'s generic branch, the import table's
   remaining rows, the allowed side of delete-in-use (a git token with no GitHub project, a model
   secret no account runs on), projectEnvironment stamping lastUsedAt, and the full constraint list
-  in the 66 step. Weak: `accounts.test.ts` checks only that the Test's spawn hook is a function,
+  in the 69 step. Weak: `accounts.test.ts` checks only that the Test's spawn hook is a function,
   and `agent-env.test.ts`'s HOME check would pass without the reserved-name filter, since the
   hub's own HOME is set after the project's variables (the planted loader and runtime names beside
   it are what prove the filter).
@@ -2148,20 +2148,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — A regression in one of these paths ships unseen until a value shows somewhere.
 - **Trigger** — The next change to any of those paths (the test lands with it), or a value seen
   where one of them should have scrubbed it.
-
-## Landing the secrets branch: migrations 66 and 67 collide with main's 66
-
-- **What** — This branch adds `66-secrets` and `67-session-pinned-account`; main has
-  `66-task-checks`. The migration runner refuses two migrations with one number, so the merge
-  cannot migrate as it stands.
-- **Why deferred** — The number free on main is known only when the branch lands; renumbering
-  before then would collide again with whatever main adds meanwhile.
-- **Cost later** — A merge whose migrations do not run; a renumber also has to move the step files
-  (`server/migration-tests/steps/`), the MIGRATION constants in them, and every comment and refusal
-  message that names "migration 66" or "67" (the migrations' headers, 66's refusals and the steps
-  that pin their text, `sessions/sessionAccount.ts`, `secrets/accounts.ts`, `shared/validation`).
-- **Trigger** — Landing this branch: merge main, renumber both to the next free numbers, fix the
-  step constants, the pinned refusal texts and the comments, then run `bun run test:migrations`.
 
 ## The shared Checkbox's unticked edge is about 2.8:1, under the 3:1 a control's edge needs
 
@@ -2310,7 +2296,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## The project's git approval switch and the needsAttention worktrees have no UI
 
-- **What** — `projects.gitApproval` ('ask' or 'auto', migration 68) is set only through
+- **What** — `projects.gitApproval` ('ask' or 'auto', migration 71) is set only through
   `PUT /api/v1/projects/:id`, and `GET /api/v1/worktrees` (needsAttention ones included) and the
   `worktree` rowUpdated frame have no page that shows them; the frame is read by the client
   (`stringTimeKinds` in `library/api/rowUpdated.ts`) and dropped by every cache. `gitApproval` is
@@ -2547,3 +2533,20 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   briefed; a rare 500 on an accept, retried.
 - **Trigger** — The owner wanting the hold tied to the dispatched card, or a 40P01 seen on an
   accept or a backbrief answer.
+
+## A card's acceptance checks run on the project's workspace, never on its worker's worktree
+
+- **What** — A check run (`server/modules/checks/runner.ts`) snapshots the card's project workspace
+  (`launchCwd`), and `checks/snapshot.ts` refuses any `.git` that is not a real directory, so it
+  cannot read a worktree (`WORKTREES_ROOT/<uuid>`, whose `.git` is a `gitdir:` file into the hub's
+  bare repository). A worker that made a worktree with `worktree_create` edits files there, so the
+  checks judge the workspace, which holds none of its changes: they fail on work that is done, or
+  pass on the workspace's own state.
+- **Why deferred** — Found landing the secrets branch on main; which tree a card is judged on (the
+  worker's worktree, its pushed branch, or the workspace after a merge) is a design call, and
+  reading a worktree means binding the bare repository into the snapshot sandbox and loosening the
+  snapshot's refusal of borrowed object stores, which is the check gate's security boundary.
+- **Cost later** — Cards whose worker used a worktree go back to it as failed (or through on the
+  wrong files) until the owner moves them by hand.
+- **Trigger** — Before an agent that holds the git tools takes a card with acceptance checks: the
+  first such card, or the owner granting `worktree_create` to a board worker.

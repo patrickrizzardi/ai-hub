@@ -73,7 +73,7 @@ Project.init(
       type: DataTypes.TEXT,
       allowNull: true,
     },
-    // 'ask' or 'auto' (migration 68): whether gated git actions wait for the owner
+    // 'ask' or 'auto' (migration 71): whether gated git actions wait for the owner
     gitApproval: {
       type: DataTypes.TEXT,
       allowNull: false,

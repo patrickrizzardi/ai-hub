@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { HubChoiceName, HubSettingName } from '../../../shared/validation/HubSettings';
 
 // The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51,
-// worktreeIdleDays from 68): a nullable column
+// worktreeIdleDays from 71): a nullable column
 // per setting, null when not stored.
 export type HubSettingsAttributes = Record<HubSettingName, number | null> &
   Record<HubChoiceName, string | null> & {

@@ -192,25 +192,21 @@ export const gitDecisionMessage = (decision: {
 }): string => {
   const what = `Your git request ${decision.changeId} (${decision.name})`;
   if (decision.approved) {
-    return [
-      OPEN,
+    return hubBlock(
       `${what} was approved by the owner and done. ${decision.done} This message is from the hub, not from the user.`,
       ...(decision.moved
         ? [
             "Your worktree is gone, so this session now works in the project's own folder. Create a new worktree (worktree_create) before you change anything else.",
           ]
         : []),
-      CLOSE,
-    ].join('\n');
+    );
   }
-  return [
-    OPEN,
+  return hubBlock(
     decision.note === null
       ? `${what} was rejected by the owner; nothing was done. This message is from the hub, not from the user.`
       : `${what} was rejected by the owner; nothing was done. This message is from the hub; the note below is the user's.`,
     ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
-    CLOSE,
-  ].join('\n');
+  );
 };
 
 /*
@@ -218,7 +214,7 @@ export const gitDecisionMessage = (decision: {
  * in the folder it now works in (worktrees/, sessions/dispatch.ts moveSession).
  */
 export const worktreeMoveMessage = (text: string): string =>
-  [OPEN, `${text} This message is from the hub, not from the user.`, CLOSE].join('\n');
+  hubBlock(`${text} This message is from the hub, not from the user.`);
 
 /*
  * The board's two messages (boardWake.ts). A watcher's wake-up: one line per change of a card it

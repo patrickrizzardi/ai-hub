@@ -462,7 +462,7 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     changed: (_base, proposed) => (proposed as OrgProposedFields).edits.map(({ op }) => op),
   },
   git: {
-    // nothing exists before it runs: a git request is always a create (migration 68)
+    // nothing exists before it runs: a git request is always a create (migration 71)
     current: async () => Promise.resolve(null),
     merge: (_base, given) => given,
     validate: (operation, input) => gitChangeSpec.validate(operation, input),

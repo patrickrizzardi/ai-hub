@@ -149,7 +149,7 @@ export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
 
 /*
  * A git action an agent's tool asked for that waits for the owner (server/modules/worktrees/
- * gated.ts; migration 68): pushing its branch, opening or merging its pull request, opening an
+ * gated.ts; migration 71): pushing its branch, opening or merging its pull request, opening an
  * issue, or removing a worktree that holds uncommitted or unpushed work. It is only ever a create
  * (libraryChanges_git_create_only): nothing exists until it is approved, and approving runs it.
  * `name` is the action in one line, which is also what a newer request for the same action replaces
