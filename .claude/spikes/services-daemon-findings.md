@@ -20,30 +20,30 @@ change: rootlesskit has to live at `/usr/bin/rootlesskit`. The three costs:
 
 ## Host
 
-| | |
-|---|---|
-| Kernel | Linux 7.0.0-34-generic, Ubuntu 26.04.1 LTS, x86_64, 16 cores, 60 GiB RAM, swap on |
-| Docker | Engine 29.8.1 (API 1.56), systemd cgroup driver, overlayfs, AppArmor plus the builtin seccomp profile, cgroupns |
-| Image | `docker:dind-rootless`, which ships dockerd 29.9.3 and rootlesskit 3.3.0 |
-| cgroup | v2 (`cgroup2fs`) |
-| User namespaces | `kernel.unprivileged_userns_clone=1`, `user.max_user_namespaces=209118`, **`kernel.apparmor_restrict_unprivileged_userns=1`** |
-| Host profiles | `/etc/apparmor.d/rootlesskit` (`profile rootlesskit /usr/bin/rootlesskit flags=(unconfined) { userns, }`), the same for `podman` and `buildah` |
-| Host uid 1000 | `patrick`; `/etc/subuid` is `patrick:100000:65536` |
+|                 |                                                                                                                                                |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Kernel          | Linux 7.0.0-34-generic, Ubuntu 26.04.1 LTS, x86_64, 16 cores, 60 GiB RAM, swap on                                                              |
+| Docker          | Engine 29.8.1 (API 1.56), systemd cgroup driver, overlayfs, AppArmor plus the builtin seccomp profile, cgroupns                                |
+| Image           | `docker:dind-rootless`, which ships dockerd 29.9.3 and rootlesskit 3.3.0                                                                       |
+| cgroup          | v2 (`cgroup2fs`)                                                                                                                               |
+| User namespaces | `kernel.unprivileged_userns_clone=1`, `user.max_user_namespaces=209118`, **`kernel.apparmor_restrict_unprivileged_userns=1`**                  |
+| Host profiles   | `/etc/apparmor.d/rootlesskit` (`profile rootlesskit /usr/bin/rootlesskit flags=(unconfined) { userns, }`), the same for `podman` and `buildah` |
+| Host uid 1000   | `patrick`; `/etc/subuid` is `patrick:100000:65536`                                                                                             |
 
 ## 1. Can a rootless daemon run as a compose service, and with what privileges?
 
 **Yes.** Every relaxation below was needed. Each one was tested by running without it and watching
 the daemon or a nested container fail.
 
-| Configuration | Result |
-|---|---|
-| Image as shipped, nothing added | `[rootlesskit:parent] error: failed to start the child: fork/exec /proc/self/exe: operation not permitted`. Docker's default seccomp profile refuses `unshare(CLONE_NEWUSER)`. |
-| + repo `seccomp.json` (default plus namespace and mount calls), AppArmor left at docker-default | The user namespace is created, then `setting up tap tap0 ... exit status 1` with no `/dev/net/tun`. Adding the device gives `failed to share mount point: /: permission denied`, because docker-default denies `mount`. |
-| + `apparmor=unconfined` | `fork/exec /proc/self/exe: operation not permitted` again. This is Ubuntu's `apparmor_restrict_unprivileged_userns`: an unconfined, non-root process gets a capability-less user namespace (`unshare -U -r` gives `can't open '/proc/self/setgroups': Permission denied`). **`--privileged` fails the same way**, and so does `cap_add: SYS_ADMIN`. |
-| + rootlesskit moved to `/usr/bin/rootlesskit` (Dockerfile) | The host's `rootlesskit` profile attaches by path (`/proc/self/attr/current` reads `rootlesskit (unconfined)`), and **the daemon starts** with `API listen on /sock/docker.sock`. The first nested container then fails: `unable to join session keyring: unable to create session key: operation not permitted`. Docker's default profile denies `keyctl`. |
-| + `keyctl`, `add_key`, `request_key` allowed (`seccomp-services.json`) | `error mounting "proc" to rootfs at "/proc" ... operation not permitted`. Docker's masked `/proc` paths make the kernel refuse a fresh proc mount in a user namespace. |
-| + `systempaths=unconfined` | **Works.** Nested containers run. |
-| + `no-new-privileges:true` | Breaks: `newuidmap: Could not set caps`. newuidmap needs its file capabilities. |
+| Configuration                                                                                   | Result                                                                                                                                                                                                                                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Image as shipped, nothing added                                                                 | `[rootlesskit:parent] error: failed to start the child: fork/exec /proc/self/exe: operation not permitted`. Docker's default seccomp profile refuses `unshare(CLONE_NEWUSER)`.                                                                                                                                                                              |
+| + repo `seccomp.json` (default plus namespace and mount calls), AppArmor left at docker-default | The user namespace is created, then `setting up tap tap0 ... exit status 1` with no `/dev/net/tun`. Adding the device gives `failed to share mount point: /: permission denied`, because docker-default denies `mount`.                                                                                                                                     |
+| + `apparmor=unconfined`                                                                         | `fork/exec /proc/self/exe: operation not permitted` again. This is Ubuntu's `apparmor_restrict_unprivileged_userns`: an unconfined, non-root process gets a capability-less user namespace (`unshare -U -r` gives `can't open '/proc/self/setgroups': Permission denied`). **`--privileged` fails the same way**, and so does `cap_add: SYS_ADMIN`.         |
+| + rootlesskit moved to `/usr/bin/rootlesskit` (Dockerfile)                                      | The host's `rootlesskit` profile attaches by path (`/proc/self/attr/current` reads `rootlesskit (unconfined)`), and **the daemon starts** with `API listen on /sock/docker.sock`. The first nested container then fails: `unable to join session keyring: unable to create session key: operation not permitted`. Docker's default profile denies `keyctl`. |
+| + `keyctl`, `add_key`, `request_key` allowed (`seccomp-services.json`)                          | `error mounting "proc" to rootfs at "/proc" ... operation not permitted`. Docker's masked `/proc` paths make the kernel refuse a fresh proc mount in a user namespace.                                                                                                                                                                                      |
+| + `systempaths=unconfined`                                                                      | **Works.** Nested containers run.                                                                                                                                                                                                                                                                                                                           |
+| + `no-new-privileges:true`                                                                      | Breaks: `newuidmap: Could not set caps`. newuidmap needs its file capabilities.                                                                                                                                                                                                                                                                             |
 
 The configuration that works:
 
@@ -59,13 +59,13 @@ setuid bit on `fusermount3`, the image's only setuid binary, is removed. Afterwa
 
 What each relaxation buys, and what it opens:
 
-| Relaxation | Buys | Opens |
-|---|---|---|
-| namespace and mount syscalls | rootlesskit's user, mount and network namespaces | the kernel's user-namespace and mount code to a uid-1000 process, the usual rootless-container risk |
-| keyctl family | runc's per-container session keyring | the kernel keyring syscalls |
-| `apparmor=unconfined` | the host's `rootlesskit` profile can attach; mounts are allowed | no MAC confinement on the daemon container |
-| `systempaths=unconfined` | nested proc mounts | `/proc` unmasked, with `/proc/sys` read-write. As uid 1000 nothing is writable (`core_pattern not writable`, `/proc/kcore` is `-r-------- root`). **As uid 0 it is host root:** `docker compose exec -u 0 services-host` printed `core_pattern writable`, and the host's `core_pattern` is global. |
-| `/dev/net/tun` | slirp4netns uplink | tun devices in its own network namespace only |
+| Relaxation                   | Buys                                                            | Opens                                                                                                                                                                                                                                                                                              |
+| ---------------------------- | --------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| namespace and mount syscalls | rootlesskit's user, mount and network namespaces                | the kernel's user-namespace and mount code to a uid-1000 process, the usual rootless-container risk                                                                                                                                                                                                |
+| keyctl family                | runc's per-container session keyring                            | the kernel keyring syscalls                                                                                                                                                                                                                                                                        |
+| `apparmor=unconfined`        | the host's `rootlesskit` profile can attach; mounts are allowed | no MAC confinement on the daemon container                                                                                                                                                                                                                                                         |
+| `systempaths=unconfined`     | nested proc mounts                                              | `/proc` unmasked, with `/proc/sys` read-write. As uid 1000 nothing is writable (`core_pattern not writable`, `/proc/kcore` is `-r-------- root`). **As uid 0 it is host root:** `docker compose exec -u 0 services-host` printed `core_pattern writable`, and the host's `core_pattern` is global. |
+| `/dev/net/tun`               | slirp4netns uplink                                              | tun devices in its own network namespace only                                                                                                                                                                                                                                                      |
 
 What a compromised process can reach:
 
@@ -126,12 +126,12 @@ The script is `start-services.sh`, run inside services-host through the socket. 
 Health checks use `--health-start-interval 200ms`. Times are in whole seconds, because busybox
 `date` has no `%N`.
 
-| Service | Cold start (empty volume) to healthy, two runs | Warm restart (stop/start, volume kept) |
-|---|---|---|
-| postgres:17 | 2 s, 1 s | 1 s |
-| mysql:8.4 (8.4.13) | 14 s, 20 s | 2 s |
-| mysql:5.7 (5.7.44) | 12 s, 15 s | 0 s |
-| dragonfly v1.30.0 | 1 s, 1 s | 0 s |
+| Service            | Cold start (empty volume) to healthy, two runs | Warm restart (stop/start, volume kept) |
+| ------------------ | ---------------------------------------------- | -------------------------------------- |
+| postgres:17        | 2 s, 1 s                                       | 1 s                                    |
+| mysql:8.4 (8.4.13) | 14 s, 20 s                                     | 2 s                                    |
+| mysql:5.7 (5.7.44) | 12 s, 15 s                                     | 0 s                                    |
+| dragonfly v1.30.0  | 1 s, 1 s                                       | 0 s                                    |
 
 Image pulls through the daemon took 3–8 s each over the services network. The images live in the
 `services_data` volume and survive daemon restarts.
@@ -152,11 +152,11 @@ The port stays the same across stop/start and across daemon restarts. The contai
 
 The hub should allocate one port per service instance and store it.
 
-| From | Result |
-|---|---|
-| hub (default + `services` networks), `probe.ts` with Bun TCP | 15432, 13306, 13307, 16379: connected |
-| `outsider` (default network only) | `services-host` does not resolve. By IP (192.168.80.2:15432): no |
-| `neighbour` (on `services`) | all four open |
+| From                                                         | Result                                                           |
+| ------------------------------------------------------------ | ---------------------------------------------------------------- |
+| hub (default + `services` networks), `probe.ts` with Bun TCP | 15432, 13306, 13307, 16379: connected                            |
+| `outsider` (default network only)                            | `services-host` does not resolve. By IP (192.168.80.2:15432): no |
+| `neighbour` (on `services`)                                  | all four open                                                    |
 
 The network is the boundary: anything on `services` reaches every service, and the password is
 the only gate. Agents reach the services because they share the hub's network namespace, which is
@@ -195,13 +195,13 @@ Postgres and MySQL.
 Results:
 
 - **Idempotent.** Run 1: `role created, database created`. Runs 2 and 3: `role existed, database
-  existed`, and the MySQL steps print `ensured` with no error.
+existed`, and the MySQL steps print `ensured` with no error.
 - **Scratch databases.** Postgres `proj_a` ran `CREATE DATABASE proj_a_scratch1`: OK. In MySQL,
   `proj_a` created `proj_a_s1`: OK, and `other_db`: `1044 Access denied`.
 - **Cross-project access, MySQL 8.4 and 5.7.** `proj_b` connecting to `proj_a` or `proj_a_s1`
   gets `1044 Access denied`.
 - **Cross-project access, Postgres, before the fix.** `proj_b → proj_a` gets `42501 permission
-  denied`. **But `proj_b → proj_a_scratch1` succeeded, and `proj_b → postgres` succeeded.** A
+denied`. **But `proj_b → proj_a_scratch1` succeeded, and `proj_b → postgres` succeeded.** A
   database a project role creates gets PUBLIC CONNECT by default. ACLs are not copied from the
   template, and event triggers do not fire on CREATE DATABASE.
 - **The fix that ran.** A `pg_hba.conf` (`services-daemon/pg_hba.conf`) with one regex line per
@@ -224,7 +224,7 @@ The difference is authentication:
 - 5.7 creates users with `mysql_native_password`, which works with or without TLS.
 - 8.4 uses `caching_sha2_password`. A plain first login fails with
   `ERR_MYSQL_PUBLIC_KEY_RETRIEVAL_NOT_ALLOWED`. **With TLS it works**: `tls: { rejectUnauthorized:
-  false }` against the server's self-signed certificate gave cipher `TLS_AES_128_GCM_SHA256`.
+false }` against the server's self-signed certificate gave cipher `TLS_AES_128_GCM_SHA256`.
 - After one TLS login, a plain login works too, until the server restarts and its cache empties.
 
 So the hub, and any client an agent runs, must use TLS with 8.4. Admin root worked plain only
@@ -307,8 +307,8 @@ services:
     build: { context: . }
     restart: unless-stopped
     volumes:
-      - services_sock:/sock                               # the API: a unix socket, nothing else
-      - services_data:/home/rootless/.local/share/docker  # images, containers, service volumes
+      - services_sock:/sock # the API: a unix socket, nothing else
+      - services_data:/home/rootless/.local/share/docker # images, containers, service volumes
     security_opt:
       - seccomp=./seccomp-services.json
       - apparmor=unconfined
@@ -320,12 +320,12 @@ services:
     pids_limit: 4096
     stop_grace_period: 60s
     networks: [services]
-  server:                     # the hub: add these two lines to the existing service
+  server: # the hub: add these two lines to the existing service
     volumes:
       - services_sock:/services-sock
     networks: [default, services]
 networks:
-  services: {}                # not internal: the daemon pulls images through it
+  services: {} # not internal: the daemon pulls images through it
 volumes:
   services_sock: {}
   services_data: {}
