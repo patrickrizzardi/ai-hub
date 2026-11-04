@@ -332,3 +332,21 @@ migrations after 65 are unreleased and can be deleted or rewritten; the live bud
    `bun run test:migrations` passes. Docs and tool descriptions match what remains.
 
 No review seats; green-check is the gate.
+
+## Phase 5b: keep released migrations, drop forward
+
+The live hub has already run migrations 66 through 72 (its sequelizeMeta lists each by name), so
+phase 5's deletion of 66 and 68 and renumbering of 67 and 69-72 would make the live hub re-run or
+miss migrations. Released migrations are history and never change.
+
+1. Restore every migration and step file that main has (66-72) byte for byte from main; delete the
+   renumbered copies and the new drop-budget migration.
+2. Add one migration 73 (+ step file) that drops what phase 5 removed from the code: taskChecks,
+   checkRuns, tasks.highRisk/highRiskReason and their constraint, tasks.backbrief,
+   sessions.awaitsAccept, the accept session mode (rows in accept become work, then the mode check
+   goes back to its pre-68 values), and boardPlans.budgetMinutes/budgetCostUsd. It declares every
+   loss in its step (rowLoss and declares), and its down restores the columns and tables empty.
+3. bun run test:migrations passes over the full chain 1-73; the code from phase 5 is unchanged.
+
+Exit: commit carrying Plan-Phase: execution-slice-1#5b; bun run validate, bun run test and
+bun run test:migrations pass.
