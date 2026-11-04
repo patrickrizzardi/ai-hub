@@ -7,7 +7,14 @@ import type {
   ServiceSettingsView,
   ServicesView,
 } from '../../../shared/validation/Services';
-import { serviceInstances } from '../../modules/services/services';
+import { queryNumber } from '../../../shared/validation/queryNumber';
+import type {
+  AttachmentView,
+  AttachPreview,
+  DetachResult,
+  ServiceVariableView,
+} from '../../../shared/validation/ServiceAttachment';
+import { serviceAttachments, serviceInstances } from '../../modules/services/services';
 import {
   findServiceSettings,
   findServicesView,
@@ -24,11 +31,21 @@ import { idParam } from './params';
  * serviceInstance rowUpdated on every client's socket. Errors from the services module map in
  * transport/errors.ts.
  *
+ * A project's attachments, /projects/:id/service-attachments and /service-attachments/:id, and the
+ * variables they give, /secrets/service-variables (shared/validation/ServiceAttachment.ts has every
+ * route and answer): the caller's own projects only, another's answering 404 like one that does not
+ * exist. Attach and edit answer once the service has made what they ask, so they can take as long as
+ * an instance's start.
+ *
  * Any signed-in user may change them; the hub has one owner today (.claude/plans/parked.md, "Any
  * signed-in user may change the hub's settings").
  */
 
 const ServiceParamSchema = v.pipe(v.string(), v.regex(SERVICE_NAME, 'Not a service'));
+
+const VariablesQuerySchema = v.object({
+  projectId: v.optional(queryNumber('projectId', 1, Number.MAX_SAFE_INTEGER)),
+});
 
 const serviceParam = (ctx: AuthedContext): string =>
   v.parse(ServiceParamSchema, ctx.request.params?.['service']);
@@ -46,6 +63,51 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
 
   api.patch('/services/:service', async (ctx: AuthedContext): Promise<ServiceSettingsView> =>
     updateServiceSettings(serviceParam(ctx), ctx.request.body),
+  );
+
+  api.get(
+    '/projects/:id/service-attachments',
+    async (ctx: AuthedContext): Promise<Array<AttachmentView>> =>
+      serviceAttachments().list(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.post(
+    '/projects/:id/service-attachments/preview',
+    async (ctx: AuthedContext): Promise<AttachPreview> =>
+      serviceAttachments().preview(ctx.state.userId, idParam(ctx), ctx.request.body),
+  );
+
+  api.post(
+    '/projects/:id/service-attachments',
+    async (ctx: AuthedContext): Promise<AttachmentView> => {
+      const view = await serviceAttachments().attach(
+        ctx.state.userId,
+        idParam(ctx),
+        ctx.request.body,
+      );
+      ctx.response.setStatusCode(httpStatusCode.created);
+      return view;
+    },
+  );
+
+  api.get('/service-attachments', async (ctx: AuthedContext): Promise<Array<AttachmentView>> =>
+    serviceAttachments().listAll(ctx.state.userId),
+  );
+
+  api.patch('/service-attachments/:id', async (ctx: AuthedContext): Promise<AttachmentView> =>
+    serviceAttachments().update(ctx.state.userId, idParam(ctx), ctx.request.body),
+  );
+
+  api.delete('/service-attachments/:id', async (ctx: AuthedContext): Promise<DetachResult> =>
+    serviceAttachments().detach(ctx.state.userId, idParam(ctx)),
+  );
+
+  api.get(
+    '/secrets/service-variables',
+    async (ctx: AuthedContext): Promise<Array<ServiceVariableView>> => {
+      const { projectId } = v.parse(VariablesQuerySchema, ctx.request.query ?? {});
+      return serviceAttachments().serviceVariables(ctx.state.userId, projectId ?? null);
+    },
   );
 
   api.get('/service-instances', async (_ctx: AuthedContext): Promise<Array<ServiceInstanceView>> =>

@@ -1,0 +1,220 @@
+import Project from '../../database/models/Project';
+import ServiceAttachment from '../../database/models/ServiceAttachment';
+import ServiceInstance from '../../database/models/ServiceInstance';
+import type {
+  AttachInput,
+  AttachmentScope,
+  EnvValueKind,
+} from '../../../shared/validation/ServiceAttachment';
+import { envRefusals, reservedOn, takenNames, throwRefusals } from './attachmentRows';
+import type { FieldRefusal } from './attachmentRows';
+import { defaultEntries } from './attachmentViews';
+import type { AdminTarget, ServiceDefinition } from './definition';
+import { databaseRefusal, slugOf, userOf } from './names';
+import type { Registry } from './registry';
+import { allowedVersionsOf, startRefusal } from './settings';
+import type { Refusal } from './settings';
+
+/*
+ * What an attach would make, and every name it would refuse, before anything is made: the version
+ * (the first allowed when none is asked for), the databases (a slug of the project's name by
+ * default) and the variables, each judged against the service's rules, the other attachments of a
+ * shared instance and the project's other variables. The attach throws the refusals; the preview
+ * shows them.
+ */
+
+export interface Plan {
+  definition: ServiceDefinition;
+  version: string;
+  scope: AttachmentScope;
+  user: string;
+  databases: Array<string>;
+  env: Array<{ carries: EnvValueKind; envName: string }>;
+  // the instance it would use, when one exists already
+  instanceId: number | null;
+  // the caller's other projects on the same shared instance
+  sharedWith: Array<string>;
+  // a refusal of the whole attach (service off, version not allowed, already attached)
+  whole: Refusal | null;
+  refusals: Array<FieldRefusal>;
+}
+
+const instanceRowFor = async (
+  definition: ServiceDefinition,
+  version: string,
+  projectId: number,
+): Promise<ServiceInstance | null> =>
+  ServiceInstance.findOne({
+    where: {
+      service: definition.name,
+      version,
+      projectId: definition.isolation === 'shared-instance' ? null : projectId,
+    },
+  });
+
+const collides = (
+  definition: ServiceDefinition,
+  name: string,
+  other: string,
+  version: string,
+): Refusal => ({
+  code: 'databaseNameCollides',
+  message:
+    other === name
+      ? `"${name}" is already a database of another project on this ${definition.label} ${version} server. Pick another name.`
+      : `"${name}" overlaps "${other}", another project's database on this ${definition.label} ${version} server: one name extends the other with "_", so one grant would reach both. Pick another name.`,
+});
+
+/*
+ * Each name's refusal on one instance: not a name the service takes, one that overlaps another of
+ * the same list (`shop` beside `shop_test`), or one that collides (namesCollide) with another
+ * attachment's database there. `path` names where the list sits in the input.
+ */
+export const databaseRefusals = (
+  definition: ServiceDefinition,
+  at: { version: string; scope: AttachmentScope; path: string; offset?: number },
+  names: ReadonlyArray<string>,
+  taken: { own: ReadonlyArray<string>; reserved: ReadonlyArray<string> },
+): Array<FieldRefusal> => {
+  const seen = [...taken.own];
+  return names.flatMap((name, index) => {
+    const path = `${at.path}.${index + (at.offset ?? 0)}`;
+    const invalid = databaseRefusal(definition, name, at.scope);
+    const twice = seen.find((other) => definition.namesCollide(name, other));
+    seen.push(name);
+    const other = taken.reserved.find((reserved) => definition.namesCollide(name, reserved));
+    const refusal: Refusal | null =
+      invalid ??
+      (twice === undefined
+        ? null
+        : {
+            code: 'databaseNameInvalid',
+            message: `"${name}" overlaps "${twice}" in this attachment; pick names that do not extend each other`,
+          }) ??
+      (other === undefined ? null : collides(definition, name, other, at.version));
+    return refusal === null ? [] : [{ path, refusal }];
+  });
+};
+
+/*
+ * Databases on the shared server that no attachment owns, which a new name must not reach: equal
+ * to one, or extending or extended by one with `_` (namesCollide), since its scratch grant or its
+ * drop would then cover that data (a deleted project's leftover would be handed to this one).
+ */
+export const leftoverRefusals = (
+  definition: ServiceDefinition,
+  { names, path }: { names: ReadonlyArray<string>; path: string },
+  { onServer, owned }: { onServer: ReadonlyArray<string>; owned: ReadonlyArray<string> },
+): Array<FieldRefusal> => {
+  const unowned = onServer.filter(
+    (name) => !owned.some((mine) => name === mine || name.startsWith(`${mine}_`)),
+  );
+  return names.flatMap((name, index) => {
+    const left = unowned.find((other) => definition.namesCollide(name, other));
+    if (left === undefined) return [];
+    return [
+      {
+        path: `${path}.${index}`,
+        refusal: {
+          code: 'databaseNameLeftover' as const,
+          message:
+            left === name
+              ? `The ${definition.label} server already holds a database named "${name}" that no project attaches (a deleted project's, most likely). Pick another name.`
+              : `"${name}" would reach "${left}", a database the ${definition.label} server holds that no project attaches. Pick another name.`,
+        },
+      },
+    ];
+  });
+};
+
+// On a running shared server: throws for a name it holds that no attachment owns, or for one that
+// collides with another attachment's (asked again here, under the instance's lock).
+export const refuseOnServer = async (
+  definition: ServiceDefinition,
+  admin: AdminTarget,
+  instanceId: number,
+  names: { list: ReadonlyArray<string>; path: string; except: number | null },
+): Promise<void> => {
+  if (definition.isolation !== 'shared-instance') return;
+  const reserved = await reservedOn(instanceId, names.except);
+  throwRefusals(
+    databaseRefusals(
+      definition,
+      { version: admin.version, scope: 'project', path: names.path },
+      names.list,
+      { own: [], reserved },
+    ).filter(({ refusal }) => refusal.code === 'databaseNameCollides'),
+  );
+  throwRefusals(
+    leftoverRefusals(
+      definition,
+      { names: names.list, path: names.path },
+      { onServer: await definition.listDatabases(admin), owned: reserved },
+    ),
+  );
+};
+
+const sharedWithOf = async (project: Project, instanceId: number): Promise<Array<string>> => {
+  const on = await ServiceAttachment.findAll({ where: { instanceId }, attributes: ['projectId'] });
+  const rows = await Project.findAll({
+    where: { userId: project.userId, id: on.map(({ projectId }) => projectId) },
+    attributes: ['name'],
+    order: [['name', 'ASC']],
+  });
+  return rows.map(({ name }) => name);
+};
+
+export const planAttach = async (
+  registry: Registry,
+  project: Project,
+  body: AttachInput,
+): Promise<Plan> => {
+  const definition = registry.get(body.service);
+  const allowed = await allowedVersionsOf(definition);
+  const version = body.version ?? allowed[0] ?? definition.defaultVersions[0] ?? '';
+  const databases = definition.hasDatabases ? (body.databases ?? [slugOf(project.name)]) : [];
+  const env = defaultEntries(definition, body.env);
+  let whole = await startRefusal(definition, version);
+  const existing = await ServiceAttachment.count({
+    where: { projectId: project.id, service: definition.name, version },
+  });
+  if (whole === null && existing > 0) {
+    whole = {
+      code: 'alreadyAttached',
+      message: `${project.name} already attaches ${definition.label} ${version}`,
+    };
+  }
+  const instance = await instanceRowFor(definition, version, project.id);
+  const reserved = instance === null ? [] : await reservedOn(instance.id, null);
+  const taken = await takenNames(project.id, null, registry);
+  return {
+    definition,
+    version,
+    scope: body.scope,
+    user: userOf(project.id),
+    databases,
+    env,
+    instanceId: instance?.id ?? null,
+    sharedWith:
+      instance === null || definition.isolation !== 'shared-instance'
+        ? []
+        : await sharedWithOf(project, instance.id),
+    whole,
+    refusals: [
+      ...databaseRefusals(
+        definition,
+        { version, scope: body.scope, path: 'databases' },
+        databases,
+        {
+          own: [],
+          reserved,
+        },
+      ),
+      ...envRefusals(
+        env.map(({ carries, envName }) => ({ path: `env.${carries}`, envName })),
+        taken,
+        project.name,
+      ),
+    ],
+  };
+};

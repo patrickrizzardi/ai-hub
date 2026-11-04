@@ -1,0 +1,71 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { AttachmentScope } from '../../../shared/validation/ServiceAttachment';
+
+/*
+ * A project's attachment to one service version, its databases and its environment variables
+ * (migration 74, modules/services/attachments.ts). Only the services module writes these. dbUser is
+ * `hub_p<projectId>` (the database checks it); secretId is the sealed password, kind `service`,
+ * which never leaves the server.
+ */
+export interface ServiceAttachmentAttributes {
+  id: number;
+  userId: number;
+  projectId: number;
+  instanceId: number;
+  service: string;
+  version: string;
+  scope: AttachmentScope;
+  dbUser: string;
+  secretId: number;
+  lastUsedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type ServiceAttachmentCreationAttributes = Omit<
+  ServiceAttachmentAttributes,
+  'lastUsedAt' | 'createdAt' | 'updatedAt'
+>;
+
+export default class ServiceAttachment
+  extends Model<ServiceAttachmentAttributes, ServiceAttachmentCreationAttributes>
+  implements ServiceAttachmentAttributes
+{
+  declare readonly id: number;
+  declare readonly userId: number;
+  declare readonly projectId: number;
+  declare readonly instanceId: number;
+  declare readonly service: string;
+  declare readonly version: string;
+  declare readonly scope: AttachmentScope;
+  declare readonly dbUser: string;
+  declare readonly secretId: number;
+  declare readonly lastUsedAt: Date | null;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
+}
+
+ServiceAttachment.init(
+  {
+    // given on insert: the attachment's password secret is named after it (attachments.ts)
+    id: { type: DataTypes.BIGINT, primaryKey: true },
+    userId: { type: DataTypes.BIGINT, allowNull: false },
+    projectId: { type: DataTypes.BIGINT, allowNull: false },
+    instanceId: { type: DataTypes.BIGINT, allowNull: false },
+    service: { type: DataTypes.TEXT, allowNull: false },
+    version: { type: DataTypes.TEXT, allowNull: false },
+    scope: { type: DataTypes.TEXT, allowNull: false },
+    dbUser: { type: DataTypes.TEXT, allowNull: false },
+    secretId: { type: DataTypes.BIGINT, allowNull: false },
+    lastUsedAt: { type: DataTypes.DATE, allowNull: true },
+    createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+  },
+  {
+    modelName: 'ServiceAttachment', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'serviceAttachments',
+    timestamps: true,
+    sequelize,
+  },
+);

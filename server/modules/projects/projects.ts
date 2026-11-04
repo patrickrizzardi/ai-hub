@@ -4,6 +4,8 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
+import ServiceAttachment from '../../database/models/ServiceAttachment';
+import { serviceAttachments } from '../services/services';
 import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
 import type { AgentSummary } from '../../../shared/validation/Agent';
@@ -273,6 +275,12 @@ const clearWorktrees = async (userId: number, id: number): Promise<void> => {
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   await findProject(userId, id);
   await clearWorktrees(userId, id);
+  // Its service attachments go first, while the rows still say what to drop: each per-project
+  // instance is removed with its container and data, and its user and databases leave every shared
+  // server. Refused, with nothing dropped, while a session holds one (attachments.ts).
+  if ((await ServiceAttachment.count({ where: { projectId: id } })) > 0) {
+    await serviceAttachments().removeProjectAttachments(id);
+  }
   // Under the project's lock, which a worktree's create holds from before its row is made until it
   // is done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted
   // here and refuses the delete, rather than losing its row to the cascade while its folder stays.

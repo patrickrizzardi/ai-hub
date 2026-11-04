@@ -11,6 +11,8 @@ import { sequelize } from '../../database/models';
 import Account from '../../database/models/Account';
 import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
+import ServiceAttachment from '../../database/models/ServiceAttachment';
+import { lockProjectEnv, serviceVariableHolding } from './projectEnvNames';
 import type { SecretAttributes } from '../../database/models/Secret';
 import {
   ENV_NAME_PATTERN,
@@ -21,6 +23,7 @@ import {
   SecretPatchSchema,
 } from '../../../shared/validation/Secret';
 import type {
+  ListedSecretKind,
   SecretKind,
   SecretTestResult,
   SecretUser,
@@ -80,6 +83,12 @@ export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVers
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
+// A service secret is never listed or shown (Secret.ts); a view of one is a bug, refused here.
+const listedKind = (kind: SecretKind): ListedSecretKind => {
+  if (kind === 'service') throw new Error('A service secret has no view');
+  return kind;
+};
+
 export const viewOf = (
   secret: SecretRow,
   usedBy: Array<SecretUser>,
@@ -88,7 +97,7 @@ export const viewOf = (
   const expiresIn = secret.expiresAt === null ? null : secret.expiresAt.getTime() - now.getTime();
   return {
     id: secret.id,
-    kind: secret.kind,
+    kind: listedKind(secret.kind),
     name: secret.name,
     projectId: secret.projectId,
     envName: secret.envName,
@@ -145,6 +154,7 @@ export const secretViews = async (
 };
 
 const CONFLICTS: Readonly<Record<string, string>> = {
+  serviceEnvEntries_project_envName_key: 'This project already has a variable with that name',
   secrets_user_kind_name_key: 'You already have a secret of this kind with that name',
   secrets_project_env_name_key: 'This project already has a secret with that variable name',
   secrets_project_name_key: 'This project already has a secret with that name',
@@ -287,7 +297,7 @@ export const listSecrets = async (userId: number, query: unknown): Promise<Array
   const rows = await Secret.findAll({
     where: {
       userId,
-      ...(kind === undefined ? {} : { kind }),
+      kind: kind ?? { [Op.ne]: 'service' },
       ...(projectId === undefined ? {} : { projectId }),
     },
     attributes: VIEW_ATTRIBUTES,
@@ -324,7 +334,12 @@ export const createSecret = async (userId: number, input: unknown): Promise<Secr
   const body = v.parse(SecretCreateSchema, input);
   const secret = await guarded(async () =>
     sequelize.transaction(async (transaction) => {
-      if (body.kind === 'project') await findOwnProject(userId, body.projectId, transaction);
+      if (body.kind === 'project') {
+        await findOwnProject(userId, body.projectId, transaction);
+        await lockProjectEnv(transaction, body.projectId);
+        const held = await serviceVariableHolding(transaction, body.projectId, body.envName);
+        if (held !== null) throw new SecretsError(held, 'conflict');
+      }
       if (
         body.kind === 'git' &&
         (await Secret.count({ where: { userId, kind: 'git' }, transaction })) > 0
@@ -353,8 +368,12 @@ export const createSecret = async (userId: number, input: unknown): Promise<Secr
 const renameRefusal = (kind: SecretKind): string | null => {
   if (kind === 'git') return "The GitHub token's name is fixed";
   if (kind === 'model') return "A Claude token takes its account's name: rename the account";
+  if (kind === 'service') return SERVICE_REFUSAL;
   return null;
 };
+
+const SERVICE_REFUSAL =
+  "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.";
 
 const MODEL_VALUE_REFUSAL =
   'A Claude token is replaced on its account (PATCH /api/v1/accounts/:id with token), or removed there (DELETE /api/v1/accounts/:id/token)';
@@ -381,6 +400,7 @@ export const updateSecret = async (
         await row.update({ name: patch.name }, { transaction });
         events.push(eventOf(plainRow(row), 'renamed', previous));
       }
+      if (row.kind === 'service') throw new SecretsError(SERVICE_REFUSAL, 'invalid');
       if (patch.value !== undefined) {
         if (row.kind === 'model') throw new SecretsError(MODEL_VALUE_REFUSAL, 'invalid');
         // a token is one word (TokenValueSchema); a project secret's value is kept as given
@@ -416,6 +436,17 @@ const inUseReasons = async (secret: Secret, transaction: Transaction): Promise<A
     return account === null
       ? []
       : [`${account.name} runs on this token. Replace the token, or delete the account instead.`];
+  }
+  if (secret.kind === 'service') {
+    const attachment = await ServiceAttachment.findOne({
+      where: { secretId: secret.id },
+      transaction,
+    });
+    return attachment === null
+      ? []
+      : [
+          `The ${attachment.service} ${attachment.version} attachment of project ${attachment.projectId} logs in with it. Remove the attachment instead.`,
+        ];
   }
   if (secret.kind === 'git') {
     const projects = await githubProjects(secret.userId, transaction);
