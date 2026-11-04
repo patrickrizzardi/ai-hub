@@ -102,7 +102,10 @@ export const TokenValueSchema = v.pipe(SecretValueSchema, v.trim());
  *    code into them (NODE_OPTIONS, BUN_OPTIONS);
  *  - the proxy variables: the sandbox's one way out, set by its relay (sandbox/relay.ts) over
  *    anything given, so a name here would only be overwritten, and the certificate files, which
- *    decide whom the CLI trusts.
+ *    decide whom the CLI trusts;
+ *  - OTEL_, CCR_, SESSION_INGRESS_URL, BETA_TRACING_ENDPOINT, ENABLE_BETA_TRACING_DETAILED and
+ *    USE_STAGING_OAUTH: the bundled CLI reads them to choose where it sends its telemetry, its
+ *    session transcript and its sign-in, so one could send what the CLI holds to another endpoint.
  * Matched exactly, and by prefix for the families.
  */
 export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
@@ -130,6 +133,10 @@ export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'no_proxy',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
+  'SESSION_INGRESS_URL',
+  'BETA_TRACING_ENDPOINT',
+  'ENABLE_BETA_TRACING_DETAILED',
+  'USE_STAGING_OAUTH',
 ];
 export const RESERVED_ENV_PREFIXES: ReadonlyArray<string> = [
   'CLAUDE_',
@@ -139,6 +146,8 @@ export const RESERVED_ENV_PREFIXES: ReadonlyArray<string> = [
   'NODE_',
   'LC_',
   'MALLOC_',
+  'OTEL_',
+  'CCR_',
 ];
 
 export const isReservedEnvName = (name: string): boolean =>

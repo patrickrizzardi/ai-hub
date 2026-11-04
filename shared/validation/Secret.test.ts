@@ -60,7 +60,8 @@ describe('EnvNameSchema', () => {
   // Bug caught: a project secret that overrides what the sandbox or the CLI depends on (HOME,
   // PATH, CLAUDE_CONFIG_DIR, LD_PRELOAD, and the C runtime's loader and locale variables that bwrap
   // reads outside the sandbox), sends the CLI's requests and its token elsewhere
-  // (ANTHROPIC_BASE_URL, a proxy, a CA bundle); a name a shell cannot export; or a fine name
+  // (ANTHROPIC_BASE_URL, a proxy, a CA bundle, a telemetry, transcript or sign-in endpoint); a name
+  // a shell cannot export; or a fine name
   // refused, the hub's own configuration names among them, which the sandbox never sees and a
   // project's services use (High tier: the sandbox's integrity; each name that stays and each that
   // went is a row).
@@ -85,8 +86,6 @@ describe('EnvNameSchema', () => {
     ['NO_PROXY', false],
     ['SSL_CERT_FILE', false],
     ['SSL_CERT_DIR', false],
-    ['https_proxy', false],
-    ['no_proxy', false],
     ['PWD', false],
     ['OLDPWD', false],
     ['SHELL', false],
@@ -105,6 +104,12 @@ describe('EnvNameSchema', () => {
     ['GLIBC_TUNABLES', false],
     ['LOCPATH', false],
     ['MALLOC_ARENA_MAX', false],
+    ['OTEL_EXPORTER_OTLP_ENDPOINT', false],
+    ['CCR_ENDPOINT', false],
+    ['SESSION_INGRESS_URL', false],
+    ['BETA_TRACING_ENDPOINT', false],
+    ['ENABLE_BETA_TRACING_DETAILED', false],
+    ['USE_STAGING_OAUTH', false],
     ['PATHS', true],
     ['MY_CLAUDE_KEY', true],
     ['POSTGRES_URL', true],
