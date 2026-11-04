@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { boardScopes, watchKinds } from '../../../../shared/validation/Board';
 import { claudeEffort, claudeModel } from '../../../../shared/validation/Claude';
 import { triggerBy } from '../../../../shared/validation/Rule';
-import type { LibraryChangeProposal } from '../../../../shared/validation/LibraryChange';
+import type { LibraryToolProposal } from '../../../../shared/validation/LibraryChange';
 import { failure, toolText } from './contract';
 import type { HubOps, ToolText } from './contract';
 
@@ -206,7 +206,7 @@ const projectInput = {
 // Files the proposal and answers with its number, or the refusal; write_org's too (writeOrg.ts).
 export const submitChange = async (
   ops: HubOps,
-  proposal: LibraryChangeProposal,
+  proposal: LibraryToolProposal,
 ): Promise<ToolText> => {
   try {
     const { changeId, replacedChangeId } = await ops.proposeLibraryChange(proposal);

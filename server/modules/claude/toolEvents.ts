@@ -6,6 +6,7 @@ import {
 } from '../../../shared/validation/ToolEvent';
 import type { ToolResult, ToolTyping, ToolUse } from '../../../shared/validation/ToolEvent';
 import { typedText } from './typedText';
+import type { Redactor } from '../secrets/redact';
 
 /*
  * The tool calls of a session's main conversation as toolUse and toolResult events
@@ -31,8 +32,10 @@ export const CHILD_SESSION_META = 'hub/childSessionId';
 
 const HUB_TOOL_PREFIX = 'mcp__hub__';
 
-// The input fields a label is made from, each cut to LABEL_FIELD_MAX characters before use, so the
-// stored transcript can hand over these fields alone, already cut, and give the same label.
+// The input fields a label is made from, each scrubbed of the user's secret values and then cut to
+// LABEL_FIELD_MAX characters before use (Redactor.cut), so the stored transcript can hand over
+// these fields alone, already cut in SQL to LABEL_FIELD_MAX + the redactor's reach + 1, and give
+// the same label.
 export const LABEL_FIELDS = [
   'command',
   'file_path',
@@ -49,12 +52,18 @@ const cut = (text: string, max: number): string => {
   return points.length <= max ? text : points.slice(0, max).join('');
 };
 
-const field = (input: Record<string, unknown>, key: (typeof LABEL_FIELDS)[number]): string => {
-  const value = input[key];
-  if (typeof value === 'string') return cut(value, LABEL_FIELD_MAX);
-  if (typeof value === 'number') return String(value);
-  return '';
-};
+type Fields = Record<string, unknown>;
+
+const fieldOf =
+  (input: Fields, redactor: Redactor) =>
+  (key: (typeof LABEL_FIELDS)[number]): string => {
+    const value = input[key];
+    if (typeof value === 'string') return redactor.cut(value, LABEL_FIELD_MAX);
+    if (typeof value === 'number') return String(value);
+    return '';
+  };
+
+type Field = ReturnType<typeof fieldOf>;
 
 const oneLine = (text: string): string => text.replaceAll(/\s+/g, ' ').trim();
 
@@ -69,37 +78,44 @@ const relative = (path: string, cwd: string | null): string =>
  * other tool its name.
  */
 // A hub tool's short name and the session or agent its input names, if it names one.
-const hubLabel = (name: string, input: Record<string, unknown>): string => {
+const hubLabel = (name: string, field: Field): string => {
   const short = name.slice(HUB_TOOL_PREFIX.length);
-  const sessionId = field(input, 'sessionId');
+  const sessionId = field('sessionId');
   if (sessionId !== '') return `${short} session ${sessionId}`;
-  const agentId = field(input, 'agentId');
+  const agentId = field('agentId');
   if (agentId !== '') return `${short} agent ${agentId}`;
   // change_project's destination; a move to no project names none
-  const projectId = short === 'change_project' ? field(input, 'projectId') : '';
+  const projectId = short === 'change_project' ? field('projectId') : '';
   return projectId === '' ? short : `${short} project ${projectId}`;
 };
 
-const fullLabel = (name: string, input: Record<string, unknown>, cwd: string | null): string => {
+const fullLabel = (name: string, field: Field, cwd: string | null): string => {
   const withName = (detail: string): string => (detail === '' ? name : `${name} ${detail}`);
-  if (name === 'Bash') return oneLine(field(input, 'command').split('\n')[0] ?? '') || name;
+  if (name === 'Bash') return oneLine(field('command').split('\n')[0] ?? '') || name;
   if (name === 'Read' || name === 'Edit' || name === 'Write') {
-    return withName(relative(field(input, 'file_path'), cwd));
+    return withName(relative(field('file_path'), cwd));
   }
-  if (name === 'Grep' || name === 'Glob') return withName(field(input, 'pattern'));
-  if (name.startsWith(HUB_TOOL_PREFIX)) return hubLabel(name, input);
+  if (name === 'Grep' || name === 'Glob') return withName(field('pattern'));
+  if (name.startsWith(HUB_TOOL_PREFIX)) return hubLabel(name, field);
   return name;
 };
 
+// The label's fields are scrubbed before anything cuts them; the label is cut from the scrubbed text.
 export const toolLabel = (
   name: string,
-  input: Record<string, unknown>,
+  input: Fields,
   cwd: string | null,
-): string => cut(oneLine(fullLabel(name, input, cwd)), TOOL_LABEL_MAX);
+  redactor: Redactor,
+): string => cut(oneLine(fullLabel(name, fieldOf(input, redactor), cwd)), TOOL_LABEL_MAX);
 
-// A tool result's text: the string, or its text blocks one per line, cut to what the call's tool
-// is given (outputMaxFor: another agent's reply is kept whole, any other output cut short).
-export const toolOutput = (content: unknown, name: string | undefined): string => {
+// A tool result's text: the string, or its text blocks one per line, scrubbed and then cut to what
+// the call's tool is given (outputMaxFor: another agent's reply is kept whole, any other output cut
+// short). The transcript cuts the same way from the text SQL cut to the max + reach + 1.
+export const toolOutput = (
+  content: unknown,
+  name: string | undefined,
+  redactor: Redactor,
+): string => {
   let text = '';
   if (typeof content === 'string') {
     text = content;
@@ -117,7 +133,7 @@ export const toolOutput = (content: unknown, name: string | undefined): string =
       )
       .join('\n');
   }
-  return cut(text, outputMaxFor(name));
+  return redactor.cut(text, outputMaxFor(name));
 };
 
 // Milliseconds from one ISO time to another; 0 when either is unreadable or they run backwards.
@@ -171,9 +187,14 @@ const TYPING_INTERVAL_MS = 250;
  * most once per TYPING_INTERVAL_MS and only when it changed. The limit is a leading edge: the
  * model's last moments before a pause can wait for its next piece or for the whole call, which
  * takes the place of any toolTyping. `now` is the clock, a parameter so a test moves it.
+ *
+ * Every label, output and preview is scrubbed of the user's secret values (`redactor`) before it
+ * is cut. A preview is the whole typed text scrubbed, less a tail that may be where a value starts
+ * (Redactor.settled), so a value being typed never shows in part; the whole call shows it scrubbed.
  */
 export const createToolTracker = (
   emit: (event: ToolUse | ToolResult | ToolTyping) => void,
+  redactor: Redactor,
   now: () => number = Date.now,
 ): ToolTracker => {
   let cwd: string | null = null;
@@ -196,8 +217,9 @@ export const createToolTracker = (
       call.json += event.delta.partial_json;
       const at = now();
       if (at - call.sentAt < TYPING_INTERVAL_MS) return;
-      const text = typedText(call.json);
-      if (text === null) return;
+      const typed = typedText(call.json);
+      if (typed === null) return;
+      const text = redactor.settled(typed);
       const tail = text.length > TOOL_TYPING_MAX ? text.slice(-TOOL_TYPING_MAX) : text;
       if (tail === call.sent) return;
       call.sentAt = at;
@@ -213,7 +235,7 @@ export const createToolTracker = (
       type: 'toolUse',
       id,
       name,
-      label: toolLabel(name, {}, cwd),
+      label: toolLabel(name, {}, cwd, redactor),
       startedAt: new Date().toISOString(),
     });
   };
@@ -228,7 +250,7 @@ export const createToolTracker = (
         type: 'toolUse',
         id: block.id,
         name: block.name,
-        label: toolLabel(block.name, input, cwd),
+        label: toolLabel(block.name, input, cwd, redactor),
         startedAt,
       });
     }
@@ -264,7 +286,7 @@ export const createToolTracker = (
         type: 'toolResult',
         id: block.tool_use_id,
         ok: block.is_error !== true,
-        output: toolOutput(block.content, call?.name),
+        output: toolOutput(block.content, call?.name, redactor),
         durationMs: call === undefined ? 0 : durationBetween(call.startedAt, endedAt),
         ...(child === undefined ? {} : { childSessionId: child }),
       });

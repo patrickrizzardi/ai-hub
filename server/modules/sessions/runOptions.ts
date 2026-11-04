@@ -42,12 +42,16 @@ export const buildRunOptions = (
     lineContext,
     mode,
     rows,
+    gitDir,
   }: {
     hubTools: HubToolSet | null;
     lineContext: Array<LineContextBlock>;
     mode: SessionMode;
     // the session's runbooks and rules (loadContextRows, read for the session's project)
     rows: Awaited<ReturnType<typeof loadContextRows>>;
+    // set when cwd is the session's git worktree: the repository it is checked out of, mounted
+    // read-only beside it (claude/confine.ts)
+    gitDir?: string | undefined;
   },
 ): RunOptions => {
   const { runbooks, rules } = rows;
@@ -68,5 +72,6 @@ export const buildRunOptions = (
     ...(hooks === null ? {} : { hooks }),
     ...(hubTools === null || consult ? {} : { hubTools }),
     ...(consult ? { readOnlyProject: true } : {}),
+    ...(gitDir === undefined || consult ? {} : { gitDir }),
   };
 };

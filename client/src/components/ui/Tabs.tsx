@@ -19,16 +19,29 @@ export const TabsList = ({
 );
 
 interface TabsTriggerProps extends ComponentProps<typeof RadixTabs.Trigger> {
-  /** A number shown beside the label, such as how many changes are staged on this tab. */
-  readonly count?: number;
+  /**
+   * Shown beside the label: a number, such as how many changes are staged on this tab, or a short
+   * phrase with its number, such as "1 expiring".
+   */
+  readonly count?: number | string;
   /** Colours the count cyan: the number is changes waiting to be saved, not a plain total. */
   readonly staged?: boolean;
+  /** Colours the count amber: the number is something on the tab that needs you. */
+  readonly warn?: boolean;
 }
+
+const countTone = (staged: boolean, warn: boolean): string => {
+  if (warn) {
+    return 'bg-warn-soft text-warn';
+  }
+  return staged ? 'bg-acc-soft text-acc' : 'bg-surface-2 text-dim';
+};
 
 /** The selected tab gets the raised fill and a 2px cyan bottom edge. */
 export const TabsTrigger = ({
   count,
   staged = false,
+  warn = false,
   className,
   children,
   ...rest
@@ -46,8 +59,8 @@ export const TabsTrigger = ({
     {count === undefined ? null : (
       <span
         className={cx(
-          'rounded-chip px-1.5 py-0.5 font-mono text-micro leading-none font-medium',
-          staged ? 'bg-acc-soft text-acc' : 'bg-surface-2 text-dim',
+          'rounded-chip px-1.5 py-0.5 font-mono text-micro leading-none font-medium whitespace-nowrap',
+          countTone(staged, warn),
         )}
       >
         {count}

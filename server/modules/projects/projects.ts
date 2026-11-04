@@ -1,9 +1,11 @@
 import { mkdir } from 'node:fs/promises';
+import { Op } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
 import Project from '../../database/models/Project';
+import Secret from '../../database/models/Secret';
 import type { AgentSummary } from '../../../shared/validation/Agent';
 import { ProjectInputSchema, ProjectUpdateSchema } from '../../../shared/validation/Project';
 import { findAgentSummaries } from '../library/agents';
@@ -11,6 +13,14 @@ import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { GitError } from '../git/errors';
 import { git } from '../git/git';
+import { SecretsError } from '../secrets/errors';
+import { readSecret } from '../secrets/store';
+import Worktree from '../../database/models/Worktree';
+import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
+import { WorktreeError } from '../worktrees/errors';
+import { assessLoss, exists, removeWorktree } from '../worktrees/lifecycle';
+import { withProjectLock } from '../worktrees/lock';
+import { repoPath } from '../worktrees/paths';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
 
 /*
@@ -29,18 +39,26 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * it, when the directory cannot be removed, so a delete retries) and leaves the failed row for the
  * user to see and delete; a server that stops mid-clone leaves a 'cloning' row, which
  * failInterruptedClones turns into 'failed' at the next start, one project at a time, so one
- * that cannot be cleaned up never stops the server starting. Running git, and the server's
- * GITHUB_TOKEN that lets a private repository clone, belong to the git module (git/git.ts); this
- * module decides where the workspace goes and what the row holds. The directory is
+ * that cannot be cleaned up never stops the server starting. A clone runs on the user's own GitHub
+ * token from the secrets store (readSecret, which stamps its lastUsedAt): a user with none is
+ * refused before the row is written, with what to do about it (NO_GIT_TOKEN). The API cannot take
+ * the token away while the clone waits (secrets/store.ts refuses to delete it while any project has
+ * a GitHub address, the cloning one included); a token gone anyway by the time the clone reads it
+ * (a row deleted around the API) fails the clone with the same text. Running git belongs to the git module
+ * (git/git.ts); this module decides where the workspace goes and what the row holds. The directory is
  * PROJECTS_ROOT/<uuid> (workspace.ts), so the row carries its path from the first insert.
  * The row is a single INSERT, atomic by itself, so no transaction wraps the clone: one would only
  * hold a database connection open for as long as the clone takes. A local project that fails
  * leaves no directory and no row.
  *
- * Where a project lives is fixed at creation; an update renames it or changes its one-line
- * description (left out of the body, the description stays as stored). A delete removes the row
+ * Where a project lives is fixed at creation; an update renames it, changes its one-line
+ * description, or switches whether its agents' gated git actions wait for the owner (gitApproval,
+ * 'ask' or 'auto'; worktrees/gated.ts); a description or switch left out of the body stays as
+ * stored. An agent's write_project request passes only the name and description, so no agent can
+ * turn the switch. A delete removes the row
  * and the workspace directory in one transaction, so a directory that cannot be removed keeps the
- * row and the delete can be retried. Deleting a project also detaches it from every agent (the
+ * row and the delete can be retried. A project whose worktrees hold work GitHub lacks is refused,
+ * naming them; clean ones go first (clearWorktrees). Deleting a project also detaches it from every agent (the
  * agentProjects link cascades).
  */
 
@@ -101,11 +119,27 @@ const finishClone = async (project: Project, error: unknown): Promise<void> => {
   });
 };
 
+const NO_GIT_TOKEN =
+  'Cloning from GitHub needs your GitHub token. Add it in Settings › Secrets, then add the project again.';
+
+const noGitToken = (): GitError => new GitError(NO_GIT_TOKEN, 'noToken');
+
+// The user's GitHub token, for one clone; a user with none gets NO_GIT_TOKEN.
+const gitToken = async (userId: number): Promise<string> => {
+  try {
+    return await readSecret(userId, { kind: 'git' });
+  } catch (error) {
+    if (error instanceof SecretsError && error.kind === 'notFound') throw noGitToken();
+    throw error;
+  }
+};
+
 const runClone = async (project: Project, githubUrl: string): Promise<void> => {
   try {
+    const token = await gitToken(project.userId);
     await mkdir(projectsRoot(), { recursive: true });
     // git creates the directory itself and refuses one that is not empty
-    await git.clone(githubUrl, project.workspacePath ?? '');
+    await git.clone(githubUrl, project.workspacePath ?? '', token);
   } catch (error) {
     if (!(error instanceof GitError)) console.error(`Cloning project ${project.id} failed`, error);
     await finishClone(project, error);
@@ -118,6 +152,7 @@ export const saveProject = async (userId: number, input: unknown): Promise<Proje
   const { name, description, githubUrl } = v.parse(ProjectInputSchema, input);
   const workspacePath = newWorkspacePath();
   if (githubUrl !== undefined) {
+    if ((await Secret.count({ where: { userId, kind: 'git' } })) === 0) throw noGitToken();
     const project = await Project.create({
       userId,
       name,
@@ -187,9 +222,13 @@ export const updateProject = async (
   input: unknown,
   transaction?: Transaction,
 ): Promise<Project> => {
-  const { name, description } = v.parse(ProjectUpdateSchema, input);
-  // a description left out of the body stays as stored
-  const fields = { name, ...(description === undefined ? {} : { description }) };
+  const { name, description, gitApproval } = v.parse(ProjectUpdateSchema, input);
+  // a description or a git approval switch left out of the body stays as stored
+  const fields = {
+    name,
+    ...(description === undefined ? {} : { description }),
+    ...(gitApproval === undefined ? {} : { gitApproval }),
+  };
   const [count, [updated]] = await Project.update(fields, {
     where: { id, userId },
     returning: true,
@@ -199,19 +238,68 @@ export const updateProject = async (
   return updated;
 };
 
-export const deleteProject = async (userId: number, id: number): Promise<void> => {
-  await sequelize.transaction(async (transaction) => {
-    // Locks the row first, so two deletes of one project run one after the other.
-    const project = await Project.findOne({
-      where: { id, userId },
-      lock: transaction.LOCK.UPDATE,
-      transaction,
-    });
-    if (project === null) throw new LibraryError('No such project', 'notFound');
-    await project.destroy({ transaction });
-    // A path outside PROJECTS_ROOT is left alone (removeWorkspace refuses it): the row still goes.
-    if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
+/*
+ * Before a project goes: its live worktrees (worktrees/), whose rows the delete cascades and whose
+ * folders and hub repository the reconcile sweep then removes. One holding work GitHub lacks
+ * refuses the delete, each named with what it holds; clean ones are removed first, through the
+ * worktrees' own removal (which fetches and checks again under the project's lock).
+ */
+const clearWorktrees = async (userId: number, id: number): Promise<void> => {
+  const live = await Worktree.findAll({
+    where: { userId, projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
   });
+  if (live.length === 0) return;
+  const holding: Array<string> = [];
+  for (const row of live) {
+    const { lost } = (await exists(repoPath(id))) ? await assessLoss(row) : { lost: null };
+    if (lost !== null) holding.push(`the worktree on ${row.branch} holds ${lost}`);
+  }
+  if (holding.length > 0) {
+    throw new LibraryError(
+      `This project's worktrees hold work that is not on GitHub: ${holding.join('; ')}. Push it, or remove those worktrees, then delete the project.`,
+      'conflict',
+    );
+  }
+  for (const row of live) {
+    try {
+      await removeWorktree(row, 'removed', { notWhileRunning: true });
+    } catch (error) {
+      if (error instanceof WorktreeError) throw new LibraryError(error.message, 'conflict');
+      throw error;
+    }
+  }
+};
+
+export const deleteProject = async (userId: number, id: number): Promise<void> => {
+  await findProject(userId, id);
+  await clearWorktrees(userId, id);
+  // Under the project's lock, which a worktree's create holds from before its row is made until it
+  // is done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted
+  // here and refuses the delete, rather than losing its row to the cascade while its folder stays.
+  await withProjectLock(id, async () =>
+    sequelize.transaction(async (transaction) => {
+      // Locks the row first, so two deletes of one project run one after the other.
+      const project = await Project.findOne({
+        where: { id, userId },
+        lock: transaction.LOCK.UPDATE,
+        transaction,
+      });
+      if (project === null) throw new LibraryError('No such project', 'notFound');
+      const made = await Worktree.count({
+        where: { projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
+        transaction,
+      });
+      if (made > 0) {
+        throw new LibraryError(
+          'A session made a worktree in this project while it was being deleted, so the project was kept. Delete it again to remove that worktree too.',
+          'conflict',
+        );
+      }
+      await project.destroy({ transaction });
+      // A path outside PROJECTS_ROOT is left alone (removeWorkspace refuses it): the row still goes.
+      if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
+    }),
+  );
 };
 
 // The agents this project is attached to, so a client can warn before a delete detaches it from

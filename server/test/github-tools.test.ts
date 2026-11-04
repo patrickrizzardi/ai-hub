@@ -1,0 +1,629 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { HubToolName } from '../../shared/validation/Claude';
+import type { startTurn } from '../modules/claude/execute';
+import type { HubOps, ToolText } from '../modules/claude/tools/contract';
+import type { HubToolLimits } from '../modules/claude/tools/settings';
+import { createGithubApi, GithubError } from '../modules/github/client';
+import { startFakeGithub, startGitHost } from './fakeGithub';
+import type { FakeGithub, GitHost } from './fakeGithub';
+import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The CI tools and the token's way out of the remote tools, end to end (sessions/hubGitCi.ts,
+ * modules/github/client.ts, the git_push path): each tool called through the handler a run is
+ * served, for a real session's worktree in a real database, against a fake GitHub REST API and a
+ * real git smart HTTP server standing in for github.com (fakeGithub.ts). The git server sits
+ * behind a pass-through a test can turn into one that prints back what it was sent. The one thing
+ * replaced beside GitHub is the clock wait_for_checks polls on: its pauses end at once and move
+ * the system time on by what they would have waited, so a ten-minute wait takes milliseconds.
+ *
+ * High tier: the token never in an answer, a log or a request to another address; the verdict
+ * wait_for_checks gives a merge decision. Medium tier: ci_logs, one flow.
+ */
+
+const holds: Array<() => void> = [];
+
+// A turn whose message is HOLD stays running until it is cancelled, as a run calling a tool does.
+const runner: typeof startTurn = (prompt) => {
+  const text = typeof prompt === 'string' ? prompt : prompt.join('\n');
+  const ended = Promise.withResolvers<boolean>();
+  if (text.includes('HOLD'))
+    holds.push(() => {
+      ended.resolve(true);
+    });
+  else ended.resolve(false);
+  return {
+    send: () => null,
+    cancel: () => {
+      ended.resolve(true);
+    },
+    done: ended.promise.then((cancelled) => ({
+      blocks: [],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      terminalReason: null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
+      stalled: false,
+      contextUsed: null,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+      cancelled,
+    })),
+  };
+};
+
+const TOOLS = [
+  'mcp__hub__worktree_create',
+  'mcp__hub__git_commit',
+  'mcp__hub__git_push',
+  'mcp__hub__ci_logs',
+  'mcp__hub__wait_for_checks',
+  'mcp__hub__ci_rerun_failed',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+type Tool = (typeof TOOLS)[number];
+
+const OWNER = 'octo';
+const SLUG = `${OWNER}/ci`;
+const HEADER = Buffer.from(`x-access-token:${TEST_GITHUB_TOKEN}`).toString('base64');
+
+let h: Harness;
+let host: GitHost;
+let api: FakeGithub;
+// the git server's front: passes every request on to `host`, or with `echo` set answers it by
+// printing back the Authorization header it carried and the token inside it, as git's
+// "remote error" line
+const front = { url: '', echo: false, stop: async (): Promise<void> => undefined };
+const world = { user: 0, agent: 0, project: 0, account: 0 };
+
+const startFront = (): void => {
+  const server = Bun.serve({
+    port: 0,
+    fetch: async (request) => {
+      const url = new URL(request.url);
+      if (!front.echo) {
+        return fetch(`${host.url}${url.pathname}${url.search}`, {
+          method: request.method,
+          headers: request.headers,
+          body: request.method === 'GET' ? null : await request.arrayBuffer(),
+        });
+      }
+      const authorization = request.headers.get('authorization') ?? '';
+      const decoded = Buffer.from(authorization.replace(/^Basic /, ''), 'base64').toString('utf8');
+      const line = `ERR you sent ${authorization} (${decoded})\n`;
+      return new Response(`${(line.length + 4).toString(16).padStart(4, '0')}${line}`, {
+        headers: {
+          'content-type': `application/x-${url.searchParams.get('service') ?? 'git-upload-pack'}-advertisement`,
+        },
+      });
+    },
+  });
+  front.url = `http://127.0.0.1:${server.port}`;
+  front.stop = async () => {
+    await server.stop(true);
+  };
+};
+
+beforeAll(async () => {
+  host = await startGitHost(TEST_GITHUB_TOKEN);
+  api = startFakeGithub();
+  startFront();
+  h = await startHarness({ runner, githubApi: api.url, gitRemote: front.url });
+});
+
+afterAll(async () => {
+  for (const release of holds) release();
+  await Bun.sleep(50);
+  await h.stop();
+  await host.stop();
+  await api.stop();
+  await front.stop();
+});
+
+let seeded: Promise<void> | null = null;
+
+// The project, its owner and agent, made once by the first caller rather than in beforeAll, which
+// has the same 1 second budget a test has and already starts the harness.
+const seed = async (): Promise<void> => {
+  await host.repo(OWNER, 'ci');
+  api.route('GET', `/repos/${SLUG}`, {
+    body: { default_branch: 'main', allow_squash_merge: true },
+  });
+  api.route('GET', `/repos/${SLUG}/pulls`, { body: [] });
+  world.user = await h.newUser();
+  world.account = await h.newAccount(world.user);
+  await h.newGitToken(world.user);
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const { mkdir } = await import('node:fs/promises');
+  const workspace = newWorkspacePath();
+  await mkdir(workspace, { recursive: true });
+  world.project = (
+    await Project.create({
+      userId: world.user,
+      name: 'CI',
+      githubUrl: `https://github.com/${SLUG}`,
+      workspacePath: workspace,
+      gitApproval: 'auto',
+    })
+  ).id;
+  world.agent = await h.newAgent(world.user, {
+    name: 'Coder',
+    tools: [...TOOLS],
+    projectIds: [world.project],
+  });
+};
+
+interface Caller {
+  sessionId: string;
+  call: (tool: Tool, input?: Record<string, unknown>) => Promise<{ text: string; error: boolean }>;
+}
+
+// A new session of the agent, its tools built under `limits` (the hub's own when left out).
+// An answer without the fence the hub wraps outside text in (sessions/hubGitContext.ts), so a
+// test reads the words; the fence itself is tested in worktree-tools.test.ts.
+const plain = (text: string): string =>
+  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
+
+const caller = async (limits?: HubToolLimits): Promise<Caller> => {
+  seeded ??= seed();
+  await seeded;
+  const { default: Session } = await import('../database/models/Session');
+  const { hubToolsFor } = await import('../modules/claude/tools');
+  const { hubToolLimits } = await import('../modules/claude/tools/settings');
+  const { hubSettings } = await import('../modules/settings/hubSettings');
+  const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
+  const sessionId = crypto.randomUUID();
+  await Session.create({
+    id: sessionId,
+    accountId: world.account,
+    userId: world.user,
+    agentId: world.agent,
+    projectId: world.project,
+  });
+  const used = limits ?? hubToolLimits(await hubSettings());
+  const ops = opsMadeElsewhere(
+    { userId: world.user, sessionId, agentId: world.agent },
+    used,
+    () => undefined,
+  );
+  const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, used);
+  return {
+    sessionId,
+    call: async (tool, input = {}) => {
+      const { runningTurn } = await import('../modules/sessions/turns');
+      if (runningTurn(sessionId) === undefined) {
+        const { dispatch } = await import('../modules/sessions/dispatch');
+        await dispatch({
+          userId: world.user,
+          sessionId,
+          text: 'HOLD',
+          skipRelevance: true,
+          attach: () => () => undefined,
+        });
+      }
+      const definition = set.tools[set.names.indexOf(tool)];
+      if (definition === undefined) throw new Error(`no ${tool}`);
+      const result = (await definition.handler(input, {})) as ToolText;
+      return {
+        text: plain(result.content.map(({ text }) => text).join('\n')),
+        error: result.isError === true,
+      };
+    },
+  };
+};
+
+// Each withPull's own pull request number and head sha, counted up, so every route a test sets on
+// them is that test's alone and a failing run names the same ones again.
+let pulls = 100;
+
+/*
+ * A session with a worktree whose pull request GitHub answers as open at `sha`.
+ */
+const withPull = async (
+  limits?: HubToolLimits,
+): Promise<{ session: Caller; sha: string; path: string }> => {
+  const session = await caller(limits);
+  const branch = `agent/ci-${crypto.randomUUID().slice(0, 8)}`;
+  expect((await session.call('mcp__hub__worktree_create', { branch })).error).toBe(false);
+  pulls += 1;
+  const number = pulls;
+  const sha = number.toString(16).padStart(40, 'a');
+  const { default: Worktree } = await import('../database/models/Worktree');
+  await Worktree.update({ prNumber: number }, { where: { sessionId: session.sessionId } });
+  const row = await Worktree.findOne({ where: { sessionId: session.sessionId } });
+  api.route('GET', `/repos/${SLUG}/pulls/${number}`, {
+    body: { number, state: 'open', head: { ref: branch, sha }, base: { ref: 'main' } },
+  });
+  return { session, sha, path: row?.path ?? '' };
+};
+
+describe('ci_logs', () => {
+  // Bug caught: the answer taken from the log's start or from before the failing step, more than
+  // 300 lines of it handed back, or the owner's token printed by a job passed on to the agent.
+  // Tier: Medium (one flow); the token, High.
+  test("reads the failing step's last 300 lines, the owner's token taken out", async () => {
+    const { session, sha } = await withPull();
+    const jobId = 600_001;
+    api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}`, {
+      body: {
+        id: jobId,
+        name: 'test',
+        head_sha: sha,
+        conclusion: 'failure',
+        steps: [
+          { name: 'Install', conclusion: 'success', started_at: '2026-11-01T10:00:00Z' },
+          { name: 'Run tests', conclusion: 'failure', started_at: '2026-11-01T10:01:00Z' },
+        ],
+      },
+    });
+    const install = Array.from({ length: 50 }, (_, n) => `2026-11-01T10:00:05Z install ${n}`);
+    const run = Array.from({ length: 400 }, (_, n) => `2026-11-01T10:01:05Z run line ${n + 1}`);
+    api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
+      status: 302,
+      headers: { location: `${api.url}/blob/${jobId}` },
+    });
+    api.route('GET', `/blob/${jobId}`, {
+      body: [...install, ...run, `2026-11-01T10:01:09Z echo token ${TEST_GITHUB_TOKEN}`].join('\n'),
+    });
+    const { text, error } = await session.call('mcp__hub__ci_logs', { jobId });
+    expect(error).toBe(false);
+    expect(text).toContain('Failing step Run tests');
+    const kept = text.split('\n').filter((line) => line.startsWith('2026-'));
+    expect(kept).toHaveLength(300);
+    expect(kept[0]).toContain('run line 102');
+    expect(text).not.toContain('run line 101\n');
+    expect(text).not.toContain('install');
+    expect(text).toContain('echo token');
+    expect(text).not.toContain(TEST_GITHUB_TOKEN);
+  });
+});
+
+/*
+ * wait_for_checks' pauses (its setTimeout calls; every other timer is left alone) end at once and
+ * move the system time on by what they would have waited, which is recorded. Restored after.
+ */
+const fastClock = (): { pauses: Array<number>; restore: () => void } => {
+  const pauses: Array<number> = [];
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, 'setTimeout').mockImplementation(((
+    callback: () => void,
+    ms?: number,
+  ) => {
+    if (!(new Error().stack ?? '').includes('hubGitCi')) return real(callback, ms);
+    pauses.push(ms ?? 0);
+    setSystemTime(new Date(Date.now() + (ms ?? 0)));
+    queueMicrotask(callback);
+    return real(() => undefined, 0);
+  }) as unknown as typeof setTimeout);
+  return {
+    pauses,
+    restore: () => {
+      spy.mockRestore();
+      setSystemTime();
+    },
+  };
+};
+
+interface Poll {
+  runs?: Array<{ name: string; status: string; conclusion: string | null }>;
+  workflows?: Array<{ status: string }>;
+  remaining?: number;
+}
+
+// GitHub's answers for `sha`, one Poll per round of reads (the last repeated once they run out);
+// returns how many rounds were read.
+const routeChecks = (sha: string, polls: Array<Poll>): (() => number) => {
+  let round = -1;
+  const at = (): Poll => polls[Math.min(round, polls.length - 1)] ?? {};
+  const headers = (): Record<string, string> => {
+    const left = at().remaining;
+    return left === undefined ? {} : { 'x-ratelimit-remaining': String(left) };
+  };
+  api.route('GET', `/repos/${SLUG}/commits/${sha}/check-runs`, () => {
+    round += 1;
+    return {
+      body: {
+        check_runs: (at().runs ?? []).map((run, index) => ({
+          id: index + 1,
+          app: { slug: 'github-actions' },
+          ...run,
+        })),
+      },
+      headers: headers(),
+    };
+  });
+  api.route('GET', `/repos/${SLUG}/commits/${sha}/status`, () => ({
+    body: { statuses: [] },
+    headers: headers(),
+  }));
+  api.route('GET', `/repos/${SLUG}/actions/runs`, () => ({
+    body: { workflow_runs: (at().workflows ?? []).map((run, index) => ({ id: index, ...run })) },
+    headers: headers(),
+  }));
+  return () => round + 1;
+};
+
+const ONE_MINUTE: HubToolLimits = { toolTimeoutMs: 63_000, waitMs: 60_000 };
+
+describe('wait_for_checks', () => {
+  // Bug caught: "every check has finished" while a workflow run is still going (its jobs not yet
+  // registered), or on the first finished poll, missing a job that registers a poll later. Tier:
+  // High (the verdict a merge is decided on).
+  test('finishes only once workflow runs are done and two polls agree', async () => {
+    const { session, sha } = await withPull({ toolTimeoutMs: 123_000, waitMs: 120_000 });
+    const build = { name: 'build', status: 'completed', conclusion: 'success' };
+    const running = { runs: [build], workflows: [{ status: 'in_progress' }] };
+    const rounds = routeChecks(sha, [
+      running,
+      running,
+      running,
+      { runs: [build], workflows: [{ status: 'completed' }] },
+      { runs: [build, { ...build, name: 'late' }], workflows: [{ status: 'completed' }] },
+    ]);
+    const clock = fastClock();
+    let text = '';
+    try {
+      text = (await session.call('mcp__hub__wait_for_checks')).text;
+    } finally {
+      clock.restore();
+    }
+    expect(text).toStartWith('Every check has finished.');
+    expect(text).toContain('Actions job: late');
+    expect(rounds()).toBe(6);
+    expect(clock.pauses).toEqual([15_000, 15_000, 15_000, 15_000, 15_000]);
+  });
+
+  // Bug caught: a commit no CI runs on waited on until the timeout, reported as "every check
+  // has finished" with nothing checked, or called checkless before 30 seconds since the push have
+  // passed (CI that registers its first job late read as no CI). Tier: High.
+  test('says no checks registered when none appear, 30 seconds after the push at the earliest', async () => {
+    const { session, sha } = await withPull(ONE_MINUTE);
+    routeChecks(sha, [{}]);
+    const clock = fastClock();
+    let text = '';
+    try {
+      text = (await session.call('mcp__hub__wait_for_checks')).text;
+    } finally {
+      clock.restore();
+    }
+    expect(text).toStartWith('No checks registered');
+    expect(clock.pauses.reduce((sum, ms) => sum + ms, 0)).toBeGreaterThanOrEqual(30_000);
+    expect(clock.pauses).toEqual([15_000, 15_000]);
+  });
+
+  // Bug caught: "every check has finished" given on two agreeing polls inside the first 30 seconds
+  // after the push, missing a job that registers at 30 seconds. Tier: High (the merge verdict).
+  test('waits 30 seconds since the push before calling a stable set finished', async () => {
+    const { session, sha } = await withPull({ toolTimeoutMs: 123_000, waitMs: 120_000 });
+    const build = { name: 'build', status: 'completed', conclusion: 'success' };
+    const late = { ...build, name: 'late' };
+    routeChecks(sha, [{ runs: [build] }, { runs: [build] }, { runs: [build, late] }]);
+    const clock = fastClock();
+    let text = '';
+    try {
+      text = (await session.call('mcp__hub__wait_for_checks')).text;
+    } finally {
+      clock.restore();
+    }
+    expect(text).toStartWith('Every check has finished.');
+    expect(text).toContain('Actions job: late');
+    expect(clock.pauses).toEqual([15_000, 15_000, 15_000]);
+  });
+
+  // Bug caught: a wait that runs past its limit (the CLI's timeout error instead of an answer),
+  // or polls at full speed with GitHub's hourly budget nearly spent. Tier: High.
+  test('backs off when few requests are left, and stops at its limit', async () => {
+    const { session, sha } = await withPull({ toolTimeoutMs: 153_000, waitMs: 150_000 });
+    routeChecks(sha, [
+      {
+        runs: [{ name: 'build', status: 'in_progress', conclusion: null }],
+        remaining: 10,
+      },
+    ]);
+    const clock = fastClock();
+    const started = Date.now();
+    let text = '';
+    let elapsed = 0;
+    try {
+      text = (await session.call('mcp__hub__wait_for_checks')).text;
+      elapsed = Date.now() - started;
+    } finally {
+      clock.restore();
+    }
+    expect(text).toStartWith('Stopped waiting after');
+    // two full low-budget pauses, then what was left of the limit less the time one more poll is
+    // given (20 s), so the answer is in before the tool's cap (less the real time the calls took)
+    expect(clock.pauses.slice(0, 2)).toEqual([60_000, 60_000]);
+    expect(clock.pauses).toHaveLength(3);
+    expect(clock.pauses[2]).toBeGreaterThan(9_000);
+    expect(clock.pauses[2]).toBeLessThanOrEqual(10_000);
+    expect(elapsed).toBeGreaterThanOrEqual(130_000);
+    expect(elapsed).toBeLessThan(131_000);
+  });
+});
+
+describe("the token's way out", () => {
+  // Bug caught: the owner's token, or the header built from it, handed to the agent in a push's
+  // answer or written to the log when GitHub's side prints it back. The control (the log saw the
+  // echo) shows the server did print it. Tier: High (the token).
+  test('a git server that prints the header back: the push answer and the log hold none of it', async () => {
+    const { session, path } = await withPull();
+    await writeFile(join(path, 'work.ts'), 'export const work = 1;\n');
+    expect(
+      (await session.call('mcp__hub__git_commit', { message: 'Work', paths: ['work.ts'] })).error,
+    ).toBe(false);
+    const logged: Array<string> = [];
+    const error = spyOn(console, 'error').mockImplementation((...parts: Array<unknown>) => {
+      logged.push(parts.map(String).join(' '));
+    });
+    front.echo = true;
+    let pushed = { text: '', error: false };
+    try {
+      pushed = await session.call('mcp__hub__git_push');
+    } finally {
+      front.echo = false;
+      error.mockRestore();
+    }
+    expect(pushed.error).toBe(true);
+    expect(logged.some((text) => text.includes('you sent'))).toBe(true);
+    for (const text of [pushed.text, ...logged]) {
+      expect(text).not.toContain(TEST_GITHUB_TOKEN);
+      expect(text).not.toContain(HEADER);
+    }
+  });
+});
+
+describe('the GitHub REST client', () => {
+  // Bug caught: a redirect followed, sending the request (and, to the same origin, the token) to
+  // an address GitHub's answer named. Tier: High (the token).
+  test('a redirect is refused, and the address it names is never asked', async () => {
+    const reached: Array<string | null> = [];
+    const target = Bun.serve({
+      port: 0,
+      fetch: (request) => {
+        reached.push(request.headers.get('authorization'));
+        return Response.json({ ok: true });
+      },
+    });
+    const redirecting = Bun.serve({
+      port: 0,
+      fetch: () =>
+        new Response(null, {
+          status: 302,
+          headers: { location: `http://127.0.0.1:${target.port}/repos/x/y` },
+        }),
+    });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const client = createGithubApi(`http://127.0.0.1:${redirecting.port}`);
+      const failed = await client.request(TEST_GITHUB_TOKEN, 'GET', '/repos/x/y').then(
+        () => null,
+        (caught: unknown) => caught,
+      );
+      expect(failed).toBeInstanceOf(GithubError);
+      expect(reached).toEqual([]);
+    } finally {
+      warn.mockRestore();
+      await redirecting.stop(true);
+      await target.stop(true);
+    }
+  });
+});
+
+describe('round two: GitHub answers read right', () => {
+  // Bug caught: GitHub's secondary rate limit (a 403 with retry-after, requests still left) read as
+  // a permission the token lacks, sending the owner to change scopes that are fine. Tier: Medium.
+  test('a 403 with retry-after is the rate limit, not a permission', async () => {
+    const { refusalOf } = await import('../modules/github/client');
+    const limited = refusalOf(
+      403,
+      new Headers({ 'retry-after': '60', 'x-ratelimit-remaining': '4000' }),
+      { message: 'You have exceeded a secondary rate limit' },
+    );
+    expect([limited.kind, limited.message.includes('rate limit')]).toEqual(['rateLimited', true]);
+  });
+
+  // Bug caught: a job's log read from any Azure blob host rather than GitHub's own log storage.
+  // Tier: High (where the hub fetches from).
+  test.each([
+    ['https://productionresultssa19.blob.core.windows.net/x', true],
+    ['https://pipelines.actions.githubusercontent.com/x', true],
+    ['https://evil.blob.core.windows.net/x', false],
+    ['http://productionresultssa19.blob.core.windows.net/x', false],
+  ])('a log at %s is read: %p', async (location, read) => {
+    const redirecting = Bun.serve({
+      port: 0,
+      fetch: () => new Response(null, { status: 302, headers: { location } }),
+    });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    const realFetch = globalThis.fetch;
+    // the storage hosts are not reached from a test: a request to one answers here
+    const fetched = spyOn(globalThis, 'fetch').mockImplementation((async (
+      input: string | URL | Request,
+      init?: RequestInit,
+    ) =>
+      String(input).startsWith(location)
+        ? new Response('log line\n')
+        : realFetch(input, init)) as typeof fetch);
+    try {
+      const client = createGithubApi(`http://127.0.0.1:${redirecting.port}`);
+      const outcome = await client.jobLog(TEST_GITHUB_TOKEN, 'o/r', 1, 1000).then(
+        (text) => text,
+        (caught: unknown) => (caught instanceof GithubError ? null : caught),
+      );
+      expect(outcome === 'log line\n').toBe(read);
+    } finally {
+      fetched.mockRestore();
+      warn.mockRestore();
+      await redirecting.stop(true);
+    }
+  });
+
+  // Bug caught: a failing step found by comparing timestamps as text, so a line stamped with
+  // fractions of a second ("…:00.5Z") sorts before the step's start ("…:00Z") and is cut. Tier:
+  // Medium.
+  test('ci_logs finds the failing step by time, not by text', async () => {
+    const { session, sha } = await withPull();
+    const jobId = 700_001;
+    api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}`, {
+      body: {
+        id: jobId,
+        name: 't',
+        head_sha: sha,
+        conclusion: 'failure',
+        steps: [{ name: 'Run', conclusion: 'failure', started_at: '2026-11-01T10:01:00Z' }],
+      },
+    });
+    api.route('GET', `/repos/${SLUG}/actions/jobs/${jobId}/logs`, {
+      status: 302,
+      headers: { location: `${api.url}/blob/${jobId}` },
+    });
+    api.route('GET', `/blob/${jobId}`, {
+      body: '2026-11-01T10:00:59.9Z before\n2026-11-01T10:01:00.5Z first failing line\n',
+    });
+    const { text } = await session.call('mcp__hub__ci_logs', { jobId });
+    expect(text).toContain('first failing line');
+    expect(text).not.toContain('before');
+  });
+
+  // Bug caught: one refused rerun stopping the rest, and the answer not saying which went.
+  // Tier: Medium.
+  test('ci_rerun_failed goes on after a refused rerun and says which', async () => {
+    const { session, sha } = await withPull();
+    api.route('GET', `/repos/${SLUG}/actions/runs`, {
+      body: {
+        workflow_runs: [
+          { id: 81, name: 'one', status: 'completed', conclusion: 'failure' },
+          { id: 82, name: 'two', status: 'completed', conclusion: 'failure' },
+        ],
+      },
+    });
+    api.route('POST', `/repos/${SLUG}/actions/runs/81/rerun-failed-jobs`, {
+      status: 403,
+      body: { message: 'nope' },
+    });
+    api.route('POST', `/repos/${SLUG}/actions/runs/82/rerun-failed-jobs`, {
+      status: 201,
+      body: {},
+    });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const { text } = await session.call('mcp__hub__ci_rerun_failed');
+      expect(text).toContain('workflow run (two)');
+      expect(text).toContain('Not rerun: one');
+      expect(sha).toMatch(/^[0-9a-f]{40}$/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});

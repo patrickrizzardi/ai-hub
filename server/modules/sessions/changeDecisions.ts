@@ -1,7 +1,8 @@
 import type { LibraryChangeDetail } from '../../../shared/validation/LibraryChange';
 import { approveChange, rejectChange } from '../library/changes';
-import { sendHubMessage } from './dispatch';
-import { libraryDecisionMessage } from './hubMessage';
+import { moveSession, sendHubMessage } from './dispatch';
+import { gitDecisionMessage, libraryDecisionMessage } from './hubMessage';
+import { gitOutcome } from './hubGit';
 
 /*
  * The owner's decision on a library change request (library/changes.ts), and the hub message that
@@ -12,10 +13,43 @@ import { libraryDecisionMessage } from './hubMessage';
  * never waited on, so a session that cannot take it fails nothing; a session deleted since (its
  * proposerSessionId nulled) is told nothing. An approval refused (stale, a name taken, an apply
  * error) decided nothing, so it sends nothing.
+ *
+ * A git request (kind git, worktrees/gated.ts) is told in its own words (gitDecisionMessage): what
+ * the approval did, read back from what it acted on. One whose approval took the session's worktree
+ * away (a merge, a removal) is delivered as a move (dispatch.ts moveSession): the run going stops and
+ * the next works in the project's own folder, so no step of it runs on in a folder that is gone.
  */
+
+const tellGit = async (
+  userId: number,
+  sessionId: string,
+  change: Extract<LibraryChangeDetail, { kind: 'git' }>,
+): Promise<void> => {
+  const approved = change.status === 'approved';
+  const { done, moved } = approved
+    ? await gitOutcome(userId, change.proposed, change.targetId)
+    : { done: '', moved: false };
+  const text = gitDecisionMessage({
+    changeId: change.id,
+    name: change.proposed.name,
+    approved,
+    done,
+    note: change.decisionNote,
+    moved,
+  });
+  if (moved) moveSession(userId, sessionId, text);
+  else await sendHubMessage(userId, sessionId, text, null);
+};
 
 const tell = (userId: number, change: LibraryChangeDetail): void => {
   if (change.proposerSessionId === null || change.status === 'pending') return;
+  if (change.kind === 'git') {
+    const sessionId = change.proposerSessionId;
+    tellGit(userId, sessionId, change).catch((error: unknown) => {
+      console.error(`Telling session ${sessionId} of git request ${change.id} failed`, error);
+    });
+    return;
+  }
   const text = libraryDecisionMessage({
     changeId: change.id,
     kind: change.kind,

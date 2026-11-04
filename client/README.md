@@ -57,8 +57,14 @@ minimum and maximum), `Select`, `Combobox` (type to filter, a "Create" row for a
 exist), `Checkbox` (half-ticked state), `Tooltip`, `Dialog` (`size="large"` is a reading surface
 that fills the screen at phone width; focus returns to what opened it), `Tabs` (count badge slot),
 `FilterChip`, `SearchBox`, `SortableTableHeader`, `DenseRow` with `DenseList` and `DenseHeaderRow`
-(36px rows, checkbox is the attachment), `CollapsibleGroupHeader`, `Badge`, `Meter` (amber from
-80%), `EmptyState`, `Spinner`, `Field`, `Icon`.
+(36px rows, checkbox is the attachment), `CollapsibleGroupHeader` (an `actions` slot takes links and
+buttons that never fold the group), `Badge`, `Meter` (amber from 80%), `EmptyState`, `Spinner`,
+`Field`, `Icon`. `Tabs`' count can be a short phrase and `warn` colours it amber ("1 expiring").
+
+The Secrets atoms: `ZoneHeader` (the head of a trust zone: `sealed` for what only the hub reads,
+`exposed` with an amber tag for what agents can read), `RequiredCard` (a dashed amber card in place
+of something the hub needs and lacks, with the one action that adds it) and `SealedTokenRow` (a
+write-only value in a field's place: when it was saved and what can be done to it, never the value).
 
 The session page's atoms: `UserMessage`, `QueuedMessage` (carries "Force send", or says "Held until
 resumed" while the session is paused),

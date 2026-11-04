@@ -1,5 +1,5 @@
 import type { KeyboardEvent, ReactElement, ReactNode } from 'react';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -39,6 +39,13 @@ interface SegmentedControlProps<Value extends string> {
    */
   readonly wide?: boolean;
   readonly className?: string;
+  /**
+   * `automatic` (the default) is the usual radio group: an arrow key moves the choice and focus
+   * together. `manual` is for a choice that is saved the moment it changes: the arrow keys move
+   * focus between the options and only Enter, Space or a click chooses, so walking past an option
+   * does not save it.
+   */
+  readonly activation?: 'automatic' | 'manual';
 }
 
 /**
@@ -54,6 +61,7 @@ export const SegmentedControl = <Value extends string>({
   framed = false,
   wide = false,
   className,
+  activation = 'automatic',
   ...rest
 }: SegmentedControlProps<Value>): ReactElement => {
   const cards = look === 'cards';
@@ -61,13 +69,18 @@ export const SegmentedControl = <Value extends string>({
   // nothing chosen yet (the start panel's agents): the first tile stays reachable by Tab
   const anyOn = segments.some((segment) => segment.value === value);
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
+  const manual = activation === 'manual';
+  // manual activation: the option holding focus, which can differ from the chosen one; null while
+  // focus is outside the group, so Tab lands on the chosen option again
+  const [focused, setFocused] = useState<number | null>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
     if (step === undefined) {
       return;
     }
     event.preventDefault();
-    const index = segments.findIndex((segment) => segment.value === value);
+    const chosen = segments.findIndex((segment) => segment.value === value);
+    const index = manual ? (focused ?? chosen) : chosen;
     // from nothing chosen, forward lands on the first and backward on the last
     let next = (index + step + segments.length) % segments.length;
     if (index < 0) {
@@ -75,7 +88,11 @@ export const SegmentedControl = <Value extends string>({
     }
     const segment = segments[next];
     if (segment !== undefined) {
-      onValueChange(segment.value);
+      if (manual) {
+        setFocused(next);
+      } else {
+        onValueChange(segment.value);
+      }
       refs.current[next]?.focus();
     }
   };
@@ -84,6 +101,15 @@ export const SegmentedControl = <Value extends string>({
       role="radiogroup"
       aria-label={rest['aria-label']}
       onKeyDown={onKeyDown}
+      onBlur={
+        manual
+          ? (event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) {
+                setFocused(null);
+              }
+            }
+          : undefined
+      }
       className={cx(
         {
           segments: cx(
@@ -108,7 +134,12 @@ export const SegmentedControl = <Value extends string>({
             type="button"
             role="radio"
             aria-checked={on}
-            tabIndex={on || (!anyOn && index === 0) ? 0 : -1}
+            tabIndex={
+              (manual && focused !== null ? focused === index : on || (!anyOn && index === 0))
+                ? 0
+                : -1
+            }
+            onFocus={manual ? (): void => setFocused(index) : undefined}
             onClick={() => onValueChange(segment.value)}
             className={cx(
               framed && !tiles ? 'rounded-[1px]' : 'rounded-control',

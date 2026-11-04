@@ -15,6 +15,7 @@ export default class Session
 {
   declare readonly id: string;
   declare readonly accountId: number;
+  declare readonly pinnedAccountId: number | null;
   declare readonly userId: number | null;
   declare readonly agentId: number | null;
   declare readonly projectId: number | null;
@@ -47,6 +48,12 @@ Session.init(
       allowNull: false,
       references: { model: 'accounts', key: 'id' },
       onDelete: 'CASCADE',
+    },
+    // The account the owner pinned the session to, which it and every session below it run on
+    // (migration 67, sessions/account.ts); null follows its ancestors and its project.
+    pinnedAccountId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
     },
     // The owner, the agent and the project (migration 17). Composite foreign keys in the database
     // tie the account, the agent and the project to this user; deleting the agent or the project

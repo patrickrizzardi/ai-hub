@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { query } from '@anthropic-ai/claude-agent-sdk';
 import type { SDKResultMessage } from '@anthropic-ai/claude-agent-sdk';
 import * as v from 'valibot';
-import { cliEnv, cliSettings } from '../claude/settings';
+import { cliSettings, withToken } from '../claude/settings';
 import { PickFailure } from './picker';
 import type { IndexedRule, PickAnswer, PickUsage, RulePicker } from './picker';
 
@@ -165,7 +165,10 @@ const pick = async (
   message: string,
   rules: Array<IndexedRule>,
   signal: AbortSignal,
+  token: () => Promise<string>,
 ): Promise<PickAnswer> => {
+  // the session's Claude token; this process runs no tool, so it travels in the CLI's environment
+  const env = withToken(await token());
   const abortController = new AbortController();
   const stop = (): void => {
     abortController.abort();
@@ -183,7 +186,7 @@ const pick = async (
       settingSources: [],
       settings: cliSettings,
       skills: [],
-      env: cliEnv,
+      env,
       cwd: pickerFolder(),
       title: TITLE,
       persistSession: false,

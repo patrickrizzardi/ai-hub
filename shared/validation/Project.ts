@@ -7,6 +7,16 @@ import { LibraryNameSchema, OptionalDescriptionSchema } from './LibraryItem';
 // project made without an address is 'ready' at once. Only a 'ready' project can be launched in.
 export const projectStatus = ['cloning', 'ready', 'failed'] as const;
 
+/*
+ * Whether an agent's gated git actions in this project wait for the owner (migration 68;
+ * server/modules/worktrees/gated.ts): 'ask', the default, records each push, pull request opened or
+ * merged, issue opened and removal of a worktree holding unsaved work as an Inbox request that
+ * runs only once the owner approves it; 'auto' runs them at once, as if approved.
+ */
+export const projectGitApprovals = ['ask', 'auto'] as const;
+
+export type ProjectGitApproval = (typeof projectGitApprovals)[number];
+
 // A project lives at a GitHub URL, a local workspace path, or both (a local clone); the database
 // rejects one with neither. accountId is the Claude account it runs on: switchable, and set to
 // null if that account is deleted. `failure` is fixed text a user may be shown, set exactly when
@@ -22,6 +32,10 @@ export const ProjectSchema = v.object({
   workspacePath: v.nullable(v.string()),
   status: v.picklist(projectStatus),
   failure: v.nullable(v.string()),
+  // every row has it; optional here only so a client fixture written before it still type-checks
+  // (.claude/plans/parked.md, "The project's git approval switch and the needsAttention worktrees
+  // have no UI")
+  gitApproval: v.optional(v.picklist(projectGitApprovals)),
   createdAt: v.date(),
   updatedAt: v.date(),
 });
@@ -37,6 +51,7 @@ export type ProjectCreationAttributes = Optional<
   | 'workspacePath'
   | 'status'
   | 'failure'
+  | 'gitApproval'
   | 'createdAt'
   | 'updatedAt'
 >;
@@ -78,11 +93,13 @@ export const ProjectInputSchema = v.object({
   githubUrl: v.optional(GithubUrlSchema),
 });
 
-// A name and a description are the only edits: where a project lives is fixed when it is created.
-// A description left out keeps the stored one; '' clears it.
+// A name, a description and the git approval switch are the only edits: where a project lives is
+// fixed when it is created. A description or a gitApproval left out keeps the stored one; '' clears
+// the description.
 export const ProjectUpdateSchema = v.object({
   name: LibraryNameSchema,
   description: v.optional(OptionalDescriptionSchema),
+  gitApproval: v.optional(v.picklist(projectGitApprovals, 'gitApproval must be ask or auto')),
 });
 
 export type ProjectInput = v.InferOutput<typeof ProjectInputSchema>;

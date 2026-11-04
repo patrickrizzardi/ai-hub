@@ -1,4 +1,5 @@
 import * as v from 'valibot';
+import { AccountViewSchema } from './Account';
 import { AgentListViewSchema } from './Agent';
 import {
   BoardPlanViewSchema,
@@ -14,7 +15,9 @@ import { ProjectSchema } from './Project';
 import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
+import { SecretViewSchema } from './Secret';
 import { SessionTreeEntrySchema } from './Session';
+import { WorktreeViewSchema } from './Worktree';
 
 /*
  * `rowUpdated`: a library row or a session changed on the server after the response that saved it, sent on the
@@ -45,8 +48,14 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
     row: SessionTreeEntrySchema,
   }),
   // the plan's usage windows changed: a run reported figures other than the account's stored ones
-  // (modules/claude/planLimits.ts), `row` the shape GET /api/v1/plan-limits answers with
-  v.object({ type: v.literal('rowUpdated'), kind: v.literal('planLimits'), row: PlanLimitsSchema }),
+  // (modules/claude/planLimits.ts), `row` the shape GET /api/v1/plan-limits answers with and
+  // `accountId` the account they are for (this server always sends it)
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('planLimits'),
+    row: PlanLimitsSchema,
+    accountId: v.optional(v.number()),
+  }),
   // a library change request (LibraryChange.ts) an agent proposed, or that was approved, rejected,
   // replaced by the same agent's newer one (one message for each of the two rows) or failed to
   // apply; `row` its list entry, the shape GET /api/v1/library-changes answers with, its times as
@@ -80,6 +89,17 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // the whole org chart, the shape GET /api/v1/org answers with, after an approved write_org request
   // changed it from the Inbox: the one chart write that is not the client's own
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('orgChart'), row: OrgChartViewSchema }),
+  // a secret a server-side consumer read, with its fresh lastUsedAt (Secret.ts SecretView, the row
+  // GET /api/v1/secrets answers with). A Claude token is also its account's `token`: the client
+  // swaps it into the account whose token has this id
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('secret'), row: SecretViewSchema }),
+  // a Claude account after a write to it other than a delete (created, renamed, made the default,
+  // its token set, replaced or removed, its projects set, a project moved on or off it, or its token
+  // Test recorded), the whole AccountView GET /api/v1/accounts answers with, token view included
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('account'), row: AccountViewSchema }),
+  // a session's git worktree the hub created, marked needsAttention, put back to active or removed
+  // (Worktree.ts WorktreeView, the row GET /api/v1/worktrees answers with)
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('worktree'), row: WorktreeViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

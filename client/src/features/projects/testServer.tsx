@@ -13,6 +13,8 @@ import type { Project } from '../library/api/types';
 import { LibraryPage } from '../library/LibraryPage';
 import type { Recorded } from '../library/testServer';
 import { fakeServer, makeLibrary } from '../library/testServer';
+import type { SecretsSeed } from '../secrets/testServer';
+import { secretsHub } from '../secrets/testServer';
 import { ProjectsPage } from './ProjectsPage';
 
 /*
@@ -23,8 +25,9 @@ import { ProjectsPage } from './ProjectsPage';
  * stand-ins the test pushes "row updated" frames through. A test orders what the client receives by
  * holding an answer back (`holdNext`) or dropping a request as a lost connection does (`dropNext`).
  *
- * The right column's board read is answered too: GET /board?project=<id> with the seeded cards of
- * that project. A project's DELETE takes its own rules and runbooks with it, as the server's
+ * The Overview's board read is answered too: GET /board?project=<id> with the seeded cards of
+ * that project. The Credentials section's secrets, accounts and PUT /projects/:id/account are the
+ * secrets test hub's (features/secrets/testServer.tsx), over the same projects. A project's DELETE takes its own rules and runbooks with it, as the server's
  * cascade does, and pushes nothing for them.
  */
 
@@ -35,6 +38,8 @@ export interface ProjectsSeed {
   readonly library?: (library: Library) => void;
   /** The board's cards, of any project. */
   readonly tasks?: ReadonlyArray<TaskView>;
+  /** The accounts, secrets and change log the Credentials section reads. */
+  readonly secrets?: SecretsSeed;
 }
 
 export interface ProjectsServer {
@@ -90,6 +95,7 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
   seed.library?.(library);
   const tasks = seed.tasks ?? [];
   const base = fakeServer(library);
+  const secrets = secretsHub(library, seed.secrets);
   const { requests } = base;
   const sockets: Array<SocketLike> = [];
   let bulkRefusal: { status: number; message: string } | null = null;
@@ -161,6 +167,11 @@ export const fakeProjectsServer = (seed: ProjectsSeed = {}): ProjectsServer => {
         tasks: tasks.filter((task) => task.projectId === project),
         todos: [],
       });
+    }
+    const held = secrets.route(method, url, body);
+    if (held !== undefined) {
+      requests.push({ method, path, body });
+      return held;
     }
     const mine = answer(method, path, body);
     if (mine === undefined) {
@@ -282,6 +293,7 @@ export const ProjectsHarness = ({
             <Routes>
               <Route path="/projects" element={<ProjectsPage />} />
               <Route path="/projects/:projectId" element={<ProjectsPage />} />
+              <Route path="/projects/:projectId/:section" element={<ProjectsPage />} />
               <Route path="/library" element={<LibraryPage />} />
             </Routes>
           </MemoryRouter>

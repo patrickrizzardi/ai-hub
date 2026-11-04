@@ -182,7 +182,7 @@ export const Combobox = ({
                     <span className={cx(selected.includes(row.option.value) && 'text-acc')}>
                       {row.option.label}
                     </span>
-                    <span className="text-small text-faint">{row.option.detail}</span>
+                    <span className="text-small text-dim">{row.option.detail}</span>
                     {onRenameOption === undefined ? null : (
                       <button
                         type="button"

@@ -7,7 +7,9 @@ import { InboxPage } from '@/features/inbox/InboxPage';
 import { LibraryPage } from '@/features/library/LibraryPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
+import { SecretsPage } from '@/features/secrets/SecretsPage';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
+import { SettingsLayout } from '@/features/settings/SettingsLayout';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { ShowcasePage } from '@/features/dev/ShowcasePage';
 
@@ -26,7 +28,17 @@ export const router = createBrowserRouter([
       { path: 'org', element: <OrgPage /> },
       { path: 'projects', element: <ProjectsPage /> },
       { path: 'projects/:projectId', element: <ProjectsPage /> },
-      { path: 'settings', element: <SettingsPage /> },
+      // a project's Library and Credentials sections; Overview is the project's own address
+      { path: 'projects/:projectId/:section', element: <ProjectsPage /> },
+      {
+        path: 'settings',
+        element: <SettingsLayout />,
+        children: [
+          { index: true, element: <Navigate to="/settings/limits" replace /> },
+          { path: 'limits', element: <SettingsPage /> },
+          { path: 'secrets', element: <SecretsPage /> },
+        ],
+      },
       // the atom showcase exists only under `vite dev`; a production build leaves it out
       ...(import.meta.env.DEV ? [{ path: 'dev/ui', element: <ShowcasePage /> }] : []),
       {

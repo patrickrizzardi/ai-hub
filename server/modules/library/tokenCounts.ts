@@ -106,10 +106,10 @@ export const measureRow = async (table: LibraryTable, id: number): Promise<void>
   const needContent = row.contentTokens === null;
   if (!needHeader && !needContent) return;
 
-  const [header = 0, content = 0] = await measureTokens([
-    needHeader ? renderHeader(row) : '',
-    needContent ? contentText(table, row) : '',
-  ]);
+  const [header = 0, content = 0] = await measureTokens(
+    [needHeader ? renderHeader(row) : '', needContent ? contentText(table, row) : ''],
+    row.userId,
+  );
   // each store says whether it landed: it does not when the text changed under the measurement
   const stored = [
     needHeader && (await storeHeaderTokens(table, id, row, header)),
@@ -170,14 +170,18 @@ const pushRow = async (table: LibraryTable, userId: number, id: number): Promise
 export const agentCounts = async (
   agent: Agent,
 ): Promise<{ definitionTokens: number; toolsTokens: number; stored: boolean }> => {
-  const { id, definition, tools, definitionTokens, toolsTokens } = agent;
+  const { id, userId, definition, tools, definitionTokens, toolsTokens } = agent;
   if (definitionTokens !== null && toolsTokens !== null) {
     return { definitionTokens, toolsTokens, stored: false };
   }
 
   const [measuredDefinition = 0, measuredTools] = await Promise.all([
-    definitionTokens ?? measureTokens([definition]).then(([n]) => n),
-    toolsTokens ?? measureToolTokens(tools.filter((name) => !isHubTool(name))),
+    definitionTokens ?? measureTokens([definition], userId).then(([n]) => n),
+    toolsTokens ??
+      measureToolTokens(
+        tools.filter((name) => !isHubTool(name)),
+        userId,
+      ),
   ]);
   let stored = false;
   if (definitionTokens === null) {

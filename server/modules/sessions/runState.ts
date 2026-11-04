@@ -31,8 +31,9 @@ import { hasUnclosedRun, hasUnrecordedRun, opensLanded } from './runLog';
  * memory, like the waits themselves.
  */
 
-// agents: wait_for_agents; answer: ask_agent, waiting for the dispatcher's answer
-export type WaitReason = 'agents' | 'answer';
+// agents: wait_for_agents; answer: ask_agent, waiting for the dispatcher's answer; checks:
+// wait_for_checks, waiting for a pull request's CI (hubGit.ts)
+export type WaitReason = 'agents' | 'answer' | 'checks';
 
 // Per session, how many calls of each reason are waiting right now.
 const waits = new Map<string, Map<WaitReason, number>>();

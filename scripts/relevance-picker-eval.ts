@@ -8,8 +8,9 @@ import type { IndexedRule } from '../server/modules/relevance/picker';
  * check lane picks it up, and it is run by hand, before a change to the picker's instructions,
  * its model id or the index format, and after an SDK or CLI bump, and its table compared with the
  * last run's. One call per prompt, about 30 haiku calls on the owner's subscription, run one at a
- * time so the latencies are what a single message sees. It needs CLAUDE_CODE_OAUTH_TOKEN, and no
- * database.
+ * time so the latencies are what a single message sees. It needs CLAUDE_CODE_OAUTH_TOKEN in the
+ * environment it is run in (this script reads it and hands it to each pick; the hub itself reads
+ * no token from its environment), and no database.
  *
  * Each prompt names the rules it must bring (must-fire). A rule picked beyond those is counted as
  * a false injection and printed, never failed on: a rule sent for nothing costs tokens once per
@@ -149,6 +150,12 @@ const prompts: Array<[string, Array<string>]> = [
   ['rename the variable x to count', []],
 ];
 
+const token = async (): Promise<string> => {
+  const value = Bun.env['CLAUDE_CODE_OAUTH_TOKEN'] ?? '';
+  if (value === '') throw new Error('Set CLAUDE_CODE_OAUTH_TOKEN to run the eval');
+  return Promise.resolve(value);
+};
+
 const nameOf = (id: number): string => rules.find((rule) => rule.id === id)?.name ?? `#${id}`;
 
 const run = async (): Promise<number> => {
@@ -160,7 +167,7 @@ const run = async (): Promise<number> => {
     `relevance picker eval: ${PICKER_MODEL}, ${rules.length} rules, ${prompts.length} prompts`,
   );
   for (const [prompt, mustFire] of prompts) {
-    const pick = await runPick(haikuPicker, prompt, rules);
+    const pick = await runPick(haikuPicker, prompt, rules, token);
     latencies.push(pick.latencyMs);
     const picked = pick.ruleIds.map(nameOf);
     const missed = mustFire.filter((name) => !picked.includes(name));

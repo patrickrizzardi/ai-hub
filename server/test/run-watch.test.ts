@@ -15,7 +15,7 @@ import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn, TurnResult } from '../modules/claude/execute';
 import type { AgentReport } from '../modules/claude/tools/contract';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
-import { startScratchDatabase } from './harness';
+import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -177,10 +177,10 @@ const options: RunOptions = {
 beforeAll(async () => {
   db = await startScratchDatabase();
   const { default: User } = await import('../database/models/User');
-  const { default: Account } = await import('../database/models/Account');
+  const { createAccount } = await import('../modules/secrets/accounts');
   const user = await User.create({ email: 'w@test.local', password: 'unused', name: 'W' });
   userId = user.id;
-  accountId = (await Account.create({ userId, token: '', weeklyReset: new Date() })).id;
+  accountId = (await createAccount(userId, { name: 'Claude', token: TEST_CLAUDE_TOKEN })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
   ({ startTurn: run } = await import('../modules/claude/execute'));
   settings = await import('../modules/settings/hubSettings');
@@ -230,7 +230,7 @@ const lifecycle = (uuid: string): Message => ({
 const startRun = async (sessionId: string = crypto.randomUUID()): Promise<Started> => {
   const events: Array<SessionEvent> = [];
   current = null;
-  const turn = run('hello', { accountId, id: sessionId }, options, {
+  const turn = run('hello', { userId, id: sessionId }, options, {
     emit: (event) => events.push(event),
   });
   return attach(turn, events, sessionId);
@@ -428,7 +428,7 @@ const runAndReport = async (
     { sessionId, userId, agentId: 1 },
     'hello',
     (prompt) => {
-      turn = run(prompt, { accountId, id: sessionId }, options, {
+      turn = run(prompt, { userId, id: sessionId }, options, {
         emit: (event) => events.push(event),
       });
       return turn;
@@ -536,7 +536,7 @@ describe('the stall watchdog', () => {
         { sessionId, userId, agentId: 1 },
         'hello',
         (prompt) => {
-          turn = run(prompt, { accountId, id: sessionId }, options, {
+          turn = run(prompt, { userId, id: sessionId }, options, {
             emit: (event) => events.push(event),
           });
           return turn;
@@ -624,7 +624,7 @@ describe('the stall watchdog', () => {
         { sessionId, userId, agentId: 1 },
         'hello',
         (prompt) => {
-          turn = run(prompt, { accountId, id: sessionId }, options, {
+          turn = run(prompt, { userId, id: sessionId }, options, {
             emit: (event) => events.push(event),
           });
           return turn;

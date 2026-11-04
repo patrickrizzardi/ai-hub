@@ -40,6 +40,22 @@ const BOARD_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__plan_revisit',
 ];
 
+// The git and GitHub tools that change something (sessions/hubGit.ts); the others only read.
+const GIT_WRITE_TOOLS: ReadonlyArray<AttachedTool> = [
+  'mcp__hub__worktree_create',
+  'mcp__hub__worktree_remove',
+  'mcp__hub__git_commit',
+  'mcp__hub__git_push',
+  'mcp__hub__git_sync',
+  'mcp__hub__pr_create',
+  'mcp__hub__pr_comment',
+  'mcp__hub__pr_update',
+  'mcp__hub__pr_merge',
+  'mcp__hub__issue_comment',
+  'mcp__hub__issue_create',
+  'mcp__hub__ci_rerun_failed',
+];
+
 // The tools the agent's board settings can grant as well (Board.ts boardHeldTools).
 const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
   'mcp__hub__move_task',
@@ -50,7 +66,9 @@ const BOARD_HELD_TOOLS: ReadonlyArray<AttachedTool> = [
 const refusedBy = (tool: AttachedTool): string => {
   if (tool === 'mcp__hub__change_project') return 'moves nothing';
   if (WRITE_TOOLS.includes(tool)) return 'submits nothing';
-  return BOARD_WRITE_TOOLS.includes(tool) ? 'changes nothing' : 'shows nothing';
+  return BOARD_WRITE_TOOLS.includes(tool) || GIT_WRITE_TOOLS.includes(tool)
+    ? 'changes nothing'
+    : 'shows nothing';
 };
 
 // Refuses once the agent no longer has the tool, whatever its run was served.

@@ -168,6 +168,51 @@ export const libraryDecisionMessage = (decision: {
 };
 
 /*
+ * The owner's decision on a git action an agent's tool asked for (worktrees/gated.ts,
+ * changeDecisions.ts): approved and done, with what was done (the pull request's or issue's number
+ * and address, the commit pushed, the worktree removed); approved but failing when it ran is never
+ * sent, since the request stays pending; or rejected, with the owner's note. `moved` says the
+ * session now works in the project's own folder, its worktree gone.
+ */
+export const gitDecisionMessage = (decision: {
+  changeId: number;
+  name: string;
+  approved: boolean;
+  done: string;
+  note: string | null;
+  moved: boolean;
+}): string => {
+  const what = `Your git request ${decision.changeId} (${decision.name})`;
+  if (decision.approved) {
+    return [
+      OPEN,
+      `${what} was approved by the owner and done. ${decision.done} This message is from the hub, not from the user.`,
+      ...(decision.moved
+        ? [
+            "Your worktree is gone, so this session now works in the project's own folder. Create a new worktree (worktree_create) before you change anything else.",
+          ]
+        : []),
+      CLOSE,
+    ].join('\n');
+  }
+  return [
+    OPEN,
+    decision.note === null
+      ? `${what} was rejected by the owner; nothing was done. This message is from the hub, not from the user.`
+      : `${what} was rejected by the owner; nothing was done. This message is from the hub; the note below is the user's.`,
+    ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
+    CLOSE,
+  ].join('\n');
+};
+
+/*
+ * What a session that just got a worktree, or just lost one, is told as the hub restarts its step
+ * in the folder it now works in (worktrees/, sessions/dispatch.ts moveSession).
+ */
+export const worktreeMoveMessage = (text: string): string =>
+  [OPEN, `${text} This message is from the hub, not from the user.`, CLOSE].join('\n');
+
+/*
  * The board's two messages (boardWake.ts). A watcher's wake-up: one line per change of a card it
  * watches that one board write made, each naming the card, its old and new status, who made it and
  * the reason, or the card flagged because a card it depends on fell back, and which watch it came

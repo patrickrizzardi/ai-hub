@@ -16,6 +16,7 @@ import type { SortState } from '@/lib/sort';
 
 import { projectPlace } from '../library/agent/ProjectsTab';
 import type { Project } from '../library/api/types';
+import { useAccounts } from '../secrets/api/queries';
 import { SortBar } from '../library/components/ListParts';
 import type { SortColumn } from '../library/logic/libraryLists';
 import { matchesSearch, sortedBy } from '../library/logic/libraryLists';
@@ -111,6 +112,10 @@ interface ProjectRowProps {
   /** Created on this visit and finished cloning: the row says Ready until something runs. */
   readonly fresh: boolean;
   readonly onRemove: () => void;
+  /** Where the row's link goes. */
+  readonly href: string;
+  /** The project's own Claude account, when it has one; null while it follows the default. */
+  readonly ownAccount: string | null;
 }
 
 const stateText = (
@@ -147,6 +152,8 @@ const ProjectRow = ({
   selected,
   fresh,
   onRemove,
+  href,
+  ownAccount,
 }: ProjectRowProps): ReactElement => {
   const failed = project.status === 'failed';
   const state = stateText(project, activity, fresh);
@@ -172,7 +179,7 @@ const ProjectRow = ({
       )}
     >
       <Link
-        to={`/projects/${project.id}`}
+        to={href}
         aria-current={selected ? 'page' : undefined}
         className="grid min-w-0 gap-1 rounded-control px-2.5 py-[9px] text-fg no-underline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-acc"
       >
@@ -192,6 +199,15 @@ const ProjectRow = ({
           <span className="truncate" title={projectPlace(project)}>
             {shortPlace(project)}
           </span>
+          {ownAccount === null ? null : (
+            <span
+              title={`Runs on ${ownAccount}, its own account rather than the default`}
+              className="ml-2 max-w-[45%] flex-none truncate font-sans text-meta text-dim"
+            >
+              {ownAccount}
+              <span className="sr-only"> (its own account rather than the default)</span>
+            </span>
+          )}
         </span>
       </Link>
       {failed ? (
@@ -222,6 +238,8 @@ interface ProjectRailProps {
   readonly onControlsChange: (controls: RailControls) => void;
   readonly onNew: () => void;
   readonly onRemove: (project: Project) => void;
+  /** Where a project's row goes: its Overview, or the section open now. */
+  readonly hrefOf: (projectId: number) => string;
 }
 
 /** The rail's list: its rows, or why there are none. */
@@ -233,12 +251,16 @@ const RailList = ({
   selectedId,
   fresh,
   onRemove,
+  hrefOf,
 }: Pick<
   ProjectRailProps,
-  'projects' | 'failure' | 'activity' | 'selectedId' | 'fresh' | 'onRemove'
+  'projects' | 'failure' | 'activity' | 'selectedId' | 'fresh' | 'onRemove' | 'hrefOf'
 > & {
   readonly rows: ReadonlyArray<Project>;
 }): ReactElement => {
+  const accounts = useAccounts();
+  const nameOf = (project: Project): string | null =>
+    accounts.data?.find((account) => account.id === project.accountId)?.name ?? null;
   if (failure !== null) {
     return (
       <div role="alert" className="grid justify-items-start gap-2 px-4 py-[22px] text-ui text-dim">
@@ -276,6 +298,8 @@ const RailList = ({
           selected={project.id === selectedId}
           fresh={fresh.has(project.id)}
           onRemove={() => onRemove(project)}
+          href={hrefOf(project.id)}
+          ownAccount={nameOf(project)}
         />
       ))}
     </ul>
@@ -293,6 +317,7 @@ export const ProjectRail = ({
   onControlsChange,
   onNew,
   onRemove,
+  hrefOf,
 }: ProjectRailProps): ReactElement => {
   const all = projects ?? [];
   const count = (chip: RailChip): number =>
@@ -358,6 +383,7 @@ export const ProjectRail = ({
           selectedId={selectedId}
           fresh={fresh}
           onRemove={onRemove}
+          hrefOf={hrefOf}
         />
       </div>
     </Panel>

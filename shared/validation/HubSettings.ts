@@ -23,6 +23,9 @@ import type { DependencyGate } from './Board';
  *                      nothing to explain it, before the hub tells the session once per run
  *                      (claude/cacheMiss.ts); 0 turns the notice off, and every request's numbers
  *                      are still recorded
+ * worktreeIdleDays     how many days a retired session's git worktree may sit unused, clean and
+ *                      fully pushed, before the hub removes it as abandoned (modules/worktrees/
+ *                      reconcile.ts; migration 68); 0 never removes one for that reason
  *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a
@@ -90,6 +93,13 @@ export const hubSettingSpecs = {
     max: 1_000_000,
     zeroAllowed: true,
   },
+  worktreeIdleDays: {
+    env: 'HUB_WORKTREE_IDLE_DAYS',
+    fallback: 7,
+    min: 1,
+    max: 365,
+    zeroAllowed: true,
+  },
 } as const satisfies Record<string, SettingSpec>;
 
 // The settings that pick one of a list instead of a number. Same sources and order as the numeric
@@ -143,6 +153,7 @@ export const HubSettingsPatchSchema = v.strictObject({
   contextNudgeTokens: v.optional(v.nullable(settingValue('contextNudgeTokens'))),
   stallSeconds: v.optional(v.nullable(settingValue('stallSeconds'))),
   cacheMissTokens: v.optional(v.nullable(settingValue('cacheMissTokens'))),
+  worktreeIdleDays: v.optional(v.nullable(settingValue('worktreeIdleDays'))),
   taskDependencyGate: v.optional(v.nullable(v.picklist(dependencyGates))),
 });
 
@@ -176,6 +187,7 @@ export const HubSettingsSchema = v.object({
   contextNudgeTokens: HubSettingSchema,
   stallSeconds: HubSettingSchema,
   cacheMissTokens: HubSettingSchema,
+  worktreeIdleDays: HubSettingSchema,
   taskDependencyGate: HubChoiceSettingSchema,
   updatedAt: v.string(),
 });

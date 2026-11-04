@@ -21,8 +21,8 @@ import {
   planStartTool,
   planStatusTool,
 } from './planning';
-import { HubToolError } from './contract';
-import type { HubOps } from './contract';
+import { gitOpNames, HubToolError } from './contract';
+import type { GitOps, HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
 import { listProjectsTool } from './listProjects';
@@ -43,6 +43,32 @@ import {
   writeRunbookTool,
 } from './writeLibrary';
 import { writeOrgTool } from './writeOrg';
+import {
+  gitCommitTool,
+  gitDiffTool,
+  gitLogTool,
+  gitPushTool,
+  gitStatusTool,
+  gitSyncTool,
+  worktreeCreateTool,
+  worktreeRemoveTool,
+  worktreeStatusTool,
+} from './git';
+import {
+  ciLogsTool,
+  ciRerunFailedTool,
+  issueCommentTool,
+  issueCreateTool,
+  issueListTool,
+  issueReadTool,
+  prChecksTool,
+  prCommentTool,
+  prCreateTool,
+  prMergeTool,
+  prReadTool,
+  prUpdateTool,
+  waitForChecksTool,
+} from './github';
 import {
   deleteAgentTool,
   deleteRoleTool,
@@ -127,6 +153,28 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__delete_runbook: (ops) => asMember(deleteRunbookTool(ops)),
   mcp__hub__write_rule: (ops) => asMember(writeRuleTool(ops)),
   mcp__hub__write_runbook: (ops) => asMember(writeRunbookTool(ops)),
+  mcp__hub__worktree_create: (ops) => asMember(worktreeCreateTool(ops)),
+  mcp__hub__worktree_status: (ops) => asMember(worktreeStatusTool(ops)),
+  mcp__hub__worktree_remove: (ops) => asMember(worktreeRemoveTool(ops)),
+  mcp__hub__git_status: (ops) => asMember(gitStatusTool(ops)),
+  mcp__hub__git_diff: (ops) => asMember(gitDiffTool(ops)),
+  mcp__hub__git_log: (ops) => asMember(gitLogTool(ops)),
+  mcp__hub__git_commit: (ops) => asMember(gitCommitTool(ops)),
+  mcp__hub__git_push: (ops) => asMember(gitPushTool(ops)),
+  mcp__hub__git_sync: (ops) => asMember(gitSyncTool(ops)),
+  mcp__hub__pr_create: (ops) => asMember(prCreateTool(ops)),
+  mcp__hub__pr_read: (ops) => asMember(prReadTool(ops)),
+  mcp__hub__pr_comment: (ops) => asMember(prCommentTool(ops)),
+  mcp__hub__pr_update: (ops) => asMember(prUpdateTool(ops)),
+  mcp__hub__pr_merge: (ops) => asMember(prMergeTool(ops)),
+  mcp__hub__issue_read: (ops) => asMember(issueReadTool(ops)),
+  mcp__hub__issue_list: (ops) => asMember(issueListTool(ops)),
+  mcp__hub__issue_comment: (ops) => asMember(issueCommentTool(ops)),
+  mcp__hub__issue_create: (ops) => asMember(issueCreateTool(ops)),
+  mcp__hub__pr_checks: (ops) => asMember(prChecksTool(ops)),
+  mcp__hub__ci_logs: (ops) => asMember(ciLogsTool(ops)),
+  mcp__hub__wait_for_checks: (ops, limits) => asMember(waitForChecksTool(ops, limits.waitMs)),
+  mcp__hub__ci_rerun_failed: (ops) => asMember(ciRerunFailedTool(ops)),
 };
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.
@@ -211,6 +259,7 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskWatch: notForUse,
       taskUnwatch: notForUse,
       watchHeld: notForUse,
+      git: Object.fromEntries(gitOpNames.map((name) => [name, notForUse])) as unknown as GitOps,
     },
     limits,
   );

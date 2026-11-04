@@ -9,6 +9,7 @@ import type { Agent } from '../../library/api/types';
 import { useEditSession, useTakeBack } from '../api/queries';
 import type { SessionView } from '../api/types';
 import { HandoverControls } from './HandoverControls';
+import { SessionAccountPicker } from './SessionAccountPicker';
 import { SessionEditControls } from './SessionEditControls';
 
 interface SessionHeaderProps {
@@ -26,8 +27,8 @@ interface SessionHeaderProps {
 }
 
 /**
- * The open session's title and what it is: agent, project, model, whether it is running, its
- * prompt, and the hand-over control. A refused Take back shows its reason under the chips.
+ * The open session's title and what it is: agent, project, model, the account its next turn runs
+ * on (with the picker that pins it), whether it is running, its prompt, and the hand-over control. A refused Take back shows its reason under the chips.
  */
 export const SessionHeader = ({
   session,
@@ -60,6 +61,7 @@ export const SessionHeader = ({
             {agent.defaultModel} · {agent.defaultEffort}
           </Badge>
         )}
+        <SessionAccountPicker session={session} />
         {session.retired ? <Badge>Retired</Badge> : null}
         {live ? (
           <Badge tone="ok">

@@ -9,6 +9,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip';
 import type { SocketLike, Transport } from '../library/api/http';
 import { TransportProvider } from '../library/api/http';
 import { fakeServer } from '../library/testServer';
+import { accountView, modelToken } from '../secrets/testServer';
 import type {
   SessionTreeEntry,
   TranscriptEntry,
@@ -70,6 +71,10 @@ export const sessionEntry = (
   handedTo: null,
   retired: false,
   noProject: false,
+  pinnedAccountId: null,
+  accountId: 1,
+  accountName: 'Claude',
+  accountSource: 'default',
   ownCostMicros: 420_000,
   subtreeCostMicros: 1_420_000,
   ...over,
@@ -250,7 +255,12 @@ export const refusedHandoverMessage = 'That session is no longer open.';
 export interface SessionsServer {
   readonly transport: Transport;
   readonly socket: FakeSocket;
-  readonly requests: Array<{ method: string; path: string }>;
+  /** Every request the hub saw; `body` is the parsed JSON a pin sent, left out for the rest. */
+  readonly requests: Array<{ method: string; path: string; body?: unknown }>;
+  /** The next pin is held until the returned function is called, so a test sees it on its way. */
+  readonly holdPin: () => () => void;
+  /** The next pin is refused with 409 and this message. */
+  readonly refuseNextPin: (message: string) => void;
 }
 
 /** The most entries one page of the fake transcript holds, so a long one is read in several pages. */
@@ -299,6 +309,64 @@ export const fakeSessionsServer = (
       status,
       headers: { 'content-type': 'application/json' },
     });
+  // the user's Claude accounts: the default every session here runs on, a second one, and one
+  // with no token, which a session can be pinned to and then fails its next turn
+  // Work's last Test was refused, so a pin to it warns that the next turn may fail
+  let pinGate: Promise<void> | null = null;
+  let pinRefusal: string | null = null;
+  const accounts = [
+    accountView(1, 'Claude', { isDefault: true }),
+    accountView(2, 'Claude · Work', {
+      token: modelToken(902, 'Claude · Work', {
+        testResult: 'refused',
+        testedAt: '2026-10-01T09:00:00.000Z',
+      }),
+    }),
+    accountView(3, 'Claude · Spare', { status: 'needsToken', token: null }),
+  ];
+
+  /**
+   * The accounts, and the root's account pin: it answers the session's view on the account it
+   * names, or back on the default for null.
+   */
+  const accountRoute = async (
+    path: string,
+    method: string,
+    requestBody: unknown,
+  ): Promise<Response | undefined> => {
+    if (path === '/accounts') {
+      requests.push({ method, path });
+      return json(accounts);
+    }
+    if (method !== 'PATCH' || path !== `/sessions/${rootId}/account`) {
+      return undefined;
+    }
+    const { accountId } = JSON.parse(typeof requestBody === 'string' ? requestBody : '{}') as {
+      accountId: number | null;
+    };
+    const [root] = tree;
+    const account = accounts.find((held) => held.id === (accountId ?? 1));
+    if (root === undefined || account === undefined) {
+      return json({ error: 'No such account' }, 404);
+    }
+    requests.push({ method, path, body: { accountId } });
+    await pinGate;
+    pinGate = null;
+    if (pinRefusal !== null) {
+      const error = pinRefusal;
+      pinRefusal = null;
+      return json({ error }, 409);
+    }
+    const { ownCostMicros, subtreeCostMicros, ...view } = {
+      ...root,
+      pinnedAccountId: accountId,
+      accountId: account.id,
+      accountName: account.name,
+      accountSource: accountId === null ? ('default' as const) : ('pinned' as const),
+    };
+    tree[0] = { ...view, ownCostMicros, subtreeCostMicros };
+    return json(view);
+  };
 
   /** The root's own routes: its tree, its hand-over receivers, and the row a hand-over or take-back answers. */
   const rootRoute = (path: string, method: string, requestBody: unknown): Response | undefined => {
@@ -387,15 +455,20 @@ export const fakeSessionsServer = (
       await Promise.resolve();
       const url = new URL(input, 'http://localhost');
       const path = url.pathname.replace(/^\/api\/v1/, '');
+      const method = init?.method ?? 'GET';
+      const accountAnswer = await accountRoute(path, method, init?.body);
+      if (accountAnswer !== undefined) {
+        return accountAnswer;
+      }
       if (!path.startsWith('/sessions')) {
         return library.transport.fetch(input, init);
       }
-      requests.push({ method: init?.method ?? 'GET', path });
+      requests.push({ method, path });
       if (path === '/sessions') {
         // topLevel=true lists only what you started; without it every session, dispatched ones too
         return json(url.searchParams.get('topLevel') === 'true' ? [tree[0]] : [...tree, receiver]);
       }
-      const own = rootRoute(path, init?.method ?? 'GET', init?.body);
+      const own = rootRoute(path, method, init?.body);
       if (own !== undefined) {
         return own;
       }
@@ -415,7 +488,21 @@ export const fakeSessionsServer = (
       return json({ error: `No fake route for ${path}` });
     },
   };
-  return { transport, socket, requests };
+  return {
+    transport,
+    socket,
+    requests,
+    holdPin: () => {
+      let release = (): void => undefined;
+      pinGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      return release;
+    },
+    refuseNextPin: (message) => {
+      pinRefusal = message;
+    },
+  };
 };
 
 /** A page at `entry`, wired to `transport`, with retries off so a failure shows at once. */

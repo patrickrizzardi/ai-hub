@@ -202,3 +202,23 @@ export const useEditSession = (): UseMutationResult<SessionView, ApiError, Sessi
     onSuccess: (session) => swapSessionView(client, session),
   });
 };
+
+/**
+ * Pins a session, and every session below it with no pin of its own, to one Claude account
+ * (PATCH /sessions/:id/account); null takes the pin off, so it follows the pins above it, its
+ * project and the default again. The answer is the session's view, swapped in as for a rename; the
+ * sessions below it that moved arrive as pushed rows. A turn already running keeps its account.
+ */
+export const usePinSessionAccount = (): UseMutationResult<
+  SessionView,
+  ApiError,
+  { readonly sessionId: string; readonly accountId: number | null }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ sessionId, accountId }) =>
+      request<SessionView>('PATCH', `/sessions/${sessionId}/account`, { accountId }),
+    onSuccess: (session) => swapSessionView(client, session),
+  });
+};

@@ -1,4 +1,5 @@
 import type { YinzerFlow } from 'yinzerflow';
+import { registerAccountRoutes } from './accounts';
 import { registerAgentRoutes } from './agents';
 import { registerBoardRoutes } from './board';
 import { registerHealthRoutes } from './health';
@@ -11,9 +12,11 @@ import { registerProjectRoutes } from './projects';
 import { registerRoleRoutes } from './roles';
 import { registerRunbookRoutes } from './runbooks';
 import { registerRuleRoutes } from './rules';
+import { registerSecretRoutes } from './secrets';
 import { registerSessionRoutes } from './sessions';
 import { registerSettingsRoutes } from './settings';
 import { registerToolRoutes } from './tools';
+import { registerWorktreeRoutes } from './worktrees';
 
 // Every resource mounts under one group so the API shares a prefix. Authentication is not the
 // group's job: requireUser is a global hook (hooks/index.ts) that covers every route.
@@ -30,9 +33,12 @@ export const registerRoutes = (app: YinzerFlow): void => {
     registerModelCallRoutes(api);
     registerPlanLimitRoutes(api);
     registerSettingsRoutes(api);
+    registerSecretRoutes(api);
+    registerAccountRoutes(api);
     registerOrgRoutes(api);
     registerLibraryChangeRoutes(api);
     registerBoardRoutes(api);
     registerLessonRoutes(api);
+    registerWorktreeRoutes(api);
   });
 };

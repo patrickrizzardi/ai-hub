@@ -11,6 +11,7 @@ import {
   takeBackSession,
 } from '../../modules/sessions/handover';
 import { editSession } from '../../modules/sessions/sessionEdit';
+import { pinSessionAccount } from '../../modules/sessions/sessionAccount';
 import { findSessionRequests } from '../../modules/sessions/requests';
 import { findSessionContext } from '../../modules/sessions/sessionContext';
 import { findSessionRuns } from '../../modules/sessions/runs';
@@ -39,7 +40,10 @@ import type { AuthedContext } from '../hooks/auth';
 // (modules/sessions/sessionContext.ts). /sessions/:id/handover hands a session the user started to
 // one of their agents' sessions (POST) and takes it back (DELETE), each answering the session's
 // view, and /sessions/:id/handover-receivers lists the sessions it may go to
-// (modules/sessions/handover.ts).
+// (modules/sessions/handover.ts). PATCH /sessions/:id/account pins the session (and everything
+// below it with no pin of its own) to one of the user's Claude accounts, or with null takes the pin
+// off, answering the session's view (modules/sessions/sessionAccount.ts,
+// shared/validation/Session.ts SessionAccountBodySchema).
 export const registerSessionRoutes = (api: RouteGroup): void => {
   api.get('/sessions', async (ctx: AuthedContext): Promise<Array<SessionView>> =>
     findAllSessions(ctx.state.userId, ctx.request.query),
@@ -52,6 +56,10 @@ export const registerSessionRoutes = (api: RouteGroup): void => {
   // rename and retire, the owner's own bookkeeping (modules/sessions/sessionEdit.ts)
   api.patch('/sessions/:id', async (ctx: AuthedContext): Promise<SessionView> =>
     editSession(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
+  );
+
+  api.patch('/sessions/:id/account', async (ctx: AuthedContext): Promise<SessionView> =>
+    pinSessionAccount(ctx.state.userId, ctx.request.params?.['id'] ?? '', ctx.request.body),
   );
 
   api.get('/sessions/:id/children', async (ctx: AuthedContext): Promise<Array<SessionView>> =>

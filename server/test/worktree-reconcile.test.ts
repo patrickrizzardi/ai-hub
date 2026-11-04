@@ -1,0 +1,621 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { mkdir, utimes, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+import type { startTurn } from '../modules/claude/execute';
+import { git, startFakeGithub, startGitHost } from './fakeGithub';
+import type { FakeGithub, GitHost } from './fakeGithub';
+import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * What decides that a worktree's folder may be deleted (modules/worktrees/paths.ts and
+ * reconcile.ts): the path guards every removal and mount asks, the triggers that make the reconcile
+ * pass remove a worktree, and the sweep of folders and repositories no live row names. Run against
+ * real repositories, a real git smart HTTP server and a fake GitHub REST API (fakeGithub.ts), with
+ * a real database. The one thing replaced is the agent's turn, a stub that stays running until it
+ * is released, for the session that is mid-turn.
+ *
+ * High tier throughout (destructive cleanup): a guard or trigger that is wrong deletes a session's
+ * work or a folder outside the worktrees root.
+ */
+
+const OWNER = 'octo';
+const SLUG = `${OWNER}/shop`;
+const DAY_MS = 86_400_000;
+
+// A turn stays running until released (or cancelled), as a run calling a tool does.
+const releases = new Map<string, () => void>();
+
+const runner: typeof startTurn = (_prompt, session) => {
+  const ended = Promise.withResolvers<boolean>();
+  releases.set(session.id, () => {
+    ended.resolve(false);
+  });
+  return {
+    send: () => null,
+    cancel: () => {
+      ended.resolve(true);
+    },
+    done: ended.promise.then((cancelled) => ({
+      blocks: [],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      terminalReason: null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
+      stalled: false,
+      contextUsed: null,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+      cancelled,
+    })),
+  };
+};
+
+let h: Harness;
+let host: GitHost;
+let api: FakeGithub;
+const world = { user: 0, agent: 0, account: 0, project: 0, bare: '' };
+
+beforeAll(async () => {
+  host = await startGitHost(TEST_GITHUB_TOKEN);
+  api = startFakeGithub();
+  h = await startHarness({ runner, githubApi: api.url, gitRemote: host.url });
+});
+
+afterAll(async () => {
+  for (const release of releases.values()) release();
+  await h.stop();
+  await host.stop();
+  await api.stop();
+});
+
+// keeps the console quiet where the sweep logs what it removes
+spyOn(console, 'warn').mockImplementation(() => undefined);
+
+// The world the tests share, made by the first test that needs it rather than in beforeAll.
+let seeded: Promise<void> | null = null;
+
+const seed = async (): Promise<void> => {
+  world.bare = await host.repo(OWNER, 'shop');
+  api.route('GET', `/repos/${SLUG}`, {
+    body: { default_branch: 'main', allow_squash_merge: true },
+  });
+  api.route('GET', `/repos/${SLUG}/pulls`, { body: [] });
+  world.user = await h.newUser();
+  world.account = await h.newAccount(world.user);
+  await h.newGitToken(world.user);
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const workspacePath = newWorkspacePath();
+  await mkdir(workspacePath, { recursive: true });
+  world.project = (
+    await Project.create({
+      userId: world.user,
+      name: 'Shop',
+      githubUrl: `https://github.com/${SLUG}`,
+      workspacePath,
+    })
+  ).id;
+  world.agent = await h.newAgent(world.user, { name: 'Coder', projectIds: [world.project] });
+};
+
+// A new session of the world's agent, with a worktree on `branch` made by the hub's own create.
+const worktreeOn = async (
+  branch: string,
+  projectId?: number,
+): Promise<{ sessionId: string; row: import('../database/models/Worktree').default }> => {
+  seeded ??= seed();
+  await seeded;
+  const { default: Session } = await import('../database/models/Session');
+  const { createWorktree } = await import('../modules/worktrees/lifecycle');
+  const { gitProjectOf } = await import('../modules/worktrees/project');
+  const sessionId = crypto.randomUUID();
+  await Session.create({
+    id: sessionId,
+    accountId: world.account,
+    userId: world.user,
+    agentId: world.agent,
+    projectId: projectId ?? world.project,
+  });
+  const row = await createWorktree({
+    userId: world.user,
+    sessionId,
+    project: await gitProjectOf(world.user, projectId ?? world.project),
+    branch,
+    base: undefined,
+  });
+  return { sessionId, row };
+};
+
+// A project of the world's user with a repository of its own on the git host, for a test whose
+// subject is per-project state (the fetch throttle, the busy set).
+const ownProject = async (name: string): Promise<{ id: number; slug: string; bare: string }> => {
+  seeded ??= seed();
+  await seeded;
+  const repo = `${name}-${crypto.randomUUID().slice(0, 8)}`;
+  const slug = `${OWNER}/${repo}`;
+  const bare = await host.repo(OWNER, repo);
+  api.route('GET', `/repos/${slug}`, {
+    body: { default_branch: 'main', allow_squash_merge: true },
+  });
+  api.route('GET', `/repos/${slug}/pulls`, { body: [] });
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const workspacePath = newWorkspacePath();
+  await mkdir(workspacePath, { recursive: true });
+  const { id } = await Project.create({
+    userId: world.user,
+    name: repo,
+    githubUrl: `https://github.com/${slug}`,
+    workspacePath,
+  });
+  return { id, slug, bare };
+};
+
+const ageSession = async (sessionId: string, ms: number): Promise<void> => {
+  const { sequelize } = await import('../database/models');
+  await sequelize.query(
+    `UPDATE "sessions" SET "retired" = true, "updatedAt" = $1 WHERE "id" = $2`,
+    { bind: [new Date(Date.now() - ms), sessionId] },
+  );
+};
+
+const old = new Date(Date.now() - 20 * 60_000);
+
+describe('the path guards', () => {
+  const uuid = (): string => crypto.randomUUID();
+
+  // Bug caught: a removal or a mount let through for the root itself, the repositories' folder, a
+  // path that resolves outside the root, a nested or non-uuid folder, or the root's parent.
+  test.each([
+    ['the root itself', (root: string): string => root, false],
+    ['the root with a trailing slash', (root: string): string => `${root}/`, false],
+    ['a uuid child', (root: string): string => join(root, uuid()), true],
+    [
+      'a uuid child with a trailing slash',
+      (root: string): string => `${join(root, uuid())}/`,
+      true,
+    ],
+    ['the repositories folder', (root: string): string => join(root, '.repos'), false],
+    ['a repository', (root: string): string => join(root, '.repos', '1.git'), false],
+    ['.. back to a uuid child', (root: string): string => `${root}/${uuid()}/../${uuid()}`, true],
+    ['.. out of the root', (root: string): string => `${root}/../${uuid()}`, false],
+    [
+      '.. through a folder up and out',
+      (root: string): string => `${root}/x/../../${uuid()}`,
+      false,
+    ],
+    ['a child not named by a uuid', (root: string): string => join(root, 'notes'), false],
+    ['a nested uuid', (root: string): string => join(root, uuid(), uuid()), false],
+    ['an uppercase uuid', (root: string): string => join(root, uuid().toUpperCase()), false],
+    ['a relative uuid', (): string => uuid(), false],
+  ])('isWorktreePath: %s', async (_name, pathOf, admitted) => {
+    const { isWorktreePath } = await import('../modules/worktrees/paths');
+    expect(isWorktreePath(pathOf(h.worktreeRoot))).toBe(admitted);
+  });
+
+  // Bug caught: a repository mount or removal let through for a path that is not one project's
+  // bare repository directly under WORKTREES_ROOT/.repos.
+  test.each([
+    ['a project repository', (root: string): string => join(root, '.repos', '7.git'), true],
+    ['with a trailing slash', (root: string): string => `${join(root, '.repos', '7.git')}/`, true],
+    ['.. back into .repos', (root: string): string => `${root}/.repos/x/../7.git`, true],
+    ['project 0', (root: string): string => join(root, '.repos', '0.git'), false],
+    ['a leading zero', (root: string): string => join(root, '.repos', '07.git'), false],
+    ['no .git suffix', (root: string): string => join(root, '.repos', '7'), false],
+    ['nested in .repos', (root: string): string => join(root, '.repos', 'x', '7.git'), false],
+    ['beside .repos', (root: string): string => join(root, '7.git'), false],
+    ['.repos itself', (root: string): string => join(root, '.repos'), false],
+    [
+      'a 20-digit id',
+      (root: string): string => join(root, '.repos', `${'1'.repeat(20)}.git`),
+      false,
+    ],
+    [
+      'inside a repository',
+      (root: string): string => join(root, '.repos', '7.git', 'hooks'),
+      false,
+    ],
+  ])('isRepoPath: %s', async (_name, pathOf, admitted) => {
+    const { isRepoPath } = await import('../modules/worktrees/paths');
+    expect(isRepoPath(pathOf(h.worktreeRoot))).toBe(admitted);
+  });
+
+  // Bug caught: WORKTREES_ROOT accepted at the filesystem root, or overlapping HOME (whose .claude
+  // a sandbox reads) or PROJECTS_ROOT (which agents write), in either direction; or a trailing
+  // slash or a .. making the same root compare as a different one.
+  test.each([
+    ['the filesystem root', (): string => '/', 'filesystem root'],
+    ['HOME', (): string => homedir(), 'under HOME'],
+    ['under HOME', (): string => join(homedir(), 'worktrees'), 'under HOME'],
+    ['above HOME', (): string => dirname(homedir()), 'under HOME'],
+    ['PROJECTS_ROOT', (): string => h.workspaceRoot, 'under PROJECTS_ROOT'],
+    ['under PROJECTS_ROOT', (): string => join(h.workspaceRoot, 'w'), 'under PROJECTS_ROOT'],
+    ['above PROJECTS_ROOT', (): string => dirname(h.workspaceRoot), 'under PROJECTS_ROOT'],
+    ['a trailing slash', (): string => `${h.worktreeRoot}/`, null],
+    ['a .. back to it', (): string => `${h.worktreeRoot}/x/..`, null],
+  ])('worktreesRoot: %s', async (_name, rootOf, refusal) => {
+    const { worktreesRoot } = await import('../modules/worktrees/paths');
+    const before = Bun.env['WORKTREES_ROOT'];
+    Bun.env['WORKTREES_ROOT'] = rootOf();
+    try {
+      if (refusal === null) expect(worktreesRoot()).toBe(h.worktreeRoot);
+      else expect(() => worktreesRoot()).toThrow(refusal);
+    } finally {
+      Bun.env['WORKTREES_ROOT'] = before;
+    }
+  });
+});
+
+describe('what makes the reconcile pass remove a worktree', () => {
+  interface Case {
+    // the branch exists on GitHub before the create, so the hub counts it as pushed
+    onGithub: boolean;
+    deletedOnGithub: boolean;
+    // the session retired and idle this many days (less lessMs milliseconds), or live
+    retiredDays: number | null;
+    lessMs?: number;
+    idleDays: string | undefined;
+    midTurn: boolean;
+    // an uncommitted file in the worktree
+    unsaved: boolean;
+  }
+  const live = {
+    onGithub: false,
+    deletedOnGithub: false,
+    retiredDays: null,
+    midTurn: false,
+    unsaved: false,
+  };
+
+  // Bug caught: a worktree whose branch was deleted on GitHub kept forever, or one never pushed
+  // read as deleted; a retired session's worktree removed before worktreeIdleDays or never; 0 not
+  // turning idle removal off; a worktree removed, or marked for the owner, under a session that is
+  // mid-turn in it; the idle limit off by one at its exact boundary (idle exactly 7 days is past it).
+  // The clock is held still from the ageing on, so "exactly" means to the millisecond.
+  test.each<[string, Case, string]>([
+    [
+      'its branch deleted on GitHub',
+      { ...live, onGithub: true, deletedOnGithub: true, idleDays: undefined },
+      'removed',
+    ],
+    ['its branch still on GitHub', { ...live, onGithub: true, idleDays: undefined }, 'active'],
+    ['a live session, never pushed', { ...live, idleDays: undefined }, 'active'],
+    [
+      'retired and idle past the default 7 days',
+      { ...live, retiredDays: 8, idleDays: undefined },
+      'abandoned',
+    ],
+    [
+      'retired, idle less than the default 7 days',
+      { ...live, retiredDays: 6, idleDays: undefined },
+      'active',
+    ],
+    [
+      'retired and idle exactly the default 7 days',
+      { ...live, retiredDays: 7, idleDays: undefined },
+      'abandoned',
+    ],
+    [
+      'retired and idle 7 days less a millisecond',
+      { ...live, retiredDays: 7, lessMs: 1, idleDays: undefined },
+      'active',
+    ],
+    ['retired and idle past a set 2 days', { ...live, retiredDays: 3, idleDays: '2' }, 'abandoned'],
+    [
+      'retired and idle, with idle removal off (0)',
+      { ...live, retiredDays: 30, idleDays: '0' },
+      'active',
+    ],
+    [
+      'retired and idle, but mid-turn',
+      { ...live, retiredDays: 30, idleDays: undefined, midTurn: true },
+      'active',
+    ],
+    [
+      'retired and idle, mid-turn, with unsaved work',
+      { ...live, retiredDays: 30, idleDays: undefined, midTurn: true, unsaved: true },
+      'active',
+    ],
+  ])('%s', async (_name, scenario, status) => {
+    const branch = `trigger/${crypto.randomUUID().slice(0, 8)}`;
+    seeded ??= seed();
+    await seeded;
+    if (scenario.onGithub) {
+      await git(world.bare, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
+    }
+    const { sessionId, row } = await worktreeOn(branch);
+    if (scenario.onGithub) expect(row.pushedSha).not.toBeNull();
+    if (scenario.deletedOnGithub)
+      await git(world.bare, ['update-ref', '-d', `refs/heads/${branch}`]);
+    if (scenario.unsaved) await writeFile(join(row.path, 'draft.md'), 'not saved\n');
+    if (scenario.midTurn) {
+      const { dispatch } = await import('../modules/sessions/dispatch');
+      await dispatch({
+        userId: world.user,
+        sessionId,
+        text: 'work',
+        skipRelevance: true,
+        attach: () => () => undefined,
+      });
+    }
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const { runningTurn } = await import('../modules/sessions/turns');
+    const before = Bun.env['HUB_WORKTREE_IDLE_DAYS'];
+    if (scenario.idleDays === undefined) delete Bun.env['HUB_WORKTREE_IDLE_DAYS'];
+    else Bun.env['HUB_WORKTREE_IDLE_DAYS'] = scenario.idleDays;
+    setSystemTime(new Date());
+    try {
+      if (scenario.retiredDays !== null) {
+        await ageSession(sessionId, scenario.retiredDays * DAY_MS - (scenario.lessMs ?? 0));
+      }
+      await reconcileWorktrees([row]);
+    } finally {
+      setSystemTime();
+      if (before === undefined) delete Bun.env['HUB_WORKTREE_IDLE_DAYS'];
+      else Bun.env['HUB_WORKTREE_IDLE_DAYS'] = before;
+      const turn = runningTurn(sessionId);
+      releases.get(sessionId)?.();
+      await turn?.done.catch(() => undefined);
+    }
+    await row.reload();
+    expect([row.status, row.attention, existsSync(row.path)]).toEqual([
+      status,
+      null,
+      status === 'active',
+    ]);
+  });
+});
+
+describe('the sweep', () => {
+  // Bug caught: the sweep deleting a live worktree's folder, a folder younger than its grace period
+  // (a create in flight), a folder the root guard does not admit, a live project's repository, or
+  // a deleted project's repository younger than the grace period; or leaving behind a stray folder,
+  // a removed worktree's folder or a deleted project's repository once they are old; or taking a
+  // needsAttention worktree (held for the owner, still live) for an orphan.
+  test('reconcileAll removes exactly the orphans older than the grace period', async () => {
+    const { default: Project } = await import('../database/models/Project');
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const { reconcileAll } = await import('../modules/worktrees/reconcile');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { markAttention } = await import('../modules/worktrees/lifecycle');
+    const { dispatch } = await import('../modules/sessions/dispatch');
+    const { runningTurn } = await import('../modules/sessions/turns');
+    const { row: liveRow } = await worktreeOn(`sweep/${crypto.randomUUID().slice(0, 8)}`);
+    // held for the owner, its session mid-turn so the pass leaves it needsAttention for the sweep
+    const held = await worktreeOn(`sweep/${crypto.randomUUID().slice(0, 8)}`);
+    await markAttention(held.row, 'Held for the owner.');
+    await dispatch({
+      userId: world.user,
+      sessionId: held.sessionId,
+      text: 'work',
+      skipRelevance: true,
+      attach: () => () => undefined,
+    });
+    const folder = async (name: string, aged: boolean): Promise<string> => {
+      const path = join(h.worktreeRoot, name);
+      await mkdir(path, { recursive: true });
+      if (aged) await utimes(path, old, old);
+      return path;
+    };
+    const strayOld = await folder(crypto.randomUUID(), true);
+    const strayYoung = await folder(crypto.randomUUID(), false);
+    const notUuid = await folder(`notes-${crypto.randomUUID()}`, true);
+    const removedOld = await folder(crypto.randomUUID(), true);
+    await Worktree.create({
+      userId: world.user,
+      projectId: world.project,
+      sessionId: null,
+      branch: `gone/${crypto.randomUUID().slice(0, 8)}`,
+      baseBranch: 'main',
+      path: removedOld,
+    }).then(async (made) => made.update({ status: 'removed', removedAt: new Date() }));
+    const deletedProject = async (aged: boolean): Promise<string> => {
+      const id = await h.newProject(world.user, `Gone ${crypto.randomUUID()}`);
+      await Project.destroy({ where: { id } });
+      await mkdir(repoPath(id), { recursive: true });
+      if (aged) await utimes(repoPath(id), old, old);
+      return repoPath(id);
+    };
+    const goneRepoOld = await deletedProject(true);
+    const goneRepoYoung = await deletedProject(false);
+    await utimes(liveRow.path, old, old);
+    await utimes(held.row.path, old, old);
+    await utimes(repoPath(world.project), old, old);
+    try {
+      await reconcileAll();
+    } finally {
+      const turn = runningTurn(held.sessionId);
+      releases.get(held.sessionId)?.();
+      await turn?.done.catch(() => undefined);
+    }
+    await held.row.reload();
+    expect({
+      held: [held.row.status, existsSync(held.row.path)],
+      live: existsSync(liveRow.path),
+      liveRepo: existsSync(repoPath(world.project)),
+      strayOld: existsSync(strayOld),
+      strayYoung: existsSync(strayYoung),
+      notUuid: existsSync(notUuid),
+      removedOld: existsSync(removedOld),
+      goneRepoOld: existsSync(goneRepoOld),
+      goneRepoYoung: existsSync(goneRepoYoung),
+    }).toEqual({
+      held: ['needsAttention', true],
+      live: true,
+      liveRepo: true,
+      strayOld: false,
+      strayYoung: true,
+      notUuid: true,
+      removedOld: false,
+      goneRepoOld: false,
+      goneRepoYoung: true,
+    });
+  });
+
+  // Bug caught: the sweep judging an old folder's row and deleting the folder while git work of
+  // its project is still in flight under the project's lock, so a folder that work leaves named by
+  // a live row is deleted under it. Tier: High.
+  //
+  // A create cannot race the sweep this way: its folder is a new uuid, younger than the grace
+  // period (the strayYoung case above). What the lock guards is work on a folder a row already
+  // names; the test's own held work stands in for it, turning the row live before it lets go.
+  test("git work in flight that leaves the folder's row live keeps the folder", async () => {
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const { sequelize } = await import('../database/models');
+    const { reconcileAll } = await import('../modules/worktrees/reconcile');
+    const { withProjectLock } = await import('../modules/worktrees/lock');
+    seeded ??= seed();
+    await seeded;
+    // a project of its own with no live rows, so nothing else in the pass waits on its lock
+    const projectId = await h.newProject(world.user, `Locked ${crypto.randomUUID()}`);
+    const path = join(h.worktreeRoot, crypto.randomUUID());
+    await mkdir(path);
+    await utimes(path, old, old);
+    const row = await Worktree.create({
+      userId: world.user,
+      projectId,
+      sessionId: null,
+      branch: 'locked',
+      baseBranch: 'main',
+      path,
+    }).then(async (made) => made.update({ status: 'removed', removedAt: new Date() }));
+    // only to know when the sweep has looked the folder up (the first query naming its path); what
+    // is asserted is the folder
+    const reached = Promise.withResolvers<void>();
+    const realQuery = sequelize.query.bind(sequelize) as (...args: Array<unknown>) => unknown;
+    const watch = spyOn(sequelize, 'query').mockImplementation(((...args: Array<unknown>) => {
+      if (JSON.stringify(args[0]).includes(path)) reached.resolve();
+      return realQuery(...args);
+    }) as typeof sequelize.query);
+    let keptWhileHeld = false;
+    try {
+      let pass: Promise<void> = Promise.resolve();
+      await withProjectLock(projectId, async () => {
+        pass = reconcileAll();
+        await reached.promise;
+        // one database round trip: a re-check and removal made without the lock are under way
+        await realQuery('SELECT 1');
+        keptWhileHeld = existsSync(path);
+        await row.update({ status: 'active', removedAt: null });
+      });
+      await pass;
+    } finally {
+      watch.mockRestore();
+      await row.update({ status: 'removed', removedAt: new Date() });
+    }
+    expect([keptWhileHeld, existsSync(path)]).toEqual([true, true]);
+  });
+});
+
+describe('round two: a removal that cannot ask GitHub', () => {
+  // Bug caught: a removal going ahead on a stale picture of GitHub when the fetch fails, deleting
+  // commits GitHub may never have had; or a worktree with nothing of its own (nothing beyond its
+  // base) trapped by the same rule. Tier: High.
+  test('refuses work beyond the base, and removes a worktree with none', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const { removeWorktree } = await import('../modules/worktrees/lifecycle');
+    const { default: Secret } = await import('../database/models/Secret');
+    const { TEST_GITHUB_TOKEN } = await import('./harness');
+    const pushed = await worktreeOn(`nofetch/${crypto.randomUUID().slice(0, 8)}`);
+    const bare = await worktreeOn(`nofetch/${crypto.randomUUID().slice(0, 8)}`);
+    await writeFile(join(pushed.row.path, 'work.ts'), 'export const w = 1;\n');
+    const sha = await repoGit.commit(repoPath(world.project), pushed.row.path, {
+      message: 'work',
+      paths: ['work.ts'],
+      trailers: [],
+      by: { name: 'Coder', email: 'agent-1@noreply.ai-hub.invalid' },
+    });
+    await repoGit.push(repoPath(world.project), {
+      slug: SLUG,
+      token: TEST_GITHUB_TOKEN,
+      sha,
+      branch: pushed.row.branch,
+    });
+    // GitHub cannot be asked: the user's token is gone
+    await Secret.destroy({ where: { userId: world.user, kind: 'git' } });
+    const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      const refused = await removeWorktree(pushed.row, 'removed').then(
+        () => null,
+        (error: unknown) => (error instanceof Error ? error.message : String(error)),
+      );
+      expect(refused).toContain('GitHub could not be asked');
+      expect(existsSync(pushed.row.path)).toBe(true);
+      expect((await removeWorktree(bare.row, 'removed')).status).toBe('removed');
+    } finally {
+      warn.mockRestore();
+      await h.newGitToken(world.user);
+    }
+  });
+});
+
+describe('round two: what one pass costs, and what waits', () => {
+  // Bug caught: every run's end fetching the whole project from GitHub (the throttle gone), or a
+  // fetch older than a minute counted as fresh, so a branch deleted on GitHub is judged on an old
+  // picture. Tier: High (what removals are judged on).
+  test('a project is fetched at most once a minute, and again once a minute has passed', async () => {
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const project = await ownProject('throttle');
+    const { row } = await worktreeOn(`throttle/${crypto.randomUUID().slice(0, 8)}`, project.id);
+    const fetches = (): number =>
+      host.requests.filter(
+        ({ method, path }) => method === 'GET' && path === `/${project.slug}.git/info/refs`,
+      ).length;
+    const before = fetches();
+    const start = Date.now();
+    const seen: Array<number> = [];
+    try {
+      for (const at of [0, 60_000, 60_001]) {
+        setSystemTime(new Date(start + at));
+        await reconcileWorktrees([row]);
+        seen.push(fetches() - before);
+      }
+    } finally {
+      setSystemTime();
+    }
+    expect(seen).toEqual([1, 1, 2]);
+  });
+
+  // Bug caught: rows of a project another reconcile is working on dropped instead of judged once it
+  // is free, so a session's own reconcile at its run's end never happens while the timed pass is
+  // on its project. Tier: High.
+  test('rows of a busy project are judged right after the reconcile that holds it', async () => {
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    const { withProjectLock } = await import('../modules/worktrees/lock');
+    const project = await ownProject('busy');
+    const branches = [0, 1].map(() => `busy/${crypto.randomUUID().slice(0, 8)}`);
+    const rows = [];
+    for (const branch of branches) {
+      await git(project.bare, ['update-ref', `refs/heads/${branch}`, 'refs/heads/main']);
+      rows.push((await worktreeOn(branch, project.id)).row);
+    }
+    for (const branch of branches) {
+      await git(project.bare, ['update-ref', '-d', `refs/heads/${branch}`]);
+    }
+    const [one, two] = rows;
+    if (one === undefined || two === undefined) throw new Error('no rows');
+    let first: Promise<void> = Promise.resolve();
+    let second: Promise<void> = Promise.resolve();
+    // the project's lock held, so whichever pass took the project is still on it when the other,
+    // whose rows wait, has returned
+    await withProjectLock(project.id, async () => {
+      first = reconcileWorktrees([one]);
+      second = reconcileWorktrees([two]);
+      await Promise.race([first, second]);
+    });
+    await Promise.all([first, second]);
+    await one.reload();
+    await two.reload();
+    expect([one.status, two.status]).toEqual(['removed', 'removed']);
+  });
+});

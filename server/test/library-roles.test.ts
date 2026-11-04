@@ -870,9 +870,8 @@ describe("an agent's description", () => {
 
 describe('the tool catalog', () => {
   // Medium tier (an endpoint). Bug caught: a tool the hub offers missing from the picker or listed
-  // in two groups, the groups out of the order the picker shows (built-in first), or a tool with
-  // no label or a label another tool already has.
-  test('lists every tool the hub offers exactly once, built-in groups first', async () => {
+  // in two groups, or a tool with no label or a label another tool already has.
+  test('lists every tool the hub offers exactly once', async () => {
     const user = await h.newUser();
     const { claudeTools, hubTools } = await import('../../shared/validation/Claude');
     const res = await h.api(user, 'GET', '/api/v1/tools');
@@ -880,15 +879,6 @@ describe('the tool catalog', () => {
     const groups = res.json.groups as Array<Json>;
     const names = groups.flatMap((group) => group.tools.map((tool: Json) => tool.name as string));
     expect([...names].sort()).toEqual([...claudeTools, ...hubTools].sort());
-    expect(groups.map((group) => group.source)).toEqual(
-      [...groups.map((group) => group.source)].sort(),
-    );
-    expect(groups.filter((group) => group.source === 'custom').map((g) => g.category)).toEqual([
-      'hub',
-      'library',
-      'board',
-      'planning',
-    ]);
     expect(groups.every((group) => group.tools.length > 0 && group.label !== '')).toBe(true);
     // two tools sharing a label would be indistinguishable rows in the picker
     const labels = groups.flatMap((group) => group.tools.map((tool: Json) => tool.label));

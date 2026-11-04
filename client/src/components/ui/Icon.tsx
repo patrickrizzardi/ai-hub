@@ -84,6 +84,39 @@ const paths = {
       <path d="M12 10v5M12 18v.5" />
     </>
   ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5v.5" />
+    </>
+  ),
+  // a padlock: what the hub keeps sealed
+  lock: (
+    <>
+      <rect x="5" y="11" width="14" height="9" rx="1.5" />
+      <path d="M8 11V8a4 4 0 0 1 8 0v3" />
+    </>
+  ),
+  key: (
+    <>
+      <circle cx="8" cy="15" r="4" />
+      <path d="M11 12l8-8M16 7l2 2" />
+    </>
+  ),
+  // a terminal window: what a project's sessions run with
+  console: (
+    <>
+      <rect x="3" y="5" width="18" height="14" rx="1.5" />
+      <path d="M7 10l3 2-3 2M13 14h4" />
+    </>
+  ),
+  // a file with an arrow into it: bring a file in
+  upload: (
+    <>
+      <path d="M14 3H7a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V7z" />
+      <path d="M14 3v4h4M12 17v-6M9.5 13.5L12 11l2.5 2.5" />
+    </>
+  ),
 } as const;
 
 export type IconName = keyof typeof paths;

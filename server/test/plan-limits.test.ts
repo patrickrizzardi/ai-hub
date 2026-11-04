@@ -29,14 +29,23 @@ const report = (sevenDay: number): Record<string, unknown> => ({
 
 // Medium tier (the endpoint and its push), plus the one cross-user check this data needs. Bug
 // caught: a report not stored or not served, a push for a report whose figures did not change (one
-// per API request), no push when they did, or one user's figures served or pushed to another.
+// per API request), no push when they did, or one user's figures served or pushed to another; a
+// report shown under every account instead of the one it was made on, or a push that does not say
+// which account it is for.
 test('a report is stored and pushed to its owner once per change, and served to no one else', async () => {
   const { notePlanLimits, planLimitsSettled } = await import('../modules/claude/planLimits');
   const [owner, stranger] = await Promise.all([h.newUser(), h.newUser()]);
   const [account] = await Promise.all([h.newAccount(owner), h.newAccount(stranger)]);
+  const other = await h.newAccount(owner);
   const before = await h.api(owner, 'GET', '/api/v1/plan-limits');
   expect(before.status).toBe(200);
-  expect(before.json).toEqual({ limits: null });
+  expect(before.json).toMatchObject({
+    limits: null,
+    accounts: [
+      { id: account, isDefault: true, limits: null },
+      { id: other, isDefault: false, limits: null },
+    ],
+  });
 
   const [mine, theirs] = [h.connect(owner), h.connect(stranger)];
   await Promise.all([mine.opened, theirs.opened]);
@@ -51,14 +60,24 @@ test('a report is stored and pushed to its owner once per change, and served to 
     fiveHour: { percent: 0, resetsAt: '2026-11-01T12:00:00.000Z' },
     sevenDay: { percent: 34, resetsAt: '2026-11-05T09:00:00.000Z' },
   });
+  expect(pushed.accountId).toBe(account);
   const served = await h.api(owner, 'GET', '/api/v1/plan-limits');
-  expect(served.json).toEqual({ limits: pushed.row });
+  expect(served.json).toMatchObject({
+    limits: pushed.row,
+    accounts: [
+      { id: account, limits: pushed.row },
+      { id: other, limits: null },
+    ],
+  });
 
   notePlanLimits(account, report(0.35));
   await planLimitsSettled();
   await mine.next((m) => m.kind === 'planLimits' && m.row.sevenDay.percent === 35);
   expect(pushes(mine)).toHaveLength(2);
   expect(pushes(theirs)).toHaveLength(0);
-  expect((await h.api(stranger, 'GET', '/api/v1/plan-limits')).json).toEqual({ limits: null });
+  expect((await h.api(stranger, 'GET', '/api/v1/plan-limits')).json).toMatchObject({
+    limits: null,
+    accounts: [{ limits: null }],
+  });
   await Promise.all([mine.close(), theirs.close()]);
 });

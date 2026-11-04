@@ -15,6 +15,9 @@ const stringTimeKinds = new Set([
   'taskTodoRemoved',
   'boardPlan',
   'lesson',
+  'secret',
+  'account',
+  'worktree',
 ]);
 
 /**
@@ -23,7 +26,9 @@ const stringTimeKinds = new Set([
  * the check runs on a copy with those fields revived, and the message handed back is the frame as
  * it arrived, dates as ISO strings, the same shape as a REST row. A session's, a library
  * change's and a board row declare their times as strings already (Session.ts, LibraryChange.ts,
- * Board.ts), so those are checked as they arrived.
+ * Board.ts), so those are checked as they arrived. So do a secret's and an account's (Secret.ts,
+ * Account.ts), and a worktree's (Worktree.ts): checked through the revival, their string times
+ * would fail the schema and every pushed secret, account and worktree would be dropped.
  */
 export const readRowUpdated = (data: unknown): RowUpdated | null => {
   if (typeof data !== 'string') {

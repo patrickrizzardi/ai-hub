@@ -48,7 +48,9 @@ export const buttonClasses = (
 ): string =>
   cx(
     'inline-flex items-center justify-center gap-2 rounded-control font-medium whitespace-nowrap',
-    'transition-colors disabled:cursor-not-allowed disabled:opacity-40',
+    // aria-disabled looks as disabled does but keeps the button focusable, for one that stays on
+    // screen while its request is on its way
+    'transition-colors disabled:cursor-not-allowed disabled:opacity-40 aria-disabled:cursor-not-allowed aria-disabled:opacity-40',
     variants[variant],
     iconOnly ? sizes[size].icon : sizes[size].text,
   );

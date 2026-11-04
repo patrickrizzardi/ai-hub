@@ -3,12 +3,14 @@ import { startup } from '@anthropic-ai/claude-agent-sdk';
 import type {
   Options,
   Query,
-  SDKPartialAssistantMessage,
   SDKResultMessage,
   SessionStore,
   WarmQuery,
 } from '@anthropic-ai/claude-agent-sdk';
 import Session from '../../database/models/Session';
+import { NO_REDACTION } from '../secrets/redact';
+import type { Redactor } from '../secrets/redact';
+import { loadRedactor } from '../secrets/userRedactor';
 import { hubSettings } from '../settings/hubSettings';
 import {
   CONTEXT_NUDGE_MESSAGE,
@@ -21,9 +23,14 @@ import { confinedSpawn } from './confine';
 import { composeSystemPrompt } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
 import { sessionStore } from './sessionStore';
-import { defaultSettings } from './settings';
+import { createBlockStream } from './blockStream';
+import type { BlockStream, TurnBlock } from './blockStream';
+import { cliEnv, defaultSettings } from './settings';
+import { redactingStore, turnAccount, turnEnvironment } from './turnAccess';
+import type { TurnAccess } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
+import { publicMessage, TurnError } from './turnError';
 import type { TurnControl } from './turnControl';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
@@ -47,17 +54,31 @@ import { addResult } from './runOutcome';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
 
+// the failure a turn shows as written, and the text any other failure is shown as (turnError.ts)
+export { publicMessage, TurnError } from './turnError';
+
 /*
- * SessionRef: which conversation a call belongs to. `id` is a uuid the caller mints for a new
- * session and keeps for every later call. `resume` decides new vs existing: true continues the
- * transcript stored under `id`, absent or false starts a fresh conversation with that id. The
+ * SessionRef: which conversation a call belongs to, and whose. `id` is a uuid the caller mints for
+ * a new session and keeps for every later call. `resume` decides new vs existing: true continues
+ * the transcript stored under `id`, absent or false starts a fresh conversation with that id. The
  * transcript is loaded from the sessionMessages table, so a resume does not depend on `cwd`.
- * An id that already belongs to another account is refused, for a fresh start and a resume alike.
+ * An id that already belongs to another user is refused, for a fresh start and a resume alike.
+ *
+ * The Claude account is not the caller's to give: every turn works it out as it starts
+ * (sessions/account.ts accountForTurn: the session's pin, an ancestor's, its project's, the
+ * default), runs on that account's token from the secrets store, and writes it on the session row
+ * as the account its latest turn used. So the account can change between turns of one session; a
+ * turn already running finishes on the one it started with, and each usage row carries its own.
  */
 export interface SessionRef {
-  accountId: number;
+  userId: number;
   id: string;
   resume?: boolean;
+}
+
+// A session once its turn has started: the account the turn runs on is known.
+interface LiveSession extends SessionRef {
+  accountId: number;
 }
 
 /*
@@ -74,7 +95,8 @@ export interface SessionRef {
  * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
  * CLI run them.
  * readOnlyProject mounts the project folder read-only in the agent's sandbox (confine.ts); absent
- * or false, it is read-write.
+ * or false, it is read-write. gitDir is set exactly when cwd is the session's git worktree: the
+ * repository it is checked out of, which the sandbox mounts read-only beside it.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {
@@ -82,6 +104,7 @@ export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'ti
     tools: Array<string>;
     hubTools?: HubToolSet;
     readOnlyProject?: boolean;
+    gitDir?: string;
     // the agent's own prompt, a plain string; the hub's blocks are placed in front of it
     // (platformPrompt.ts), so the SDK never receives this value on its own
     systemPrompt: string;
@@ -94,21 +117,6 @@ export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'ti
 const pinned: Pick<Options, 'skills'> = { skills: [] };
 
 const usd = (micros: number): number => micros / 1_000_000;
-
-// One thinking or answer block of a turn, in stream order. A turn holds several when the model
-// thinks, answers, calls a tool and goes again; `block` on the live events is the index here.
-// text is empty for a block that streamed no deltas.
-export interface TurnBlock {
-  kind: 'thinking' | 'answer';
-  text: string;
-}
-
-// Only thinking and text blocks carry text a UI shows; tool calls and redacted thinking do not.
-const blockKind = (type: string): TurnBlock['kind'] | null => {
-  if (type === 'thinking') return 'thinking';
-  if (type === 'text') return 'answer';
-  return null;
-};
 
 export interface TurnResult {
   blocks: Array<TurnBlock>;
@@ -179,86 +187,27 @@ export interface Turn {
   done: Promise<TurnResult>;
 }
 
-/*
- * A failure whose message is safe to show a client: it is sent as the error event's message as
- * written. Any other error reaches the client only as a fixed text, because database and SDK
- * errors carry SQL and file paths.
- */
-export class TurnError extends Error {
-  override readonly name = 'TurnError';
-  // the stall watchdog stopped the turn and it had to be killed, so it ended with no result
-  // (runWatch.ts)
-  readonly stalled: boolean;
-
-  constructor(message: string, options: { cause?: unknown; stalled?: boolean } = {}) {
-    super(message, { cause: options.cause });
-    this.stalled = options.stalled ?? false;
-  }
-}
-
-// The text a failure's error event carries: a TurnError's own message, else a fixed one.
-export const publicMessage = (e: unknown): string =>
-  e instanceof TurnError ? e.message : 'The run failed';
-
 const STALLED_MESSAGE =
   'The run stalled: nothing arrived from the agent while no tool call was running, so the hub stopped it.';
-
-interface BlockStream {
-  // fills as the stream goes; a live event's `block` is an index into it
-  blocks: Array<TurnBlock>;
-  // takes a main-loop raw API stream event and ignores the ones that are not block events
-  handle: (e: SDKPartialAssistantMessage['event']) => void;
-}
-
-/*
- * Numbers the turn's thinking and answer blocks and emits each delta tagged with its block, so a
- * UI opens a new block when the number changes instead of guessing where one ends. Ids count up
- * across every API call of the turn, so two answers around a tool call stay two blocks.
- */
-const createBlockStream = (emit: Emit): BlockStream => {
-  const blocks: Array<TurnBlock> = [];
-  // the block being streamed; null between blocks and inside a tool call
-  let open: { id: number; block: TurnBlock } | null = null;
-  const handle: BlockStream['handle'] = (e) => {
-    if (e.type === 'content_block_start') {
-      const kind = blockKind(e.content_block.type);
-      if (kind === null) {
-        open = null;
-      } else {
-        const block: TurnBlock = { kind, text: '' };
-        blocks.push(block);
-        open = { id: blocks.length - 1, block };
-      }
-    } else if (e.type === 'content_block_delta' && open !== null) {
-      // the delta type is the separator: thinking_delta vs text_delta
-      if (e.delta.type === 'thinking_delta') {
-        open.block.text += e.delta.thinking;
-        emit({ type: 'thinking', block: open.id, text: e.delta.thinking });
-      } else if (e.delta.type === 'text_delta') {
-        open.block.text += e.delta.text;
-        emit({ type: 'answer', block: open.id, text: e.delta.text });
-      }
-    }
-  };
-  return { blocks, handle };
-};
 
 /*
  * Wraps the caller's emit so a throwing one (the client went away) cannot abort the turn. The
  * first throw is swallowed, onGone runs once so the agent stops spending, and later events are
  * dropped. The turn still runs to its result, so its usage is recorded. Every event leaves with
- * the session's id stamped on it.
+ * the session's id stamped on it, and with the user's secret values scrubbed from it (the
+ * redactor the turn loaded as it started, none before then).
  */
 const createSafeEmit = (
   emit: ExecuteExtras['emit'],
   sessionId: string,
   onGone: () => void,
+  redactor: () => Redactor,
 ): Emit => {
   let gone = false;
   return (event) => {
     if (gone) return;
     try {
-      emit({ ...event, sessionId });
+      emit({ ...redactor().value(event), sessionId });
     } catch {
       gone = true;
       onGone();
@@ -274,7 +223,7 @@ interface HubNudge {
 
 // Everything the stream loop needs to know about one running turn.
 interface TurnRun {
-  session: SessionRef;
+  session: LiveSession;
   max: number;
   emit: Emit;
   stream: BlockStream;
@@ -347,6 +296,7 @@ const finishTurn = async (
   undelivered: TurnResult['undelivered'],
 ): Promise<TurnResult> => {
   const { session, max, emit } = run;
+  run.stream.close();
   const used = run.context.used();
   if (used === null) {
     // An error before any API call leaves no reading; the session keeps its previous one.
@@ -474,18 +424,24 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
   return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
 };
 
-// The caller mints the id, so an existing row may belong to another account. Refused before the
-// transcript loads, and worded as "not found" so a probe learns nothing about which ids exist.
-// Answers whether the session has been sent its context nudge before (sessions.contextNudgedAt).
-const claimSession = async (session: SessionRef): Promise<boolean> => {
+/*
+ * The caller mints the id, so an existing row may belong to another user. Refused before the
+ * transcript loads, worded as the hub's "not found" so a probe learns nothing about which ids
+ * exist. A session of the caller's runs on whichever account this turn resolved, which is written
+ * on its row (not updatedAt: the turn's end bumps that), so the account may change from one turn
+ * to the next. Answers the row: whether the session has been sent its context nudge before
+ * (sessions.contextNudgedAt), and the project whose secrets the agent gets.
+ */
+const claimSession = async (session: LiveSession): Promise<Session> => {
   const [row] = await Session.findOrCreate({
     where: { id: session.id },
-    defaults: { id: session.id, accountId: session.accountId },
+    defaults: { id: session.id, userId: session.userId, accountId: session.accountId },
   });
+  if (row.userId !== session.userId) throw new TurnError('No such session');
   if (row.accountId !== session.accountId) {
-    throw new TurnError('No such session for this account');
+    await row.update({ accountId: session.accountId }, { silent: true });
   }
-  return row.contextNudgedAt !== null;
+  return row;
 };
 
 // Records that the session's context nudge has gone, so no later run sends it again (runWatch.ts).
@@ -507,14 +463,19 @@ const markContextNudged = async (sessionId: string): Promise<void> => {
 // The hub's tools ride in mcpServers as the server `hub`, next to any server the caller passed.
 const spawn = async (
   session: SessionRef,
-  { hubTools, readOnlyProject = false, ...options }: Omit<RunOptions, 'context'>,
+  { hubTools, readOnlyProject = false, gitDir, ...options }: Omit<RunOptions, 'context'>,
   settings: Partial<ProjectSettings>,
-  { abortController, store }: { abortController: AbortController; store: SessionStore },
+  {
+    abortController,
+    store,
+    access,
+  }: { abortController: AbortController; store: SessionStore; access: TurnAccess },
 ): Promise<WarmQuery> =>
   startup({
     options: {
       ...defaultSettings,
       ...settings,
+      env: access.env,
       ...options,
       ...(hubTools === undefined || hubTools.tools.length === 0
         ? {}
@@ -526,8 +487,14 @@ const spawn = async (
       ...(session.resume ? { resume: session.id } : { sessionId: session.id }),
       sessionStore: store,
       ...pinned,
-      // the agent process runs confined to its project directory (confine.ts)
-      spawnClaudeCodeProcess: confinedSpawn(options.cwd, { readOnly: readOnlyProject }),
+      // the agent process runs confined to its project directory (confine.ts), its account's token
+      // on a descriptor
+      spawnClaudeCodeProcess: confinedSpawn(options.cwd, {
+        readOnly: readOnlyProject,
+        token: access.token,
+        redactor: access.redactor,
+        ...(gitDir === undefined ? {} : { gitDir }),
+      }),
     },
   });
 
@@ -593,7 +560,9 @@ export const startTurn = (
   const input = createTurnInput();
   const abort = new AbortController();
   const control = createTurnControl(abort);
-  const emit = createSafeEmit(rawEmit, session.id, control.cancel);
+  // the user's secret values as this turn loads them (run below); nothing is scrubbed before
+  let redactor: Redactor = NO_REDACTION;
+  const emit = createSafeEmit(rawEmit, session.id, control.cancel, () => redactor);
   const pending = new Map<string, string>();
   const { context, ...agentOptions } = options;
   const system = composeSystemPrompt(options.systemPrompt, context);
@@ -636,13 +605,27 @@ export const startTurn = (
   let watch: RunWatch | null = null;
   let requests: RequestLog | null = null;
 
+  // the turn's thinking and answer blocks, once the stream starts; closed on a failure too, so the
+  // tail its redaction holds back still reaches the live view
+  let stream: BlockStream | null = null;
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
     try {
       // Resolved before anything is spawned or written: an unknown model fails here, not
       // mid-stream.
       const max = contextWindow(modelFamily(options.model));
-      const [limits, nudgedBefore] = await Promise.all([hubSettings(), claimSession(session)]);
+      // The account, the scrubbing set and the project's secrets are read for this turn alone, so
+      // a pin, a project's account or a secret changed since the last turn applies from here on.
+      const [limits, account, loaded] = await Promise.all([
+        hubSettings(),
+        turnAccount(session),
+        loadRedactor(session.userId),
+      ]);
+      redactor = loaded;
+      const live: LiveSession = { ...session, accountId: account.accountId };
+      const row = await claimSession(live);
+      const nudgedBefore = row.contextNudgedAt !== null;
+      const projectEnv = await turnEnvironment(session.userId, row.projectId);
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
         {
@@ -658,17 +641,20 @@ export const startTurn = (
         runId,
         thresholdTokens: limits.cacheMissTokens,
       });
-      const tracked = trackUsage(sessionStore);
+      const tracked = trackUsage(redactingStore(sessionStore, redactor));
       const warmup = await spawn(session, sdkOptions, settings, {
         abortController: abort,
         store: tracked.store,
+        // the hub's PATH and HOME last, so no project secret replaces them
+        access: { token: account.token, env: { ...projectEnv, ...cliEnv() }, redactor },
       });
       const response = openQuery(warmup, input);
+      stream = createBlockStream(emit, redactor);
       const result = await consume(response, {
-        session,
+        session: live,
         max,
         emit,
-        stream: createBlockStream(emit),
+        stream,
         context: createContextTracker(emit, max),
         control,
         pending,
@@ -677,7 +663,7 @@ export const startTurn = (
         requests,
         opening: { id: openingId, carried },
         watch,
-        tools: createToolTracker(emit),
+        tools: createToolTracker(emit, redactor),
         hubSent,
         nudgesTaken: new Set(),
         contextNudgeTokens: limits.contextNudgeTokens,
@@ -701,6 +687,8 @@ export const startTurn = (
       turnEndSent = true;
       return result;
     } catch (e) {
+      // a block the failure cut off sends what its redaction held, before the terminal event
+      if (!turnEndSent) stream?.close();
       // a stalled turn that had to be killed ends here, with no result
       if (stalled && !turnEndSent) {
         emit(stallNotice());

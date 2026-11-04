@@ -339,7 +339,10 @@ export const buildLineContext = async (
 ): Promise<Array<LineContextBlock>> => {
   const drafts = await lineContextBlocks(agent);
   if (drafts.length === 0) return [];
-  const measured = await measureFixed(drafts.map(({ text }) => text));
+  const measured = await measureFixed(
+    drafts.map(({ text }) => text),
+    agent.userId,
+  );
   return drafts.map((draft) => ({ ...draft, tokens: measured.of(draft.text) }));
 };
 

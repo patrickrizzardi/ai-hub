@@ -34,7 +34,7 @@ beforeAll(async () => {
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'r@test.local', password: 'unused', name: 'R' });
   userId = user.id;
-  accountId = (await Account.create({ userId, token: '', weeklyReset: new Date() })).id;
+  accountId = (await Account.create({ userId, name: 'Claude', weeklyReset: new Date() })).id;
   ({ default: Run } = await import('../database/models/Run'));
   ({ default: Session } = await import('../database/models/Session'));
   turns = await import('../modules/sessions/turns');
@@ -160,11 +160,11 @@ describe('how a run ends', () => {
     [
       'failed with a hub error',
       (c: Controlled) => {
-        c.end(new execute.TurnError('No such session for this account'));
+        c.end(new execute.TurnError('No such session'));
       },
       {
         outcome: 'failed',
-        error: 'No such session for this account',
+        error: 'No such session',
         reply: '',
         replyTruncated: false,
       },

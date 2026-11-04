@@ -81,11 +81,12 @@ export const SAMPLE_WORKSPACE_ID = 'ff6a0425-bcb7-4a9c-899f-017b0f279b68';
 
 const cache = new Map<string, Promise<number>>();
 
-// Measures the texts not measured yet, all in one call, and keeps each count.
-const measureNew = (texts: Array<string>): void => {
+// Measures the texts not measured yet, all in one call on the user's token, and keeps each count.
+// A count is the same whoever asks, so one user's measurement serves every later breakdown.
+const measureNew = (texts: Array<string>, userId: number): void => {
   const unseen = [...new Set(texts)].filter((text) => !cache.has(text));
   if (unseen.length === 0) return;
-  const batch = measureTokens(unseen);
+  const batch = measureTokens(unseen, userId);
   unseen.forEach((text, i) => {
     const count = batch.then((counts) => {
       const n = counts[i];
@@ -117,13 +118,14 @@ const hubToolCache = new Map<string, Promise<number>>();
 export const measureHubTools = async (
   granted: Array<HubToolName>,
   limits: HubToolLimits,
+  userId: number,
 ): Promise<number | null> => {
   const definitions = hubToolsToMeasure(granted, limits).tools;
   if (definitions.length === 0) return 0;
   const key = JSON.stringify(definitions.map(({ name, description }) => [name, description]));
   let count = hubToolCache.get(key);
   if (count === undefined) {
-    count = measureHubToolTokens(definitions);
+    count = measureHubToolTokens(definitions, userId);
     hubToolCache.set(key, count);
   }
   try {
@@ -150,10 +152,14 @@ export interface MeasuredTexts {
   breakTokens: number | null;
 }
 
-// Counts for the texts asked for, plus the join price. A count that could not be measured is null.
-export const measureFixed = async (texts: Array<string>): Promise<MeasuredTexts> => {
+// Counts for the texts asked for, plus the join price, measured on the user's token (tokenMeter.ts)
+// when not kept already. A count that could not be measured is null.
+export const measureFixed = async (
+  texts: Array<string>,
+  userId: number,
+): Promise<MeasuredTexts> => {
   const all = [...texts, ONE, JOINED];
-  measureNew(all);
+  measureNew(all, userId);
   const counts = new Map<string, number | null>();
   await Promise.all(
     all.map(async (text) => {

@@ -31,6 +31,10 @@ const session = (
   handedTo: null,
   noProject: false,
   retired: false,
+  pinnedAccountId: null,
+  accountId: 1,
+  accountName: 'Claude',
+  accountSource: 'default',
 });
 
 /** A session with no project, as the hub marks it, dispatched (or asked, in `consult` mode) by `parent`. */

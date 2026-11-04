@@ -3,6 +3,7 @@ import { sequelize } from '.';
 import type {
   ProjectAttributes,
   ProjectCreationAttributes,
+  ProjectGitApproval,
 } from '../../../shared/validation/Project';
 
 export default class Project
@@ -18,6 +19,7 @@ export default class Project
   declare readonly workspacePath: string | null;
   declare readonly status: ProjectAttributes['status'];
   declare readonly failure: string | null;
+  declare readonly gitApproval: ProjectGitApproval;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -70,6 +72,12 @@ Project.init(
     failure: {
       type: DataTypes.TEXT,
       allowNull: true,
+    },
+    // 'ask' or 'auto' (migration 68): whether gated git actions wait for the owner
+    gitApproval: {
+      type: DataTypes.TEXT,
+      allowNull: false,
+      defaultValue: 'ask',
     },
     createdAt: {
       allowNull: false,

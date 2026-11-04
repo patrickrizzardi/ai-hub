@@ -11,4 +11,5 @@ server/storage/
 test-results/
 playwright-report/
 .env.birth-staging.*
-worktrees*
+# git worktrees of this repository (worktree-birth.sh puts them under .claude/worktrees/)
+/.claude/worktrees/
