@@ -48,7 +48,11 @@ isolation:
 Settings > Services is global. Each catalog row has an on or off switch and a list of allowed
 versions. A version is a tag of the official image repository, chosen by the owner; no other
 registry is accepted. The default is the newest major version. The same page holds the idle timeout
-(30 minutes by default) and shows every instance with its state, version, port and memory.
+(30 minutes by default) and shows every instance with its state, version, port and memory. A
+service's switch cannot be turned off while any project attaches it, and a version cannot be
+removed from the list while an attachment uses it. Wipe data is blocked while a session leases the
+instance (Stop stays allowed, since the next turn starts it again). The approved mockups are in
+`docs/mockups/services/`.
 
 ## Instances, leases and the one door
 
@@ -83,16 +87,20 @@ checked again on every start, so a wiped volume comes back with empty databases 
 own migrations only create tables. A Postgres user can create databases, because test suites make a
 scratch database per test file; a MySQL user can create databases matching its scratch pattern.
 
-An attachment's scope is `project` (the default) or `session`. A session-scoped attachment suffixes
-each database name with the session and drops it when the session ends, so parallel agents in one
-project do not collide.
+An attachment's scope is `project` (the default) or `session`, chosen when it is attached and not
+changed afterwards (to change it, attach again and remove the old one). The service and version are
+also fixed. A session-scoped attachment suffixes each database name with the session and drops it
+when the session ends, so parallel agents in one project do not collide.
 
 Generated credentials are sealed secrets of kind `service`, owned by the attachment, never typed
 and never shown. In Settings > Secrets, a project's environment entry can take its value from a
 service: the owner picks the variable name (`DATABASE_URL`, `DB_PASSWORD`) and which value it
 carries, and the hub looks it up on every launch. The resolved password is registered with the
 redactor like any held value. An attachment cannot be removed while a session that leases it is
-running.
+running. Removing one drops its databases and its user, after a confirmation that lists the
+databases; an attachment owns its environment variables, so they go with it. The variable names
+default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`, and the
+owner can rename them.
 
 ## The sandbox's network
 
