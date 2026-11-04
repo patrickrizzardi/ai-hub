@@ -195,6 +195,12 @@ const liveCommands = (): Array<Array<string>> =>
     })
     .filter((argv) => argv.length > 1);
 
+// Polls `done` until it holds, for at most half a second: process starts and deaths are the
+// kernel's, with no event to wait on.
+const eventually = async (done: () => boolean): Promise<void> => {
+  for (let tries = 0; tries < 100 && !done(); tries += 1) await Bun.sleep(5);
+};
+
 describe("the egress's lifetime", () => {
   // Bug caught: the relay (and the agent behind it) outliving a killed agent launch, or its egress
   // sockets left listening and on disk, so a later process could still reach out through them.
@@ -205,16 +211,13 @@ describe("the egress's lifetime", () => {
     const nap = `29.${String(Math.random()).slice(2, 10)}`;
     const child = confinedSpawn(cwd, { readOnly: false, token: 'unused' })({
       command: '/usr/bin/dash',
-      args: ['-c', `echo up; exec sleep ${nap}`],
+      args: ['-c', `exec sleep ${nap}`],
       env: { PATH: '/usr/bin:/bin', HOME: process.env['HOME'] ?? '/home/bun' },
       signal: abort.signal,
     }) as unknown as ChildProcess;
     child.on('error', () => undefined);
     const netDir = child.spawnargs.find((arg) => /\/agent-[^/]+\/net$/.test(arg)) ?? '';
     const proxySocket = join(netDir, 'proxy.sock');
-    await new Promise<void>((ready) => {
-      child.stdout?.once('data', () => ready());
-    });
     // bwrap's command line names both too; the relay is the one Bun runs, the agent the one sleep is
     const relay = (argv: Array<string>): boolean =>
       argv[0] === process.execPath &&
@@ -223,6 +226,8 @@ describe("the egress's lifetime", () => {
     const agent = (argv: Array<string>): boolean => argv[0] === 'sleep' && argv[1] === nap;
     const left = (): Array<Array<string>> =>
       liveCommands().filter((argv) => relay(argv) || agent(argv));
+    // the agent's process exists only once dash has exec'd sleep, a moment after the relay is up
+    await eventually(() => liveCommands().some(agent));
     expect([liveCommands().filter(relay).length, liveCommands().filter(agent).length]).toEqual([
       1, 1,
     ]);
@@ -231,7 +236,7 @@ describe("the egress's lifetime", () => {
     abort.abort();
     await exit;
     // the namespace's processes are killed as its first process dies; wait for that, within limits
-    for (let tries = 0; tries < 100 && left().length > 0; tries += 1) await Bun.sleep(5);
+    await eventually(() => left().length === 0);
     expect(left()).toEqual([]);
     expect(existsSync(netDir)).toBe(false);
     const late = await new Promise<string>((done) => {
