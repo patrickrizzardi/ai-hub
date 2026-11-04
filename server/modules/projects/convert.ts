@@ -180,9 +180,9 @@ const planFor = async (
   }
   for (const ref of others) {
     const kept = [...new Set(wanted.map((one) => one.ref.sha))];
-    if (await beyond(ref, kept))
+    if (await beyond(ref, kept)) {
       wanted.push({ ref, name: ref.importAs ?? importName(ref.name, ref.sha) });
-    else safe.push(ref);
+    } else safe.push(ref);
   }
   const { imports, already } = nameImports(wanted, held);
   if (onGithub) {

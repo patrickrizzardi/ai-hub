@@ -2,7 +2,6 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
-import { downRefusal } from '../../database/migrations/74-project-hub-checkout';
 
 /*
  * Migration 74 (projects."hubCheckout"), over a user with a local project and a GitHub one, and a
@@ -61,6 +60,8 @@ const step: Step = {
     const converted = await db.count(
       `SELECT count(*)::int AS "n" FROM "projects" WHERE "hubCheckout"`,
     );
+    // loaded here, not at the top: the migration's import connects the models (chain.migration.ts)
+    const { downRefusal } = await import('../../database/migrations/74-project-hub-checkout');
     expect(await errorOf(db.migrate('74-project-hub-checkout', 'down'))).toBe(
       downRefusal(converted),
     );
