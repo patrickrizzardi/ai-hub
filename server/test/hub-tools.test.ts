@@ -621,6 +621,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__read_rule',
       'mcp__hub__read_runbook',
       'mcp__hub__read_task',
+      'mcp__hub__read_tools',
       'mcp__hub__record_lesson',
       'mcp__hub__review_lesson',
       'mcp__hub__unwatch',
@@ -1188,6 +1189,28 @@ describe('which hub tools an agent is served', () => {
         textOf(missing).replace('999999999', 'N'),
       ]);
     }
+  });
+
+  // Medium tier (read_tools). Bug caught: a list that labels a line-granted tool "attach" (or the
+  // reverse), so an agent advising the owner tells him to tick a tool that grants nothing.
+  test('read_tools lists every tool with how it is granted', async () => {
+    const w = await setUp();
+    const agent = await h.newAgent(w.user, {
+      name: 'Advisor',
+      tools: ['mcp__hub__read_tools'],
+      projectIds: [w.alpha],
+    });
+    const call = toolsOf(await startOwn(w.user, agent, w.alpha, 'which tools'));
+    const list = textOf(await call('read_tools', {}));
+    expect(list).toContain(
+      'mcp__hub__dispatch_agent (Org Dispatch): Starts another agent on a task in a project. Granted by: org lines',
+    );
+    expect(list).toContain(
+      'mcp__hub__read_tools (Library Read Tools): Lists every tool the hub offers with its one-line description and how it is granted. Granted by: attach',
+    );
+    expect(list).toContain(
+      'Bash (Bash): Runs a shell command in the workspace. Granted by: attach',
+    );
   });
 
   // Medium tier (list_agents). Bug caught: a list that names an agent dispatch_agent refuses (or

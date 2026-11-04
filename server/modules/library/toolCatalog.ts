@@ -203,6 +203,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     description:
       'Reads the org chart: who may dispatch and consult whom, and what each agent is told',
   },
+  mcp__hub__read_tools: {
+    category: 'library',
+    label: 'Library Read Tools',
+    description:
+      'Lists every tool the hub offers with its one-line description and how it is granted',
+  },
   mcp__hub__read_agent: {
     category: 'library',
     label: 'Library Read Agent',
