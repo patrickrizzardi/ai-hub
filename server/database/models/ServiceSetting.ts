@@ -2,7 +2,7 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
 /*
- * The owner's settings for one catalog service (migration 72): null, or no row at all, means the
+ * The owner's settings for one catalog service (migration 73): null, or no row at all, means the
  * definition's default applies (modules/services/settings.ts).
  */
 export interface ServiceSettingAttributes {

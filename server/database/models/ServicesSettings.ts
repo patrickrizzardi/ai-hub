@@ -1,7 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 
-// The services' one hub-wide settings row (migration 72): a nullable column per setting, null when
+// The services' one hub-wide settings row (migration 73): a nullable column per setting, null when
 // not stored (modules/services/settings.ts).
 export interface ServicesSettingsAttributes {
   id: number;

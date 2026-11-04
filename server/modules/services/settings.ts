@@ -14,7 +14,7 @@ import { registry as catalog } from './registry';
 import type { Registry } from './registry';
 
 /*
- * The owner's service settings (migration 72), read the way the hub's own settings are
+ * The owner's service settings (migration 73), read the way the hub's own settings are
  * (modules/settings/hubSettings.ts): a stored value wins, a stored null or a missing row falls
  * through to the default, and the idle timeout has the environment between the two. Everything
  * that needs one asks here on each use; the rows are small and read rarely (a start, a page load),

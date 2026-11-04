@@ -102,7 +102,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (live > 0) {
     throw new Error(
-      `Cannot roll back migration 72: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. ` +
+      `Cannot roll back migration 73: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. ` +
         'Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.',
     );
   }
