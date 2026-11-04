@@ -4,7 +4,7 @@ import { SecretsError } from '../secrets/errors';
 import type { Redactor } from '../secrets/redact';
 import { projectEnvironment } from '../secrets/store';
 import { accountForTurn } from '../sessions/account';
-import { TurnError } from './turnError';
+import { TurnError } from './runError';
 
 /*
  * What a turn's agent is given besides its run options, worked out as each turn starts
@@ -42,7 +42,9 @@ export const turnAccount = async (session: {
   try {
     return await accountForTurn(session.userId, session.id);
   } catch (error) {
-    if (error instanceof LibraryError) throw new TurnError(error.message, { cause: error });
+    if (error instanceof LibraryError) {
+      throw new TurnError(error.message, { kind: 'unknown', cause: error });
+    }
     throw error;
   }
 };
@@ -57,7 +59,9 @@ export const turnEnvironment = async (
   try {
     return await projectEnvironment(userId, projectId);
   } catch (error) {
-    if (error instanceof SecretsError) throw new TurnError(error.message, { cause: error });
+    if (error instanceof SecretsError) {
+      throw new TurnError(error.message, { kind: 'auth', cause: error });
+    }
     throw error;
   }
 };

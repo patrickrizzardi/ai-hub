@@ -63,6 +63,7 @@ const stubRunner: typeof startTurn = (prompt, session, options, { emit }) => {
       isError: false,
       cancelled: false,
       terminalReason: null,
+      failure: null,
       turnUsd: 0,
       totalUsd: 0,
       tokens: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0 },

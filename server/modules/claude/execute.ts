@@ -30,7 +30,6 @@ import { redactingStore, turnAccount, turnEnvironment } from './turnAccess';
 import type { TurnAccess } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
-import { publicMessage, TurnError } from './turnError';
 import type { TurnControl } from './turnControl';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
@@ -55,9 +54,6 @@ import { modelFamily, trackUsage } from './usage';
 import { addResult } from './runOutcome';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
-
-// the failure a turn shows as written, and the text any other failure is shown as (turnError.ts)
-export { publicMessage, TurnError } from './turnError';
 
 /*
  * SessionRef: which conversation a call belongs to, and whose. `id` is a uuid the caller mints for
@@ -454,7 +450,7 @@ const claimSession = async (session: LiveSession): Promise<Session> => {
     where: { id: session.id },
     defaults: { id: session.id, userId: session.userId, accountId: session.accountId },
   });
-  if (row.userId !== session.userId) throw new TurnError('No such session');
+  if (row.userId !== session.userId) throw new TurnError('No such session', { kind: 'unknown' });
   if (row.accountId !== session.accountId) {
     await row.update({ accountId: session.accountId }, { silent: true });
   }
