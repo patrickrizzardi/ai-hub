@@ -14,7 +14,7 @@ import { createRuntimeEnv } from '../server/modules/services/runtimeEnv';
 import { registry } from '../server/modules/services/registry';
 import type { ServiceInstanceView } from '../shared/validation/Services';
 
-// cspell:words nopass REPLICAOF
+// cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE
 
 /*
  * The services' end-to-end proof against a real services-host (compose.yml), not part of
