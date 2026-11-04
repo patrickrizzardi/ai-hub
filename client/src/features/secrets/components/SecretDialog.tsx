@@ -21,6 +21,7 @@ import {
   Hint,
   issueFor,
   joinNotices,
+  KindField,
   ReadableNotice,
   useDeleteFlow,
   ValueField,
@@ -61,6 +62,7 @@ export const AddSecretDialog = ({
   const [envEdited, setEnvEdited] = useState<string | null>(null);
   const [value, setValue] = useState('');
   const [expiry, setExpiry] = useState('');
+  const [plain, setPlain] = useState(false);
   const envName = envEdited ?? envNameFrom(name);
   const where = projectName(projects, projectId);
   const taken = secrets.some(
@@ -91,6 +93,7 @@ export const AddSecretDialog = ({
         name: name.trim(),
         value,
         expiresAt: expiryIso(expiry),
+        plain,
       },
       { onSuccess: onClose },
     );
@@ -180,10 +183,15 @@ export const AddSecretDialog = ({
         value={value}
         onChange={setValue}
         error={issueFor(error, 'value')}
-        hint="Several lines are fine, for an SSH key or a certificate. Once saved it is sealed: it can be replaced, never shown again."
+        hint={
+          plain
+            ? 'Several lines are fine. Once saved it is sealed at rest and shown on this page.'
+            : 'Several lines are fine, for an SSH key or a certificate. Once saved it is sealed: it can be replaced, never shown again.'
+        }
       />
+      <KindField plain={plain} onChange={setPlain} />
       <ExpiryField value={expiry} onChange={setExpiry} error={issueFor(error, 'expiresAt')} />
-      <ReadableNotice project={where} />
+      <ReadableNotice project={where} plain={plain} />
     </Dialog>
   );
 };
@@ -207,8 +215,10 @@ export const EditSecretDialog = ({ secret, projects, onClose }: EditProps): Reac
   const [name, setName] = useState(secret.name);
   const [value, setValue] = useState('');
   const [expiry, setExpiry] = useState(expiryInputValue(secret.expiresAt));
+  const [plain, setPlain] = useState(secret.plain);
   const envName = secret.envName ?? secret.name;
   const patch = {
+    ...(plain === secret.plain ? {} : { plain }),
     ...(name.trim() === secret.name ? {} : { name: name.trim() }),
     ...(value === '' ? {} : { value }),
     ...(expiry === expiryInputValue(secret.expiresAt) ? {} : { expiresAt: expiryIso(expiry) }),
@@ -271,6 +281,7 @@ export const EditSecretDialog = ({ secret, projects, onClose }: EditProps): Reac
         error={issueFor(error, 'value')}
         hint="Left empty, the saved value stays. A new one replaces it, and the old one is gone once you save."
       />
+      <KindField plain={plain} onChange={setPlain} saved={secret.plain} />
       <ExpiryField value={expiry} onChange={setExpiry} error={issueFor(error, 'expiresAt')} />
     </Dialog>
   );

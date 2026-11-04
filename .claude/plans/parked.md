@@ -1965,7 +1965,8 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 ## Redaction catches only the secret values the hub holds
 
-- **What** — Every value the secrets store holds for a user is scrubbed by exact match from session
+- **What** — Every secret value the secrets store holds for a user (a project variable marked plain
+  is configuration, not a secret, and is left as written) is scrubbed by exact match from session
   transcripts, session events and the agent's stderr before they are stored or sent to the client
   (`server/modules/secrets/redact.ts`; its own limits are the entry below). A credential
   the hub does not hold (a token an agent finds in a file, a key pasted into chat) passes through.
@@ -2481,18 +2482,44 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
 - **Cost later** — A file-trigger read can be pointed at a hub repository.
 - **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers.
 
-## Plain config values imported as secrets are scrubbed from agent output
+## A secret flipped to plain is shown back to the session
 
-- **What** — Every project variable is a secret, and the redactor (`server/modules/secrets/redact.ts`)
-  scrubs any value of `REDACT_MIN_LENGTH` (8) characters or more from what agents write. Thrively's
-  `DB_NAME` is `thrively`, so its GitHub URLs reach the owner as
-  `https://github.com/[secret: DB_NAME]-ai/[secret: DB_NAME]/pull/356`. Fix: a project variable is
-  either a secret (redacted, as now) or plain config (not redacted, its value shown on the Secrets
-  page), set per variable on the Secrets page and at .env import; a value that is part of the
-  project's GitHub URL or name is never redacted.
-- **Why deferred** — Found while planning git-enforcement (2026-11-04), which does not touch the
-  secrets store; it needs its own Secrets page and import change.
-- **Cost later** — Links and names in agent replies keep arriving scrubbed for any project whose
-  plain config values are 8 or more characters.
-- **Trigger** — A worker is put on it (the owner may start one alongside git-enforcement), or the
-  git-enforcement plan's close, whichever comes first.
+- **What** — `PATCH /api/v1/secrets/:id {plain: true}` with no new value decrypts the stored value
+  and returns it (`server/modules/secrets/store.ts` `setPlain`, `viewOf`; pinned by the flip test in
+  `server/test/secrets.test.ts`). Anyone holding the owner's session can read every project
+  variable back, one call each, leaving only a `made-plain` line in the change log. A GitHub or
+  Claude token cannot be flipped. Fix: refuse a flip to plain unless the same patch carries the
+  value, and make the Edit dialog ask for it when the choice changes to Plain.
+- **Why deferred** — The owner chose to keep the reveal as built (2026-11-04): re-entering a value
+  means a trip back to wherever it came from for every flip, and today the only session is the
+  owner's.
+- **Cost later** — A stolen or shared session reads every project secret in a few calls, where
+  before a stored value was write-only. The fix is one check in `setPlain`, a field in the Edit
+  dialog and the flip test's assertion.
+- **Trigger** — A second person can sign in to the hub or the hub is reachable beyond the owner's
+  own machine, or the next edit to `setPlain`, whichever comes first.
+
+## Plain-or-secret variables: notes from the review of the first cut
+
+- **What** — (1) The Edit and import flips to Plain warn less than the Add dialog does: the Edit
+  dialog has only the dim hint (`SecretDialog.tsx`, `kindHint` in `dialogParts.tsx`) and no
+  `ReadableNotice`, it does not say the saved value is shown and copyable at once, and the import
+  row's Secret/Plain meanings live in tooltips only (`ImportDialog.tsx`); the import result says
+  "Replaced" without saying the variable also turned plain. (2) The words for the same behavior
+  differ: "hidden in agents' output", "masked in transcripts and logs". (3) A view built while
+  another request flips the variable reads `plain: true, value: null`, so the page says "cannot be
+  read, replace it" until the pushed row arrives (`plainValues` in `store.ts` re-queries
+  `plain: true`). (4) A flip to secret does not refresh `userRedactor.ts`'s cached set until the
+  next turn or a transcript read (the same gap a newly created secret has). (5) Migration 74's down
+  logs the flip lines it deletes but not how many plain variables it turned back into secrets, and
+  its step does not say the deletion is deliberate. (6) The `KindChoice` comment names a `compact`
+  prop that does not exist, and the Edit dialog's `footMessage` field list leaves out `plain`.
+  (7) No screenshots of the Secrets page or the import dialog at desktop and 400 px exist, and there
+  was no mockup; the visual-fidelity seat did not run.
+- **Why deferred** — None ships a wrong value or breaks the build; each is wording, a rare
+  race window or a missing log line, and the owner asked for the cut in one pass.
+- **Cost later** — An owner can flip a real credential to Plain with less warning than adding one
+  gives; a wrong "cannot be read" message shows for a moment; a rollback cannot say how many
+  variables it reverted; the narrow import pane may not fit the Kind control.
+- **Trigger** — The next edit to the Kind control in `SecretDialog.tsx` or `ImportDialog.tsx`,
+  `plainValues` in `store.ts`, or migration 74; (7) is the owner's first look at the page.

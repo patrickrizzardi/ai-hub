@@ -5,9 +5,10 @@ import { queryNumber } from './queryNumber';
 
 /*
  * The secrets store (server/modules/secrets, migration 69): every key and token the hub holds,
- * sealed with SECRETS_ENCRYPTION_KEY. A value is write-only. The API takes one in and never gives
- * one back: every view below carries what a list, a card or the change log shows (the name, the
- * kind, the dates, what uses it) and never the value or its ciphertext.
+ * sealed with SECRETS_ENCRYPTION_KEY. A secret's value is write-only. The API takes one in and
+ * never gives one back: every view below carries what a list, a card or the change log shows (the
+ * name, the kind, the dates, what uses it) and never the value or its ciphertext. The one exception
+ * is a plain project variable (below), whose view carries its value.
  *
  * Three kinds:
  *  - model: a Claude account's token. It is created, replaced and named through its account
@@ -16,14 +17,18 @@ import { queryNumber } from './queryNumber';
  *    project's repository with it, and the git tools (server/modules/worktrees, sessions/hubGit.ts)
  *    fetch, push, and work pull requests, issues and CI with it; no agent holds it.
  *  - project: an environment variable given to every session of one project, so the agents there
- *    can read it. It carries the project and its variable name (envName).
+ *    can read it. It carries the project and its variable name (envName). A project variable is a
+ *    secret unless it is marked `plain` (migration 74): plain configuration, such as a database
+ *    name or a region, that is sealed at rest like the rest but is not scrubbed from agent output
+ *    and whose value its view shows. A GitHub token and a Claude token are always secrets.
  */
 
 export const secretKinds = ['model', 'git', 'project'] as const;
 export type SecretKind = (typeof secretKinds)[number];
 
 // What the change log records. 'assigned' and 'unassigned' are a project moved onto or off an
-// account (its name the account's). Nothing in an event is ever a value.
+// account (its name the account's). 'made-plain' and 'made-secret' are a project variable switched
+// to plain configuration or back to a secret. Nothing in an event is ever a value.
 export const secretEventActions = [
   'created',
   'replaced',
@@ -34,6 +39,8 @@ export const secretEventActions = [
   'tested',
   'assigned',
   'unassigned',
+  'made-plain',
+  'made-secret',
 ] as const;
 export type SecretEventAction = (typeof secretEventActions)[number];
 
@@ -179,7 +186,13 @@ export const ExpiresAtSchema = v.nullable(
   ),
 );
 
-// What POST /api/v1/secrets takes. Model tokens are not here: they go through their account.
+// Whether a project variable is plain configuration (true) or a secret (false).
+export const PlainSchema = v.boolean('Must be true or false');
+
+/*
+ * What POST /api/v1/secrets takes. Model tokens are not here: they go through their account. A
+ * project secret's plain, left out, is false: it is a secret.
+ */
 export const SecretCreateSchema = v.variant(
   'kind',
   [
@@ -195,6 +208,7 @@ export const SecretCreateSchema = v.variant(
       name: SecretNameSchema,
       value: SecretValueSchema,
       expiresAt: v.optional(ExpiresAtSchema, null),
+      plain: v.optional(PlainSchema, false),
     }),
   ],
   'Must be an object whose kind is git or project',
@@ -206,7 +220,9 @@ export type SecretCreate = v.InferOutput<typeof SecretCreateSchema>;
  * (project secrets only: a git token's name is fixed, and a model token takes its account's name),
  * value replaces the value (and clears the last Test result; refused for a model token, which is
  * replaced on its account, PATCH /api/v1/accounts/:id; a GitHub token's value is trimmed as
- * TokenValueSchema trims it), expiresAt sets the expiry and null clears it. At least one field.
+ * TokenValueSchema trims it), expiresAt sets the expiry and null clears it, plain switches a
+ * project variable between plain configuration (true) and a secret (false) and is refused for a
+ * GitHub token or a Claude token, which are always secrets. At least one field.
  */
 export const SecretPatchSchema = v.pipe(
   v.strictObject(
@@ -214,12 +230,13 @@ export const SecretPatchSchema = v.pipe(
       name: v.optional(SecretNameSchema),
       value: v.optional(SecretValueSchema),
       expiresAt: v.optional(ExpiresAtSchema),
+      plain: v.optional(PlainSchema),
     },
     objectMessage,
   ),
   v.check(
     (patch) => Object.values(patch).some((field) => field !== undefined),
-    'Give at least one of name, value and expiresAt',
+    'Give at least one of name, value, expiresAt and plain',
   ),
 );
 export type SecretPatch = v.InferOutput<typeof SecretPatchSchema>;
@@ -229,9 +246,11 @@ export const SECRET_IMPORT_MAX_ITEMS = 200;
 /*
  * What POST /api/v1/secrets/import takes: a project and the variables the browser parsed out of a
  * .env file. Each item is judged on its own. 'create' adds a new secret and needs a name; 'replace'
- * replaces the value of the project's secret with that envName and keeps its name and expiry. The
- * items are loosely typed here on purpose, so a bad item is rejected with its reason in the answer
- * instead of failing the whole import; the server validates each one with the schemas above.
+ * replaces the value of the project's secret with that envName and keeps its name and expiry.
+ * plain (true or false) marks a created variable plain configuration, and is false when left out;
+ * on a replace it sets the variable's flag when given, and keeps it when left out. The items are
+ * loosely typed here on purpose, so a bad item is rejected with its reason in the answer instead
+ * of failing the whole import; the server validates each one with the schemas above.
  */
 export const secretImportPolicies = ['create', 'replace'] as const;
 export const SecretImportSchema = v.object(
@@ -246,6 +265,7 @@ export const SecretImportSchema = v.object(
             value: v.unknown(),
             policy: v.picklist(secretImportPolicies, 'Must be create or replace'),
             expiresAt: v.optional(v.unknown()),
+            plain: v.optional(v.unknown()),
           },
           objectMessage,
         ),
@@ -273,7 +293,10 @@ export type SecretUser = v.InferOutput<typeof SecretUserSchema>;
  * less once expired, and null with no expiry (the client flags 30 days ahead). multiline says the
  * value has line breaks (an SSH key, a certificate). testedAt and testResult are the last Test of a
  * git or Claude token, null before one and after a replace. usedBy is the account or the projects that need it
- * (empty for project secrets: projectId says where they go).
+ * (empty for project secrets: projectId says where they go). plain is true for a project variable
+ * that is plain configuration, false for every secret. value is a plain variable's value, exactly
+ * as stored, and null for every secret; it is also null for a plain variable whose value will not
+ * open with the hub's key, which is entered again to fix.
  */
 export const SecretViewSchema = v.object({
   id: v.number(),
@@ -282,6 +305,8 @@ export const SecretViewSchema = v.object({
   projectId: v.nullable(v.number()),
   envName: v.nullable(v.string()),
   multiline: v.boolean(),
+  plain: v.boolean(),
+  value: v.nullable(v.string()),
   status: v.picklist(['saved', 'expired']),
   expiresAt: v.nullable(v.string()),
   expiresInDays: v.nullable(v.number()),

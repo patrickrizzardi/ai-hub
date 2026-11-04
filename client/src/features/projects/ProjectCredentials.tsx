@@ -273,7 +273,7 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
             icon="console"
             title={`Given to ${project.name} sessions`}
             badge="Agents can read these"
-            description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Values are masked in transcripts and logs.`}
+            description={`Environment variables set in every ${project.name} session. The agents there can read them, so use dev and test values only. Secret values are masked in transcripts and logs; plain config is not.`}
             actions={
               <>
                 <Button
@@ -292,7 +292,8 @@ export const ProjectCredentials = ({ project }: { readonly project: Project }): 
           />
           <OneProjectSecrets project={project} secrets={own} onOpen={setDialog} />
           <p className="m-0 text-small leading-[1.45] text-dim">
-            Click a row to rename it, change its expiry or delete it. All projects’ secrets are in{' '}
+            Click a row to rename it, change its expiry, make it plain config or a secret, or delete
+            it. All projects’ secrets are in{' '}
             <Link to="/settings/secrets" className={settingsLink}>
               Settings › Secrets
             </Link>

@@ -18,6 +18,9 @@ export interface SecretAttributes {
   nonce: Buffer;
   keyVersion: number;
   multiline: boolean;
+  // a project variable that is plain configuration (migration 74): not scrubbed from agent output,
+  // and its value shown in its view; false (a secret) for every other row
+  plain: boolean;
   projectId: number | null;
   envName: string | null;
   expiresAt: Date | null;
@@ -30,10 +33,13 @@ export interface SecretAttributes {
 
 export type SecretCreationAttributes = Omit<
   SecretAttributes,
-  'expiresAt' | 'lastUsedAt' | 'testedAt' | 'testResult' | 'createdAt' | 'updatedAt'
+  'plain' | 'expiresAt' | 'lastUsedAt' | 'testedAt' | 'testResult' | 'createdAt' | 'updatedAt'
 > &
   Partial<
-    Pick<SecretAttributes, 'expiresAt' | 'lastUsedAt' | 'testedAt' | 'testResult' | 'createdAt'>
+    Pick<
+      SecretAttributes,
+      'plain' | 'expiresAt' | 'lastUsedAt' | 'testedAt' | 'testResult' | 'createdAt'
+    >
   >;
 
 export default class Secret
@@ -48,6 +54,7 @@ export default class Secret
   declare readonly nonce: Buffer;
   declare readonly keyVersion: number;
   declare readonly multiline: boolean;
+  declare readonly plain: boolean;
   declare readonly projectId: number | null;
   declare readonly envName: string | null;
   declare readonly expiresAt: Date | null;
@@ -70,6 +77,7 @@ Secret.init(
     nonce: { type: DataTypes.BLOB, allowNull: false },
     keyVersion: { type: DataTypes.INTEGER, allowNull: false },
     multiline: { type: DataTypes.BOOLEAN, allowNull: false },
+    plain: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     // with userId, a composite foreign key to projects (id, userId), so the project is the user's
     projectId: { type: DataTypes.BIGINT, allowNull: true },
     envName: { type: DataTypes.TEXT, allowNull: true },

@@ -3,7 +3,8 @@ import type { Redactor } from './redact';
 import { redactionEntries } from './store';
 
 /*
- * Each user's redactor (redact.ts), built from every value the secrets store holds for them. A turn
+ * Each user's redactor (redact.ts), built from every secret value the secrets store holds for them
+ * (store.ts redactionEntries; a plain project variable is not one). A turn
  * loads it afresh as it starts (claude/execute.ts), as does a transcript read; what has to scrub at
  * once, with no database read (sessions/noting.ts), takes the set last loaded.
  */

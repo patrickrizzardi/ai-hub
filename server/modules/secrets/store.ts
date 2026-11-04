@@ -41,10 +41,12 @@ import type { RedactionEntry } from './redact';
  *
  * Values go in sealed (crypto.ts) and come out only to the hub's own server side consumers: one at
  * a time through readSecret (the GitHub token for a clone or a git tool's call, a turn's Claude token), a project's set through
- * projectEnvironment (its agents' variables), and every value of a user through redactionEntries
- * (the scrubbing pass, userRedactor.ts); nothing that answers a request or writes a log line ever holds
- * one. Reads that build a view never even load the
- * ciphertext (VIEW_ATTRIBUTES). A database error from a write is replaced before it leaves here
+ * projectEnvironment (its agents' variables), and every secret value of a user through
+ * redactionEntries (the scrubbing pass, userRedactor.ts); nothing that answers a request or writes a
+ * log line ever holds one. The one value a view carries is a plain project variable's (plain
+ * configuration, not a secret: secretViews opens it), and redactionEntries leaves those out. Reads
+ * that build a view load no ciphertext but a plain variable's (VIEW_ATTRIBUTES, plainValues). A
+ * database error from a write is replaced before it leaves here
  * (guarded): Sequelize's errors carry the statement's parameters, which hold the ciphertext, and
  * the transport logs unexpected errors whole.
  *
@@ -66,6 +68,7 @@ export const VIEW_ATTRIBUTES: Array<keyof SecretAttributes> = [
   'kind',
   'name',
   'multiline',
+  'plain',
   'projectId',
   'envName',
   'expiresAt',
@@ -80,9 +83,12 @@ export type SecretRow = Omit<SecretAttributes, 'ciphertext' | 'nonce' | 'keyVers
 
 const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
+// `shown` is the opened value of a plain variable (plainValues); a secret's view never carries one,
+// whatever is passed.
 export const viewOf = (
   secret: SecretRow,
   usedBy: Array<SecretUser>,
+  shown: string | null,
   now: Date = new Date(),
 ): SecretView => {
   const expiresIn = secret.expiresAt === null ? null : secret.expiresAt.getTime() - now.getTime();
@@ -93,6 +99,8 @@ export const viewOf = (
     projectId: secret.projectId,
     envName: secret.envName,
     multiline: secret.multiline,
+    plain: secret.plain,
+    value: secret.plain ? shown : null,
     status: expiresIn !== null && expiresIn <= 0 ? 'expired' : 'saved',
     expiresAt: iso(secret.expiresAt),
     expiresInDays: expiresIn === null ? null : Math.ceil(expiresIn / DAY_MS),
@@ -120,10 +128,45 @@ const githubProjects = async (
     })
   ).map(({ id, name }) => ({ type: 'project' as const, id, name }));
 
-// The views of a user's secrets, each with what uses it, in two queries at most.
+/*
+ * The values the views of these rows show: each plain variable's, opened, by id. The sealed columns
+ * are read here, and only for rows still plain, so one made a secret since `rows` were read shows no
+ * value. A value that will not open is left out and logged by id, and its view shows null.
+ */
+const plainValues = async (
+  userId: number,
+  rows: ReadonlyArray<SecretRow>,
+  transaction?: Transaction,
+): Promise<Map<number, string>> => {
+  const ids = rows.filter((row) => row.plain).map((row) => row.id);
+  const values = new Map<number, string>();
+  if (ids.length === 0) return values;
+  const sealed = await Secret.findAll({
+    where: { userId, id: ids, kind: 'project', plain: true },
+    attributes: ['id', 'kind', 'ciphertext', 'nonce', 'keyVersion'],
+    ...(transaction === undefined ? {} : { transaction }),
+  });
+  const keyring = activeKeyring();
+  for (const row of sealed) {
+    try {
+      values.set(row.id, open(keyring, row, { userId, kind: row.kind, id: row.id }));
+    } catch (error) {
+      if (!(error instanceof SecretOpenError)) throw error;
+      console.error(`Plain variable ${row.id} would not open for its view`, error);
+    }
+  }
+  return values;
+};
+
+/*
+ * The views of a user's secrets, each with what uses it and a plain variable's value, in three
+ * queries at most. Given the transaction that wrote the rows, it reads them as that transaction sees
+ * them.
+ */
 export const secretViews = async (
   userId: number,
   rows: ReadonlyArray<SecretRow>,
+  transaction?: Transaction,
 ): Promise<Array<SecretView>> => {
   const modelIds = rows.filter((row) => row.kind === 'model').map((row) => row.id);
   const accounts =
@@ -132,15 +175,19 @@ export const secretViews = async (
       : await Account.findAll({
           where: { userId, secretId: modelIds },
           attributes: ['id', 'name', 'secretId'],
+          ...(transaction === undefined ? {} : { transaction }),
         });
-  const clones = rows.some((row) => row.kind === 'git') ? await githubProjects(userId) : [];
+  const clones = rows.some((row) => row.kind === 'git')
+    ? await githubProjects(userId, transaction)
+    : [];
+  const values = await plainValues(userId, rows, transaction);
   const now = new Date();
   return rows.map((row) => {
-    if (row.kind === 'git') return viewOf(row, clones, now);
+    if (row.kind === 'git') return viewOf(row, clones, null, now);
     const account = accounts.find((candidate) => candidate.secretId === row.id);
     const usedBy: Array<SecretUser> =
       account === undefined ? [] : [{ type: 'account', id: account.id, name: account.name }];
-    return viewOf(row, usedBy, now);
+    return viewOf(row, usedBy, values.get(row.id) ?? null, now);
   });
 };
 
@@ -229,6 +276,8 @@ export interface NewSecret {
   projectId?: number | null;
   envName?: string | null;
   expiresAt?: Date | null;
+  // a project variable only; the database refuses it on any other kind
+  plain?: boolean;
 }
 
 const isMultiline = (value: string): boolean => /[\r\n]/.test(value);
@@ -256,9 +305,30 @@ export const insertSecret = async (
       projectId: fields.projectId ?? null,
       envName: fields.envName ?? null,
       expiresAt: fields.expiresAt ?? null,
+      plain: fields.plain ?? false,
     },
     { transaction },
   );
+};
+
+const PLAIN_REFUSAL =
+  'Only a project variable can be plain configuration; a GitHub token and a Claude token are always secrets';
+
+/*
+ * Switches a project variable between plain configuration and a secret, and gives the change log's
+ * line for it ('made-plain' or 'made-secret', names only), or null when the flag already stood so.
+ * Refused for any other kind. The scrubbing pass a turn already runs keeps the set it loaded, so a
+ * variable made secret is scrubbed from the next turn on (redact.ts).
+ */
+export const setPlain = async (
+  transaction: Transaction,
+  secret: Secret,
+  plain: boolean,
+): Promise<EventInput | null> => {
+  if (secret.kind !== 'project') throw new SecretsError(PLAIN_REFUSAL, 'invalid');
+  if (secret.plain === plain) return null;
+  await secret.update({ plain }, { transaction });
+  return eventOf(plainRow(secret), plain ? 'made-plain' : 'made-secret');
 };
 
 // Seals a new value onto the row, and clears the last Test, which was about the old value.
@@ -360,9 +430,10 @@ const MODEL_VALUE_REFUSAL =
   'A Claude token is replaced on its account (PATCH /api/v1/accounts/:id with token), or removed there (DELETE /api/v1/accounts/:id/token)';
 
 /*
- * Renames, replaces the value, or sets or clears the expiry (SecretPatchSchema), in one transaction.
- * A Claude token's value is written only through its account (accounts.ts), so a value for a model
- * secret is refused here.
+ * Renames, replaces the value, sets or clears the expiry, or switches a project variable between
+ * plain and secret (SecretPatchSchema), in one transaction. A Claude token's value is written only
+ * through its account (accounts.ts), so a value for a model secret is refused here, and plain is
+ * refused for a git or model secret.
  */
 export const updateSecret = async (
   userId: number,
@@ -390,6 +461,10 @@ export const updateSecret = async (
       if (patch.expiresAt !== undefined && iso(patch.expiresAt) !== iso(row.expiresAt)) {
         await row.update({ expiresAt: patch.expiresAt }, { transaction });
         events.push(eventOf(plainRow(row), 'expiry-changed'));
+      }
+      if (patch.plain !== undefined) {
+        const flipped = await setPlain(transaction, row, patch.plain);
+        if (flipped !== null) events.push(flipped);
       }
       await recordEvents(transaction, userId, events);
       return row;
@@ -544,13 +619,15 @@ export const projectEnvironment = async (
 };
 
 /*
- * Every value the user's secrets hold, each with the name it is shown as when scrubbed: a project
+ * Every secret value the user holds, each with the name it is shown as when scrubbed: a project
  * secret's variable name, else its own name (the GitHub token, an account's name for its token).
- * For the redaction pass alone (userRedactor.ts), which is not a use: nothing is stamped or pushed. A
- * value that will not open is left out and logged by id; scrubbing the rest goes on.
+ * A plain project variable is configuration, not a secret, and is left out, so its value passes
+ * through agent output as written. For the redaction pass alone (userRedactor.ts), which is not a
+ * use: nothing is stamped or pushed. A value that will not open is left out and logged by id;
+ * scrubbing the rest goes on.
  */
 export const redactionEntries = async (userId: number): Promise<Array<RedactionEntry>> => {
-  const rows = await Secret.findAll({ where: { userId } });
+  const rows = await Secret.findAll({ where: { userId, plain: false } });
   // a user with nothing stored needs no key
   if (rows.length === 0) return [];
   const keyring = activeKeyring();

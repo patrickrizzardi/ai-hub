@@ -116,6 +116,8 @@ const viewsOf = async (
           : viewOf(
               secret.get({ plain: true }),
               [{ type: 'account', id: account.id, name: account.name }],
+              // a Claude token is always a secret: its view never shows a value
+              null,
               now,
             ),
       projectIds: projects.filter(({ accountId }) => accountId === account.id).map(({ id }) => id),

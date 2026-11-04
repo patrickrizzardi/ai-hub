@@ -89,6 +89,20 @@ const sentence = (
         name(event.name),
         plain(', back to the default'),
       ];
+    case 'made-plain':
+      return [
+        plain('You made '),
+        ...subject(event),
+        ...inProject,
+        plain(' plain config: agents’ output no longer hides it'),
+      ];
+    case 'made-secret':
+      return [
+        plain('You made '),
+        ...subject(event),
+        ...inProject,
+        plain(' a secret: agents’ output now hides it'),
+      ];
     default:
       return [plain('You changed '), ...subject(event)];
   }

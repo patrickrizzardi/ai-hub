@@ -102,6 +102,8 @@ export interface ProjectSecretInput {
   readonly name: string;
   readonly value: string;
   readonly expiresAt: string | null;
+  /** Plain config (true) is shown and not hidden in agents' output; a secret (false) is. */
+  readonly plain: boolean;
 }
 
 export interface GitSecretInput {
@@ -135,6 +137,8 @@ export interface SecretPatchInput {
   readonly value?: string;
   /** null clears the expiry; left out keeps it. */
   readonly expiresAt?: string | null;
+  /** Switches a project variable between plain config (true) and a secret (false); left out keeps it. */
+  readonly plain?: boolean;
 }
 
 export const useUpdateSecret = (): UseMutationResult<SecretView, ApiError, SecretPatchInput> => {
@@ -187,6 +191,8 @@ export interface ImportItem {
   readonly value: string;
   readonly policy: 'create' | 'replace';
   readonly name?: string;
+  /** On a create, the variable's kind (false when left out); on a replace, left out keeps it. */
+  readonly plain?: boolean;
 }
 
 /** Imports the ticked variables into one project; each item answers on its own. */

@@ -5,10 +5,12 @@ export interface RedactionEntry {
 }
 
 /*
- * Scrubbing a user's secret values out of what the hub stores and shows: each value the secrets
- * store holds for the user (every Claude token, the GitHub token, every project secret) is replaced,
- * wherever it appears in a text, by `[secret: <name>]`: a project secret's variable name, else the
- * secret's own name. The value itself is never written in its place.
+ * Scrubbing a user's secret values out of what the hub stores and shows: each secret value the
+ * secrets store holds for the user (every Claude token, the GitHub token, every project variable
+ * that is not marked plain) is replaced, wherever it appears in a text, by `[secret: <name>]`: a
+ * project secret's variable name, else the secret's own name. The value itself is never written in
+ * its place. A plain project variable (store.ts redactionEntries leaves it out) is configuration,
+ * such as a database name that is also part of the project's GitHub address, and passes as written.
  *
  * Where it runs, the points every path crosses (claude/execute.ts for a turn's own):
  *  - a turn's transcript, both ways: every entry the CLI mirrors into sessionMessages, and every
@@ -39,8 +41,8 @@ export interface RedactionEntry {
  * What it cannot catch: a value the hub does not hold (a token an agent finds in a file, one typed
  * into chat that was never saved; pattern-based detection is parked); a transformed value (base64,
  * hex, URL- or JSON-escaped, split by the model into pieces, reversed, its case changed); a value
- * saved after the turn it appears in had started (that turn scrubs with the set it loaded; the next
- * turn and every reload catch it); text agents write through hub tools into the board, the library
+ * saved, or a plain variable made a secret, after the turn it appears in had started (that turn
+ * scrubs with the set it loaded; the next turn and every reload catch it); text agents write through hub tools into the board, the library
  * or plans, which those tables store as written; and transcripts stored before this pass existed,
  * which are scrubbed when read back, not rewritten.
  */
