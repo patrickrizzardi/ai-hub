@@ -2,7 +2,7 @@ import { createAttachments } from './attachments';
 import type { Attachments } from './attachments';
 import { createDaemon } from './daemon';
 import { createInstances } from './instances';
-import type { Instances } from './instances';
+import type { Instances, InstancesOptions } from './instances';
 import { registry } from './registry';
 import type { Registry } from './registry';
 import { createRuntimeEnv } from './runtimeEnv';
@@ -19,12 +19,14 @@ let instances: Instances | null = null;
 let attachments: Attachments | null = null;
 let runtime: RuntimeEnvs | null = null;
 let catalog: Registry = registry;
+let timing: Pick<InstancesOptions, 'clock' | 'pollMs'> = {};
 
 export const serviceInstances = (): Instances => {
   instances ??= createInstances({
     daemon: createDaemon(Bun.env['SERVICES_SOCKET'] ?? '/services-sock/docker.sock'),
     registry: catalog,
     host: Bun.env['SERVICES_HOST'] ?? 'services-host',
+    ...timing,
   });
   return instances;
 };
@@ -44,12 +46,18 @@ export const serviceRuntime = (): RuntimeEnvs => {
 
 /*
  * For a test that drives the routes with service definitions of its own (the suite has no MySQL or
- * Dragonfly to provision on): the catalog the three above are made with. Called before any of them
- * is first used; a later call is refused, since they would keep the catalog they were made with.
+ * Dragonfly to provision on): the catalog the three above are made with, and optionally the clock
+ * and health-poll interval, so a test can hold a start in its poll and let it go without waiting on
+ * a real timer. Called before any of them is first used; a later call is refused, since they would
+ * keep what they were made with.
  */
-export const useServiceCatalog = (next: Registry): void => {
+export const useServiceCatalog = (
+  next: Registry,
+  using: Pick<InstancesOptions, 'clock' | 'pollMs'> = {},
+): void => {
   if (instances !== null) throw new Error('The services module is already in use');
   catalog = next;
+  timing = using;
 };
 
 /*

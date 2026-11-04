@@ -2,8 +2,11 @@ import { afterAll, beforeAll, describe, expect, jest, mock, spyOn, test } from '
 import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
+import type { StartTurn } from '../modules/sessions/turns';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import type { ServiceInstanceView } from '../../shared/validation/Services';
 import { setEnv } from './envVars';
+import { fakeClock } from './fakeClock';
 import { createFakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -663,15 +666,22 @@ describe('the messages a turn reports delivered', () => {
       await Bun.sleep(20);
       yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
     };
+    // the cancel comes while the CLI is being started: one before the spawn ends the turn there
+    // (stopBeforeSpawn.ts), with nothing to hold
+    let turn: Turn | null = null;
+    onStartup = async () => {
+      turn?.cancel();
+      return Promise.resolve();
+    };
     try {
-      const turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
+      turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
         emit: () => undefined,
       });
-      turn.cancel();
       expect((await turn.done).cancelled).toBe(true);
       expect(seen).toEqual(['started', 'interrupt']);
     } finally {
       scripted = null;
+      onStartup = null;
     }
   });
 });
@@ -1285,6 +1295,9 @@ describe("a turn's services", () => {
   let shop = 0;
   let holders: () => Array<string> = () => [];
   let instanceId = 0;
+  // the services module's clock and health poll here: a start waits on no real timer
+  const clock = fakeClock();
+  const POLL_MS = 7;
   const streamEvent = (event: Record<string, unknown>): Record<string, unknown> => ({
     type: 'stream_event',
     parent_tool_use_id: null,
@@ -1299,7 +1312,7 @@ describe("a turn's services", () => {
     fake = await startFakeDaemon();
     restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket });
     const services = await import('../modules/services/services');
-    services.useServiceCatalog(createFakeServers().registry);
+    services.useServiceCatalog(createFakeServers().registry, { clock, pollMs: POLL_MS });
     const { updateServiceSettings } = await import('../modules/services/settings');
     const { default: Project } = await import('../database/models/Project');
     await updateServiceSettings('postgres', { enabled: true });
@@ -1414,6 +1427,31 @@ describe("a turn's services", () => {
     for (const text of [JSON.stringify(events), stored]) expect(text).not.toContain(given.password);
   });
 
+  /*
+   * Holds the instance's next start in its health poll (the container never reports healthy), so a
+   * turn launched now waits on it; `polling` resolves once the start sleeps in that poll on the fake
+   * clock, and `finish` lets the container come up healthy and the start finish, with no real timer.
+   */
+  const coldStart = async (): Promise<{
+    polling: Promise<void>;
+    finish: () => Promise<ServiceInstanceView>;
+  }> => {
+    const { serviceInstances } = await import('../modules/services/services');
+    const instances = serviceInstances();
+    await instances.stop(instanceId).done;
+    fake.behaviour.health = 'never';
+    return {
+      polling: clock.whenSet(POLL_MS),
+      finish: async () => {
+        fake.behaviour.health = 'healthy';
+        for (const container of fake.containers.values()) container.health = 'healthy';
+        const finished = instances.ensureRunning(instanceId);
+        clock.advance(POLL_MS);
+        return finished;
+      },
+    };
+  };
+
   // High tier (a Stop before the agent spawns). Bug caught: a Stop while the turn waits for its
   // database to start doing nothing until the start ends (a minute, ten with an image pull) and the
   // turn then running or ending as an error rather than stopped; the lease kept after the Stop; the
@@ -1421,8 +1459,7 @@ describe("a turn's services", () => {
   test('a Stop while its database starts ends the turn stopped at once, and the start goes on', async () => {
     const { serviceInstances } = await import('../modules/services/services');
     const instances = serviceInstances();
-    await instances.stop(instanceId).done;
-    fake.behaviour.health = 'never';
+    const cold = await coldStart();
     let spawned = false;
     onStartup = async () => {
       spawned = true;
@@ -1433,9 +1470,11 @@ describe("a turn's services", () => {
       const id = await shopSession();
       const turn = run('hello', { userId, id }, options, { emit: (event) => events.push(event) });
       // the turn holds its lease and waits on a start under way
-      while (holders().length === 0 || (await instances.find(instanceId)).state !== 'starting') {
-        await Bun.sleep(5);
-      }
+      await cold.polling;
+      expect([holders(), (await instances.find(instanceId)).state]).toEqual([
+        [`project:${shop}:session:${id}`],
+        'starting',
+      ]);
       turn.cancel();
       const ended = await turn.done;
       expect([
@@ -1448,13 +1487,75 @@ describe("a turn's services", () => {
       ]).toEqual([true, false, false, [], 'starting', []]);
       expect(events.find((event) => event.type === 'turnEnd')).toMatchObject({ cancelled: true });
       // the container comes up healthy now: the start the turn left finishes on its own
-      for (const container of fake.containers.values()) container.health = 'healthy';
-      const view = await instances.ensureRunning(instanceId);
+      const view = await cold.finish();
       expect([view.state, view.leases, view.idleStopAt !== null]).toEqual(['running', 0, true]);
     } finally {
-      fake.behaviour.health = 'healthy';
-      for (const container of fake.containers.values()) container.health = 'healthy';
+      await cold.finish();
       onStartup = null;
+    }
+  });
+
+  // High tier (no message lost). Bug caught: an interrupt that stops a turn still waiting for its
+  // database dropping the turn's first message and what was sent into it meanwhile (the model never
+  // received either, and neither is in the transcript), leaving their senders noted for good, or
+  // starting the next turn with the hub's "your step was interrupted" note for a step the model
+  // never saw.
+  test('an interrupt before its agent starts carries the first message and what was sent meanwhile', async () => {
+    const turns = await import('../modules/sessions/turns');
+    const { startInterrupted } = await import('../modules/sessions/startInterrupted');
+    const { takeSender } = await import('../modules/claude/sessionStore');
+    const cold = await coldStart();
+    const id = await shopSession();
+    const owned = { sessionId: id, userId, agentId: 0 };
+    const events: Array<SessionEvent> = [];
+    const next: Array<{ prompt: unknown; carried: Array<string> }> = [];
+    let first: Turn | null = null;
+    const start: StartTurn = (prompt, resume, carried, ids) => {
+      if (first !== null) {
+        next.push({ prompt, carried });
+        return { send: () => null, cancel: () => undefined, done: first.done };
+      }
+      first = run(prompt, { userId, id, resume }, options, {
+        emit: (event) => events.push(event),
+        carried,
+        ...ids,
+      });
+      return first;
+    };
+    let openingId = '';
+    try {
+      turns.deliver(
+        { ...owned, from: 'session-a', onSent: (sent) => (openingId = sent) },
+        'run the tests',
+        start,
+        true,
+      );
+      await cold.polling;
+      const during = turns.sendInto(id, 'use the fixtures', 'session-b') ?? '';
+      const stopped = await turns.stopTurn(id);
+      if (stopped === null) throw new Error('no turn was running');
+      startInterrupted(stopped, {
+        ...owned,
+        text: 'only the unit tests',
+        start,
+        emit: (event) => events.push(event),
+        onSent: undefined,
+        from: null,
+      });
+      expect(next).toEqual([
+        {
+          prompt: ['run the tests', 'use the fixtures', 'only the unit tests'],
+          carried: [openingId, during],
+        },
+      ]);
+      expect([
+        events.some((event) => event.type === 'turnInterrupted'),
+        takeSender(openingId),
+        takeSender(during),
+        holders(),
+      ]).toEqual([false, null, null, []]);
+    } finally {
+      await cold.finish();
     }
   });
 

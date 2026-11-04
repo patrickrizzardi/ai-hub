@@ -21,6 +21,7 @@ import { generatePassword } from '../modules/services/definition';
 import type { AdminTarget, ServiceDefinition } from '../modules/services/definition';
 import type { Clock, Instances, StartHook } from '../modules/services/instances';
 import type { InstanceEvent } from '../modules/services/state';
+import { fakeClock } from './fakeClock';
 import { daemonTime, startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
@@ -49,41 +50,6 @@ let modules: {
   project: number;
 };
 const made: Array<Instances> = [];
-
-// A clock whose timers run only when the test moves it forward, each at its own time: the clock
-// reads a timer's own moment while it runs, and a timer one sets that falls due in the same move
-// runs too. `lateFirst` runs the due timers latest first, standing for timers delivered out of
-// order after the event loop stalled.
-const fakeClock = (): Clock & { advance: (ms: number, order?: { lateFirst: boolean }) => void } => {
-  let now = 0;
-  const timers = new Map<number, { at: number; run: () => void }>();
-  let next = 1;
-  return {
-    now: () => now,
-    setTimeout: (run, ms) => {
-      const id = next++;
-      timers.set(id, { at: now + ms, run });
-      return id as unknown as ReturnType<typeof setTimeout>;
-    },
-    clearTimeout: (handle) => {
-      timers.delete(handle as unknown as number);
-    },
-    advance: (ms, order = { lateFirst: false }) => {
-      const end = now + ms;
-      const sign = order.lateFirst ? -1 : 1;
-      for (;;) {
-        const [due] = [...timers]
-          .filter(([, timer]) => timer.at <= end)
-          .sort((a, b) => sign * (a[1].at - b[1].at) || a[0] - b[0]);
-        if (due === undefined) break;
-        timers.delete(due[0]);
-        now = Math.max(now, due[1].at);
-        due[1].run();
-      }
-      now = end;
-    },
-  };
-};
 
 const make = (
   options: {
