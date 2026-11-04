@@ -353,6 +353,7 @@ export const writeRows = async (fields: NewAttachment, registry: Registry): Prom
           userId,
           projectId: project.id,
           instanceId,
+          instanceProjectId: definition.isolation === 'shared-instance' ? 0 : project.id,
           service: definition.name,
           version,
           scope: fields.scope,

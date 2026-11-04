@@ -13,6 +13,8 @@ export interface ServiceAttachmentAttributes {
   userId: number;
   projectId: number;
   instanceId: number;
+  // the instance's project, or 0 for a shared instance: the database ties it to the instance's own
+  instanceProjectId: number;
   service: string;
   version: string;
   scope: AttachmentScope;
@@ -38,6 +40,7 @@ export default class ServiceAttachment
   declare readonly userId: number;
   declare readonly projectId: number;
   declare readonly instanceId: number;
+  declare readonly instanceProjectId: number;
   declare readonly service: string;
   declare readonly version: string;
   declare readonly scope: AttachmentScope;
@@ -56,6 +59,7 @@ ServiceAttachment.init(
     userId: { type: DataTypes.BIGINT, allowNull: false },
     projectId: { type: DataTypes.BIGINT, allowNull: false },
     instanceId: { type: DataTypes.BIGINT, allowNull: false },
+    instanceProjectId: { type: DataTypes.BIGINT, allowNull: false },
     service: { type: DataTypes.TEXT, allowNull: false },
     version: { type: DataTypes.TEXT, allowNull: false },
     scope: { type: DataTypes.TEXT, allowNull: false },

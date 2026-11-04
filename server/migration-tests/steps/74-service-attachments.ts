@@ -28,12 +28,15 @@ const attach = async (q: Queries, fields: Record<string, unknown>): Promise<stri
     userId: fixture.user,
     projectId: fixture.project,
     instanceId: fixture.instance,
+    instanceProjectId: fixture.project,
     service: 'postgres',
     version: '18',
     dbUser: `hub_p${fixture.project}`,
     ...fields,
   };
-  if (!('secretId' in fields)) row['secretId'] = await serviceSecret(q, fixture.project);
+  if (!('secretId' in fields)) {
+    row['secretId'] = await serviceSecret(q, Number(row['projectId']));
+  }
   const names = Object.keys(row);
   return q.refusal(
     `INSERT INTO "serviceAttachments" (${names.map((name) => `"${name}"`).join(', ')})
@@ -120,7 +123,11 @@ const step: Step = {
   // one name on one shared instance, or in one attachment; a database name with a capital or a
   // dash; a variable name used twice in one project across two attachments, one in lowercase, an
   // unknown value kind, a database entry with no database, or a host entry pointing at one; a
-  // database entry pointing at another attachment's database; a project's delete leaving any of it.
+  // database entry pointing at another attachment's database; a variable of another project than
+  // its attachment's, two defaults of one kind, a default with a label; an attachment of one
+  // project on another's own instance (its detach would remove that instance and its data), a
+  // password that is a typed secret or another project's, a version off the pattern; the deferred
+  // keys not refusing at commit; a project's delete leaving any of it, its instance included.
   afterUp: async (db) => {
     expect(
       await db.one(`SELECT "kind", "envName" FROM "secrets" WHERE "id" = $1`, [
@@ -157,13 +164,24 @@ const step: Step = {
       const first = await lastAttachment(q);
       expect([
         await attach(q, { version: '17' }),
-        await attach(q, { service: 'mysql', instanceId: fixture.shared, version: '9.7' }),
+        await attach(q, {
+          service: 'mysql',
+          instanceId: fixture.shared,
+          instanceProjectId: 0,
+          version: '9.7',
+        }),
         await attach(q, {}),
-        await attach(q, { projectId: fixture.other, dbUser: `hub_p${fixture.other}`, scope: 'x' }),
-        await attach(q, { projectId: fixture.other, dbUser: 'shop' }),
         await attach(q, {
           projectId: fixture.other,
           dbUser: `hub_p${fixture.other}`,
+          instanceProjectId: 0,
+          scope: 'x',
+        }),
+        await attach(q, { projectId: fixture.other, dbUser: 'shop', instanceProjectId: 0 }),
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          instanceProjectId: 0,
           secretId: await q.count(
             `SELECT "secretId"::int AS "n" FROM "serviceAttachments" WHERE "id" = $1`,
             [first],
@@ -177,6 +195,46 @@ const step: Step = {
         'serviceAttachments_dbUser_check',
         'serviceAttachments_secretId_key',
       ]);
+      // another project's attachment on this project's own instance (a detach would remove it),
+      // a password that is not a service secret of the same project, a version off the pattern
+      expect([
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          instanceProjectId: fixture.project,
+        }),
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          instanceId: fixture.instance,
+          instanceProjectId: fixture.other,
+        }),
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          service: 'mysql',
+          instanceId: fixture.shared,
+          instanceProjectId: 0,
+          version: '9.7',
+          secretId: fixture.secretBefore,
+        }),
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          service: 'mysql',
+          instanceId: fixture.shared,
+          instanceProjectId: 0,
+          version: '9.7',
+          secretId: await serviceSecret(q, fixture.project),
+        }),
+        await attach(q, { version: 'not a version!' }),
+      ]).toEqual([
+        'serviceAttachments_instanceProject_check',
+        'serviceAttachments_instance_fkey',
+        'serviceAttachments_secret_fkey',
+        'serviceAttachments_secret_fkey',
+        'serviceAttachments_version_check',
+      ]);
       const sharedOne = await lastAttachment(q);
       expect(
         await attach(q, {
@@ -184,6 +242,7 @@ const step: Step = {
           dbUser: `hub_p${fixture.other}`,
           service: 'mysql',
           instanceId: fixture.shared,
+          instanceProjectId: 0,
           version: '9.7',
         }),
       ).toBeNull();
@@ -222,7 +281,11 @@ const step: Step = {
         await entry(q, first, { envName: 'Y', carries: 'database' }),
         await entry(q, first, { envName: 'Z', carries: 'host', databaseId: ownDb }),
         await entry(q, first, { envName: 'W', carries: 'url', databaseId: otherDb }),
-        await entry(q, first, { envName: 'V', carries: 'url', label: '  ' }),
+        await entry(q, first, { envName: 'V', carries: 'url', label: '  ', isDefault: false }),
+        await entry(q, first, { envName: 'U', carries: 'port', projectId: fixture.other }),
+        await entry(q, first, { envName: 'T', carries: 'host' }),
+        await entry(q, first, { envName: 'S', carries: 'port', label: 'A label' }),
+        await entry(q, first, { envName: 'R', carries: 'host', isDefault: false, label: 'Extra' }),
       ]).toEqual([
         null,
         null,
@@ -233,6 +296,10 @@ const step: Step = {
         'serviceEnvEntries_database_check',
         'serviceEnvEntries_database_fkey',
         'serviceEnvEntries_label_check',
+        'serviceEnvEntries_attachment_fkey',
+        'serviceEnvEntries_default_carries_key',
+        'serviceEnvEntries_default_label_check',
+        null,
       ]);
       // an attachment's password cannot be deleted from under it, nor its instance
       expect(
@@ -254,6 +321,7 @@ const step: Step = {
           `SELECT ((SELECT count(*) FROM "serviceAttachments" WHERE "projectId" = $1)
                  + (SELECT count(*) FROM "serviceEnvEntries" WHERE "projectId" = $1)
                  + (SELECT count(*) FROM "serviceDatabases" WHERE "attachmentId" = $2)
+                 + (SELECT count(*) FROM "serviceInstances" WHERE "projectId" = $1)
                  + (SELECT count(*) FROM "secrets" WHERE "projectId" = $1))::int AS "n"`,
           [fixture.project, first],
         ),
@@ -261,6 +329,16 @@ const step: Step = {
     });
     // a row for the down to refuse over
     expect(await attach(db, {})).toBeNull();
+    // the deferred keys as production runs them, at commit: its password's delete and its
+    // instance's are each refused when their transaction commits
+    const kept = await db.one(
+      `SELECT "secretId", "instanceId" FROM "serviceAttachments" WHERE "projectId" = $1`,
+      [fixture.project],
+    );
+    expect([
+      await db.refusal(`DELETE FROM "secrets" WHERE "id" = $1`, [kept['secretId']]),
+      await db.refusal(`DELETE FROM "serviceInstances" WHERE "id" = $1`, [kept['instanceId']]),
+    ]).toEqual(['serviceAttachments_secret_fkey', 'serviceAttachments_instance_fkey']);
   },
 
   // Bug caught: a down that drops an attachment, and with it the only copy of its password while
