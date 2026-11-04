@@ -10,7 +10,7 @@ import type {
 import Session from '../../database/models/Session';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
-import { loadRedactor } from '../secrets/userRedactor';
+import { loadRedaction } from '../secrets/userRedactor';
 import { hubSettings } from '../settings/hubSettings';
 import {
   CONTEXT_NUDGE_MESSAGE,
@@ -26,8 +26,8 @@ import { sessionStore } from './sessionStore';
 import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
 import { cliEnv, defaultSettings } from './settings';
-import { redactingStore, turnAccount, turnEnvironment } from './turnAccess';
-import type { TurnAccess } from './turnAccess';
+import { accessOf, NO_SERVICES, redactingStore, turnAccount, turnProject } from './turnAccess';
+import type { TurnAccess, TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
 import type { TurnControl } from './turnControl';
@@ -501,11 +501,12 @@ const spawn = async (
       sessionStore: store,
       ...pinned,
       // the agent process runs confined to its project directory (confine.ts), its account's token
-      // on a descriptor
+      // on a descriptor, its project's services on their sandbox ports
       spawnClaudeCodeProcess: confinedSpawn(options.cwd, {
         readOnly: readOnlyProject,
         token: access.token,
         redactor: access.redactor,
+        services: access.routes,
         ...(gitDir === undefined ? {} : { gitDir }),
       }),
     },
@@ -545,7 +546,8 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * prompt cache with nothing to explain it (cacheMiss.ts), and turnEnd once the run's results (the
  * turn's own and a late turn the CLI ran after it) are stored, each as its own usage rows, with
  * cost and tokens their sum. Every API request of the turn is recorded as it ends (requestLog.ts).
- * The session row is created first (the transcript, usage and request rows reference it).
+ * The session row is created first (the transcript, usage and request rows reference it); then the
+ * project's services are started and leased until the turn ends (turnAccess.ts turnServices).
  *
  * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
  * push a nudge into it, which is the hub's message and never reported as a delivered one (the
@@ -621,24 +623,32 @@ export const startTurn = (
   // the turn's thinking and answer blocks, once the stream starts; closed on a failure too, so the
   // tail its redaction holds back still reaches the live view
   let stream: BlockStream | null = null;
+  // the project's services and the turn's leases on them, released in the finally below
+  let services: TurnServices = NO_SERVICES;
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
     try {
       // Resolved before anything is spawned or written: an unknown model fails here, not
       // mid-stream.
       const max = contextWindow(modelFamily(options.model));
-      // The account, the scrubbing set and the project's secrets are read for this turn alone, so
-      // a pin, a project's account or a secret changed since the last turn applies from here on.
+      // The account, the scrubbing set, the project's secrets and its services are read for this
+      // turn alone, so a pin, a project's account, a secret or an attachment changed since the last
+      // turn applies from here on.
       const [limits, account, loaded] = await Promise.all([
         hubSettings(),
         turnAccount(session),
-        loadRedactor(session.userId),
+        loadRedaction(session.userId),
       ]);
-      redactor = loaded;
+      ({ redactor } = loaded);
       const live: LiveSession = { ...session, accountId: account.accountId };
       const row = await claimSession(live);
       const nudgedBefore = row.contextNudgedAt !== null;
-      const projectEnv = await turnEnvironment(session.userId, row.projectId);
+      // waits for every instance the project attaches; the agent never starts without them
+      const project = await turnProject(
+        { userId: session.userId, sessionId: session.id, projectId: row.projectId },
+        loaded,
+      );
+      ({ services, redactor } = project);
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
         {
@@ -658,8 +668,8 @@ export const startTurn = (
       const warmup = await spawn(session, sdkOptions, settings, {
         abortController: abort,
         store: tracked.store,
-        // the hub's PATH and HOME last, so no project secret replaces them
-        access: { token: account.token, env: { ...projectEnv, ...cliEnv() }, redactor },
+        // the hub's PATH and HOME last, so no project secret or service variable replaces them
+        access: accessOf(account.token, { ...project, hub: cliEnv() }),
       });
       const response = openQuery(warmup, input);
       stream = createBlockStream(emit, redactor);
@@ -715,6 +725,8 @@ export const startTurn = (
       if (!turnEndSent) emit({ type: 'error', message: classifyRunError({ thrown: e }).detail });
       throw e;
     } finally {
+      // the services' leases end with the turn, however it ended
+      services.release();
       watch?.stop();
       // a run that ended without its result still records the requests it made
       requests?.finish().catch(() => undefined);
