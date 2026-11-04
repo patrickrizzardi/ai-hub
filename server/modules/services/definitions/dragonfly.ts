@@ -10,8 +10,9 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
  * project's ACL user, with every command on every key except the @admin and @dangerous categories,
  * so the user cannot change the ACL (and lock the hub out with `ACL SETUSER default nopass`), the
  * server's configuration, replication or its life (CONFIG, SHUTDOWN, DEBUG, REPLICAOF). @dangerous
- * also holds KEYS, FLUSHDB and FLUSHALL, so the project's user has none of them (SCAN and DEL
- * remain; checked against Dragonfly 1.38 by scripts/services-smoke.ts). Dragonfly
+ * also holds KEYS, FLUSHDB and FLUSHALL, which are given back one by one: test suites flush
+ * between tests, the instance belongs to one project, and none of the three can reach the hub's
+ * access to it (checked against Dragonfly 1.38 by scripts/services-smoke.ts). Dragonfly
  * keeps ACL users in memory only, so the user is gone after every restart, and provision, which runs
  * on every start, makes it again (instances.ts runs the start hooks again after a restart the hub
  * did not make). The admin is the default user with the instance's requirepass.
@@ -89,6 +90,10 @@ export const dragonfly: ServiceDefinition = {
         '+@all',
         '-@admin',
         '-@dangerous',
+        // after the category it takes out: a later rule wins
+        '+keys',
+        '+flushdb',
+        '+flushall',
       ]);
       return { userCreated: !existed, databasesCreated: [] };
     });
