@@ -15,11 +15,13 @@
   environment on purpose (`execute.ts`, proven through the real sandbox by
   `server/test/agent-env.test.ts`), so the agent and every command it runs can read them: they are
   meant for dev and test values only, and a stored name the agent's own environment owns (HOME,
-  PATH, CLAUDE_*, the token's descriptor) is dropped. What stays open: (1) the network stays open, so a
-  confined agent can reach Postgres and Dragonfly's ports; only their long random passwords (in the
-  root `.env`, passed to the hub process by `compose.yml`, unreadable inside the sandbox) stand
-  between it and the data, and the hub's database role `admin` is a superuser, so a leaked password
-  is total access; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
+  PATH, CLAUDE_*, the token's descriptor) is dropped. The sandbox has a network namespace of its
+  own (`sandbox/egress.ts`, proven by `server/test/sandbox-egress.test.ts`): the hub's API, Postgres,
+  Dragonfly, the host and every private address are out of reach, and only public hosts over the
+  egress proxy and the services a launch allows get through. What stays open: (1) a public host is
+  reachable, so a project secret or anything the agent reads can leave over HTTPS (a domain
+  allow-list in `sandbox/policy.ts` closes it), and "public" is decided by address, so a listener
+  on a public address of the host itself would be reachable; (2) on a resume the SDK copies the hub's `~/.claude.json` and `~/.claude/settings.json`
   (and `~/.claude/.credentials.json` if one ever exists) into the resume directory the agent can
   read; none holds a secret today; (3) the container runs with Docker's default seccomp profile
   plus the namespace and mount calls, `apparmor=unconfined` and `systempaths=unconfined`
@@ -33,17 +35,19 @@
   the hub process with the hub's privileges. That makes every handler trusted code: each one is
   built per run around the calling session's user and session id, which the model cannot change,
   and every lookup in it is scoped to that user (`sessions/hubOps.ts`).
-- **Why deferred** — (2) carries no secret and no caller today; (3) is the price of running
+- **Why deferred** — (1) an allow-list needs the list of hosts a real turn, a package install and
+  a git fetch use, which no run has read yet (the entry "Sandbox egress: what the build has not
+  run"); (2) carries no secret and no caller today; (3) is the price of running
   bubblewrap in this container, and a custom AppArmor profile in its place was not built or run.
   Today the only user is the owner, who already has every one of these secrets.
-- **Cost later** — (1) A password that leaks (a log line, a backup of the root `.env`) gives
-  superuser access to every user's data; the fix is a least-privilege database role for the hub,
-  or a network namespace for the sandbox that cannot route to the compose services. (2) A
+- **Cost later** — (1) A secret that leaves cannot be called back; the fix is the allow-list, one
+  function in the proxy's policy. (2) A
   credentials file in the hub's home would reach every resumed agent. (3) A hole in the hub process
   has more kernel surface to use than under Docker's defaults. Fixes: keep the hub's home free of
   credentials or strip the copies from the resume directory before the spawn; write and test an
   AppArmor profile that allows only bwrap's mounts.
-- **Trigger** — A `.credentials.json` appearing in the hub's home, the first caller passing
+- **Trigger** — A project secret that is not a dev or test value, publishing the hub or any
+  service on a public address of the host, a `.credentials.json` appearing in the hub's home, the first caller passing
   `plugins` or an MCP server that is not the hub's in-process one (stdio, http, sse), a hub tool
   handler that reads anything not scoped to the caller's user, any deploy beyond the local compose
   stack, or a second user.
@@ -91,31 +95,44 @@
   route reads the user through `userIdOf(ctx)` and the socket calls the same `resolveUser`, so
   swapping the stub is one function plus the endpoint. Live guards taken now: it fails closed (unset
   env means every request is a 401, and nothing defaults it) and compose publishes the
-  port on `127.0.0.1` only. Publishing on loopback keeps other machines out and nothing more: it
-  does not guard against a caller inside the hub's container, and every sandboxed agent is one
-  (the entry "A sandboxed agent can call the hub's own HTTP API"). Anyone who can reach the port
+  port on `127.0.0.1` only. Publishing on loopback keeps other machines out, and an agent's sandbox
+  has a network of its own that cannot reach the port (`sandbox/egress.ts`); any other process in
+  the hub's container still can. Anyone who can reach the port
   acts as that user, with the owner's OAuth token and the agents' Bash tool, and, through the git
   tools and the Inbox approvals, GitHub write access with the owner's GitHub token (pushes, pull
   requests and merges, issues, CI reruns), so neither guard may be loosened first.
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
-## A sandboxed agent can call the hub's own HTTP API
+## Sandbox egress: what the build has not run
 
-- **What** — The sandbox shares the hub container's network (`--share-net`, `claude/confine.ts`)
-  and `resolveUser` accepts every caller (the entry "Auth is a stub"), so an agent can curl
-  `http://127.0.0.1:3200/api/v1/...` as the owner: approve its own git requests
-  (`POST /library-changes/:id/approve`), call the owner-only `DELETE /worktrees/:id`, set a
-  project's `gitApproval` to 'auto', and change secrets and accounts (their values stay
-  write-only). Found by the round-two security review by reading the code; not run.
-- **Why deferred** — The cause is the auth stub plus a shared network, both older than the git
-  tools, and the fix is a design change that is the owner's call. The options: give the sandbox its
-  own network namespace with outbound-only access, which needs a user-space network helper in the
-  image and also closes the older reachability of Postgres and Dragonfly from the sandbox; or real
-  auth on the HTTP API; or accept approvals as advisory.
-- **Cost later** — Until then, 'ask' approvals do not hold against an agent that tries.
-- **Trigger** — Now. Graded `blocker`: it heads the next "what is next" and blocks calling the git
-  approval gate real.
+- **What** — The egress proxy (`server/modules/sandbox/egress.ts`) is proven by tests through the
+  real sandbox with stand-ins, never by a real agent turn. Not run: (1) a real OAuth turn of the
+  Claude CLI through the proxy, and the hosts it uses beyond `api.anthropic.com` (the spike saw
+  `http-intake.logs.us5.datadoghq.com` telemetry; token refresh, any Statsig or Sentry host,
+  WebFetch and WebSearch, MCP over HTTP are unread); (2) throughput: all agent traffic now crosses
+  the hub's event loop twice (relay and proxy), and only a one-package install was timed in the
+  spike; (3) an IPv6 path (the compose network has none); (4) the connect, head and idle timeouts
+  (`CONNECT_TIMEOUT_MS` 10 s, `HEAD_TIMEOUT_MS` 30 s, `IDLE_TIMEOUT_MS` 10 min) are untested,
+  since proving them needs fake timers over real sockets or real waits the 1 s test limit forbids;
+  (5) the Bun relay costs about 24 MB per running session (socat would be 1 to 2 MB, a Dockerfile
+  change).
+- **Why deferred** — (1) needs a Claude token, which a scratch stack does not hold; (2) and (3)
+  need a large install and an IPv6 network that no stack here has; (4) each timeout is one
+  constant on one standard socket call; (5) the Dockerfile belongs to the services foundation
+  phase built beside this one.
+- **Cost later** — (1) A host the CLI needs and the policy refuses shows as a failed feature
+  (telemetry dropped, a WebFetch refused) until someone reads the hub's log, where every refusal is
+  a `Sandbox egress refused <host>:<port>` line and every upstream failure a `Sandbox egress could
+not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed by measuring and
+  then batching or moving the proxy off the main loop; (3) an IPv6-only host unreachable; (4) a
+  timeout that never fires holds a connection slot until the launch ends; (5) about 190 MB at 8
+  running sessions.
+- **Trigger** — (1) the first real agent turn on a stack with this change: read the hub's log for
+  refusals, check `api.anthropic.com` answered and the telemetry host was refused or allowed as the
+  owner wants, and that WebFetch to a public page works; (2) a session install or clone the owner
+  calls slow; (3) the first IPv6 network on a stack; (4) a slot leak seen in a long session; (5)
+  memory pressure with many sessions running, or the next Dockerfile edit.
 
 ## A clone has no size limit
 
