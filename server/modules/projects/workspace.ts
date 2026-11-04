@@ -1,5 +1,5 @@
 import { mkdirSync, renameSync } from 'node:fs';
-import { rm } from 'node:fs/promises';
+import { readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 /*
@@ -90,9 +90,19 @@ export const dropScratch = (sessionId: string): void => {
   });
 };
 
-// Removes everything under the scratch root, at start-up, when no run can be using it (main.ts).
+// A workspace folder the conversion moved aside (projects/convert.ts): its rerun or the owner
+// removes it, never the sweep.
+export const CONVERTED_ASIDE = '.converted-';
+
+// Removes everything under the scratch root but the conversion's moved-aside folders, at start-up,
+// when no run can be using it (main.ts).
 export const sweepScratch = async (): Promise<void> => {
-  await rm(scratchRoot(), { recursive: true, force: true });
+  const names = await readdir(scratchRoot()).catch(() => []);
+  for (const name of names) {
+    if (!name.startsWith(CONVERTED_ASIDE)) {
+      await rm(join(scratchRoot(), name), { recursive: true, force: true });
+    }
+  }
 };
 
 // Removes a workspace directory. Returns false, and removes nothing, for a path that is not a

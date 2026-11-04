@@ -27,13 +27,11 @@ beforeAll(async () => {
   await h.newGitToken(user);
 });
 
-// keeps the console quiet where a failed project is logged on purpose
+// keeps the console quiet where a refusal is logged on purpose
 const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
-const errors = spyOn(console, 'error').mockImplementation(() => undefined);
 
 afterAll(async () => {
   warn.mockRestore();
-  errors.mockRestore();
   await h.stop();
 });
 
@@ -227,6 +225,23 @@ describe('converting a workspace keeps every commit that is not safe', () => {
       },
     ],
     [
+      'a GitHub project: a commit nothing reaches any more (a deleted branch of a removed worktree) is imported',
+      true,
+      async (w) => {
+        const elsewhere = join(h.outsideRoot, `side-${crypto.randomUUID().slice(0, 8)}`);
+        await git(w.workspace, ['worktree', 'add', '--quiet', '-b', 'side', elsewhere]);
+        w.shas['side'] = await commit(elsewhere, 'side.txt', 'side\n');
+        await git(w.workspace, ['worktree', 'remove', '--force', elsewhere]);
+        await git(w.workspace, ['branch', '-D', 'side']);
+      },
+      async (w) => {
+        const side = w.shas['side'] ?? '';
+        expect(await tip(w, `refs/heads/workspace-import/unreachable/${side.slice(0, 12)}`)).toBe(
+          side,
+        );
+      },
+    ],
+    [
       'a local project: a submodule’s own branch is imported',
       false,
       async (w) => {
@@ -347,6 +362,24 @@ describe('converting a workspace keeps every commit that is not safe', () => {
       'points at another repository',
     ],
     [
+      'a submodule whose repository borrows objects through alternates',
+      async (w) => {
+        await git(w.workspace, [
+          ...AUTHOR,
+          'submodule',
+          '--quiet',
+          'add',
+          await submoduleSource(),
+          'sub',
+        ]);
+        await writeFile(
+          join(w.workspace, '.git', 'modules', 'sub', 'objects', 'info', 'alternates'),
+          `${h.outsideRoot}\n`,
+        );
+      },
+      'its submodule sub/objects/info/alternates points at another repository',
+    ],
+    [
       'a repository nested in the work tree',
       async (w) => {
         await mkdir(join(w.workspace, 'vendor', 'lib'), { recursive: true });
@@ -388,6 +421,14 @@ describe('converting a workspace keeps every commit that is not safe', () => {
 });
 
 describe('a conversion that stops part way', () => {
+  // the failures injected here are logged as the unexpected errors they stand in for
+  let errors: ReturnType<typeof spyOn>;
+  beforeAll(() => {
+    errors = spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+  afterAll(() => {
+    errors.mockRestore();
+  });
   const restores: Array<() => void> = [];
   afterEach(() => {
     for (const restore of restores.splice(0)) restore();
@@ -455,11 +496,10 @@ describe('a conversion that stops part way', () => {
     const fix = await commit(world.workspace, 'fix.txt', 'fix\n');
     const before = await snapshot(world.workspace);
     await cut(world);
-    const { default: Project } = await import('../database/models/Project');
-    if ((await Project.findByPk(world.id))?.hubCheckout === false && !removed) {
-      // the failed run said what it found and that nothing went
-      expect(await snapshot(world.workspace)).toEqual(before);
-    }
+    // a cut before the folder went left it exactly as it was; one after did not
+    const untouched =
+      (await snapshot(world.workspace).catch(() => [])).join('\n') === before.join('\n');
+    expect(untouched).toBe(!removed);
     const again = await convert(world);
     expect([again.outcome, await flagOf(world)]).toEqual(['converted', true]);
     expect(await tip(world, 'refs/heads/workspace-import/fix')).toBe(fix);
@@ -482,22 +522,108 @@ describe('a conversion that stops part way', () => {
     expect(text).toContain('imported as branch wip');
     expect(await flagOf(world)).toBe(false);
   });
+
+  // Bug caught: a folder deleted after its move although a commit appeared in it after the folder
+  // was read (a session still running on a hub that was not stopped), which nothing imported.
+  test('a commit that appears after the read puts the folder back and fails the run', async () => {
+    const world = await oldProject(true);
+    await git(world.workspace, ['checkout', '--quiet', '-b', 'wip']);
+    await commit(world.workspace, 'wip.txt', 'wip\n');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const real = repoGit.importRefs;
+    let late = '';
+    repoGit.importRefs = async (...args) => {
+      await real(...args);
+      // between the read and the move, as a running session would
+      late = await commit(world.workspace, 'late.txt', 'late\n');
+    };
+    restores.push(() => {
+      repoGit.importRefs = real;
+    });
+    const report = await convert(world);
+    expect([report.outcome, report.lines.join('\n')]).toEqual([
+      'failed',
+      expect.stringContaining(
+        `commits appeared in the folder after it was read (${late.slice(0, 12)})`,
+      ),
+    ]);
+    expect(report.lines.join('\n')).toContain('nothing was removed');
+    expect(await git(world.workspace, ['rev-parse', 'HEAD'])).toBe(late);
+    expect(await flagOf(world)).toBe(false);
+  });
+});
+
+describe('a converted project', () => {
+  // Bug caught: a rerun after a clean conversion rebuilding or re-importing instead of only
+  // refreshing, or moving the shared folder off the default branch.
+  test('a rerun only refreshes, the tip unchanged', async () => {
+    const world = await oldProject(true);
+    expect((await convert(world)).outcome).toBe('converted');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const before = await repoGit.checkoutTip(world.repo, world.workspace);
+    expect((await convert(world)).outcome).toBe('refreshed');
+    expect(await repoGit.checkoutTip(world.repo, world.workspace)).toBe(before);
+  });
 });
 
 describe("the hub's own checks of what the conversion reads and commits", () => {
-  // Bug caught: the scratch repository a sandboxed git wrote read by the hub's own git while it
-  // holds a link (to another repository, or the hub's tree), so that git follows it unconfined.
-  test('a link in the scratch repository is refused before the hub fetches from it', async () => {
+  // A repository the hub made, as the conversion's scratch one starts, holding branch main.
+  const scratchRepo = async (): Promise<string> => {
     const { repoGit } = await import('../modules/git/repoGit');
-    const source = join(h.outsideRoot, `staging-${crypto.randomUUID().slice(0, 8)}`);
-    const target = join(h.outsideRoot, `target-${crypto.randomUUID().slice(0, 8)}`);
-    await repoGit.ensureRepo(source);
-    await repoGit.ensureRepo(target);
-    await symlink(h.outsideRoot, join(source, 'objects', 'aa'));
+    const dir = join(h.outsideRoot, `staging-${crypto.randomUUID().slice(0, 8)}`);
+    await repoGit.ensureRepo(dir);
+    const work = join(h.outsideRoot, `work-${crypto.randomUUID().slice(0, 8)}`);
+    await mkdir(work);
+    await git(work, ['init', '--quiet', '--initial-branch=main']);
+    await commit(work, 'a.txt', 'a\n');
+    await git(work, ['push', '--quiet', dir, 'main']);
+    return dir;
+  };
+
+  // Bug caught: the scratch repository a sandboxed git wrote read by the hub's own git while it
+  // holds what a repository the hub made never does (a link to follow, a commondir or hooks at its
+  // top, a fifo to block on, alternates borrowing objects from elsewhere).
+  test.each<[string, (dir: string) => Promise<void>]>([
+    ['a link', async (dir) => symlink(h.outsideRoot, join(dir, 'objects', 'aa'))],
+    ['a commondir at its top', async (dir) => writeFile(join(dir, 'commondir'), '..\n')],
+    ['a hooks folder at its top', async (dir) => mkdir(join(dir, 'hooks'))],
+    [
+      'a fifo',
+      async (dir) => {
+        expect(Bun.spawnSync(['mkfifo', join(dir, 'refs', 'fifo')]).exitCode).toBe(0);
+      },
+    ],
+    [
+      'alternates under objects/info',
+      async (dir) => writeFile(join(dir, 'objects', 'info', 'alternates'), `${h.outsideRoot}\n`),
+    ],
+  ])(
+    '%s in the scratch repository is refused before the hub fetches from it',
+    async (_name, plant) => {
+      const { repoGit } = await import('../modules/git/repoGit');
+      const source = await scratchRepo();
+      const target = join(h.outsideRoot, `target-${crypto.randomUUID().slice(0, 8)}`);
+      await repoGit.ensureRepo(target);
+      await plant(source);
+      await expect(
+        repoGit.importRefs(target, source, [{ from: 'refs/heads/main', to: 'refs/heads/x' }]),
+      ).rejects.toMatchObject({ kind: 'repoRefused' });
+      expect(await repoGit.tipOf(target, 'refs/heads/x')).toBeNull();
+    },
+  );
+
+  // Bug caught: an import moving a branch that already exists (fast-forwarding a live worktree's
+  // branch onto the workspace's commit), or leaving its scratch refs behind.
+  test('an import onto an existing branch is refused, the branch kept, nothing left behind', async () => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    const source = await scratchRepo();
+    const target = await scratchRepo();
+    const held = await repoGit.tipOf(target, 'refs/heads/main');
     await expect(
-      repoGit.importRefs(target, source, [{ from: 'refs/heads/main', to: 'refs/heads/x' }]),
-    ).rejects.toMatchObject({ kind: 'repoRefused' });
-    expect(await repoGit.tipOf(target, 'refs/heads/x')).toBeNull();
+      repoGit.importRefs(target, source, [{ from: 'refs/heads/main', to: 'refs/heads/main' }]),
+    ).rejects.toThrow('exists already');
+    expect(await repoGit.tipOf(target, 'refs/heads/main')).toBe(held);
+    expect([...(await repoGit.refsUnder(target, 'refs/hub-import/')).keys()]).toEqual([]);
   });
 
   // Bug caught: a folder's first commit made over a nested `.git` (a gitfile pointing anywhere),

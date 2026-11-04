@@ -25,7 +25,7 @@ import {
   statusWord,
 } from './convertInventory';
 import type { Inventory, WorkspaceRef } from './convertInventory';
-import { isWorkspacePath, scratchRoot } from './workspace';
+import { CONVERTED_ASIDE, isWorkspacePath, scratchRoot } from './workspace';
 
 /*
  * The one-off step that turns a project made before the hub's layout (hubCheckout false, migration
@@ -68,15 +68,19 @@ import { isWorkspacePath, scratchRoot } from './workspace';
  * repositories only; a dry run stops here and changes nothing anywhere else. (2) Writing the hub
  * repository: imports, a first commit, the default branch; every import is read back at its commit.
  * A rerun finds its own imports (under their own or their fallback name, at the same commit) and
- * does not repeat them. (3) Removal: the folder is moved aside, whole, into PROJECTS_ROOT/.scratch
- * (swept at the hub's next start), the hub's checkout is made in its place, the row is marked
+ * does not repeat them. (3) Removal: the folder is moved aside, whole, to
+ * PROJECTS_ROOT/.scratch/.converted-<project>-<uuid> (which the hub's start-up sweep leaves alone),
+ * and read again: a commit that appeared since stage 1 and that the hub repository lacks puts the
+ * folder back and fails the run. Then the hub's checkout is made in its place, the row is marked
  * hubCheckout, and the moved folder is deleted. A rerun that finds the folder gone, or the hub's own
- * checkout there with the row not marked yet, finishes stage 3. The report always carries what was
- * found and says whether removal started.
+ * checkout there with the row not marked yet, reads any moved folder of the project the same way
+ * and finishes stage 3. The report always carries what was found, says whether the folder was moved
+ * and, if a run failed after that, where it is.
  *
- * It runs in its own process, so the hub's in-process project locks do not cover it: stop the hub
- * first, so no session runs in a folder while it is rebuilt and no other git works on the same hub
- * repository.
+ * It runs in its own process, so the hub's in-process project locks do not cover it: the hub must
+ * be stopped, so no session runs in a folder while it is rebuilt and no other git works on the same
+ * hub repository. The script refuses to start while the hub answers on its port
+ * (scripts/convert-workspaces.ts), and the re-read above catches a commit made anyway.
  */
 
 export interface ConvertOptions {
@@ -319,14 +323,51 @@ const writeRepo = async (
 };
 
 // The moved-aside folders of this project's conversions (stage 3), oldest runs' included.
-const asidePrefix = (projectId: number): string => `.converted-${projectId}-`;
+const asidePrefix = (projectId: number): string => `${CONVERTED_ASIDE}${projectId}-`;
 
-// Stage 3, from wherever a run stopped: the folder moved aside (when it is still the agent's),
-// the hub's checkout made, the row marked, the moved folder deleted.
+const asidesOf = async (projectId: number): Promise<Array<string>> =>
+  (await readdir(scratchRoot()).catch(() => []))
+    .filter((name) => name.startsWith(asidePrefix(projectId)))
+    .map((name) => join(scratchRoot(), name));
+
+// The commits of a folder the hub repository does not hold on a branch (its own, or GitHub's as
+// fetched), read again the way stage 1 read them: what appeared since then, which deleting the
+// folder would lose.
+const notKept = async (repoDir: string, folder: string): Promise<Array<string>> => {
+  const { refs } = await inspect(folder);
+  const missing: Array<string> = [];
+  for (const sha of new Set(refs.map((ref) => ref.sha))) {
+    const held =
+      (await repoGit.tipOf(repoDir, sha)) !== null &&
+      (await repoGit.countBeyond(repoDir, sha, {
+        globs: ['refs/heads/*', 'refs/remotes/origin/*'],
+      })) === 0;
+    if (!held) missing.push(sha);
+  }
+  return missing;
+};
+
+// Refuses to go on when a moved-aside folder holds a commit the hub repository lacks.
+const refuseUnkept = async (repoDir: string, folder: string): Promise<void> => {
+  const missing = await notKept(repoDir, folder);
+  if (missing.length > 0) {
+    throw new ConvertRefusal(
+      `commits appeared in the folder after it was read (${missing.map(short).join(', ')}), so it was not deleted`,
+    );
+  }
+};
+
+/*
+ * Stage 3, from wherever a run stopped: the folder moved aside (when it is still the agent's) and
+ * read again, put back if a commit appeared there that the hub repository lacks (a session still
+ * running would make one); a rerun's leftover moved folders read the same way; then the hub's
+ * checkout made, the row marked, and the moved folders deleted. `moved` hears where the folder went
+ * the moment it moves.
+ */
 const finish = async (
   project: RepoProject,
   workspace: string,
-  moveAside: boolean,
+  { moveAside, moved }: { moveAside: boolean; moved: (path: string | null) => void },
 ): Promise<string> => {
   const repoDir = repoPath(project.id);
   if (project.github === null) {
@@ -339,23 +380,38 @@ const finish = async (
   }
   if (moveAside && (await hasPath(workspace))) {
     await mkdir(scratchRoot(), { recursive: true });
-    await rename(
-      workspace,
-      join(scratchRoot(), `${asidePrefix(project.id)}${crypto.randomUUID()}`),
-    );
+    const aside = join(scratchRoot(), `${asidePrefix(project.id)}${crypto.randomUUID()}`);
+    await rename(workspace, aside);
+    moved(aside);
+    try {
+      await refuseUnkept(repoDir, aside);
+    } catch (error) {
+      await rename(aside, workspace);
+      moved(null);
+      throw error;
+    }
+  } else {
+    for (const aside of await asidesOf(project.id)) {
+      moved(aside);
+      await refuseUnkept(repoDir, aside);
+    }
   }
   await syncShared({ ...project, hubCheckout: true });
   await Project.update({ hubCheckout: true }, { where: { id: project.id } });
-  for (const name of await readdir(scratchRoot()).catch(() => [])) {
-    if (name.startsWith(asidePrefix(project.id))) {
-      await rm(join(scratchRoot(), name), { recursive: true, force: true });
-    }
+  for (const aside of await asidesOf(project.id)) {
+    await rm(aside, { recursive: true, force: true });
   }
   const tip = await repoGit.tipOf(repoDir, project.github === null ? 'HEAD' : REMOTE_HEAD);
   return tip === null
     ? '  shared folder: rebuilt empty (the default branch has no commit yet)'
     : `  shared folder: rebuilt as the hub's read-only checkout of the default branch at ${short(tip)}`;
 };
+
+// What a failed run says about the folder.
+const removalState = (aside: string | null): string =>
+  aside === null
+    ? 'nothing was removed from the folder'
+    : `removal had started: the folder is at ${aside}; run the conversion again to finish it, or move it back by hand`;
 
 // An already converted project, brought up to date as the hub's start would.
 const refreshConverted = async (project: RepoProject, dryRun: boolean): Promise<string> => {
@@ -411,17 +467,28 @@ export const convertProject = async (
       const resumed =
         '  a run of this conversion stopped after the folder was removed; finishing it';
       if (dryRun) return report('wouldConvert', [resumed]);
+      const left: { aside: string | null } = { aside: null };
+      const moved = (path: string | null): void => {
+        left.aside = path;
+      };
       try {
-        return report('converted', [resumed, await finish(project, workspace, false)]);
+        return report('converted', [
+          resumed,
+          await finish(project, workspace, { moveAside: false, moved }),
+        ]);
       } catch (error) {
+        const at = left.aside === null ? '' : `; the moved folder is at ${left.aside}`;
         return report('failed', [
           resumed,
-          `  not converted (removal had started): ${whyOf(error)}`,
+          `  not converted (the folder was gone already${at}): ${whyOf(error)}`,
         ]);
       }
     }
     const found: Array<string> = [];
-    let removing = false;
+    const where: { aside: string | null } = { aside: null };
+    const moved = (path: string | null): void => {
+      where.aside = path;
+    };
     const staging = await mkdtemp(join(tmpdir(), 'convert-'));
     try {
       const prepared = await prepare(project, workspace, staging);
@@ -433,15 +500,13 @@ export const convertProject = async (
         return report('wouldConvert', found);
       }
       await writeRepo(project, workspace, { ...prepared, staging });
-      removing = true;
-      found.push('  removal: started (every commit above is in the hub repository)');
-      found.push(await finish(project, workspace, true));
+      found.push(await finish(project, workspace, { moveAside: true, moved }));
       return report('converted', found);
     } catch (error) {
-      const state = removing
-        ? 'removal had started; run the conversion again to finish it'
-        : 'nothing was removed from the folder';
-      return report('failed', [...found, `  not converted (${state}): ${whyOf(error)}`]);
+      return report('failed', [
+        ...found,
+        `  not converted (${removalState(where.aside)}): ${whyOf(error)}`,
+      ]);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

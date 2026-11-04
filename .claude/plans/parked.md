@@ -2529,24 +2529,37 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   landed, a refusal leaving the request pending), the worktree's removal after a local merge, the
   merge commit's branch side, and the rest of shared.ts and fetch.ts (the start-up refresh, the
   refusal of a non-empty folder that is not a checkout, its logging, an empty default branch).
+  (12) A conversion run that fails after moving a folder aside leaves it at
+  `PROJECTS_ROOT/.scratch/.converted-<project id>-<uuid>` (`/workspaces/.scratch/...` on the live
+  hub), which the hub's start-up sweep leaves alone: the conversion's rerun deletes it once it has
+  finished the project, and otherwise it is the owner's to delete. (13) A workspace branch whose
+  name and commit match a branch the hub repository holds already (a live session worktree's
+  branch) is reported "already in the hub repository" and not imported again; it stays visible,
+  since that worktree's approved removal names its commits. (14) The planted-hook test row
+  decorates three hook files though only the fsmonitor program can run on the conversion's path.
 - **Why deferred** — (1) the folder is bind-mounted into running sandboxes, so it cannot be
   swapped by a rename; (2), (3), (5), (6), (8) and (9) are edges nobody has met, each a refusal or a
   log line rather than lost work; (4) and (7) are tidying the review asked to park; (10) the owner
   keeps a full backup and the conversion is run once; (11) the review took these as the next test
-  round.
+  round; (12) deleting a moved folder a failed run left is the owner's call once it has read the
+  report; (13) and (14) the review asked to park them.
 - **Cost later** — (1) a read during a refresh sees files from two commits; (2) a retried approval
   can misjudge a worktree removed meanwhile; (3) an owner or agent left without a reason; (4) a
   broken secrets store read as "no token", so a refresh quietly stops; (5) a reconcile pass that
   says GitHub could not be asked when it could; (6) a log line every few minutes and a folder that
   stays gone until fixed by hand; (7) a fix made in one copy only; (8) a row or a repository left
   for the owner; (9) a Secrets page showing the token used by a dry run; (10) a file lost without
-  a line in the report; (11) a regression in those paths not caught.
+  a line in the report; (11) a regression in those paths not caught; (12) disk held by a folder
+  nobody deletes; (13) none while that worktree lives; (14) a reader looking for hooks that do
+  nothing.
 - **Trigger** — (1) an owner report of a session reading a half-refreshed folder; (2) the next
   change to `localMerge`; (3) the first unrelated-history merge asked for; (4) the next change to a
   token read; (5) a reconcile log line counting a fetched project as unfetched; (6) a shared folder
   found missing; (7) the next change to those helpers; (8) a failed local create or interrupted
   clone seen in the log; (9) the next change to the dry run; (10) the conversion's next run; (11)
-  the next change to `gated.ts localMerge`, `shared.ts` or `fetch.ts`.
+  the next change to `gated.ts localMerge`, `shared.ts` or `fetch.ts`; (12) a conversion report
+  that names a moved folder, or the live conversion's run; (13) a session worktree's branch found
+  "already in the hub repository" in a report; (14) the next change to that test row.
 
 ## Plain config values imported as secrets are scrubbed from agent output
 

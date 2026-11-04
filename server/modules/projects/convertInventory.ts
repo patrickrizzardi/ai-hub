@@ -1,3 +1,4 @@
+import type { Dirent } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { isBranchName } from '../../../shared/validation/Worktree';
@@ -10,8 +11,10 @@ import { hasPath } from '../git/repoGitRun';
  * What the conversion (convert.ts) reads of an old workspace: every commit git keeps there and
  * what named it, its status, and the copy of those commits into the conversion's scratch
  * repository. Every git here runs in the sandbox with no network (claude/confine.ts confinedGit),
- * the workspace mounted read-only; the hub itself only lists folder names with lstat. convert.ts
- * says what each place of commits is and why each refusal stops the conversion.
+ * the workspace mounted read-only. Outside it the hub only lists folder names and checks what kind
+ * of entry each is with lstat (.git, .git/worktrees, .git/modules and what they hold, the work
+ * tree's nested .git entries), refusing any link it meets where it would list through one, and reads
+ * no file. convert.ts says what each place of commits is and why each refusal stops the conversion.
  */
 
 // One commit of the workspace to keep, and what named it.
@@ -139,13 +142,56 @@ const reflogTips = async (
   return rows.map(([sha = '']) => sha).filter((sha) => isSha(sha) && !parents.has(sha));
 };
 
+// The commits nothing reaches any more, not even a reflog (a deleted branch, a dropped stash),
+// that are still in the object store: the newest of each line of them, as `fsck` finds them.
+const unreachableTips = async (workspace: string, gitDir: string): Promise<Array<string>> => {
+  const run = await sandboxGit(workspace, gitDir, [
+    'fsck',
+    '--unreachable',
+    '--no-reflogs',
+    '--connectivity-only',
+    '--no-progress',
+  ]);
+  if (!run.ok) throw new ConvertRefusal(`git fsck failed in it: ${run.err}`);
+  const shas = lines(run.out)
+    .map((line) => /^unreachable commit ([0-9a-f]{40})$/.exec(line)?.[1])
+    .filter((sha): sha is string => sha !== undefined);
+  if (shas.length === 0) return [];
+  const parented = await sandboxGit(workspace, gitDir, [
+    'rev-list',
+    '--no-walk',
+    '--parents',
+    ...shas,
+    '--',
+  ]);
+  if (!parented.ok) {
+    throw new ConvertRefusal(`its unreachable commits could not be read: ${parented.err}`);
+  }
+  const parents = new Set(lines(parented.out).flatMap((line) => line.split(' ').slice(1)));
+  return shas.filter((sha) => !parents.has(sha));
+};
+
+// A listing of `dir` that refuses `dir` itself being a link (the hub lists it outside the sandbox),
+// and any link inside it; a folder that is not there lists nothing.
+const listNoLinks = async (dir: string): Promise<Array<Dirent>> => {
+  const info = await lstat(dir).catch(() => null);
+  if (info === null) return [];
+  if (!info.isDirectory()) {
+    throw new ConvertRefusal(`${dir} is not a folder (a link?); look at it by hand`);
+  }
+  const entries = await readdir(dir, { withFileTypes: true });
+  const link = entries.find((entry) => entry.isSymbolicLink());
+  if (link !== undefined) {
+    throw new ConvertRefusal(`${join(dir, link.name)} is a link; look at it by hand`);
+  }
+  return entries;
+};
+
 // The ids of the repository's linked worktrees (.git/worktrees/<id>), prunable ones included.
-const worktreeIds = async (gitDir: string): Promise<Array<string>> => {
-  const entries = await readdir(join(gitDir, 'worktrees'), { withFileTypes: true }).catch(() => []);
-  return entries
+const worktreeIds = async (gitDir: string): Promise<Array<string>> =>
+  (await listNoLinks(join(gitDir, 'worktrees')))
     .filter((entry) => entry.isDirectory() && /^[A-Za-z0-9._-]+$/.test(entry.name))
     .map((entry) => entry.name);
-};
 
 // Whether `path` holds a repository of its own: HEAD and config files and an objects folder.
 const isRepository = async (path: string): Promise<boolean> => {
@@ -163,7 +209,7 @@ const isRepository = async (path: string): Promise<boolean> => {
 const moduleRepos = async (gitDir: string): Promise<Array<string>> => {
   const found: Array<string> = [];
   const walk = async (dir: string): Promise<void> => {
-    for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    for (const entry of await listNoLinks(dir)) {
       if (!entry.isDirectory()) continue;
       const path = join(dir, entry.name);
       if (await isRepository(path)) {
@@ -243,6 +289,10 @@ const commitsOf = async (
   )) {
     add('a reflog', sha, `${prefix}reflog/${short(sha)}`);
   }
+  const named = new Set(refs.map((ref) => ref.sha));
+  for (const sha of await unreachableTips(workspace, gitDir)) {
+    if (!named.has(sha)) add('an unreachable commit', sha, `${prefix}unreachable/${short(sha)}`);
+  }
   return { refs, unkept };
 };
 
@@ -291,16 +341,22 @@ const workspaceFiles = async (workspace: string, gitDir: string): Promise<Array<
 
 const EMPTY: Inventory = { repository: false, refs: [], headBranch: null, files: [], unkept: [] };
 
-// Refuses a `.git` whose objects or repository live elsewhere, or a repository nested in the
-// work tree, which nothing listed here would reach.
-const refuseUnreachable = async (workspace: string, gitDir: string): Promise<void> => {
+// Refuses a repository (the workspace's .git, or a submodule's) whose objects or repository live
+// elsewhere, which nothing listed here would reach.
+const refusePointers = async (gitDir: string, what: string): Promise<void> => {
   for (const pointer of ['commondir', 'objects/info/alternates', 'objects/info/http-alternates']) {
     if (await hasPath(join(gitDir, pointer))) {
       throw new ConvertRefusal(
-        `its .git/${pointer} points at another repository; look at it by hand`,
+        `${what}/${pointer} points at another repository; look at it by hand`,
       );
     }
   }
+};
+
+// Refuses a `.git` whose objects live elsewhere, or a repository nested in the work tree, which
+// nothing listed here would reach.
+const refuseUnreachable = async (workspace: string, gitDir: string): Promise<void> => {
+  await refusePointers(gitDir, 'its .git');
   const nested = [];
   for (const path of await nestedGitIn(workspace)) {
     if ((await lstat(path)).isDirectory()) nested.push(relative(workspace, path));
@@ -332,6 +388,7 @@ export const inspect = async (workspace: string): Promise<Inventory> => {
   const unkept = [...own.unkept];
   for (const module of await moduleRepos(gitDir)) {
     const path = relative(join(gitDir, 'modules'), module).replaceAll('/modules/', '/');
+    await refusePointers(module, `its submodule ${path}`);
     const found = await commitsOf(workspace, module, `submodule/${path}/`);
     refs.push(...found.refs.map((ref) => ({ ...ref, name: `submodule ${path}: ${ref.name}` })));
     unkept.push(...found.unkept.map((name) => `submodule ${path} ${name}`));

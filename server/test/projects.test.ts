@@ -507,7 +507,8 @@ describe('launching in a project', () => {
 
 describe('the scratch folders of sessions with no project', () => {
   // High tier (destructive, and the sandbox's boundary). Bug caught: a start-up sweep that leaves
-  // a folder a killed hub left behind, or touches a project workspace beside the scratch root; the
+  // a folder a killed hub left behind, deletes a folder the conversion moved aside (the only copy of
+  // what it holds until its rerun), or touches a project workspace beside the scratch root; the
   // scratch root taken for a workspace, so a project row naming it launches in every session's
   // folder at once or deletes them all; the sandbox started in a path under the scratch root that is
   // not one session's own folder (the root itself, a name that is no session id, a folder inside
@@ -520,10 +521,17 @@ describe('the scratch folders of sessions with no project', () => {
     const left = scratchPath(crypto.randomUUID());
     await mkdir(left, { recursive: true });
     await writeFile(join(left, 'half-done.txt'), 'a run the restart cut off');
+    // a workspace a conversion moved aside, which its rerun or the owner removes
+    const aside = join(dirname(left), `.converted-1-${crypto.randomUUID()}`);
+    await mkdir(aside);
 
     await sweepScratch();
     const root = dirname(left);
-    expect([await exists(root), await exists(project.workspacePath)]).toEqual([false, true]);
+    expect([await exists(left), await exists(aside), await exists(project.workspacePath)]).toEqual([
+      false,
+      true,
+      true,
+    ]);
 
     expect(isWorkspacePath(root)).toBe(false);
     const spawnIn = (cwd: string) => () =>
