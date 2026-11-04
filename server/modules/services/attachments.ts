@@ -96,9 +96,10 @@ export interface RuntimeEnvOptions {
   // the session the launch belongs to: needed for a session-scoped attachment's databases, and
   // named on the leases (a removal waits for it); null for a terminal or another consumer
   sessionId: string | null;
-  // aborts the launch while it waits for its instances to start (a turn's Stop): the wait ends at
-  // once with the signal's reason, the leases are released, and the start goes on for any other
-  // waiter (an instance nobody leases when it finishes arms its idle timer)
+  // aborts the launch wherever it waits (a turn's Stop): for the project's lock, its instances'
+  // start or any provisioning step; the wait ends at once with the signal's reason, the leases are
+  // released (or never taken), and a start goes on for any other waiter (an instance nobody leases
+  // when it finishes arms its idle timer)
   signal?: AbortSignal;
 }
 
@@ -180,11 +181,13 @@ const provisionAndWrite = async (
       });
   };
   try {
+    // no attachment owns the user yet: an orphan's old grants are revoked first
     await definition.provision(admin, {
       user: p.user,
       password,
       databases: p.scope === 'project' ? p.databases : [],
       reserved,
+      startOver: true,
     });
   } catch (error) {
     await undo();

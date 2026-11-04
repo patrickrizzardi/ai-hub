@@ -138,11 +138,13 @@ export const leftoverRefusals = (
 };
 
 /*
- * Of the databases on a shared server that no attachment owns and that the new names reach, those
- * whose only grantee is `user`, the project's own: what a crash between an attach's provision and
- * its rows left behind (with any scratch database the project's agents made). Its own data, so the
- * project's next attach takes them back instead of being refused for good. A database with no
- * grantee, or any other, stays a leftover.
+ * Of the databases on a shared server that no attachment owns, those the new attachment will own
+ * (one of its names, or a scratch database of one) whose only grantee is `user`, the project's own:
+ * what a crash between an attach's provision and its rows left behind (with any scratch database
+ * the project's agents made). Its own data, so the project's next attach takes them back instead of
+ * being refused for good. Anything else stays a leftover: a database with no grantee or any other,
+ * and one of the project's own that the new names only reach (an orphan `shop` beside a new
+ * `shop_test`), which the new attachment would not own, so it would stay on the server unowned.
  */
 export const adoptableOf = async (
   definition: ServiceDefinition,
@@ -162,7 +164,7 @@ export const adoptableOf = async (
   const candidates = onServer.filter(
     (name) =>
       !owned.some((mine) => name === mine || name.startsWith(`${mine}_`)) &&
-      names.some((wanted) => definition.namesCollide(wanted, name)),
+      names.some((wanted) => name === wanted || name.startsWith(`${wanted}_`)),
   );
   if (definition.granteesOf === undefined || candidates.length === 0) return new Set();
   const grantees = await definition.granteesOf(admin, candidates);

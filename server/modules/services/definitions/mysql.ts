@@ -163,6 +163,10 @@ export const mysql: ServiceDefinition = {
         Array<{ found: number }>
       >`SELECT 1 AS found FROM mysql.user WHERE user = ${grant.user}`;
       await sql.unsafe(`CREATE USER IF NOT EXISTS '${grant.user}'@'%' IDENTIFIED BY ${password}`);
+      // an attach's user that existed is an orphan: none of its old grants outlives the attach
+      if (found !== undefined && grant.startOver === true) {
+        await sql.unsafe(`REVOKE ALL PRIVILEGES, GRANT OPTION FROM '${grant.user}'@'%'`);
+      }
       // brings the password up to date on a user that existed
       await sql.unsafe(`ALTER USER '${grant.user}'@'%' IDENTIFIED BY ${password}`);
       const databasesCreated: Array<string> = [];

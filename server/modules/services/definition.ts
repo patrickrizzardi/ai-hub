@@ -35,12 +35,18 @@ export interface AdminTarget {
  *    has any; the attachments pass the rest none). Provision refuses a database that collides with
  *    one (namesCollide in definitions/mysql.ts), and deprovision never drops one, nor a scratch
  *    database of one.
+ *  - startOver: set by an attach, when no attachment owns the user yet. A user that exists then is
+ *    a crash's orphan, and what it was granted then is revoked before the new grants, so a grant on
+ *    a database the project no longer owns (a scratch pattern among them) never comes back to life
+ *    with the new password and reaches a name another project attaches later. A shared-instance
+ *    service honours it; on an instance of the project's own there is no other project to reach.
  */
 export interface ProjectGrant {
   user: string;
   password: string;
   databases: ReadonlyArray<string>;
   reserved: ReadonlyArray<string>;
+  startOver?: boolean;
 }
 
 // The values a project's environment can take from a service: what a client connects with.
