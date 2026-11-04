@@ -4,7 +4,7 @@ import { newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 72 (servicesSettings, serviceSettings, serviceInstances), over a user with a project.
+ * Migration 73 (servicesSettings, serviceSettings, serviceInstances), over a user with a project.
  * High tier (migration; the instance table decides which container and which published port a
  * project's database is): the constraints are what keep one instance per service, version and
  * project, one instance per port, a failed instance's log lines with it, and a version that cannot
@@ -54,8 +54,10 @@ const step: Step = {
   // instance of one service and version for one project, or a second shared one (NULL project ids
   // compared distinct); two instances publishing one port, or a port under 1024; a state outside
   // the five; a failed instance with no log lines, or lines on a running one; a version or an allowed
-  // version that could name another repository or a digest; an empty allowed list; a project
-  // deleted with its instance rows left behind.
+  // version that could name another repository or a digest; an empty allowed list, one of 21, or
+  // one element holding a space (`17 18`, which a check on the space-joined list reads as two
+  // versions); a port of 1023 or 65536 accepted, or 1024 or 65535 refused; a project deleted with
+  // its instance rows left behind.
   afterUp: async (db) => {
     expect(await db.one('SELECT "id", "idleMinutes" FROM "servicesSettings"')).toEqual({
       id: 1,
@@ -79,6 +81,15 @@ const step: Step = {
         await setting(q, 'postgres', ['17', 'evil.io/x']),
         await setting(q, 'mysql', []),
         await setting(q, 'dragonfly', ['1.38.0', null]),
+        await setting(q, 'postgres', ['17 18']),
+        await setting(q, 'postgres', ['18', '17 16']),
+        await setting(
+          q,
+          'mysql',
+          Array.from({ length: 21 }, (_, i) => `8.${i}`),
+        ),
+        await instance(q, { version: '17', port: 1023 }),
+        await instance(q, { version: '17', port: 65_536 }),
       ]).toEqual([
         'serviceInstances_service_version_project_key',
         'serviceInstances_service_version_project_key',
@@ -93,7 +104,23 @@ const step: Step = {
         'serviceSettings_allowedVersions_check',
         'serviceSettings_allowedVersions_check',
         'serviceSettings_allowedVersions_check',
+        'serviceSettings_allowedVersions_check',
+        'serviceSettings_allowedVersions_check',
+        'serviceSettings_allowedVersions_check',
+        'serviceInstances_port_check',
+        'serviceInstances_port_check',
       ]);
+    });
+    await db.probe(async (q) => {
+      expect([
+        await setting(
+          q,
+          'mysql',
+          Array.from({ length: 20 }, (_, i) => `8.${i}`),
+        ),
+        await instance(q, { version: '17', port: 1024 }),
+        await instance(q, { version: '16', port: 65_535 }),
+      ]).toEqual([null, null, null]);
     });
     expect(await setting(db, 'postgres', ['18', '17'])).toBeNull();
     expect(
@@ -110,17 +137,24 @@ const step: Step = {
     });
   },
 
-  // Bug caught: a down that drops the row of a running container (which the older code would
-  // neither see nor stop) instead of refusing with how many.
+  // Bug caught: a down that drops the row of a container that may still run (a running, starting
+  // or stopping one, or a failed one, whose container a failed start or a daemon that did not answer
+  // can leave up), which the older code would neither see nor stop, instead of refusing with how
+  // many.
   beforeDown: async (db) => {
-    await db.rows(`UPDATE "serviceInstances" SET "state" = 'running', "failure" = NULL`);
     const live = await db.count(`SELECT count(*)::int AS "n" FROM "serviceInstances"`);
     expect(live).toBeGreaterThan(0);
-    expect(await errorOf(db.migrate('73-services', 'down'))).toBe(
-      `Cannot roll back migration 73: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. ` +
-        'Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.',
-    );
-    await db.rows(`UPDATE "serviceInstances" SET "state" = 'stopped'`);
+    const refusal = `Cannot roll back migration 73: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.`;
+    for (const [state, failure] of [
+      ['running', null],
+      ['starting', null],
+      ['stopping', null],
+      ['failed', 'the last start failed'],
+    ] as const) {
+      await db.rows(`UPDATE "serviceInstances" SET "state" = $1, "failure" = $2`, [state, failure]);
+      expect([state, await errorOf(db.migrate('73-services', 'down'))]).toEqual([state, refusal]);
+    }
+    await db.rows(`UPDATE "serviceInstances" SET "state" = 'stopped', "failure" = NULL`);
   },
 
   // Bug caught: a rollback that leaves a table behind.

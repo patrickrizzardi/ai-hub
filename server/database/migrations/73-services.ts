@@ -25,9 +25,22 @@ import { sequelize } from '../models';
  *    container and volume are not the database's; see .claude/plans/parked.md, "Deleting a project
  *    leaves its service containers").
  *
- * The down refuses while any instance is not stopped, with how many: those containers run, and the
- * older code would neither see nor stop them. Stop them first (POST
+ * The down refuses while any instance is not stopped (a failed one included: a failed start's
+ * container may still run, since the hub does not always manage to stop it, and a daemon that did
+ * not answer at the hub's start leaves running rows failed), with how many: those containers run,
+ * and the older code would neither see nor stop them. Stop them first (POST
  * /api/v1/service-instances/:id/stop), then roll back.
+ *
+ * When it runs, the down drops every table, and with them what the services daemon cannot rebuild:
+ *  - each instance's row, and so its containerKey. Its container and its data volume stay in the
+ *    daemon, named `hub-svc-<service>-<containerKey>` and `hub-svc-<service>-<containerKey>-data`
+ *    (server/modules/services/containers.ts), but a later up gives new rows new keys, so the hub
+ *    never finds them again. The down prints every volume name it leaves. To get one back after a
+ *    later up, set the new row's key to the old one before its first start (UPDATE
+ *    "serviceInstances" SET "containerKey" = '<the old key>' WHERE "id" = <the new row>); to free
+ *    the disk, remove the volume in services-host (docker volume rm <name>);
+ *  - the owner's service settings (which services are on, their allowed versions) and the idle
+ *    timeout, which a later up starts again from the defaults.
  */
 
 const run = async (transaction: Transaction, sql: string): Promise<void> => {
@@ -59,6 +72,10 @@ export const up = async (transaction: Transaction): Promise<void> => {
            cardinality("allowedVersions") BETWEEN 1 AND 20
            AND array_position("allowedVersions", NULL) IS NULL
            AND array_to_string("allowedVersions", ' ') ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}( [A-Za-z0-9][A-Za-z0-9._-]{0,63})*$'
+           -- one space per join, so no element holds a space of its own and passes as two tokens
+           AND length(array_to_string("allowedVersions", ' '))
+               - length(replace(array_to_string("allowedVersions", ' '), ' ', ''))
+               = cardinality("allowedVersions") - 1
          )
        )
      )`,
@@ -97,13 +114,23 @@ export const up = async (transaction: Transaction): Promise<void> => {
 export const down = async (transaction: Transaction): Promise<void> => {
   await run(transaction, 'LOCK TABLE "serviceInstances" IN SHARE MODE');
   const [{ live } = { live: 0 }] = await sequelize.query<{ live: number }>(
-    `SELECT count(*)::int AS "live" FROM "serviceInstances" WHERE "state" NOT IN ('stopped', 'failed')`,
+    `SELECT count(*)::int AS "live" FROM "serviceInstances" WHERE "state" <> 'stopped'`,
     { type: QueryTypes.SELECT, transaction },
   );
   if (live > 0) {
     throw new Error(
       `Cannot roll back migration 73: ${live} service ${live === 1 ? 'instance is' : 'instances are'} not stopped. ` +
         'Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.',
+    );
+  }
+  const left = await sequelize.query<{ volume: string }>(
+    `SELECT 'hub-svc-' || "service" || '-' || "containerKey" || '-data' AS "volume"
+       FROM "serviceInstances" ORDER BY "id"`,
+    { type: QueryTypes.SELECT, transaction },
+  );
+  if (left.length > 0) {
+    console.warn(
+      `Migration 73 down: the services daemon keeps these data volumes, which no instance row names any more: ${left.map(({ volume }) => volume).join(', ')}`,
     );
   }
   await run(transaction, `DROP TABLE "serviceInstances"`);
