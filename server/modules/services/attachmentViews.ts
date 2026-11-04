@@ -29,6 +29,8 @@ const SESSION_MASK = '_s…';
 
 const SANDBOX_HOST = '127.0.0.1';
 
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export const previewOf = (
   definition: ServiceDefinition,
   at: { version: string; user: string; scope: AttachmentScope },
@@ -65,8 +67,10 @@ export const sessionIdsHolding = (
   });
 
 const sessionTitles = async (ids: ReadonlyArray<string>): Promise<Map<string, string>> => {
-  if (ids.length === 0) return new Map();
-  const rows = await Session.findAll({ where: { id: [...ids] }, attributes: ['id', 'title'] });
+  // a session's id is a UUID; a holder that names anything else has no title to read
+  const uuids = ids.filter((id) => UUID.test(id));
+  if (uuids.length === 0) return new Map();
+  const rows = await Session.findAll({ where: { id: uuids }, attributes: ['id', 'title'] });
   return new Map(rows.map(({ id, title }) => [id, title ?? 'An untitled session']));
 };
 

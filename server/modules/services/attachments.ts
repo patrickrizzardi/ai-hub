@@ -33,7 +33,7 @@ import {
   writeRows,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
-import { previewOf, publishViews, variableViews, viewsOf } from './attachmentViews';
+import { previewOf, publishViews, UUID, variableViews, viewsOf } from './attachmentViews';
 import { generatePassword } from './definition';
 import { ServicesError } from './errors';
 import { createLocks } from './instances';
@@ -289,7 +289,7 @@ const refuseLeased = async (
   if (holders.length === 0) return;
   const ids = holders.flatMap((who) => {
     const match = SESSION_HOLDER.exec(who);
-    return match === null ? [] : [match[1] ?? ''];
+    return match === null || !UUID.test(match[1] ?? '') ? [] : [match[1] ?? ''];
   });
   const sessions =
     ids.length === 0

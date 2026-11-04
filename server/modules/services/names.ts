@@ -34,6 +34,7 @@ const DATABASE_MAX = 32;
 export const slugOf = (projectName: string): string => {
   const slug = projectName
     .normalize('NFKD')
+    .replaceAll(/\p{M}/gu, '')
     .toLowerCase()
     .replaceAll(/[^a-z0-9]+/g, '_')
     .replaceAll(/^_+|_+$/g, '');
@@ -51,18 +52,16 @@ export const databaseRefusal = (
   name: string,
   scope: 'project' | 'session',
 ): Refusal | null => {
-  const probe = scope === 'session' ? sessionDatabase(name, 'probe') : name;
-  if (
-    name.length > DATABASE_MAX ||
-    !definition.namePattern.test(name) ||
-    !definition.namePattern.test(probe)
-  ) {
+  if (!definition.namePattern.test(name)) {
     return {
       code: 'databaseNameInvalid',
-      message:
-        scope === 'session'
-          ? `${definition.label} cannot use "${name}" for a per-session database: lowercase letters, digits and underscores, starting with a letter, at most ${DATABASE_MAX - SESSION_SUFFIX_LENGTH} characters, and not a name the server keeps for itself`
-          : `${definition.label} cannot use "${name}" as a database: lowercase letters, digits and underscores, starting with a letter, at most ${DATABASE_MAX} characters, and not a name the server keeps for itself`,
+      message: `${definition.label} cannot use "${name}" as a database: lowercase letters, digits and underscores, starting with a letter, short enough for ${definition.label}, and not a name the server keeps for itself`,
+    };
+  }
+  if (scope === 'session' && !definition.namePattern.test(sessionDatabase(name, 'probe'))) {
+    return {
+      code: 'databaseNameInvalid',
+      message: `"${name}" is too long for a per-session database: each session's copy adds ${SESSION_SUFFIX_LENGTH} characters, and ${definition.label} would refuse the result`,
     };
   }
   return null;
