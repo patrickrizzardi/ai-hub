@@ -51,8 +51,9 @@ import { sequelize } from '../models';
  * Deploy order: stop the hub, migrate, start the new hub. The redefined checks take an ACCESS
  * EXCLUSIVE lock and scan secrets and secretEvents, and the code before this migration does not know
  * the new kind; the up waits at most 10 s for a lock (lock_timeout) rather than queue behind a
- * running hub. It takes its locks in a project delete's order, projects before secrets, so it never
- * deadlocks with one.
+ * running hub. Stop the hub first; the lock order makes a delete that slips in wait instead of
+ * deadlock: both directions lock projects first, in EXCLUSIVE mode, which a project delete's first
+ * lock (its row's FOR UPDATE) waits for.
  *
  * The down refuses while any attachment exists, with how many, since dropping one would lose the
  * only copy of its password while its user and databases stay on the server: detach every
@@ -90,8 +91,8 @@ const secretsUp = async (transaction: Transaction): Promise<void> => {
 
 export const up = async (transaction: Transaction): Promise<void> => {
   await run(transaction, `SET LOCAL lock_timeout = '10s'`);
-  // a project delete's order: projects, then what cascades from them
-  await run(transaction, 'LOCK TABLE "projects" IN SHARE ROW EXCLUSIVE MODE');
+  // before what cascades from projects, and strong enough that a project delete's FOR UPDATE waits
+  await run(transaction, 'LOCK TABLE "projects" IN EXCLUSIVE MODE');
   await secretsUp(transaction);
   await run(
     transaction,
@@ -225,7 +226,7 @@ const countOf = async (transaction: Transaction, sql: string): Promise<number> =
 
 export const down = async (transaction: Transaction): Promise<void> => {
   await run(transaction, `SET LOCAL lock_timeout = '10s'`);
-  await run(transaction, 'LOCK TABLE "projects" IN SHARE ROW EXCLUSIVE MODE');
+  await run(transaction, 'LOCK TABLE "projects" IN EXCLUSIVE MODE');
   await run(transaction, 'LOCK TABLE "serviceAttachments" IN SHARE MODE');
   const attached = await countOf(
     transaction,
