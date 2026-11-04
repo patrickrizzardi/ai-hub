@@ -1,0 +1,136 @@
+# Services
+
+Reader: an engineer building or changing the Services feature, and the one who maintains it later.
+
+Services are the databases and caches the hub runs for its sandboxed agents so a project's tests and
+dev server have something to talk to. The hub starts them as real containers, creates each
+project's users and databases, and hands the agent connection details as environment variables.
+The agent never touches Docker. Postgres, MySQL and Dragonfly (the Redis protocol) ship first; a
+fourth service is one definition file and one registry line.
+
+Evidence for the choices below is in `.claude/spikes/services-daemon-findings.md` and
+`.claude/spikes/services-network-findings.md`. Decided: `git log --grep=services-design`.
+
+## Where the containers run
+
+A second Docker daemon, rootless, runs as its own compose service (`services-host`). The host's
+Docker socket is never mounted into the hub, because that socket is root on the machine. The hub
+reaches the daemon over a unix socket in a shared volume. There is no TCP listener, and the socket
+volume is not mounted into any agent sandbox.
+
+- The daemon's container is not privileged and adds no capabilities. It needs the repo's seccomp
+  profile plus `keyctl`, `add_key` and `request_key`, `apparmor=unconfined`,
+  `systempaths=unconfined` and `/dev/net/tun`. Each was tested by removing it.
+- Its rootlesskit binary lives at `/usr/bin/rootlesskit`, the path the host's AppArmor profile
+  attaches to. The daemon runs as a uid the host's user does not use.
+- Memory is capped for the daemon as a whole (`mem_limit`, with `memswap_limit` equal). A cap on one
+  service container is ignored under rootless, so each service is sized through its own
+  configuration (`shared_buffers`, `innodb_buffer_pool_size`, Dragonfly `--maxmemory`). The hub
+  never reads `OOMKilled` from this daemon, since a container-wide kill marks every service.
+- Services are created with `--restart unless-stopped`. The daemon's stop grace period is 60
+  seconds so databases are not killed mid-write.
+- Service containers must not open new connections to the hub or the host. A rule inside the
+  daemon's network namespace drops new connections from the container bridge.
+
+## The catalog and the settings
+
+The catalog is code: a registry of service definitions. A definition declares the official image
+repository, the default port, how a version maps to an image tag, the health check, the
+configuration flags that size it, the values it exposes (host, port, user, password, database,
+URL), and how it provisions and removes a project's user and database. It also declares its
+isolation:
+
+- `instance-per-project` (Postgres, Dragonfly): each project gets its own container, so no project
+  can see another's databases and a flush or a drop affects only that project.
+- `shared-instance` (MySQL): one container per version, and a user per project whose grants cover
+  only that project's databases and its scratch databases named `<database>_*`.
+
+Settings > Services is global. Each catalog row has an on or off switch and a list of allowed
+versions. A version is a tag of the official image repository, chosen by the owner; no other
+registry is accepted. The default is the newest major version. The same page holds the idle timeout
+(30 minutes by default) and shows every instance with its state, version, port and memory.
+
+## Instances, leases and the one door
+
+An instance is one container. Its state is `stopped`, `starting`, `running`, `stopping` or `failed`
+(with the container's last log lines). Its data lives in a named volume, so a stop loses nothing;
+only the explicit wipe action deletes data. State changes reach the client as a "row updated"
+websocket message, like every other row.
+
+`ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
+one starts and the call waits for the health check (about 60 seconds at most). Concurrent callers
+share one start, guarded by a lock per instance. A failed start throws an error that carries the
+log lines, and the agent's turn does not run without its database.
+
+Everything that needs a service goes through it: agent dispatch, the Settings page's Start button,
+the REST start endpoints (per instance and per project, both safe to call twice), the hub tools
+below, and the terminal when it exists. The shared helper `projectRuntimeEnv(project, { consumer })`
+calls `ensureRunning` for everything the project attaches and returns the project's secrets plus
+its resolved service values. The consumer decides what host and port a value resolves to: inside
+the sandbox it is `127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's
+published address. No caller builds its own copy of this logic.
+
+A running session holds a lease on its project's services, and an open terminal holds one until it
+closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
+timer starts, and the instance stops when it runs out. On start the hub reconciles: it adopts
+running service containers and starts the idle timers.
+
+## Attachments, databases and credentials
+
+A project attaches a service version and names one or more databases; the default name is a slug of
+the project name. Attaching creates the user and the databases. The creation is idempotent and is
+checked again on every start, so a wiped volume comes back with empty databases and the project's
+own migrations only create tables. A Postgres user can create databases, because test suites make a
+scratch database per test file; a MySQL user can create databases matching its scratch pattern.
+
+An attachment's scope is `project` (the default) or `session`. A session-scoped attachment suffixes
+each database name with the session and drops it when the session ends, so parallel agents in one
+project do not collide.
+
+Generated credentials are sealed secrets of kind `service`, owned by the attachment, never typed
+and never shown. In Settings > Secrets, a project's environment entry can take its value from a
+service: the owner picks the variable name (`DATABASE_URL`, `DB_PASSWORD`) and which value it
+carries, and the hub looks it up on every launch. The resolved password is registered with the
+redactor like any held value. An attachment cannot be removed while a session that leases it is
+running.
+
+## The sandbox's network
+
+The agent runs in its own network namespace with no interface but loopback. It goes out through an
+egress proxy inside the hub process, reached over a unix socket bound into the sandbox, and each
+allowed service gets one raw relay: a listener on a fixed `127.0.0.1:<port>` in the sandbox that
+the hub forwards to that service. The hub dials the service by a name it resolves on each
+connection, so a changed container address is harmless.
+
+- The proxy resolves names itself, checks the resolved address against the private, loopback,
+  link-local, CGNAT and unique-local ranges and refuses them, then connects to the checked address.
+- The agent cannot reach the hub's HTTP API, the compose Postgres and Dragonfly, the host's
+  listeners or the cloud metadata address. It can reach public hosts over HTTP and HTTPS, and the
+  service ports the hub opened for this launch.
+- A tool that ignores the proxy variables has no network, and there is no DNS inside the sandbox.
+  `ssh` remotes stop working.
+- The proxy variables are reserved names a project secret cannot set.
+- The sandbox's old shared-network mode is removed, so no code path returns to the hub's network.
+- The agent can still send a project secret to any public host over HTTPS. Closing that takes a
+  domain allow-list in the proxy, which is one function.
+
+## Hub tools
+
+Two hub tools, scoped to the calling session's project: one reports each attached service's state
+and address, and one asks for a restart of an instance that died mid-session. They can touch no
+other project's services. Their descriptions follow `.claude/rules/tool-descriptions.md`.
+
+## Build order
+
+1. **Foundation**: the `services-host` compose service, the daemon client, the service definitions
+   and registry, instances with `ensureRunning`, leases, idle stop and reconcile, the tables and
+   migrations, the settings and the REST routes with their pushes.
+2. **Sandbox egress**: the sandbox module with the egress proxy and the relays, `confine.ts` moved
+   to `network: 'egress'`, and the High-tier test through the real sandbox.
+3. **Attachments and secrets**: attachments, provisioning, the `service` secret kind, service-backed
+   environment entries, `projectRuntimeEnv`, redaction, and the reserved-name list cut to the names
+   that protect the sandbox.
+4. **Interface**: Settings > Services and the project's attachment controls, built from approved
+   mockups.
+5. **Hub tools and the end-to-end run**: the two tools, then a real run of a sandboxed agent
+   testing ai-hub against its own attached Postgres and Dragonfly.
