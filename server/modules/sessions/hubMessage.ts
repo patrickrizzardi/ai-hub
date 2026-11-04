@@ -1,5 +1,5 @@
 import type { Decision } from '../../../shared/validation/Board';
-import { questionText, reportText } from '../claude/tools/contract';
+import { endSentence, questionText, reportText } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 
 /*
@@ -17,11 +17,33 @@ import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
  * A transcript shows each flagged as the hub's (transcript.ts, withoutHubMessage). A message is
  * taken for the hub's when its whole text is one such block; a user who types one in that exact
  * shape sees their own message flagged in their own transcript, and the agent reads the same text
- * either way.
+ * either way. Every block is built by hubBlock, which removes hub-message tags from everything put
+ * inside it, so text an agent, a check or the user wrote cannot end the block or forge one.
  */
 
 const OPEN = '<hub-message>';
 const CLOSE = '</hub-message>';
+
+// Text with every hub-message tag removed, closed or not (`<hub-message`, `</hub-message` with
+// whatever follows on its line up to a `>`), again until none is left, so a tag cannot be rebuilt
+// from the pieces around a removed one, nor finished by the hub's own closing tag on the next line.
+const inert = (text: string): string => {
+  let result = text;
+  for (let previous = ''; previous !== result;) {
+    previous = result;
+    result = result.replaceAll(/<\s*\/?\s*hub-message\b[^<>\n]*>?/gi, '');
+  }
+  return result;
+};
+
+/*
+ * The one builder of a hub block: its lines between the tags, each with hub-message tags removed
+ * (inert). The hub's own text has none, so only what an agent, a check or the user wrote (a
+ * report, a card's title or reason, a check's output, a note) changes: none of it can close the
+ * block early or open one of its own, so nothing inside reads as the hub's words but the hub's.
+ */
+const hubBlock = (...lines: ReadonlyArray<string>): string =>
+  [OPEN, ...lines.map(inert), CLOSE].join('\n');
 
 export const WAKE_UP_INTRO =
   'An agent you dispatched has finished its work. This message is from the hub, not from the user.';
@@ -34,8 +56,8 @@ export const BACK_BRIEF_WAKE_UP_INTRO =
 
 export const wakeUpMessage = (report: AgentReport): string =>
   report.backBrief
-    ? [OPEN, BACK_BRIEF_WAKE_UP_INTRO, reportText(report), CLOSE].join('\n')
-    : [OPEN, WAKE_UP_INTRO, reportText(report), WAKE_UP_GUIDANCE, CLOSE].join('\n');
+    ? hubBlock(BACK_BRIEF_WAKE_UP_INTRO, reportText(report))
+    : hubBlock(WAKE_UP_INTRO, reportText(report), WAKE_UP_GUIDANCE);
 
 /*
  * The back brief (hubOps.ts): a delegate dispatched along a delegate line whose back brief switch
@@ -46,23 +68,19 @@ export const wakeUpMessage = (report: AgentReport): string =>
  */
 export const backBriefMessage = (task: string): string =>
   [
-    [
-      OPEN,
+    hubBlock(
       'This is a back brief. The agent that dispatched you sent the task below. This message is from the hub, not from the user.',
       'Do NOT start the work. Restate the task in your own words, say how you will carry it out and what you will check, and list your assumptions and any questions. Until your dispatcher approves, only Read, Grep and Glob run. Then stop: your dispatcher will approve your plan or send an addendum.',
-      CLOSE,
-    ].join('\n'),
+    ),
     task,
   ].join('\n\n');
 
 export const addendumMessage = (text: string): string =>
   [
-    [
-      OPEN,
+    hubBlock(
       'The agent that dispatched you sent an addendum to your task, below, instead of approving your back brief. This message is from the hub, not from the user.',
       'Do NOT start the work yet. Brief again: restate the task with the addendum folded in, say how you will carry it out and what you will check, and list your assumptions and any questions. Then stop and wait for approval.',
-      CLOSE,
-    ].join('\n'),
+    ),
     text,
   ].join('\n\n');
 
@@ -70,7 +88,7 @@ export const APPROVAL_TEXT =
   'Approved. Start the work. Your dispatcher approved your back brief, so every tool you have now runs. This message is from the hub, not from the user.';
 
 export const approvalMessage = (text: string): string => {
-  const block = [OPEN, APPROVAL_TEXT, CLOSE].join('\n');
+  const block = hubBlock(APPROVAL_TEXT);
   return text.trim() === '' ? block : [block, text].join('\n\n');
 };
 
@@ -85,14 +103,12 @@ export const consultMessage = (
   question: string,
 ): string =>
   [
-    [
-      OPEN,
+    hubBlock(
       `You are a read-only consultant. The agent ${asker.name} (session ${asker.sessionId}) asks you the question below. This message is from the hub, not from the user.`,
       asker.hasProject
         ? 'You can read the project with Read, Grep and Glob. Nothing else runs: you cannot change files, run commands or start other agents. Answer the question, then stop.'
         : 'You have no project files: you work in an empty folder, so the question below holds everything you are given. Nothing runs but Read, Grep and Glob, and you cannot change files, run commands or start other agents. Answer from what the question says and what you know. If something you need is missing, say exactly what in your answer: the agent can ask you again in this same session with more. Then stop.',
-      CLOSE,
-    ].join('\n'),
+    ),
     question,
   ].join('\n\n');
 
@@ -101,12 +117,10 @@ export const consultMessage = (
  * receiver was not in a wait that could return it: the same text wait_for_agents gives.
  */
 export const questionMessage = (question: AskedQuestion): string =>
-  [
-    OPEN,
+  hubBlock(
     'An agent you dispatched asks you a question. This message is from the hub, not from the user.',
     questionText(question),
-    CLOSE,
-  ].join('\n');
+  );
 
 /*
  * The hand-over (handover.ts): the owner handed the receiver a session they started, with a note.
@@ -118,13 +132,11 @@ export const handoverMessage = (
   session: { id: string; title: string | null; agentName: string; projectName: string | null },
   note: string,
 ): string =>
-  [
-    OPEN,
+  hubBlock(
     `The user handed you a session they started: session ${session.id}${session.title === null ? '' : ` "${session.title}"`}, agent ${session.agentName}, ${session.projectName === null ? 'with no project' : `in project ${session.projectName}`}. This message is from the hub; the note below is the user's.`,
     'It is yours now, as if you had dispatched it: dispatch_agent with this sessionId sends to it, wait_for_agents, agent_status, stop_agent, pause_agent and resume_agent reach it, and its results reach you. You have not seen anything it did before now; the note is what you are told of it. The user may take it back, and you are told when they do.',
     `The user's note:\n${note}`,
-    CLOSE,
-  ].join('\n');
+  );
 
 /*
  * The owner's decision on a library change the agent proposed (write_agent, write_rule,
@@ -151,20 +163,16 @@ export const libraryDecisionMessage = (decision: {
     let now =
       decision.itemId === null || chart ? '' : `; it is now ${decision.kind} ${decision.itemId}`;
     if (decision.deleted) now = `; the ${decision.kind} is deleted and no longer exists`;
-    return [
-      OPEN,
+    return hubBlock(
       `${what} was approved and applied${now}. This message is from the hub, not from the user.`,
-      CLOSE,
-    ].join('\n');
+    );
   }
-  return [
-    OPEN,
+  return hubBlock(
     decision.note === null
       ? `${what} was rejected. This message is from the hub, not from the user.`
       : `${what} was rejected. This message is from the hub; the note below is the user's.`,
     ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
-    CLOSE,
-  ].join('\n');
+  );
 };
 
 /*
@@ -226,6 +234,12 @@ export type BoardWakeLine = {
   via: string;
   // who made the change, in words: an agent and its session, the user, or the hub
   by: string;
+  // a card filed for the watcher's answer by a planning session (planning/lookups.ts
+  // confirmationOf): the session and what it waits on
+  confirm?: { planSessionId: number; waitsOn: string };
+  // a card whose worker's accept waits on the watcher's answer to its backbrief
+  // (board/backbrief.ts)
+  brief?: true;
 } & (
   | { kind: 'moved'; from: string; to: string; reason: string | null }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: string }
@@ -235,7 +249,7 @@ const wakeLineText = (line: BoardWakeLine): string => {
   const card = `Card #${line.id} "${line.title}"`;
   const through = line.via === 'card' ? 'you watch the card' : `you watch ${line.via}`;
   return line.kind === 'moved'
-    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason ?? 'none given'}. (${through})`
+    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason === null ? 'none given.' : endSentence(line.reason)} (${through})`
     : `${card} is flagged: card #${line.dependencyId}, which it depends on, fell back to ${line.dependencyStatus}, moved by ${line.by}. Its own status is unchanged. (${through})`;
 };
 
@@ -250,9 +264,9 @@ const answerText = (answer: {
 }): string => {
   if (answer.decision === 'approved') return `Patrick approved #${answer.id} ${answer.title}.`;
   if (answer.decision === 'rejected') {
-    return `Patrick rejected #${answer.id} ${answer.title}: ${answer.note ?? ''}.`;
+    return `Patrick rejected #${answer.id} ${answer.title}: ${endSentence(answer.note ?? '')}`;
   }
-  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason ?? 'none given'}.`;
+  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason === null ? 'none given.' : endSentence(answer.reason)}`;
 };
 
 export const boardAnswerMessage = (answer: {
@@ -264,11 +278,14 @@ export const boardAnswerMessage = (answer: {
   note: string | null;
   handedBack: boolean;
 }): string =>
-  [
-    OPEN,
+  hubBlock(
     `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
-    CLOSE,
-  ].join('\n');
+  );
+
+// A hub message to one session about a card's move (board/write.ts Notice: an acceptance check
+// run's failure, to the session that finished the card).
+export const boardNoticeMessage = (text: string): string =>
+  hubBlock(`${text} This message is from the hub, not from the user.`);
 
 export const BOARD_WAKE_INTRO =
   'A task board card you watch changed. This message is from the hub, not from the user.';
@@ -276,42 +293,61 @@ export const BOARD_WAKE_INTRO =
 export const BOARD_WAKE_GUIDANCE =
   'read_task shows a card whole. unwatch stops these messages for a card or a plan.';
 
+// How a lead answers a planning session's confirmation card, in the opening message of a session
+// the hub starts for the lead and in the wake of one it resumes.
+const CONFIRM_HOW =
+  'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject.';
+
+// How a lead answers a worker's backbrief, in the opening message of a session the hub starts for
+// the lead and in the wake of one it resumes or finds running.
+const BACKBRIEF_HOW =
+  "read_task shows the card whole, its blocked reason holding the backbrief as the hub stored it, in the worker's own words. To approve, move the card to inProgress, with a reason holding your answers to the ambiguities it lists: the card becomes the worker's and the worker is woken with your reason. To drop the work, move it to cancelled. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
+
+const confirmLineText = (line: BoardWakeLine): Array<string> => {
+  if (line.kind !== 'moved') return [];
+  if (line.confirm !== undefined) {
+    return [
+      `Card #${line.id} is blocked on you: a planning session (${line.confirm.planSessionId}) of an agent you lead waits for your answer on its ${line.confirm.waitsOn}. ${CONFIRM_HOW}`,
+    ];
+  }
+  return line.brief === true
+    ? [
+        `Card #${line.id} is blocked on you: the agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. ${BACKBRIEF_HOW}`,
+      ]
+    : [];
+};
+
 export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
-  [OPEN, BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE, CLOSE].join('\n');
+  hubBlock(
+    BOARD_WAKE_INTRO,
+    ...lines.map(wakeLineText),
+    ...lines.flatMap(confirmLineText),
+    BOARD_WAKE_GUIDANCE,
+  );
 
 // A watcher of a plan, when the owner moves the plan itself into done or cancelled (boardWake.ts).
 export const planWakeMessage = (plan: { id: number; title: string; status: string }): string =>
-  [
-    OPEN,
+  hubBlock(
     `Plan #${plan.id} "${plan.title}", which you watch, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
     'unwatch stops these messages for the plan.',
-    CLOSE,
-  ].join('\n');
+  );
 
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into
-// done or cancelled (boardWake.ts, planning/sessions.ts heldPlanners).
+// done or cancelled (boardWake.ts, planning/lookups.ts heldPlanners).
 export const heldPlanWakeMessage = (
   plan: { id: number; title: string; status: string },
   planSessionIds: ReadonlyArray<number>,
 ): string =>
-  [
-    OPEN,
+  hubBlock(
     `Plan #${plan.id} "${plan.title}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
     `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
-    CLOSE,
-  ].join('\n');
+  );
 
 // A card title the planner wrote, made safe to quote inside a hub message: hub-message tags removed
-// (again until none is left, so a tag cannot be rebuilt from the pieces around a removed one),
-// whitespace collapsed to single spaces and double quotes turned to single so the quote holds.
-const quotedTitle = (title: string): string => {
-  let text = title;
-  for (let previous = ''; previous !== text;) {
-    previous = text;
-    text = text.replaceAll(/<\s*\/?\s*hub-message\s*>/gi, '');
-  }
-  return text.replaceAll(/\s+/g, ' ').replaceAll('"', "'").trim();
-};
+// (inert), whitespace collapsed to single spaces and double quotes turned to single so the quote
+// holds.
+const quotedTitle = (title: string): string =>
+  inert(title).replaceAll(/\s+/g, ' ').replaceAll('"', "'").trim();
 
 // The opening message of a session the hub starts for a lead because a card waits on it and the
 // lead had no session to wake (planning/rapid.ts wakeLeads).
@@ -321,23 +357,27 @@ export const leadStartMessage = (card: {
   waitsOn: string;
   planSessionId: number;
 }): string =>
-  [
-    OPEN,
+  hubBlock(
     `Card #${card.id} is blocked on you; its title, written by the planner and not by the hub, reads: "${quotedTitle(card.title)}". A planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
-    'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject. The card is watched for you, so its later moves wake you.',
-    CLOSE,
-  ].join('\n');
+    `${CONFIRM_HOW} The card is watched for you, so its later moves wake you.`,
+  );
+
+// The opening message of a session the hub starts for a lead because a worker's accept waits on its
+// answer to a backbrief and the lead had no session to wake (board/backbrief.ts).
+export const backbriefLeadStartMessage = (card: { id: number; title: string }): string =>
+  hubBlock(
+    `Card #${card.id} is blocked on you; its title, written by an agent and not by the hub, reads: "${quotedTitle(card.title)}". The agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. This message is from the hub, not from the user.`,
+    `${BACKBRIEF_HOW} The card is watched for you, so its later moves wake you.`,
+  );
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>
-  [
-    OPEN,
+  hubBlock(
     `Your run ended while you still hold ${cards.map((card) => `card #${card.id} "${card.title}"`).join(', ')} in inProgress. This message is from the hub, not from the user.`,
     'Set its status now with move_task: needsReview when the work is ready for review, done when it is finished, or blocked with a reason when you cannot go on. If your run ends again with the card still inProgress, the hub moves it to blocked for your lead.',
-    CLOSE,
-  ].join('\n');
+  );
 
 // The fixed text every wake-up carries, without the report; what the context breakdown counts.
-export const WAKE_UP_FIXED_TEXT = [OPEN, WAKE_UP_INTRO, WAKE_UP_GUIDANCE, CLOSE].join('\n');
+export const WAKE_UP_FIXED_TEXT = hubBlock(WAKE_UP_INTRO, WAKE_UP_GUIDANCE);
 
 /*
  * The two nudges (claude/runWatch.ts): sent into a running run when it has been working for a long
@@ -351,8 +391,21 @@ export const RUN_NUDGE_TEXT =
 export const CONTEXT_NUDGE_TEXT =
   'Your context has grown large. Finish the step you are on, then stop and reply with a short checklist: the items you have done and the items you have not done, so a fresh agent can carry on from it. Nothing else, and start no new work. This message is from the hub, not from the user.';
 
-export const RUN_NUDGE_MESSAGE = [OPEN, RUN_NUDGE_TEXT, CLOSE].join('\n');
-export const CONTEXT_NUDGE_MESSAGE = [OPEN, CONTEXT_NUDGE_TEXT, CLOSE].join('\n');
+export const RUN_NUDGE_MESSAGE = hubBlock(RUN_NUDGE_TEXT);
+export const CONTEXT_NUDGE_MESSAGE = hubBlock(CONTEXT_NUDGE_TEXT);
+
+/*
+ * The sender's own text of a message built as a hub block followed by what the sender wrote
+ * (backBriefMessage, addendumMessage, approvalMessage, consultMessage): what follows the leading
+ * block, which hubBlock keeps free of tags, so its first closing tag is its end. A text that does
+ * not open with a hub block followed by more comes back whole.
+ */
+export const afterHubBlock = (text: string): string => {
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith(`${OPEN}\n`)) return text;
+  const end = trimmed.indexOf(`\n${CLOSE}\n`);
+  return end === -1 ? text : trimmed.slice(end + CLOSE.length + 2).trimStart();
+};
 
 // A user message's text without the hub's wrapping, and whether it was a hub message.
 export const withoutHubMessage = (text: string): { text: string; fromHub: boolean } => {

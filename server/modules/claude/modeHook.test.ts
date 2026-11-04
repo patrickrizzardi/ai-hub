@@ -46,6 +46,10 @@ const cases: Array<[string, () => SessionMode, string, string]> = [
   // brief shares consult's tool list, so one row each way catches it mapped to the wrong list
   ['brief reads', () => 'brief', 'Read', 'none'],
   ['brief runs a command', () => 'brief', 'Bash', 'deny'],
+  // accept adds read_task and accept_task to that list; the rest of its edges are read through a
+  // worker's run in server/test/backbrief.test.ts
+  ['accept reads', () => 'accept', 'Read', 'none'],
+  ['accept updates a card', () => 'accept', 'mcp__hub__update_task', 'deny'],
   ['work runs a command', () => 'work', 'Bash', 'none'],
   ['a mode that cannot be read', throwing, 'Read', 'deny'],
 ];
@@ -54,8 +58,9 @@ describe('the mode hook', () => {
   // High tier (the consultant's read-only guarantee). Bug caught: any tool but Read, Grep and Glob
   // running in a consult session (a write, a command, a subagent, a hub tool that dispatches or
   // consults onward, a tool the list did not foresee), a brief session let run a command before
-  // its back brief is approved or kept from reading, a work session restricted, or a hook that
-  // fails open when it cannot read the mode.
+  // its back brief is approved or kept from reading, an accept session kept from reading or let
+  // change its card, a work session restricted, or a hook that fails open when it cannot read the
+  // mode.
   test.each(cases)('%s', async (_name, getMode, toolName, expected) => {
     const output = await modeHook(getMode)(call(toolName), 'toolu_test', {
       signal: new AbortController().signal,

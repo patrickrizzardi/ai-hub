@@ -6,11 +6,12 @@ import { GitError } from './errors';
  * Where the hub runs git for project workspaces, and what owns how any git is run: the argv spawn,
  * the environment the process gets, the transport it may use, the time it may take, the GitHub
  * credential, and what is logged when it fails (repoGit.ts runs sessions' worktrees on the same
- * spawn, environment and scrubbing, exported below). Four operations: init a repository in a directory that exists,
- * clone a GitHub repository into a directory that does not, and two local reads of a workspace:
- * the commit its main branch points at (mainTip), and the paths that differ between two commits
- * (changedPaths). Each is an argv array handed to Bun.spawn, never a shell, so no input is ever
- * parsed as a command line.
+ * spawn, environment and scrubbing, exported below). Four operations: init a repository in a
+ * directory that exists, clone a GitHub repository into a directory that does not, and two local
+ * reads of a workspace: the commit its main branch points at (mainTip), and the paths that differ
+ * between two commits (changedPaths). Each is an argv array handed to Bun.spawn, never a shell, so
+ * no input is ever parsed as a command line. (The snapshot an acceptance check run takes runs git
+ * too, inside a sandbox and not in the hub process: checks/snapshot.ts.)
  *
  * What a clone is allowed to do is fixed here and nothing a caller passes can change it:
  *  - The process gets a clean environment (PATH and the git settings below), not the hub's, so the

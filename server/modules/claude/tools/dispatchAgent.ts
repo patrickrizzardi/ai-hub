@@ -12,7 +12,8 @@ import type { DispatchRequest, HubOps } from './contract';
  * cannot take the answer for a result (the same id rides along in the result's `_meta` for the hub's
  * transcript, toolEvents.ts); results come from wait_for_agents or as a hub message when
  * the run ends (sessions/reports.ts). `approve` answers a back brief (sessions/hubOps.ts); only an
- * approval may have empty text.
+ * approval may have empty text. `taskId` names the queued card a new agent works, so a back brief
+ * line starts it in accept mode and its accept carries the backbrief (board/backbrief.ts).
  *
  * Not marked read-only: the CLI runs two calls of it from one message one after another. Each
  * answers within seconds, and the agents themselves run side by side either way.
@@ -25,6 +26,7 @@ export const DISPATCH_AGENT_DESCRIPTION = [
   "Several agents can work at once. Agents in different projects can always run in parallel. Two agents in the same project share one folder and one git checkout (files, index, branch), so run them in parallel only when their work does not overlap: never the same files, never git commands that change state (add, commit, checkout, branch) at the same time. Otherwise dispatch them one after another. Agents that hand work to each other through files, one writing notes or results that another reads, must all be dispatched in the same project: agents with no project each get a scratch folder of their own, so the reader never sees the writer's files, and each folder is emptied when its run ends.",
   "A closing reply is the agent's own claim, and anything it started in the background stops when its run ends, so check what matters.",
   'Some agents send a back brief before they start: their report says so. Approve it with sessionId and approve: true (text optional); send text without approve to add to the task instead.',
+  "Card work: when the job is a queued task board card assigned to the agent, give its taskId with agentId and name the card in your text. No back brief session starts, because its accept_task carries the backbrief instead: it waits for you when the line asks for a back brief, the card is high-risk or the agent lists ambiguities, and you are woken to approve it (move the card to inProgress), cancel it (move it to cancelled) or reject it (any other move, with a reason). On a line that asks for a back brief the agent starts able to run only Read, Grep, Glob, read_task and accept_task, and its tools run once you approve; elsewhere it is held the same way only while its accept waits. approve on dispatch_agent does not answer a card's backbrief. Refused when the card is not one you can see, not queued, or not assigned to that agent. Without taskId, dispatch is as above.",
   "Never pass your own session id, or the session of an agent above you: they are waiting on you. A call that would start a run is refused when the hub's limit on running agents, or the agent's own cap (list_agents shows it), is reached; a message to an agent already running counts toward neither. Wait for some to finish, then dispatch the rest.",
 ].join('\n\n');
 
@@ -55,6 +57,14 @@ const inputSchema = {
     .max(100_000)
     .describe('The message to the agent; may be empty only with approve'),
   interrupt: z.boolean().optional().describe(INTERRUPT_DESCRIPTION),
+  taskId: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'New agent only: a queued task board card assigned to that agent, which is its work; its accept carries the backbrief, so no back brief session is started (on a line that asks for one, the agent can only read and accept until you approve its backbrief)',
+    ),
   approve: z
     .boolean()
     .optional()
@@ -71,6 +81,7 @@ const requestOf = ({
   projectId,
   sessionId,
   text,
+  taskId,
   interrupt = false,
   approve = false,
 }: Input): DispatchRequest | string => {
@@ -81,6 +92,7 @@ const requestOf = ({
     if (agentId !== undefined || projectId !== undefined) {
       return 'give either agentId, with or without projectId (a new agent), or sessionId (an agent you started), not both.';
     }
+    if (taskId !== undefined) return 'taskId goes only with agentId, for a new agent.';
     return { sessionId, text, interrupt, approve };
   }
   if (agentId === undefined) {
@@ -88,7 +100,7 @@ const requestOf = ({
   }
   if (interrupt) return 'interrupt needs the sessionId of a running agent.';
   if (approve) return 'approve needs the sessionId of the agent whose back brief you approve.';
-  return { agentId, projectId: projectId ?? null, text };
+  return { agentId, projectId: projectId ?? null, text, taskId: taskId ?? null };
 };
 
 export const dispatchAgentTool = (ops: HubOps): ReturnType<typeof tool<typeof inputSchema>> =>

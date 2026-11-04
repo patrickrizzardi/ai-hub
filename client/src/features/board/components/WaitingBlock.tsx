@@ -14,10 +14,15 @@ import type { BoardData } from './BoardContext';
 import { AreaField, FormActions } from './Controls';
 import { Failure } from './Failure';
 
-/** The session that put the card in Blocked is the one that asked: the last move into blocked says which. */
+/**
+ * The session that put the card in Blocked is the one that asked: the last move into blocked says
+ * which. A note written while it was blocked (same status on both sides) is not a move.
+ */
 export const askingSession = (history: ReadonlyArray<TaskEventView> | undefined): string | null =>
-  [...(history ?? [])].reverse().find((event) => event.toStatus === 'blocked')?.actorSessionId ??
-  null;
+  [...(history ?? [])]
+    .reverse()
+    .find((event) => event.toStatus === 'blocked' && event.fromStatus !== 'blocked')
+    ?.actorSessionId ?? null;
 
 /**
  * A card waiting on Patrick, as the Inbox shows an author's request: what is asked, who asked, and

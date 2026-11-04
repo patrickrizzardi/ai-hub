@@ -286,3 +286,103 @@ Parked, not fixed: two planning sessions of one planner filing at once can each 
 (no in-flight guard), bounded by concurrently filed cards in the owner's own project.
 
 Exit: commit with `Plan-Phase: sequence-engine#8`; `bun run validate` and the touched tests pass.
+
+## Phase 9: live proof of the idle-lead wake
+
+A live run, no code changes, on this worktree's stack only. Restart the server on the current
+branch and re-copy the tree into project 1. With no Lead session running, start a planner session
+whose O1 flags an open plan (decoy A's wording overlaps plans 1 and 3) or whose O12 proposes stop
+rules, and do not start the Lead by hand. Expected: the hub resumes Lead's latest work session in the
+project (or starts one), Lead answers the card on its own, the planner wakes and commits, and the
+reply says which wake happened. Then make Lead's newest session a consult session and repeat once:
+expected its newest work session resumed (never the consult); `started` only when the lead has no
+work session in the project. Report the wake value, the sessions created, times, and any stall.
+
+Exit: findings in the report; commit carries `Plan-Phase: sequence-engine#9` once read.
+
+## Phase 10: live-wake findings
+
+From the phase 9 live run (findings in its commit). Runs after execution slice 1 phase 2 lands.
+
+1. **Blocker, a rejected plan has no way out.** After the leader rejects O1 (for example as a
+   duplicate), the only path is another O1 that files another card; abandon exists only at R7, so the
+   plan row stays in backlog with no cards and the planner can't end it. Abandon is allowed at any
+   step of an open or awaiting session (a `plan_abandon` tool or an abandon field, with a reason),
+   withdraws the session's open confirmation card, and cancels the plan row it created when the row
+   has no cards; the O1 rejection text names it.
+2. A resumed lead gets the same instruction a started one does: the confirmation card's wake names
+   the planning session and how to confirm or reject (`hubMessage.ts` watch line vs
+   `leadStartMessage`), so a resumed lead opens the card before deciding.
+3. The lead's watch on a confirmation card ends when the lead answers, so the hub's own follow-up
+   move doesn't wake it again (`planning/wake.ts`).
+4. A reason ending in a full stop prints two (`claude/tools/planning.ts` wait text,
+   `sessions/hubMessage.ts` board wake line).
+
+Exit: commit with `Plan-Phase: sequence-engine#10`; `bun run validate` and the touched tests pass.
+
+## Phase 10b: phase 10 review fixes
+
+1. **The hub records which cards a planning session filed.** Producer: `cancelEmptyPlan` tells a
+   session's confirmation cards from real ones by a notes prefix any agent can write (an agent can
+   put its own card on the plan and prefix it), and the stored answers lose earlier card ids once O1
+   is re-answered. Migration 67 (+ step file): `tasks.planSessionId` (nullable, composite FK to
+   `planSessions`, ON DELETE SET NULL), written only by `fileForLeader`, never by an agent edit.
+   `cancelEmptyPlan` counts cards on the plan not filed by this session, under a lock on the plan
+   row that card writes to that plan also take, and cancels only a plan still in an open status
+   (never one the owner moved to done or inProgress). A withdrawn card of the session that is still
+   open counts as the session's own and is cancelled with the plan. The notes prefix stops deciding
+   anything. Test (High): an agent's card prefixed like a confirmation card keeps the plan; abandon
+   after an approval was taken in first.
+2. The confirm instruction in `boardWake.ts` is computed once per change and shown only to watchers
+   whose agent leads the planner (`delegatorReach`); `dropWatchesOfOthers` drops only those leads'
+   watches. Test: a third agent watching the card gets neither the line nor its watch dropped.
+3. The abandoned outcome text says what happened to the card (cancelled, or done when an approval
+   was taken in first).
+4. `endSentence` adds no full stop after a closing quote or bracket that follows one, or after `:`.
+5. The O1 rejection text and the descriptions point at `plan_abandon` only for a planner holding it;
+   otherwise they say to re-answer O1 and that the owner can attach `plan_abandon`.
+
+Exit: commits carrying `Plan-Phase: sequence-engine#10b`; `bun run validate`, `bun run test` and
+`bun run test:migrations` pass.
+
+## Phase 11: retire the board's create_plan tool
+
+First, the phase 10b review leftovers (same commit series, before the retirement):
+
+- Migration 67's backfill compares `answer->'taskId' = to_jsonb(t."id")` instead of casting to
+  BIGINT (a fractional or huge stored number aborted the up); the step seeds a string, fractional,
+  null-body and vanished-card answer and asserts none stamps a card.
+- `lockPlanForCard` is redundant with the foreign key on `tasks.planId` (it already takes the key
+  share at insert and on a planId change): delete it and let the abandon comment say the FK is the
+  serialization, without the "neither waits" claim.
+- The abandoned reply never says "It waited on no card" when it did (a withdrawn card left open
+  on a kept plan, or a card that no longer exists): say what happened.
+- The O1 redo text for a planner without `plan_abandon` doesn't say "to stop instead, answer O1
+  again"; it says to answer O1 again, and that stopping needs `plan_abandon`, which the owner can
+  attach.
+- The held-transaction race test releases in a `finally`, and the new abandon tests clean up their
+  plans in `finally`.
+
+Decided by the owner: the planning tool (`plan_start` and the guided sequence) is the only way an
+agent writes a plan; `create_plan` let an agent skip routing, the intent quote, the overlap check,
+leader-confirmed stop rules and acceptance checks to reach the same plan row. The owner removes it
+from every agent on the live hub himself; this phase removes the code. The owner's REST plan
+creation stays.
+
+1. Delete the tool: `createPlanTool` and `CREATE_PLAN_DESCRIPTION` (`claude/tools/boardWrite.ts`),
+   its entry in `claude/tools/index.ts`, `hubTools` and `attachedHubTools`
+   (`shared/validation/Claude.ts`), the catalog entry (`library/toolCatalog.ts`), and its handling in
+   `sessions/hubBoard.ts` and `sessions/hubGrant.ts`. Keep the board module's plan-writing function
+   the planning engine uses. Tool and module header comments that list the board tools drop it;
+   `create_task`'s description and any planning text that point at it point at `plan_start`.
+2. **Stored names that outlive it.** An agent row, a pending library change, or a change history
+   snapshot may still hold `mcp__hub__create_plan` (the owner's cleanup may come after this deploys,
+   and history keeps it forever). Reading any of them must not fail validation: a retired-tool list
+   in `shared/validation/Claude.ts` is dropped from stored tool lists when they are read, and a write
+   naming a retired tool is refused with a message saying it was retired and what replaces it. A
+   session launch never serves it.
+3. Tests: extend the existing hub-tools or board-tools test, an agent row holding the retired name
+   reads without it and launches without it; a write naming it is refused. Remove the create_plan
+   tests. Update `.claude/plans/board-contract.md`.
+
+Exit: commit with `Plan-Phase: sequence-engine#11`; `bun run validate` and `bun run test` pass.

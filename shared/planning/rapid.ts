@@ -1,7 +1,8 @@
 import * as v from 'valibot';
 import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
+import type { TaskCheckInput } from '../validation/Checks';
 import type { LeadWake } from '../validation/PlanSession';
-import { ShortText, Text, UnknownsAnswerSchema } from './answers';
+import { HardToUndoAnswerSchema, ShortText, Text, UnknownsAnswerSchema } from './answers';
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
@@ -228,6 +229,8 @@ export const CardsAnswerSchema = v.strictObject({
         ),
       ),
       fromParked: v.optional(list(ShortText, RAPID_CAPS.cardLinks)),
+      // the R5 item this card carries out, by its number from 1: the card is high-risk
+      hardToUndo: v.optional(IdSchema),
     }),
     RAPID_CAPS.cards,
   ),
@@ -235,17 +238,36 @@ export const CardsAnswerSchema = v.strictObject({
 export type CardsAnswer = v.InferOutput<typeof CardsAnswerSchema>;
 export type CardPlan = CardsAnswer['cards'][number];
 
-// O10: the commands, tests or measures that prove each card done, by its key.
+// One acceptance check: a command the hub runs ({"command"} or a plain string), or a human look
+// the owner approves ({"human"}).
+const AcceptanceCheckSchema = v.union([
+  Text,
+  v.strictObject({ command: Text }),
+  v.strictObject({ human: Text }),
+]);
+
+// O10: the checks that prove each card done, by its key.
 export const AcceptanceAnswerSchema = v.strictObject({
   checks: list(
     v.strictObject({
       card: KeySchema,
-      checks: v.pipe(v.array(Text), v.maxLength(RAPID_CAPS.acceptanceChecks)),
+      checks: v.pipe(v.array(AcceptanceCheckSchema), v.maxLength(RAPID_CAPS.acceptanceChecks)),
     }),
     RAPID_CAPS.cards,
   ),
 });
 export type AcceptanceAnswer = v.InferOutput<typeof AcceptanceAnswerSchema>;
+export type AcceptanceCheck = v.InferOutput<typeof AcceptanceCheckSchema>;
+
+// A check as the card stores it: a plain string is a command.
+export const typedCheck = (check: AcceptanceCheck): TaskCheckInput =>
+  typeof check === 'string' ? { command: check } : check;
+
+// A check as a plan's text shows it.
+export const checkText = (check: AcceptanceCheck): string => {
+  const typed = typedCheck(check);
+  return 'command' in typed ? `run \`${typed.command}\`` : `look: ${typed.human}`;
+};
 
 // O11: the budget, tools, environments (each with how it is made fresh and thrown away) and what is
 // out of scope.
@@ -513,10 +535,17 @@ export const dependencyOrder = (cards: ReadonlyArray<CardPlan>): Array<CardPlan>
 };
 
 // One O9 card's own problems: its size and areas, and that what it names exists.
+interface CardsContext {
+  spikeKeys: ReadonlyArray<string>;
+  fired: ReadonlyArray<string>;
+  // how many things R5 named as hard to undo
+  hardToUndo: number;
+}
+
 const cardProblem = (
   card: CardPlan,
   keys: ReadonlyArray<string>,
-  context: { spikeKeys: ReadonlyArray<string>; fired: ReadonlyArray<string> },
+  context: CardsContext,
 ): string | null => {
   if (card.touches.length === 0) return `Card ${card.key} needs the files or areas it touches`;
   if (card.touches.length > RAPID_CAPS.cardTouches) {
@@ -539,6 +568,11 @@ const cardProblem = (
   if (notFired !== undefined) {
     return `Card ${card.key} takes on "${notFired}", which is not an entry marked fired in O2`;
   }
+  if (card.hardToUndo !== undefined && card.hardToUndo > context.hardToUndo) {
+    return context.hardToUndo === 0
+      ? `Card ${card.key} names R5 item ${card.hardToUndo}, but R5 names nothing hard to undo`
+      : `Card ${card.key} names R5 item ${card.hardToUndo}, but R5 names only ${context.hardToUndo} (numbered from 1)`;
+  }
   return null;
 };
 
@@ -549,12 +583,9 @@ const cardProblem = (
  * exists; the dependencies have no loop; every spike blocks at least one card; two cards touching
  * the same path (or one inside the other's folder) depend on each other, directly or through
  * others, or are split; every fired parked entry (O2) is taken on by a card, and a card takes on
- * only fired entries.
+ * only fired entries; a card's hardToUndo names an item R5 has.
  */
-export const cardsProblem = (
-  answer: CardsAnswer,
-  context: { spikeKeys: ReadonlyArray<string>; fired: ReadonlyArray<string> },
-): string | null => {
+export const cardsProblem = (answer: CardsAnswer, context: CardsContext): string | null => {
   const { cards } = answer;
   if (cards.length === 0) return 'Name at least one card';
   const keys = cards.map((card) => card.key);
@@ -640,7 +671,8 @@ export const commandProblem = (answer: CommandAnswer): string | null => {
  * planning/rapid.ts finishRapid), since each was checked against the answers standing when it was
  * given: every unknown and unproven seam has a spike (O7, when it is asked), every dependency and
  * spike wait names a card or spike that exists, every spike blocks a card and every fired parked
- * entry is taken on (O9), and every card has an acceptance check (O10). Answers the question whose
+ * entry is taken on and every hardToUndo names an R5 item (O9), and every card has an acceptance
+ * check (O10). Answers the question whose
  * answer no longer fits and why, or null when the plan may commit.
  */
 export const commitProblem = (
@@ -672,9 +704,11 @@ export const commitProblem = (
   if (failed(parked)) return parked;
   const cards = shaped('O9', CardsAnswerSchema);
   if (failed(cards)) return cards;
+  const hard = v.safeParse(HardToUndoAnswerSchema, answered['R5']);
   const cardsWhy = cardsProblem(cards, {
     spikeKeys,
     fired: parked.marks.filter((mark) => mark.mark === 'fired').map((mark) => mark.entry),
+    hardToUndo: hard.success ? (hard.output.items?.length ?? 0) : 0,
   });
   if (cardsWhy !== null) return { key: 'O9', why: cardsWhy };
   const acceptance = shaped('O10', AcceptanceAnswerSchema);

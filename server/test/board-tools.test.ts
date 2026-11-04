@@ -66,12 +66,22 @@ const BOARD_TOOLS = [
   'mcp__hub__move_task',
   'mcp__hub__update_task',
   'mcp__hub__create_task',
-  'mcp__hub__create_plan',
   'mcp__hub__record_lesson',
   'mcp__hub__review_lesson',
 ];
 
+// A plan row the way the owner makes one: agents write plans through plan_start only.
+const newPlanRow = async (user: number, title: string, projectId?: number): Promise<number> => {
+  const created = await h.api(user, 'POST', '/api/v1/plans', { title, projectId });
+  expect(created.status).toBe(200);
+  return Number((created.json as { id: number }).id);
+};
+
 type Call = (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
+
+// A backbrief that makes nothing wait (no ambiguities, and no line here asks for one); the backbrief
+// gate is backbrief.test.ts's.
+const BRIEF = { confirmation: 'Build it', backbrief: 'Write it, then test it', ambiguities: [] };
 
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
 
@@ -128,11 +138,7 @@ beforeAll(async () => {
     start(workerId, 'worker run'),
   ]);
   w = { user, workerId, project, lead, worker };
-  planId = Number(
-    /Plan (\d+)/.exec(
-      textOf(await w.lead('create_plan', { title: 'Pool', projectId: project })),
-    )?.[1],
-  );
+  planId = await newPlanRow(user, 'Pool', project);
 });
 
 afterAll(async () => {
@@ -173,7 +179,7 @@ describe('the board tools', () => {
   // Bug caught: accept wired to the wrong identity, a lead accepting its worker's card, or a refusal
   // that does not say why.
   test('the lead cannot accept its worker card, and is told only the agent card can', async () => {
-    const refused = await w.lead('accept_task', { id: await takeCard() });
+    const refused = await w.lead('accept_task', { id: await takeCard(), ...BRIEF });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('Only the agent card');
   });
@@ -181,10 +187,10 @@ describe('the board tools', () => {
   // Bug caught: a second accept by the holder starting the card again instead of saying it is held.
   test('the worker accepts its card, and a second accept says it is already accepted', async () => {
     const id = await takeCard();
-    const accepted = textOf(await w.worker('accept_task', { id }));
+    const accepted = textOf(await w.worker('accept_task', { id, ...BRIEF }));
     expect(accepted).toContain('now inProgress');
     expect(accepted).toContain('update_task addSteps');
-    const again = textOf(await w.worker('accept_task', { id }));
+    const again = textOf(await w.worker('accept_task', { id, ...BRIEF }));
     expect(again).toContain('already accepted');
     expect(again).toContain("don't do this card's work");
   });
@@ -194,7 +200,7 @@ describe('the board tools', () => {
     const id = await takeCard();
     const board = h.connect(w.user);
     await board.opened;
-    await w.worker('accept_task', { id });
+    await w.worker('accept_task', { id, ...BRIEF });
     const frame = await board.next(
       (message) =>
         message.type === 'rowUpdated' &&
@@ -209,7 +215,7 @@ describe('the board tools', () => {
   // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it.
   test('the worker finishes its card: the board counts it and the history names the worker', async () => {
     const id = await takeCard();
-    await w.worker('accept_task', { id });
+    await w.worker('accept_task', { id, ...BRIEF });
     await w.worker('update_task', { id, addSteps: ['do it'] });
     expect(textOf(await w.worker('move_task', { id, to: 'done' }))).toContain('now done');
     expect(textOf(await w.worker('read_board', {}))).toContain(
@@ -222,7 +228,7 @@ describe('the board tools', () => {
   test('a worker edit against a stale version is refused with the owner current notes', async () => {
     const { user, worker } = w;
     const id = await takeCard();
-    await worker('accept_task', { id });
+    await worker('accept_task', { id, ...BRIEF });
     const version = Number(/Version: (\d+)/.exec(textOf(await worker('read_task', { id })))?.[1]);
     const ownerEdit = await h.api(user, 'PATCH', `/api/v1/tasks/${id}`, {
       version,
@@ -249,7 +255,7 @@ describe('the board tools', () => {
   // Bug caught: a block with no reason accepted.
   test('a block with no reason is refused and says a reason is needed', async () => {
     const id = await takeCard();
-    await w.worker('accept_task', { id });
+    await w.worker('accept_task', { id, ...BRIEF });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
   });
 });
@@ -264,8 +270,7 @@ describe('lessons', () => {
     endState: 'The question is in the rapid sequence',
     fromPlanId,
   });
-  const newPlan = async (title: string): Promise<number> =>
-    Number(/Plan (\d+)/.exec(textOf(await w.lead('create_plan', { title })))?.[1]);
+  const newPlan = async (title: string): Promise<number> => newPlanRow(w.user, title);
   const idOf = (text: string): number => Number(/Lesson (\d+)/.exec(text)?.[1]);
   const lessonUrl = (id: number): string => `/api/v1/lessons/${id}`;
 
@@ -344,5 +349,111 @@ describe('lessons', () => {
       status: 'pending',
       version: 1,
     });
+  });
+});
+
+describe('the retired create_plan tool', () => {
+  const RETIRED = 'mcp__hub__create_plan';
+
+  // An agent saved before the tool was removed, stored as the old endpoint stored it.
+  const oldAgent = async (name: string): Promise<number> => {
+    const { default: Agent } = await import('../database/models/Agent');
+    const { default: AgentProject } = await import('../database/models/AgentProject');
+    const agent = await Agent.create({
+      userId: w.user,
+      name,
+      definition: `You are ${name}.`,
+      defaultModel: 'haiku',
+      defaultEffort: 'low',
+      tools: ['Read', RETIRED, 'mcp__hub__create_task'],
+    });
+    await AgentProject.create({ agentId: agent.id, projectId: w.project, userId: w.user });
+    return agent.id;
+  };
+
+  // High tier (data integrity: stored lists the owner has not cleaned yet). Bug caught: a stored
+  // create_plan reaching a launch (as an unknown SDK tool, or a served hub tool), failing the
+  // agent's read, or being accepted again on a save.
+  test('an agent row holding it reads and launches without it, and a write naming it is refused with plan_start', async () => {
+    const agentId = await oldAgent('Old');
+    const socket = h.connect(w.user);
+    await socket.opened;
+    socket.send({ type: 'send', agentId, projectId: w.project, text: 'old agent run' });
+    let run: (typeof runs)[number] | undefined;
+    for (let waited = 0; run === undefined && waited < 5000; waited += 5) {
+      run = runs.find((candidate) => candidate.prompt === 'old agent run');
+      if (run === undefined) await Bun.sleep(5);
+    }
+    await socket.close();
+    expect(run?.options.tools).toContain('Read');
+    expect(run?.options.tools).not.toContain(RETIRED);
+    expect(run?.options.hubTools?.names).toContain('mcp__hub__create_task');
+    expect(run?.options.hubTools?.names).not.toContain(RETIRED);
+
+    const read = await h.api(w.user, 'GET', `/api/v1/agents/${agentId}`);
+    expect(read.status).toBe(200);
+    expect(read.json.tools).toEqual(['Read', 'mcp__hub__create_task']);
+
+    const body = {
+      name: 'Old',
+      definition: 'You are Old.',
+      defaultModel: 'haiku',
+      defaultEffort: 'low',
+      tools: ['Read', RETIRED],
+      ruleIds: [],
+      runbookIds: [],
+      roleIds: [],
+      excludedRuleIds: [],
+      excludedRunbookIds: [],
+      projectIds: [w.project],
+    };
+    const refused = await h.api(w.user, 'PUT', `/api/v1/agents/${agentId}`, body);
+    expect(refused.status).toBe(400);
+    expect(refused.text).toContain('plan_start');
+  });
+
+  // High tier (data integrity). Bug caught: a pending change or a history snapshot made while the
+  // tool existed failing to load, or approving it putting the retired name back on the agent.
+  test('a change that holds it reads without it, and approving it does not write it back', async () => {
+    const agentId = await oldAgent('Changed');
+    const { default: LibraryChange } = await import('../database/models/LibraryChange');
+    const fields = {
+      name: 'Changed',
+      description: null,
+      definition: `You are Changed.`,
+      defaultModel: 'haiku',
+      defaultEffort: 'low',
+      tools: ['Read', RETIRED, 'mcp__hub__create_task'],
+      roleIds: [],
+      ruleIds: [],
+      runbookIds: [],
+      projectIds: [w.project],
+      excludedRuleIds: [],
+      excludedRunbookIds: [],
+      defaultWatch: 'task',
+      boardScope: 'reach',
+    };
+    const change = await LibraryChange.create({
+      userId: w.user,
+      kind: 'agent',
+      operation: 'update',
+      targetId: agentId,
+      base: fields,
+      proposed: { ...fields, tools: ['Grep', 'Read', RETIRED, 'mcp__hub__create_task'] },
+      changedFields: ['tools'],
+      reason: 'Add Grep',
+    });
+    const detail = await h.api(w.user, 'GET', `/api/v1/library-changes/${change.id}`);
+    expect(detail.status).toBe(200);
+    expect(detail.json.base.tools).toEqual(['Read', 'mcp__hub__create_task']);
+    expect(detail.json.proposed.tools).toEqual(['Grep', 'Read', 'mcp__hub__create_task']);
+    const approved = await h.api(w.user, 'POST', `/api/v1/library-changes/${change.id}/approve`);
+    expect(approved.status).toBe(200);
+    const { sequelize } = await import('../database/models');
+    const [stored] = await sequelize.query<{ tools: Array<string> }>(
+      `SELECT "tools" FROM "agents" WHERE "id" = ${agentId}`,
+      { type: 'SELECT' as never },
+    );
+    expect(stored?.tools).toEqual(['Grep', 'Read', 'mcp__hub__create_task']);
   });
 });

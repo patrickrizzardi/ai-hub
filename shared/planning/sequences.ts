@@ -307,9 +307,9 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 9,
     writes: ['execution', 'cards'],
-    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead; a card owned by an agent you lead is assigned to it at the commit, while one you own yourself is created unassigned, because only a lead assigns a card and only to an agent it leads, and a queued card is started only by its assignee, so it waits there until the owner or your lead assigns it), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked.",
+    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead; a card owned by an agent you lead is assigned to it at the commit, while one you own yourself is created unassigned, because only a lead assigns a card and only to an agent it leads, and a queued card is started only by its assignee, so it waits there until the owner or your lead assigns it), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked. A card that carries out something R5 named as hard to undo names that item in hardToUndo, by its number in R5's list from 1 (refused when R5 has no such item): the card is then high-risk, so even once its checks pass it waits on the owner's approval before done; its lead can change that later.",
     shape:
-      '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry heading"]}]}',
+      '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry heading"], "hardToUndo": 1 (optional)}]}',
     schema: CardsAnswerSchema,
     check: 'cards',
     dependsOn: ['O2', 'O7'],
@@ -320,8 +320,9 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 10,
     writes: ['execution', 'cards'],
-    ask: 'For each card of O9, the commands, tests or measures that prove it done. The worker cannot edit them; a reviewer grades their strength later.',
-    shape: '{"checks": [{"card": "C1", "checks": ["bun run test server/test/x.test.ts"]}]}',
+    ask: 'For each card of O9, the checks that prove it done, up to 20 a card, each 1 to 4000 characters. A command check ({"command": "..."}, or a plain string) is run by the hub when the card is moved to done: with sh, against a read-only copy of the project\'s files as they are at that moment (ignored files left out but the project\'s own node_modules copied in, and no git history, so a command that runs git fails), with no network and a 10 minute limit, so name commands that pass on exit 0 from those files alone (no install, no fetch, no git, no writes into the project). A human check ({"human": "..."}) is what the owner looks at: once every command passes, the card waits on the owner\'s approval before done. The checks are stored on the card, where the worker cannot edit them (only its lead or the owner can), and the card\'s exit test is written from them; a reviewer grades their strength later.',
+    shape:
+      '{"checks": [{"card": "C1", "checks": [{"command": "bun run test server/test/x.test.ts"}, {"human": "the board reads well on a phone"}]}]}',
     schema: AcceptanceAnswerSchema,
     check: 'acceptance',
     dependsOn: ['O9'],

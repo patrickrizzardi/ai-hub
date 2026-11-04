@@ -8,6 +8,7 @@ import type {
   LibraryChangeOperation,
   LibraryChangeStatus,
 } from '../../../shared/validation/LibraryChange';
+import { readableChangeFields } from '../../../shared/validation/LibraryChange';
 
 // A library change an agent proposed, waiting for or holding the owner's decision (migration 50;
 // shared/validation/LibraryChange.ts).
@@ -57,8 +58,21 @@ LibraryChange.init(
     kind: { type: DataTypes.TEXT, allowNull: false },
     operation: { type: DataTypes.TEXT, allowNull: false },
     targetId: { type: DataTypes.BIGINT, allowNull: true },
-    base: { type: DataTypes.JSONB, allowNull: true },
-    proposed: { type: DataTypes.JSONB, allowNull: false },
+    // Read without the hub tools retired since the change was made (Claude.ts retiredHubTools).
+    base: {
+      type: DataTypes.JSONB,
+      allowNull: true,
+      get(): LibraryChangeFields | null {
+        return readableChangeFields(this.getDataValue('base'));
+      },
+    },
+    proposed: {
+      type: DataTypes.JSONB,
+      allowNull: false,
+      get(): LibraryChangeFields {
+        return readableChangeFields(this.getDataValue('proposed'));
+      },
+    },
     changedFields: { type: DataTypes.ARRAY(DataTypes.TEXT), allowNull: false, defaultValue: [] },
     reason: { type: DataTypes.TEXT, allowNull: false },
     status: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'pending' },

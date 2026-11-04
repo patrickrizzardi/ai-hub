@@ -14,7 +14,10 @@ import { hubSettingSpecs } from './HubSettings';
  *                   chain (the target already delegates to the source), never forms a loop, and a
  *                   seat can have several delegate lines into it: several leaders.
  *                   Reach is the seat the line is drawn to and no further. backBrief is the
- *                   line's startup back brief switch, off by default; closingChecklist its closing
+ *                   line's back brief switch, off by default: on, a dispatch along it starts a
+ *                   read-only back brief session, unless it names the queued card that is the
+ *                   work, and the worker's accept of a card waits for its leader's answer
+ *                   (server/modules/board/backbrief.ts); closingChecklist its closing
  *                   checklist switch (the dispatched agent ends its closing reply with what it did
  *                   and did not do), on by default (migration 46).
  *  - consult line   a question line between two seats, in either direction; exempt from the

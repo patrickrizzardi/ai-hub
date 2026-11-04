@@ -1,6 +1,6 @@
+import type { BackbriefInput } from '../../../../shared/validation/Backbrief';
 import type {
   BlockedBy,
-  BoardPlanPageView,
   TaskCreate,
   TaskFields,
   TaskStatus,
@@ -48,8 +48,9 @@ export class HubToolError extends Error {
 // approve: true approves the back brief of a session in brief mode (sessions/hubOps.ts); text may
 // then be empty. Without it, a message to a session in brief mode is an addendum to its task.
 // A new agent with projectId null has no project: it runs in a scratch folder (sessions/dispatch.ts).
+// taskId: a queued card assigned to the agent, which is the work; null when there is none
 export type DispatchRequest =
-  | { agentId: number; projectId: number | null; text: string }
+  | { agentId: number; projectId: number | null; text: string; taskId: number | null }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
@@ -145,7 +146,8 @@ export interface DispatchTargetEntry {
   notReady: Array<{ projectId: number; name: string }>;
   // the seat's cap on running sessions of this agent; null is no cap
   maxRunning: number | null;
-  // the agent starts in brief mode and reports a back brief first
+  // the agent starts in brief mode and reports a back brief first, unless dispatched with the card
+  // that is its work (then its accept waits instead)
   backBrief: boolean;
 }
 
@@ -478,7 +480,9 @@ export interface HubOps {
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
   taskRead: (id: number) => Promise<AgentTaskDetail>;
-  taskAccept: (id: number) => Promise<TaskView>;
+  // starts the card with the worker's backbrief; the card comes back blocked when the accept waits
+  // on the worker's leader (board/backbrief.ts)
+  taskAccept: (id: number, brief: BackbriefInput) => Promise<TaskView>;
   taskMove: (request: {
     id: number;
     to: TaskStatus;
@@ -493,11 +497,6 @@ export interface HubOps {
     todos: TodoChanges;
   }) => Promise<{ task: TaskView; todos: Array<TaskTodoView> }>;
   taskCreate: (input: TaskCreate) => Promise<TaskView>;
-  planCreate: (input: {
-    title: string;
-    projectId?: number | null | undefined;
-    body?: string | undefined;
-  }) => Promise<BoardPlanPageView>;
   // records a lesson written by the caller's agent, pending (or parked past the plan's third)
   lessonRecord: (input: {
     class: string;
@@ -529,6 +528,7 @@ export interface HubOps {
   }) => Promise<PlanStep>;
   planDefer: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
   planRevisit: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
+  planAbandon: (request: { planSessionId: number; reason: string }) => Promise<PlanStep>;
   planStatus: (planSessionId: number) => Promise<PlanStep>;
   planList: () => Promise<Array<PlanSessionView>>;
   // the caller's session's watches; true when the watch was added or removed, false when it
@@ -571,7 +571,6 @@ export type OpsMadeElsewhere =
   | 'taskMove'
   | 'taskUpdate'
   | 'taskCreate'
-  | 'planCreate'
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
@@ -579,6 +578,7 @@ export type OpsMadeElsewhere =
   | 'planAnswer'
   | 'planDefer'
   | 'planRevisit'
+  | 'planAbandon'
   | 'planStatus'
   | 'planList'
   | 'taskWatch'
@@ -624,6 +624,16 @@ export const projectLines = (project: LibraryRef | null): Array<string> =>
 // What a list row adds for a project rule or runbook; nothing for a global item.
 export const projectTag = (project: LibraryRef | null): string =>
   project === null ? '' : `project ${project.name} (projectId ${project.id})`;
+
+// Text a sentence follows: it ends in one full stop. None is added after a full stop, ! or ? (with
+// any closing quote or bracket after it, as in `he said "stop."`), or after a colon, which opens
+// what follows.
+const SENTENCE_END = /(?:[.!?]["'”’)\]}»]*|:)$/;
+
+export const endSentence = (text: string): string => {
+  const trimmed = text.trim();
+  return SENTENCE_END.test(trimmed) ? trimmed : `${trimmed}.`;
+};
 
 // A thrown error as the agent reads it.
 // `after` is a line the refusal ends with, such as what the agent does next.

@@ -1,5 +1,12 @@
 import * as v from 'valibot';
 import type { HubToolName } from './Claude';
+import { TaskBackbriefSchema } from './Backbrief';
+import {
+  CheckRunSummarySchema,
+  CheckRunViewSchema,
+  TaskChecksSchema,
+  TaskCheckViewSchema,
+} from './Checks';
 
 /*
  * The task board (migrations 52 and 54; server/modules/board/). Cards (tasks) move through one fixed
@@ -12,10 +19,21 @@ import type { HubToolName } from './Claude';
  *   GET    /board?project=<id>|none     BoardView; no param is the global board, `none` only cards
  *                                       with no project
  *   GET    /board/waiting               TaskView[]: cards blocked on Patrick, newest statusChangedAt first
+ *   GET    /tasks/:id                   TaskDetailView: the card with its latest check run whole,
+ *                                       output tails included (lists carry the run without them),
+ *                                       and its latest backbrief
  *   GET    /tasks/:id/history           TaskEventView[], oldest first
  *   POST   /tasks                       TaskView; TaskCreateSchema
  *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`); `trigger`
- *                                       is text, cardDone, date or fileChange (TaskTriggerSchema)
+ *                                       is text, cardDone, date or fileChange (TaskTriggerSchema);
+ *                                       `checks` replaces the acceptance checks (`[]` removes
+ *                                       them). Refused (400) on a card that has checks, or gets
+ *                                       them in the same request: an `exitTest` (the hub writes it
+ *                                       from the checks; with `checks: []` the exitTest sent is
+ *                                       kept), and a `projectId`, `assignedAgentId` or `checks`
+ *                                       that leaves the assignee not attached to the card's
+ *                                       project. `highRiskReason` without `highRisk: true` is a
+ *                                       400 on any card
  *   POST   /tasks/:id/move              TaskView; TaskMoveSchema (carries `version`)
  *   POST   /tasks/:id/todos             TaskTodoView; TaskTodoCreateSchema
  *   PATCH  /todos/:id                   TaskTodoView; TaskTodoUpdateSchema
@@ -47,6 +65,22 @@ import type { HubToolName } from './Claude';
  * the main branch of the card's project workspace after the trigger was set (on the sweep). A
  * fileChange trigger needs the card to be in a project whose workspace is ready (400 otherwise),
  * and a card holding one refuses a projectId change that does not also set or clear the trigger.
+ *
+ * Acceptance checks (migration 66): an agent's move to done of a card with checks moves it to
+ * needsReview and starts the hub's run of them instead; the hub moves the card when the run ends
+ * (done, back to inProgress, or blocked on the owner for a human look or a high-risk card, whose
+ * approval with decision 'approved' moves it to done). A card view carries its checks and its latest
+ * run. The owner's own moves are not gated.
+ *
+ * Backbrief (migration 68): a worker accepts a card with a backbrief (Backbrief.ts), stored
+ * on the card. When its leader's delegate line has the back brief switch on, the card is high-risk
+ * or the ambiguity list is not empty, the accept waits: the hub moves the card to blocked on the
+ * leader (on 'patrick' when no seat leads the worker). Then a move to inProgress by a lead of the
+ * assignee, or the owner's (with decision 'approved' on a card blocked on 'patrick'), approves and
+ * hands the card to the worker's session (or, when none holds it any more, sends it to queued with
+ * a note); a move to cancelled cancels it; any other move by them rejects, needs a reason, and
+ * sends the card to queued whatever status it named. No other agent moves it out of blocked, and
+ * its assignee cannot edit it meanwhile.
  *
  * The plan record (migration 62): a plan has a level, a style and a rigor, a parent plan and the
  * plan it supersedes (each one of the user's plans, never itself, and never one that leads back to
@@ -217,6 +251,12 @@ export const TaskFieldsSchema = v.partial(
     dependsOn: DependsOnSchema,
     // null clears it; only a parked card has one set
     trigger: v.nullable(TaskTriggerSchema),
+    // the whole list, replacing it; [] removes them. Only a lead of the assignee, or the owner
+    checks: TaskChecksSchema,
+    // a passing run still waits on the owner's approval. Only a lead of the assignee, or the owner
+    highRisk: v.boolean(),
+    // why it is high-risk; only with highRisk true
+    highRiskReason: ShortTextSchema,
   }),
 );
 
@@ -538,12 +578,28 @@ export const TaskViewSchema = v.object({
   triggerFiredAt: v.nullable(v.string()),
   dependencyFlag: v.boolean(),
   dependsOn: v.array(v.number()),
+  highRisk: v.boolean(),
+  highRiskReason: v.nullable(v.string()),
+  // the acceptance checks, in order, and the latest run of the command checks, without its output
+  // (null: never run)
+  checks: v.array(TaskCheckViewSchema),
+  latestRun: v.nullable(CheckRunSummarySchema),
   version: v.number(),
   createdAt: v.string(),
   updatedAt: v.string(),
 });
 
 export type TaskView = v.InferOutput<typeof TaskViewSchema>;
+
+// One card as GET /tasks/:id answers it: the list's shape, with its latest run whole and its latest
+// backbrief (null: never accepted with one).
+export const TaskDetailViewSchema = v.object({
+  ...TaskViewSchema.entries,
+  latestRun: v.nullable(CheckRunViewSchema),
+  backbrief: v.nullable(TaskBackbriefSchema),
+});
+
+export type TaskDetailView = v.InferOutput<typeof TaskDetailViewSchema>;
 
 export const TaskTodoViewSchema = v.object({
   id: v.number(),

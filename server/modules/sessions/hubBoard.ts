@@ -1,9 +1,6 @@
 import * as v from 'valibot';
-import {
-  BoardPlanCreateSchema,
-  TaskCreateSchema,
-  TaskFieldsSchema,
-} from '../../../shared/validation/Board';
+import { BackbriefInputSchema } from '../../../shared/validation/Backbrief';
+import { TaskCreateSchema, TaskFieldsSchema } from '../../../shared/validation/Board';
 import type { TaskView } from '../../../shared/validation/Board';
 import { LessonRecordSchema, LessonReviewSchema } from '../../../shared/validation/Lesson';
 import Session from '../../database/models/Session';
@@ -11,7 +8,6 @@ import { readBoardAs, readTaskAs } from '../board/agentReads';
 import { BoardError } from '../board/errors';
 import { recordLesson, reviewableLessons, reviewLessonAsAgent } from '../board/lessons';
 import { acceptTask, moveTask } from '../board/moves';
-import { createPlan } from '../board/plans';
 import { createTask, updateTaskAsAgent } from '../board/tasks';
 import { applyDefaultWatch, heldCards, unwatchAs, watchAs } from '../board/watches';
 import { HubToolError } from '../claude/tools/contract';
@@ -104,7 +100,6 @@ export const boardOps = (
   | 'taskMove'
   | 'taskUpdate'
   | 'taskCreate'
-  | 'planCreate'
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
@@ -119,17 +114,19 @@ export const boardOps = (
       guarded(caller, 'mcp__hub__read_board', async () => readBoardAs(userId, agentId, filter)),
     taskRead: async (id) =>
       guarded(caller, 'mcp__hub__read_task', async () => readTaskAs(userId, agentId, id)),
-    taskAccept: async (id) =>
+    taskAccept: async (id, brief) =>
       // The default watch is added between the accept's commit and the telling of its change, so
       // the one telling reaches the dispatcher once, as it does a dispatcher that watched already.
       guarded(caller, 'mcp__hub__accept_task', async () =>
-        acceptTask(userId, actor, id, async (accepted) =>
-          defaultWatch(
-            userId,
-            async () => parentOf(userId, sessionId),
-            async () => Promise.resolve([accepted]),
-          ),
-        ),
+        acceptTask(userId, actor, id, {
+          brief: v.parse(BackbriefInputSchema, brief),
+          committed: async (accepted) =>
+            defaultWatch(
+              userId,
+              async () => parentOf(userId, sessionId),
+              async () => Promise.resolve([accepted]),
+            ),
+        }),
       ),
     taskMove: async ({ id, ...request }) =>
       guarded(caller, 'mcp__hub__move_task', async () => {
@@ -156,10 +153,6 @@ export const boardOps = (
     taskCreate: async (input) =>
       guarded(caller, 'mcp__hub__create_task', async () =>
         createTask(userId, actor, v.parse(TaskCreateSchema, input)),
-      ),
-    planCreate: async (input) =>
-      guarded(caller, 'mcp__hub__create_plan', async () =>
-        createPlan(userId, v.parse(BoardPlanCreateSchema, input)),
       ),
     lessonRecord: async (input) =>
       guarded(caller, 'mcp__hub__record_lesson', async () =>

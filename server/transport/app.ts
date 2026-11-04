@@ -2,6 +2,7 @@ import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
 import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { rerunInterrupted, watchCheckRuns } from '../modules/checks/runner';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { setLeadStarter } from '../modules/planning/wake';
 import { setFollowDispatched, setHubAttach } from '../modules/sessions/dispatch';
@@ -94,5 +95,12 @@ export const createApp = async (): Promise<YinzerFlow> => {
   watchSessions();
   // and the task board's watches and its end-of-task gate
   watchTaskBoard();
+  // and the acceptance check runs a move to done starts (modules/checks/runner.ts), the ones the
+  // last hub process left running first
+  watchCheckRuns();
+  const rerun = await rerunInterrupted();
+  if (rerun > 0) {
+    console.warn(`Running ${rerun} acceptance check run(s) the last hub process left open`);
+  }
   return app;
 };

@@ -220,9 +220,11 @@ const checkApproach = reading(ApproachAnswerSchema, async (ctx, answer) => {
 const checkCards = reading(CardsAnswerSchema, async (ctx, answer) => {
   const spikes = standing(SpikesAnswerSchema, ctx.answered['O7'])?.spikes ?? [];
   const marks = standing(ParkedAnswerSchema, ctx.answered['O2'])?.marks ?? [];
+  const hard = standing(HardToUndoAnswerSchema, ctx.answered['R5']);
   const why = cardsProblem(answer, {
     spikeKeys: spikes.map((spike) => spike.key),
     fired: marks.filter((mark) => mark.mark === 'fired').map((mark) => mark.entry),
+    hardToUndo: hard?.items?.length ?? 0,
   });
   if (why !== null) return why;
   const paths = answer.cards.flatMap((card) =>

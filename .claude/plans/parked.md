@@ -1925,10 +1925,10 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — The next edit to `useCanvasCamera.ts` or `OrgPage.tsx`'s camera cache, or a report
   of a chart not refitting after a view switch.
 
-## Phase 6 review notes: the in-flight quote link, and hub boilerplate read as typed words
+## Phase 6 review notes: the in-flight quote link
 
 - **What** — From the phase 6 code and security reviews, none a blocker. A plan row is written
-  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/sessions.ts`) finds the
+  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/lookups.ts`) finds the
   stored row on a later turn end; a crash or lost message mid-turn leaves it unlinked for good, and
   the select-then-write takes no lock (an owner edit to `intentSource` in between can pair a link with
   a non-quoted plan; one throw stops the loop; two overlapping turn ends write twice). The function
@@ -1936,25 +1936,22 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   `WAIT_TEXT` (`claude/tools/planning.ts`) and `WAIT_NAMES` (`planning/sessions.ts`) are one map
   twice. `plan-tools.test.ts`'s `eventually` repeats `until` and real-time polls. Untested:
   `forgetOpening`'s id guard, an interrupt- or resume-started turn quoting the owner, a non-lead
-  agent session as a first message's sender, and the `command` wait's wake. Hub messages built as a
-  hub block plus the sender's text (`backBriefMessage`, `consultMessage`, `approvalMessage` in
-  `hubMessage.ts`) are judged whole by `withoutHubMessage`, so the hub's boilerplate counts as the
-  sender's typed words (stored and in-flight alike); the fix strips the leading hub block and judges
-  the rest.
+  agent session as a first message's sender, and the `command` wait's wake.
 - **Why deferred** — The quote itself is checked against the hub's copy, so intent is never forged;
-  only the provenance link is lost. The boilerplate is the hub's own text and carries no authority a
-  planner could use against the owner. The delivery rule keeps notes out of fix rounds.
+  only the provenance link is lost. The delivery rule keeps notes out of fix rounds.
 - **Cost later** — An unlinked quoted plan breaks the board's "quoted needs a message id" reading for
   anything that later trusts it; the uuid join grows with every turn end.
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
-  `sessions/transcript.ts` or `hubMessage.ts`.
+  `planning/lookups.ts` `linkIntentMessages`.
 
 ## Two planning sessions filing at once can each start a lead session
 
 - **What** — `wakeLeads` (`server/modules/planning/wake.ts`) decides "the lead has no work session in
   the project" inside the filing's transaction, but the session row is created after commit by
-  `startSession`. Two planning sessions of one planner filing in the same window both start one.
+  `startLeadFor`. Two planning sessions of one planner filing in the same window both start one, and
+  so do two accepts that wait on the same lead's answer to their backbriefs
+  (`server/modules/board/backbrief.ts`, which wakes the lead the same way).
 - **Why deferred** — A duplicate start, not a loop: each needs a full routing sequence to reach a
   filing, inside the owner's own project; an in-flight guard (advisory lock per user, lead and
   project) is new locking across planning and dispatch for a case no run has hit.
@@ -2465,3 +2462,88 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
 - **Trigger** — (1) the first owner report of a lost ignored file; (2) a slow-read complaint or a
   profile of these tools; (3) the next change to either copy; (4)/(5) a repository with that many
   issues or checks; (6) that test failing once.
+
+## Acceptance check runs: review leftovers from execution slice 1
+
+- **What** — From the phase 2, 3 and 3b reviews of the hub-run acceptance checks
+  (`server/modules/board/checks.ts`, `server/modules/checks/`), none a blocker. (1) The owner's
+  approval of a card the hub blocked on them after a passing run (a human look or high risk) moves
+  it to done without naming the tree again, so files changed between the run and the approval are
+  not what was checked. (2) The two-run cap (`MAX_CONCURRENT_RUNS`) is global across users and the
+  waiting queue has no bound, and the snapshot and check sandboxes have no memory, PID or disk
+  limit, as an agent's own Bash call has none; the snapshot takes the project's size (its files and
+  its `node_modules`) under the workspaces' scratch root per running run, and is removed with a
+  synchronous delete that holds the hub's event loop for a large copy. (3) A card's dependents start
+  once it reaches needsReview under a `needsReview` dependency gate, while its checks may still
+  fail. (4) A run that finishes after its card left needsReview and came back by moves that start no
+  run (the owner moves it out, the worker moves it to needsReview) is still the card's latest, so it
+  settles the card on what it checked before. (5) `replaceChecks` writes up to 20 checks one
+  statement at a time. (6) No test covers the settle-failure retry in `checks/runner.ts`, the grant
+  holder's done from needsReview writing a note, `PATCH {checks: [], exitTest}` keeping the
+  exitTest, or the runner taking nothing before `rerunInterrupted` (`started`). (7) A card a
+  committed plan made skips the assignee-attached-to-project check (`board/checks.ts`
+  `setPlannedChecks` adds the checks after `board/tasks.ts` `assertRefs` passed a card with none). (8) A run keeps running its checks after
+  the owner detaches the assignee from the project. (9) A multi-line check is flattened onto one line
+  in the history line that names it.
+- **Why deferred** — The owner is the only user and every agent is his; (1) is his own decision on a
+  card he looks at, (2) needs a worker already acting against its owner or a project far past any
+  run so far, (3) is how the configured gate reads today, (4) needs an owner move in the middle of a
+  run, (5) is 20 rows at most, (6) covers fallbacks reached only by a failed database write or a
+  boot race, (7) and (8) need the owner to plan or detach against his own card, and (9) is
+  presentation. Each fix is new machinery (a tree check at approval, per-user queues and cgroup
+  limits, a background delete, a gate that waits on a run, a run id on the move, a bulk upsert, a
+  check at commit, a cancel on detach) for no case seen.
+- **Cost later** — (1) A card approved on files nobody checked; (2) one user's runs starving
+  another's, a check exhausting the container's memory, PIDs or disk, a large delete stalling every
+  request for its length; (3) dependents started on work that fails its checks; (4) a card moved by
+  a run that checked an earlier state; (5) a slower checks edit; (6) a regression in a fallback
+  found only when it fires; (7) a planned card whose checks run in a project its assignee cannot
+  work in; (8) a result recorded for a project the agent no longer has; (9) a history line harder to
+  read. Fixes: re-name the tree at approval and send it back on a change; per-user caps, bwrap
+  under a cgroup and a rename-then-background delete like `projects/workspace.ts` `dropScratch`; a
+  gate that counts a running card below needsReview; tie settling to the move that started the run;
+  one `bulkCreate` with `updateOnDuplicate`; one test each; the attachment check in the commit; a
+  detach that ends the card's running run; a history line that quotes the check whole.
+- **Trigger** — A second real user, a check run seen exhausting the container or stalling the hub, a
+  dependent seen starting on a card whose checks then failed, the first owner move into needsReview
+  that skips the gate, a profile showing `replaceChecks`, a change to the runner's settle-failure
+  path, the PATCH exitTest path or the boot order, a planned card refused at its first done for its
+  project, or any deploy beyond the local compose stack.
+
+## The board's file-trigger git reads run in the hub process, and two snapshot nits
+
+- **What** — `mainTip` and `changedPaths` (`server/modules/git/git.ts`) `lstat` the workspace's
+  `.git`, then spawn git in the hub process unsandboxed; a worker that swaps `.git` for a symlink in
+  that window points the read at another repository the hub can read (`/app/.git`), turning its own
+  board's file-change triggers into a weak oracle on whether paths changed there, with git parsing
+  worker-crafted objects in the hub process. The header's "a symlink cannot send a read to another
+  repository" holds only without the race. Also: the check snapshot's stderr (up to 4000 chars,
+  worker-shaped file names) reaches the hub log with control characters intact
+  (`server/modules/checks/snapshot.ts`), and that file's claim that attributes are inert is too
+  strong (`text`, `eol`, `working-tree-encoding`, `ident` still apply in `add` and `checkout-index`;
+  the copy matches a checkout of the recorded tree, so the proof holds).
+- **Why deferred** — Nothing executes and no secret leaves (fsmonitor and hooks overridden, no ext
+  diff or textconv, no transport, no token in the environment); the snapshot nits spoof log lines
+  at most. The fix is moving two read paths onto the snapshot's bwrap recipe, outside the checks
+  slice.
+- **Cost later** — A file-trigger read can be pointed at a hub repository; log lines can be forged.
+- **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers, or the
+  first log-reading tool that trusts hub log lines.
+
+## Backbrief: the first-accept hold ends on any card, and one lock order is not universal
+
+- **What** — A `taskId` session's hold (`sessions.awaitsAccept`, `server/modules/board/briefMode.ts`
+  `endAcceptHold`) ends on an approved or logged accept of any card, not the card it was dispatched
+  for, so a session dispatched for card A that accepts card B gets work mode back before A was
+  briefed (it still can't move A without accepting it). And the card-then-session lock order holds
+  only for the first card: `setStatus` locks the session mid-transaction and `applySideEffects` may
+  then lock dependents, so an accept by that session on one of those dependents can deadlock
+  (Postgres aborts one with 40P01; the session stays locked, it never frees). The comment at
+  `moves.ts` `oneWaitAtATime` overstates the guarantee.
+- **Why deferred** — The first matches the plan's wording and is narrow (the leader is usually the
+  dispatcher on the same switched line, so B waits too); the second costs availability, never the
+  gate, and needs a dependency between two cards one session accepts at once.
+- **Cost later** — A worker on a switched line starts unrelated work before its dispatched card is
+  briefed; a rare 500 on an accept, retried.
+- **Trigger** — The owner wanting the hold tied to the dispatched card, or a 40P01 seen on an
+  accept or a backbrief answer.

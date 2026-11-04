@@ -66,12 +66,14 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   mcp__hub__read_task: {
     category: 'board',
     label: 'Board Read Task',
-    description: 'Reads one card whole: its dependencies, checklist, notes and history',
+    description:
+      'Reads one card whole: its checks, latest backbrief, dependencies, checklist, notes and history',
   },
   mcp__hub__accept_task: {
     category: 'board',
     label: 'Board Accept Task',
-    description: 'Starts a queued card assigned to the agent',
+    description:
+      'Starts a queued card assigned to the agent with its backbrief, which may wait for its leader',
   },
   mcp__hub__move_task: {
     category: 'board',
@@ -87,11 +89,6 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'board',
     label: 'Board Create Task',
     description: 'Adds a card to the backlog',
-  },
-  mcp__hub__create_plan: {
-    category: 'board',
-    label: 'Board Create Plan',
-    description: 'Adds a plan that groups cards',
   },
   mcp__hub__record_lesson: {
     category: 'board',
@@ -122,6 +119,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'planning',
     label: 'Plan Revisit',
     description: 'Reopens an earlier planning answer and the answers built on it',
+  },
+  mcp__hub__plan_abandon: {
+    category: 'planning',
+    label: 'Plan Abandon',
+    description:
+      'Ends a planning session without committing it, cancelling its open card and empty plan',
   },
   mcp__hub__plan_status: {
     category: 'planning',

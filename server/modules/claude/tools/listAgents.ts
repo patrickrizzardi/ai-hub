@@ -24,7 +24,11 @@ const entryText = (entry: DispatchTargetEntry): string => {
     ...(entry.notReady.length === 0
       ? []
       : [`not ready, so dispatch_agent refuses them: ${projectsText(entry.notReady)}`]),
-    ...(entry.backBrief ? ['it sends a back brief for your approval before it starts'] : []),
+    ...(entry.backBrief
+      ? [
+          'it sends a back brief for your approval before it starts (for a card named with taskId, its accept carries the backbrief instead)',
+        ]
+      : []),
     ...(entry.maxRunning === null ? [] : [`at most ${entry.maxRunning} of it run at once`]),
   ];
   const described = entry.description === null ? '' : `${entry.description}; `;

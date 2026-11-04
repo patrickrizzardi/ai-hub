@@ -12,6 +12,7 @@ import {
   AcceptanceAnswerSchema,
   ApproachAnswerSchema,
   CardsAnswerSchema,
+  checkText,
   commitProblem,
   DEFAULT_TRIGGERS,
   dependencyOrder,
@@ -23,8 +24,10 @@ import {
   spikesNeeded,
   SpikesAnswerSchema,
   SupportAnswerSchema,
+  typedCheck,
 } from '../../../shared/planning/rapid';
 import type {
+  AcceptanceCheck,
   CardPlan,
   CommandAnswer,
   OverlapAnswer,
@@ -34,10 +37,12 @@ import type {
 } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
+import type { TaskCheckInput } from '../../../shared/validation/Checks';
 import type { LeadWake, PlanOutcome } from '../../../shared/validation/PlanSession';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
+import { setPlannedChecks } from '../board/checks';
 import { fileForLead, fileForOwner } from '../board/moves';
 import { insertPlan, writePlan } from '../board/plans';
 import { insertTask, linkPlannedTask } from '../board/tasks';
@@ -73,7 +78,7 @@ import type { Filing } from './wake';
  *    reopened with why instead. Then it is held while a plan O1 called finishFirst is neither done
  *    nor cancelled. A hold writes nothing: a rapid session that is open with every question answered
  *    is held by definition, and the owner finishing a plan it holds on wakes its run with a message
- *    naming the planning session (sessions.ts heldPlanners, sessions/boardWake.ts), not with a plan
+ *    naming the planning session (lookups.ts heldPlanners, sessions/boardWake.ts), not with a plan
  *    watch, so no card change in that plan wakes it and nothing is left behind once the session
  *    commits. The held plans are read with a share lock: the owner's edit that finishes one waits
  *    for this write to commit (board/plans.ts writePlan locks the row for update), so it finds the
@@ -83,7 +88,10 @@ import type { Filing } from './wake';
  *    assigns a card, and only to an agent it leads (board/permission.ts assertMayAssign), so an
  *    agent cannot hand itself work, and a plan's own confirmations cover its intent, overlap and
  *    stop rules, not who does the work; the reply names those cards, and the owner or the
- *    caller's lead assigns them), with its acceptance checks as the exit test (a spike's: its exit questions),
+ *    caller's lead assigns them), with its acceptance checks (board/checks.ts setPlannedChecks: the
+ *    rows the hub runs and the worker cannot edit, and the exitTest the hub renders from them; a
+ *    spike's exitTest is its exit questions, with no checks) and its high-risk mark when it carries
+ *    out an R5 item (O9 hardToUndo),
  *    its dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
  *    one answer line per exit question); cards that wait on nothing are queued together and the rest
  *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
@@ -115,7 +123,7 @@ const intentOf = (answered: Answered): StoredIntent =>
 // The plan record's intent fields, from R3: quoted with its message, or approved. A quote found in
 // the message the running turn started with has no stored row yet, so the link is left empty then
 // and filled once the CLI has stored it: here if it already has, else when the turn ends
-// (sessions.ts linkIntentMessages).
+// (lookups.ts linkIntentMessages).
 const intentFieldsOf = async (
   userId: number,
   intent: StoredIntent,
@@ -156,9 +164,13 @@ const callsText = (answer: OverlapAnswer): string =>
     ),
   ].join('\n');
 
+// How the notes of a card a session files for confirmation open, for whoever reads the card. The
+// hub records which session filed a card in tasks.planSessionId, never from these words.
+const filedNotes = (sessionId: number): string => `Planning session ${sessionId}`;
+
 const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'): string =>
   [
-    `Planning session ${sessionId}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made calls on them. The calls are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say.`,
+    `${filedNotes(sessionId)}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made calls on them. The calls are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say.`,
     '',
     by === 'lead'
       ? 'To confirm the calls, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the overlap question again with your reason, and the hub ends the card cancelled.'
@@ -177,12 +189,17 @@ const fileForLeader = async (
   const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
   const leads = await leadsOf(caller.userId, caller.agentId);
   const confirmBy = leads.length === 0 ? 'patrick' : 'lead';
-  const task = await insertTask(write, actor, {
-    title: clipped(filing.title),
-    notes: filing.notes(confirmBy),
-    projectId: filing.plan?.projectId ?? (await runProject(ctx)),
-    ...(filing.plan === null ? {} : { planId: filing.plan.id }),
-  });
+  const task = await insertTask(
+    write,
+    actor,
+    {
+      title: clipped(filing.title),
+      notes: filing.notes(confirmBy),
+      projectId: filing.plan?.projectId ?? (await runProject(ctx)),
+      ...(filing.plan === null ? {} : { planId: filing.plan.id }),
+    },
+    { planSessionId: ctx.session.id },
+  );
   await ctx.bump({ status: 'awaiting' });
   if (confirmBy === 'patrick') {
     await fileForOwner(write, actor, task, filing.reason);
@@ -200,7 +217,7 @@ const fileForLeader = async (
     kind: 'task',
     id: task.id,
   });
-  const woken = await wakeLeads(ctx, leads, { id: task.id, projectId: task.projectId });
+  const woken = await wakeLeads(write, caller, leads, { id: task.id, projectId: task.projectId });
   // a start that fails after the commit amends what the caller is told
   const told: Extract<PlanOutcome, { kind: 'awaiting' }> = {
     kind: 'awaiting',
@@ -257,7 +274,7 @@ const stopRulesText = (rules: ReadonlyArray<string>): string =>
 
 const commandNotes = (sessionId: number, plan: BoardPlan | null, by: 'lead' | 'patrick'): string =>
   [
-    `Planning session ${sessionId}${plan === null ? '' : `, writing plan #${plan.id} "${plan.title}"`}, proposes stop rules for its plan and waits on your answer. The rules are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say. Stop rules are set by the leader, so a confirmed proposal becomes the plan's stop rules with you recorded as their source.`,
+    `${filedNotes(sessionId)}${plan === null ? '' : `, writing plan #${plan.id} "${plan.title}"`}, proposes stop rules for its plan and waits on your answer. The rules are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say. Stop rules are set by the leader, so a confirmed proposal becomes the plan's stop rules with you recorded as their source.`,
     '',
     by === 'lead'
       ? 'To confirm the stop rules, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the stop rules again with your reason, and the hub ends the card cancelled.'
@@ -439,7 +456,10 @@ const executionOf = (
           `${card.key} (card #${created.cards.get(card.key) ?? '?'}): ${card.title}, owner agent #${card.owner}. ${card.outcome}`,
           ...(deps.length === 0 ? [] : [`  depends on ${deps.join('; ')}`]),
           ...(waits.length === 0 ? [] : [`  waits on ${waits.join(', ')}`]),
-          `  done when: ${acceptance.join('; ')}`,
+          ...(card.hardToUndo === undefined
+            ? []
+            : [`  high-risk: carries out R5 item ${card.hardToUndo}`]),
+          `  done when: ${acceptance.map(checkText).join('; ')}`,
         ].join('\n');
       }),
       'none',
@@ -483,9 +503,12 @@ interface CardInput {
   title: string;
   notes: string;
   owner: number;
-  exitTest: string;
+  // a spike's exit questions; a card's exitTest is the hub's rendering of its checks instead
+  exitTest: string | null;
   steps: ReadonlyArray<string>;
   dependsOn: ReadonlyArray<number>;
+  // a card's acceptance checks and why it is high-risk (null: it is not); none for a spike
+  planned: { checks: ReadonlyArray<TaskCheckInput>; highRiskReason: string | null } | null;
 }
 
 // Creates one card of the plan, with its dependencies and steps.
@@ -506,8 +529,9 @@ const createCard = async (ctx: FinishContext, plan: BoardPlan, input: CardInput)
     projectId: plan.projectId,
     planId: plan.id,
     assignedAgentId: own ? null : input.owner,
-    exitTest: input.exitTest,
+    ...(input.exitTest === null ? {} : { exitTest: input.exitTest }),
   });
+  if (input.planned !== null) await setPlannedChecks(write, actor, task, input.planned);
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
   return task;
@@ -527,12 +551,28 @@ const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
   exitTest: spike.exitQuestions.join('\n'),
   steps: spike.exitQuestions.map((question) => `Answer: ${question}`),
   dependsOn: [],
+  planned: null,
 });
+
+// Why a card is high-risk: the R5 item it carries out, in R5's words.
+const riskOf = (answered: Answered, card: CardPlan): string | null => {
+  if (card.hardToUndo === undefined) return null;
+  const item = v.parse(HardToUndoAnswerSchema, answered['R5']).items?.[card.hardToUndo - 1];
+  return `Carries out R5 item ${card.hardToUndo}, hard to undo${item === undefined ? '' : `: ${item.what} (${item.kind})`}`;
+};
 
 const cardInput = (
   plan: BoardPlan,
   card: CardPlan,
-  { acceptance, created }: { acceptance: ReadonlyArray<string>; created: Created },
+  {
+    acceptance,
+    created,
+    highRiskReason,
+  }: {
+    acceptance: ReadonlyArray<AcceptanceCheck>;
+    created: Created;
+    highRiskReason: string | null;
+  },
 ): CardInput => {
   const deps = card.dependsOn ?? [];
   const waits = card.waitsOn ?? [];
@@ -561,10 +601,10 @@ const cardInput = (
       (card.fromParked ?? []).length === 0
         ? null
         : `**Takes on parked entries**:\n${bulleted(card.fromParked ?? [], '')}`,
-      `**Acceptance checks** (set by the plan; changing them needs the leader):\n${bulleted(acceptance, '')}`,
     ]),
     owner: card.owner,
-    exitTest: acceptance.join('\n'),
+    exitTest: null,
+    planned: { checks: acceptance.map(typedCheck), highRiskReason },
     steps: CARD_STEPS,
     dependsOn: [
       ...waits.map((key) => createdId(created.spikes, key, card.key)),
@@ -639,7 +679,11 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
   }
   for (const card of dependencyOrder(cards)) {
     const acceptance = checks.find((entry) => entry.card === card.key)?.checks ?? [];
-    const task = await createCard(ctx, plan, cardInput(plan, card, { acceptance, created }));
+    const task = await createCard(
+      ctx,
+      plan,
+      cardInput(plan, card, { acceptance, created, highRiskReason: riskOf(answered, card) }),
+    );
     created.cards.set(card.key, task.id);
     if (card.owner === caller.agentId) created.unassigned.push(task.id);
   }
