@@ -115,12 +115,15 @@ describe('parseProxyRequest', () => {
   });
 
   // Bug caught: a folded or malformed header line passed on, which an upstream may read as a
-  // second request or header (request smuggling through the proxy).
+  // second request or header (request smuggling through the proxy); a `Host :` with a space before
+  // its colon, which an upstream may take for Host though the proxy's hop-header filter does not,
+  // forwarded beside the checked one.
   test.each([
     ['folded', head('GET http://example.com/ HTTP/1.1', 'X-A: 1', ' continued')],
     ['no colon', head('GET http://example.com/ HTTP/1.1', 'Not a header')],
     ['bare line feed', head('GET http://example.com/ HTTP/1.1', 'X-A: 1\nHost: 127.0.0.1')],
     ['empty name', head('CONNECT example.com:443 HTTP/1.1', ': x')],
+    ['spaced', head('GET http://example.com/ HTTP/1.1', 'Host : 127.0.0.1')],
   ])('a %s header is refused', (_, text) => {
     expect(parseProxyRequest(text)).toEqual({ kind: 'bad', reason: 'A malformed header line' });
   });

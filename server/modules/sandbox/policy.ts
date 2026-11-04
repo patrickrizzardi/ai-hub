@@ -16,6 +16,10 @@ import { isIP } from 'node:net';
  * could turn one into a private name), and no localhost name. A trailing dot is allowed and
  * ignored.
  *
+ * Only the web's ports are reachable (EGRESS_PORTS: 443 and 80), for CONNECT and plain HTTP alike:
+ * both end as a raw pipe once the upstream answers, so any other port would carry ssh, SMTP or a
+ * database's protocol as easily as HTTP.
+ *
  * Every resolved address must be public, or the request is refused: one private address among
  * several public ones refuses it, and so does a name that resolves to nothing. Refused:
  *  - IPv4: 0/8 (this network, the unspecified address), 10/8, 172.16/12, 192.168/16 (private),
@@ -167,6 +171,13 @@ export const classifyAddress = (address: string, local: ReadonlySet<string>): Ad
   const groups = parseV6(address);
   return groups === null ? 'invalid' : classifyV6(groups, local);
 };
+
+// The ports a request may go to on a public host: HTTPS and HTTP, and nothing else.
+export const EGRESS_PORTS: ReadonlySet<number> = new Set([443, 80]);
+
+// Why a port is refused, or null when a request may go to it.
+export const portRefusal = (port: number): string | null =>
+  EGRESS_PORTS.has(port) ? null : `port ${port} is not one of ${[...EGRESS_PORTS].join(', ')}`;
 
 const LABEL = /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/;
 // a last label browsers and inet_aton read as a number: decimal, octal (leading 0) or 0x hex

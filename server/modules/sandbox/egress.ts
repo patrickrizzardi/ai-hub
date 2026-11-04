@@ -5,7 +5,7 @@ import type { Server, Socket } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import type { EgressNetwork } from './bwrap';
-import { canonicalAddress, chooseDestination, hostRefusal } from './policy';
+import { canonicalAddress, chooseDestination, hostRefusal, portRefusal } from './policy';
 import { HEAD_MAX_BYTES, parseProxyRequest } from './proxyRequest';
 
 /*
@@ -14,10 +14,11 @@ import { HEAD_MAX_BYTES, parseProxyRequest } from './proxyRequest';
  * one way out is the unix sockets this module listens on, in the launch's own directory, which
  * the sandbox binds in read-only. They are served here, in the hub process and its network:
  *  - proxy.sock: an HTTP proxy, CONNECT for HTTPS and absolute-form requests for plain HTTP
- *    (proxyRequest.ts). It resolves the name itself, asks policy.ts whether every address is
- *    public, and connects to the exact address it checked. A refusal answers 403 with the reason
- *    in the body and a line in the hub's log naming the host and port, so a tool that fails shows
- *    why instead of hanging. A redirect a public host answers with is the client's next request
+ *    (proxyRequest.ts), to ports 443 and 80 only (policy.ts EGRESS_PORTS). It resolves the name
+ *    itself, asks policy.ts whether every address is public, and connects to the exact address it
+ *    checked. A refusal answers 403 with the reason in the body and a line in the hub's log naming
+ *    the host and port (JSON-quoted, since the agent wrote them), so a tool that fails shows why
+ *    instead of hanging. A redirect a public host answers with is the client's next request
  *    and meets the same check;
  *  - svc-<n>.sock: a raw pipe to one service the caller allowed for this launch, dialled by its
  *    host name, resolved again on every connection, so a service container that comes back on a
@@ -260,14 +261,17 @@ const serveProxy = (client: Socket, deps: ProxyDeps): void => {
       return;
     }
     const where = `${request.host}:${request.port}`;
+    // quoted for the log: the target is the agent's, and a line break or an escape in it would
+    // forge or hide hub log lines
+    const logged = JSON.stringify(where);
     const refuse = (reason: string): void => {
-      console.warn(`Sandbox egress refused ${where}: ${reason}`);
+      console.warn(`Sandbox egress refused ${logged}: ${reason}`);
       answer(client, 403, `${where} is refused: ${reason}`);
     };
-    // a name that is not one is refused before anything is asked of the resolver
-    const nameRefusal = hostRefusal(request.host);
-    if (nameRefusal !== null) {
-      refuse(nameRefusal);
+    // a port or a name that is not allowed is refused before anything is asked of the resolver
+    const earlyRefusal = portRefusal(request.port) ?? hostRefusal(request.host);
+    if (earlyRefusal !== null) {
+      refuse(earlyRefusal);
       return;
     }
     const rest = head.subarray(end + 4);
@@ -290,7 +294,7 @@ const serveProxy = (client: Socket, deps: ProxyDeps): void => {
           refuse(detail);
           return;
         }
-        console.warn(`Sandbox egress could not reach ${where} (${failure})`);
+        console.warn(`Sandbox egress could not reach ${logged} (${failure})`);
         if (failure === 'timeout') answer(client, 504, `${where} did not answer in time`);
         else answer(client, 502, `${where} could not be reached`);
       },

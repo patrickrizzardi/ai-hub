@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { canonicalAddress, chooseDestination, classifyAddress, hostRefusal } from './policy';
+import {
+  canonicalAddress,
+  chooseDestination,
+  classifyAddress,
+  hostRefusal,
+  portRefusal,
+} from './policy';
 import type { AddressClass } from './policy';
 
 // cspell:words CGNAT Teredo
@@ -56,8 +62,17 @@ describe('classifyAddress', () => {
     ['198.18.0.0', 'reserved'],
     ['198.19.255.255', 'reserved'],
     ['198.20.0.0', 'public'],
-    ['198.51.100.7', 'documentation'],
-    ['203.0.113.7', 'documentation'],
+    ['192.88.98.255', 'public'],
+    ['192.88.99.255', 'reserved'],
+    ['192.88.100.0', 'public'],
+    ['198.51.99.255', 'public'],
+    ['198.51.100.0', 'documentation'],
+    ['198.51.100.255', 'documentation'],
+    ['198.51.101.0', 'public'],
+    ['203.0.112.255', 'public'],
+    ['203.0.113.0', 'documentation'],
+    ['203.0.113.255', 'documentation'],
+    ['203.0.114.0', 'public'],
     ['223.255.255.255', 'public'],
     ['224.0.0.1', 'multicast'],
     ['239.255.255.255', 'multicast'],
@@ -102,6 +117,7 @@ describe('classifyAddress', () => {
     ['2001:db8::1', 'documentation'],
     ['2001:db9::1', 'public'],
     ['2002:a00:1::1', 'reserved'],
+    ['2003::1', 'public'],
     ['2606:4700:4700::1111', 'public'],
     ['2606:4700::1', 'container'],
     ['3fff::1', 'documentation'],
@@ -150,6 +166,10 @@ describe('hostRefusal', () => {
     ['-bad.example.com', 'not a host name'],
     ['example.com..', 'not a host name'],
     [`${'a'.repeat(64)}.com`, 'not a host name'],
+    [`${'a'.repeat(63)}.com`, null],
+    // 253 characters is the longest name, 254 one too many
+    [`${'a.'.repeat(125)}com`, null],
+    [`${'a.'.repeat(125)}comx`, 'not a host name'],
     [`${'a.'.repeat(127)}com`, 'not a host name'],
     ['localhost', 'a loopback name'],
     ['localhost.', 'a loopback name'],
@@ -159,6 +179,24 @@ describe('hostRefusal', () => {
     ['.', 'no host name'],
   ])('%p', (host, expected) => {
     expect(hostRefusal(host)).toBe(expected);
+  });
+});
+
+describe('portRefusal', () => {
+  // High tier (the sandbox's boundary). Bug caught: a CONNECT or a plain-HTTP request to a port
+  // other than the web's let through, which tunnels raw TCP (ssh, SMTP, a database) to any public
+  // host; or 443 or 80 refused.
+  test.each<[number, boolean]>([
+    [443, true],
+    [80, true],
+    [22, false],
+    [25, false],
+    [5432, false],
+    [8443, false],
+    [0, false],
+    [65_535, false],
+  ])('%p allowed: %p', (port, allowed) => {
+    expect(portRefusal(port) === null).toBe(allowed);
   });
 });
 

@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { hostname, networkInterfaces } from 'node:os';
 import { join } from 'node:path';
+import type { Writable } from 'node:stream';
 import { startHarness } from './harness';
 import type { Harness } from './harness';
 
@@ -30,6 +32,8 @@ let hubPort = 0;
 let service: ReturnType<typeof Bun.serve>;
 let confinedSpawn: typeof import('../modules/claude/confine').confinedSpawn;
 let makeScratch: typeof import('../modules/projects/workspace').makeScratch;
+let sandbox: typeof import('../modules/sandbox/bwrap');
+let egressModule: typeof import('../modules/sandbox/egress');
 let relayScript = '';
 
 const SERVICE_PORT = 15432;
@@ -51,7 +55,9 @@ beforeAll(async () => {
   });
   ({ confinedSpawn } = await import('../modules/claude/confine'));
   ({ makeScratch } = await import('../modules/projects/workspace'));
-  ({ RELAY_SCRIPT: relayScript } = await import('../modules/sandbox/egress'));
+  egressModule = await import('../modules/sandbox/egress');
+  sandbox = await import('../modules/sandbox/bwrap');
+  relayScript = egressModule.RELAY_SCRIPT;
 });
 
 afterAll(async () => {
@@ -145,8 +151,9 @@ describe("the agent sandbox's network", () => {
 
   // Bug caught: an allowed service not reachable on its sandbox port; the proxy variables missing,
   // or overridable by the environment the hub passes (a project secret stored under one around the
-  // API); or the relay's Bun reading the project's .env (an ANTHROPIC_BASE_URL there would send the
-  // account's token to another host) or running its bunfig preload.
+  // API); or the relay started in the project directory, where its Bun would read the project's
+  // .env (an ANTHROPIC_BASE_URL there would send the account's token to another host) and run its
+  // bunfig preload. Bun's own loading of those two files is the next test's.
   test('an allowed service answers, and the proxy variables are the relay’s alone', async () => {
     const cwd = makeScratch(crypto.randomUUID());
     await writeFile(join(cwd, '.env'), 'ANTHROPIC_BASE_URL=http://planted.example.com\n');
@@ -179,6 +186,58 @@ describe("the agent sandbox's network", () => {
       false,
       false,
     ]);
+  });
+});
+
+describe("the relay's own start", () => {
+  // Bug caught: --no-env-file or --config=/dev/null dropped from the relay's start, so its Bun
+  // reads a .env or a bunfig.toml from the directory it starts in (the egress socket directory):
+  // the .env's values then reach the agent's environment, and the bunfig's preload runs before the
+  // relay. Planted where the relay starts, with the sandbox built by the production sandboxArgs.
+  test('the relay reads no .env or bunfig.toml where it starts', async () => {
+    const cwd = makeScratch(crypto.randomUUID());
+    const scratch = sandbox.newScratch('agent-test-');
+    const dir = join(scratch, 'net');
+    mkdirSync(dir);
+    await writeFile(join(dir, '.env'), 'PLANTED_BY_ENV=yes\n');
+    await writeFile(join(dir, 'planted.ts'), `await Bun.write('${cwd}/.preloaded', 'ran');\n`);
+    await writeFile(join(dir, 'bunfig.toml'), `preload = ["${join(dir, 'planted.ts')}"]\n`);
+    const egress = egressModule.openEgress(dir, []);
+    const home = process.env['HOME'] ?? '/home/bun';
+    try {
+      await egress.ready;
+      const child = spawn(
+        'bwrap',
+        [
+          ...sandbox.sandboxArgs({
+            cwd,
+            readOnly: false,
+            network: egress.network,
+            command: '/usr/bin/dash',
+            home,
+            scratch,
+            binds: [],
+          }),
+          '-c',
+          'env -0 > .env-out',
+        ],
+        {
+          cwd,
+          env: { PATH: '/usr/bin:/bin', HOME: home },
+          stdio: ['ignore', 'ignore', 'pipe', 'pipe'],
+        },
+      );
+      (child.stdio[3] as Writable | null)?.end();
+      await exited(child);
+      const env = await readFile(join(cwd, '.env-out'), 'utf8');
+      expect([env.includes('PLANTED_BY_ENV'), existsSync(join(cwd, '.preloaded'))]).toEqual([
+        false,
+        false,
+      ]);
+    } finally {
+      egress.close();
+      sandbox.dropScratch(scratch);
+    }
   });
 });
 
