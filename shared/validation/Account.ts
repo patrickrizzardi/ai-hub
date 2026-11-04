@@ -5,7 +5,7 @@ import { objectMessage, SecretNameSchema, SecretViewSchema, TokenValueSchema } f
 
 /*
  * A Claude account a user's sessions run on. `name` is what the owner calls it ("Claude · Work"),
- * unique per user. Exactly one of a user's accounts is the default (isDefault, migration 69): the
+ * unique per user. Exactly one of a user's accounts is the default (isDefault, migration 67): the
  * account every project without its own runs on. `secretId` is its token in the secrets store
  * (Secret.ts, kind 'model'), null until the owner adds one: such an account exists but no session
  * can start on it.

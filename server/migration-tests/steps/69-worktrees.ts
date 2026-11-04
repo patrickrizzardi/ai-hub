@@ -4,7 +4,7 @@ import { newAccount, newAgent, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 71 (worktrees, projects.gitApproval, hubSettings.worktreeIdleDays, and git library
+ * Migration 69 (worktrees, projects.gitApproval, hubSettings.worktreeIdleDays, and git library
  * change requests), over a user with a project, a session and a pending rule request, and a second
  * user with a project of their own. High tier (migration; data integrity on a path that removes
  * folders and runs approved pushes): the constraints here are what keep a worktree on its own
@@ -212,8 +212,8 @@ const step: Step = {
       `SELECT count(*)::int AS "n" FROM "worktrees" WHERE "status" IN ('active', 'needsAttention')`,
     );
     expect(live).toBeGreaterThan(0);
-    expect(await errorOf(db.migrate('71-worktrees', 'down'))).toBe(
-      `Cannot roll back migration 71: ${live} ${live === 1 ? 'worktree is' : 'worktrees are'} still live (active or needsAttention). ` +
+    expect(await errorOf(db.migrate('69-worktrees', 'down'))).toBe(
+      `Cannot roll back migration 69: ${live} ${live === 1 ? 'worktree is' : 'worktrees are'} still live (active or needsAttention). ` +
         'Remove them with worktree_remove or DELETE /api/v1/worktrees/:id first, then roll back again, and only then deploy the older code.',
     );
     // the owner removes them, as the refusal asks, so the down can run
