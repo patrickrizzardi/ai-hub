@@ -559,7 +559,9 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 
 - **What** — `server/modules/services/definitions/postgres.ts`, `mysql.ts` and `dragonfly.ts` each
   write `withAdmin` nearly line for line, and Postgres's and MySQL's `exposedValues` differ only in
-  the URL's scheme and MySQL's TLS parameter.
+  the URL's scheme and MySQL's TLS parameter. The wall-clock deadline every copy needs is already
+  one shared helper (`definition.ts adminDeadline`); each copy still sets its own lock and statement
+  timeouts in its own dialect.
 - **Why deferred** — Three copies read plainly, and the right shared shape (which options vary,
   which client) shows only with a fourth service to compare against.
 - **Cost later** — A fix to one connection's timeouts or TLS made in one copy and missed in the
@@ -581,6 +583,57 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   patch that refuses the first database (the variables carry it), drops the named ones with
   `dropDatabases` before the rows go, and answers what it dropped.
 - **Trigger** — Phase 4 builds the EditAttachment board's database list.
+
+## Every launch of a session-scoped project lists its server's databases
+
+- **What** — A launch of a project with a session-scoped attachment runs the sweep of ended
+  sessions' copies (`server/modules/services/runtimeEnv.ts sweepSessionDatabases`) inside the
+  launch, under the project's lock: per session-scoped attachment one admin connection that lists
+  every database on the server, one query for the project's live sessions, and a drop only when a
+  copy is dead. Each admin connection is bounded (`definition.ts ADMIN_WORK_MS`), so it cannot hang a
+  launch.
+- **Why deferred** — The sweep's correctness rests on the project's lock that launches take their
+  leases under (the server's list is read before the sessions); a sweep moved off the launch would
+  take that same lock and only move the wait to the next launch, and nobody has measured the cost
+  yet: one list of a server with tens of databases is milliseconds.
+- **Cost later** — With many sessions or a slow server, every turn of that project starts later by
+  the sweep's time. The fix is to sweep at most once per interval per project (a timestamp in
+  process memory), or on a session's retire and move instead of on every launch.
+- **Trigger** — A measured launch where the sweep takes more than 500 ms, or a project with more
+  than 200 session copies on one server.
+
+## Shared MySQL's log lines and refusals name other projects' databases
+
+- **What** — On the shared MySQL server, a few texts name what belongs to another project of the
+  same user: the start hook's log line for a broken attachment (its project id and service), the
+  attach preview's and the attach's refusal of a colliding or leftover database (the other database's
+  name), and the settings guards' refusals (the projects attaching a service). All stay within one
+  owner's hub today.
+- **Why deferred** — The hub has one owner (see "Auth is a stub"): every project and every database
+  named is that owner's own, so nothing crosses a trust boundary yet, and what a refusal may say
+  about another user's project is a decision for the multi-user work.
+- **Cost later** — Once a second user shares the MySQL server, a refusal or a log line would tell
+  one user the names of another's databases and projects. The fix is a refusal that says only
+  "another project's database" for a project of another user, and log lines that name ids, not
+  names.
+- **Trigger** — The real-auth work of "Auth is a stub", or a second user on one hub.
+
+## A lease that expires mid-turn leaves the sandbox's routes up
+
+- **What** — A turn's routes into the sandbox (`server/modules/claude/turnAccess.ts`,
+  `sandbox/egress.ts`) stay up for the whole turn. If the turn's lease on an instance ever expires
+  (the keeper takes it again at the next beat, `keeper.ts hold`) and the instance is stopped and its
+  port handed to a new instance meanwhile, the route would reach that other instance until the turn
+  ends.
+- **Why deferred** — The lease is now beaten from the moment it is taken and taken again when found
+  expired, so the window needs an event loop stalled past the lease's 90 s and an idle stop, a
+  removal and a new instance on the same port inside it; a port is only handed out again after a
+  removal, and a removal is refused under a lease. Defence in depth, not a reachable path today.
+- **Cost later** — An agent could reach another project's instance on a reused port with the wrong
+  password, which the server refuses, but the connection itself crosses projects. The fix is a lease
+  expiry event that tears the turn's routes down (or the turn) when a lease could not be taken again.
+- **Trigger** — Any lease-expiry event observed in a log (`had expired; taking it again`), or a
+  change that hands a port out again without a removal.
 
 ## An acceptance check gets no services, and a consultant gets them read-write
 

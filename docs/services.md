@@ -85,18 +85,25 @@ below, and the terminal when it exists. The shared helper `projectRuntimeEnv(pro
 calls `ensureRunning` for everything the project attaches and returns its resolved service values
 (`server/modules/services/runtimeEnv.ts`); the project's typed secrets come from the secrets store
 beside it. The consumer decides what host and port a value resolves to: inside the sandbox it is
-`127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's published address. A
+`127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's published address.
+A launch with no session (a terminal) of a project with a session-scoped attachment is refused
+with the code `sessionScopeNeedsSession`, since there is no session to make the copies for. A
 sandbox port is chosen per launch: each instance gets the port its service usually listens on
 (5432, 3306, 6379) unless an earlier one in the same launch took it, then the lowest free port from
 1024, never the proxy's 3128. It also returns the sandbox's routes, each accepted only when its
 target is the services host and a port in the instance port range, the passwords for the redactor,
-and the leases, which the caller heartbeats and releases. No caller builds its own copy of this
-logic. An agent's turn calls it as it starts, only when the project attaches something (a project
+and the leases, which it beats from the moment it takes them until the caller releases them, so a
+start that pulls an image for minutes keeps them; a lease found expired at a beat is taken again.
+No caller builds its own copy of this logic. An agent's turn calls it as it starts, only when the project attaches something (a project
 with none launches as it did before services), puts the variables beside the project's typed
 secrets (a name both hold is a bug, since attaching refuses it, and fails the turn), hands the
 routes to the sandbox, adds the passwords and every value holding one (a URL, scrubbed whole under
-its own name) to the turn's redactor, beats the leases every 30 seconds against their 90-second
-life, and releases them when the turn ends, however it ends. A hub-run CLI with no project (the
+its own name) to the turn's redactor, has the leases beaten every 30 seconds against their 90-second
+life, and releases them when the turn ends, however it ends. Stop while the turn waits for its
+services to start ends the wait at once: the leases go, the turn is recorded as stopped (not as an
+error), and the start goes on for anyone else waiting on it, arming the idle timer when it finishes
+with no lease. A variable whose name is reserved now (a name a later reserved list took) is left out
+of the launch and logged, as a typed secret's is. A hub-run CLI with no project (the
 relevance picker, the token check and meter) and an acceptance check (no network, a fixed
 environment) get no services.
 
@@ -146,7 +153,17 @@ three rules:
 - **A name nobody owns is refused, not adopted.** On the shared MySQL server, attaching a database
   name that already exists there and that no live attachment owns is refused. Such a database is
   what a deleted project leaves behind, and provisioning over it would hand its data to the new
-  project.
+  project. The one exception is the project's own: a database whose only grantee is this project's
+  own user (`hub_p<id>`) is what a crash between an attach's provisioning and its rows left, and the
+  project's next attach takes it back.
+- **One attachment's failure is its own.** The hook provisions each attachment on its own. One whose
+  password will not open with the hub's key, or whose user the service refuses, is recorded on the
+  attachment (`failure`, scrubbed, shown with it and logged), and the start goes on: the instance
+  runs and serves every other attachment, so one project's broken attachment never stops a shared
+  server for the others, and removing it (which needs the server) still works. A launch of the
+  broken project tries it once more and, when it fails again, fails with the code
+  `attachmentBroken` naming the attachment and why; the agent does not run. Other projects'
+  launches are unaffected.
 - **Two runs of the hook at once are safe.** The hook runs on every start, and starts of two
   instances, a restart's re-run and an attach can overlap, so creating a user or a database that
   another run is creating at the same moment ends with the user or database made once, never an
@@ -170,12 +187,17 @@ carries, and the hub looks it up on every launch; such a variable is an attachme
 listed read-only beside the typed secrets (GET /api/v1/secrets/service-variables). A variable name is
 unique in a project across typed secrets and every attachment's variables. The resolved password is
 registered with the redactor like any held value, under its variable's name. An attachment cannot be removed while a session that leases it is
-running. Removing one drops its databases and its user, after a confirmation that lists the
+running. Attaching, editing and removing hold a lease of their own on the instance while they work,
+so its idle timer cannot stop it under their statements, and every statement the hub sends a service
+as its admin has a deadline (a 5-second wait for a lock, 30 seconds for the whole connection), so a
+client holding a table lock cannot make a removal, and the project's launches queued behind it,
+hang. Removing one drops its databases and its user, after a confirmation that lists the
 databases; an attachment owns its environment variables, so they go with it. The variable names
 default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
 (Dragonfly's to `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`), and the owner can rename them. A
-project's delete removes its attachments first, the same way, and is refused while a session holds
-one.
+project's delete checks its worktrees first, then removes its attachments, the same way, and any
+instance of its own that nothing attaches; it is refused, with nothing dropped, while a session holds
+one, and refused again if any attachment or instance of the project is still there.
 
 ## The sandbox's network
 
