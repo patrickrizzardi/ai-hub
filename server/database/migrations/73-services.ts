@@ -32,13 +32,23 @@ import { sequelize } from '../models';
  * /api/v1/service-instances/:id/stop), then roll back.
  *
  * When it runs, the down drops every table, and with them what the services daemon cannot rebuild:
- *  - each instance's row, and so its containerKey. Its container and its data volume stay in the
- *    daemon, named `hub-svc-<service>-<containerKey>` and `hub-svc-<service>-<containerKey>-data`
+ *  - each instance's row, and so its containerKey. Its container and its data volume, once the
+ *    instance has started (an instance never started has neither), stay in the daemon, named
+ *    `hub-svc-<service>-<containerKey>` and `hub-svc-<service>-<containerKey>-data`
  *    (server/modules/services/containers.ts), but a later up gives new rows new keys, so the hub
- *    never finds them again. The down prints every volume name it leaves. To get one back after a
- *    later up, set the new row's key to the old one before its first start (UPDATE
- *    "serviceInstances" SET "containerKey" = '<the old key>' WHERE "id" = <the new row>); to free
- *    the disk, remove the volume in services-host (docker volume rm <name>);
+ *    never finds them again. Once the tables are dropped, the down prints each row's service,
+ *    version, port, container and volume. It runs inside the rollback's transaction, so the list
+ *    says what is left if the rollback commits; a rollback that fails leaves the rows in place.
+ *
+ *    To get an instance's data back after a later up, in services-host (the daemon's socket is
+ *    /sock/docker.sock there): first remove the old container, `docker -H unix:///sock/docker.sock
+ *    rm hub-svc-<service>-<old key>`. Its volume survives, and the container must go, since a start
+ *    reuses a container that exists (with its old port and image) and only creates one when there is
+ *    none. Then take a row of the same service and version that has never started (the port it was
+ *    given is free) and give it the old key (UPDATE "serviceInstances" SET "containerKey" = '<the
+ *    old key>' WHERE "id" = <that row>); its next start creates a fresh container over the existing
+ *    volume. To free the disk instead, remove the container, then the volume (`docker -H
+ *    unix:///sock/docker.sock volume rm <name>`), which the daemon refuses while a container uses it;
  *  - the owner's service settings (which services are on, their allowed versions) and the idle
  *    timeout, which a later up starts again from the defaults.
  */
@@ -123,17 +133,21 @@ export const down = async (transaction: Transaction): Promise<void> => {
         'Stop them with POST /api/v1/service-instances/:id/stop first, then roll back again, and only then deploy the older code.',
     );
   }
-  const left = await sequelize.query<{ volume: string }>(
-    `SELECT 'hub-svc-' || "service" || '-' || "containerKey" || '-data' AS "volume"
+  const left = await sequelize.query<{ line: string }>(
+    `SELECT "service" || ' ' || "version" || ', port ' || "port" || ': container hub-svc-'
+            || "service" || '-' || "containerKey" || ', volume hub-svc-' || "service" || '-'
+            || "containerKey" || '-data' AS "line"
        FROM "serviceInstances" ORDER BY "id"`,
     { type: QueryTypes.SELECT, transaction },
   );
-  if (left.length > 0) {
-    console.warn(
-      `Migration 73 down: the services daemon keeps these data volumes, which no instance row names any more: ${left.map(({ volume }) => volume).join(', ')}`,
-    );
-  }
   await run(transaction, `DROP TABLE "serviceInstances"`);
   await run(transaction, `DROP TABLE "serviceSettings"`);
   await run(transaction, `DROP TABLE "servicesSettings"`);
+  // after the drops, so a drop that fails prints nothing; the commit comes after this function,
+  // so the warning says what is left if it commits
+  if (left.length > 0) {
+    console.warn(
+      `Migration 73 down: if this rollback commits, the services daemon keeps any of these that exist, which no instance row names any more (the migration's header says how to recover or remove them):\n${left.map(({ line }) => `  ${line}`).join('\n')}`,
+    );
+  }
 };
