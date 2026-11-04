@@ -1,0 +1,54 @@
+/*
+ * Spike prototype, not wired into the hub. The in-sandbox half of an agent's network: the first
+ * process bwrap starts. It listens on the sandbox's own loopback, one port per unix socket the
+ * hub's egress proxy (egress-proxy.ts) serves in the bound directory, starts the real command with
+ * HTTPS_PROXY and friends pointing at the proxy port, passes its signals on, and exits with it.
+ * It holds no privilege and no policy: killing it only cuts the agent's own network.
+ *
+ * Usage: bun sandbox-relay.ts <dir> <proxyPort> [<svcPort> ...] -- <command> [args ...]
+ *   proxyPort  -> <dir>/proxy.sock
+ *   svcPort[i] -> <dir>/svc-<i>.sock   (the agent connects to 127.0.0.1:<svcPort>)
+ */
+import { spawn } from 'node:child_process';
+import net from 'node:net';
+import { join } from 'node:path';
+
+const argv = process.argv.slice(2);
+const split = argv.indexOf('--');
+const [dir, proxyPort, ...svcPorts] = argv.slice(0, split);
+const [command, ...args] = argv.slice(split + 1);
+if (!dir || !proxyPort || split < 0 || !command) throw new Error('usage: see header');
+
+const relay = (port: number, socket: string): Promise<void> =>
+  new Promise((ready) => {
+    net
+      .createServer((client) => {
+        const out = net.connect({ path: socket });
+        client.pipe(out).pipe(client);
+        out.on('error', () => client.destroy());
+        client.on('error', () => out.destroy());
+      })
+      .listen({ host: '127.0.0.1', port }, ready);
+  });
+
+await Promise.all([
+  relay(Number(proxyPort), join(dir, 'proxy.sock')),
+  ...svcPorts.map((p, i) => relay(Number(p), join(dir, `svc-${i}.sock`))),
+]);
+
+const proxyUrl = `http://127.0.0.1:${proxyPort}`;
+const child = spawn(command, args, {
+  // descriptor 3 carries the CLI's OAuth token (claude/confine.ts) and must reach it unread
+  stdio: ['inherit', 'inherit', 'inherit', 3],
+  env: {
+    ...process.env,
+    HTTPS_PROXY: proxyUrl,
+    HTTP_PROXY: proxyUrl,
+    https_proxy: proxyUrl,
+    http_proxy: proxyUrl,
+    NO_PROXY: 'localhost,127.0.0.1,::1',
+    no_proxy: 'localhost,127.0.0.1,::1',
+  },
+});
+for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => child.kill(sig));
+child.on('exit', (code, signal) => process.exit(code ?? (signal ? 128 : 1)));
