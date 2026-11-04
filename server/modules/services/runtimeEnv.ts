@@ -35,7 +35,9 @@ import { allocateSandboxPorts, checkRoute } from './sandboxPorts';
  * reserved now (a name a later reserved list took, shared/validation/Secret.ts) is left out and
  * logged, as the typed secrets' are. The leases are beaten from the moment they are taken until
  * release (keeper.ts hold), so a start that takes minutes keeps them; release is the caller's, when
- * the launch ends, and a failure or an abort (options.signal) on the way releases them itself.
+ * the launch ends, and a failure or an abort (options.signal) on the way releases them itself. An
+ * abort ends every wait at once (for the project's lock, the starts, a broken attachment's retry, a
+ * session's copies, the sweep), and one that comes before the leases are taken takes none.
  * An attachment whose last provisioning failed (attachmentProvision.ts) is tried once more, and
  * fails the launch with its reason when it fails again (attachmentBroken). A session-scoped
  * attachment needs a session (sessionScopeNeedsSession, for a terminal). A session keeps its copies
@@ -223,11 +225,12 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
     });
 
   // What a launch leaves behind: each attachment's lastUsedAt, pushed, and the ended sessions'
-  // copies dropped (a failure there is logged; the launch goes on).
+  // copies dropped (a failure there is logged; the launch goes on). An abort ends the wait for the
+  // sweep, which takes the project's lock, and leaves the sweep to run.
   const afterLaunch = async (
     projectId: number,
     rows: ReadonlyArray<Loaded>,
-    signal: AbortSignal | undefined,
+    signal: AbortSignal,
   ): Promise<void> => {
     if (rows.length === 0) return;
     await ServiceAttachment.update(
@@ -236,10 +239,12 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
     );
     await publish(await loadProject(projectId));
     if (!rows.some(({ attachment }) => attachment.scope === 'session')) return;
-    signal?.throwIfAborted();
-    await sweepSessionDatabases(projectId).catch((error: unknown) => {
-      console.error(`Sweeping project ${projectId}'s ended sessions' databases failed`, error);
-    });
+    await untilAborted(
+      signal,
+      sweepSessionDatabases(projectId).catch((error: unknown) => {
+        console.error(`Sweeping project ${projectId}'s ended sessions' databases failed`, error);
+      }),
+    );
   };
 
   const projectRuntimeEnv = async (
@@ -247,9 +252,15 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
     { consumer, sessionId, signal }: RuntimeEnvOptions,
   ): Promise<RuntimeEnv> => {
     const holder = holderOf(projectId, sessionId === null ? consumer : `session:${sessionId}`);
-    // the leases are taken, and beaten from here on, under the lock a removal takes too
-    const { rows, held } = await withProject(projectId, async () => {
+    const stop = signal ?? new AbortController().signal;
+    // the leases are taken, and beaten from here on, under the lock a removal takes too; an abort
+    // while the lock is held elsewhere (an edit, a detach, a project's delete, each of which can
+    // start an instance under it) ends the wait at once, and the lock's work, when it runs, takes
+    // nothing, or gives back what it took
+    const taking = withProject(projectId, async () => {
+      stop.throwIfAborted();
       const loaded = await loadProject(projectId);
+      stop.throwIfAborted();
       return {
         rows: loaded,
         held: instances.holdLeases(
@@ -258,15 +269,24 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         ),
       };
     });
+    const { rows, held } = await untilAborted(stop, taking).catch((error: unknown) => {
+      if (stop.aborted)
+        taking.then(
+          ({ held: late }) => late.release(),
+          () => undefined,
+        );
+      throw error;
+    });
     try {
-      // only the wait is cut short by an abort: the start goes on for any other waiter
+      // only the waits are cut short by an abort: a start goes on for any other waiter, and a
+      // provisioning left running ends within its admin deadline
       const started = await untilAborted(
-        signal ?? new AbortController().signal,
+        stop,
         Promise.all(
           rows.map(async ({ attachment }) => instances.ensureRunning(attachment.instanceId)),
         ),
       );
-      await refuseBroken(ctx, rows);
+      await untilAborted(stop, refuseBroken(ctx, rows));
       const ports =
         consumer === 'sandbox'
           ? allocateSandboxPorts(
@@ -288,8 +308,7 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         const password = await passwordOf(ctx, loaded);
         const names = databasesFor(loaded, sessionId);
         if (attachment.scope === 'session') {
-          signal?.throwIfAborted();
-          await provisionSession(loaded, [...names.values()], password);
+          await untilAborted(stop, provisionSession(loaded, [...names.values()], password));
         }
         const sandboxPort = ports.get(attachment.instanceId);
         if (consumer === 'sandbox' && sandboxPort !== undefined) {
@@ -309,7 +328,8 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
         secretsForRedaction.push(...resolved.redaction);
         notes.set(attachment.id, definition.notes(attachment.version));
       }
-      await afterLaunch(projectId, rows, signal);
+      await afterLaunch(projectId, rows, stop);
+      stop.throwIfAborted();
       return { env, secretsForRedaction, routes, notes, release: held.release };
     } catch (error) {
       held.release();
