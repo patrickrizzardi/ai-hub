@@ -86,6 +86,8 @@ const PLANTED: ReadonlyArray<string> = [
   'NODE_OPTIONS',
   'LC_ALL',
   'MALLOC_ARENA_MAX',
+  'OTEL_EXPORTER_OTLP_ENDPOINT',
+  'CCR_PLANTED',
 ];
 
 // What the stand-in wrote: its environment as name to value, and the token it read.
@@ -197,16 +199,24 @@ describe("what reaches the agent's sandbox", () => {
   // or prefix (the loader's, the C runtime's, the CLI's) reaching bwrap and the agent, the token in
   // the environment where any shell command reads it, or not on the descriptor the CLI reads it
   // from; and a project with no service attachments still taking the services path (a call to the
-  // services daemon, a service variable), which would make every launch wait on a daemon that may
-  // be down.
+  // services daemon, a load of its attachments, a service variable), which would make every launch
+  // wait on a daemon that may be down.
   test("a session in a project gets that project's secrets, and its token only on the descriptor", async () => {
     const daemonCalls = fake.calls.length;
+    const { default: ServiceAttachment } = await import('../database/models/ServiceAttachment');
+    const loads = spyOn(ServiceAttachment, 'findAll');
     // the planted rows cover the exact list and every prefix
     expect(PLANTED.filter((name) => RESERVED_ENV_NAMES.includes(name))).toHaveLength(1);
     expect(
       RESERVED_ENV_PREFIXES.filter((prefix) => !PLANTED.some((name) => name.startsWith(prefix))),
     ).toEqual([]);
-    await turnIn(world.parent, world.storefront);
+    try {
+      await turnIn(world.parent, world.storefront);
+    } finally {
+      loads.mockRestore();
+    }
+    // the one count says it has none, and nothing of the services module is loaded
+    expect(loads).toHaveBeenCalledTimes(0);
     const { env, token } = await launched(world.storefront);
     expect(PLANTED.filter((name) => env.has(name))).toEqual([]);
     expect([env.get('STAGING_API_KEY'), env.get('DEPLOY_KEY')]).toEqual([
@@ -349,6 +359,13 @@ describe("a project's services in the agent's sandbox", () => {
       },
     );
     shop.instanceId = Number(made.json.instance.id);
+    await h.api(world.user, 'POST', '/api/v1/secrets', {
+      kind: 'project',
+      projectId: shop.id,
+      envName: 'SHOP_API_KEY',
+      name: 'Shop API key',
+      value: 'shop-key-0123456789',
+    });
     shop.cwd = (await Project.findByPk(shop.id))?.workspacePath ?? '';
     shop.session = crypto.randomUUID();
     shop.holder = `project:${shop.id}:session:${shop.session}`;
@@ -398,6 +415,22 @@ describe("a project's services in the agent's sandbox", () => {
     }
   };
 
+  // High tier (which value wins). Bug caught: a variable a typed secret and a service both define
+  // (attaching and saving a secret refuse it, so one here is a bug) given silently to the agent with
+  // one of the two values, rather than failing the turn.
+  test('a variable both a typed secret and a service define fails the launch', async () => {
+    const { accessOf, NO_SERVICES } = await import('../modules/claude/turnAccess');
+    const { NO_REDACTION } = await import('../modules/secrets/redact');
+    expect(() =>
+      accessOf('token', {
+        secrets: { DB_HOST: 'typed', KEPT: 'k' },
+        services: { ...NO_SERVICES, env: { DB_HOST: '127.0.0.1' } },
+        hub: {},
+        redactor: NO_REDACTION,
+      }),
+    ).toThrow('share the names DB_HOST');
+  });
+
   // High tier (the sandbox's boundary, what an agent connects to, a generated password). Bug
   // caught: the variables resolved for a process in the hub (the services host and the published
   // port) instead of the sandbox's 127.0.0.1 port; the variables given without their route, so the
@@ -422,10 +455,16 @@ describe("a project's services in the agent's sandbox", () => {
     const { env } = await launched(shop.cwd);
     const password = env.get('DB_PASSWORD') ?? '';
     expect(password.length).toBeGreaterThan(16);
-    expect([env.get('DB_HOST'), env.get('DB_PORT'), env.get('DATABASE_URL')]).toEqual([
+    expect([
+      env.get('DB_HOST'),
+      env.get('DB_PORT'),
+      env.get('DATABASE_URL'),
+      env.get('SHOP_API_KEY'),
+    ]).toEqual([
       '127.0.0.1',
       '5432',
       `postgres://hub_p${shop.id}:${password}@127.0.0.1:5432/shop`,
+      'shop-key-0123456789',
     ]);
     expect((await readFile(join(shop.cwd, '.agent-net'), 'utf8')).trim().split('\n')).toEqual([
       'service=service answered 0',

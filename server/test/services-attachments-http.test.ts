@@ -133,7 +133,8 @@ describe('attaching through the routes', () => {
 
 describe('the variables on the Secrets page', () => {
   // Medium tier. Bug caught: a service variable missing from the project's variables, one offered as
-  // a typed secret to edit, or the generated password's secret listed among the typed ones.
+  // a typed secret to edit, the generated password's secret listed among the typed ones, or a typed
+  // secret taking a service variable's name by a save or by an import.
   test('lists service variables apart and never the service secret', async () => {
     const project = await h.newProject(owner, 'Notes');
     const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
@@ -166,6 +167,28 @@ describe('the variables on the Secrets page', () => {
       value: 'redis://x',
     });
     expect(taken.status).toBe(409);
+    // and by import: the item is refused, the rest of the import goes on
+    const imported = await h.api(owner, 'POST', '/api/v1/secrets/import', {
+      projectId: project,
+      items: [
+        { envName: 'REDIS_HOST', value: 'x', name: 'Redis host', policy: 'create' },
+        { envName: 'NOTES_KEY', value: 'n-123', name: 'Notes key', policy: 'create' },
+      ],
+    });
+    expect(
+      imported.json.results.map((row: { envName: string; status: string; reason?: string }) => [
+        row.envName,
+        row.status,
+        row.reason ?? null,
+      ]),
+    ).toEqual([
+      [
+        'REDIS_HOST',
+        'rejected',
+        "A service attachment's variable has this name; rename it on the project's Credentials tab, or pick another name",
+      ],
+      ['NOTES_KEY', 'created', null],
+    ]);
   });
 
   // High tier (the generated password stays the attachment's). Bug caught: the typed-secret routes

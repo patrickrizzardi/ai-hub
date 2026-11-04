@@ -100,6 +100,28 @@ describe('Postgres provisioning', () => {
     ]);
   });
 
+  // High tier (the sweep's and the leftover check's SQL). Bug caught: a listing that answers no
+  // databases, or not the ones the server holds, so the sweep never finds an ended session's copy
+  // and the leftover check passes anything. (The drop is proven by scripts/services-smoke.ts: a
+  // DROP DATABASE waits for a checkpoint, which under the suite's parallel load runs past a test's
+  // second.)
+  test('lists the databases the server holds', async () => {
+    const user = scratchName();
+    const grant: ProjectGrant = {
+      user,
+      password: generatePassword(),
+      databases: [user],
+      reserved: [],
+    };
+    await postgres.provision(admin(), grant);
+    const listed = await postgres.listDatabases(admin());
+    expect([
+      listed.includes(user),
+      listed.includes('postgres'),
+      listed.includes(`${user}_x`),
+    ]).toEqual([true, true, false]);
+  });
+
   // High tier (a secret reaching a log). Bug caught: the project's password sent to the server as
   // a plain literal, which the server writes into its log with any statement that fails, and the
   // hub copies the log's last lines into the row, the push and the error body; the stored verifier

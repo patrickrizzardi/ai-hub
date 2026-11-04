@@ -699,6 +699,32 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     expect(onlyContainer().status).toBe('exited');
   });
 
+  // High tier (a removal is all or nothing). Bug caught: an instance removed while a lease holds it
+  // (its data deleted under a running session), or one whose daemon refused the removal losing its
+  // row anyway (a container and volume nothing tracks, and its port handed out again).
+  test('remove is refused under a lease, and keeps the row when the daemon refuses', async () => {
+    const instances = make();
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const lease = instances.acquireLease(instance.id, 'session-a');
+    const held = await errorOf(instances.remove(instance.id, async () => Promise.resolve()));
+    lease.release();
+    fake.behaviour.fail = { path: /^\/volumes\//, status: 500, message: 'volume is in use' };
+    const refused = await errorOf(instances.remove(instance.id, async () => Promise.resolve()));
+    fake.behaviour.fail = null;
+    expect([
+      (held as Error).message,
+      refused instanceof Error,
+      await modules.model.count({ where: { id: instance.id } }),
+    ]).toEqual([
+      'A running session holds this instance; remove it once the session has ended',
+      true,
+      1,
+    ]);
+    await instances.remove(instance.id, async () => Promise.resolve());
+    expect(await modules.model.count({ where: { id: instance.id } })).toBe(0);
+  });
+
   // High tier (a lease held through a long wait). Bug caught: a launch's lease beaten only once its
   // start returns, so a start longer than the lease's 90 s (an image pull) lets it expire and the
   // idle timer stop the database under the agent; and a lease found expired at a beat left expired

@@ -1453,6 +1453,7 @@ describe("a turn's services", () => {
       expect([view.state, view.leases, view.idleStopAt !== null]).toEqual(['running', 0, true]);
     } finally {
       fake.behaviour.health = 'healthy';
+      for (const container of fake.containers.values()) container.health = 'healthy';
       onStartup = null;
     }
   });

@@ -8,7 +8,6 @@ import {
   spyOn,
   test,
 } from 'bun:test';
-import type { ServicesErrorCode } from '../../shared/validation/ServiceAttachment';
 import type { Attachments } from '../modules/services/attachments';
 import { createDaemon } from '../modules/services/daemon';
 import type { Instances } from '../modules/services/instances';
@@ -71,7 +70,7 @@ const world = (): World => {
   return { servers, instances, attachments, runtime: m.runtime.createRuntimeEnv(attachments) };
 };
 
-const codeOf = async (work: Promise<unknown>): Promise<ServicesErrorCode | string | null> =>
+const codeOf = async (work: Promise<unknown>): Promise<string | null> =>
   work.then(
     () => null,
     (error: unknown) =>
@@ -235,12 +234,9 @@ describe('attaching', () => {
     ]);
   });
 
-  // High tier (the refusals the AttachErrors board shows, each with its own code). Bug caught: an
-  // attach accepted on a switched-off service or a version not allowed, twice for one project, with
-  // a name the service refuses, with a name that overlaps another project's on the shared server
-  // (its scratch grant would reach it), over a database a deleted project left (its data handed
-  // over), with a variable a typed secret or another attachment has, or with a reserved one.
-  test('refuses each name it cannot take, with its code', async () => {
+  // What the refusal cases attach against: shop on the shared MySQL (with a database there no
+  // attachment owns), a typed secret DB_PASSWORD on blog, and Dragonfly switched off.
+  const refusalWorld = async (): Promise<World> => {
     const w = world();
     const mysqlShop = await w.attachments.attach(user, shop, {
       service: 'mysql',
@@ -263,73 +259,99 @@ describe('attaching', () => {
       value: 'typed-value-123',
     });
     await m.settings.updateServiceSettings('dragonfly', { enabled: false });
-    const cases: Array<[string, number, Record<string, unknown>, ServicesErrorCode]> = [
-      ['switched off', blog, { service: 'dragonfly' }, 'serviceDisabled'],
-      ['version not allowed', blog, { service: 'postgres', version: '17' }, 'versionNotAllowed'],
-      ['twice', shop, { service: 'mysql' }, 'alreadyAttached'],
-      ['bad name', blog, { service: 'postgres', databases: ['Bad-Name'] }, 'databaseNameInvalid'],
-      [
-        'system schema',
-        blog,
-        { service: 'mysql', databases: ['performance'] },
-        'databaseNameInvalid',
-      ],
-      [
-        'too long for a session',
-        blog,
-        { service: 'mysql', databases: ['a'.repeat(19)], scope: 'session' },
-        'databaseNameInvalid',
-      ],
-      [
-        'another project, equal',
-        blog,
-        { service: 'mysql', databases: ['shop'] },
-        'databaseNameCollides',
-      ],
-      [
-        'another project, extends',
-        blog,
-        { service: 'mysql', databases: ['shop_test'] },
-        'databaseNameCollides',
-      ],
-      [
-        'leftover',
-        blog,
-        { service: 'mysql', databases: ['orphan'], env: { password: 'X_PW' } },
-        'databaseNameLeftover',
-      ],
-      [
-        'reaches a leftover',
-        blog,
-        { service: 'mysql', databases: ['orphan_x'], env: { password: 'X_PW' } },
-        'databaseNameLeftover',
-      ],
-      ['typed secret', blog, { service: 'postgres' }, 'envNameSecret'],
-      [
-        'another attachment',
-        shop,
-        { service: 'postgres', env: { host: 'MY_HOST' } },
-        'envNameAttachment',
-      ],
-      [
-        'reserved',
-        blog,
-        { service: 'postgres', env: { url: 'HTTPS_PROXY', password: 'PG_PW' } },
-        'envNameReserved',
-      ],
-      [
-        'given twice',
-        blog,
-        { service: 'postgres', env: { url: 'PG_X', host: 'PG_X', password: 'PG_PW' } },
-        'envNameInvalid',
-      ],
-    ];
-    const got: Array<[string, unknown]> = [];
-    for (const [name, project, input] of cases) {
-      got.push([name, await codeOf(w.attachments.attach(user, project, input))]);
-    }
-    expect(got).toEqual(cases.map(([name, , , code]) => [name, code]));
-    // the field the dialog shows the refusal under
+    return w;
+  };
+
+  // High tier (the refusals the AttachErrors board shows, each with its own code). Bug caught: an
+  // attach accepted on a switched-off service or a version not allowed, twice for one project, with
+  // a name the service refuses (or whose session copy it would, at each service's length limit),
+  // two names of its own that overlap, a name that overlaps another project's on the shared server
+  // (its scratch grant would reach it), over a database a deleted project left (its data handed
+  // over), with a variable a typed secret or another attachment has, or with a reserved one.
+  test.each([
+    ['switched off', 'blog', { service: 'dragonfly' }, 'serviceDisabled'],
+    ['version not allowed', 'blog', { service: 'postgres', version: '17' }, 'versionNotAllowed'],
+    ['twice', 'shop', { service: 'mysql' }, 'alreadyAttached'],
+    ['bad name', 'blog', { service: 'postgres', databases: ['Bad-Name'] }, 'databaseNameInvalid'],
+    [
+      'system schema',
+      'blog',
+      { service: 'mysql', databases: ['performance'] },
+      'databaseNameInvalid',
+    ],
+    [
+      'too long for a MySQL session',
+      'blog',
+      { service: 'mysql', databases: ['a'.repeat(19)], scope: 'session' },
+      'databaseNameInvalid',
+    ],
+    [
+      'too long for a Postgres session',
+      'blog',
+      { service: 'postgres', databases: ['a'.repeat(50)], scope: 'session' },
+      'databaseNameInvalid',
+    ],
+    [
+      'two of its own that overlap',
+      'blog',
+      { service: 'mysql', databases: ['blog', 'blog_test'], env: { password: 'X_PW' } },
+      'databaseNamesOverlap',
+    ],
+    [
+      'another project, equal',
+      'blog',
+      { service: 'mysql', databases: ['shop'] },
+      'databaseNameCollides',
+    ],
+    [
+      'another project, extends',
+      'blog',
+      { service: 'mysql', databases: ['shop_test'] },
+      'databaseNameCollides',
+    ],
+    [
+      'leftover',
+      'blog',
+      { service: 'mysql', databases: ['orphan'], env: { password: 'X_PW' } },
+      'databaseNameLeftover',
+    ],
+    [
+      'reaches a leftover',
+      'blog',
+      { service: 'mysql', databases: ['orphan_x'], env: { password: 'X_PW' } },
+      'databaseNameLeftover',
+    ],
+    ['typed secret', 'blog', { service: 'postgres' }, 'envNameSecret'],
+    [
+      'another attachment',
+      'shop',
+      { service: 'postgres', env: { host: 'MY_HOST' } },
+      'envNameAttachment',
+    ],
+    [
+      'reserved',
+      'blog',
+      { service: 'postgres', env: { url: 'HTTPS_PROXY', password: 'PG_PW' } },
+      'envNameReserved',
+    ],
+    [
+      'given twice',
+      'blog',
+      { service: 'postgres', env: { url: 'PG_X', host: 'PG_X', password: 'PG_PW' } },
+      'envNameInvalid',
+    ],
+  ] as const)('refuses an attach: %s', async (_name, which, input, code) => {
+    const w = await refusalWorld();
+    const project = which === 'shop' ? shop : blog;
+    expect(await codeOf(w.attachments.attach(user, project, input))).toBe(code);
+    expect(await m.Attachment.count()).toBe(1);
+  });
+
+  // High tier (where a refusal shows, and the other direction). Bug caught: a refusal under no field
+  // for the dialog, or with a message that does not say whose name it is; a preview that does not
+  // show a leftover on a running shared server; a typed secret allowed a service variable's name.
+  test('names the field, shows a leftover in the preview, and guards the typed secrets too', async () => {
+    const w = await refusalWorld();
     const typed = await errorOf(w.attachments.attach(user, blog, { service: 'postgres' }));
     expect((typed as { issues?: Array<{ path: string }> }).issues?.map(({ path }) => path)).toEqual(
       ['env.password'],
@@ -337,7 +359,11 @@ describe('attaching', () => {
     expect(typed.message).toBe(
       'DB_PASSWORD is already a Blog secret, "Database password". Rename this one, or delete that secret first.',
     );
-    // and the other way: a typed secret may not take a service variable's name
+    const preview = await w.attachments.preview(user, blog, {
+      service: 'mysql',
+      databases: ['orphan'],
+    });
+    expect(preview.databases.map(({ refusal }) => refusal?.code)).toEqual(['databaseNameLeftover']);
     expect(
       await codeOf(
         m.store.createSecret(user, {
@@ -382,9 +408,13 @@ describe('the start hook', () => {
     const df = await w.attachments.attach(user, shop, { service: 'dragonfly' });
     const container = [...fake.containers.values()].find(({ name }) => name.includes('dragonfly'));
     if (container === undefined) throw new Error('no dragonfly container');
+    // each restart a minute after the last, so two never share a start time (the hook would not
+    // run again)
+    let restarts = 0;
     const restart = (): void => {
+      restarts += 1;
       w.servers.wipe(df.instance.port);
-      container.startedAt = daemonTime(new Date(Date.now() + 60_000 * Math.random() + 1000));
+      container.startedAt = daemonTime(new Date(Date.now() + restarts * 60_000));
     };
     restart();
     await w.instances.ensureRunning(df.instance.id);
@@ -763,8 +793,8 @@ describe('the password', () => {
 describe('projectRuntimeEnv', () => {
   // High tier (what an agent connects to). Bug caught: a sandbox given the hub's address instead of
   // 127.0.0.1 and its route, a route to anything but the services host and an instance port, leases
-  // left held after a refusal, a hub process given the sandbox's address, a URL whose database or
-  // password is not the attachment's.
+  // left held after a refusal, one session's end releasing another's overlapping lease, a hub
+  // process given the sandbox's address, a URL whose database or password is not the attachment's.
   test('resolves for the sandbox and for the hub, and refuses a route off the allow-list', async () => {
     const w = world();
     const pg = await w.attachments.attach(user, shop, { service: 'postgres' });
@@ -778,7 +808,11 @@ describe('projectRuntimeEnv', () => {
       w.instances.leaseHolders(pg.instance.id),
       w.instances.leaseHolders(df.instance.id),
     ]).toEqual([[`project:${shop}:session:s-1`], [`project:${shop}:session:s-1`]]);
+    // a second session's launch overlapping the first: ending one leaves the other's lease
+    const second = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: 's-2' });
     sandbox.release();
+    expect(w.instances.leaseHolders(pg.instance.id)).toEqual([`project:${shop}:session:s-2`]);
+    second.release();
     expect(w.instances.leaseHolders(pg.instance.id)).toEqual([]);
     const shown: Record<string, string | undefined> = {
       ...sandbox.env,
@@ -804,7 +838,7 @@ describe('projectRuntimeEnv', () => {
       { label: 'DATABASE_URL', value: sandbox.env['DATABASE_URL'] ?? '' },
       { label: 'DB_PASSWORD', value: password },
       { label: 'REDIS_URL', value: sandbox.env['REDIS_URL'] ?? '' },
-      { label: 'Dragonfly 1.38.0 password', value: expect.any(String) },
+      { label: 'Dragonfly 1.38.0 password', value: await passwordOf(df.id) },
     ]);
     const hub = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
     hub.release();
