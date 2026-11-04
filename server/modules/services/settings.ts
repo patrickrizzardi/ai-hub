@@ -1,0 +1,181 @@
+import * as v from 'valibot';
+import ServiceSetting from '../../database/models/ServiceSetting';
+import ServicesSettings from '../../database/models/ServicesSettings';
+import {
+  idleMinutesSpec,
+  isAllowedIdleMinutes,
+  ServiceSettingsPatchSchema,
+  ServicesPatchSchema,
+} from '../../../shared/validation/Services';
+import type { ServiceSettingsView, ServicesView } from '../../../shared/validation/Services';
+import { publishHubRowUpdated } from '../library/rowUpdated';
+import type { ServiceDefinition } from './definition';
+import { registry as catalog } from './registry';
+import type { Registry } from './registry';
+
+/*
+ * The owner's service settings (migration 72), read the way the hub's own settings are
+ * (modules/settings/hubSettings.ts): a stored value wins, a stored null or a missing row falls
+ * through to the default, and the idle timeout has the environment between the two. Everything
+ * that needs one asks here on each use; the rows are small and read rarely (a start, a page load),
+ * so nothing is cached and a second hub process would see a change at once.
+ *
+ * A write returns the full view, which the client swaps in, and the same view goes to every
+ * signed-in client as a rowUpdated message (serviceSettings for one service, services for the
+ * idle timeout): the settings are the hub's, not one user's.
+ */
+
+const warned = new Set<string>();
+
+const warnOnce = (key: string, message: string): void => {
+  if (warned.has(key)) return;
+  warned.add(key);
+  console.warn(message);
+};
+
+const settingView = (
+  definition: ServiceDefinition,
+  row: ServiceSetting | null,
+): ServiceSettingsView => {
+  const enabled = row?.enabled ?? null;
+  const versions = row?.allowedVersions ?? null;
+  const fallbackVersions = [...definition.defaultVersions];
+  return {
+    service: definition.name,
+    label: definition.label,
+    isolation: definition.isolation,
+    repository: definition.repository,
+    enabled: {
+      value: enabled ?? false,
+      source: enabled === null ? 'default' : 'stored',
+      stored: enabled,
+      fallback: false,
+    },
+    allowedVersions: {
+      value: versions ?? fallbackVersions,
+      source: versions === null ? 'default' : 'stored',
+      stored: versions,
+      fallback: fallbackVersions,
+    },
+    updatedAt: row?.updatedAt.toISOString() ?? null,
+  };
+};
+
+const idleFromEnvironment = (): number | null => {
+  const raw = Bun.env[idleMinutesSpec.env]?.trim() ?? '';
+  if (raw === '') return null;
+  const value = Number(raw);
+  if (isAllowedIdleMinutes(value)) return value;
+  warnOnce(`env:${raw}`, `${idleMinutesSpec.env}=${raw} is out of bounds; ignored`);
+  return null;
+};
+
+const hubRow = async (): Promise<ServicesSettings> => {
+  const row = await ServicesSettings.findByPk(1);
+  if (row === null) throw new Error('The servicesSettings row is missing; run the migrations');
+  return row;
+};
+
+const idleView = (row: ServicesSettings): ServicesView['idleMinutes'] => {
+  const env = idleFromEnvironment();
+  const fallback = env ?? idleMinutesSpec.fallback;
+  let stored = row.idleMinutes;
+  if (stored !== null && !isAllowedIdleMinutes(stored)) {
+    warnOnce(
+      `row:${stored}`,
+      `The stored service idleMinutes (${stored}) is out of bounds; ignored`,
+    );
+    stored = null;
+  }
+  if (stored !== null) return { value: stored, source: 'stored', stored, fallback };
+  return {
+    value: fallback,
+    source: env === null ? 'default' : 'environment',
+    stored: null,
+    fallback,
+  };
+};
+
+// One service's settings; an unknown service throws ServicesError notFound.
+export const findServiceSettings = async (
+  name: string,
+  registry: Registry = catalog,
+): Promise<ServiceSettingsView> => {
+  const definition = registry.get(name);
+  return settingView(definition, await ServiceSetting.findByPk(definition.name));
+};
+
+export const findServicesView = async (registry: Registry = catalog): Promise<ServicesView> => {
+  const [row, settings] = await Promise.all([hubRow(), ServiceSetting.findAll()]);
+  const byName = new Map(settings.map((setting) => [setting.service, setting]));
+  return {
+    idleMinutes: idleView(row),
+    services: registry
+      .list()
+      .map((definition) => settingView(definition, byName.get(definition.name) ?? null)),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+};
+
+// The idle timeout in force, in minutes; 0 means an idle instance is never stopped for that.
+export const idleMinutes = async (): Promise<number> => idleView(await hubRow()).value;
+
+/*
+ * Stores the fields the input names for one service (null clears one) and returns its settings.
+ * Invalid input throws ValiError (400) and writes nothing; an empty input writes nothing.
+ */
+export const updateServiceSettings = async (
+  name: string,
+  input: unknown,
+  registry: Registry = catalog,
+): Promise<ServiceSettingsView> => {
+  const definition = registry.get(name);
+  const patch = v.parse(ServiceSettingsPatchSchema, input);
+  const changes = {
+    ...(patch.enabled === undefined ? {} : { enabled: patch.enabled }),
+    ...(patch.allowedVersions === undefined ? {} : { allowedVersions: patch.allowedVersions }),
+  };
+  if (Object.keys(changes).length === 0) return findServiceSettings(name, registry);
+  const [row] = await ServiceSetting.upsert(
+    { service: definition.name, ...changes, updatedAt: new Date() },
+    { returning: true },
+  );
+  const view = settingView(definition, row);
+  publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceSettings', row: view });
+  return view;
+};
+
+// Stores the hub-wide service settings the input names (null clears one) and returns them all.
+export const updateServicesSettings = async (
+  input: unknown,
+  registry: Registry = catalog,
+): Promise<ServicesView> => {
+  const patch = v.parse(ServicesPatchSchema, input);
+  if (patch.idleMinutes === undefined) return findServicesView(registry);
+  await ServicesSettings.update(
+    { idleMinutes: patch.idleMinutes, updatedAt: new Date() },
+    { where: { id: 1 } },
+  );
+  const view = await findServicesView(registry);
+  publishHubRowUpdated({ type: 'rowUpdated', kind: 'services', row: view });
+  return view;
+};
+
+// Whether the service may start this version now, with the reason when not.
+export const startRefusal = async (
+  definition: ServiceDefinition,
+  version: string,
+): Promise<string | null> => {
+  const view = settingView(definition, await ServiceSetting.findByPk(definition.name));
+  if (!view.enabled.value) {
+    return `${definition.label} is switched off in Settings > Services`;
+  }
+  if (!view.allowedVersions.value.includes(version)) {
+    return `${definition.label} ${version} is not an allowed version; allow it in Settings > Services`;
+  }
+  return null;
+};
+
+// The versions allowed now.
+export const allowedVersionsOf = async (definition: ServiceDefinition): Promise<Array<string>> =>
+  settingView(definition, await ServiceSetting.findByPk(definition.name)).allowedVersions.value;

@@ -1,0 +1,114 @@
+import type { HealthcheckConfig } from './daemon';
+import type { ServiceIsolation } from '../../../shared/validation/Services';
+
+/*
+ * What a service is to the hub (docs/services.md, "The catalog and the settings"): one definition
+ * per service, in definitions/, listed once in registry.ts. Everything that differs between
+ * Postgres, MySQL and Dragonfly lives here, so the instance lifecycle (instances.ts) never names a
+ * service. A fourth service is one file implementing this interface and one line in the registry.
+ *
+ * The instance's admin password is generated when its container is created and lives only in that
+ * container's environment, which only the hub can read (the daemon's socket is the hub's alone);
+ * a wipe makes a new container and a new password with the new volume. A project's own user and
+ * password are not the instance's: the caller (the attachments, docs/services.md) passes them to
+ * provision on every start, so a wiped volume comes back with the project's user and empty
+ * databases.
+ */
+
+// Where the hub reaches a running instance, and as whom.
+export interface AdminTarget {
+  host: string;
+  port: number;
+  password: string;
+  version: string;
+}
+
+// A project's user on an instance and the databases it owns. Names are checked by the definition
+// (namePattern) before any statement uses them.
+export interface ProjectGrant {
+  user: string;
+  password: string;
+  databases: ReadonlyArray<string>;
+}
+
+// The values a project's environment can take from a service: what a client connects with.
+export interface ExposedValues {
+  host: string;
+  port: number;
+  user: string;
+  password: string;
+  // the first database, or '' for a service with no databases
+  database: string;
+  url: string;
+}
+
+// What provision found and did, for the caller's log and for the tests of its idempotence.
+export interface ProvisionReport {
+  userCreated: boolean;
+  databasesCreated: ReadonlyArray<string>;
+}
+
+export interface ServiceDefinition {
+  // the catalog key, stored in serviceSettings and serviceInstances: lowercase, no spaces
+  name: string;
+  label: string;
+  // the official image repository; every image is `${repository}:${tagOf(version)}`, and no other
+  repository: string;
+  // a version as the owner writes it (a tag of the repository, or what maps to one) -> the tag
+  tagOf: (version: string) => string;
+  // the newest major version: what is allowed when the owner has chosen none
+  defaultVersions: ReadonlyArray<string>;
+  // the port the service listens on inside its container
+  containerPort: number;
+  // where its data lives in the container for a version; the instance's volume is mounted there
+  dataPath: (version: string) => string;
+  // whether a client of this version must connect over TLS (MySQL 8 and later: a first login under
+  // caching_sha2_password fails without it); the admin connection and the exposed values follow it
+  clientTls: (version: string) => boolean;
+  isolation: ServiceIsolation;
+  // the memory the service is sized for, through its own flags (the daemon cannot cap a container)
+  memoryMb: number;
+  // the container's command: the sizing flags and anything else the service needs
+  command: (memoryMb: number) => Array<string>;
+  // the container's environment variable the image reads its admin password from
+  adminPasswordEnv: string;
+  healthcheck: HealthcheckConfig;
+  // a user or database name this service accepts; checked before any statement uses one
+  namePattern: RegExp;
+  // creates the project's user and databases, or brings them up to date; safe to call any number of
+  // times, and called on every start
+  provision: (admin: AdminTarget, grant: ProjectGrant) => Promise<ProvisionReport>;
+  // drops the project's databases, its scratch databases and its user; missing ones are skipped
+  deprovision: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
+  exposedValues: (
+    address: { host: string; port: number; version: string },
+    grant: Omit<ProjectGrant, 'databases'> & { database: string },
+  ) => ExposedValues;
+}
+
+// A password of 24 random bytes, base64url: safe in a URL, an environment variable and SQL quotes.
+export const generatePassword = (): string =>
+  Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString('base64url');
+
+// Throws when a user or database name is not one the service accepts.
+export const checkNames = (definition: ServiceDefinition, names: ReadonlyArray<string>): void => {
+  for (const name of names) {
+    if (!definition.namePattern.test(name)) {
+      throw new Error(`${definition.label} cannot use the name "${name}"`);
+    }
+  }
+};
+
+const PASSWORD = /^[A-Za-z0-9_-]{16,128}$/;
+
+/*
+ * A password as a SQL string literal, for the statements that take no bind parameters (CREATE ROLE
+ * ... PASSWORD, CREATE USER ... IDENTIFIED BY). Only a password of generatePassword's alphabet is
+ * accepted, so no quote or backslash (which MySQL reads as an escape) can reach the statement.
+ */
+export const passwordLiteral = (password: string): string => {
+  if (!PASSWORD.test(password)) {
+    throw new Error('A service password must be 16 to 128 characters of A-Z, a-z, 0-9, _ and -');
+  }
+  return `'${password}'`;
+};

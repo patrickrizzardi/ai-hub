@@ -1,0 +1,102 @@
+import { RedisClient } from 'bun';
+import { checkNames, passwordLiteral } from '../definition';
+import type { AdminTarget, ServiceDefinition } from '../definition';
+
+/*
+ * Dragonfly (the Redis protocol), one container per project (instance-per-project), so a FLUSHALL
+ * reaches only that project. It has no databases to create: provision makes the project's ACL user,
+ * with every command on every key. Dragonfly keeps ACL users in memory only, so the user is gone
+ * after every restart, and provision, which runs on every start, makes it again. The admin is the
+ * default user with the instance's requirepass.
+ *
+ * Dragonfly needs 256 MiB of --maxmemory per thread, so the thread count follows the memory.
+ */
+
+const NAME = /^(?!default$)[a-z][a-z0-9_]{0,63}$/;
+
+const MIB_PER_THREAD = 256;
+
+const withAdmin = async <T>(
+  admin: AdminTarget,
+  work: (client: RedisClient) => Promise<T>,
+): Promise<T> => {
+  const client = new RedisClient(
+    `redis://:${encodeURIComponent(admin.password)}@${admin.host}:${admin.port}`,
+    { autoReconnect: false, connectionTimeout: 10_000, enableOfflineQueue: false },
+  );
+  try {
+    return await work(client);
+  } finally {
+    client.close();
+  }
+};
+
+const users = async (client: RedisClient): Promise<Array<string>> =>
+  (await client.send('ACL', ['USERS'])) as Array<string>;
+
+export const dragonfly: ServiceDefinition = {
+  name: 'dragonfly',
+  label: 'Dragonfly',
+  repository: 'docker.dragonflydb.io/dragonflydb/dragonfly',
+  // versions are written as released (1.38.0); the repository tags them v1.38.0
+  tagOf: (version) => `v${version.replace(/^v/, '')}`,
+  defaultVersions: ['1.38.0'],
+  containerPort: 6379,
+  dataPath: () => '/data',
+  clientTls: () => false,
+  isolation: 'instance-per-project',
+  memoryMb: 256,
+  command: (memoryMb) => [
+    `--maxmemory=${memoryMb}mb`,
+    `--proactor_threads=${Math.max(1, Math.floor(memoryMb / MIB_PER_THREAD))}`,
+    '--dir=/data',
+  ],
+  // requirepass through the environment, so it is not in the process arguments
+  adminPasswordEnv: 'DFLY_requirepass',
+  healthcheck: {
+    test: ['CMD-SHELL', 'redis-cli -a "$DFLY_requirepass" --no-auth-warning ping | grep -q PONG'],
+    intervalMs: 1000,
+    startIntervalMs: 200,
+    startPeriodMs: 60_000,
+    retries: 3,
+  },
+  namePattern: NAME,
+
+  provision: async (admin, grant) => {
+    checkNames(dragonfly, [grant.user]);
+    // checked for its alphabet only: the ACL rule takes it as one argument, never through a parser
+    passwordLiteral(grant.password);
+    return withAdmin(admin, async (client) => {
+      const existed = (await users(client)).includes(grant.user);
+      // `resetpass` first, so a changed password replaces the old one instead of joining it
+      await client.send('ACL', [
+        'SETUSER',
+        grant.user,
+        'on',
+        'resetpass',
+        `>${grant.password}`,
+        '~*',
+        '+@all',
+      ]);
+      return { userCreated: !existed, databasesCreated: [] };
+    });
+  },
+
+  deprovision: async (admin, grant) => {
+    checkNames(dragonfly, [grant.user]);
+    await withAdmin(admin, async (client) => {
+      if ((await users(client)).includes(grant.user)) {
+        await client.send('ACL', ['DELUSER', grant.user]);
+      }
+    });
+  },
+
+  exposedValues: ({ host, port }, { user, password }) => ({
+    host,
+    port,
+    user,
+    password,
+    database: '',
+    url: `redis://${user}:${password}@${host}:${port}`,
+  }),
+};

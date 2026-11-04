@@ -9,7 +9,8 @@ import { LessonViewSchema } from './Lesson';
  * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts). A 409 from the
  * secrets store that refuses a delete carries `reasons`, each thing that stops it as a sentence. A
  * 409 from DELETE /api/v1/worktrees/:id for a worktree holding unsaved work carries `lossToken`, which
- * the removal must send back with acknowledgeLostWork (Worktree.ts). The server builds these and a client
+ * the removal must send back with acknowledgeLostWork (Worktree.ts). A 409 for a service start that
+ * failed carries the container's last log lines as `reasons` (Services.ts). The server builds these and a client
  * can parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({

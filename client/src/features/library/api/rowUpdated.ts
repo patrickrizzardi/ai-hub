@@ -18,6 +18,9 @@ const stringTimeKinds = new Set([
   'secret',
   'account',
   'worktree',
+  'serviceInstance',
+  'serviceSettings',
+  'services',
 ]);
 
 /**
@@ -27,8 +30,8 @@ const stringTimeKinds = new Set([
  * it arrived, dates as ISO strings, the same shape as a REST row. A session's, a library
  * change's and a board row declare their times as strings already (Session.ts, LibraryChange.ts,
  * Board.ts), so those are checked as they arrived. So do a secret's and an account's (Secret.ts,
- * Account.ts), and a worktree's (Worktree.ts): checked through the revival, their string times
- * would fail the schema and every pushed secret, account and worktree would be dropped.
+ * Account.ts), a worktree's (Worktree.ts) and the services' rows (Services.ts): checked through the
+ * revival, their string times would fail the schema and every one of those pushes would be dropped.
  */
 export const readRowUpdated = (data: unknown): RowUpdated | null => {
   if (typeof data !== 'string') {

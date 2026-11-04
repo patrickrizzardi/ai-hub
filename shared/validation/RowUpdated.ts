@@ -16,6 +16,11 @@ import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
 import { SecretViewSchema } from './Secret';
+import {
+  ServiceInstanceViewSchema,
+  ServiceSettingsViewSchema,
+  ServicesViewSchema,
+} from './Services';
 import { SessionTreeEntrySchema } from './Session';
 import { WorktreeViewSchema } from './Worktree';
 
@@ -100,6 +105,22 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   // a session's git worktree the hub created, marked needsAttention, put back to active or removed
   // (Worktree.ts WorktreeView, the row GET /api/v1/worktrees answers with)
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('worktree'), row: WorktreeViewSchema }),
+  // a service instance whose state, failure, leases or idle stop changed (Services.ts
+  // ServiceInstanceView, the row GET /api/v1/service-instances answers with), sent to every
+  // signed-in client: services are the hub's, not a user's
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceInstance'),
+    row: ServiceInstanceViewSchema,
+  }),
+  // one service's settings after a PATCH (ServiceSettingsView), to every signed-in client
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceSettings'),
+    row: ServiceSettingsViewSchema,
+  }),
+  // the hub-wide service settings after a PATCH (ServicesView), to every signed-in client
+  v.object({ type: v.literal('rowUpdated'), kind: v.literal('services'), row: ServicesViewSchema }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

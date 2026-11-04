@@ -1,0 +1,173 @@
+import * as v from 'valibot';
+
+/*
+ * Services: the databases and caches the hub runs for its agents' projects (docs/services.md,
+ * server/modules/services/). The catalog is code, a registry of service definitions; what the owner
+ * sets is per service (serviceSettings, migration 72) plus the idle timeout, a hub setting
+ * (serviceIdleMinutes, HubSettings.ts).
+ *
+ * A service's settings, like the hub's: a stored value wins, and a stored null (or no row at all)
+ * means the default applies; `source` says which.
+ *   enabled          whether the service may start at all; off by default
+ *   allowedVersions  the versions the owner allows, each a tag of the service's official image
+ *                    repository (or, for Dragonfly, its release number); the default is the newest
+ *                    major version the definition names
+ *
+ * An instance is one container (serviceInstances, migration 72). Its state:
+ *   stopped   no container running; its data, in a named volume, is kept
+ *   starting  the hub is starting it and waits for its health check
+ *   running   healthy
+ *   stopping  the hub is stopping it (up to 60 s, so a database is not killed mid-write)
+ *   failed    the last start failed; `failure` holds the container's last log lines
+ *
+ * GET   /api/v1/services                 ServicesView: the idle timeout and every catalog service
+ * PATCH /api/v1/services                 ServicesPatch (the idle timeout); answers the ServicesView
+ * GET   /api/v1/services/:service        ServiceSettingsView; an unknown service answers 404
+ * PATCH /api/v1/services/:service        ServiceSettingsPatch; answers the ServiceSettingsView
+ * GET   /api/v1/service-instances        ServiceInstanceView[], every instance, oldest first
+ * POST  /api/v1/service-instances/:id/start|stop|wipe
+ *   answers the instance as it is once the action has begun (start: starting, or running when it
+ *   already was; stop and wipe: stopping, or stopped when it already was), and the end (running,
+ *   failed, stopped) arrives as a rowUpdated message of kind serviceInstance. Each is safe to send
+ *   twice. A start of a disabled service or of a version no longer allowed answers 409; a wipe while
+ *   a session holds a lease on the instance answers 409; an unknown instance answers 404.
+ * A settings change reaches every client as a rowUpdated of kind serviceSettings (one service) or
+ * services (the idle timeout), and every instance change as one of kind serviceInstance. Services
+ * are the hub's, not a user's, so these go to every signed-in client.
+ */
+
+export const serviceStates = ['stopped', 'starting', 'running', 'stopping', 'failed'] as const;
+
+export type ServiceState = (typeof serviceStates)[number];
+
+export const serviceIsolations = ['instance-per-project', 'shared-instance'] as const;
+
+export type ServiceIsolation = (typeof serviceIsolations)[number];
+
+// A service's catalog key (a definition's name).
+export const SERVICE_NAME = /^[a-z][a-z0-9-]{0,31}$/;
+
+// A version as the owner writes it: the characters of an image tag, and nothing that could name
+// another repository or a digest (no `/`, `:` or `@`).
+export const SERVICE_VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export const MAX_ALLOWED_VERSIONS = 20;
+
+export const ServiceVersionSchema = v.pipe(
+  v.string(),
+  v.regex(SERVICE_VERSION, 'A version is a tag: letters, digits, ".", "_" and "-", at most 64'),
+);
+
+// PATCH /api/v1/services/:service: either field, null clears the stored value so the default
+// applies; an unknown field is refused. A list replaces the whole list, and holds 1 to 20 versions
+// with no repeats (to allow none, switch the service off).
+export const ServiceSettingsPatchSchema = v.strictObject({
+  enabled: v.optional(v.nullable(v.boolean())),
+  allowedVersions: v.optional(
+    v.nullable(
+      v.pipe(
+        v.array(ServiceVersionSchema),
+        v.minLength(1, 'Allow at least one version, or switch the service off'),
+        v.maxLength(MAX_ALLOWED_VERSIONS, `At most ${MAX_ALLOWED_VERSIONS} versions`),
+        v.check((list) => new Set(list).size === list.length, 'A version is listed twice'),
+      ),
+    ),
+  ),
+});
+
+export type ServiceSettingsPatch = v.InferOutput<typeof ServiceSettingsPatchSchema>;
+
+const source = v.picklist(['stored', 'default']);
+
+export const ServiceSettingsViewSchema = v.object({
+  service: v.string(),
+  label: v.string(),
+  isolation: v.picklist(serviceIsolations),
+  // the official image repository every version is pulled from
+  repository: v.string(),
+  enabled: v.object({
+    value: v.boolean(),
+    source,
+    stored: v.nullable(v.boolean()),
+    fallback: v.boolean(),
+  }),
+  allowedVersions: v.object({
+    value: v.array(v.string()),
+    source,
+    stored: v.nullable(v.array(v.string())),
+    fallback: v.array(v.string()),
+  }),
+  // when the owner last changed this service's settings, null when never
+  updatedAt: v.nullable(v.string()),
+});
+
+export type ServiceSettingsView = v.InferOutput<typeof ServiceSettingsViewSchema>;
+
+/*
+ * The idle timeout: how many minutes an instance no lease holds keeps running before the hub stops
+ * it; 0 never stops one for that. Read like a hub setting: stored, else HUB_SERVICE_IDLE_MINUTES,
+ * else 30; a value out of bounds falls through with a warning.
+ */
+export const idleMinutesSpec = {
+  env: 'HUB_SERVICE_IDLE_MINUTES',
+  fallback: 30,
+  min: 1,
+  max: 1440,
+} as const;
+
+export const isAllowedIdleMinutes = (value: number): boolean =>
+  Number.isSafeInteger(value) &&
+  (value === 0 || (value >= idleMinutesSpec.min && value <= idleMinutesSpec.max));
+
+// PATCH /api/v1/services: the hub-wide service settings; null clears the stored value.
+export const ServicesPatchSchema = v.strictObject({
+  idleMinutes: v.optional(
+    v.nullable(
+      v.pipe(
+        v.number(),
+        v.check(
+          isAllowedIdleMinutes,
+          `Must be a whole number from ${idleMinutesSpec.min} to ${idleMinutesSpec.max}, or 0`,
+        ),
+      ),
+    ),
+  ),
+});
+
+// GET /api/v1/services and the answer to a PATCH of it: the idle timeout and every catalog service.
+export const ServicesViewSchema = v.object({
+  idleMinutes: v.object({
+    value: v.number(),
+    source: v.picklist(['stored', 'environment', 'default']),
+    stored: v.nullable(v.number()),
+    fallback: v.number(),
+  }),
+  services: v.array(ServiceSettingsViewSchema),
+  updatedAt: v.string(),
+});
+
+export type ServicesView = v.InferOutput<typeof ServicesViewSchema>;
+
+export const ServiceInstanceViewSchema = v.object({
+  id: v.number(),
+  service: v.string(),
+  version: v.string(),
+  // the project an instance-per-project instance is for; null for a shared instance
+  projectId: v.nullable(v.number()),
+  // the port the daemon publishes it on, stable for the instance's life
+  port: v.number(),
+  state: v.picklist(serviceStates),
+  // the container's last log lines when the last start failed, else null
+  failure: v.nullable(v.string()),
+  // the memory its own configuration sizes it for, in MiB
+  memoryMb: v.number(),
+  // how many leases (running sessions, open terminals) hold it now
+  leases: v.number(),
+  // when the idle timer stops it, null while a lease holds it or it is not running
+  idleStopAt: v.nullable(v.string()),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+  startedAt: v.nullable(v.string()),
+});
+
+export type ServiceInstanceView = v.InferOutput<typeof ServiceInstanceViewSchema>;

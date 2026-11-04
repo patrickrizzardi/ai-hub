@@ -1,7 +1,7 @@
 import { YinzerFlow, httpStatusCode } from 'yinzerflow';
 import type { ErrorResponseBody } from '../../shared/validation/ErrorResponse';
 import { watchLiveAgents } from '../modules/library/agentStatus';
-import { setRowUpdatePublisher } from '../modules/library/rowUpdated';
+import { setHubRowUpdatePublisher, setRowUpdatePublisher } from '../modules/library/rowUpdated';
 import { rerunInterrupted, watchCheckRuns } from '../modules/checks/runner';
 import { watchTaskBoard } from '../modules/sessions/boardWake';
 import { setLeadStarter } from '../modules/planning/wake';
@@ -14,7 +14,13 @@ import { registerRoutes } from './http/routes';
 import { log, logLevel } from './log';
 import { createRateLimitClient } from './redis';
 import { readAllowedOrigins, websocketOptions } from './ws/options';
-import { followDispatched, registerSessionSocket, sessionEmit, userChannel } from './ws/sessions';
+import {
+  followDispatched,
+  HUB_CHANNEL,
+  registerSessionSocket,
+  sessionEmit,
+  userChannel,
+} from './ws/sessions';
 
 /*
  * The configured server, not yet listening. What the library already does is configuration here
@@ -81,6 +87,10 @@ export const createApp = async (): Promise<YinzerFlow> => {
   // sessions) goes to the owner's connections, all of them
   setRowUpdatePublisher((userId, message) => {
     app.publish(userChannel(userId), JSON.stringify(message));
+  });
+  // and what is the hub's rather than one user's (the services' rows) to every connection
+  setHubRowUpdatePublisher((message) => {
+    app.publish(HUB_CHANNEL, JSON.stringify(message));
   });
   // a run the hub starts itself, for a session no connection has run since the hub started (a
   // hand-over's note, a wake-up, a question), publishes to the session's channel all the same

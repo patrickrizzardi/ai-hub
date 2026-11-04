@@ -38,3 +38,24 @@ export const publishRowUpdated = (userId: number, message: RowUpdatedMessage): v
 export const publishFlow = (userId: number, message: FlowMessage): void => {
   publish(userId, message);
 };
+
+/*
+ * A row that is the hub's and not one user's (a service instance, the service settings) goes to
+ * every signed-in client: the transport sets this publisher to the channel every connection joins
+ * (transport/ws/sessions.ts HUB_CHANNEL). Dropped until it is set, and never throws, as above.
+ */
+export type HubRowUpdatePublisher = (message: RowUpdatedMessage) => void;
+
+let hubPublisher: HubRowUpdatePublisher = () => undefined;
+
+export const setHubRowUpdatePublisher = (next: HubRowUpdatePublisher): void => {
+  hubPublisher = next;
+};
+
+export const publishHubRowUpdated = (message: RowUpdatedMessage): void => {
+  try {
+    hubPublisher(message);
+  } catch (error) {
+    console.error(`Publishing a hub-wide ${message.type} message failed`, error);
+  }
+};
