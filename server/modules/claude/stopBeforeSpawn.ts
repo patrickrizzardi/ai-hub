@@ -3,31 +3,50 @@ import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
 import type { TurnResult } from './execute';
 import type { PromptPart } from './platformPrompt';
 import { turnProject } from './turnAccess';
+import type { TurnControl } from './turnControl';
 
 /*
  * A turn stopped before its agent was spawned: a Stop while the turn waited for its project's
- * services to start (turnControl.ts `signal`, turnAccess.ts turnServices). The wait ends at once,
- * the leases taken for it are released, and the start goes on for anyone else waiting on it. The
- * turn ends as a cancelled one with no result of the CLI's: turnEnd with cancelled true, nothing
- * spent, and the run recorded as stopped (sessions/runLog.ts endingOf), never as an error.
+ * services to start (turnControl.ts `signal`, turnAccess.ts turnServices), or one that came during
+ * the turn's last waits before the spawn. The wait ends at once, the leases taken for it are
+ * released, and the start goes on for anyone else waiting on it. The turn ends as a cancelled one
+ * with no result of the CLI's: turnEnd with cancelled true, nothing spent, and the run recorded as
+ * stopped (sessions/runLog.ts endingOf), never as an error.
+ *
+ * Nothing reached the agent, so nothing of the turn is lost with it: its first message comes back
+ * as `unopened` (with the ids of the earlier messages it carries) and every send() made while it
+ * waited as `undelivered`, in the order they were sent, for the caller to treat as any stopped
+ * turn's leftovers (sessions/turns.ts: a plain Stop drops them and their senders, an interrupt
+ * carries them into the next turn, sessions/startInterrupted.ts).
  */
 
 type Project = Awaited<ReturnType<typeof turnProject>>;
 
 // The project's secrets and services for the turn, or null when the turn's Stop came while they
-// were being got.
+// were being got, or before they were handed back (their leases are released here then).
 export const projectOrStopped = async (
   ids: { userId: number; sessionId: string; projectId: number | null },
   user: { redactor: Redactor; entries: ReadonlyArray<RedactionEntry> },
   signal: AbortSignal,
 ): Promise<Project | null> => {
   try {
-    return await turnProject({ ...ids, signal }, user);
+    const project = await turnProject({ ...ids, signal }, user);
+    if (!signal.aborted) return project;
+    project.services.release();
+    return null;
   } catch (error) {
     if (signal.aborted) return null;
     throw error;
   }
 };
+
+// What a turn stopped before its spawn holds that the agent never received.
+export interface Unspent {
+  control: TurnControl;
+  // the send() messages pushed while it waited, id to text; emptied here
+  pending: Map<string, string>;
+  opening: NonNullable<TurnResult['unopened']>;
+}
 
 // The result of a turn stopped before its spawn, after its turnEnd has gone out.
 export const stoppedBeforeSpawn = (
@@ -41,7 +60,12 @@ export const stoppedBeforeSpawn = (
     system: { parts: Array<PromptPart> };
     limits: { contextNudgeTokens: number };
   },
+  { control, pending, opening }: Unspent,
 ): TurnResult => {
+  // finished and its pending taken with no await between, so a send() that races gets null
+  control.finish();
+  const undelivered = [...pending].map(([id, text]) => ({ id, text }));
+  pending.clear();
   const result: TurnResult = {
     blocks: [],
     resultUuid: crypto.randomUUID(),
@@ -55,8 +79,8 @@ export const stoppedBeforeSpawn = (
     durationMs: 0,
     contextUsed: null,
     contextMax: max,
-    // a cancelled turn drops what was sent into it (sessions/turns.ts)
-    undelivered: [],
+    unopened: opening,
+    undelivered,
     systemPrompt: system.parts,
     stalled: false,
     contextNudgeTokens: limits.contextNudgeTokens,
@@ -68,7 +92,7 @@ export const stoppedBeforeSpawn = (
     isError: false,
     cancelled: true,
     terminalReason: null,
-    undelivered: [],
+    undelivered: undelivered.map(({ id }) => id),
     durationMs: 0,
     inputTokens: 0,
     outputTokens: 0,

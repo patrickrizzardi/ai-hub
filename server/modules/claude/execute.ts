@@ -141,6 +141,8 @@ export interface TurnResult {
   contextMax: number;
   // send() messages the model never received; the caller starts a new turn with them
   undelivered: Array<{ id: string; text: string }>;
+  // a turn stopped before its spawn only (stopBeforeSpawn.ts): its first message, never received
+  unopened?: { id: string; prompt: TurnPrompt; carried: Array<string> };
   // the pieces of the system prompt that were sent, each with its owner, for the caller to persist
   systemPrompt: Array<PromptPart>;
   // the hub's stall watchdog stopped the turn (runWatch.ts); cancelled is then true too
@@ -585,7 +587,6 @@ export const startTurn = (
   // what the SDK receives: the composed text replaces the agent's raw prompt
   const sdkOptions = { ...agentOptions, systemPrompt: system.text };
   const openingId = input.push(prompt, undefined, givenOpeningId);
-
   // the nudges go in like a send(), but are the hub's: never reported, never carried on
   const hubSent = new Map<string, HubNudge>();
   // the CLI's input ended at a result with messages pending (readStream): nothing reaches it now
@@ -644,10 +645,11 @@ export const startTurn = (
       const live: LiveSession = { ...session, accountId: account.accountId };
       const row = await claimSession(live);
       const nudgedBefore = row.contextNudgedAt !== null;
-      // waits for every instance the project attaches; a Stop meanwhile ends the turn stopped
+      // waits for the project's instances; a Stop meanwhile ends the turn, its messages handed back
       const ids = { userId: session.userId, sessionId: session.id, projectId: row.projectId };
       const project = await projectOrStopped(ids, loaded, control.signal);
-      if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits });
+      const unspent = { control, pending, opening: { id: openingId, prompt, carried } };
+      if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits }, unspent);
       ({ services, redactor } = project);
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(

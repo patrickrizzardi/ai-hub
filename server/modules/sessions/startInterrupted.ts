@@ -25,19 +25,28 @@ export interface NextTurn {
 
 /*
  * Starts the turn that follows an interrupt (step 3 of the header): the note only when the stop
- * landed, then what the stopped turn left undelivered, then the message when there is one. An
- * interrupt with no text and nothing undelivered starts no turn: the stop stands alone.
+ * cut a step short, then what the stopped turn left undelivered, then the message when there is
+ * one. A turn stopped before its agent was spawned cut nothing short (the model never saw it), so
+ * it gets no note and no turnInterrupted; its first message, blocks and carried ids as they were,
+ * leads what is carried. An interrupt with no text and nothing undelivered starts no turn: the stop
+ * stands alone.
  */
 export const startInterrupted = (
-  { cancelled, undelivered }: StoppedTurn,
+  { cancelled, undelivered, unopened }: StoppedTurn,
   { sessionId, userId, agentId, text, start, emit, onSent, from }: NextTurn,
 ): 'started' | 'stopped' => {
-  if (cancelled) emit({ type: 'turnInterrupted', sessionId });
+  const cut = cancelled && unopened === undefined;
+  if (cut) emit({ type: 'turnInterrupted', sessionId });
   // the carried messages are blocks of the new turn's first message, which has one sender
-  const carriedFrom = undelivered.map((message) => takeSender(message.id));
-  if (text === null && undelivered.length === 0) return 'stopped';
+  const carriedFrom = [
+    ...(unopened === undefined ? [] : [takeSender(unopened.id)]),
+    ...undelivered.map((message) => takeSender(message.id)),
+  ];
+  if (text === null && unopened === undefined && undelivered.length === 0) return 'stopped';
+  const opening = unopened === undefined ? [] : [unopened.prompt].flat();
   const texts = [
-    ...(cancelled ? [INTERRUPT_NOTE_BLOCK] : []),
+    ...(cut ? [INTERRUPT_NOTE_BLOCK] : []),
+    ...opening,
     ...undelivered.map((message) => message.text),
     ...(text === null ? [] : [text]),
   ];
@@ -52,7 +61,10 @@ export const startInterrupted = (
     },
     texts.length === 1 && only !== undefined ? only : texts,
     start,
-    undelivered.map((message) => message.id),
+    [
+      ...(unopened === undefined ? [] : [...unopened.carried, unopened.id]),
+      ...undelivered.map((message) => message.id),
+    ],
   );
   return 'started';
 };
