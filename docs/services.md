@@ -59,14 +59,21 @@ instance (Stop stays allowed, since the next turn starts it again). The approved
 ## Instances, leases and the one door
 
 An instance is one container. Its state is `stopped`, `starting`, `running`, `stopping` or `failed`
-(with the container's last log lines). Its data lives in a named volume, so a stop loses nothing;
+(with the container's last log lines, scrubbed of the instance's admin password before they are
+stored, shown or logged). A failed instance keeps those lines until it is started again or has
+really stopped, and gets no idle timer. Its data lives in a named volume, so a stop loses nothing;
 only the explicit wipe action deletes data. State changes reach the client as a "row updated"
 websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
-one starts and the call waits for the health check (about 60 seconds at most). Concurrent callers
-share one start, guarded by a lock per instance. A failed start throws an error that carries the
-log lines, and the agent's turn does not run without its database.
+one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,
+ten minutes), then for the health check and the start hooks, 60 seconds at most for both. Every
+other call to the daemon has its own deadline (30 seconds, or a stop's grace period more), so a
+daemon or a hook that hangs fails the start instead of holding it. Concurrent callers share one
+start, guarded by a lock per instance. A failed start throws an error that carries the log lines,
+and the agent's turn does not run without its database. A container that restarted without the
+hub (a daemon restart, its restart policy) runs its start hooks again on the next call, since what
+they made in memory (Dragonfly's users) is gone.
 
 Everything that needs a service goes through it: agent dispatch, the Settings page's Start button,
 the REST start endpoints (per instance and per project, both safe to call twice), the hub tools
@@ -78,8 +85,12 @@ published address. No caller builds its own copy of this logic.
 
 A running session holds a lease on its project's services, and an open terminal holds one until it
 closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
-timer starts, and the instance stops when it runs out. On start the hub reconciles: it adopts
-running service containers and starts the idle timers.
+timer starts, and the instance stops when it runs out, unless a lease was taken or it stopped
+running in the meantime. On start the hub reconciles: it waits about 30 seconds for the daemon to
+answer before it marks anything failed (the hub starts without the daemon, so the two may come up
+in either order), then adopts running service containers, runs the start hooks again where a
+container restarted, and starts the idle timers. Each row is judged under its own lock, since the
+routes already serve.
 
 ## Attachments, databases and credentials
 
@@ -88,6 +99,20 @@ the project name. Attaching creates the user and the databases. The creation is 
 checked again on every start, so a wiped volume comes back with empty databases and the project's
 own migrations only create tables. A Postgres user can create databases, because test suites make a
 scratch database per test file; a MySQL user can create databases matching its scratch pattern.
+
+A project's user on an instance is named from the project id, never from a database name, since
+provisioning brings an existing user's password up to date and two projects must never reach one
+user. On the shared MySQL instance the database names must not overlap: a scratch grant
+`<database>_*` would otherwise cover another project's databases, and removing it would drop
+them. So attaching refuses a new database name that, on the same instance, equals another
+attachment's name, extends one with `_` and more (`shop_test` beside `shop`), or is extended by one
+(`shop` beside `shop_test`); the definition's `namesCollide` is that rule, and provisioning refuses
+a collision the same way. Removing an attachment never drops a database another attachment owns
+or one of its scratch databases, and never a system schema; names that are, or whose scratch names
+could be, a system schema (`mysql`, `sys`, `information`, `performance` and the schemas themselves)
+are refused. Postgres refuses its template databases and the role names it reserves. A Postgres
+user's password reaches the server only as a SCRAM verifier the hub computes, and the server does
+not log the text of a failing statement.
 
 An attachment's scope is `project` (the default) or `session`, chosen when it is attached and not
 changed afterwards (to change it, attach again and remove the old one). The service and version are
@@ -114,17 +139,24 @@ connection, so a changed container address is harmless.
 
 - The proxy (`server/modules/sandbox/egress.ts`) listens on `127.0.0.1:3128` inside the sandbox.
   It takes CONNECT for HTTPS and absolute-form requests for plain HTTP, one request per upstream
-  connection, and refuses anything else.
+  connection, to ports 443 and 80 only (`EGRESS_PORTS` in `policy.ts`), and refuses anything else.
+  Both forms end as a raw pipe once the upstream answers, so any other port would carry ssh, SMTP
+  or a database's protocol; a refused port answers 403 and is logged.
 - It accepts only a fully qualified host name: a literal address in any spelling, a single-label
   name (a compose service's) and a localhost name are refused before anything is resolved.
 - It resolves the name itself and refuses the request unless every address is public
   (`server/modules/sandbox/policy.ts` lists the refused ranges, the container's own addresses and
   gateways among them), then connects to the address it checked, so rebinding the name gains
-  nothing. A refusal answers 403 with its reason and is logged in the hub with the host and port.
+  nothing. A refusal answers 403 with its reason and is logged in the hub with the host and port,
+  quoted, since the agent wrote them.
 - Each launch is bounded: 256 open connections, a connect deadline, and an idle limit on proxied
   connections. A service pipe has no idle limit, since a database pool sits idle by design.
 - The services a launch may reach are an input to the confinement (`services` on `confinedSpawn`),
-  each a sandbox port from 1024 up, never 3128, and a target host and port the hub dials.
+  each a sandbox port from 1024 up, never 3128, and a target host and port the hub dials. The
+  sandbox applies no policy to a route, since the hub chose it. The services module that builds
+  the routes accepts a target only when its host is the configured services host (`SERVICES_HOST`)
+  and its port is in the range it allocates instance ports from; that check lives there, and the
+  sandbox is never loosened for a test instead.
 - The agent cannot reach the hub's HTTP API, the compose Postgres and Dragonfly, the host's
   listeners or the cloud metadata address. It can reach public hosts over HTTP and HTTPS, and the
   service ports the hub opened for this launch.

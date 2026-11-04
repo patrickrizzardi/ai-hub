@@ -97,7 +97,8 @@
   env means every request is a 401, and nothing defaults it) and compose publishes the
   port on `127.0.0.1` only. Publishing on loopback keeps other machines out, and an agent's sandbox
   has a network of its own that cannot reach the port (`sandbox/egress.ts`); any other process in
-  the hub's container still can. Anyone who can reach the port
+  the hub's container still can, and so could a process that escapes a service container (the
+  entry "An escaped service container can call the hub's API as the owner"). Anyone who can reach the port
   acts as that user, with the owner's OAuth token and the agents' Bash tool, and, through the git
   tools and the Inbox approvals, GitHub write access with the owner's GitHub token (pushes, pull
   requests and merges, issues, CI reruns), so neither guard may be loosened first.
@@ -112,7 +113,9 @@
   `http-intake.logs.us5.datadoghq.com` telemetry; token refresh, any Statsig or Sentry host,
   WebFetch and WebSearch, MCP over HTTP are unread); (2) throughput: all agent traffic now crosses
   the hub's event loop twice (relay and proxy), and only a one-package install was timed in the
-  spike; (3) an IPv6 path (the compose network has none); (4) the connect, head and idle timeouts
+  spike; (3) an IPv6 path (the compose network has none), and with it the container's IPv6
+  gateway, which the proxy never adds to the addresses it refuses (`localAddresses` in `egress.ts`
+  reads only `/proc/net/route`, the IPv4 table; `/proc/net/ipv6_route` is the other); (4) the connect, head and idle timeouts
   (`CONNECT_TIMEOUT_MS` 10 s, `HEAD_TIMEOUT_MS` 30 s, `IDLE_TIMEOUT_MS` 10 min) are untested,
   since proving them needs fake timers over real sockets or real waits the 1 s test limit forbids;
   (5) the Bun relay costs about 24 MB per running session (socat would be 1 to 2 MB, a Dockerfile
@@ -125,7 +128,9 @@
   (telemetry dropped, a WebFetch refused) until someone reads the hub's log, where every refusal is
   a `Sandbox egress refused <host>:<port>` line and every upstream failure a `Sandbox egress could
 not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed by measuring and
-  then batching or moving the proxy off the main loop; (3) an IPv6-only host unreachable; (4) a
+  then batching or moving the proxy off the main loop; (3) an IPv6-only host unreachable, and once
+  the network has IPv6, a public IPv6 gateway (the host) reachable through the proxy, which reading
+  `/proc/net/ipv6_route` into the refused set closes; (4) a
   timeout that never fires holds a connection slot until the launch ends; (5) about 190 MB at 8
   running sessions.
 - **Trigger** — (1) the first real agent turn on a stack with this change: read the hub's log for
@@ -444,10 +449,12 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 
 ## Deleting a project leaves its service containers
 
-- **What** — Deleting a project deletes its `serviceInstances` rows (migration 72, ON DELETE
+- **What** — Deleting a project deletes its `serviceInstances` rows (migration 73, ON DELETE
   CASCADE), but its Postgres and Dragonfly containers and their data volumes stay in the services
   daemon. The hub's start logs them as containers with no instance row and leaves them
-  (`server/modules/services/instances.ts` reconcile).
+  (`server/modules/services/instances.ts` reconcile). The cascade also frees the port of a container
+  that is still running: `allocate` can hand that port to a new instance, whose start then fails
+  because the old container still holds it.
 - **Why deferred** — Nothing attaches a service to a project yet: attachments, which own a
   project's instances and its user and databases on a shared one, are build-order phase 3
   (`docs/services.md`). Removing a project's instances belongs with detaching, where the hub also
@@ -458,6 +465,59 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   is a project-delete step that wipes the project's instances and deprovisions it from shared ones
   before the rows go, plus a reconcile that removes labelled containers with no row.
 - **Trigger** — Phase 3's attachments, or the first project deleted with a service attached.
+
+## An escaped service container can call the hub's API as the owner
+
+- **What** — The `services` compose network joins the hub (`server`) and `services-host`, so a
+  process that escapes a service container and the rootless daemon around it can reach
+  `server:3200` and call any `/api` route, which the auth stub answers as the owner (see "Auth is a
+  stub"): the owner's GitHub and Claude tokens act for it through the git tools and the agents. The
+  daemon's own rule drops new connections from the container bridge to the hub (docs/services.md),
+  so the reach needs the escape first.
+- **Why deferred** — The guards that compose can express are fragile here: an `internal` network
+  stops the daemon pulling images, and a listener bound away from the services network moves the
+  health check and the client's proxy too. The fix that holds is real authentication, which the
+  existing entry already owns.
+- **Cost later** — One escape from a database image gives the owner's whole account. The fix is the
+  login of "Auth is a stub", after which a request from the services network carries no session.
+- **Trigger** — Real auth, or any deploy beyond the local stack.
+
+## Every agent process belongs to the services socket's group
+
+- **What** — The hub joins group 2000 (`compose.yml` `group_add`) to use the services daemon's
+  socket (mode 0660, uid and gid 2000), and bubblewrap cannot shed a supplementary group, so every
+  sandboxed agent process runs with group 2000 too. Nothing reaches the socket today: its volume is
+  mounted at `/services-sock`, which no sandbox binds.
+- **Why deferred** — No path from the sandbox reaches the socket, and shedding the group needs the
+  hub to reach the daemon some other way (a separate process holding the group, passing a
+  descriptor), a design of its own.
+- **Cost later** — The first bind of that directory, or of a volume group 2000 can write, into a
+  sandbox would hand the agent the daemon, which is every project's services and their data. The
+  fix is a broker process that holds the group, or a socket the hub opens before the sandbox's
+  spawn drops it.
+- **Trigger** — The first change that binds the socket's directory into a sandbox, or the first
+  sandbox given a volume.
+
+## The three service definitions repeat their admin connection
+
+- **What** — `server/modules/services/definitions/postgres.ts`, `mysql.ts` and `dragonfly.ts` each
+  write `withAdmin` nearly line for line, and Postgres's and MySQL's `exposedValues` differ only in
+  the URL's scheme and MySQL's TLS parameter.
+- **Why deferred** — Three copies read plainly, and the right shared shape (which options vary,
+  which client) shows only with a fourth service to compare against.
+- **Cost later** — A fix to one connection's timeouts or TLS made in one copy and missed in the
+  others. The fix is a helper per client kind in `definition.ts`.
+- **Trigger** — The fourth service.
+
+## The daemon's exec and the instance's admin target have no caller yet
+
+- **What** — `daemon.exec` (`server/modules/services/daemon.ts`) and `Instances.adminTarget`
+  (`instances.ts`) are built and tested but called by nothing in the hub; the attachments are to
+  use them.
+- **Why deferred** — Build-order phase 3 (attachments, docs/services.md) is their caller, and is next.
+- **Cost later** — Code kept for a caller that may not come: delete either if phase 3 does not use
+  it.
+- **Trigger** — Phase 3 lands.
 
 ## The top bar scrolls sideways on a phone
 
