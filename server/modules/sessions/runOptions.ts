@@ -8,6 +8,7 @@ import type { loadContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
+import { isWorkspacePath } from '../projects/workspace';
 import { recordRuleInjections } from './ruleInjections';
 
 /*
@@ -26,13 +27,18 @@ import { recordRuleInjections } from './ruleInjections';
  * agent itself is left out of that list: an attach-granted one it names comes back through the
  * grant, and any other grants nothing.
  *
+ * A turn in a project's shared folder (the cwd is a workspace) has that folder mounted read-only,
+ * whatever its mode: only a worktree (worktrees/) or a no-project scratch folder is ever writable.
+ * gitDir, the hub repository the folder or the worktree is checked out of, is mounted read-only
+ * beside it (claude/confine.ts).
+ *
  * A consult session's turn (shared/validation/Session.ts SessionMode) also gets the mode hook,
- * which denies every tool but Read, Grep and Glob (claude/modeHook.ts), and its project folder
- * (its scratch folder, with no project) mounted read-only. It is never served hub tools, so their
- * names leave its tool list; its other tools stay listed and the hook refuses them. A brief
- * session's turn gets the same hook, which refuses everything but those three, its hub tools
- * included, while its project stays writable and its hub tools stay served: the hook alone holds it
- * until its back brief is approved.
+ * which denies every tool but Read, Grep and Glob (claude/modeHook.ts), and its folder (its scratch
+ * folder too, with no project) mounted read-only. It is never served hub tools, so their names
+ * leave its tool list; its other tools stay listed and the hook refuses them. A brief session's
+ * turn gets the same hook, which refuses everything but those three, its hub tools included, while
+ * its worktree or scratch folder stays writable and its hub tools stay served: the hook alone holds
+ * it until its back brief is approved.
  */
 export const buildRunOptions = (
   agent: AgentView,
@@ -50,8 +56,8 @@ export const buildRunOptions = (
     mode: SessionMode;
     // the session's runbooks and rules (loadContextRows, read for the session's project)
     rows: Awaited<ReturnType<typeof loadContextRows>>;
-    // set when cwd is the session's git worktree: the repository it is checked out of, mounted
-    // read-only beside it (claude/confine.ts)
+    // set when cwd is the session's git worktree, or a project's shared folder that is the hub's
+    // checkout: the repository it is checked out of, mounted read-only beside it (claude/confine.ts)
     gitDir?: string | undefined;
   },
 ): RunOptions => {
@@ -72,7 +78,7 @@ export const buildRunOptions = (
     context: composeContext({ runbooks, rules, lineContext }).map((piece) => piece.part),
     ...(hooks === null ? {} : { hooks }),
     ...(hubTools === null || consult ? {} : { hubTools }),
-    ...(consult ? { readOnlyProject: true } : {}),
+    ...(consult || isWorkspacePath(cwd) ? { readOnlyProject: true } : {}),
     ...(gitDir === undefined || consult ? {} : { gitDir }),
   };
 };

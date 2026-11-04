@@ -5,25 +5,26 @@ import { fencedText } from '../worktrees/errors';
 import { assertPushable, requestFields } from '../worktrees/gated';
 import { assessLoss, createWorktree, removeWorktree } from '../worktrees/lifecycle';
 import type { Loss } from '../worktrees/lifecycle';
+import { fetchProject, fetchRepo } from '../worktrees/fetch';
 import { withProjectLock } from '../worktrees/lock';
-import { gitTokenOf } from '../worktrees/project';
-import type { GitProject } from '../worktrees/project';
+import { branchRefOf, gitTokenOf } from '../worktrees/project';
+import type { RepoProject } from '../worktrees/project';
 import { pullOfWorktree } from '../worktrees/pull';
 import type Worktree from '../../database/models/Worktree';
-import { repoPath } from '../worktrees/paths';
 import { checkPath, OUTPUT_CAP, pullLine, short, statusLine, TRAILER } from './hubGitContext';
 import type { GitContext } from './hubGitContext';
 
-const repoPathOf = (row: Worktree): string => repoPath(row.projectId);
-
 /*
  * The worktree and local git ops (claude/tools/git.ts): making, reading and removing the session's
- * worktree, and status, diff, log, commit, push and sync in it, on the hub's hardened git
- * (git/repoGit.ts). Everything that writes the project's repository runs under its lock. See
- * hubGit.ts for what every op shares.
+ * worktree, and status, diff, log, commit, push, sync and the local merge in it, on the hub's
+ * hardened git (git/repoGit.ts). Everything that writes the project's repository runs under its
+ * lock. They work in a project of either kind (worktrees/project.ts): on GitHub, work is safe once
+ * GitHub has it, and sync brings the base in from GitHub; with no GitHub repository, work is safe
+ * once it is on the base branch in the hub's repository, sync brings that branch in with no fetch,
+ * push refuses, and git_merge lands the branch on it. See hubGit.ts for what every op shares.
  */
 
-type LocalOps =
+export type LocalOps =
   | 'worktreeCreate'
   | 'worktreeStatus'
   | 'worktreeRemove'
@@ -32,22 +33,83 @@ type LocalOps =
   | 'log'
   | 'commit'
   | 'push'
-  | 'sync';
+  | 'sync'
+  | 'merge';
 
 const commits = (count: number): string => `${count} ${count === 1 ? 'commit' : 'commits'}`;
 
 /*
- * What the worktree holds that is not on GitHub, the branch fetched first when the token allows,
- * so work counts as pushed only when GitHub has it now. Without a token the last fetch stands.
+ * What the worktree holds that is not kept elsewhere, its project fetched first when GitHub can be
+ * asked (worktrees/fetch.ts fetchProject), so work counts as pushed only when GitHub has it now;
+ * when it cannot (no token, a failed fetch, logged there) the last fetch stands, and a removal
+ * fetches and judges again itself. A project with no GitHub repository needs no fetch.
  */
-const lossNow = async (userId: number, project: GitProject, row: Worktree): Promise<Loss> => {
-  const token = await gitTokenOf(userId).catch(() => null);
-  if (token !== null) {
-    await withProjectLock(row.projectId, async () =>
-      repoGit.fetch(repoPathOf(row), project.slug, token),
-    );
-  }
+const lossNow = async (userId: number, row: Worktree): Promise<Loss> => {
+  await fetchProject(userId, row.projectId);
   return assessLoss(row);
+};
+
+// What a new worktree started from, when that is worth saying.
+const startText = (project: RepoProject, row: Worktree): string => {
+  if (project.github === null) {
+    return ` (at commit ${short(row.startSha)}; a branch already in the hub's repository is checked out as it is, so git_log shows any commits it had)`;
+  }
+  return row.pushedSha === null
+    ? ''
+    : ` (the branch already existed on GitHub; the worktree starts at its commit ${short(row.pushedSha)})`;
+};
+
+// Where a branch's commits must be to count as safe, in an answer's words.
+const keptWhere = (project: RepoProject, row: Worktree): string =>
+  project.github === null
+    ? `not merged into ${row.baseBranch}`
+    : 'not on GitHub (as of the last fetch)';
+
+// git_merge (a project with no GitHub repository); see the header.
+const mergeOps = (ctx: GitContext): Pick<GitOps, 'merge'> => {
+  const { sessionId, guarded, anyWorktreeOf, proposerReason, gated } = ctx;
+  return {
+    merge: async ({ reason }) =>
+      guarded('mcp__hub__git_merge', async () => {
+        const { project, row, repoDir } = await anyWorktreeOf();
+        if (project.github !== null) {
+          throw new HubToolError(
+            `The project ${project.name} is on GitHub: its work lands through a pull request. Push your branch (git_push), open one (pr_create) and merge it (pr_merge).`,
+          );
+        }
+        const state = await repoGit.status(repoDir, row.path);
+        if (state.head === null) {
+          throw new HubToolError(`The branch ${row.branch} has no commit to merge.`);
+        }
+        if (state.merging) {
+          throw new HubToolError(
+            'A merge from git_sync is in progress in your worktree: finish it with git_commit, or back out with git_sync abort: true, then ask again.',
+          );
+        }
+        const { unpushed } = await assessLoss(row);
+        if (unpushed === 0) {
+          return `${row.baseBranch} already has every commit of ${row.branch} up to ${short(state.head)}: nothing to merge.`;
+        }
+        const left = state.entries.length;
+        const fields = requestFields(project, 'localMerge', {
+          name: `Merge ${row.branch} into ${row.baseBranch} in ${project.name}`,
+          worktreeId: row.id,
+          branch: row.branch,
+          commit: state.head,
+          base: row.baseBranch,
+          sessionId,
+          detail: `Merges ${commits(unpushed)} of ${row.branch}, up to ${short(state.head)}, into ${row.baseBranch} in the hub's repository for ${project.name} (a fast-forward when it can, else a merge commit), then moves the project's shared folder to it.${left === 0 ? '' : ` The worktree also holds ${left} uncommitted ${left === 1 ? 'change' : 'changes'}, which stay out of the merge.`} If the branch has moved on by the time this is approved, the approval is refused and the request stays pending.`,
+        });
+        return gated(
+          project,
+          fields,
+          proposerReason(
+            reason,
+            `The agent asks to merge its branch ${row.branch} into ${row.baseBranch}.`,
+          ),
+        );
+      }),
+  };
 };
 
 export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
@@ -55,7 +117,8 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
     userId,
     sessionId,
     guarded,
-    projectOf,
+    anyProjectOf,
+    anyWorktreeOf,
     worktreeOf,
     identity,
     proposerReason,
@@ -64,14 +127,20 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
     scrubOut,
   } = ctx;
   return {
+    ...mergeOps(ctx),
     worktreeCreate: async ({ branch, base }) =>
       guarded('mcp__hub__worktree_create', async () => {
-        const project = await projectOf();
+        const project = await anyProjectOf();
         const row = await createWorktree({ userId, sessionId, project, branch, base });
-        const text = `Your worktree on the new branch ${row.branch} (from ${row.baseBranch}) is ready at ${row.path}, and from this message on you work in it: your files there, git status, diff and log read it, and the git tools commit and push it. Its dependencies are not installed: run the project's install (bun install, npm install or the like) before you build or test. Carry on with your task there.`;
+        const lands =
+          project.github === null
+            ? `git_commit commits it and git_merge lands it on ${row.baseBranch}`
+            : 'the git tools commit and push it';
+        const text = `Your worktree on the branch ${row.branch} (from ${row.baseBranch}) is ready at ${row.path}, and from this message on you work in it: your files there, git status, diff and log read it, and ${lands}. Its dependencies are not installed: run the project's install (bun install, npm install or the like) before you build or test. Carry on with your task there.`;
         moveSoon(text);
+        const picked = startText(project, row);
         return [
-          `Created your worktree on branch ${row.branch} from ${row.baseBranch}${row.pushedSha === null ? '' : ` (the branch already existed on GitHub; the worktree starts at its commit ${short(row.pushedSha)})`}, at ${row.path}.`,
+          `Created your worktree on branch ${row.branch} from ${row.baseBranch}${picked}, at ${row.path}.`,
           'The hub now stops this step and starts your next one inside the worktree, with a message saying so; nothing you do in this step reaches the worktree, so end it now.',
           'The worktree has no installed dependencies: run the project install there before you build or test.',
         ].join(' ');
@@ -79,34 +148,43 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     worktreeStatus: async () =>
       guarded('mcp__hub__worktree_status', async (fence) => {
-        const { project, row, repoDir } = await worktreeOf();
+        const { project, row, repoDir } = await anyWorktreeOf();
         const state = await repoGit.status(repoDir, row.path);
         const { unpushed } = await assessLoss(row);
         const base = await repoGit.aheadBehind(
           repoDir,
           row.path,
-          `refs/remotes/origin/${row.baseBranch}`,
+          branchRefOf(project, row.baseBranch),
         );
+        const { github } = project;
         let pullText = 'Pull request: none recorded';
-        try {
-          const token = await gitTokenOf(userId);
-          const pull = await pullOfWorktree(token, project.slug, row);
-          pullText =
-            pull === null ? 'Pull request: none yet' : `Pull request: ${pullLine(pull, fence)}`;
-        } catch (error) {
-          const why = fencedText(error, fence);
-          if (why === null) {
-            console.error(`Reading the pull request of worktree ${row.id} failed`, error);
+        if (github === null) {
+          pullText = `Pull request: none; this project has no GitHub repository, and git_merge lands the branch on ${row.baseBranch}${row.mergedAt === null ? '' : ' (it was merged before)'}`;
+        } else {
+          try {
+            const token = await gitTokenOf(userId);
+            const pull = await pullOfWorktree(token, github.slug, row);
+            pullText =
+              pull === null ? 'Pull request: none yet' : `Pull request: ${pullLine(pull, fence)}`;
+          } catch (error) {
+            const why = fencedText(error, fence);
+            if (why === null) {
+              console.error(`Reading the pull request of worktree ${row.id} failed`, error);
+            }
+            pullText = `Pull request: could not be read (${why ?? 'the hub could not read it'})`;
           }
-          pullText = `Pull request: could not be read (${why ?? 'the hub could not read it'})`;
         }
+        const where =
+          github === null ? "in the hub's repository" : 'on GitHub (as of the last fetch)';
         return [
           `Worktree ${row.path}`,
-          `Project: ${project.name} (${project.slug}); branch ${row.branch}, base ${row.baseBranch}; status ${row.status}${row.attention === null ? '' : ` (${row.attention})`}`,
-          `HEAD: ${short(state.head)}; last pushed: ${short(row.pushedSha)}; ${commits(unpushed)} not on GitHub (as of the last fetch)`,
+          `Project: ${project.name} (${github === null ? 'no GitHub repository' : github.slug}); branch ${row.branch}, base ${row.baseBranch}; status ${row.status}${row.attention === null ? '' : ` (${row.attention})`}`,
+          github === null
+            ? `HEAD: ${short(state.head)}; ${commits(unpushed)} ${keptWhere(project, row)}`
+            : `HEAD: ${short(state.head)}; last pushed: ${short(row.pushedSha)}; ${commits(unpushed)} ${keptWhere(project, row)}`,
           base === null
-            ? `Base ${row.baseBranch}: not known on GitHub`
-            : `Against ${row.baseBranch} on GitHub (as of the last fetch): ${base.ahead} ahead, ${base.behind} behind`,
+            ? `Base ${row.baseBranch}: not known ${where}`
+            : `Against ${row.baseBranch} ${where}: ${base.ahead} ahead, ${base.behind} behind`,
           state.entries.length === 0
             ? 'Working tree: clean'
             : `Working tree: ${state.entries.length} uncommitted ${state.entries.length === 1 ? 'change' : 'changes'}${state.merging ? ', a merge in progress' : ''}`,
@@ -117,16 +195,16 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     worktreeRemove: async ({ reason }) =>
       guarded('mcp__hub__worktree_remove', async () => {
-        const { project, row } = await worktreeOf();
-        const loss = await lossNow(userId, project, row);
+        const { project, row } = await anyWorktreeOf();
+        const loss = await lossNow(userId, row);
         const { lost } = loss;
         if (lost === null) {
           // removeWorktree reads the worktree again under the lock and refuses if it changed
           await removeWorktree(row, 'removed');
           moveSoon(
-            `Your worktree on branch ${row.branch} was removed, so this session now works in the project's own folder.`,
+            `Your worktree on branch ${row.branch} was removed, so this session now works in the project's shared folder, which is read-only: create a worktree (worktree_create) before you change any file.`,
           );
-          return `Removed your worktree on branch ${row.branch}: it was clean and everything in it is on GitHub. The hub now stops this step and starts your next one in the project's own folder; end this step now.`;
+          return `Removed your worktree on branch ${row.branch}: it was clean and everything in it is ${project.github === null ? `on ${row.baseBranch}` : 'on GitHub'}. The hub now stops this step and starts your next one in the project's shared folder, which is read-only; end this step now.`;
         }
         const fields = requestFields(project, 'worktreeRemove', {
           name: `Remove the worktree on ${row.branch} in ${project.name}`,
@@ -149,11 +227,11 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     status: async () =>
       guarded('mcp__hub__git_status', async (fence) => {
-        const { row, repoDir } = await worktreeOf();
+        const { project, row, repoDir } = await anyWorktreeOf();
         const state = await repoGit.status(repoDir, row.path);
         const { unpushed } = await assessLoss(row);
         return [
-          `On branch ${row.branch} at ${short(state.head)}; ${commits(unpushed)} not on GitHub (as of the last fetch).`,
+          `On branch ${row.branch} at ${short(state.head)}; ${commits(unpushed)} ${keptWhere(project, row)}.`,
           ...(state.merging
             ? [
                 'A merge from git_sync is in progress: resolve the conflicted files, then git_commit them to finish it, or git_sync with abort to back out.',
@@ -166,11 +244,11 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     diff: async ({ mode, paths = [] }) =>
       guarded('mcp__hub__git_diff', async () => {
-        const { row, repoDir } = await worktreeOf();
+        const { project, row, repoDir } = await anyWorktreeOf();
         const checked = paths.map(checkPath);
         const { text, truncated } = await repoGit.diff(repoDir, row.path, {
           mode,
-          base: row.baseBranch,
+          baseRef: branchRefOf(project, row.baseBranch),
           paths: checked,
           cap: OUTPUT_CAP,
         });
@@ -190,12 +268,12 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     log: async ({ limit = 20 }) =>
       guarded('mcp__hub__git_log', async (fence) => {
-        const { row, repoDir } = await worktreeOf();
+        const { project, row, repoDir } = await anyWorktreeOf();
         const entries = await repoGit.log(repoDir, row.path, Math.min(limit, 100));
         const { unpushed } = await assessLoss(row);
         if (entries.length === 0) return `The branch ${row.branch} has no commits yet.`;
         return [
-          `The last ${entries.length} commits of ${row.branch}, newest first; ${unpushed} of the branch's commits are not on GitHub yet.`,
+          `The last ${entries.length} commits of ${row.branch}, newest first; ${unpushed} of the branch's commits are ${project.github === null ? `not merged into ${row.baseBranch} yet` : 'not on GitHub yet'}.`,
           ...entries.map(
             ({ sha, author, date, subject }) =>
               `${short(sha)} ${date} ${fence(author)}: ${fence(subject)}`,
@@ -205,7 +283,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     commit: async ({ message, paths = [], trailers = [] }) =>
       guarded('mcp__hub__git_commit', async (fence) => {
-        const { row, repoDir } = await worktreeOf();
+        const { project, row, repoDir } = await anyWorktreeOf();
         const checked = paths.map(checkPath);
         if (message.trim() === '') {
           throw new HubToolError('The commit message is empty: write what the commit does.');
@@ -244,7 +322,11 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
             by,
           });
           const left = (await repoGit.status(repoDir, row.path)).entries.length;
-          return `Committed ${short(sha)} on ${row.branch} as ${by.name} <${by.email}>${state.merging ? ', finishing the merge' : ''}. ${left === 0 ? 'The working tree is clean.' : `${left} changes are still uncommitted.`} It is local until you push it (git_push).`;
+          const next =
+            project.github === null
+              ? `It is on your branch only until git_merge lands it on ${row.baseBranch}.`
+              : 'It is local until you push it (git_push).';
+          return `Committed ${short(sha)} on ${row.branch} as ${by.name} <${by.email}>${state.merging ? ', finishing the merge' : ''}. ${left === 0 ? 'The working tree is clean.' : `${left} changes are still uncommitted.`} ${next}`;
         });
       }),
 
@@ -257,7 +339,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
         if (head === null) {
           throw new HubToolError(`The branch ${row.branch} has no commit to push.`);
         }
-        const { unpushed: count } = await lossNow(userId, project, row);
+        const { unpushed: count } = await lossNow(userId, row);
         if ((await repoGit.remoteTip(repoDir, row.branch)) === head) {
           return `The branch ${row.branch} on GitHub is already at ${short(head)}: nothing to push.`;
         }
@@ -278,7 +360,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
 
     sync: async ({ abort = false }) =>
       guarded('mcp__hub__git_sync', async (fence) => {
-        const { project, row, repoDir } = await worktreeOf();
+        const { project, row, repoDir } = await anyWorktreeOf();
         if (abort) {
           return withProjectLock(row.projectId, async () => {
             const state = await repoGit.status(repoDir, row.path);
@@ -287,7 +369,7 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
             return 'Backed out of the merge: your branch is as it was before git_sync.';
           });
         }
-        const token = await gitTokenOf(userId);
+        const token = project.github === null ? null : await gitTokenOf(userId);
         const by = await identity();
         return withProjectLock(row.projectId, async () => {
           const state = await repoGit.status(repoDir, row.path);
@@ -301,11 +383,16 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
               'Your worktree has uncommitted changes to tracked files: commit them (git_commit) or undo them before you sync.',
             );
           }
-          await repoGit.fetch(repoDir, project.slug, token);
-          const result = await repoGit.merge(repoDir, row.path, row.baseBranch, by);
+          await fetchRepo(project, token);
+          const result = await repoGit.merge(repoDir, row.path, {
+            base: row.baseBranch,
+            baseRef: branchRefOf(project, row.baseBranch),
+            by,
+          });
+          const from = project.github === null ? '' : ' from GitHub';
           if (result.state === 'conflicts') {
             return [
-              `Merging ${row.baseBranch} from GitHub into ${row.branch} hit conflicts in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'}; nothing was resolved for you:`,
+              `Merging ${row.baseBranch}${from} into ${row.branch} hit conflicts in ${result.paths.length} ${result.paths.length === 1 ? 'file' : 'files'}; nothing was resolved for you:`,
               ...result.paths.map((path) => `  ${fence(path)}`),
               'Edit each file to resolve the <<<<<<< ======= >>>>>>> sections, then git_commit those paths to finish the merge; or git_sync with abort: true to back out.',
             ].join('\n');
@@ -315,7 +402,9 @@ export const localGitOps = (ctx: GitContext): Pick<GitOps, LocalOps> => {
             fastForward: `was fast-forwarded to ${row.baseBranch}`,
             merged: `now has ${row.baseBranch} merged in, as a merge commit`,
           }[result.state];
-          return `Fetched from GitHub. ${row.branch} ${how} (HEAD ${short(result.head)}). It is local until you push it.`;
+          return project.github === null
+            ? `${row.branch} ${how} (HEAD ${short(result.head)}). It is on your branch only until git_merge lands it on ${row.baseBranch}.`
+            : `Fetched from GitHub. ${row.branch} ${how} (HEAD ${short(result.head)}). It is local until you push it.`;
         });
       }),
   };

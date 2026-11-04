@@ -3,9 +3,14 @@
 ## Agent sandbox: what the confinement leaves open
 
 - **What** — Every agent process now runs inside bubblewrap (`server/modules/claude/confine.ts`,
-  wired as the SDK's spawn hook in `execute.ts`): it sees its own project directory read-write
-  (a session with a git worktree sees that worktree read-write instead, with its project's
-  hub-owned repository read-only beside it, `worktrees/store.ts placeOf`), `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and a fresh PID namespace. Proven by
+  wired as the SDK's spawn hook in `execute.ts`): it sees its project's shared folder read-only,
+  with the hub-owned repository it is checked out of read-only beside it once the project is on
+  the hub's layout (`worktrees/shared.ts`; a launch there asking for read-write is refused), or a
+  session with a git worktree sees that worktree read-write instead, with the same repository
+  read-only beside it (`worktrees/store.ts placeOf`), or a no-project session its scratch folder
+  read-write; `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and a fresh PID namespace.
+  The conversion's reads of an old workspace's `.git` run in the same sandbox with no network
+  (`confine.ts confinedGit`). Proven by
   haiku runs through `startTurn` (with a resume turn) and plain `query()`: the hub's tree and
   the root `.env` (a stand-in file was planted for the proof), a sibling workspace and the hub's processes are unreachable from Bash and from
   the Read and Write tools, and the OAuth token is in no process environment inside the sandbox
@@ -2347,20 +2352,22 @@ above.
   `git_sync`, `git_push` and `worktree_remove`, again right before any removal deletes (the merge
   clean-up, the reconcile pass and the owner's removal included), and at most once a minute per
   project in the reconcile pass (at the hub's start, every 5 minutes, and after each run of a
-  session that has a worktree); and work in a worktree never appears in the workspace (and the
-  other way round): the hub never fetches the workspace, so work moves between them only through
-  GitHub, pushed from one side and pulled into the other by an agent or by hand. Every worktree's
-  local branch and commits live in that one bare repository, which the sandbox mounts whole and
-  read-only, so a worktree session can read every branch of the project, other sessions'
-  committed but unpushed work included, and the other worktrees' metadata (their HEAD and index);
-  only their uncommitted files, in their own folders, are out of reach.
+  session that has a worktree), each followed, for a project on the hub's layout, by an
+  `ls-remote` for GitHub's default branch and a checkout of it into the shared folder
+  (`worktrees/fetch.ts fetchRepo`). Work shows in the shared folder once it is on the default
+  branch as the hub last fetched it (or, with no GitHub repository, once git_merge lands it).
+  Every worktree's local branch and commits live in that one bare repository, which the sandbox
+  mounts whole and read-only beside a worktree and beside the shared folder, so every session of
+  the project can read every branch, other sessions' committed but unpushed work included, and
+  the other worktrees' metadata (their HEAD and index); only their uncommitted files, in their own
+  folders, are out of reach.
 - **Why deferred** — The exposure is read-only and stays inside one user's own project; a linked
   object store (alternates into the workspace) would read objects an agent can write, and hiding
   other sessions' branches needs a repository per worktree.
 - **Cost later** — Disk use doubling for large repositories; mounting only the worktree's own
   metadata needs a per-worktree common-dir layout.
-- **Trigger** — A repository over a few GB, a project whose sessions must not see each other's
-  branches, or the workspace and worktrees needing to share local commits.
+- **Trigger** — A repository over a few GB, or a project whose sessions must not see each other's
+  branches.
 
 ## Worktrees: loose ends from building the git tools
 
@@ -2408,8 +2415,9 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   clean: a worktree holding only those is removed without approval. (5) The read-only repository
   mount shows a session every branch of its project, other sessions' local unpushed commits
   included (same user only). (6) Duplicated small helpers across the worktree code: path checks
-  (`exists`, `isDirectory`, `hasPath`), the live-status list in three files, `DiffMode` three
-  times, `short` twice, GitHub request headers twice. (7) The `GitOps` stub in
+  (`exists` follows a link, `hasPath` does not, `isDirectory` twice) and GitHub request headers
+  twice (`short` and `DiffMode` are one each since git-enforcement, and the live-status list is
+  the one `liveWorktreeStatuses`). (7) The `GitOps` stub in
   `claude/tools/index.ts` is built with a cast.
 - **Why deferred** — None ships wrong for the push-and-PR flow; each is a cost, a narrower
   exposure inside one user's own data, or tidying the review asked to park.
@@ -2452,10 +2460,9 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
 
 - **What** — (1) Git-ignored files (`.env.local`, build output) still count as clean, so a worktree
   holding only those is removed without approval. (2) `git_status` and `git_log` run git status
-  twice per call (once for the listing, once inside the loss count). (3) Duplicated pieces: the
-  fetch-under-the-project-lock wrapper (worktrees/fetch.ts against the older one in hubGitLocal.ts
-  `lossNow`), `remoteRefOf` beside repoGitRun's `remoteRef`, and the live-status list in four
-  files. (4) `issue_list` does not say when its 10-page cap cut the scan short. (5) The CI snapshot
+  twice per call (once for the listing, once inside the loss count). (3) Duplicated pieces:
+  `isAncestor` in repoGit.ts beside hubRepo.ts `isAncestorOf` (the fetch wrapper and `remoteRefOf`
+  are one each since git-enforcement). (4) `issue_list` does not say when its 10-page cap cut the scan short. (5) The CI snapshot
   ignores the `more` flag of a list cut at 20 pages. (6) `Math.random()` job ids in
   github-tools.test.ts.
 - **Why deferred** — None is a defect a user meets on the push-and-PR path today; (1) is a narrow
@@ -2467,19 +2474,37 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   profile of these tools; (3) the next change to either copy; (4)/(5) a repository with that many
   issues or checks; (6) that test failing once.
 
-## The board's file-trigger git reads run in the hub process
+## Shared folders: what the read-only layout leaves
 
-- **What** — `mainTip` and `changedPaths` (`server/modules/git/git.ts`) `lstat` the workspace's
-  `.git`, then spawn git in the hub process unsandboxed; a worker that swaps `.git` for a symlink in
-  that window points the read at another repository the hub can read (`/app/.git`), turning its own
-  board's file-change triggers into a weak oracle on whether paths changed there, with git parsing
-  worker-crafted objects in the hub process. The header's "a symlink cannot send a read to another
-  repository" holds only without the race.
-- **Why deferred** — Nothing executes and no secret leaves (fsmonitor and hooks overridden, no ext
-  diff or textconv, no transport, no token in the environment). The fix is moving the two read
-  paths into a bwrap sandbox like an agent's (`claude/confine.ts`).
-- **Cost later** — A file-trigger read can be pointed at a hub repository.
-- **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers.
+- **What** — (1) An agent with no worktree_create attached can change nothing in a project: its
+  shared folder is read-only, and nothing but the git tools' descriptions and the kernel's
+  read-only error tells a session so (no prompt block says it). (2) The workspace conversion
+  (`projects/convert.ts`, `bun run workspaces:convert`) runs in its own process, outside the hub's
+  in-process project locks, so it is safe only with the hub stopped, which its header and the CLI
+  say but nothing enforces. (3) A shared-folder refresh that fails is only logged: the folder stays
+  at its last tip with no sign in the UI. (4) A file trigger set before its project was converted
+  holds a since-sha from the agent's old repository; if the hub repository lacks that commit the
+  card waits, logged once, until it is re-armed. (5) In a project with no GitHub repository a
+  worktree's base is always the default branch, and git_merge fast-forwards or makes a merge
+  commit, never squashes. (6) While a project is not converted yet, its sessions see its old folder
+  read-only with its own `.git`, which an agent wrote, and worktree_create refuses in it when it has
+  no GitHub repository.
+- **Why deferred** — (1) a prompt block reaches every session's context and its cache, and which
+  agents should get worktree_create is the owner's call on each agent; (2) running the conversion
+  inside the hub needs an owner-only route the hub does not have; (3) and (4) nothing has been seen
+  to fail; (5) a squash would leave the branch's commits off the default branch, so the hub could
+  no longer tell that removing the worktree loses nothing; (6) the conversion is the owner's
+  explicit step, by decision.
+- **Cost later** — (1) an agent asked to edit files fails and has to work out why; (2) a
+  conversion run with the hub up can race a session's git on the same hub repository or rebuild a
+  folder a session is reading; (3) agents read stale files without knowing; (4) a card that never
+  fires; (5) squash-merged history needs a recorded "landed" marker before removal can trust it;
+  (6) none once the conversion has run.
+- **Trigger** — (1) an owner report of an agent stuck on a read-only folder, or the next change to
+  the platform prompt; (2) a second user, or the conversion needed again on a running hub;
+  (3) a stale shared folder reported; (4) a converted project's card that never fires; (5) the
+  owner asking for squash merges in a project without GitHub; (6) the conversion run on the live
+  hub.
 
 ## Plain config values imported as secrets are scrubbed from agent output
 

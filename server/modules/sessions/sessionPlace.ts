@@ -3,7 +3,8 @@ import { resolveLaunchProject } from '../projects/launch';
 import { scratchPath } from '../projects/workspace';
 import { placeOf } from '../worktrees/store';
 
-// Where a run works, and for a worktree the repository mounted read-only beside it.
+// Where a run works, and for a worktree or a project's shared folder the repository mounted
+// read-only beside it.
 export interface Place {
   cwd: string;
   gitDir?: string;
@@ -26,6 +27,6 @@ export const sessionPlace = async (
   const { id, projectId, noProject } = session;
   if (noProject) return { cwd: scratchPath(id) };
   if (projectId === null) return null;
-  const { cwd } = await resolveLaunchProject(userId, agentId, projectId);
-  return (await placeOf(userId, session)) ?? { cwd };
+  const shared = await resolveLaunchProject(userId, agentId, projectId);
+  return (await placeOf(userId, session)) ?? shared;
 };

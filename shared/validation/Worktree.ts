@@ -30,7 +30,8 @@ import * as v from 'valibot';
  *   saying what, with a lossToken naming exactly that work; it is removed only when the request
  *   sends acknowledgeLostWork true and that lossToken, and the work is still exactly that. One whose
  *   session has a run going is refused 409. Another user's or a missing one answers 404, a final
- *   one 409. The session's next run works in the project's own folder; nothing wakes it.
+ *   one 409. The session's next run works in the project's shared folder, read-only; nothing
+ *   wakes it.
  * A change the hub makes later (the reconcile pass marking one needsAttention or removing it)
  * reaches the owner's clients as a rowUpdated message of kind worktree carrying the view (RowUpdated.ts).
  * Times are ISO text, as they arrive in JSON.

@@ -616,6 +616,7 @@ describe('which hub tools an agent is served', () => {
       'mcp__hub__git_commit',
       'mcp__hub__git_diff',
       'mcp__hub__git_log',
+      'mcp__hub__git_merge',
       'mcp__hub__git_push',
       'mcp__hub__git_status',
       'mcp__hub__git_sync',
@@ -3092,7 +3093,9 @@ describe('the back brief', () => {
     expect(first?.prompt).toStartWith('<hub-message>\nThis is a back brief.');
     expect(first?.prompt).toEndWith('\n\nPaint it.');
     expect(first?.options.hooks?.PreToolUse).toHaveLength(1);
-    expect(first?.options.readOnlyProject).toBeUndefined();
+    // its project's shared folder is read-only like every session's without a worktree; the hook
+    // alone holds the brief
+    expect(first?.options.readOnlyProject).toBe(true);
     const brief = await reported(1);
     expect(brief).toContain('An agent you dispatched has sent its back brief.');
     expect(brief).toContain(`approve it, call dispatch_agent with sessionId ${child}`);

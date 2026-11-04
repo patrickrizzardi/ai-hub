@@ -84,7 +84,7 @@ export const holdForRemoval = (id: number): (() => void) => {
 // sandbox mounts read-only beside it. Null when the session has no live worktree in the project it
 // is in now (a session moved to another project since works there), when the worktree is being
 // removed, or when its folder is gone, which the reconcile pass then deals with: the turn runs in
-// the project's own folder meanwhile.
+// the project's shared folder, read-only, meanwhile.
 export const placeOf = async (
   userId: number,
   session: { id: string; projectId: number | null },

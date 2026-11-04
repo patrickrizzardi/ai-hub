@@ -1,3 +1,4 @@
+import type { DiffMode } from '../../git/repoGit';
 import type {
   BlockedBy,
   TaskCreate,
@@ -334,11 +335,11 @@ export interface LibraryRoleEntry extends LibraryRef {
  * The git and GitHub tools' operations (sessions/hubGit.ts), bound to the calling session: its own
  * worktree, its own project's GitHub repository, its own branch's pull request. Each answers with the
  * text the agent reads, already capped and scrubbed of the user's secret values; a refusal is a
- * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, and worktreeRemove of a
+ * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, merge, and worktreeRemove of a
  * worktree holding unsaved work) answer at once: done, when the project lets them run without the
  * owner, or submitted for the owner's approval, the decision following as a hub message.
  */
-export type DiffMode = 'unstaged' | 'staged' | 'base';
+export type { DiffMode };
 export type PullState = 'open' | 'closed';
 export type IssueState = 'open' | 'closed' | 'all';
 
@@ -356,6 +357,7 @@ export interface GitOps {
   }) => Promise<string>;
   push: (input: { reason?: string | undefined }) => Promise<string>;
   sync: (input: { abort?: boolean | undefined }) => Promise<string>;
+  merge: (input: { reason?: string | undefined }) => Promise<string>;
   prCreate: (input: {
     title: string;
     body: string;
@@ -404,6 +406,7 @@ export const gitOpNames = [
   'commit',
   'push',
   'sync',
+  'merge',
   'prCreate',
   'prRead',
   'prComment',

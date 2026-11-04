@@ -92,9 +92,10 @@ interface LiveSession extends SessionRef {
  * calling session, with the timeout the CLI is to put on each call; startTurn serves them to the
  * CLI as the in-process server `hub`. Their names must also be in `tools`, which is what lets the
  * CLI run them.
- * readOnlyProject mounts the project folder read-only in the agent's sandbox (confine.ts); absent
- * or false, it is read-write. gitDir is set exactly when cwd is the session's git worktree: the
- * repository it is checked out of, which the sandbox mounts read-only beside it.
+ * readOnlyProject mounts the folder read-only in the agent's sandbox (confine.ts); absent or false,
+ * it is read-write, which the sandbox refuses for a project's shared folder. gitDir is set when cwd
+ * is the session's git worktree, or a shared folder that is the hub's checkout: the repository it
+ * is checked out of, which the sandbox mounts read-only beside it.
  */
 export type RunOptions = Required<Pick<Options, 'model' | 'effort' | 'cwd' | 'title'>> &
   Pick<Options, 'plugins' | 'mcpServers' | 'hooks'> & {

@@ -6,51 +6,98 @@ import { readSecret } from '../secrets/store';
 import { WorktreeError } from './errors';
 
 /*
- * The project a git tool acts on, and the token it acts with. The repository is always the project's
- * own: its stored githubUrl, read again on every call and taken apart into owner and repo here; no
- * address or repository name ever comes from the agent. The token is the user's one GitHub token in
- * the secrets store (readSecret stamps its lastUsedAt), read for each call that reaches GitHub.
+ * The project a git tool acts on, and the token it acts with. Two kinds: a project on GitHub, whose
+ * repository is its stored githubUrl, read again on every call and taken apart into owner and repo
+ * here, with no address or repository name ever coming from the agent; and a project with no GitHub
+ * address, whose branches live only in the hub's own repository for it (paths.ts repoPath), so a
+ * merge there (git_merge) is how its work lands. The token is the user's one GitHub token in the
+ * secrets store (readSecret stamps its lastUsedAt), read for each call that reaches GitHub.
+ *
+ * repoProjectOf answers either kind, for the tools that work on the hub's repository alone
+ * (worktrees, commits, status, the local merge); gitProjectOf answers a project on GitHub only, for
+ * the tools that reach GitHub, and refuses the other kind saying what to use there instead.
  */
 
-export interface GitProject {
+export interface RepoProject {
   id: number;
   userId: number;
   name: string;
+  gitApproval: Project['gitApproval'];
+  // owner/repo and owner on GitHub, or null for a project whose branches live in the hub only
+  github: { slug: string; owner: string } | null;
+  workspacePath: string | null;
+  // the shared folder is the hub's checkout of its repository (migration 74; shared.ts)
+  hubCheckout: boolean;
+}
+
+export interface GitProject extends RepoProject {
+  github: { slug: string; owner: string };
   // owner/repo, as https://github.com/<slug> names it
   slug: string;
   owner: string;
-  gitApproval: Project['gitApproval'];
 }
 
-export const gitProjectOf = async (
-  userId: number,
-  projectId: number | null,
-): Promise<GitProject> => {
-  if (projectId === null) {
-    throw new WorktreeError(
-      'This session is in no project, so it has no GitHub repository to work with. Move to a project cloned from GitHub first (change_project).',
-    );
-  }
-  const project = await Project.findOne({ where: { id: projectId, userId } });
-  if (project === null) throw new WorktreeError("This session's project no longer exists.");
-  if (project.githubUrl === null) {
-    throw new WorktreeError(
-      `The project ${project.name} was not cloned from GitHub, so it has no repository for the git tools. They work only in a project made from a GitHub address.`,
-    );
-  }
+export const NO_PROJECT =
+  'This session is in no project, so it has no repository to work with. Move to a project first (change_project).';
+
+const githubOf = (project: Project): RepoProject['github'] => {
+  if (project.githubUrl === null) return null;
   // the stored address is already canonical; parsing it again is what keeps anything else out
   const canonical = v.safeParse(GithubUrlSchema, project.githubUrl);
   if (!canonical.success) throw new Error(`Project ${project.id} has a malformed githubUrl`);
   const slug = canonical.output.replace(/^https:\/\/github\.com\//, '');
   const [owner = ''] = slug.split('/');
-  return {
-    id: project.id,
-    userId,
-    name: project.name,
-    slug,
-    owner,
-    gitApproval: project.gitApproval,
-  };
+  return { slug, owner };
+};
+
+// A project row as the git tools read it.
+export const repoProjectFrom = (project: Project): RepoProject => ({
+  id: project.id,
+  userId: project.userId,
+  name: project.name,
+  gitApproval: project.gitApproval,
+  github: githubOf(project),
+  workspacePath: project.workspacePath,
+  hubCheckout: project.hubCheckout,
+});
+
+export const repoProjectOf = async (
+  userId: number,
+  projectId: number | null,
+): Promise<RepoProject> => {
+  if (projectId === null) throw new WorktreeError(NO_PROJECT);
+  const project = await Project.findOne({ where: { id: projectId, userId } });
+  if (project === null) throw new WorktreeError("This session's project no longer exists.");
+  return repoProjectFrom(project);
+};
+
+// What a GitHub-only tool says in a project with no GitHub repository.
+export const notOnGithub = (name: string): string =>
+  `The project ${name} has no GitHub repository: its branches live only in the hub's own repository, so nothing is pushed, and it has no pull requests, issues or checks. Land your worktree's work on the project's default branch with git_merge.`;
+
+// The project as a GitHub tool needs it; refuses a project with no GitHub repository.
+export const asGithub = (project: RepoProject): GitProject => {
+  if (project.github === null) throw new WorktreeError(notOnGithub(project.name));
+  return { ...project, github: project.github, ...project.github };
+};
+
+export const gitProjectOf = async (userId: number, projectId: number | null): Promise<GitProject> =>
+  asGithub(await repoProjectOf(userId, projectId));
+
+/*
+ * The ref a branch of the project is judged against in the hub's repository: on GitHub, the branch
+ * as last fetched (refs/remotes/origin/<branch>); with no GitHub repository, the hub's own branch
+ * (refs/heads/<branch>), which is where that project's work is kept.
+ */
+export const branchRefOf = (project: Pick<RepoProject, 'github'>, branch: string): string =>
+  project.github === null ? `refs/heads/${branch}` : `refs/remotes/origin/${branch}`;
+
+// The same for a project read by id alone (a worktree row's), or null when it is gone.
+export const branchRefsOfProject = async (
+  projectId: number,
+): Promise<Pick<RepoProject, 'github'> | null> => {
+  const project = await Project.findOne({ where: { id: projectId } });
+  return project === null ? null : { github: githubOf(project) };
 };
 
 export const NO_GIT_TOKEN =

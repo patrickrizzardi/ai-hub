@@ -16,7 +16,7 @@ import type { Loss } from './lifecycle';
 import { fetchProject } from './fetch';
 import { withProjectLock } from './lock';
 import { isWorktreePath, repoPath, reposRoot, worktreesRoot } from './paths';
-import { gitProjectOf, gitTokenOf } from './project';
+import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
 import type { GitProject } from './project';
 import { pullOfWorktree } from './pull';
 
@@ -38,7 +38,8 @@ import { pullOfWorktree } from './pull';
  *  - a folder that is gone: the row is closed (as merged, when its pull request was) when its
  *    local branch holds nothing the branch, the base or a merged pull request on GitHub lack, else
  *    marked needsAttention with the branch kept;
- *  - otherwise, what wants it gone: its pull request merged on GitHub ('merged'), its branch
+ *  - otherwise, what wants it gone: its pull request merged on GitHub, or in a project with no
+ *    GitHub repository its branch merged by git_merge ('merged'), its branch
  *    deleted on GitHub after the hub pushed it ('removed'), or its session retired or deleted and
  *    the session (or, with none, the worktree) idle longer than worktreeIdleDays ('abandoned'; 0
  *    turns this off). One that wants it gone is removed when everything in it is on GitHub
@@ -47,6 +48,9 @@ import { pullOfWorktree } from './pull';
  *    nothing wants gone goes back to active. When GitHub could not be asked for the project in
  *    this pass (no token, the fetch failed, or GitHub stopped answering), this step changes
  *    nothing, the idle rule included.
+ *
+ * A project with no GitHub repository needs no GitHub to judge: its hub repository is where its work
+ * lives, so every step above runs on what that repository holds.
  *
  * Rows of a project another reconcile is working on wait and are judged right after it.
  *
@@ -65,9 +69,11 @@ const LIVE = [...liveWorktreeStatuses];
 
 type Trigger = { reason: WorktreeRemovalReason; why: string; safe: Array<string> } | null;
 
-// What a pass knows of one project of one user: GitHub, or null when it cannot be asked now.
+// What a pass knows of one project of one user: GitHub, or null when it cannot be asked now;
+// inHub for a project with no GitHub repository, which needs none.
 interface ProjectView {
   github: { token: string; project: GitProject } | null;
+  inHub: boolean;
 }
 
 // What the pass shares across a user's rows.
@@ -101,6 +107,12 @@ const triggerOf = async (
   view: ProjectView,
   pass: UserPass,
 ): Promise<Trigger | 'unknown'> => {
+  if (view.inHub) {
+    if (row.mergedAt !== null) {
+      return { reason: 'merged', why: `git_merge landed it on ${row.baseBranch}`, safe: [] };
+    }
+    return idleTrigger(row, pass);
+  }
   if (view.github === null || pass.down) return 'unknown';
   const { token, project } = view.github;
   try {
@@ -139,7 +151,9 @@ const hold = async (row: Worktree, why: string): Promise<void> => {
 // Whether a removal may be judged now: GitHub was fetched for this pass, or the worktree has
 // nothing of its own beyond its base, which needs no remote judgement.
 const judgeable = (view: ProjectView, loss: Loss): boolean =>
-  view.github !== null || (loss.beyondBase === 0 && loss.changes === 0 && !loss.merging);
+  view.inHub ||
+  view.github !== null ||
+  (loss.beyondBase === 0 && loss.changes === 0 && !loss.merging);
 
 // A removal the pass decided on; a refusal (a run started, GitHub stopped answering, work appeared)
 // leaves the row for the next pass.
@@ -231,11 +245,15 @@ const reconcileProject = async (
   rows: Array<Worktree>,
   pass: UserPass & { token: string | null; freshWithinMs: number },
 ): Promise<void> => {
-  let view: ProjectView = { github: null };
-  if (pass.token !== null && !pass.down) {
+  const inHub = (await repoProjectOf(userId, projectId)).github === null;
+  let view: ProjectView = { github: null, inHub };
+  if (!inHub && pass.token !== null && !pass.down) {
     // one fetch a minute per project at most: a run's end does not fetch the whole project each time
     if (await fetchProject(userId, projectId, pass.freshWithinMs)) {
-      view = { github: { token: pass.token, project: await gitProjectOf(userId, projectId) } };
+      view = {
+        github: { token: pass.token, project: await gitProjectOf(userId, projectId) },
+        inHub,
+      };
     }
   }
   for (const row of rows) {

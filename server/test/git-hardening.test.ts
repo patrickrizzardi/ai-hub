@@ -71,7 +71,7 @@ const world = async (): Promise<World> => {
   await repoGit.ensureRepo(repoDir);
   await repoGit.fetch(repoDir, `${owner}/r`, TOKEN);
   const path = join(dir, crypto.randomUUID());
-  await repoGit.addWorktree(repoDir, path, 'agent/x', 'main');
+  await repoGit.addWorktree(repoDir, path, 'agent/x', 'refs/remotes/origin/main');
   await writeFile(join(path, 'work.txt'), 'work\n');
   return {
     dir,
@@ -233,7 +233,12 @@ describe('a repository setting the hub never wrote', () => {
       expect(await refusalOf(commitAndPush(w))).toBe('repoRefused');
       expect(
         await refusalOf(
-          repoGit.diff(w.repoDir, w.path, { mode: 'unstaged', base: 'main', paths: [], cap: 1000 }),
+          repoGit.diff(w.repoDir, w.path, {
+            mode: 'unstaged',
+            baseRef: 'refs/remotes/origin/main',
+            paths: [],
+            cap: 1000,
+          }),
         ),
       ).toBe('repoRefused');
     });
@@ -680,7 +685,7 @@ describe('a nested repository the agent made in its worktree', () => {
 
     await repoGit.diff(w.repoDir, w.path, {
       mode: 'unstaged',
-      base: 'main',
+      baseRef: 'refs/remotes/origin/main',
       paths: [],
       cap: 10_000,
     });
@@ -705,7 +710,11 @@ describe('a nested repository the agent made in its worktree', () => {
     });
     expect(sha).toMatch(/^[0-9a-f]{40}$/);
     await repoGit.fetch(w.repoDir, w.slug, TOKEN);
-    await repoGit.merge(w.repoDir, w.path, 'main', BY);
+    await repoGit.merge(w.repoDir, w.path, {
+      base: 'main',
+      baseRef: 'refs/remotes/origin/main',
+      by: BY,
+    });
     expect(existsSync(w.marker)).toBe(false);
   });
 
@@ -884,7 +893,11 @@ describe('a git that does not stop', () => {
           ? (async () => {
               await pushToMain(w, 'base.txt');
               await repoGit.fetch(w.repoDir, w.slug, TOKEN);
-              return stalling.merge(w.repoDir, w.path, 'main', BY);
+              return stalling.merge(w.repoDir, w.path, {
+                base: 'main',
+                baseRef: 'refs/remotes/origin/main',
+                by: BY,
+              });
             })()
           : stalling.commit(w.repoDir, w.path, {
               message: 'work',

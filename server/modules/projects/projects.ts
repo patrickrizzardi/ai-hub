@@ -1,4 +1,4 @@
-import { mkdir } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { Op } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
@@ -12,15 +12,18 @@ import { findAgentSummaries } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { GitError } from '../git/errors';
-import { git } from '../git/git';
+import { repoGit } from '../git/repoGit';
 import { SecretsError } from '../secrets/errors';
 import { readSecret } from '../secrets/store';
 import Worktree from '../../database/models/Worktree';
 import { liveWorktreeStatuses } from '../../../shared/validation/Worktree';
 import { WorktreeError } from '../worktrees/errors';
-import { assessLoss, exists, removeWorktree } from '../worktrees/lifecycle';
+import { fetchRepo } from '../worktrees/fetch';
+import { assessLoss, exists, HUB_IDENTITY, removeWorktree } from '../worktrees/lifecycle';
 import { withProjectLock } from '../worktrees/lock';
-import { repoPath } from '../worktrees/paths';
+import { repoPath, reposRoot } from '../worktrees/paths';
+import { repoProjectFrom } from '../worktrees/project';
+import { syncShared } from '../worktrees/shared';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
 
 /*
@@ -29,9 +32,14 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * filters on it, so a project that belongs to someone else is a 'notFound', the same as one that
  * does not exist.
  *
- * saveProject with no githubUrl makes the workspace and the row before answering: an empty directory
- * with a local git repository and no remote, and a row that is 'ready'. With a githubUrl it inserts
- * the row at once with status 'cloning' and answers; the clone runs after the response (runClone),
+ * Every project is made on the hub's layout (hubCheckout, migration 74): a hub-owned repository
+ * (WORKTREES_ROOT/.repos/<id>.git) holds its branches, and its workspace is the hub's read-only
+ * checkout of the default branch (worktrees/shared.ts), where every session with no worktree of its
+ * own runs. saveProject with no githubUrl makes both before answering: the repository with one
+ * empty first commit on main by the hub (so a worktree has a branch to start from), no remote, the
+ * workspace checked out of it, and a row that is 'ready'. With a githubUrl it inserts the row at once
+ * with status 'cloning' and answers; the clone (a fetch of every branch into the hub's repository,
+ * then the checkout) runs after the response (runClone),
  * and when it ends the row becomes 'ready', or 'failed' with fixed text, and the finished row is
  * pushed to the owner as a "row updated" message (library/rowUpdated.ts), as
  * .claude/rules/transport-and-state.md has it. A project is launched in only once it is 'ready'
@@ -44,9 +52,10 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * refused before the row is written, with what to do about it (NO_GIT_TOKEN). The API cannot take
  * the token away while the clone waits (secrets/store.ts refuses to delete it while any project has
  * a GitHub address, the cloning one included); a token gone anyway by the time the clone reads it
- * (a row deleted around the API) fails the clone with the same text. Running git belongs to the git module
- * (git/git.ts); this module decides where the workspace goes and what the row holds. The directory is
- * PROJECTS_ROOT/<uuid> (workspace.ts), so the row carries its path from the first insert.
+ * (a row deleted around the API) fails the clone with the same text. Running git belongs to the git
+ * module (git/repoGit.ts); this module decides where the workspace goes and what the row holds. The
+ * directory is PROJECTS_ROOT/<uuid> (workspace.ts), so the row carries its path from the first
+ * insert. A failed clone takes its hub repository with it.
  * The row is a single INSERT, atomic by itself, so no transaction wraps the clone: one would only
  * hold a database connection open for as long as the clone takes. A local project that fails
  * leaves no directory and no row.
@@ -71,8 +80,13 @@ export const findProject = async (userId: number, id: number): Promise<Project> 
   return project;
 };
 
-const failureText = (error: unknown): string =>
-  error instanceof GitError ? error.message : 'The clone failed';
+const CLONE_FAILED =
+  'Could not clone that repository. Check the address, and that your GitHub token in Settings › Secrets can read it.';
+
+const failureText = (error: unknown): string => {
+  if (!(error instanceof GitError)) return 'The clone failed';
+  return error.kind === 'noToken' ? error.message : CLONE_FAILED;
+};
 
 // A failed clone's half-made directory, removed; false when it could not be, and the row then keeps
 // its path, so deleting the project retries the removal (as failInterruptedClones does).
@@ -134,14 +148,40 @@ const gitToken = async (userId: number): Promise<string> => {
   }
 };
 
-const runClone = async (project: Project, githubUrl: string): Promise<void> => {
+// The project's hub repository, made if it is not there yet, and its workspace checked out of it:
+// fetched from GitHub with `token`, or, with none, given its first commit. Not under the project's
+// lock, which a delete takes: nothing else runs git on a project before it is 'ready' (no session
+// launches in it, so no worktree, reconcile or refresh reaches it), and a delete must not wait
+// for a clone that can take minutes (finishClone cleans up after one that lost its row).
+const makeCheckout = async (project: Project, token: string | null): Promise<void> => {
+  const repoDir = repoPath(project.id);
+  await mkdir(reposRoot(), { recursive: true });
+  await mkdir(projectsRoot(), { recursive: true });
+  await repoGit.ensureRepo(repoDir);
+  const view = repoProjectFrom(project);
+  if (view.github === null) {
+    await repoGit.commitFolder(repoDir, {
+      folder: project.workspacePath ?? '',
+      branch: 'main',
+      by: HUB_IDENTITY,
+      message: 'Start the project',
+    });
+    await repoGit.setLocalDefault(repoDir, 'main');
+  } else {
+    await fetchRepo(view, token);
+  }
+  await syncShared(view);
+};
+
+const runClone = async (project: Project): Promise<void> => {
   try {
     const token = await gitToken(project.userId);
-    await mkdir(projectsRoot(), { recursive: true });
-    // git creates the directory itself and refuses one that is not empty
-    await git.clone(githubUrl, project.workspacePath ?? '', token);
+    await makeCheckout(project, token);
   } catch (error) {
     if (!(error instanceof GitError)) console.error(`Cloning project ${project.id} failed`, error);
+    await rm(repoPath(project.id), { recursive: true, force: true }).catch((cleanup: unknown) => {
+      console.error(`Removing the hub repository of failed clone ${project.id} failed`, cleanup);
+    });
     await finishClone(project, error);
     return;
   }
@@ -160,20 +200,34 @@ export const saveProject = async (userId: number, input: unknown): Promise<Proje
       githubUrl,
       workspacePath,
       status: 'cloning',
+      hubCheckout: true,
     });
     // after the response: nothing awaits it, and runClone reports its own end
-    void runClone(project, githubUrl).catch((error: unknown) => {
+    void runClone(project).catch((error: unknown) => {
       console.error(`Finishing the clone of project ${project.id} failed`, error);
     });
     return project;
   }
+  await mkdir(projectsRoot(), { recursive: true });
+  // not recursive: it fails rather than reuse a directory that already exists
+  await mkdir(workspacePath);
+  let project: Project | null = null;
   try {
-    await mkdir(projectsRoot(), { recursive: true });
-    // not recursive: it fails rather than reuse a directory that already exists
-    await mkdir(workspacePath);
-    await git.init(workspacePath);
-    return await Project.create({ userId, name, description, githubUrl: null, workspacePath });
+    project = await Project.create({
+      userId,
+      name,
+      description,
+      githubUrl: null,
+      workspacePath,
+      hubCheckout: true,
+    });
+    await makeCheckout(project, null);
+    return project;
   } catch (error) {
+    if (project !== null) {
+      await project.destroy();
+      await rm(repoPath(project.id), { recursive: true, force: true });
+    }
     await removeWorkspace(workspacePath);
     throw error;
   }

@@ -1,0 +1,433 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { isBranchName } from '../../../shared/validation/Worktree';
+import { GitError } from './errors';
+import { isSha } from './git';
+import type { ChangedPaths } from './git';
+import {
+  bare,
+  checkRepo,
+  fail,
+  hasPath,
+  local,
+  remoteRef,
+  remoteUrl,
+  tipOf,
+  worktreeGitDir,
+} from './repoGitRun';
+import type { Identity, Remote } from './repoGitRun';
+import { nulList } from './repoGitInspect';
+
+/*
+ * What the hub does with a project's hub repository beyond one session's worktree (repoGit.ts has
+ * those), on the same hardened path (repoGitRun.ts): its default branch, the project's shared
+ * folder checked out of it, a merge of a branch into a branch of it with no work tree (a project
+ * with no GitHub repository lands its work that way), the paths two commits differ by, a commit of
+ * a folder's files, and an import of refs from another repository on this disk that the hub has
+ * checked first.
+ *
+ * The default branch: for a project on GitHub, the branch GitHub's HEAD names, read with
+ * `ls-remote --symref` on each fetch and kept as the symbolic ref refs/remotes/origin/HEAD, which is
+ * what `git clone` keeps too; for a project with no GitHub repository, the branch the hub
+ * repository's own HEAD names, which only the hub ever sets.
+ *
+ * The shared folder is a worktree of the hub repository with a detached HEAD, at the default
+ * branch's tip: its metadata is <repo>/worktrees/<the folder's uuid>, which the agent sandbox
+ * mounts read-only (claude/confine.ts), and the folder itself is read-only to every agent, so
+ * nothing in it is anyone's but the hub's. A refresh checks the new tip out over it, forced: no
+ * agent can have changed a file there.
+ */
+
+const SYMREF = /^ref: refs\/heads\/(\S+)\tHEAD$/m;
+
+export const REMOTE_HEAD = 'refs/remotes/origin/HEAD';
+
+const NUL_SPLIT = /\0/;
+
+/*
+ * Reads which branch GitHub's HEAD names and records it as refs/remotes/origin/HEAD, pointing at
+ * that branch as last fetched; answers the branch, or null when GitHub names none (an empty
+ * repository) or one the fetch did not bring, which leaves any earlier record in place.
+ */
+export const learnRemoteHead = async (
+  remote: Remote,
+  repoDir: string,
+  { slug, token }: { slug: string; token: string },
+): Promise<string | null> => {
+  const network = { remote, slug, token };
+  const listed = await bare(
+    repoDir,
+    ['ls-remote', '--symref', '--', remoteUrl(remote, slug), 'HEAD'],
+    { network },
+  );
+  if (!listed.ok) fail(`ls-remote of ${slug}`, listed, { token, remote: true });
+  const branch = SYMREF.exec(listed.stdout.toString('utf8'))?.[1] ?? null;
+  if (branch === null || !isBranchName(branch)) return null;
+  if ((await tipOf(repoDir, remoteRef(branch))) === null) return null;
+  const set = await bare(repoDir, ['symbolic-ref', REMOTE_HEAD, remoteRef(branch)], {
+    writes: true,
+  });
+  if (!set.ok) fail(`symbolic-ref ${REMOTE_HEAD}`, set);
+  return branch;
+};
+
+// The branch the hub repository's own HEAD names (a project with no GitHub repository), or null.
+export const localDefault = async (repoDir: string): Promise<string | null> => {
+  const result = await bare(repoDir, ['symbolic-ref', '--quiet', 'HEAD']);
+  if (!result.ok) {
+    if (!result.timedOut && result.exitCode === 1) return null;
+    return fail(`symbolic-ref HEAD in ${repoDir}`, result);
+  }
+  const branch = result.stdout
+    .toString('utf8')
+    .trim()
+    .replace(/^refs\/heads\//, '');
+  return isBranchName(branch) ? branch : null;
+};
+
+export const setLocalDefault = async (repoDir: string, branch: string): Promise<void> => {
+  if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
+  const result = await bare(repoDir, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`], {
+    writes: true,
+  });
+  if (!result.ok) fail(`symbolic-ref HEAD in ${repoDir}`, result);
+};
+
+// Whether `path` is checked out of the repository: git's metadata for it is there.
+export const isCheckedOut = async (repoDir: string, path: string): Promise<boolean> =>
+  hasPath(join(worktreeGitDir(repoDir, path), 'gitdir'));
+
+// `sha` checked out, detached, into `path`, which must not exist yet or be empty.
+export const addDetached = async (repoDir: string, path: string, sha: string): Promise<void> => {
+  if (!isSha(sha)) throw new Error('addDetached takes a 40-hex sha');
+  const result = await bare(repoDir, ['worktree', 'add', '--quiet', '--detach', '--', path, sha], {
+    writes: true,
+    timeoutMs: 120_000,
+  });
+  if (!result.ok) fail(`worktree add ${path}`, result);
+  if (!(await isCheckedOut(repoDir, path))) {
+    throw new Error(
+      `git worktree add ${path} made no metadata at ${worktreeGitDir(repoDir, path)}`,
+    );
+  }
+};
+
+// The checkout at `path` moved to `sha`, detached; tracked files git would keep are overwritten.
+export const checkoutDetached = async (
+  repoDir: string,
+  path: string,
+  sha: string,
+): Promise<void> => {
+  if (!isSha(sha)) throw new Error('checkoutDetached takes a 40-hex sha');
+  const result = await local({
+    repoDir,
+    path,
+    args: ['checkout', '--quiet', '--force', '--detach', sha],
+    writes: true,
+  });
+  if (!result.ok) fail(`checkout in ${path}`, result);
+};
+
+// The commit the checkout at `path` is on, or null when it has none.
+export const checkoutTip = async (repoDir: string, path: string): Promise<string | null> => {
+  const result = await local({ repoDir, path, args: ['rev-parse', '--verify', '--quiet', 'HEAD'] });
+  const sha = result.stdout.toString('utf8').trim();
+  if (result.ok && isSha(sha)) return sha;
+  if (!result.timedOut && result.exitCode === 1) return null;
+  return fail(`rev-parse HEAD in ${path}`, result);
+};
+
+// The most a diff may print, and the most paths it may list; past either the list is cut short and
+// says so (`complete: false`).
+const DIFF_MAX_BYTES = 4 * 1024 * 1024;
+const DIFF_MAX_PATHS = 20_000;
+
+// The paths that differ between two commits (or the empty tree), renames listed as both paths.
+export const changedPaths = async (
+  repoDir: string,
+  from: string,
+  to: string,
+): Promise<ChangedPaths> => {
+  if (!isSha(from) || !isSha(to)) throw new Error('changedPaths takes two 40-hex shas');
+  const result = await bare(
+    repoDir,
+    [
+      'diff',
+      '--name-only',
+      '-z',
+      '--no-renames',
+      '--no-ext-diff',
+      '--no-textconv',
+      `${from}..${to}`,
+      '--',
+    ],
+    { cap: DIFF_MAX_BYTES },
+  );
+  if (!result.ok && !result.overflowed) fail(`diff in ${repoDir}`, result);
+  const { stdout: out, overflowed } = result;
+  // a cut-off list ends mid-name: keep only the names whose NUL arrived
+  const whole = overflowed ? out.subarray(0, out.lastIndexOf(0) + 1) : out;
+  const paths = whole
+    .toString('utf8')
+    .split(NUL_SPLIT)
+    .filter((path) => path !== '');
+  const complete = !overflowed && paths.length <= DIFF_MAX_PATHS;
+  return { paths: paths.slice(0, DIFF_MAX_PATHS), complete };
+};
+
+export type MergeIntoResult =
+  | { state: 'upToDate' | 'fastForward' | 'merged'; head: string }
+  | { state: 'conflicts'; paths: Array<string> };
+
+// The operations here as repoGit.ts serves them (RepoGit extends this), so a test's runner and
+// remote reach them the same way.
+export interface HubRepoGit {
+  // the branch GitHub's HEAD names, kept as refs/remotes/origin/HEAD (hubRepo.ts), or null
+  learnRemoteHead: (repoDir: string, slug: string, token: string) => Promise<string | null>;
+  // the branch the repository's own HEAD names (a project with no GitHub repository), or null
+  localDefault: (repoDir: string) => Promise<string | null>;
+  setLocalDefault: (repoDir: string, branch: string) => Promise<void>;
+  // whether `path` is a checkout of the repository (its metadata is there)
+  isCheckedOut: (repoDir: string, path: string) => Promise<boolean>;
+  // `sha` checked out detached into `path` (the shared folder), which must not exist or be empty
+  addDetached: (repoDir: string, path: string, sha: string) => Promise<void>;
+  // the checkout at `path` moved to `sha`, detached, its tracked files overwritten
+  checkoutDetached: (repoDir: string, path: string, sha: string) => Promise<void>;
+  // the commit the checkout at `path` is on, or null
+  checkoutTip: (repoDir: string, path: string) => Promise<string | null>;
+  // the paths two commits differ by, capped
+  changedPaths: (repoDir: string, from: string, to: string) => Promise<ChangedPaths>;
+  // commit `from` brought into refs/heads/<branch> with no work tree; conflicts change nothing
+  mergeInto: (
+    repoDir: string,
+    input: { branch: string; from: string; by: Identity; message: string },
+  ) => Promise<MergeIntoResult>;
+  // a folder's files as the first commit of a new branch, through an index of the hub's own
+  commitFolder: (
+    repoDir: string,
+    input: {
+      folder: string;
+      branch: string;
+      by: Identity;
+      message: string;
+      exclude?: Array<string>;
+    },
+  ) => Promise<string>;
+  // the refs under a prefix, name to commit
+  refsUnder: (repoDir: string, prefix: string) => Promise<Map<string, string>>;
+  // how many commits `sha` has that no ref under `globs` and none of `also` has
+  countBeyond: (
+    repoDir: string,
+    sha: string,
+    input: { globs: Array<string>; also?: Array<string> },
+  ) => Promise<number>;
+  // refs of another repository on this disk, checked first, copied in under new names
+  importRefs: (
+    repoDir: string,
+    source: string,
+    pairs: Array<{ from: string; to: string }>,
+  ) => Promise<void>;
+}
+
+const isAncestorOf = async (repoDir: string, ancestor: string, of: string): Promise<boolean> => {
+  const result = await bare(repoDir, ['merge-base', '--is-ancestor', ancestor, of]);
+  if (result.ok) return true;
+  if (!result.timedOut && result.exitCode === 1) return false;
+  return fail(`merge-base in ${repoDir}`, result);
+};
+
+// Moves refs/heads/<branch> from `old` to `next`, refused by git when it is not at `old` any more.
+const moveBranch = async (
+  repoDir: string,
+  branch: string,
+  next: string,
+  old: string,
+): Promise<void> => {
+  const moved = await bare(repoDir, ['update-ref', `refs/heads/${branch}`, next, old], {
+    writes: true,
+  });
+  if (!moved.ok) {
+    throw new GitError(
+      `${branch} moved while the merge was being made; nothing was merged. Ask again.`,
+      'worktreeFailed',
+    );
+  }
+};
+
+/*
+ * Brings commit `from` into refs/heads/<branch> with no work tree: nothing when the branch has it
+ * already, a fast-forward when the branch is in its history, else a merge commit made by `by` from
+ * the tree `git merge-tree` writes. A merge with conflicts changes nothing and lists the paths. The
+ * branch is moved only from the commit read at the start.
+ */
+export const mergeInto = async (
+  repoDir: string,
+  { branch, from, by, message }: { branch: string; from: string; by: Identity; message: string },
+): Promise<MergeIntoResult> => {
+  if (!isSha(from)) throw new Error('mergeInto takes a 40-hex sha');
+  const old = await tipOf(repoDir, `refs/heads/${branch}`);
+  if (old === null) {
+    throw new GitError(`The branch ${branch} has no commit to merge into.`, 'worktreeFailed');
+  }
+  if (await isAncestorOf(repoDir, from, old)) return { state: 'upToDate', head: old };
+  if (await isAncestorOf(repoDir, old, from)) {
+    await moveBranch(repoDir, branch, from, old);
+    return { state: 'fastForward', head: from };
+  }
+  const tree = await bare(repoDir, [
+    'merge-tree',
+    '--write-tree',
+    '--name-only',
+    '--no-messages',
+    '-z',
+    old,
+    from,
+  ]);
+  const [written = '', ...conflicted] = nulList(tree.stdout);
+  if (!tree.ok) {
+    if (!tree.timedOut && tree.exitCode === 1) {
+      return { state: 'conflicts', paths: [...new Set(conflicted)] };
+    }
+    fail(`merge-tree in ${repoDir}`, tree);
+  }
+  if (!isSha(written)) throw new Error(`git merge-tree in ${repoDir} wrote no tree`);
+  const made = await bare(repoDir, ['commit-tree', written, '-p', old, '-p', from, '-m', message], {
+    by,
+    writes: true,
+  });
+  const head = made.stdout.toString('utf8').trim();
+  if (!made.ok || !isSha(head)) fail(`commit-tree in ${repoDir}`, made);
+  await moveBranch(repoDir, branch, head, old);
+  return { state: 'merged', head };
+};
+
+const ZERO_SHA = '0'.repeat(40);
+
+/*
+ * Commits every file of `folder` (git's own .git entries and anything its .gitignore files or
+ * `exclude` ignore left out) as the first commit of refs/heads/<branch>, which must not exist yet,
+ * through an index of the hub's own, so nothing in the folder's own .git is read. A nested
+ * repository would go in as a submodule entry whose commit the repository lacks: refused, naming
+ * it. An empty folder makes a commit of the empty tree. Answers the commit.
+ */
+export const commitFolder = async (
+  repoDir: string,
+  {
+    folder,
+    branch,
+    by,
+    message,
+    exclude = [],
+  }: { folder: string; branch: string; by: Identity; message: string; exclude?: Array<string> },
+): Promise<string> => {
+  if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
+  const scratch = await mkdtemp(join(tmpdir(), 'hub-commit-'));
+  try {
+    const excludes = join(scratch, 'exclude');
+    await writeFile(excludes, exclude.map((pattern) => `${pattern}\n`).join(''));
+    const scope = {
+      workTree: folder,
+      indexFile: join(scratch, 'index'),
+      extraConfig: [['core.excludesFile', excludes]] as const,
+    };
+    const added = await bare(repoDir, ['add', '--all', '--', '.'], { ...scope, writes: true });
+    if (!added.ok) fail(`add in ${folder}`, added);
+    const staged = await bare(repoDir, ['ls-files', '--stage', '-z'], scope);
+    if (!staged.ok) fail(`ls-files in ${folder}`, staged);
+    const nested = nulList(staged.stdout)
+      .filter((record) => record.startsWith('160000 '))
+      .map((record) => record.slice(record.indexOf('\t') + 1));
+    if (nested.length > 0) {
+      throw new GitError(
+        `${folder} holds nested git repositories, which the hub does not commit: ${nested.join(', ')}.`,
+        'worktreeFailed',
+      );
+    }
+    const tree = await bare(repoDir, ['write-tree'], { ...scope, writes: true });
+    const treeSha = tree.stdout.toString('utf8').trim();
+    if (!tree.ok || !isSha(treeSha)) fail(`write-tree in ${folder}`, tree);
+    const made = await bare(repoDir, ['commit-tree', treeSha, '-m', message], {
+      by,
+      writes: true,
+    });
+    const head = made.stdout.toString('utf8').trim();
+    if (!made.ok || !isSha(head)) fail(`commit-tree in ${repoDir}`, made);
+    const set = await bare(repoDir, ['update-ref', `refs/heads/${branch}`, head, ZERO_SHA], {
+      writes: true,
+    });
+    if (!set.ok) fail(`update-ref refs/heads/${branch}`, set);
+    return head;
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+};
+
+// Every ref under `prefix` (refs/heads/, refs/remotes/origin/ or the like), name to commit.
+export const refsUnder = async (repoDir: string, prefix: string): Promise<Map<string, string>> => {
+  const result = await bare(repoDir, [
+    'for-each-ref',
+    '--format=%(refname)%00%(objectname)%00%(*objectname)',
+    prefix,
+  ]);
+  if (!result.ok) fail(`for-each-ref in ${repoDir}`, result);
+  const refs = new Map<string, string>();
+  for (const line of result.stdout.toString('utf8').split('\n')) {
+    const [name = '', sha = '', peeled = ''] = line.split('\0');
+    const commit = isSha(peeled) ? peeled : sha;
+    if (name !== '' && isSha(commit)) refs.set(name, commit);
+  }
+  return refs;
+};
+
+// How many commits `sha` has that none of the refs under `globs` and none of `also` has.
+export const countBeyond = async (
+  repoDir: string,
+  sha: string,
+  { globs, also = [] }: { globs: Array<string>; also?: Array<string> },
+): Promise<number> => {
+  if (!isSha(sha) || also.some((one) => !isSha(one))) {
+    throw new Error('countBeyond takes 40-hex shas');
+  }
+  const result = await bare(repoDir, [
+    'rev-list',
+    '--count',
+    sha,
+    '--not',
+    ...globs.map((glob) => `--glob=${glob}`),
+    ...also,
+    '--',
+  ]);
+  if (!result.ok) fail(`rev-list in ${repoDir}`, result);
+  const count = Number(result.stdout.toString('utf8').trim());
+  if (!Number.isSafeInteger(count)) throw new Error(`git rev-list in ${repoDir} counted nothing`);
+  return count;
+};
+
+/*
+ * Copies refs (and the commits they need) from `source`, another repository on this disk, into the
+ * repository: each `from` ref of the source to its `to` ref here, which must not exist yet. The
+ * source is checked as the hub checks its own (checkRepo) before git reads it.
+ */
+export const importRefs = async (
+  repoDir: string,
+  source: string,
+  pairs: Array<{ from: string; to: string }>,
+): Promise<void> => {
+  if (pairs.length === 0) return;
+  await checkRepo(source);
+  const result = await bare(
+    repoDir,
+    [
+      'fetch',
+      '--quiet',
+      '--no-tags',
+      '--no-write-fetch-head',
+      '--',
+      source,
+      ...pairs.map(({ from, to }) => `${from}:${to}`),
+    ],
+    { localSource: true, writes: true, timeoutMs: 300_000 },
+  );
+  if (!result.ok) fail(`fetch from ${source}`, result);
+};

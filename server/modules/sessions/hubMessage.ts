@@ -180,7 +180,7 @@ export const libraryDecisionMessage = (decision: {
  * changeDecisions.ts): approved and done, with what was done (the pull request's or issue's number
  * and address, the commit pushed, the worktree removed); approved but failing when it ran is never
  * sent, since the request stays pending; or rejected, with the owner's note. `moved` says the
- * session now works in the project's own folder, its worktree gone.
+ * session now works in the project's shared folder, read-only, its worktree gone.
  */
 export const gitDecisionMessage = (decision: {
   changeId: number;
@@ -196,7 +196,7 @@ export const gitDecisionMessage = (decision: {
       `${what} was approved by the owner and done. ${decision.done} This message is from the hub, not from the user.`,
       ...(decision.moved
         ? [
-            "Your worktree is gone, so this session now works in the project's own folder. Create a new worktree (worktree_create) before you change anything else.",
+            "Your worktree is gone, so this session now works in the project's shared folder, which is read-only. Create a new worktree (worktree_create) before you change any file.",
           ]
         : []),
     );

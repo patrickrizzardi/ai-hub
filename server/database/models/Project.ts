@@ -20,6 +20,7 @@ export default class Project
   declare readonly status: ProjectAttributes['status'];
   declare readonly failure: string | null;
   declare readonly gitApproval: ProjectGitApproval;
+  declare readonly hubCheckout: boolean;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
 }
@@ -78,6 +79,13 @@ Project.init(
       type: DataTypes.TEXT,
       allowNull: false,
       defaultValue: 'ask',
+    },
+    // true once the shared folder is the hub's read-only checkout of its hub repository
+    // (migration 74; modules/worktrees/shared.ts)
+    hubCheckout: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
     },
     createdAt: {
       allowNull: false,

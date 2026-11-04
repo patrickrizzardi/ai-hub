@@ -17,6 +17,8 @@ import {
   worktreeGitDir,
 } from './repoGitRun';
 import type { Identity, Remote, Runner } from './repoGitRun';
+import * as hubRepo from './hubRepo';
+import type { HubRepoGit } from './hubRepo';
 import {
   commitsNotIn,
   fingerprint as fingerprintOf,
@@ -41,8 +43,9 @@ export type { Identity } from './repoGitRun';
  *    read, and every run, the config checks included, runs inside the repository or the worktree,
  *    never in the hub's own working directory (a checkout with its own .git). Worktree metadata is
  *    <repo>/worktrees/<the worktree folder's name>, a hub-minted uuid.
- *  - The repository is the hub's, not the project workspace's (which any agent working in the
- *    project can write), and the sandbox mounts it read-only (claude/confine.ts). Even so, before
+ *  - The repository is the hub's, never a `.git` of a project workspace (one made before the hub's
+ *    layout is an agent's; worktrees/shared.ts), and the sandbox mounts it read-only
+ *    (claude/confine.ts). Even so, before
  *    every operation its config is listed with includes off
  *    and refused unless every key is one `git init --bare` itself writes (SAFE_KEYS), and a
  *    repository with alternates or a commondir of its own is refused: a filter, diff or merge
@@ -123,8 +126,8 @@ export type SyncResult =
 export type PushResult =
   { state: 'pushed' | 'upToDate' } | { state: 'rejected'; reason: string; diverged: boolean };
 
-export interface RepoGit {
-  // the bare repository, made empty if it is not there yet, and checked
+export interface RepoGit extends HubRepoGit {
+  // the bare repository, made empty (its HEAD on main) if it is not there yet, and checked
   ensureRepo: (repoDir: string) => Promise<void>;
   // every branch of the project's GitHub repository as refs/remotes/origin/*, pruned
   fetch: (repoDir: string, slug: string, token: string) => Promise<void>;
@@ -136,8 +139,15 @@ export interface RepoGit {
   isAncestor: (repoDir: string, ancestor: string, descendant: string) => Promise<boolean>;
   // how many commits `tip` has that none of `refs` (refs or shas; unknown ones left out) has
   countNotIn: (repoDir: string, tip: string, refs: Array<string>) => Promise<number>;
-  // a new branch at origin/<base> checked out into `path`, which must not exist yet
-  addWorktree: (repoDir: string, path: string, branch: string, base: string) => Promise<void>;
+  // a new branch at `startRef` (a full ref: refs/remotes/origin/<base> on GitHub, refs/heads/<base>
+  // in a project with none) checked out into `path`, which must not exist yet; a null startRef
+  // checks out the existing local branch instead
+  addWorktree: (
+    repoDir: string,
+    path: string,
+    branch: string,
+    startRef: string | null,
+  ) => Promise<void>;
   // the folder, its metadata and (unless keepBranch) its local branch, each only if still there
   dropWorktree: (
     repoDir: string,
@@ -149,7 +159,7 @@ export interface RepoGit {
   diff: (
     repoDir: string,
     path: string,
-    input: { mode: DiffMode; base: string; paths: Array<string>; cap: number },
+    input: { mode: DiffMode; baseRef: string; paths: Array<string>; cap: number },
   ) => Promise<Capped>;
   log: (repoDir: string, path: string, limit: number) => Promise<Array<LogEntry>>;
   // commits HEAD has that `ref` lacks, and the other way round
@@ -170,8 +180,13 @@ export interface RepoGit {
     repoDir: string,
     input: { slug: string; token: string; sha: string; branch: string },
   ) => Promise<PushResult>;
-  // fast-forwards to origin/<base> or merges it; conflicts are left in the tree to resolve
-  merge: (repoDir: string, path: string, base: string, by: Identity) => Promise<SyncResult>;
+  // fast-forwards to `baseRef` or merges it, named `base` in the merge commit's message; conflicts
+  // are left in the tree to resolve
+  merge: (
+    repoDir: string,
+    path: string,
+    input: { base: string; baseRef: string; by: Identity },
+  ) => Promise<SyncResult>;
   abortMerge: (repoDir: string, path: string) => Promise<void>;
   // the files of conflicted paths that still hold conflict markers, read inside the worktree only
   markersIn: (path: string, files: Array<string>) => Promise<Array<string>>;
@@ -190,7 +205,7 @@ const ensureRepo = async (repoDir: string): Promise<void> => {
     await mkdir(repoDir, { recursive: true });
     // no template: no sample hooks, no info/exclude, nothing the hub did not decide on
     const result = await spawnGit({
-      args: ['init', '--quiet', '--bare', '--template=', repoDir],
+      args: ['init', '--quiet', '--bare', '--template=', '--initial-branch=main', repoDir],
       cwd: repoDir,
       env: baseEnv({ allowProtocol: '' }),
       timeoutMs: LOCAL_TIMEOUT_MS,
@@ -248,11 +263,13 @@ const countNotIn = async (repoDir: string, tip: string, refs: Array<string>): Pr
 
 const addWorktree = async (
   repoDir: string,
-  { path, branch, base }: { path: string; branch: string; base: string },
+  { path, branch, startRef }: { path: string; branch: string; startRef: string | null },
 ): Promise<void> => {
   const result = await bare(
     repoDir,
-    ['worktree', 'add', '--quiet', '--no-track', '-b', branch, '--', path, remoteRef(base)],
+    startRef === null
+      ? ['worktree', 'add', '--quiet', '--', path, branch]
+      : ['worktree', 'add', '--quiet', '--no-track', '-b', branch, '--', path, startRef],
     // a checkout of a large repository takes longer than a local read
     { writes: true, timeoutMs: CHECKOUT_TIMEOUT_MS },
   );
@@ -345,16 +362,21 @@ const status = async (repoDir: string, path: string): Promise<WorktreeState> => 
   return { head, entries, merging };
 };
 
-const RANGE: Record<DiffMode, (base: string) => Array<string>> = {
+const RANGE: Record<DiffMode, (baseRef: string) => Array<string>> = {
   unstaged: () => [],
   staged: () => ['--cached'],
-  base: (base) => [`${remoteRef(base)}...HEAD`],
+  base: (baseRef) => [`${baseRef}...HEAD`],
 };
 
 const diff = async (
   repoDir: string,
   path: string,
-  { mode, base, paths, cap }: { mode: DiffMode; base: string; paths: Array<string>; cap: number },
+  {
+    mode,
+    baseRef,
+    paths,
+    cap,
+  }: { mode: DiffMode; baseRef: string; paths: Array<string>; cap: number },
 ): Promise<Capped> => {
   const result = await local({
     repoDir,
@@ -367,7 +389,7 @@ const diff = async (
       '--ignore-submodules=all',
       '--stat',
       '--patch',
-      ...RANGE[mode](base),
+      ...RANGE[mode](baseRef),
       '--',
       ...paths,
     ],
@@ -587,13 +609,11 @@ const conflictsOf = async (repoDir: string, path: string): Promise<Array<string>
 const merge = async (
   repoDir: string,
   path: string,
-  base: string,
-  by: Identity,
+  { base, baseRef: target, by }: { base: string; baseRef: string; by: Identity },
 ): Promise<SyncResult> => {
-  const target = remoteRef(base);
   const apart = await aheadBehind(repoDir, path, target);
   if (apart === null) {
-    throw new GitError(`The base branch ${base} is not on GitHub.`, 'worktreeFailed');
+    throw new GitError(`The base branch ${base} is not in the hub's repository.`, 'worktreeFailed');
   }
   if (apart.behind === 0) return { state: 'upToDate', head: await headOf(repoDir, path) };
   if (apart.ahead === 0) {
@@ -640,12 +660,26 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
   const methods: RepoGit = {
     ensureRepo,
     fetch: async (repoDir, slug, token) => fetchAll(remote, repoDir, { slug, token }),
+    learnRemoteHead: async (repoDir, slug, token) =>
+      hubRepo.learnRemoteHead(remote, repoDir, { slug, token }),
+    localDefault: hubRepo.localDefault,
+    setLocalDefault: hubRepo.setLocalDefault,
+    isCheckedOut: hubRepo.isCheckedOut,
+    addDetached: hubRepo.addDetached,
+    checkoutDetached: hubRepo.checkoutDetached,
+    checkoutTip: hubRepo.checkoutTip,
+    changedPaths: hubRepo.changedPaths,
+    mergeInto: hubRepo.mergeInto,
+    commitFolder: hubRepo.commitFolder,
+    refsUnder: hubRepo.refsUnder,
+    countBeyond: hubRepo.countBeyond,
+    importRefs: hubRepo.importRefs,
     remoteTip: async (repoDir, branch) => tipOf(repoDir, remoteRef(branch)),
     tipOf,
     isAncestor,
     countNotIn,
-    addWorktree: async (repoDir, path, branch, base) =>
-      addWorktree(repoDir, { path, branch, base }),
+    addWorktree: async (repoDir, path, branch, startRef) =>
+      addWorktree(repoDir, { path, branch, startRef }),
     dropWorktree,
     status,
     diff,
