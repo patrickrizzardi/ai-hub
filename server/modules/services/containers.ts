@@ -4,8 +4,11 @@ import type { RedactionEntry, Redactor } from '../secrets/redact';
 import type { ContainerState, Daemon } from './daemon';
 import { generatePassword } from './definition';
 import type { AdminTarget, ServiceDefinition } from './definition';
-import { ServicesError } from './errors';
+import { ServicesError, reasonOf } from './errors';
 import type { Clock } from './keeper';
+
+// A failed start's reason when its error gave none, so a failed row always says why.
+const NO_REASON = 'The start failed and gave no reason';
 
 /*
  * An instance's container and volume in the services daemon, for instances.ts: their names, which
@@ -191,12 +194,6 @@ export const instanceRedactor = (
   ]);
 };
 
-// A failure's reason, never empty, so a failed row always says why.
-const reasonOf = (error: unknown): string => {
-  const text = error instanceof Error ? error.message : String(error);
-  return text.trim() === '' ? 'The start failed and gave no reason' : text;
-};
-
 export const adminTargetOf = (
   row: ServiceInstance,
   definition: ServiceDefinition,
@@ -231,7 +228,9 @@ export const stopFailed = async (
   const container = await daemon.inspectContainer(name).catch(() => null);
   const redactor = instanceRedactor(definition, container, held);
   const reason =
-    redactor === null ? createRedactor(held).text(reasonOf(error)) : redactor.text(reasonOf(error));
+    redactor === null
+      ? createRedactor(held).text(reasonOf(error, NO_REASON))
+      : redactor.text(reasonOf(error, NO_REASON));
   const lines =
     redactor === null ? [] : redactor.value(await daemon.logsTail(name, LOG_LINES).catch(() => []));
   await daemon.stopContainer(name, FAILED_STOP_SECONDS).catch(() => undefined);

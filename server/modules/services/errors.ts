@@ -38,3 +38,15 @@ export class ServicesError extends Error {
     this.issues = issues;
   }
 }
+
+// An error's text for a message or a log line, never empty: `empty` when it gave none.
+export const reasonOf = (error: unknown, empty = 'it gave no reason'): string => {
+  const text = error instanceof Error ? error.message : String(error);
+  return text.trim() === '' ? empty : text;
+};
+
+// Names as a sentence lists them: `a`, `a and b`, `a, b and c`.
+export const namesOf = (names: ReadonlyArray<string>): string =>
+  names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;

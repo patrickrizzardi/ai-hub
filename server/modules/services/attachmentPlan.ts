@@ -88,7 +88,7 @@ export const databaseRefusals = (
       (twice === undefined
         ? null
         : {
-            code: 'databaseNameInvalid',
+            code: 'databaseNamesOverlap',
             message: `"${name}" overlaps "${twice}" in this attachment; pick names that do not extend each other`,
           }) ??
       (other === undefined ? null : collides(definition, name, other, at.version));
@@ -99,15 +99,25 @@ export const databaseRefusals = (
 /*
  * Databases on the shared server that no attachment owns, which a new name must not reach: equal
  * to one, or extending or extended by one with `_` (namesCollide), since its scratch grant or its
- * drop would then cover that data (a deleted project's leftover would be handed to this one).
+ * drop would then cover that data (a deleted project's leftover would be handed to this one). Those
+ * in `adoptable` are the project's own (adoptableOf) and are taken back.
  */
 export const leftoverRefusals = (
   definition: ServiceDefinition,
   { names, path }: { names: ReadonlyArray<string>; path: string },
-  { onServer, owned }: { onServer: ReadonlyArray<string>; owned: ReadonlyArray<string> },
+  {
+    onServer,
+    owned,
+    adoptable = new Set<string>(),
+  }: {
+    onServer: ReadonlyArray<string>;
+    owned: ReadonlyArray<string>;
+    adoptable?: ReadonlySet<string>;
+  },
 ): Array<FieldRefusal> => {
   const unowned = onServer.filter(
-    (name) => !owned.some((mine) => name === mine || name.startsWith(`${mine}_`)),
+    (name) =>
+      !adoptable.has(name) && !owned.some((mine) => name === mine || name.startsWith(`${mine}_`)),
   );
   return names.flatMap((name, index) => {
     const left = unowned.find((other) => definition.namesCollide(name, other));
@@ -127,13 +137,51 @@ export const leftoverRefusals = (
   });
 };
 
-// On a running shared server: throws for a name it holds that no attachment owns, or for one that
-// collides with another attachment's (asked again here, under the instance's lock).
+/*
+ * Of the databases on a shared server that no attachment owns and that the new names reach, those
+ * whose only grantee is `user`, the project's own: what a crash between an attach's provision and
+ * its rows left behind (with any scratch database the project's agents made). Its own data, so the
+ * project's next attach takes them back instead of being refused for good. A database with no
+ * grantee, or any other, stays a leftover.
+ */
+export const adoptableOf = async (
+  definition: ServiceDefinition,
+  admin: AdminTarget,
+  {
+    user,
+    names,
+    onServer,
+    owned,
+  }: {
+    user: string;
+    names: ReadonlyArray<string>;
+    onServer: ReadonlyArray<string>;
+    owned: ReadonlyArray<string>;
+  },
+): Promise<Set<string>> => {
+  const candidates = onServer.filter(
+    (name) =>
+      !owned.some((mine) => name === mine || name.startsWith(`${mine}_`)) &&
+      names.some((wanted) => definition.namesCollide(wanted, name)),
+  );
+  if (definition.granteesOf === undefined || candidates.length === 0) return new Set();
+  const grantees = await definition.granteesOf(admin, candidates);
+  return new Set(
+    candidates.filter((name) => {
+      const who = grantees.get(name) ?? [];
+      return who.length > 0 && who.every((one) => one === user);
+    }),
+  );
+};
+
+// On a running shared server: throws for a name it holds that no attachment owns (and that is not
+// the project's own orphan, adoptableOf), or for one that collides with another attachment's
+// (asked again here, under the instance's lock).
 export const refuseOnServer = async (
   definition: ServiceDefinition,
   admin: AdminTarget,
   instanceId: number,
-  names: { list: ReadonlyArray<string>; path: string; except: number | null },
+  names: { list: ReadonlyArray<string>; path: string; except: number | null; user: string },
 ): Promise<void> => {
   if (definition.isolation !== 'shared-instance') return;
   const reserved = await reservedOn(instanceId, names.except);
@@ -145,11 +193,18 @@ export const refuseOnServer = async (
       { own: [], reserved },
     ).filter(({ refusal }) => refusal.code === 'databaseNameCollides'),
   );
+  const onServer = await definition.listDatabases(admin);
+  const adoptable = await adoptableOf(definition, admin, {
+    user: names.user,
+    names: names.list,
+    onServer,
+    owned: reserved,
+  });
   throwRefusals(
     leftoverRefusals(
       definition,
       { names: names.list, path: names.path },
-      { onServer: await definition.listDatabases(admin), owned: reserved },
+      { onServer, owned: reserved, adoptable },
     ),
   );
 };

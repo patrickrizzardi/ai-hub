@@ -7,19 +7,21 @@ import ServiceEnvEntry from '../../database/models/ServiceEnvEntry';
 import { AttachmentPatchSchema } from '../../../shared/validation/ServiceAttachment';
 import type { AttachmentPatch } from '../../../shared/validation/ServiceAttachment';
 import { lockProjectEnv } from '../secrets/projectEnvNames';
-import { createRedactor } from '../secrets/redact';
 import { databaseRefusals, refuseOnServer } from './attachmentPlan';
+import { passwordOf } from './attachmentProvision';
 import {
   envRefusals,
   guarded,
+  holderOf,
   loadAll,
   ownAttachment,
   ownProject,
-  passwordsOf,
   reasonOf,
   reservedOn,
+  scrubberOf,
   takenNames,
   throwRefusals,
+  WORK_HOLDER,
 } from './attachmentRows';
 import type { AttachmentCtx, FieldRefusal, Loaded } from './attachmentRows';
 import type { ServiceDefinition } from './definition';
@@ -142,7 +144,11 @@ const judge = async (
   };
 };
 
-// Makes the added databases on the service; returns what drops them again.
+/*
+ * Makes the added databases on the service, holding a lease on the instance (so its idle timer
+ * cannot stop it under the statements) and the instance's lock, then the attachment's around the
+ * provision itself; returns what drops them again.
+ */
 const provisionAdded = async (
   ctx: AttachmentCtx,
   loaded: Loaded,
@@ -150,43 +156,53 @@ const provisionAdded = async (
 ): Promise<() => Promise<void>> => {
   const { attachment, databases } = loaded;
   const definition = ctx.registry.get(attachment.service);
-  return ctx.withInstance(attachment.instanceId, async () => {
-    await ctx.instances.ensureRunning(attachment.instanceId);
-    const password = (await passwordsOf([loaded])).get(attachment.secretId) ?? '';
-    const admin = await ctx.instances.adminTarget(attachment.instanceId);
-    const scrub = createRedactor([
-      { label: 'admin password', value: admin.password },
-      { label: 'password', value: password },
-    ]).text;
-    await refuseOnServer(definition, admin, attachment.instanceId, {
-      list: added,
-      path: 'addDatabases',
-      except: attachment.id,
-    });
-    const reserved = await reservedOn(attachment.instanceId, attachment.id);
-    const all = [...databases.map(({ name }) => name), ...added];
-    try {
-      await definition.provision(admin, {
+  const lease = ctx.instances.holdLeases(
+    [attachment.instanceId],
+    holderOf(attachment.projectId, WORK_HOLDER),
+  );
+  try {
+    return await ctx.withInstance(attachment.instanceId, async () => {
+      await ctx.instances.ensureRunning(attachment.instanceId);
+      const password = await passwordOf(ctx, loaded);
+      const admin = await ctx.instances.adminTarget(attachment.instanceId);
+      const scrub = scrubberOf(admin, password);
+      await refuseOnServer(definition, admin, attachment.instanceId, {
+        list: added,
+        path: 'addDatabases',
+        except: attachment.id,
         user: attachment.dbUser,
-        password,
-        databases: attachment.scope === 'project' ? all : [],
-        reserved,
       });
-    } catch (error) {
-      throw new ServicesError(
-        `${definition.label} refused the new databases, so nothing changed: ${scrub(reasonOf(error))}`,
-        'conflict',
-        'provisionFailed',
-      );
-    }
-    const made = attachment.scope === 'project' ? added : [];
-    return async () =>
-      definition
-        .dropDatabases(admin, { user: attachment.dbUser, databases: made, reserved })
-        .catch((error: unknown) => {
-          console.error(`Dropping databases a failed edit added failed: ${scrub(reasonOf(error))}`);
-        });
-  });
+      const reserved = await reservedOn(attachment.instanceId, attachment.id);
+      const all = [...databases.map(({ name }) => name), ...added];
+      await ctx.withAttachment(attachment.id, async () => {
+        try {
+          await definition.provision(admin, {
+            user: attachment.dbUser,
+            password,
+            databases: attachment.scope === 'project' ? all : [],
+            reserved,
+          });
+        } catch (error) {
+          throw new ServicesError(
+            `${definition.label} refused the new databases, so nothing changed: ${scrub(reasonOf(error))}`,
+            'conflict',
+            'editFailed',
+          );
+        }
+      });
+      const made = attachment.scope === 'project' ? added : [];
+      return async () =>
+        definition
+          .dropDatabases(admin, { user: attachment.dbUser, databases: made, reserved })
+          .catch((error: unknown) => {
+            console.error(
+              `Dropping databases a failed edit added failed: ${scrub(reasonOf(error))}`,
+            );
+          });
+    });
+  } finally {
+    lease.release();
+  }
 };
 
 const writeEdit = async (

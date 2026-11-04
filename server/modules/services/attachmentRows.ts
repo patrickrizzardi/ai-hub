@@ -8,13 +8,14 @@ import ServiceDatabase from '../../database/models/ServiceDatabase';
 import ServiceEnvEntry from '../../database/models/ServiceEnvEntry';
 import type { AttachmentScope, EnvValueKind } from '../../../shared/validation/ServiceAttachment';
 import { lockProjectEnv } from '../secrets/projectEnvNames';
+import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry } from '../secrets/redact';
 import {
   deleteServiceSecret,
   insertServiceSecret,
   openServiceSecrets,
 } from '../secrets/serviceSecrets';
-import type { ServiceDefinition } from './definition';
+import type { AdminTarget, ServiceDefinition } from './definition';
 import { ServicesError } from './errors';
 import type { ServicesIssue } from './errors';
 import type { Instances } from './instances';
@@ -31,14 +32,26 @@ import type { Refusal } from './settings';
  * error into a refusal that holds nothing of the statement, and the lease holders' names.
  */
 
-// What each part of the attachments is given: the instances, the catalog, and the two locks, the
-// project's and then the instance's, always taken in that order.
+/*
+ * What each part of the attachments is given: the instances, the catalog, and three locks, the
+ * project's, the instance's and the attachment's, always taken in that order. The attachment's is
+ * the one the start hook takes (it runs inside an instance start, under no other of these), so a
+ * provision of an attachment and its detach never interleave; nothing waits for an instance to
+ * start while holding one.
+ */
 export interface AttachmentCtx {
   instances: Instances;
   registry: Registry;
   withProject: <T>(projectId: number, work: () => Promise<T>) => Promise<T>;
   withInstance: <T>(instanceId: number, work: () => Promise<T>) => Promise<T>;
+  withAttachment: <T>(attachmentId: number, work: () => Promise<T>) => Promise<T>;
 }
+
+/*
+ * The holder name of the leases the hub's own work takes (an attach, an edit, a detach of a shared
+ * instance's attachment), so the idle timer cannot stop an instance under its statements.
+ */
+export const WORK_HOLDER = 'services';
 
 export interface Loaded {
   attachment: ServiceAttachment;
@@ -46,8 +59,21 @@ export interface Loaded {
   entries: Array<ServiceEnvEntry>;
 }
 
-export const loadAll = async (where: Record<string, unknown>): Promise<Array<Loaded>> => {
-  const attachments = await ServiceAttachment.findAll({ where, order: [['id', 'ASC']] });
+// Which attachments to load: by id, by project, by instance, by owner, or a mix of them.
+export type LoadWhere = Partial<
+  Record<'id' | 'projectId' | 'instanceId' | 'userId', number | ReadonlyArray<number>>
+>;
+
+export const loadAll = async (where: LoadWhere): Promise<Array<Loaded>> => {
+  const attachments = await ServiceAttachment.findAll({
+    where: Object.fromEntries(
+      Object.entries(where).map(([key, value]) => [
+        key,
+        typeof value === 'number' ? value : [...value],
+      ]),
+    ),
+    order: [['id', 'ASC']],
+  });
   if (attachments.length === 0) return [];
   const ids = attachments.map(({ id }) => id);
   const [databases, entries] = await Promise.all([
@@ -162,6 +188,8 @@ const KIND_OF: Partial<Record<Refusal['code'], 'invalid' | 'conflict'>> = {
   envNameInvalid: 'invalid',
   envNameReserved: 'invalid',
   entryFixed: 'invalid',
+  databaseNamesOverlap: 'invalid',
+  sessionScopeNeedsSession: 'invalid',
 };
 
 // A refusal thrown as the ServicesError a route answers with.
@@ -235,13 +263,19 @@ export const guarded = async <T>(work: () => Promise<T>): Promise<T> => {
   }
 };
 
-export const reasonOf = (error: unknown): string =>
-  error instanceof Error && error.message.trim() !== '' ? error.message : String(error);
+export { namesOf, reasonOf } from './errors';
 
-export const namesOf = (names: ReadonlyArray<string>): string =>
-  names.length <= 1
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+// What a statement's error text is scrubbed of before it is thrown or logged: the instance's admin
+// password and, when one is held, the attachment's own.
+export const scrubberOf = (
+  admin: AdminTarget,
+  password: string | null,
+  label = 'password',
+): ((text: string) => string) =>
+  createRedactor([
+    { label: 'admin password', value: admin.password },
+    ...(password === null ? [] : [{ label, value: password }]),
+  ]).text;
 
 // A lease's holder: the project, and the session (or the consumer, for a terminal).
 export const holderOf = (projectId: number, who: string): string => `project:${projectId}:${who}`;
@@ -263,7 +297,10 @@ export const holdersFor = (
   ),
 ];
 
-export const SESSION_HOLDER = /^session:(.+)$/;
+const SESSION_HOLDER = /^session:(.+)$/;
+
+// The session a lease holder (as holdersFor gives it) names, or null for a consumer's name.
+export const sessionOf = (who: string): string | null => SESSION_HOLDER.exec(who)?.[1] ?? null;
 
 export interface NewAttachment {
   userId: number;

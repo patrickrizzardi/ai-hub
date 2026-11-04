@@ -14,7 +14,7 @@ import type { ServiceSettingsView, ServicesView } from '../../../shared/validati
 import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
 import { publishHubRowUpdated } from '../library/rowUpdated';
 import type { ServiceDefinition } from './definition';
-import { ServicesError } from './errors';
+import { namesOf, ServicesError } from './errors';
 import { registry as catalog } from './registry';
 import type { Registry } from './registry';
 
@@ -130,11 +130,6 @@ export const findServicesView = async (registry: Registry = catalog): Promise<Se
 
 // The idle timeout in force, in minutes; 0 means an idle instance is never stopped for that.
 export const idleMinutes = async (): Promise<number> => idleView(await hubRow()).value;
-
-const namesOf = (names: ReadonlyArray<string>): string =>
-  names.length <= 1
-    ? (names[0] ?? '')
-    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
 
 /*
  * The settings guards (docs/services.md, "The catalog and the settings"): a service stays on while

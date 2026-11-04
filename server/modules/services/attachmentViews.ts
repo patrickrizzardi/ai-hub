@@ -10,7 +10,7 @@ import type {
 } from '../../../shared/validation/ServiceAttachment';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { publishRowUpdated } from '../library/rowUpdated';
-import { holdersFor, SESSION_HOLDER } from './attachmentRows';
+import { holdersFor, sessionOf } from './attachmentRows';
 import type { AttachmentCtx, Loaded } from './attachmentRows';
 import type { ServiceDefinition } from './definition';
 import type { Instances } from './instances';
@@ -62,8 +62,8 @@ export const sessionIdsHolding = (
   projectId: number,
 ): Array<string> =>
   holdersFor(instances.leaseHolders(instanceId), projectId).flatMap((who) => {
-    const match = SESSION_HOLDER.exec(who);
-    return match === null ? [] : [match[1] ?? ''];
+    const session = sessionOf(who);
+    return session === null ? [] : [session];
   });
 
 const sessionTitles = async (ids: ReadonlyArray<string>): Promise<Map<string, string>> => {
@@ -139,6 +139,7 @@ export const viewsOf = async (
         id,
         name: titles.get(id) ?? 'A session',
       })),
+      failure: attachment.failure,
       lastUsedAt: attachment.lastUsedAt?.toISOString() ?? null,
       createdAt: attachment.createdAt.toISOString(),
       updatedAt: attachment.updatedAt.toISOString(),
