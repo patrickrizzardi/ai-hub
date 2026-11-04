@@ -1,0 +1,66 @@
+import { DataTypes, Model } from 'sequelize';
+import { sequelize } from '.';
+import type { ServiceState } from '../../../shared/validation/Services';
+
+/*
+ * One service container the hub runs (migration 72). Only modules/services writes it. What a client
+ * sees is shared/validation/Services.ts ServiceInstanceView; containerKey is the hub's own: it
+ * names the container and the volume in the services daemon (modules/services/instances.ts).
+ */
+export interface ServiceInstanceAttributes {
+  id: number;
+  service: string;
+  version: string;
+  projectId: number | null;
+  containerKey: string;
+  port: number;
+  state: ServiceState;
+  failure: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  startedAt: Date | null;
+}
+
+export type ServiceInstanceCreationAttributes = Pick<
+  ServiceInstanceAttributes,
+  'service' | 'version' | 'projectId' | 'port'
+>;
+
+export default class ServiceInstance
+  extends Model<ServiceInstanceAttributes, ServiceInstanceCreationAttributes>
+  implements ServiceInstanceAttributes
+{
+  declare readonly id: number;
+  declare readonly service: string;
+  declare readonly version: string;
+  declare readonly projectId: number | null;
+  declare readonly containerKey: string;
+  declare readonly port: number;
+  declare readonly state: ServiceState;
+  declare readonly failure: string | null;
+  declare readonly createdAt: Date;
+  declare readonly updatedAt: Date;
+  declare readonly startedAt: Date | null;
+}
+
+ServiceInstance.init(
+  {
+    id: { type: DataTypes.BIGINT, autoIncrement: true, primaryKey: true },
+    service: { type: DataTypes.TEXT, allowNull: false },
+    version: { type: DataTypes.TEXT, allowNull: false },
+    projectId: { type: DataTypes.BIGINT, allowNull: true },
+    containerKey: { type: DataTypes.UUID, allowNull: false, defaultValue: DataTypes.UUIDV4 },
+    port: { type: DataTypes.INTEGER, allowNull: false },
+    state: { type: DataTypes.TEXT, allowNull: false, defaultValue: 'stopped' },
+    failure: { type: DataTypes.TEXT, allowNull: true },
+    createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
+    startedAt: { type: DataTypes.DATE, allowNull: true },
+  },
+  {
+    modelName: 'ServiceInstance', // Explicit modelName prevents minification issues in bundled code
+    tableName: 'serviceInstances',
+    timestamps: true,
+    sequelize,
+  },
+);
