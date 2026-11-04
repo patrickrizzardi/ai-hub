@@ -33,8 +33,7 @@ proposals until built.
   to judge an architecture.
 - **Resumable.** A guided session's state lives in the database, so a plan can span sessions.
 - **Logged as a reference class.** Every step is time-stamped, and every plan records its style,
-  level, model and tools, its budget and its actual time and cost. Budgets are set from that history
-  once 20 or more comparable runs exist; until then they are guesses and say so.
+  level, model and tools, and its actual time and cost.
 - **Swift is the top priority.** Sequence length scales by level (tactical about five questions,
   operational about twelve, strategic waits on the owner). Gates scale by risk: a check that would
   pass almost every time on low-risk work is logged, not gated. Anything that is not a foundational
@@ -102,13 +101,13 @@ to prove the foundation can hold every style before any style is built.
   (orbital mechanics in a game that only needs erosion to look right), so it is a column on the
   plan (`standard` or `precision`), not a row in the grid.
 - **Common plan fields**: level, style, rigor, parent, supersedes link, status, OPORD paragraphs,
-  intent with its source (quoted with the message it came from, or approved), measures, budget and
+  intent with its source (quoted with the message it came from, or approved), measures and
   actuals.
 - **Style fields** vary (appetite and cut list, hypothesis and kill criteria, reference data and
   tolerance, component map), so they live in one structured field validated by a schema per style,
   not a column each.
 - **Cards gain**: a spike kind (exit questions, predicted answer, time box, fallback, findings,
-  snippet reference), acceptance checks the worker can't edit, and the backbrief.
+  snippet reference).
 - **Guided session state**: plan, sequence, current step, and each answer with its time and
   whether it is deferred.
 - **Sequences are rows**: style, order, OPORD paragraph, branch condition, required output shape.
@@ -131,7 +130,10 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   drops or retypes stored rows or columns, a backfill that rewrites values rows already hold,
   deletes), money, or a published external API; or "none". A schema change that only adds, filling a
   newly added column with its default or a computed value (part of the add), and any validation
-  schema change are not hard to undo. _Check:_ a list or an explicit none.
+  schema change are not hard to undo. _Check:_ a list or an explicit none. A list is risk approved
+  once, at planning time: it goes to the owner on one card naming each item (the approval flow R3's
+  proposal uses) and the plan waits; approved, it goes on, and a card that carries an item out names
+  it (O9 `hardToUndo`) and needs no approval of its own; rejected, R5 reopens with the note.
 - **R6 Unknowns**: questions the code and docs can't answer, each naming what was already searched
   (docs, existing code, prior plans and spikes, the parked ledger) and came up empty; or "none".
   Finding an existing answer is cheaper than a spike, so a question with nothing searched is
@@ -144,7 +146,8 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 ## Rapid operational questions
 
 - **O1 Overlap**: the tool shows similar open plans; each is answered none, supersede part, or
-  finish it first. _Check:_ every flag answered; the leader confirms. The plan row is created here.
+  finish it first. _Check:_ every flag answered. The calls stand as the planner's and the plan records them; nobody
+  confirms. The plan row is created here.
 - **O2 Parked**: the tool lists ledger entries matching R4's areas; each is marked fired, waiting
   or overtaken. _Check:_ every entry marked; fired entries join the scope.
 - **O3 Situation**: what exists today that the work touches (files, tables, endpoints). _Check:_
@@ -166,14 +169,12 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   an owner; every dependency names its reason; two cards touching the same files either depend on
   each other or get split; dependencies have no loops; every spike blocks at least one card; a card
   too big is refused with "split it".
-- **O10 Acceptance checks**: the commands, tests or measures that prove each card done. _Check:_
-  every card has at least one; a reviewer grades their strength later.
-- **O11 Support**: budget, tools, environments (throwaway databases only), and what is out of scope
-  (parked). _Check:_ budget present; every environment named is a throwaway.
-- **O12 Command and signal**: leader triggers (defaults filled in), stop rules set by the leader,
-  who reviews. _Check:_ stop rules come from the leader, not the worker: quoted from the leader's
-  words, or proposed for the leader to confirm on a card (blocked on the planner's lead, or on the
-  owner when no seat leads it), the session waiting for the answer.
+- **O10 Done criteria**: the commands, tests or measures that prove each card done, as text that
+  becomes the card's exit test; the hub runs none of them. _Check:_ every card has at least one; a
+  reviewer grades their strength later.
+- **O11 Support**: tools, environments (throwaway databases only), and what is out of scope
+  (parked). _Check:_ every environment named is a throwaway.
+- **O12 Reviewers**: who reviews. _Check:_ at least one.
 - **Commit**: every question answered or deferred, nothing the plan needs still open. Cards land on
   the board with their dependencies, the independent ones queued together, and each card gets the
   steps work, right, and fast (only with a measured need).
@@ -188,8 +189,9 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   tool finds the quote in the owner's messages. Intent the agent writes goes to the owner for
   approval. The record shows quoted or approved.
 - **Overlap check before the row exists.** The tool flags the project's open plans that look
-  similar to the new one (it does the flagging, not the agent), and the leader confirms each flag
-  as none, supersede part of it (the old plan links to the new one), or finish the old one first.
+  similar to the new one (it does the flagging, not the agent), and the planner calls each flag as
+  none, supersede part of it (the old plan links to the new one), or finish the old one first. The
+  calls stand as the planner's and are logged in the plan; no leader confirms them.
 - **Parked review before planning.** The ledger entries for the area are listed; each is marked
   fired, waiting or overtaken. Only fired entries come into scope.
 - **Measures.** Every plan states measures of effectiveness (did we hit the goal) and of performance
@@ -228,41 +230,17 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
   and a parked performance entry never holds up a plan.
 - **Up front regardless**: schema, data format, API and index shape, and obvious waste (N+1 queries,
   quadratic work over unbounded input, whole-table reads for a count).
-- **Backbrief** reuses the existing delegate-line setting, in two parts at accept: the
-  confirmation (the task and end state in the worker's own words) and the backbrief proper (how it
-  will do the work), plus a required ambiguity list, since agents rarely ask unprompted. The leader
-  is the dispatching agent when it leads the worker, else the worker's nearest lead, else the owner.
-  The leader checks them before work starts when its delegate line has the back brief switch on, the
-  card is high-risk or the ambiguity list is not empty; otherwise they are logged and work starts. No
-  card is required: a switched-on line waits at accept for card work and at dispatch for card-less
-  work, so a dispatch naming its card starts no back brief session. The wait is enforced, not
-  requested: while it lasts the worker's session can only read and accept the card (a switched
-  line's card dispatch starts it so), the session takes one card's wait at a time, and the worker
-  cannot edit the card. The leader's move to
-  inProgress approves and hands the card to the worker, whose tools run again; a move to cancelled
-  cancels it; any other move rejects it back to queued with a reason, and the worker briefs again.
-- **Acceptance checks the worker can't touch.** The plan sets the checks that prove a card done
-  before work starts (O10: a command the hub runs, or a human look the owner approves), and a
-  reviewer grades the checks themselves for strength. They are stored on the card, where only a lead
-  of its assignee or the owner changes them, and the card's exit test is the hub's rendering of
-  them, as is the project they run in. The hub runs the commands against a frozen copy of the
-  project's tree, named when the move to done starts the run, in the agents' sandbox with no network
-  and read-only, and a run uses only the checks and project it recorded then. Passing its own tests
-  is never the worker's proof: any agent's move to done of a card with checks starts a run instead,
-  and only the hub (or the owner) moves it to done. A check's output is the check's words, never the
-  hub's, wherever it is shown. A per-check network opt-in waits for the first check that must fetch
-  or install.
-- **Proof of done is deterministic or human.** The hub-run checks are the proof; a reviewer from
-  the same model family is advice, not proof. High-risk work also gets the owner's look: a card is
-  high-risk when it carries out an item the plan named hard to undo (R5), and its lead may change
-  that. A passing run on a high-risk card, or one with a human look, waits on the owner's approval.
+- **No approvals during execution.** Risk is approved once, at planning time (R5), and nothing
+  waits on the owner or a leader after that. There is no backbrief at accept: the delegate line's
+  back brief switch works only as it did, at dispatch (a read-only brief session the dispatcher
+  approves).
+- **Done criteria are text.** O10 asks for each card's criteria as plain text, written to the card's
+  exit test, which the card's leader and whoever fixes the card verify by reading and running them.
+  The hub runs nothing, gates no move to done and stores no checks; a reviewer grades the criteria
+  for strength later. Passing its own tests is a worker's claim, not proof: the leader checks.
 - **Small cards.** Reliability falls as steps add up, so a card is sized to stay short.
-- **The first-line leader is involved on triggers declared in advance**: a scope question, a
-  deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit
-  hit, and a stop-or-continue call. Anything missing from finished work goes back to whoever owns
-  it.
 - **Stop and flag.** A worker can stop and flag a problem (blocked with a reason) instead of
-  pushing through. Stop rules are set by the leader, never by the worker.
+  pushing through.
 - **Concurrency is capped** by the seat's existing maxRunning limit, and the cap is measured
   against the reference class, not guessed at once.
 - **Consult lines** can act on what comes up in discussion only inside the exact scope the plan or
@@ -273,7 +251,7 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 - **After action review closes every plan**, run by a tool through the Army's four questions
   (evidence: `research/2026-11-03-academic-agent-aar-lessons.md`; reviews fail between the lesson
   and the change, and agents misjudge causes and copy wrong lessons forward):
-  1. _What was supposed to happen_: filled by the tool from the plan's intent, measures and budget.
+  1. _What was supposed to happen_: filled by the tool from the plan's intent and measures.
   2. _What happened_: filled by the tool from the run's records (actual time and cost, fix rounds,
      failed checks, blocked events, replans). The agent only annotates.
   3. _Why it differed_: for each gap, the contributing causes, each quoting the failing step from
@@ -297,7 +275,6 @@ Each asks for a concrete output, and the tool checks something mechanical on eve
 - **Approved lessons waiting for their change land in the owner's inbox** as their own kind;
   dismissing one archives it for now. The lessons page (sort, act on, archive, send to an agent for
   analysis and a fix) is parked and reads the same rows.
-- **Budgets.** Each plan carries a time and cost budget; going over is a declared trigger.
 - **Military execution is the inspiration**, adapted per style.
 
 ## Recon
@@ -312,32 +289,28 @@ above that specifies it.
 **Built (on main, live hub migrated through 64)**
 
 - Plan record: level, style, rigor, parent, supersedes, OPORD paragraphs, quoted or approved intent,
-  measures, budget (migration 62). Lessons table, `record_lesson` and `review_lesson`, the owner's
+  measures (migration 62; its budget columns dropped in 71). Lessons table, `record_lesson` and `review_lesson`, the owner's
   lessons REST and Inbox kind (62).
 - Engine: sequences as data, guided sessions with defer and revisit, the `plan_*` tools (63).
   Routing R1 to R7 ends in a card, rapid operational, or a recorded MDMP or strategic route that
   falls back to rapid. Rapid O1 to O12 commits the plan row and its cards; dependents auto-queue
   when their dependencies land (64).
 - Checks: quoted intent found in the owner's messages, the opening message of a running turn
-  included; overlap flags confirmed by the leader; parked entries matched to the plan's areas; stop
-  rules quoted from the leader or proposed and confirmed by the leader; a card filed for an idle lead
-  resumes or starts that lead (one per card).
+  included; overlap flags called by the planner and logged in the plan; parked entries matched to
+  the plan's areas; hard-to-undo items approved once by the owner (R5).
 - Smoke: two decoy jobs that read big and aren't, routed right on the rerun
   (`git log --grep="decoy rerun"`).
 
 **Next, in order**
 
-1. Live proof of the idle-lead wake on a throwaway stack (the tests stub the run).
-2. Execution, slice 1: backbrief at accept and acceptance checks the worker can't touch, run by
-   the hub and gating done (Execution), built on the planning-tool branch (migrations 66 and 68).
-3. Execution, slice 2: work, right, fast inside a task; leader triggers; stop and flag; budget
-   overrun as a trigger; replanning on outside signals; spike time box, fallback, outside check on
-   findings, and reused snippets linked (Execution, Spikes).
-4. After action review tool: the four questions from records, quoted causes, zero to three lessons
+1. Execution: work, right, fast inside a task; replanning on outside signals; spike time box,
+   fallback, outside check on findings, and reused snippets linked (Execution, Spikes). Slice 1's
+   hub-run acceptance checks, backbrief at accept, stop rules, leader triggers and budgets were cut
+   (`git log --grep=execution-slice-1`).
+2. After action review tool: the four questions from records, quoted causes, zero to three lessons
    (Execution).
-5. Recon tool (Recon).
-6. Other styles as rows: MDMP, troop leading procedures, sprint, Shape Up, research, simulation,
+3. Recon tool (Recon).
+4. Other styles as rows: MDMP, troop leading procedures, sprint, Shape Up, research, simulation,
    marketing; strategic styles stay proposals until built (Styles, grid).
-7. Budgets from the reference class once 20 comparable runs exist (Shape).
 
 **Parked**: the lessons page and the plan page (`.claude/plans/parked.md`).
