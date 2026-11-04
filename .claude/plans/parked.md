@@ -452,7 +452,7 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **What** — Deleting a project deletes its `serviceInstances` rows (migration 73, ON DELETE
   CASCADE), but its Postgres and Dragonfly containers and their data volumes stay in the services
   daemon. The hub's start logs them as containers with no instance row and leaves them
-  (`server/modules/services/instances.ts` reconcile). The cascade also frees the port of a container
+  (`server/modules/services/reconcile.ts`). The cascade also frees the port of a container
   that is still running: `allocate` can hand that port to a new instance, whose start then fails
   because the old container still holds it.
 - **Why deferred** — Nothing attaches a service to a project yet: attachments, which own a
@@ -465,6 +465,28 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   is a project-delete step that wipes the project's instances and deprovisions it from shared ones
   before the rows go, plus a reconcile that removes labelled containers with no row.
 - **Trigger** — Phase 3's attachments, or the first project deleted with a service attached.
+
+## Reconcile runs once, at the hub's start, so two daemon states after it go unseen
+
+- **What** — `server/modules/services/reconcile.ts` judges the rows against the daemon once, when
+  the hub starts. Two cases it gets wrong because it never looks again: (1) after a start at which
+  the daemon did not answer (every up row written `failed`), the daemon comes back and restarts its
+  `unless-stopped` containers, which then run behind rows that read `failed`, with no idle timer, so
+  nothing stops them until someone presses Start or Stop; (2) a row left `stopping` at the hub's
+  start (the hub went down mid-stop) whose container is still up inside its stop grace period is
+  adopted as `running`, undoing the owner's Stop until the idle timer stops it.
+- **Why deferred** — Both need the hub to see the daemon change after its start: a periodic
+  reconcile, or one run when the daemon's connection comes back. Neither exists, and bolting a
+  second run onto the boot-only reconcile would guess at how that loop holds the per-instance lock
+  against the routes and the idle timers. The second case also needs the hub to know a Stop was
+  under way and finish it, which is the same loop's job.
+- **Cost later** — In case 1 a container runs and holds memory under the daemon's one shared cap
+  until the owner acts, while Settings shows the instance failed; in case 2 an instance the owner
+  stopped runs for up to the idle timeout (30 minutes by default). The fix is that loop: a failed
+  row whose container is up and healthy is adopted (its hooks run again through the one door, since
+  the restart dropped what they made), and a `stopping` row is stopped, not adopted.
+- **Trigger** — The first periodic reconcile or daemon-reconnect handling built in the services
+  module.
 
 ## An escaped service container can call the hub's API as the owner
 

@@ -67,9 +67,12 @@ websocket message, like every other row.
 
 `ensureRunning` is the one door. It is idempotent: a running instance returns at once, a stopped
 one starts. The call waits for the image when the daemon lacks it (a pull has a limit of its own,
-ten minutes), then for the health check and the start hooks, 60 seconds at most for both. Every
-other call to the daemon has its own deadline (30 seconds, or a stop's grace period more), so a
-daemon or a hook that hangs fails the start instead of holding it. Concurrent callers share one
+ten minutes, which a shutdown of the hub ends), then for the health check and the start hooks, 60
+seconds at most for both. Every other call to the daemon has its own deadline (30 seconds, or a
+stop's grace period more), so a daemon or a hook that hangs fails the start instead of holding it.
+A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
+recorded and its container stopped once that call has answered, so the stop is the start's last
+word to the daemon and nothing it began is left running. Concurrent callers share one
 start, guarded by a lock per instance. A failed start throws an error that carries the log lines,
 and the agent's turn does not run without its database. A container that restarted without the
 hub (a daemon restart, its restart policy) runs its start hooks again on the next call, since what
@@ -86,11 +89,14 @@ published address. No caller builds its own copy of this logic.
 A running session holds a lease on its project's services, and an open terminal holds one until it
 closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
 timer starts, and the instance stops when it runs out, unless a lease was taken or it stopped
-running in the meantime. On start the hub reconciles: it waits about 30 seconds for the daemon to
-answer before it marks anything failed (the hub starts without the daemon, so the two may come up
-in either order), then adopts running service containers, runs the start hooks again where a
-container restarted, and starts the idle timers. Each row is judged under its own lock, since the
-routes already serve.
+running in the meantime, or a start finished while the stop waited and armed a timer of its own.
+On start the hub reconciles: it waits 30 seconds for the daemon to answer before it marks anything
+failed (the hub starts without the daemon, so the two may come up in either order), up to a minute
+when the daemon takes connections and never answers, since each ping waits 5 seconds. Then it
+adopts running service containers, runs the start hooks again where a container restarted, and
+starts the idle timers. Each row is judged under its own lock, since the routes already serve, and
+a row the daemon fails on is logged and left while the rest are judged. A shutdown of the hub while
+reconcile waits marks nothing.
 
 ## Attachments, databases and credentials
 
@@ -113,6 +119,23 @@ could be, a system schema (`mysql`, `sys`, `information`, `performance` and the 
 are refused. Postgres refuses its template databases and the role names it reserves. A Postgres
 user's password reaches the server only as a SCRAM verifier the hub computes, and the server does
 not log the text of a failing statement.
+
+The provisioning start hook that attaching registers, and the attach step around it, must meet
+three rules:
+
+- **A hook's passwords join the start's redactor.** A failed start stores, pushes and answers its
+  reason, scrubbed of the instance's admin password only. A hook that provisions a project's user
+  holds that user's password, and a server's error text can echo it (a failed `ALTER ROLE`, a
+  refused `ACL SETUSER`), so the hook hands each password it uses to the start's redactor before
+  its error can leave the hook.
+- **A name nobody owns is refused, not adopted.** On the shared MySQL server, attaching a database
+  name that already exists there and that no live attachment owns is refused. Such a database is
+  what a deleted project leaves behind, and provisioning over it would hand its data to the new
+  project.
+- **Two runs of the hook at once are safe.** The hook runs on every start, and starts of two
+  instances, a restart's re-run and an attach can overlap, so creating a user or a database that
+  another run is creating at the same moment ends with the user or database made once, never an
+  error and never a second grant.
 
 An attachment's scope is `project` (the default) or `session`, chosen when it is attached and not
 changed afterwards (to change it, attach again and remove the old one). The service and version are
