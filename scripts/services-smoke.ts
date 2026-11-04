@@ -45,7 +45,8 @@ import { failureChecks } from './services-smoke-failures';
  * survive; a drop under another client's table lock giving up within its deadline; one project's
  * attachment whose password will not open leaving the shared server running for the other project,
  * reported on the broken project's launch, and still detachable; a project's own orphan (its rows
- * gone after the provision) taken back by its next attach; Postgres dropping a database a client is
+ * gone after the provision) taken back by its next attach, and, orphaned again, refused to a name
+ * that only extends it and its grants revoked by the attach of another; Postgres dropping a database a client is
  * connected to; Dragonfly restarted behind the hub's back, and the project's user back on the next
  * launch. It leaves nothing behind: the containers, volumes, instance rows, service
  * settings, project and user it made are removed at the end, pass or fail, and it says how many

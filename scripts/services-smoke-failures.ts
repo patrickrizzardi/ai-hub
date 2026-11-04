@@ -12,8 +12,10 @@ import type { Attached } from './services-smoke';
  * another client's table lock giving up within the admin deadline; one project's attachment whose
  * password will not open leaving the shared MySQL running for the other project, reported on the
  * broken project's launch, and still detachable; a project's own orphan (its rows gone after the
- * provision) taken back by its next attach; and Postgres dropping a database a client is connected
- * to. Each throws when what it shows does not hold.
+ * provision) taken back by its next attach; an orphan of its own that a new name only extends
+ * refused as a leftover, and the project's next attach of another name leaving its user none of
+ * the orphan's grants; and Postgres dropping a database a client is connected to. Each throws when
+ * what it shows does not hold.
  */
 
 interface Deps {
@@ -36,6 +38,16 @@ const refusalOf = async (work: Promise<unknown>): Promise<string> =>
     () => 'accepted',
     (error: unknown) => (error as { code?: string }).code ?? String(error),
   );
+
+// The variable names Smoke Shop's MySQL attachments take, apart from its first one's defaults.
+const SHOP_ENV = {
+  host: 'MY_HOST',
+  port: 'MY_PORT',
+  user: 'MY_USER',
+  password: 'MY_PW',
+  database: 'MY_DB',
+  url: 'MY_URL',
+};
 
 // A client holding a table lock on a database being dropped: the drop gives up within the admin
 // deadline (lock_wait_timeout) instead of hanging the project's lock for good.
@@ -85,14 +97,7 @@ const brokenAttachment = async (
     service: 'mysql',
     version: '8.4',
     databases: ['smoke_shop_two'],
-    env: {
-      host: 'MY_HOST',
-      port: 'MY_PORT',
-      user: 'MY_USER',
-      password: 'MY_PW',
-      database: 'MY_DB',
-      url: 'MY_URL',
-    },
+    env: SHOP_ENV,
   });
   const row = await ServiceAttachment.findByPk(broken.id);
   await Secret.update(
@@ -129,14 +134,7 @@ const ownOrphan = async (
     service: 'mysql',
     version: '8.4',
     databases: ['smoke_shop_orphan'],
-    env: {
-      host: 'MY_HOST',
-      port: 'MY_PORT',
-      user: 'MY_USER',
-      password: 'MY_PW',
-      database: 'MY_DB',
-      url: 'MY_URL',
-    },
+    env: SHOP_ENV,
   });
   const row = await ServiceAttachment.findByPk(first.id);
   await ServiceAttachment.destroy({ where: { id: first.id } });
@@ -146,20 +144,56 @@ const ownOrphan = async (
       service: 'mysql',
       version: '8.4',
       databases: ['smoke_shop_orphan'],
-      env: {
-        host: 'MY_HOST',
-        port: 'MY_PORT',
-        user: 'MY_USER',
-        password: 'MY_PW',
-        database: 'MY_DB',
-        url: 'MY_URL',
-      },
+      env: SHOP_ENV,
     }),
   );
   log(
     `own orphan smoke_shop_orphan: the project's next attach -> ${again}; the server holds it: ${(await registry.get('mysql').listDatabases(await instances.adminTarget(instanceId))).includes('smoke_shop_orphan')}`,
   );
   if (again !== 'accepted') throw new Error("A project's own orphan refused its retry");
+};
+
+// The orphan again (the attachment ownOrphan took it back with loses its rows): a new name that only
+// extends it is a leftover, not adopted, and an attach of another name revokes what the orphan's
+// user held (its database and scratch pattern), so mysql.db grants that user the new names alone.
+const orphanGrants = async ({ attachments, log }: Deps, { root, at }: Where): Promise<void> => {
+  const [owned] = (await attachments.list(at.userId, at.shop)).filter(
+    ({ service }) => service === 'mysql',
+  );
+  if (owned === undefined) throw new Error('Smoke Shop has no MySQL attachment to orphan');
+  const row = await ServiceAttachment.findByPk(owned.id);
+  await ServiceAttachment.destroy({ where: { id: owned.id } });
+  await Secret.destroy({ where: { id: row?.secretId ?? 0 } });
+  const attach = async (database: string): Promise<string> =>
+    refusalOf(
+      attachments.attach(at.userId, at.shop, {
+        service: 'mysql',
+        version: '8.4',
+        databases: [database],
+        env: SHOP_ENV,
+      }),
+    );
+  const extending = await attach('smoke_shop_orphan_t');
+  const other = await attach('smoke_store');
+  const granted = (
+    await root<
+      Array<{ db: string }>
+    >`SELECT Db AS db FROM mysql.db WHERE User = ${`hub_p${at.shop}`}`
+  )
+    .map(({ db }) => db)
+    .sort();
+  log(
+    `orphan smoke_shop_orphan: a new smoke_shop_orphan_t -> ${extending}; a new smoke_store -> ${other}; hub_p${at.shop} is granted ${granted.join(', ')}`,
+  );
+  if (
+    extending !== 'databaseNameLeftover' ||
+    other !== 'accepted' ||
+    granted.join(' ') !== 'smoke\\_store smoke\\_store\\_%'
+  ) {
+    throw new Error(
+      'An orphan was adopted by a name that only extends it, or its grants outlived the attach',
+    );
+  }
 };
 
 // Postgres drops a database a client is still connected to (WITH (FORCE)), and its listing says so.
@@ -204,5 +238,6 @@ export const failureChecks = async (deps: Deps, where: Where): Promise<void> => 
   await heldLockDrop(deps, where);
   await brokenAttachment(deps, where);
   await ownOrphan(deps, where);
+  await orphanGrants(deps, where);
   await postgresDrop(deps, where);
 };
