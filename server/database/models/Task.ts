@@ -28,7 +28,7 @@ export interface TaskAttributes {
   dependencyFlag: boolean;
   // a planned card waiting in the backlog for its dependencies (migration 64)
   queueWhenReady: boolean;
-  // the planning session that filed this card (migration 66), set by the hub only
+  // the planning session that filed this card (migration 67), set by the hub only
   planSessionId: number | null;
   version: number;
   createdAt: Date;

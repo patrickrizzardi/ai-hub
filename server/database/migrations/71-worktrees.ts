@@ -117,7 +117,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
   );
   if (live > 0) {
     throw new Error(
-      `Cannot roll back migration 69: ${live} ${live === 1 ? 'worktree is' : 'worktrees are'} still live (active or needsAttention). ` +
+      `Cannot roll back migration 71: ${live} ${live === 1 ? 'worktree is' : 'worktrees are'} still live (active or needsAttention). ` +
         'Remove them with worktree_remove or DELETE /api/v1/worktrees/:id first, then roll back again, and only then deploy the older code.',
     );
   }
@@ -127,7 +127,7 @@ export const down = async (transaction: Transaction): Promise<void> => {
     { type: QueryTypes.SELECT, transaction },
   );
   if (removed.length > 0) {
-    console.log(`Migration 69 down: deleted ${removed.length} git change requests`);
+    console.log(`Migration 71 down: deleted ${removed.length} git change requests`);
   }
   await run(
     transaction,

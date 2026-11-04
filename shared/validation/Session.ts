@@ -41,7 +41,7 @@ export const SessionSchema = v.object({
   // pin, a project's account or the default does; each usage row carries the account it was
   // billed to.
   accountId: v.number(),
-  // The account the owner pinned the session to (migration 68): it and every session below it run
+  // The account the owner pinned the session to (migration 70): it and every session below it run
   // on it, whatever their projects. Null follows the nearest pin above, else the project's account,
   // else the default.
   pinnedAccountId: v.nullable(v.number()),

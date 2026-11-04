@@ -10,7 +10,7 @@ import type { Write } from '../board/write';
  * The plan row an abandoned planning session leaves behind (sessions.ts abandonSession).
  *
  * The session's own cards are the ones the hub recorded as filed by it (tasks.planSessionId,
- * migration 66; sessions.ts fileApproval): the approval cards it filed for the owner. Nothing an
+ * migration 67; sessions.ts fileApproval): the approval cards it filed for the owner. Nothing an
  * agent can write marks a card as the session's. A session's card that is still open (a withdrawn
  * one, moved on by the owner without deciding) is the session's own and goes with its plan.
  *

@@ -4,13 +4,13 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 68 (sessions.pinnedAccountId), over a session written before it, of a user with two
+ * Migration 70 (sessions.pinnedAccountId), over a session written before it, of a user with two
  * accounts, and a second user with an account of their own. Adds a nullable column, its key and
  * an index, so it declares nothing. High tier (a migration, and the key that keeps a session on its
  * own user's accounts).
  */
 
-const MIGRATION = '68-session-pinned-account';
+const MIGRATION = '70-session-pinned-account';
 const fixture = { owner: 0, ran: 0, spare: 0, stranger: 0, theirs: 0, session: '' };
 
 const pinColumn = async (q: Queries): Promise<Array<unknown>> =>

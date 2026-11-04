@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { SecretKind, SecretTestResult } from '../../../shared/validation/Secret';
 
 /*
- * One sealed key or token (migration 67). Only modules/secrets writes this model or opens a value;
+ * One sealed key or token (migration 69). Only modules/secrets writes this model or opens a value;
  * elsewhere it is only counted (projects/projects.ts asks whether a user has a GitHub token before
  * a clone). The attributes stay out of shared/ on purpose, since ciphertext and nonce must never be
  * part of a type a response is built from. What a client sees is shared/validation/Secret.ts SecretView.

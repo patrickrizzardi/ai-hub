@@ -3,7 +3,7 @@ import { sequelize } from '.';
 import type { WorktreeRemovalReason, WorktreeStatus } from '../../../shared/validation/Worktree';
 
 /*
- * One git worktree the hub made for a session (migration 69). Only modules/worktrees writes it.
+ * One git worktree the hub made for a session (migration 71). Only modules/worktrees writes it.
  * What a client sees is shared/validation/Worktree.ts WorktreeView; removalReason and pushedSha are
  * the hub's own bookkeeping: the final status a removal under way ends in, so a removal cut short by
  * a crash is finished the same way (worktrees/lifecycle.ts removeWorktree), and the last commit the hub pushed for the

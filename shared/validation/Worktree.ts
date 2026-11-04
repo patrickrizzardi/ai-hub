@@ -1,7 +1,7 @@
 import * as v from 'valibot';
 
 /*
- * A session's git worktree (worktrees, migration 69; server/modules/worktrees/): a checkout of one
+ * A session's git worktree (worktrees, migration 71; server/modules/worktrees/): a checkout of one
  * branch of a project's GitHub repository, in a folder of its own under WORKTREES_ROOT, where that
  * one session works while it is live. The hub creates it when the session's agent asks
  * (worktree_create), runs every commit, push and merge for it (the git_* and pr_* hub tools), and

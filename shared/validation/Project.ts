@@ -8,7 +8,7 @@ import { LibraryNameSchema, OptionalDescriptionSchema } from './LibraryItem';
 export const projectStatus = ['cloning', 'ready', 'failed'] as const;
 
 /*
- * Whether an agent's gated git actions in this project wait for the owner (migration 69;
+ * Whether an agent's gated git actions in this project wait for the owner (migration 71;
  * server/modules/worktrees/gated.ts): 'ask', the default, records each push, pull request opened or
  * merged, issue opened and removal of a worktree holding unsaved work as an Inbox request that
  * runs only once the owner approves it; 'auto' runs them at once, as if approved.

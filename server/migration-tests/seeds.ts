@@ -13,7 +13,7 @@ export const newUser = async (db: Queries, name = 'u'): Promise<number> =>
     [`${crypto.randomUUID()}@test.local`, name],
   );
 
-// Before migration 67 an account has a token column, '' on every row as the hub wrote it (67's up
+// Before migration 69 an account has a token column, '' on every row as the hub wrote it (69's up
 // refuses a non-empty one); from it on, a name (unique per user) instead.
 export const newAccount = async (db: Queries, userId: number): Promise<number> => {
   const named =

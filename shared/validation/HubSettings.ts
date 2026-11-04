@@ -25,7 +25,7 @@ import type { DependencyGate } from './Board';
  *                      are still recorded
  * worktreeIdleDays     how many days a retired session's git worktree may sit unused, clean and
  *                      fully pushed, before the hub removes it as abandoned (modules/worktrees/
- *                      reconcile.ts; migration 69); 0 never removes one for that reason
+ *                      reconcile.ts; migration 71); 0 never removes one for that reason
  *
  * taskDependencyGate  the status a card must be at or past for a card that depends on it to be
  *                      accepted: done, inReview or needsReview (Board.ts meetsGate). It is a

@@ -8,7 +8,7 @@ import { publishRowUpdated } from '../library/rowUpdated';
 import { isRepoPath, isWorktreePath, repoPath } from './paths';
 
 /*
- * The worktree rows (migration 69) as the rest of the hub reads them: a session's live one, where a
+ * The worktree rows (migration 71) as the rest of the hub reads them: a session's live one, where a
  * session's turn runs (placeOf, read by sessions/dispatch.ts for every turn), the owner's list
  * (GET /api/v1/worktrees), and the push of a changed row to the owner's clients.
  */
