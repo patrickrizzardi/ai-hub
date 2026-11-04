@@ -270,11 +270,12 @@ export const createRuntimeEnv = (attachments: Attachments): RuntimeEnvs => {
       };
     });
     const { rows, held } = await untilAborted(stop, taking).catch((error: unknown) => {
-      if (stop.aborted)
+      if (stop.aborted) {
         taking.then(
           ({ held: late }) => late.release(),
           () => undefined,
         );
+      }
       throw error;
     });
     try {
