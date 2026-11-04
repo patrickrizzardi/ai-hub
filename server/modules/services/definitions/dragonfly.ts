@@ -12,13 +12,19 @@ import type { AdminTarget, ServiceDefinition } from '../definition';
  * `ACL SETUSER default nopass`), the server's configuration, replication or its life (CONFIG,
  * SHUTDOWN, DEBUG, REPLICAOF). @dangerous also holds KEYS, FLUSHDB and FLUSHALL, which are given
  * back one by one: test suites flush between tests, the instance belongs to one project, and none
- * of the three can reach the hub's access to it. CLIENT is in neither category and is taken out
- * whole, since CLIENT KILL ends the hub's admin connection and CLIENT PAUSE stops the server;
- * Dragonfly takes no rule for one subcommand (`+client|setname` is refused), so CLIENT SETNAME,
- * SETINFO, ID and LIST go too. A client library that names its connection and ignores a refusal
- * (node-redis, which sends CLIENT SETINFO) works; one that fails on it does not. Channels are open
- * (`&*`), since test suites use pub/sub and every channel is the project's own. All of this is
- * checked against Dragonfly 1.38 by scripts/services-smoke.ts. Dragonfly
+ * of the three can reach the hub's access to it. INFO is in @dangerous and is given back too:
+ * BullMQ reads the server version and eviction policy with it. CLIENT is in neither category and
+ * stays open: Dragonfly takes no rule for one subcommand (`+client|setname` is refused), so taking
+ * out CLIENT KILL and PAUSE would take out SETNAME and SETINFO too, which breaks the libraries that
+ * name their connection on purpose (redis-py `client_name`, go-redis `ClientName`, ioredis and
+ * BullMQ's QueueEvents). What it leaves is an agent that can kill or pause its own project's
+ * instance, which it can already empty with FLUSHALL; it cannot reach another project's instance
+ * or change the ACL, the configuration or the server's life. Channels are open (`&*`), since test
+ * suites use pub/sub and every channel is the project's own. Lua scripts may touch keys they did not
+ * declare (`allow-undeclared-keys`, the Redis behaviour); without it BullMQ and every script-based
+ * library fails, and the instance has one tenant. All of this is checked against Dragonfly 1.38 by
+ * scripts/services-smoke.ts, and the client libraries by a probe of ioredis, node-redis, BullMQ,
+ * redis-py, Bun's client and go-redis (`git log --grep=dragonfly-acl`). Dragonfly
  * keeps ACL users in memory only, so the user is gone after every restart, and provision, which runs
  * on every start, makes it again (instances.ts runs the start hooks again after a restart the hub
  * did not make). The admin is the default user with the instance's requirepass.
@@ -66,6 +72,7 @@ export const dragonfly: ServiceDefinition = {
     `--maxmemory=${memoryMb}mb`,
     `--proactor_threads=${Math.max(1, Math.floor(memoryMb / MIB_PER_THREAD))}`,
     '--dir=/data',
+    '--default_lua_flags=allow-undeclared-keys',
   ],
   // requirepass through the environment, so it is not in the process arguments
   adminUser: 'default',
@@ -101,7 +108,7 @@ export const dragonfly: ServiceDefinition = {
         '+keys',
         '+flushdb',
         '+flushall',
-        '-client',
+        '+info',
       ]);
       return { userCreated: !existed, databasesCreated: [] };
     });

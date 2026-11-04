@@ -294,6 +294,8 @@ const dragonflyCommands = async ({ instance, grant }: Made): Promise<void> => {
       ['CONFIG', 'SET', 'maxmemory', '1mb'],
       ['DEBUG', 'SLEEP', '0'],
       ['REPLICAOF', 'NO', 'ONE'],
+      ['INFO', 'server'],
+      ['EVAL', "return redis.call('GET', 'undeclared')", '0'],
       ['CLIENT', 'LIST'],
       ['CLIENT', 'SETNAME', 'smoke'],
       ['CLIENT', 'PAUSE', '10'],
