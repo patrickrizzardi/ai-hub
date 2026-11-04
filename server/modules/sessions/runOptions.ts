@@ -8,7 +8,6 @@ import type { loadContextRows } from '../claude/context/loadContext';
 import type { RunOptions } from '../claude/execute';
 import { modeHooks } from '../claude/modeHook';
 import type { HubToolSet } from '../claude/tools';
-import { currentMode } from './modes';
 import { recordRuleInjections } from './ruleInjections';
 
 /*
@@ -33,13 +32,7 @@ import { recordRuleInjections } from './ruleInjections';
  * names leave its tool list; its other tools stay listed and the hook refuses them. A brief
  * session's turn gets the same hook, which refuses everything but those three, its hub tools
  * included, while its project stays writable and its hub tools stay served: the hook alone holds it
- * until its back brief is approved. An accept session's turn is held the same way, read_task and
- * accept_task let through as well.
- *
- * The hook reads the session's mode on every call (modes.ts currentMode), since a card's backbrief
- * changes a session's mode while its turn runs (board/backbrief.ts). Every turn that could be
- * changed so gets it: one not in work mode, and a work session served hub tools, through which its
- * accept can wait. A work session with no hub tools never changes mode mid-turn and runs without it.
+ * until its back brief is approved.
  */
 export const buildRunOptions = (
   agent: AgentView,
@@ -49,15 +42,12 @@ export const buildRunOptions = (
     hubTools,
     lineContext,
     mode,
-    sessionId,
     rows,
     gitDir,
   }: {
     hubTools: HubToolSet | null;
     lineContext: Array<LineContextBlock>;
-    // the mode the turn starts in; its tool calls follow the session's later changes (see the header)
     mode: SessionMode;
-    sessionId: string;
     // the session's runbooks and rules (loadContextRows, read for the session's project)
     rows: Awaited<ReturnType<typeof loadContextRows>>;
     // set when cwd is the session's git worktree: the repository it is checked out of, mounted
@@ -68,10 +58,7 @@ export const buildRunOptions = (
   const { runbooks, rules } = rows;
   const globHooks = globRules(rules, cwd, recordRuleInjections);
   const consult = mode === 'consult';
-  const held = mode !== 'work' || hubTools !== null;
-  const hooks = held
-    ? { ...globHooks, ...modeHooks(() => currentMode(sessionId, mode)) }
-    : globHooks;
+  const hooks = mode === 'work' ? globHooks : { ...globHooks, ...modeHooks(() => mode) };
   return {
     model: agent.defaultModel,
     effort: agent.defaultEffort,

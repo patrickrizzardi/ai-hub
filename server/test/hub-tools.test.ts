@@ -308,30 +308,6 @@ type Call = (
 ) => Promise<ToolText>;
 
 // Calls the run's hub tools as its CLI would.
-// What a run's mode hook decides about a Write: 'deny', or 'none' when it decides nothing or the run
-// has no hook (a work session's hook says nothing; one served hub tools gets it, since its mode can
-// change mid-run: sessions/runOptions.ts).
-const writeHeld = async (options: RunOptions): Promise<string> => {
-  const hook = options.hooks?.PreToolUse?.[0]?.hooks[0];
-  if (hook === undefined) return 'none';
-  const output = await hook(
-    {
-      hook_event_name: 'PreToolUse',
-      tool_name: 'Write',
-      tool_input: {},
-      tool_use_id: 'toolu_test',
-      session_id: 'session',
-      transcript_path: '',
-      cwd: '/workspaces/project',
-    },
-    'toolu_test',
-    { signal: new AbortController().signal },
-  );
-  if (!('hookSpecificOutput' in output) || output.hookSpecificOutput === undefined) return 'none';
-  const specific = output.hookSpecificOutput;
-  return 'permissionDecision' in specific ? (specific.permissionDecision ?? 'none') : 'none';
-};
-
 const toolsOf =
   (run: Run): Call =>
   async (tool, input, signal = new AbortController().signal) => {
@@ -3115,7 +3091,7 @@ describe('the back brief', () => {
     const [first] = await until(() => (runsOf(child).length === 1 ? runsOf(child) : undefined));
     expect(first?.prompt).toStartWith('<hub-message>\nThis is a back brief.');
     expect(first?.prompt).toEndWith('\n\nPaint it.');
-    expect(first === undefined ? 'no run' : await writeHeld(first.options)).toBe('deny');
+    expect(first?.options.hooks?.PreToolUse).toHaveLength(1);
     expect(first?.options.readOnlyProject).toBeUndefined();
     const brief = await reported(1);
     expect(brief).toContain('An agent you dispatched has sent its back brief.');
@@ -3133,20 +3109,20 @@ describe('the back brief', () => {
     const addendum = await until(() => runsOf(child)[1]);
     expect(addendum.prompt).toStartWith('<hub-message>\nThe agent that dispatched you sent an');
     expect(addendum.prompt).toEndWith('\n\nUse blue.');
-    expect(await writeHeld(addendum.options)).toBe('deny');
+    expect(addendum.options.hooks?.PreToolUse).toHaveLength(1);
     expect(await reported(2)).toContain('This is a back brief, awaiting your approval');
 
     await call('dispatch_agent', { sessionId: child, text: '', approve: true });
     const approved = await until(() => runsOf(child)[2]);
     expect(approved.prompt).toStartWith('<hub-message>\nApproved. Start the work.');
-    expect(await writeHeld(approved.options)).toBe('none');
+    expect(approved.options.hooks?.PreToolUse).toBeUndefined();
     expect(await reported(3)).toStartWith(
       '<hub-message>\nAn agent you dispatched has finished its work.',
     );
     // stored: a later message is read from the row, runs unrestricted and is no addendum
     await call('dispatch_agent', { sessionId: child, text: 'And the fence.' });
     const later = await until(() => runsOf(child)[3]);
-    expect([later.prompt, await writeHeld(later.options)]).toEqual(['And the fence.', 'none']);
+    expect([later.prompt, later.options.hooks?.PreToolUse]).toEqual(['And the fence.', undefined]);
     expect(
       textOf(await call('dispatch_agent', { sessionId: child, text: '', approve: true })),
     ).toBe(
@@ -3158,7 +3134,7 @@ describe('the back brief', () => {
       await call('dispatch_agent', { agentId: w.worker, projectId: w.alpha, text: 'Mow it.' }),
     );
     const plainRun = await until(() => runsOf(plain)[0]);
-    expect([plainRun.prompt, await writeHeld(plainRun.options)]).toEqual(['Mow it.', 'none']);
+    expect([plainRun.prompt, plainRun.options.hooks?.PreToolUse]).toEqual(['Mow it.', undefined]);
     await reported(5);
     release('brief-m');
   });

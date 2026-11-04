@@ -1,22 +1,21 @@
 import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
-import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
 
-// cspell:words bwrap
+// cspell:words bwrap userns
 
 /*
  * Runs the whole agent process (the Claude Code CLI the SDK spawns, every tool it runs in-process
- * and every shell command it starts) inside bubblewrap, with the hub's one sandbox recipe
- * (sandbox/bwrap.ts, which an acceptance check's command runs under too), so what the agent can
- * reach is decided by the kernel's mount and PID namespaces, not by tool settings. Handed to the
- * SDK as its spawnClaudeCodeProcess hook (execute.ts).
+ * and every shell command it starts) inside bubblewrap, so what the agent can reach is decided by
+ * the kernel's mount and PID namespaces, not by tool settings. Handed to the SDK as its
+ * spawnClaudeCodeProcess hook (execute.ts).
  *
  * Inside, the agent sees:
  *  - its project directory, at the same path as outside, and nothing else under the workspaces
@@ -72,6 +71,96 @@ import type { Redactor } from '../secrets/redact';
 const STDERR_TAIL = 4096;
 
 const RESUME_DIR_PREFIX = join(tmpdir(), 'claude-resume-');
+
+interface Sandbox {
+  // the project directory (or worktree), the only writable path besides HOME and /tmp unless readOnly
+  cwd: string;
+  // true mounts the project directory read-only
+  readOnly: boolean;
+  // the CLI binary the SDK asked for
+  command: string;
+  // HOME as the CLI sees it
+  home: string;
+  // this launch's scratch directory, holding the home and tmp directories bound in
+  scratch: string;
+  // further paths bound in at their own path, after HOME and before the project: the SDK's resume
+  // directory, the CLI binary, a worktree's repository
+  binds: ReadonlyArray<{ path: string; readOnly: boolean }>;
+}
+
+const sandboxArgs = ({ cwd, readOnly, command, home, scratch, binds }: Sandbox): Array<string> => [
+  '--unshare-all',
+  '--share-net',
+  // a user namespace of its own, and none creatable inside it, so mounts cannot be redone
+  '--unshare-user',
+  '--disable-userns',
+  '--die-with-parent',
+  '--new-session',
+  '--cap-drop',
+  'ALL',
+  '--ro-bind',
+  '/usr',
+  '/usr',
+  '--symlink',
+  'usr/bin',
+  '/bin',
+  '--symlink',
+  'usr/sbin',
+  '/sbin',
+  '--symlink',
+  'usr/lib',
+  '/lib',
+  '--symlink',
+  'usr/lib64',
+  '/lib64',
+  '--ro-bind',
+  '/etc',
+  '/etc',
+  '--proc',
+  '/proc',
+  '--dev',
+  '/dev',
+  '--bind',
+  join(scratch, 'tmp'),
+  '/tmp',
+  '--bind',
+  join(scratch, 'home'),
+  home,
+  ...binds.flatMap(({ path, readOnly: bindReadOnly }) => [
+    bindReadOnly ? '--ro-bind' : '--bind',
+    path,
+    path,
+  ]),
+  readOnly ? '--ro-bind' : '--bind',
+  cwd,
+  cwd,
+  // the sandbox's own root (where the mount points above live) read-only, so a write anywhere
+  // else fails instead of landing in a throwaway directory the agent then believes was written
+  '--remount-ro',
+  '/',
+  '--chdir',
+  cwd,
+  '--',
+  command,
+];
+
+// A fresh scratch directory with the home and tmp directories a sandbox binds in. The caller
+// removes it (dropScratch) when the process has exited.
+const newScratch = (prefix: string): string => {
+  const scratch = mkdtempSync(join(tmpdir(), prefix));
+  mkdirSync(join(scratch, 'home'));
+  mkdirSync(join(scratch, 'tmp'));
+  return scratch;
+};
+
+// Removes a scratch directory; never throws, since it runs where a process has just exited.
+const dropScratch = (scratch: string): void => {
+  try {
+    rmSync(scratch, { recursive: true, force: true });
+  } catch (error) {
+    console.error(`Removing agent scratch ${scratch} failed`, error);
+  }
+};
 
 const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
 const TOKEN_FD_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR';
@@ -152,10 +241,7 @@ export const confinedSpawn =
     ];
     const child = spawn(
       'bwrap',
-      [
-        ...sandboxArgs({ cwd, readOnly, network: 'shared', command, home, scratch, binds }),
-        ...args,
-      ],
+      [...sandboxArgs({ cwd, readOnly, command, home, scratch, binds }), ...args],
       {
         cwd,
         env: childEnv,

@@ -78,8 +78,7 @@ export type CheckKind = (typeof checkKinds)[number];
 
 // What an answer feeds: an OPORD paragraph, the routing rule, or a field of the plan row ('plan' the
 // row itself, created by O1; 'links' its parent and superseded plans).
-export type PlanWrite =
-  OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'budget' | 'cards';
+export type PlanWrite = OpordParagraph | 'route' | 'plan' | 'links' | 'measures' | 'cards';
 
 export type QuestionShows = 'overlap' | 'parked';
 
@@ -159,7 +158,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'routing',
     order: 5,
     writes: ['route'],
-    ask: 'What is hard to undo: anything that changes or deletes existing data (a migration that rewrites, drops or retypes stored rows or columns, a backfill that rewrites values rows already hold, deletes), money, or a published external API? A schema change that only adds is not hard to undo, and neither is filling a newly added column with its default or a computed value, which is part of the add; any validation schema change is not either.',
+    ask: 'What is hard to undo: anything that changes or deletes existing data (a migration that rewrites, drops or retypes stored rows or columns, a backfill that rewrites values rows already hold, deletes), money, or a published external API? A schema change that only adds is not hard to undo, and neither is filling a newly added column with its default or a computed value, which is part of the add; any validation schema change is not either. A list of items goes to the owner on one card naming each item, and the session waits for their answer once: approved, the plan goes on; rejected with a note, this question reopens with the note.',
     shape:
       '{"none": true} or {"items": [{"what": "...", "kind": "data" | "money" | "publishedApi"}]}',
     schema: HardToUndoAnswerSchema,
@@ -201,7 +200,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 1,
     writes: ['plan', 'links', 'situation'],
-    ask: "The hub lists the project's open plans that look like this one (shown below). Give each one a call: none (unrelated), supersede (this plan takes over part of it; it is recorded as the plan this one supersedes, at most one), or finishFirst (this plan does not commit until that plan is done or cancelled). With nothing flagged, send an empty list. The plan row is created with this answer. When anything was flagged, your calls go to your lead on a card blocked on lead (to the owner when no seat leads you) and the session waits for the confirmation. The hub wakes your lead for the card: a running session, else its latest session in your project, else a new session it starts; the reply says which. No run is started for the owner.",
+    ask: "The hub lists the project's open plans that look like this one (shown below). Give each one a call: none (unrelated), supersede (this plan takes over part of it; it is recorded as the plan this one supersedes, at most one), or finishFirst (this plan does not commit until that plan is done or cancelled). With nothing flagged, send an empty list. The plan row is created with this answer. Your calls stand as yours: nobody confirms them, and the plan's situation paragraph records them.",
     shape:
       '{"calls": [{"planId": 12, "call": "none" | "supersede" | "finishFirst", "why": "optional"}]}',
     schema: OverlapAnswerSchema,
@@ -307,7 +306,7 @@ export const questions: ReadonlyArray<Question> = [
     sequence: 'rapid',
     order: 9,
     writes: ['execution', 'cards'],
-    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead; a card owned by an agent you lead is assigned to it at the commit, while one you own yourself is created unassigned, because only a lead assigns a card and only to an agent it leads, and a queued card is started only by its assignee, so it waits there until the owner or your lead assigns it), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked. A card that carries out something R5 named as hard to undo names that item in hardToUndo, by its number in R5's list from 1 (refused when R5 has no such item): the card is then high-risk, so even once its checks pass it waits on the owner's approval before done; its lead can change that later.",
+    ask: "The cards: each with a key, a title, one owner (an agent id: yourself, or an agent you lead; a card owned by an agent you lead is assigned to it at the commit, while one you own yourself is created unassigned, because only a lead assigns a card and only to an agent it leads, and a queued card is started only by its assignee, so it waits there until the owner or your lead assigns it), one outcome, the files or areas it touches, the spikes it waits on, and the cards it depends on. Cards run in parallel by default: a dependency names its reason (output: it needs the other card's output; sameFiles: they touch the same files; interface: an interface the other card sets is not frozen yet) and why. Two cards touching the same files depend on each other or are split. Every spike blocks at least one card. A card that takes on a fired parked entry from O2 names it in fromParked. A card that carries out something R5 named as hard to undo names that item in hardToUndo, by its number in R5's list from 1 (refused when R5 has no such item); the owner approved R5's items once, so the card needs no approval of its own.",
     shape:
       '{"cards": [{"key": "C1", "title": "...", "owner": 3, "outcome": "...", "touches": [{"path": "..."} or {"system": "..."}], "waitsOn": ["S1"], "dependsOn": [{"card": "C2", "reason": "output" | "sameFiles" | "interface", "why": "..."}], "fromParked": ["the entry heading"], "hardToUndo": 1 (optional)}]}',
     schema: CardsAnswerSchema,
@@ -316,13 +315,13 @@ export const questions: ReadonlyArray<Question> = [
   },
   {
     key: 'O10',
-    title: 'Acceptance checks',
+    title: 'Done criteria',
     sequence: 'rapid',
     order: 10,
     writes: ['execution', 'cards'],
-    ask: 'For each card of O9, the checks that prove it done, up to 20 a card, each 1 to 4000 characters. A command check ({"command": "..."}, or a plain string) is run by the hub when the card is moved to done: with sh, against a read-only copy of the project\'s files as they are at that moment (ignored files left out but the project\'s own node_modules copied in, and no git history, so a command that runs git fails), with no network and a 10 minute limit, so name commands that pass on exit 0 from those files alone (no install, no fetch, no git, no writes into the project). A human check ({"human": "..."}) is what the owner looks at: once every command passes, the card waits on the owner\'s approval before done. The checks are stored on the card, where the worker cannot edit them (only its lead or the owner can), and the card\'s exit test is written from them; a reviewer grades their strength later.',
+    ask: "For each card of O9, the done criteria that prove it done, as plain text: up to 20 a card, each 1 to 4000 characters (a command to run, a test, a measure, or what someone looks at). The hub runs none of them: they become the card's exit test, which its leader and whoever fixes the card check by reading and running them; a reviewer grades their strength later.",
     shape:
-      '{"checks": [{"card": "C1", "checks": [{"command": "bun run test server/test/x.test.ts"}, {"human": "the board reads well on a phone"}]}]}',
+      '{"checks": [{"card": "C1", "checks": ["bun run test server/test/x.test.ts passes", "the board reads well on a phone"]}]}',
     schema: AcceptanceAnswerSchema,
     check: 'acceptance',
     dependsOn: ['O9'],
@@ -332,23 +331,22 @@ export const questions: ReadonlyArray<Question> = [
     title: 'Support',
     sequence: 'rapid',
     order: 11,
-    writes: ['support', 'budget'],
-    ask: 'The budget (minutes, and cost in US dollars if you have one; a guess until 20 comparable runs exist), the tools the work needs, the environments it runs in (throwaway ones only: say how each is made fresh and thrown away), and what is out of scope (parked, not built).',
+    writes: ['support'],
+    ask: 'The tools the work needs, the environments it runs in (throwaway ones only: say how each is made fresh and thrown away), and what is out of scope (parked, not built).',
     shape:
-      '{"budget": {"minutes": 240, "costUsd": 12}, "tools": ["..."], "environments": [{"name": "...", "createdBy": "...", "destroyedBy": "..."}], "outOfScope": ["..."]}',
+      '{"tools": ["..."], "environments": [{"name": "...", "createdBy": "...", "destroyedBy": "..."}], "outOfScope": ["..."]}',
     schema: SupportAnswerSchema,
     check: 'support',
     dependsOn: [],
   },
   {
     key: 'O12',
-    title: 'Command and signal',
+    title: 'Reviewers',
     sequence: 'rapid',
     order: 12,
     writes: ['commandSignal'],
-    ask: 'When the leader is called in (triggers; leave them out for the defaults: a scope question, a deadlock between agents, finished work, the plan no longer fitting, a step or repetition limit hit, a stop-or-continue call), the stop rules, and who reviews. Stop rules are set by the leader, never the worker. Either quote each one word for word from a message your lead sent you or the owner wrote (the message that started this turn counts), or propose them in proposedStopRules: the proposal goes on a card to your leader (your lead when you have one, whom the hub wakes or starts a session for as for O1, otherwise the owner, for whom no run is started), the session waits, and you are woken with their answer; confirmed, the proposed words become the stop rules with the leader recorded as their source.',
-    shape:
-      '{"triggers": ["..."] (optional), "stopRules": [{"quote": "the leader\'s words, copied exactly"}] or "proposedStopRules": ["the stop rule you propose"], "reviewers": ["..."]}',
+    ask: 'Who reviews the work.',
+    shape: '{"reviewers": ["..."]}',
     schema: CommandAnswerSchema,
     check: 'command',
     dependsOn: [],

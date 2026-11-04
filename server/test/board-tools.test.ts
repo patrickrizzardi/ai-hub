@@ -80,10 +80,6 @@ const newPlanRow = async (user: number, title: string, projectId?: number): Prom
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<ToolText>;
 
-// A backbrief that makes nothing wait (no ambiguities, and no line here asks for one); the backbrief
-// gate is backbrief.test.ts's.
-const BRIEF = { confirmation: 'Build it', backbrief: 'Write it, then test it', ambiguities: [] };
-
 const textOf = (result: ToolText): string => result.content.map((part) => part.text).join('\n');
 
 const toolsOf =
@@ -180,7 +176,7 @@ describe('the board tools', () => {
   // Bug caught: accept wired to the wrong identity, a lead accepting its worker's card, or a refusal
   // that does not say why.
   test('the lead cannot accept its worker card, and is told only the agent card can', async () => {
-    const refused = await w.lead('accept_task', { id: await takeCard(), ...BRIEF });
+    const refused = await w.lead('accept_task', { id: await takeCard() });
     expect(refused.isError).toBe(true);
     expect(textOf(refused)).toContain('Only the agent card');
   });
@@ -188,10 +184,10 @@ describe('the board tools', () => {
   // Bug caught: a second accept by the holder starting the card again instead of saying it is held.
   test('the worker accepts its card, and a second accept says it is already accepted', async () => {
     const id = await takeCard();
-    const accepted = textOf(await w.worker('accept_task', { id, ...BRIEF }));
+    const accepted = textOf(await w.worker('accept_task', { id }));
     expect(accepted).toContain('now inProgress');
     expect(accepted).toContain('update_task addSteps');
-    const again = textOf(await w.worker('accept_task', { id, ...BRIEF }));
+    const again = textOf(await w.worker('accept_task', { id }));
     expect(again).toContain('already accepted');
     expect(again).toContain("don't do this card's work");
   });
@@ -201,7 +197,7 @@ describe('the board tools', () => {
     const id = await takeCard();
     const board = h.connect(w.user);
     await board.opened;
-    await w.worker('accept_task', { id, ...BRIEF });
+    await w.worker('accept_task', { id });
     const frame = await board.next(
       (message) =>
         message.type === 'rowUpdated' &&
@@ -216,7 +212,7 @@ describe('the board tools', () => {
   // Bug caught: finishing a card as the wrong actor, or the board and the history not showing it.
   test('the worker finishes its card: the board counts it and the history names the worker', async () => {
     const id = await takeCard();
-    await w.worker('accept_task', { id, ...BRIEF });
+    await w.worker('accept_task', { id });
     await w.worker('update_task', { id, addSteps: ['do it'] });
     expect(textOf(await w.worker('move_task', { id, to: 'done' }))).toContain('now done');
     expect(textOf(await w.worker('read_board', {}))).toContain(
@@ -229,7 +225,7 @@ describe('the board tools', () => {
   test('a worker edit against a stale version is refused with the owner current notes', async () => {
     const { user, worker } = w;
     const id = await takeCard();
-    await worker('accept_task', { id, ...BRIEF });
+    await worker('accept_task', { id });
     const version = Number(/Version: (\d+)/.exec(textOf(await worker('read_task', { id })))?.[1]);
     const ownerEdit = await h.api(user, 'PATCH', `/api/v1/tasks/${id}`, {
       version,
@@ -256,7 +252,7 @@ describe('the board tools', () => {
   // Bug caught: a block with no reason accepted.
   test('a block with no reason is refused and says a reason is needed', async () => {
     const id = await takeCard();
-    await w.worker('accept_task', { id, ...BRIEF });
+    await w.worker('accept_task', { id });
     expect(textOf(await w.worker('move_task', { id, to: 'blocked' }))).toContain('needs a reason');
   });
 });

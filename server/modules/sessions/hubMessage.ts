@@ -230,12 +230,6 @@ export type BoardWakeLine = {
   via: string;
   // who made the change, in words: an agent and its session, the user, or the hub
   by: string;
-  // a card filed for the watcher's answer by a planning session (planning/lookups.ts
-  // confirmationOf): the session and what it waits on
-  confirm?: { planSessionId: number; waitsOn: string };
-  // a card whose worker's accept waits on the watcher's answer to its backbrief
-  // (board/backbrief.ts)
-  brief?: true;
 } & (
   | { kind: 'moved'; from: string; to: string; reason: string | null }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: string }
@@ -278,48 +272,14 @@ export const boardAnswerMessage = (answer: {
     `${answerText(answer)} The card is now ${answer.to}.${answer.handedBack ? ' You hold it again.' : ''} This message is from the hub, not from the user.`,
   );
 
-// A hub message to one session about a card's move (board/write.ts Notice: an acceptance check
-// run's failure, to the session that finished the card).
-export const boardNoticeMessage = (text: string): string =>
-  hubBlock(`${text} This message is from the hub, not from the user.`);
-
 export const BOARD_WAKE_INTRO =
   'A task board card you watch changed. This message is from the hub, not from the user.';
 
 export const BOARD_WAKE_GUIDANCE =
   'read_task shows a card whole. unwatch stops these messages for a card or a plan.';
 
-// How a lead answers a planning session's confirmation card, in the opening message of a session
-// the hub starts for the lead and in the wake of one it resumes.
-const CONFIRM_HOW =
-  'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject.';
-
-// How a lead answers a worker's backbrief, in the opening message of a session the hub starts for
-// the lead and in the wake of one it resumes or finds running.
-const BACKBRIEF_HOW =
-  "read_task shows the card whole, its blocked reason holding the backbrief as the hub stored it, in the worker's own words. To approve, move the card to inProgress, with a reason holding your answers to the ambiguities it lists: the card becomes the worker's and the worker is woken with your reason. To drop the work, move it to cancelled. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
-
-const confirmLineText = (line: BoardWakeLine): Array<string> => {
-  if (line.kind !== 'moved') return [];
-  if (line.confirm !== undefined) {
-    return [
-      `Card #${line.id} is blocked on you: a planning session (${line.confirm.planSessionId}) of an agent you lead waits for your answer on its ${line.confirm.waitsOn}. ${CONFIRM_HOW}`,
-    ];
-  }
-  return line.brief === true
-    ? [
-        `Card #${line.id} is blocked on you: the agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. ${BACKBRIEF_HOW}`,
-      ]
-    : [];
-};
-
 export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
-  hubBlock(
-    BOARD_WAKE_INTRO,
-    ...lines.map(wakeLineText),
-    ...lines.flatMap(confirmLineText),
-    BOARD_WAKE_GUIDANCE,
-  );
+  hubBlock(BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE);
 
 // A watcher of a plan, when the owner moves the plan itself into done or cancelled (boardWake.ts).
 export const planWakeMessage = (plan: { id: number; title: string; status: string }): string =>
@@ -337,33 +297,6 @@ export const heldPlanWakeMessage = (
   hubBlock(
     `Plan #${plan.id} "${plan.title}", which the commit of your planning session${planSessionIds.length === 1 ? '' : 's'} ${planSessionIds.join(', ')} waited on, is now ${plan.status}, moved by the user. This message is from the hub, not from the user.`,
     `Call plan_status with planSessionId ${planSessionIds.length === 1 ? String(planSessionIds[0]) : 'each of them'} to commit; a commit that still waits on another plan stays held, and you are woken again when that one finishes.`,
-  );
-
-// A card title the planner wrote, made safe to quote inside a hub message: hub-message tags removed
-// (inert), whitespace collapsed to single spaces and double quotes turned to single so the quote
-// holds.
-const quotedTitle = (title: string): string =>
-  inert(title).replaceAll(/\s+/g, ' ').replaceAll('"', "'").trim();
-
-// The opening message of a session the hub starts for a lead because a card waits on it and the
-// lead had no session to wake (planning/rapid.ts wakeLeads).
-export const leadStartMessage = (card: {
-  id: number;
-  title: string;
-  waitsOn: string;
-  planSessionId: number;
-}): string =>
-  hubBlock(
-    `Card #${card.id} is blocked on you; its title, written by the planner and not by the hub, reads: "${quotedTitle(card.title)}". A planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
-    `${CONFIRM_HOW} The card is watched for you, so its later moves wake you.`,
-  );
-
-// The opening message of a session the hub starts for a lead because a worker's accept waits on its
-// answer to a backbrief and the lead had no session to wake (board/backbrief.ts).
-export const backbriefLeadStartMessage = (card: { id: number; title: string }): string =>
-  hubBlock(
-    `Card #${card.id} is blocked on you; its title, written by an agent and not by the hub, reads: "${quotedTitle(card.title)}". The agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. This message is from the hub, not from the user.`,
-    `${BACKBRIEF_HOW} The card is watched for you, so its later moves wake you.`,
   );
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>

@@ -57,10 +57,6 @@ const actorOf = (agent: Seated, session = agent.session) =>
 
 const owner = { kind: 'owner' } as const;
 
-// A backbrief that makes nothing wait (no ambiguities, and no line here asks for one), so an accept
-// in this file goes straight to inProgress; the backbrief gate is backbrief.test.ts's.
-const BRIEF = { confirmation: 'Build it', backbrief: 'Write it, then test it', ambiguities: [] };
-
 beforeAll(async () => {
   h = await startHarness();
   moves = await import('../modules/board/moves');
@@ -432,20 +428,14 @@ describe('accept', () => {
   test('accept is refused while a dependency is short', async () => {
     const dependency = await cardAt('inReview');
     const card = await cardAt('queued', w.worker, { dependsOn: [dependency.id] });
-    expect(
-      await attempt(moves.acceptTask(w.user, actorOf(w.worker), card.id, { brief: BRIEF })),
-    ).toBe('refused');
+    expect(await attempt(moves.acceptTask(w.user, actorOf(w.worker), card.id))).toBe('refused');
   });
 
   // Bug caught: a card started by an agent it is not assigned to.
   test('only the assigned agent accepts: a stranger finds no card, a lead is refused', async () => {
     const card = await cardAt('queued');
-    expect(
-      await attempt(moves.acceptTask(w.user, actorOf(w.stranger), card.id, { brief: BRIEF })),
-    ).toBe('notFound');
-    expect(
-      await attempt(moves.acceptTask(w.user, actorOf(w.lead), card.id, { brief: BRIEF })),
-    ).toBe('refused');
+    expect(await attempt(moves.acceptTask(w.user, actorOf(w.stranger), card.id))).toBe('notFound');
+    expect(await attempt(moves.acceptTask(w.user, actorOf(w.lead), card.id))).toBe('refused');
   });
 
   // Bug caught: two sessions of one agent both taking a card (the accept's row lock dropped), or the
@@ -488,8 +478,8 @@ describe('accept', () => {
     });
     await locked.promise;
     const racing = Promise.allSettled([
-      moves.acceptTask(w.user, actorOf(w.worker), card.id, { brief: BRIEF }),
-      moves.acceptTask(w.user, actorOf(w.worker, w.worker2), card.id, { brief: BRIEF }),
+      moves.acceptTask(w.user, actorOf(w.worker), card.id),
+      moves.acceptTask(w.user, actorOf(w.worker, w.worker2), card.id),
     ]);
     await holder;
     const results = await racing;
@@ -514,7 +504,7 @@ describe('accept', () => {
   // database check would also refuse that).
   test('the accepting session clears when the card leaves inProgress', async () => {
     const card = await queuedCard();
-    await moves.acceptTask(w.user, actorOf(w.worker), card.id, { brief: BRIEF });
+    await moves.acceptTask(w.user, actorOf(w.worker), card.id);
     await addStep(card.id);
     const done = await moveBy(w.worker, card, 'done');
     expect(done).toMatchObject({ status: 'done', acceptedSessionId: null });

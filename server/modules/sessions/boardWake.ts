@@ -1,7 +1,6 @@
 import { Op } from 'sequelize';
 import Agent from '../../database/models/Agent';
 import type Task from '../../database/models/Task';
-import { briefLeadsOf } from '../board/backbrief';
 import { blockUnfinished } from '../board/moves';
 import { onPlanFinished } from '../board/plans';
 import type { FinishedPlan } from '../board/plans';
@@ -9,12 +8,10 @@ import { planWatchers, sightsOf, watchersOf } from '../board/watches';
 import type { Watcher } from '../board/watches';
 import { onBoardChanges } from '../board/write';
 import type { BoardChange } from '../board/write';
-import { delegatorReach } from '../org/reach';
-import { confirmationOf, heldPlanners } from '../planning/lookups';
+import { heldPlanners } from '../planning/lookups';
 import { sendHubMessage } from './dispatch';
 import {
   boardAnswerMessage,
-  boardNoticeMessage,
   boardWakeMessage,
   endOfTaskMessage,
   heldPlanWakeMessage,
@@ -30,14 +27,9 @@ import type { SettledHow } from './reports';
  * session's running run, else starting one, held while it is paused. Neither is waited on, so a
  * session that cannot take one fails nothing; a session deleted since takes its watches with it.
  *
- * A card blocked on a lead's answer to its worker's backbrief (board/backbrief.ts) adds, for each
- * watcher whose agent leads the card's assignee, a line on how to answer it, as a planning session's
- * confirmation card does for the planner's leads.
- *
  * The owner's answer to a wait on them (board/moves.ts askerOf) wakes the session that blocked the
  * card, watching it or not, with a message carrying their reason; that session gets it instead of
- * the watcher line for the same move, never both. A move's notice (an acceptance check run that
- * failed, board/checks.ts) reaches its one session the same way.
+ * the watcher line for the same move, never both.
  *
  * Wake on change: after a board write commits (board/write.ts onBoardChanges), every session
  * watching a card it changed, through the card or its plan (board/watches.ts), and whose agent sees
@@ -141,39 +133,6 @@ const lineOf = (change: BoardChange, watcher: Watcher, by: string): BoardWakeLin
       };
 };
 
-// How a planning session's card is answered, for the lead it was filed for: a card blocked on a
-// session's confirmation, worked out once for the change and shown only to the watchers whose agent
-// leads the planner that filed it. The planner itself, and any other agent watching the card, are
-// not told how to answer it. Null for any other move.
-const confirmFor = async (
-  userId: number,
-  change: BoardChange,
-): Promise<{ planSessionId: number; waitsOn: string; leads: Set<number> } | null> => {
-  if (change.kind !== 'moved' || change.to !== 'blocked') return null;
-  const found = await confirmationOf(userId, change.taskId);
-  if (found === null) return null;
-  const { targets } = await delegatorReach(userId, found.agentId);
-  return {
-    planSessionId: found.planSessionId,
-    waitsOn: found.waitsOn,
-    leads: new Set(targets.map((target) => target.agentId)),
-  };
-};
-
-// A wake line with how to answer the card added for a watcher whose agent is asked: a planning
-// session's lead (confirm) or a lead of a worker whose backbrief waits (brief).
-const answerHow = (
-  line: BoardWakeLine,
-  watcher: Watcher,
-  confirm: Awaited<ReturnType<typeof confirmFor>>,
-  briefLeads: ReadonlySet<number> | null,
-): BoardWakeLine => {
-  if (confirm?.leads.has(watcher.agentId) === true) {
-    return { ...line, confirm: { planSessionId: confirm.planSessionId, waitsOn: confirm.waitsOn } };
-  }
-  return briefLeads?.has(watcher.agentId) === true ? { ...line, brief: true } : line;
-};
-
 const agentNames = async (
   userId: number,
   changes: ReadonlyArray<BoardChange>,
@@ -198,10 +157,7 @@ const wake = async (
   const answers = changes.flatMap((change) =>
     change.kind === 'moved' && change.answers !== null ? [{ change, ...change.answers }] : [],
   );
-  const notices = changes.flatMap((change) =>
-    change.kind === 'moved' && change.notice !== null ? [{ change, ...change.notice }] : [],
-  );
-  if (all.length === 0 && answers.length === 0 && notices.length === 0) return new Map();
+  if (all.length === 0 && answers.length === 0) return new Map();
   const [sights, names] = await Promise.all([
     sightsOf(
       userId,
@@ -212,23 +168,13 @@ const wake = async (
   const lines = new Map<string, Array<BoardWakeLine>>();
   for (const change of changes) {
     const { actor } = change;
-    const watchers = byCard.get(change.taskId) ?? [];
-    const confirm = watchers.length === 0 ? null : await confirmFor(userId, change);
-    const briefLeads =
-      watchers.length === 0 || change.kind !== 'moved' || change.to !== 'blocked'
-        ? null
-        : await briefLeadsOf(userId, change.taskId);
-    for (const watcher of watchers) {
+    for (const watcher of byCard.get(change.taskId) ?? []) {
       if (actor.kind === 'agent' && actor.sessionId === watcher.sessionId) continue;
       // the asker is sent the answer below, not a second message for the same move
       if (answers.some((a) => a.change === change && a.sessionId === watcher.sessionId)) continue;
-      // so is the session a notice goes to
-      if (notices.some((n) => n.change === change && n.sessionId === watcher.sessionId)) continue;
       if (sights.get(watcher.agentId)?.has(change.taskId) !== true) continue;
       const own = lines.get(watcher.sessionId) ?? [];
-      own.push(
-        answerHow(lineOf(change, watcher, byText(change, names)), watcher, confirm, briefLeads),
-      );
+      own.push(lineOf(change, watcher, byText(change, names)));
       lines.set(watcher.sessionId, own);
     }
   }
@@ -249,11 +195,6 @@ const wake = async (
         note,
         handedBack,
       }),
-      cards: [change.taskId],
-    })),
-    ...notices.map(({ change, sessionId, text }) => ({
-      sessionId,
-      text: boardNoticeMessage(text),
       cards: [change.taskId],
     })),
   ];

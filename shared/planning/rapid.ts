@@ -1,8 +1,6 @@
 import * as v from 'valibot';
 import { PlanMeasureSchema, TriggerPathSchema } from '../validation/Board';
-import type { TaskCheckInput } from '../validation/Checks';
-import type { LeadWake } from '../validation/PlanSession';
-import { HardToUndoAnswerSchema, ShortText, Text, UnknownsAnswerSchema } from './answers';
+import { ShortText, StoredHardToUndoSchema, Text, UnknownsAnswerSchema } from './answers';
 
 /*
  * The rapid operational questions (.claude/plans/planning-tool-decisions.md, "Rapid operational
@@ -51,32 +49,17 @@ export const RAPID_CAPS = {
   cardLinks: 50,
   acceptanceChecks: 20,
   supportItems: 50,
-  stopRules: 20,
   reviewers: 10,
-  triggers: 20,
 } as const;
 
 // The longest a spike's time box may be: one week, in minutes.
 export const SPIKE_TIME_BOX_MAX = 7 * 24 * 60;
 
-// The most a plan's budget may name, in minutes and in US dollars.
-export const BUDGET_MAX = 1_000_000;
-
-// The default leader triggers (the decisions doc, "Execution"): where the plan's commandSignal
-// paragraph starts when O12 names none.
-export const DEFAULT_TRIGGERS = [
-  'A scope question',
-  'A deadlock between agents',
-  'Finished work',
-  'The plan no longer fits',
-  'A step or repetition limit is hit',
-  'A stop-or-continue call',
-];
-
 export const overlapCalls = ['none', 'supersede', 'finishFirst'] as const;
 export type OverlapCall = (typeof overlapCalls)[number];
 
-// O1: a call on each similar open plan the hub flagged, by the plan's id.
+// O1: a call on each similar open plan the hub flagged, by the plan's id. The calls stand as the
+// planner's and are written into the plan's situation paragraph; nobody confirms them.
 export const OverlapAnswerSchema = v.strictObject({
   calls: list(
     v.strictObject({
@@ -88,18 +71,6 @@ export const OverlapAnswerSchema = v.strictObject({
   ),
 });
 export type OverlapAnswer = v.InferOutput<typeof OverlapAnswerSchema>;
-
-// O1 as stored: the calls, and the confirmation card the leader answers when anything was flagged.
-export interface StoredOverlap extends OverlapAnswer {
-  taskId?: number;
-  // who the confirmation card waits on: the agent's lead, or the owner when no seat leads it
-  confirmBy?: 'lead' | 'patrick';
-  // how the hub woke the lead for the card; none: it waits for a lead's next run
-  wake?: LeadWake;
-  // stored before wake existed: true when the card waited for a lead's next run
-  nextRun?: boolean;
-  approved?: boolean;
-}
 
 export const parkedMarks = ['fired', 'waiting', 'overtaken'] as const;
 
@@ -229,7 +200,7 @@ export const CardsAnswerSchema = v.strictObject({
         ),
       ),
       fromParked: v.optional(list(ShortText, RAPID_CAPS.cardLinks)),
-      // the R5 item this card carries out, by its number from 1: the card is high-risk
+      // the R5 item this card carries out, by its number from 1
       hardToUndo: v.optional(IdSchema),
     }),
     RAPID_CAPS.cards,
@@ -238,44 +209,22 @@ export const CardsAnswerSchema = v.strictObject({
 export type CardsAnswer = v.InferOutput<typeof CardsAnswerSchema>;
 export type CardPlan = CardsAnswer['cards'][number];
 
-// One acceptance check: a command the hub runs ({"command"} or a plain string), or a human look
-// the owner approves ({"human"}).
-const AcceptanceCheckSchema = v.union([
-  Text,
-  v.strictObject({ command: Text }),
-  v.strictObject({ human: Text }),
-]);
-
-// O10: the checks that prove each card done, by its key.
+// O10: the done criteria of each card, by its key: plain text that the card's leader and whoever
+// fixes it check by reading and running them. The hub runs nothing.
 export const AcceptanceAnswerSchema = v.strictObject({
   checks: list(
     v.strictObject({
       card: KeySchema,
-      checks: v.pipe(v.array(AcceptanceCheckSchema), v.maxLength(RAPID_CAPS.acceptanceChecks)),
+      checks: v.pipe(v.array(Text), v.maxLength(RAPID_CAPS.acceptanceChecks)),
     }),
     RAPID_CAPS.cards,
   ),
 });
 export type AcceptanceAnswer = v.InferOutput<typeof AcceptanceAnswerSchema>;
-export type AcceptanceCheck = v.InferOutput<typeof AcceptanceCheckSchema>;
 
-// A check as the card stores it: a plain string is a command.
-export const typedCheck = (check: AcceptanceCheck): TaskCheckInput =>
-  typeof check === 'string' ? { command: check } : check;
-
-// A check as a plan's text shows it.
-export const checkText = (check: AcceptanceCheck): string => {
-  const typed = typedCheck(check);
-  return 'command' in typed ? `run \`${typed.command}\`` : `look: ${typed.human}`;
-};
-
-// O11: the budget, tools, environments (each with how it is made fresh and thrown away) and what is
-// out of scope.
+// O11: the tools, the environments (each with how it is made fresh and thrown away) and what is out
+// of scope.
 export const SupportAnswerSchema = v.strictObject({
-  budget: v.strictObject({
-    minutes: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(BUDGET_MAX)),
-    costUsd: v.optional(v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(BUDGET_MAX))),
-  }),
   tools: list(ShortText, RAPID_CAPS.supportItems),
   environments: list(
     v.strictObject({ name: ShortText, createdBy: Text, destroyedBy: Text }),
@@ -285,43 +234,11 @@ export const SupportAnswerSchema = v.strictObject({
 });
 export type SupportAnswer = v.InferOutput<typeof SupportAnswerSchema>;
 
-// O12: the leader triggers (the defaults when left out), the stop rules, and who reviews. The stop
-// rules are quoted from the leader (stopRules), or proposed for the leader to confirm
-// (proposedStopRules): exactly one of the two.
+// O12: who reviews.
 export const CommandAnswerSchema = v.strictObject({
-  triggers: v.optional(list(ShortText, RAPID_CAPS.triggers)),
-  stopRules: v.optional(list(v.strictObject({ quote: Text }), RAPID_CAPS.stopRules)),
-  proposedStopRules: v.optional(list(Text, RAPID_CAPS.stopRules)),
   reviewers: list(ShortText, RAPID_CAPS.reviewers),
 });
 export type CommandAnswer = v.InferOutput<typeof CommandAnswerSchema>;
-
-// One stop rule as stored: the words, and where they came from. A quote carries the stored message
-// it was found in, or the uuid of the message the running turn was handed and the CLI has not
-// stored yet; a confirmed proposal carries the card the leader answered and which leader it was.
-export interface StoredStopRule {
-  quote: string;
-  messageId?: number;
-  messageUuid?: string;
-  confirmedBy?: 'lead' | 'patrick';
-  taskId?: number;
-}
-
-// O12 as stored. A proposal waits for the leader's answer (taskId, confirmBy and wake, as for
-// the other waits) with no stopRules until it is confirmed; the confirmation turns the proposed
-// words into stopRules, each with its source, and sets approved.
-export interface StoredCommand {
-  triggers?: Array<string> | undefined;
-  reviewers: Array<string>;
-  stopRules: Array<StoredStopRule>;
-  proposedStopRules?: Array<string>;
-  taskId?: number;
-  confirmBy?: 'lead' | 'patrick';
-  wake?: LeadWake;
-  // stored before wake existed: true when the card waited for a lead's next run
-  nextRun?: boolean;
-  approved?: boolean;
-}
 
 const given = (fields: Record<string, unknown>, names: ReadonlyArray<string>): number =>
   names.filter((name) => fields[name] !== undefined).length;
@@ -640,40 +557,27 @@ export const acceptanceProblem = (
   );
   return missing === undefined
     ? null
-    : `Card ${missing} has no acceptance check: name the command, test or measure that proves it done`;
+    : `Card ${missing} has no done criterion: name what proves it done`;
 };
 
-// O11: environment names unique (the budget and each environment's lifecycle are the shape).
+// O11: environment names unique (each environment's lifecycle is the shape).
 export const supportProblem = (answer: SupportAnswer): string | null => {
   const twice = duplicate(answer.environments.map((environment) => environment.name));
   return twice === null ? null : `Environment "${twice}" is named twice`;
 };
 
-// O12 before the quotes are searched: stop rules quoted, or proposed for the leader to confirm
-// (never both, never none), and at least one reviewer.
-export const commandProblem = (answer: CommandAnswer): string | null => {
-  const quoted = answer.stopRules?.length ?? 0;
-  const proposed = answer.proposedStopRules?.length ?? 0;
-  // Both fields present is refused even when one is empty: checks.ts routes on which field is
-  // present, so a quoted list beside an empty proposal would be filed as a blank proposal.
-  if (answer.stopRules !== undefined && answer.proposedStopRules !== undefined) {
-    return 'Give stopRules (quoted from the leader) or proposedStopRules (for the leader to confirm), not both';
-  }
-  if (quoted === 0 && proposed === 0) {
-    return 'Name at least one stop rule: quote your lead or the owner in stopRules, or propose them in proposedStopRules for your leader to confirm';
-  }
-  if (answer.reviewers.length === 0) return 'Name who reviews';
-  return null;
-};
+// O12: at least one reviewer.
+export const commandProblem = (answer: CommandAnswer): string | null =>
+  answer.reviewers.length === 0 ? 'Name who reviews' : null;
 
 /*
  * The checks across answers, run again on the answers that stand as the plan commits (server
  * planning/rapid.ts finishRapid), since each was checked against the answers standing when it was
  * given: every unknown and unproven seam has a spike (O7, when it is asked), every dependency and
  * spike wait names a card or spike that exists, every spike blocks a card and every fired parked
- * entry is taken on and every hardToUndo names an R5 item (O9), and every card has an acceptance
- * check (O10). Answers the question whose
- * answer no longer fits and why, or null when the plan may commit.
+ * entry is taken on and every hardToUndo names an R5 item (O9), and every card has a done criterion
+ * (O10). Answers the question whose answer no longer fits and why, or null when the plan may
+ * commit.
  */
 export const commitProblem = (
   answered: Readonly<Record<string, unknown>>,
@@ -704,7 +608,7 @@ export const commitProblem = (
   if (failed(parked)) return parked;
   const cards = shaped('O9', CardsAnswerSchema);
   if (failed(cards)) return cards;
-  const hard = v.safeParse(HardToUndoAnswerSchema, answered['R5']);
+  const hard = v.safeParse(StoredHardToUndoSchema, answered['R5']);
   const cardsWhy = cardsProblem(cards, {
     spikeKeys,
     fired: parked.marks.filter((mark) => mark.mark === 'fired').map((mark) => mark.entry),

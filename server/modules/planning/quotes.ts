@@ -2,15 +2,12 @@ import { QueryTypes } from 'sequelize';
 import type { Transaction } from 'sequelize';
 import { QUOTE_CANDIDATES } from '../../../shared/planning/checks';
 import { sequelize } from '../../database/models';
-import Session from '../../database/models/Session';
 import { openingOf } from '../sessions/openingMessage';
 import { typedByOwner, typedWords } from '../sessions/transcript';
-import { leadsOf } from './reads';
 import type { PlanContext } from './reads';
 
 /*
- * Finding a quote in words the owner or a lead typed: R3's intent and O12's stop rules. Two places
- * hold such words, and both are judged by the one rule of sessions/transcript.ts typedWords (the
+ * Finding a quote in words the owner typed: R3's intent. Two places hold such words, and both are judged by the one rule of sessions/transcript.ts typedWords (the
  * blocks someone typed, none of them counting from a message that merged several, whose one
  * recorded sender cannot vouch for each):
  *  - the stored messages (sessionMessages), written by the CLI's mirror as a turn ends;
@@ -68,12 +65,12 @@ const judged = (texts: Array<unknown>): Judged => {
   return { blocks: blocks.map(squeezed), merged };
 };
 
-// A stored user message as the sender typed it, or null for an entry that is not a message anyone
-// typed (meta entries, side chains) or, when `ownerOnly`, that the owner did not type (task
-// notifications, compaction summaries: transcript.ts typedByOwner).
-const judgeStored = (payload: Record<string, unknown>, ownerOnly: boolean): Judged | null => {
+// A stored user message as the owner typed it, or null for an entry that is not a message the owner
+// typed (meta entries, side chains, task notifications, compaction summaries: transcript.ts
+// typedByOwner).
+const judgeStored = (payload: Record<string, unknown>): Judged | null => {
   if (payload['isMeta'] === true || payload['isSidechain'] === true) return null;
-  if (ownerOnly && !typedByOwner(payload)) return null;
+  if (!typedByOwner(payload)) return null;
   const texts = messageTexts(payload);
   return texts === null ? null : judged(texts);
 };
@@ -108,47 +105,34 @@ interface StoredRow {
 const searchRows = (
   rows: ReadonlyArray<StoredRow>,
   wanted: RegExp,
-  ownerOnly: boolean,
 ): { found: number | null; sawMerged: boolean } => {
   let sawMerged = false;
   for (const row of rows) {
-    const verdict = holds(judgeStored(row.payload, ownerOnly), wanted);
+    const verdict = holds(judgeStored(row.payload), wanted);
     if (verdict === 'yes') return { found: row.id, sawMerged };
     if (verdict === 'merged') sawMerged = true;
   }
   return { found: null, sawMerged };
 };
 
-// The opening message of the caller's running turn, when it is one whose words the search reads
-// (the owner's, or a lead's), judged like a stored row.
-const inFlight = async (
-  ctx: Pick<PlanContext, 'userId' | 'agentId' | 'sessionId'>,
-  fromOwner: boolean,
-): Promise<{ id: string; message: Judged } | null> => {
-  const opening = openingOf(ctx.sessionId);
-  if (opening === undefined) return null;
-  const mine = { id: opening.id, message: judged(opening.blocks) };
-  if (fromOwner) {
-    // sent by no session: the owner's own words, or the hub's, whose wrapped blocks typedWords drops
-    return opening.from === null ? mine : null;
-  }
-  if (opening.from === null) return null;
-  const sender = await Session.findOne({
-    attributes: ['agentId'],
-    where: { id: opening.from, userId: ctx.userId },
-  });
-  if (sender?.agentId === null || sender?.agentId === undefined) return null;
-  return (await leadsOf(ctx.userId, ctx.agentId)).includes(sender.agentId) ? mine : null;
+// The opening message of the caller's running turn, when the owner sent it (no session did), judged
+// like a stored row. The hub's own messages are sent by no session either; typedWords drops the
+// blocks it wrapped.
+const inFlight = (sessionId: string): { id: string; message: Judged } | null => {
+  const opening = openingOf(sessionId);
+  return opening === undefined || opening.from !== null
+    ? null
+    : { id: opening.id, message: judged(opening.blocks) };
 };
 
 // The stored search's answer, or else the running turn's opening message.
-const resolved = async (
-  ctx: Pick<PlanContext, 'userId' | 'agentId' | 'sessionId'>,
+const resolved = (
+  ctx: Pick<PlanContext, 'sessionId'>,
   stored: { found: number | null; sawMerged: boolean },
-  { wanted, fromOwner }: { wanted: RegExp; fromOwner: boolean },
-): Promise<QuoteResult> => {
+  wanted: RegExp,
+): QuoteResult => {
   if (stored.found !== null) return { messageId: stored.found };
-  const open = await inFlight(ctx, fromOwner);
+  const open = inFlight(ctx.sessionId);
   const verdict = holds(open?.message ?? null, wanted);
   if (open !== null && verdict === 'yes') return { messageUuid: open.id };
   return missing(stored.sawMerged || verdict === 'merged');
@@ -173,31 +157,7 @@ export const findOwnerQuote = async (
       type: QueryTypes.SELECT,
     },
   );
-  return resolved(ctx, searchRows(rows, wanted, true), { wanted, fromOwner: true });
-};
-
-// Finds the newest message in the caller's run, sent into it by a session of one of its leads, that
-// holds the quote: stored, or as the caller's running turn started.
-export const findLeadQuote = async (
-  ctx: Pick<PlanContext, 'userId' | 'agentId' | 'sessionId'>,
-  quote: string,
-): Promise<QuoteResult> => {
-  const wanted = quotePattern(quote);
-  const leads = await leadsOf(ctx.userId, ctx.agentId);
-  if (leads.length === 0) return missing(false);
-  const rows = await sequelize.query<StoredRow>(
-    `SELECT m."id", m."payload" FROM "sessionMessages" m
-       JOIN "sessions" s ON s."id" = m."fromSessionId"
-      WHERE m."sessionId" = :sessionId AND m."type" = 'user' AND m."subpath" = ''
-        AND s."userId" = :userId AND s."agentId" IN (:leads)
-      ORDER BY m."id" DESC
-      LIMIT ${QUOTE_CANDIDATES}`,
-    {
-      replacements: { sessionId: ctx.sessionId, userId: ctx.userId, leads },
-      type: QueryTypes.SELECT,
-    },
-  );
-  return resolved(ctx, searchRows(rows, wanted, false), { wanted, fromOwner: false });
+  return resolved(ctx, searchRows(rows, wanted), wanted);
 };
 
 // Why a search that found nothing is refused, for the quote's question to say: `wrote` finishes

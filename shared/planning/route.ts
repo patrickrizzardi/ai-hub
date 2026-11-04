@@ -2,9 +2,9 @@ import * as v from 'valibot';
 import type { PlanLevel, PlanStyle } from '../validation/Board';
 import {
   AreasAnswerSchema,
-  HardToUndoAnswerSchema,
   KindAnswerSchema,
   ObjectiveAnswerSchema,
+  StoredHardToUndoSchema,
   UnknownsAnswerSchema,
 } from './answers';
 import type { WorkKind } from './answers';
@@ -81,7 +81,7 @@ const routingFacts = (
   const kind = v.safeParse(KindAnswerSchema, answered['R1']);
   const objective = v.safeParse(ObjectiveAnswerSchema, answered['R2']);
   const size = v.safeParse(AreasAnswerSchema, answered['R4']);
-  const hard = v.safeParse(HardToUndoAnswerSchema, answered['R5']);
+  const hard = v.safeParse(StoredHardToUndoSchema, answered['R5']);
   const unknowns = v.safeParse(UnknownsAnswerSchema, answered['R6']);
   if (!kind.success || !objective.success || !size.success || !hard.success || !unknowns.success) {
     return null;

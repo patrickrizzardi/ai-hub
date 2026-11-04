@@ -15,27 +15,17 @@ import { isBusy } from './turns';
  * next run). Any other send to a session in brief mode is an addendum: the hub's addendum block
  * before the text, and the session stays in brief mode and briefs again. A line with the switch off
  * dispatches in work mode, the text as it was written.
- *
- * A dispatch naming the queued card that is the agent's work (taskId) on a switched line starts no
- * back brief: the card's accept carries it (board/backbrief.ts). The session starts in accept mode
- * instead, the text as it was written, so it reads and accepts the card and does nothing else until
- * its leader approves the backbrief. An approve sent to such a session is refused: the card's move is
- * the answer.
  */
 
 // A new session along a line: its mode, its first message, and its title when the message is not
 // to make it (a back brief's opens with the hub's block, so the title is made from the task).
-// `carded` is whether the dispatch names the agent's card (taskId).
 export const briefedStart = (
   backBrief: boolean,
   task: string,
-  carded: boolean,
-): { mode: SessionMode; text: string; title?: string } => {
-  if (!backBrief) return { mode: 'work', text: task };
-  return carded
-    ? { mode: 'accept', text: task }
-    : { mode: 'brief', text: backBriefMessage(task), title: task };
-};
+): { mode: SessionMode; text: string; title?: string } =>
+  backBrief
+    ? { mode: 'brief', text: backBriefMessage(task), title: task }
+    : { mode: 'work', text: task };
 
 // A send to a session the caller dispatched: the text it receives, and the mode it switches to.
 export const briefedSend = (
@@ -44,11 +34,6 @@ export const briefedSend = (
   { text, approve }: { text: string; approve: boolean },
 ): { text: string; mode?: SessionMode } => {
   if (!approve) return { text: mode === 'brief' ? addendumMessage(text) : text };
-  if (mode === 'accept') {
-    throw new HubToolError(
-      `session ${sessionId} waits on its card's backbrief, which approve does not answer. Answer it on the card: move_task to inProgress approves it, any other move rejects it.`,
-    );
-  }
   if (mode !== 'brief') {
     throw new HubToolError(
       `session ${sessionId} is not waiting for a back brief approval, so there is nothing to approve. Send your message without approve.`,

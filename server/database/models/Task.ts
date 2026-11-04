@@ -1,9 +1,8 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
-import type { TaskBackbrief } from '../../../shared/validation/Backbrief';
 import type { BlockedBy, TaskStatus, TriggerKind } from '../../../shared/validation/Board';
 
-// A card on the task board (migrations 52, 54, 64, 66, 67 and 68; shared/validation/Board.ts).
+// A card on the task board (migrations 52, 54, 64 and 66; shared/validation/Board.ts).
 export interface TaskAttributes {
   id: number;
   userId: number;
@@ -29,14 +28,8 @@ export interface TaskAttributes {
   dependencyFlag: boolean;
   // a planned card waiting in the backlog for its dependencies (migration 64)
   queueWhenReady: boolean;
-  // carries out a plan's hard-to-undo item, or a lead marked it so (migration 66): a passing run
-  // still waits on the owner's approval
-  highRisk: boolean;
-  highRiskReason: string | null;
-  // the planning session that filed this card for its leader (migration 67), set by the hub only
+  // the planning session that filed this card (migration 66), set by the hub only
   planSessionId: number | null;
-  // the latest backbrief its worker accepted it with (migration 68), set by the hub only
-  backbrief: TaskBackbrief | null;
   version: number;
   createdAt: Date;
   updatedAt: Date;
@@ -69,10 +62,7 @@ export default class Task
   declare readonly triggerFiredAt: Date | null;
   declare readonly dependencyFlag: boolean;
   declare readonly queueWhenReady: boolean;
-  declare readonly highRisk: boolean;
-  declare readonly highRiskReason: string | null;
   declare readonly planSessionId: number | null;
-  declare readonly backbrief: TaskBackbrief | null;
   declare readonly version: number;
   declare readonly createdAt: Date;
   declare readonly updatedAt: Date;
@@ -105,10 +95,7 @@ Task.init(
     triggerFiredAt: { type: DataTypes.DATE, allowNull: true },
     dependencyFlag: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     queueWhenReady: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-    highRisk: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
-    highRiskReason: { type: DataTypes.TEXT, allowNull: true },
     planSessionId: { type: DataTypes.BIGINT, allowNull: true },
-    backbrief: { type: DataTypes.JSONB, allowNull: true },
     version: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 1 },
     createdAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },
     updatedAt: { type: DataTypes.DATE, allowNull: false, defaultValue: DataTypes.NOW },

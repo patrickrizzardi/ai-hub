@@ -19,23 +19,16 @@ export const LibraryItemSchema = v.object({
 export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
 
 /*
- * What a session may do (migrations 37, 39 and 68). work: whatever its agent's tools allow.
- * consult: a read-only consultant another agent asked through consult_agent, which runs only Read,
- * Grep and Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
+ * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
+ * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
+ * Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
  * scratch folder, mounted the same way), and has no hub tools (server/modules/claude/modeHook.ts).
  * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
  * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
  * tools are served but refused) until its dispatcher approves, which turns it to work.
- * accept: a worker whose card waits on its leader's answer to the backbrief it accepted the card
- * with (server/modules/board/backbrief.ts), or one dispatched for a card on a switched line that
- * has not yet had an accept approved or go through without waiting (awaitsAccept below): only Read, Grep,
- * Glob, read_task and accept_task run (the same hook, the project writable). Worked out from those
- * two after every backbrief event (server/modules/board/briefMode.ts), so the session returns to
- * work only once neither holds: a rejection leaves it there to brief again.
- * Set when the session starts; a back brief's approval and the session's backbriefs are the
- * changes, and a change holds the session from its next tool call, mid-run included.
+ * Set when the session starts and kept on every later run; the approval is the one change.
  */
-export const sessionModes = ['work', 'consult', 'brief', 'accept'] as const;
+export const sessionModes = ['work', 'consult', 'brief'] as const;
 
 export const SessionModeSchema = v.picklist(sessionModes);
 
@@ -48,7 +41,7 @@ export const SessionSchema = v.object({
   // pin, a project's account or the default does; each usage row carries the account it was
   // billed to.
   accountId: v.number(),
-  // The account the owner pinned the session to (migration 70): it and every session below it run
+  // The account the owner pinned the session to (migration 68): it and every session below it run
   // on it, whatever their projects. Null follows the nearest pin above, else the project's account,
   // else the default.
   pinnedAccountId: v.nullable(v.number()),
@@ -82,11 +75,6 @@ export const SessionSchema = v.object({
   // message stores the library as it stands then.
   deliveredLibrary: v.nullable(v.array(LibraryItemSchema)),
   mode: SessionModeSchema,
-  // True for a session dispatched for a card on a line whose back brief switch is on (it started in
-  // accept mode) until an accept of its is approved or goes through without waiting (migration 68,
-  // server/modules/board/briefMode.ts): while it is, the session stays in accept mode whatever its
-  // cards. Never sent to a client (SessionViewSchema below leaves it out).
-  awaitsAccept: v.boolean(),
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
   // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
   paused: v.boolean(),
@@ -127,7 +115,6 @@ export type SessionCreationAttributes = Optional<
   | 'grantedHubTools'
   | 'deliveredLibrary'
   | 'mode'
-  | 'awaitsAccept'
   | 'paused'
   | 'handedOver'
   | 'noProject'
@@ -178,9 +165,8 @@ export type SessionCreationAttributes = Optional<
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
  *                 with its hub tools and gets its reports
- *  - mode         work, consult, brief or accept (above). A brief session that is idle is waiting
- *                 for its dispatcher to approve its back brief; an accept session, for its card's
- *                 backbrief to be answered or for it to accept the card
+ *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
+ *                 dispatcher to approve its back brief
  *  - accountId    the Claude account the session's next turn runs on, worked out the way a turn
  *                 works it out as it starts (server/modules/sessions/account.ts); null only for a
  *                 user with no account. A turn already running keeps the account it started on
@@ -233,7 +219,6 @@ export const SessionViewSchema = v.object({
     'paused',
     'handedOver',
     'contextNudgedAt',
-    'awaitsAccept',
     'createdAt',
     'updatedAt',
   ]).entries,

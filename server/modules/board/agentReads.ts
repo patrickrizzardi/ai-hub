@@ -4,7 +4,6 @@ import BoardPlan from '../../database/models/BoardPlan';
 import Task from '../../database/models/Task';
 import type {
   BoardPlanView,
-  TaskDetailView,
   TaskEventView,
   TaskStatus,
   TaskTodoView,
@@ -13,7 +12,7 @@ import type {
 import { BoardError } from './errors';
 import { findHistory } from './reads';
 import { findTodos } from './todos';
-import { viewOfPlan, viewOfTaskDetail, viewsOfTasks } from './views';
+import { viewOfPlan, viewOfTask, viewsOfTasks } from './views';
 import { assertSees, sightOf } from './visibility';
 
 /*
@@ -88,7 +87,7 @@ export const readBoardAs = async (
 };
 
 export interface AgentTaskDetail {
-  task: TaskDetailView;
+  task: TaskView;
   // the cards it waits on; the title is left out for a card the agent does not itself see
   dependencies: Array<{ id: number; status: TaskStatus; title: string | null }>;
   todos: Array<TaskTodoView>;
@@ -104,7 +103,7 @@ export const readTaskAs = async (
   const sight = await assertSees(userId, agentId, taskId);
   const row = await Task.findOne({ where: { id: taskId, userId } });
   if (row === null) throw new BoardError('Card not found', 'notFound');
-  const task = await viewOfTaskDetail(userId, row);
+  const task = await viewOfTask(userId, row);
   const [needed, todos, history] = await Promise.all([
     task.dependsOn.length === 0
       ? []

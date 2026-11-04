@@ -4,6 +4,7 @@ import {
   HardToUndoAnswerSchema,
   IntentAnswerSchema,
   ObjectiveAnswerSchema,
+  StoredHardToUndoSchema,
   UnknownsAnswerSchema,
 } from '../../../shared/planning/answers';
 import type { StoredIntent } from '../../../shared/planning/answers';
@@ -11,10 +12,8 @@ import {
   areasProblem,
   hardToUndoProblem,
   intentProblem,
-  MIN_QUOTE_WORDS,
   objectiveProblem,
   unknownsProblem,
-  wordsIn,
 } from '../../../shared/planning/checks';
 import {
   AcceptanceAnswerSchema,
@@ -43,10 +42,9 @@ import {
   supportProblem,
   unprovenSeams,
 } from '../../../shared/planning/rapid';
-import type { StoredCommand, StoredStopRule } from '../../../shared/planning/rapid';
 import type { CheckKind, Question } from '../../../shared/planning/sequences';
 import { delegateReach } from '../org/reach';
-import { findLeadQuote, findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
+import { findOwnerQuote, missingText, sourceOf, squeezed } from './quotes';
 import { ancestorIntents, overlapFlags, parkedFor, pathsProblem } from './reads';
 import type { PlanContext } from './reads';
 
@@ -70,9 +68,6 @@ import type { PlanContext } from './reads';
  *  - mission (O4): a parent plan is one of the user's plans, not this one, and its intent and its
  *    parent's are carried word for word (whitespace may differ).
  *  - spikes (O7) and cards (O9): each owner is the caller's agent or an agent it leads.
- *  - command (O12): each stop rule is quoted from a message the owner typed, or one a session of an
- *    agent that leads the caller sent into the caller's run, judged the same way; or the rules are
- *    proposed for the leader to confirm, which checks nothing here (sessions.ts files the card).
  * Nothing here writes. Each check answers the answer to store, or why it is refused.
  */
 
@@ -213,14 +208,14 @@ const checkSpikes = reading(SpikesAnswerSchema, async (ctx, answer) => {
 });
 
 const checkApproach = reading(ApproachAnswerSchema, async (ctx, answer) => {
-  const hard = standing(HardToUndoAnswerSchema, ctx.answered['R5']);
+  const hard = standing(StoredHardToUndoSchema, ctx.answered['R5']);
   return Promise.resolve(approachProblem(answer, (hard?.items?.length ?? 0) > 0));
 });
 
 const checkCards = reading(CardsAnswerSchema, async (ctx, answer) => {
   const spikes = standing(SpikesAnswerSchema, ctx.answered['O7'])?.spikes ?? [];
   const marks = standing(ParkedAnswerSchema, ctx.answered['O2'])?.marks ?? [];
-  const hard = standing(HardToUndoAnswerSchema, ctx.answered['R5']);
+  const hard = standing(StoredHardToUndoSchema, ctx.answered['R5']);
   const why = cardsProblem(answer, {
     spikeKeys: spikes.map((spike) => spike.key),
     fired: marks.filter((mark) => mark.mark === 'fired').map((mark) => mark.entry),
@@ -243,36 +238,6 @@ const checkAcceptance = reading(AcceptanceAnswerSchema, async (ctx, answer) => {
   );
 });
 
-const checkCommand = async (ctx: CheckContext, raw: unknown): Promise<Checked> => {
-  const answer = parsed(CommandAnswerSchema, raw);
-  if (isChecked(answer)) return answer;
-  const why = commandProblem(answer);
-  if (why !== null) return { refused: why };
-  // proposed rules are the leader's to confirm: nothing to find
-  if (answer.proposedStopRules !== undefined) return { answer };
-  const stopRules: Array<StoredStopRule> = [];
-  for (const [index, rule] of (answer.stopRules ?? []).entries()) {
-    if (wordsIn(rule.quote) < MIN_QUOTE_WORDS) {
-      return {
-        refused: `Stop rule ${index + 1} needs at least ${MIN_QUOTE_WORDS} of the leader's words, copied exactly`,
-      };
-    }
-    const owner = await findOwnerQuote(ctx, rule.quote);
-    const found = 'missing' in owner ? await findLeadQuote(ctx, rule.quote) : owner;
-    if ('missing' in found) {
-      const merged =
-        ('missing' in owner && owner.missing === 'merged') || found.missing === 'merged';
-      return {
-        refused: `Stop rule ${index + 1} is not in any message the owner typed or your lead sent you that opened a turn${merged ? ', or only in a message that carried several messages at once, whose one recorded sender cannot vouch for it' : ''}: stop rules come from the leader, never the worker. Quote their words exactly (only whitespace may differ; the message this turn started with counts), or propose the rules in proposedStopRules for your leader to confirm`,
-      };
-    }
-    stopRules.push({ quote: rule.quote, ...sourceOf(found) });
-  }
-  const { stopRules: _quoted, proposedStopRules: _proposed, ...rest } = answer;
-  const stored: StoredCommand = { ...rest, stopRules };
-  return { answer: stored };
-};
-
 const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Checked>> = {
   shape: async (_ctx, raw) => Promise.resolve({ answer: raw }),
   objective: pure(ObjectiveAnswerSchema, objectiveProblem),
@@ -291,7 +256,7 @@ const CHECKS: Record<CheckKind, (ctx: CheckContext, raw: unknown) => Promise<Che
   cards: checkCards,
   acceptance: checkAcceptance,
   support: pure(SupportAnswerSchema, supportProblem),
-  command: checkCommand,
+  command: pure(CommandAnswerSchema, commandProblem),
 };
 
 // The question's shape, then its check.

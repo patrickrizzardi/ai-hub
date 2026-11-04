@@ -3,8 +3,8 @@ import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
 import {
   AreasAnswerSchema,
-  HardToUndoAnswerSchema,
   ObjectiveAnswerSchema,
+  StoredHardToUndoSchema,
   UnknownsAnswerSchema,
 } from '../../../shared/planning/answers';
 import type { StoredIntent } from '../../../shared/planning/answers';
@@ -12,9 +12,8 @@ import {
   AcceptanceAnswerSchema,
   ApproachAnswerSchema,
   CardsAnswerSchema,
-  checkText,
+  CommandAnswerSchema,
   commitProblem,
-  DEFAULT_TRIGGERS,
   dependencyOrder,
   FoundationAnswerSchema,
   MeasuresAnswerSchema,
@@ -24,55 +23,28 @@ import {
   spikesNeeded,
   SpikesAnswerSchema,
   SupportAnswerSchema,
-  typedCheck,
 } from '../../../shared/planning/rapid';
-import type {
-  AcceptanceCheck,
-  CardPlan,
-  CommandAnswer,
-  OverlapAnswer,
-  SpikePlan,
-  StoredCommand,
-  StoredOverlap,
-} from '../../../shared/planning/rapid';
+import type { CardPlan, OverlapAnswer, SpikePlan } from '../../../shared/planning/rapid';
 import type { Answered } from '../../../shared/planning/sequences';
 import type { PlanParagraphs } from '../../../shared/validation/Board';
-import type { TaskCheckInput } from '../../../shared/validation/Checks';
-import type { LeadWake, PlanOutcome } from '../../../shared/validation/PlanSession';
 import BoardPlan from '../../database/models/BoardPlan';
 import Session from '../../database/models/Session';
 import type Task from '../../database/models/Task';
-import { setPlannedChecks } from '../board/checks';
-import { fileForLead, fileForOwner } from '../board/moves';
 import { insertPlan, writePlan } from '../board/plans';
 import { insertTask, linkPlannedTask } from '../board/tasks';
 import { applyTodoChanges } from '../board/todos';
-import { watchInWrite } from '../board/watches';
 import type { FinishContext, SessionWrite } from './finish';
 import { storedMessageId } from './quotes';
-import { leadsOf, planTitleOf } from './reads';
+import { planTitleOf } from './reads';
 import { CARD_STEPS, clipped } from './steps';
-import { startLead, wakeLeads } from './wake';
-import type { Filing } from './wake';
 
 /*
  * The rapid operational sequence's writes (.claude/plans/planning-tool-decisions.md, "Rapid
  * operational questions" and "The plan record"), inside the session's write:
  *  - O1 (recordOverlap) creates the plan row the first time it is answered (title from R2, the
  *    caller's project, operational and rapid, the intent from R3 as quoted or approved, the mission
- *    from R2, and the plan a supersede call names), or sets that link on a later answer. When
- *    anything was flagged, the calls go on a card for the caller's lead to confirm, blocked on lead
- *    (board/moves.ts fileForLead), or on the owner through the approval flow when no seat leads the
- *    caller, and the session waits (sessions.ts settle takes the answer in). The calls are the card's
- *    blocked reason, written by the hub from the stored answer. The lead is woken (wakeLeads): every
- *    running session of a lead, and the run that dispatched the caller when it is a lead's, watches
- *    the card; with none running, the nearest lead's latest session in the project does and is
- *    resumed by the filing's wake, and a lead with no session there is started one after the write
- *    (startLead). The stored answer says which (wake).
- *  - O12's proposed stop rules (recordCommand) go to the leader the same way as O1's calls: a card
- *    blocked on the caller's lead, who is woken the same way, or on the owner through the approval flow when no
- *    seat leads the caller, and the session waits. The confirmed proposal becomes the stop rules,
- *    each recording the leader who confirmed it and the card (confirmedCommand).
+ *    from R2, and the plan a supersede call names), or sets that link on a later answer. The calls
+ *    stand as the caller's: nobody confirms them, and the plan's situation paragraph records them.
  *  - The commit (finishRapid), once nothing the sequence needs is open: the checks across answers
  *    run again (shared/planning/rapid.ts commitProblem), and an answer that no longer fits is
  *    reopened with why instead. Then it is held while a plan O1 called finishFirst is neither done
@@ -86,17 +58,14 @@ import type { Filing } from './wake';
  *    and the caller's project, assigned to its owner when the owner is an agent the caller leads (a
  *    card the caller owns itself is left unassigned and queued or in the backlog: only a lead
  *    assigns a card, and only to an agent it leads (board/permission.ts assertMayAssign), so an
- *    agent cannot hand itself work, and a plan's own confirmations cover its intent, overlap and
- *    stop rules, not who does the work; the reply names those cards, and the owner or the
- *    caller's lead assigns them), with its acceptance checks (board/checks.ts setPlannedChecks: the
- *    rows the hub runs and the worker cannot edit, and the exitTest the hub renders from them; a
- *    spike's exitTest is its exit questions, with no checks) and its high-risk mark when it carries
- *    out an R5 item (O9 hardToUndo),
- *    its dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
+ *    agent cannot hand itself work, and the owner's approvals cover its intent and its hard-to-undo
+ *    items, not who does the work; the reply names those cards, and the owner or the caller's lead
+ *    assigns them), with its done criteria as the exit test (a spike's: its exit questions), its
+ *    dependencies (each spike it waits on, each card it depends on), and its steps (a spike's:
  *    one answer line per exit question); cards that wait on nothing are queued together and the rest
  *    wait in the backlog, where the hub queues each once the last of its dependencies reaches the
  *    dependency gate (board/tasks.ts linkPlannedTask). It then writes the plan row: every paragraph
- *    rendered from the answers, the measures, the budget, the level, style, intent and links, and
+ *    rendered from the answers, the measures, the level, style, intent and links, and
  *    status queued. The session is committed.
  */
 
@@ -152,109 +121,12 @@ const missionLines = (answered: Answered): Paragraph => {
       ];
 };
 
-// The calls as the hub writes them into the card's blocked reason, from the stored answer: the text
-// the leader confirms, which no agent can edit (a card's fields can be edited by its assignee and
-// its creator, the planner; its blocked reason only by a move, and the planner cannot move it).
-const callsText = (answer: OverlapAnswer): string =>
-  [
-    'Confirm or reject these overlap calls:',
-    ...answer.calls.map(
-      (call) =>
-        `- Plan #${call.planId}: ${call.call}${call.why === undefined ? '' : ` (${call.why})`}`,
-    ),
-  ].join('\n');
-
-// How the notes of a card a session files for confirmation open, for whoever reads the card. The
-// hub records which session filed a card in tasks.planSessionId, never from these words.
-const filedNotes = (sessionId: number): string => `Planning session ${sessionId}`;
-
-const confirmNotes = (sessionId: number, plan: BoardPlan, by: 'lead' | 'patrick'): string =>
-  [
-    `${filedNotes(sessionId)}, writing plan #${plan.id} "${plan.title}", found open plans that look like it and made calls on them. The calls are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say.`,
-    '',
-    by === 'lead'
-      ? 'To confirm the calls, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the overlap question again with your reason, and the hub ends the card cancelled.'
-      : 'Approve to confirm the calls. Reject with a note to send the agent back to answer the overlap question again; the note reaches the agent. Any other move withdraws the question, and the agent answers it again.',
-  ].join('\n');
-
-// Files `filing` for the caller's leader and makes the session wait: on a card blocked on lead,
-// whose lead is woken (wakeLeads), or on the owner through the approval flow when no seat leads
-// the caller, which starts no run. Answers who confirms and how the lead was woken (null for the
-// owner).
-const fileForLeader = async (
-  ctx: SessionWrite,
-  filing: Filing,
-): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; wake?: LeadWake }> => {
-  const { write, caller } = ctx;
-  const actor = { kind: 'agent', agentId: caller.agentId, sessionId: caller.sessionId } as const;
-  const leads = await leadsOf(caller.userId, caller.agentId);
-  const confirmBy = leads.length === 0 ? 'patrick' : 'lead';
-  const task = await insertTask(
-    write,
-    actor,
-    {
-      title: clipped(filing.title),
-      notes: filing.notes(confirmBy),
-      projectId: filing.plan?.projectId ?? (await runProject(ctx)),
-      ...(filing.plan === null ? {} : { planId: filing.plan.id }),
-    },
-    { planSessionId: ctx.session.id },
-  );
-  await ctx.bump({ status: 'awaiting' });
-  if (confirmBy === 'patrick') {
-    await fileForOwner(write, actor, task, filing.reason);
-    ctx.outcomes.push({
-      kind: 'awaiting',
-      on: filing.on,
-      taskId: task.id,
-      by: confirmBy,
-      wake: null,
-    });
-    return { taskId: task.id, confirmBy };
-  }
-  await fileForLead(write, actor, task, filing.reason);
-  await watchInWrite(write.transaction, caller.userId, caller.sessionId, {
-    kind: 'task',
-    id: task.id,
-  });
-  const woken = await wakeLeads(write, caller, leads, { id: task.id, projectId: task.projectId });
-  // a start that fails after the commit amends what the caller is told
-  const told: Extract<PlanOutcome, { kind: 'awaiting' }> = {
-    kind: 'awaiting',
-    on: filing.on,
-    taskId: task.id,
-    by: confirmBy,
-    wake: woken.wake,
-  };
-  ctx.outcomes.push(told);
-  if (woken.wake === 'started') {
-    ctx.afterWrite.push(async () =>
-      startLead(ctx, filing, { ...woken, card: { id: task.id, title: task.title } }, told),
-    );
-  }
-  return { taskId: task.id, confirmBy, wake: woken.wake };
-};
-
-// Files the overlap calls for confirmation (fileForLeader).
-const fileConfirmation = async (
-  ctx: SessionWrite,
-  plan: BoardPlan,
-  answer: OverlapAnswer,
-): Promise<{ taskId: number; confirmBy: 'lead' | 'patrick'; wake?: LeadWake }> =>
-  fileForLeader(ctx, {
-    on: 'overlap',
-    title: `Confirm overlap calls: ${plan.title}`,
-    notes: (by) => confirmNotes(ctx.session.id, plan, by),
-    reason: callsText(answer),
-    plan,
-  });
-
-// O1: creates or updates the plan row, and files the calls for confirmation when there are any.
+// O1: creates or updates the plan row.
 export const recordOverlap = async (
   ctx: SessionWrite,
   answered: Answered,
   answer: OverlapAnswer,
-): Promise<StoredOverlap> => {
+): Promise<OverlapAnswer> => {
   const { write, caller, session } = ctx;
   const supersedesPlanId = answer.calls.find((call) => call.call === 'supersede')?.planId ?? null;
   const plan = await (session.planId === null
@@ -263,61 +135,8 @@ export const recordOverlap = async (
         fields: { supersedesPlanId },
       }).then(({ plan: written }) => written));
   ctx.plans.push(plan);
-  if (answer.calls.length === 0) return { calls: answer.calls };
-  return { calls: answer.calls, ...(await fileConfirmation(ctx, plan, answer)) };
+  return { calls: answer.calls };
 };
-
-// The proposed stop rules as the hub writes them into the card's blocked reason, from the stored
-// answer: the text the leader confirms, which the planner cannot edit (as callsText).
-const stopRulesText = (rules: ReadonlyArray<string>): string =>
-  ['Confirm or reject these proposed stop rules:', ...rules.map((rule) => `- ${rule}`)].join('\n');
-
-const commandNotes = (sessionId: number, plan: BoardPlan | null, by: 'lead' | 'patrick'): string =>
-  [
-    `${filedNotes(sessionId)}${plan === null ? '' : `, writing plan #${plan.id} "${plan.title}"`}, proposes stop rules for its plan and waits on your answer. The rules are this card's blocked reason, which the hub wrote from the answer the session stored; what you confirm is that stored answer, whatever these notes say. Stop rules are set by the leader, so a confirmed proposal becomes the plan's stop rules with you recorded as their source.`,
-    '',
-    by === 'lead'
-      ? 'To confirm the stop rules, move this card to inProgress. To reject them, move it anywhere else with a reason: the agent answers the stop rules again with your reason, and the hub ends the card cancelled.'
-      : 'Approve to confirm the stop rules. Reject with a note to send the agent back to answer the stop rules again; the note reaches the agent. Any other move withdraws the question, and the agent answers it again.',
-  ].join('\n');
-
-// O12 with proposed stop rules: files them for the caller's leader, who confirms them (sessions.ts
-// settle then turns them into the stop rules, confirmedCommand), and stores the answer with the card.
-// Quoted stop rules were found by the check and are stored as they came.
-export const recordCommand = async (
-  ctx: SessionWrite,
-  answer: CommandAnswer,
-): Promise<StoredCommand> => {
-  const proposed = answer.proposedStopRules ?? [];
-  const { stopRules: _quoted, proposedStopRules: _proposed, ...rest } = answer;
-  const plan =
-    ctx.session.planId === null
-      ? null
-      : await BoardPlan.findOne({
-          where: { id: ctx.session.planId, userId: ctx.caller.userId },
-          transaction: ctx.write.transaction,
-        });
-  const filed = await fileForLeader(ctx, {
-    on: 'command',
-    title: `Confirm stop rules: ${plan?.title ?? `planning session ${ctx.session.id}`}`,
-    notes: (by) => commandNotes(ctx.session.id, plan, by),
-    reason: stopRulesText(proposed),
-    plan,
-  });
-  return { ...rest, stopRules: [], proposedStopRules: proposed, ...filed };
-};
-
-// The leader's confirmation of proposed stop rules: the proposed words become the stop rules, each
-// recording who confirmed it and on which card.
-export const confirmedCommand = (stored: StoredCommand, by: 'lead' | 'patrick'): StoredCommand => ({
-  ...stored,
-  stopRules: (stored.proposedStopRules ?? []).map((quote) => ({
-    quote,
-    confirmedBy: by,
-    ...(stored.taskId === undefined ? {} : { taskId: stored.taskId }),
-  })),
-  approved: true,
-});
 
 // O1's first answer: the plan row.
 const createRow = async (
@@ -347,10 +166,10 @@ const createRow = async (
 const situationOf = (answered: Answered): string => {
   const { areas, agents } = v.parse(AreasAnswerSchema, answered['R4']);
   const { items } = v.parse(SituationAnswerSchema, answered['O3']);
-  const overlap = answered['O1'] as StoredOverlap;
+  const overlap = answered['O1'] as OverlapAnswer;
   const { marks } = v.parse(ParkedAnswerSchema, answered['O2']);
   const foundation = v.parse(FoundationAnswerSchema, answered['O6']);
-  const hard = v.parse(HardToUndoAnswerSchema, answered['R5']);
+  const hard = v.parse(StoredHardToUndoSchema, answered['R5']);
   const unknowns = v.parse(UnknownsAnswerSchema, answered['R6']);
   return [
     `**Areas**: ${areas.map((area) => area.path ?? area.system ?? '').join(', ')}, worked by ${agents === 1 ? 'one agent' : `${agents} agents`}`,
@@ -382,8 +201,8 @@ const situationOf = (answered: Answered): string => {
       'none',
     )}`,
     `**Shared state**: ${foundation.sharedState}`,
-    `**Hard to undo**:\n${bulleted(
-      (hard.items ?? []).map((item) => `${item.what} (${item.kind})`),
+    `**Hard to undo**${hard.approved === true ? ' (approved by the owner)' : ''}:\n${bulleted(
+      (hard.items ?? []).map((item, index) => `${index + 1}. ${item.what} (${item.kind})`),
       'none',
     )}`,
     `**Unknowns**:\n${bulleted(
@@ -451,15 +270,15 @@ const executionOf = (
       cards.map((card) => {
         const deps = (card.dependsOn ?? []).map((dep) => `${dep.card} (${dep.reason}: ${dep.why})`);
         const waits = card.waitsOn ?? [];
-        const acceptance = checks.find((entry) => entry.card === card.key)?.checks ?? [];
+        const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
         return [
           `${card.key} (card #${created.cards.get(card.key) ?? '?'}): ${card.title}, owner agent #${card.owner}. ${card.outcome}`,
           ...(deps.length === 0 ? [] : [`  depends on ${deps.join('; ')}`]),
           ...(waits.length === 0 ? [] : [`  waits on ${waits.join(', ')}`]),
           ...(card.hardToUndo === undefined
             ? []
-            : [`  high-risk: carries out R5 item ${card.hardToUndo}`]),
-          `  done when: ${acceptance.map(checkText).join('; ')}`,
+            : [`  carries out R5 item ${card.hardToUndo}, hard to undo and approved by the owner`]),
+          `  done when: ${criteria.join('; ')}`,
         ].join('\n');
       }),
       'none',
@@ -470,7 +289,6 @@ const executionOf = (
 const supportOf = (answered: Answered): string => {
   const support = v.parse(SupportAnswerSchema, answered['O11']);
   return [
-    `**Budget**: ${support.budget.minutes} minutes${support.budget.costUsd === undefined ? '' : `, $${support.budget.costUsd}`} (a guess until 20 comparable runs exist)`,
     `**Tools**:\n${bulleted(support.tools, 'none named')}`,
     `**Environments**:\n${bulleted(
       support.environments.map(
@@ -484,31 +302,18 @@ const supportOf = (answered: Answered): string => {
 };
 
 const commandSignalOf = (answered: Answered): string => {
-  const command = answered['O12'] as StoredCommand;
-  return [
-    `**Leader triggers**:\n${bulleted(command.triggers ?? DEFAULT_TRIGGERS, '')}`,
-    `**Stop rules** (from the leader):\n${bulleted(
-      command.stopRules.map((rule) =>
-        rule.confirmedBy === undefined
-          ? rule.quote
-          : `${rule.quote} (proposed by the planner, confirmed by ${rule.confirmedBy === 'lead' ? 'its lead' : 'the owner'}${rule.taskId === undefined ? '' : ` on card #${rule.taskId}`})`,
-      ),
-      '',
-    )}`,
-    `**Reviewers**: ${command.reviewers.join(', ')}`,
-  ].join('\n\n');
+  const command = v.parse(CommandAnswerSchema, answered['O12']);
+  return `**Reviewers**: ${command.reviewers.join(', ')}`;
 };
 
 interface CardInput {
   title: string;
   notes: string;
   owner: number;
-  // a spike's exit questions; a card's exitTest is the hub's rendering of its checks instead
-  exitTest: string | null;
+  // a spike's exit questions; a card's done criteria
+  exitTest: string;
   steps: ReadonlyArray<string>;
   dependsOn: ReadonlyArray<number>;
-  // a card's acceptance checks and why it is high-risk (null: it is not); none for a spike
-  planned: { checks: ReadonlyArray<TaskCheckInput>; highRiskReason: string | null } | null;
 }
 
 // Creates one card of the plan, with its dependencies and steps.
@@ -529,9 +334,8 @@ const createCard = async (ctx: FinishContext, plan: BoardPlan, input: CardInput)
     projectId: plan.projectId,
     planId: plan.id,
     assignedAgentId: own ? null : input.owner,
-    ...(input.exitTest === null ? {} : { exitTest: input.exitTest }),
+    exitTest: input.exitTest,
   });
-  if (input.planned !== null) await setPlannedChecks(write, actor, task, input.planned);
   if (input.dependsOn.length > 0) await linkPlannedTask(write, task, input.dependsOn);
   ctx.todos.push(...(await applyTodoChanges(write, task.id, { add: [...input.steps] })));
   return task;
@@ -551,28 +355,12 @@ const spikeInput = (plan: BoardPlan, spike: SpikePlan): CardInput => ({
   exitTest: spike.exitQuestions.join('\n'),
   steps: spike.exitQuestions.map((question) => `Answer: ${question}`),
   dependsOn: [],
-  planned: null,
 });
-
-// Why a card is high-risk: the R5 item it carries out, in R5's words.
-const riskOf = (answered: Answered, card: CardPlan): string | null => {
-  if (card.hardToUndo === undefined) return null;
-  const item = v.parse(HardToUndoAnswerSchema, answered['R5']).items?.[card.hardToUndo - 1];
-  return `Carries out R5 item ${card.hardToUndo}, hard to undo${item === undefined ? '' : `: ${item.what} (${item.kind})`}`;
-};
 
 const cardInput = (
   plan: BoardPlan,
   card: CardPlan,
-  {
-    acceptance,
-    created,
-    highRiskReason,
-  }: {
-    acceptance: ReadonlyArray<AcceptanceCheck>;
-    created: Created;
-    highRiskReason: string | null;
-  },
+  { criteria, created }: { criteria: ReadonlyArray<string>; created: Created },
 ): CardInput => {
   const deps = card.dependsOn ?? [];
   const waits = card.waitsOn ?? [];
@@ -603,8 +391,7 @@ const cardInput = (
         : `**Takes on parked entries**:\n${bulleted(card.fromParked ?? [], '')}`,
     ]),
     owner: card.owner,
-    exitTest: null,
-    planned: { checks: acceptance.map(typedCheck), highRiskReason },
+    exitTest: criteria.join('\n'),
     steps: CARD_STEPS,
     dependsOn: [
       ...waits.map((key) => createdId(created.spikes, key, card.key)),
@@ -625,7 +412,7 @@ const createdId = (made: ReadonlyMap<string, number>, key: string, from: string)
 
 // The plans O1 called finishFirst that are neither done nor cancelled, share-locked (see the header).
 const unfinishedFirst = async (ctx: FinishContext, answered: Answered): Promise<Array<number>> => {
-  const overlap = answered['O1'] as StoredOverlap;
+  const overlap = answered['O1'] as OverlapAnswer;
   const ids = overlap.calls
     .filter((call) => call.call === 'finishFirst')
     .map((call) => call.planId);
@@ -678,17 +465,12 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     if (spike.owner === caller.agentId) created.unassigned.push(task.id);
   }
   for (const card of dependencyOrder(cards)) {
-    const acceptance = checks.find((entry) => entry.card === card.key)?.checks ?? [];
-    const task = await createCard(
-      ctx,
-      plan,
-      cardInput(plan, card, { acceptance, created, highRiskReason: riskOf(answered, card) }),
-    );
+    const criteria = checks.find((entry) => entry.card === card.key)?.checks ?? [];
+    const task = await createCard(ctx, plan, cardInput(plan, card, { criteria, created }));
     created.cards.set(card.key, task.id);
     if (card.owner === caller.agentId) created.unassigned.push(task.id);
   }
   const mission = v.parse(MissionAnswerSchema, answered['O4']);
-  const support = v.parse(SupportAnswerSchema, answered['O11']);
   const paragraphs: PlanParagraphs = {
     situation: situationOf(answered),
     mission: missionOf(answered),
@@ -698,7 +480,7 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
     commandSignal: commandSignalOf(answered),
   };
   const intent = intentOf(answered);
-  const overlap = answered['O1'] as StoredOverlap;
+  const overlap = answered['O1'] as OverlapAnswer;
   const { plan: written } = await writePlan(write.transaction, caller.userId, plan.id, {
     fields: {
       status: 'queued',
@@ -707,8 +489,6 @@ export const finishRapid = async (ctx: FinishContext): Promise<void> => {
       paragraphs: { ...paragraphs, intent: intent.quote ?? intent.proposal ?? paragraphs.intent },
       ...(await intentFieldsOf(caller.userId, intent, write.transaction)),
       measures: v.parse(MeasuresAnswerSchema, answered['O5']).measures,
-      budgetMinutes: support.budget.minutes,
-      budgetCostUsd: support.budget.costUsd ?? null,
       parentPlanId: mission.parentPlanId ?? null,
       supersedesPlanId: overlap.calls.find((call) => call.call === 'supersede')?.planId ?? null,
     },

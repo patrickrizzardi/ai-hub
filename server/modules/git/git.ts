@@ -10,8 +10,7 @@ import { GitError } from './errors';
  * directory that exists, clone a GitHub repository into a directory that does not, and two local
  * reads of a workspace: the commit its main branch points at (mainTip), and the paths that differ
  * between two commits (changedPaths). Each is an argv array handed to Bun.spawn, never a shell, so
- * no input is ever parsed as a command line. (The snapshot an acceptance check run takes runs git
- * too, inside a sandbox and not in the hub process: checks/snapshot.ts.)
+ * no input is ever parsed as a command line.
  *
  * What a clone is allowed to do is fixed here and nothing a caller passes can change it:
  *  - The process gets a clean environment (PATH and the git settings below), not the hub's, so the

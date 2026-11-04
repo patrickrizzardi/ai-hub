@@ -3,13 +3,12 @@ import { entriesFor, ledgerEntries, similarPlans } from './ledger';
 import {
   approachProblem,
   cardsProblem,
-  commandProblem,
   commitProblem,
   measuresProblem,
   overlapProblem,
   spikesProblem,
 } from './rapid';
-import type { CardPlan, CommandAnswer, SpikePlan } from './rapid';
+import type { CardPlan, SpikePlan } from './rapid';
 
 /*
  * The rapid operational answers' pure checks (High tier: validators whose miss commits a plan with a
@@ -230,15 +229,15 @@ describe('the commit', () => {
   });
 
   // High tier. Bug caught: a plan committed from answers that no longer agree with each other (one
-  // checked against answers that changed after it): a card with no acceptance check, a dependency
+  // checked against answers that changed after it): a card with no done criterion, a dependency
   // on a card that is not there (dropped, so the card starts early), a spike nothing waits on, a
   // fired parked entry nobody takes on, an unknown with no spike.
   test.each([
     ['answers that agree commit', standing(), null],
     [
-      'a card O10 does not check refuses at O10',
+      'a card O10 gives no criterion refuses at O10',
       standing({ O10: { checks: [{ card: 'C1', checks: ['a'] }] } }),
-      ['O10', 'Card C2 has no acceptance check'],
+      ['O10', 'Card C2 has no done criterion'],
     ],
     [
       'a dependency on a card O9 no longer has refuses at O9',
@@ -274,52 +273,5 @@ describe('the commit', () => {
       expect(problem?.key).toBe(refused[0]);
       expect(problem?.why).toContain(refused[1]);
     }
-  });
-});
-
-describe('O12 stop rules', () => {
-  // Bug caught: stop rules that are both quoted and proposed, so which of them the leader set is
-  // unknowable; none at all, so a plan commits with nothing that stops it; no reviewer.
-  test.each([
-    [
-      'quoted rules pass',
-      { stopRules: [{ quote: 'Stop and ask me' }], reviewers: ['the lead'] },
-      null,
-    ],
-    [
-      'proposed rules pass',
-      { proposedStopRules: ['Stop at two failures'], reviewers: ['the lead'] },
-      null,
-    ],
-    [
-      'quoted and proposed together are refused',
-      {
-        stopRules: [{ quote: 'Stop and ask me' }],
-        proposedStopRules: ['Stop at two failures'],
-        reviewers: ['the lead'],
-      },
-      'not both',
-    ],
-    // Bug: quotes beside an empty proposal were filed as a blank proposal the lead confirmed, a plan with no stop rule (High tier).
-    [
-      'quoted beside an empty proposal is refused',
-      { stopRules: [{ quote: 'Stop and ask me' }], proposedStopRules: [], reviewers: ['the lead'] },
-      'not both',
-    ],
-    ['no stop rule is refused', { reviewers: ['the lead'] }, 'at least one stop rule'],
-    [
-      'an empty proposal is refused',
-      { proposedStopRules: [], reviewers: ['the lead'] },
-      'at least one stop rule',
-    ],
-    [
-      'no reviewer is refused',
-      { proposedStopRules: ['Stop at two failures'], reviewers: [] },
-      'who reviews',
-    ],
-  ] satisfies Array<[string, CommandAnswer, string | null]>)('%s', (_name, answer, expected) => {
-    const problem = commandProblem(answer);
-    if (expected === null) expect(problem).toBeNull();
-    else expect(problem).toContain(expected);
   });
 });

@@ -6,14 +6,9 @@ import TaskEvent from '../../database/models/TaskEvent';
 import TaskTodo from '../../database/models/TaskTodo';
 import Agent from '../../database/models/Agent';
 import User from '../../database/models/User';
-import type {
-  BoardView,
-  TaskDetailView,
-  TaskEventView,
-  TaskView,
-} from '../../../shared/validation/Board';
+import type { BoardView, TaskEventView, TaskView } from '../../../shared/validation/Board';
 import { BoardError } from './errors';
-import { viewOfPlan, viewOfTaskDetail, viewOfTodo, viewsOfTasks } from './views';
+import { viewOfPlan, viewOfTodo, viewsOfTasks } from './views';
 
 /*
  * The board's reads. `project` narrows to one project's cards and plans, `'none'` to those with no
@@ -62,13 +57,6 @@ export const findWaiting = async (userId: number): Promise<Array<TaskView>> =>
       ],
     }),
   );
-
-// One card with its latest check run whole (GET /tasks/:id).
-export const findTask = async (userId: number, taskId: number): Promise<TaskDetailView> => {
-  const task = await Task.findOne({ where: { id: taskId, userId } });
-  if (task === null) throw new BoardError('Card not found', 'notFound');
-  return viewOfTaskDetail(userId, task);
-};
 
 // A card's history, oldest first, each line with the name of who made the change.
 export const findHistory = async (
