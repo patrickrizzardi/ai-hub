@@ -57,8 +57,22 @@ export interface KeeperOptions {
   onChange: (instanceId: number) => void;
 }
 
+// Leases held by one holder on a set of instances, beaten until release (Keeper.hold).
+export interface HeldLeases {
+  // ends every lease, once; never throws
+  release: () => void;
+}
+
 export interface Keeper {
   acquire: (instanceId: number, holder: string) => Lease;
+  /*
+   * A lease on each instance for `holder`, beaten every third of leaseTtlMs from the moment they are
+   * taken until release, so a holder that waits (an image pull, a health wait) keeps them. A lease
+   * found expired at a beat (an event loop that stalled past its life) is logged and taken again
+   * under the same holder: the instance may have armed its idle timer meanwhile, and the new lease
+   * cancels it.
+   */
+  hold: (instanceIds: ReadonlyArray<number>, holder: string) => HeldLeases;
   count: (instanceId: number) => number;
   // who holds the instance's leases, as each acquire named itself, one per lease
   holders: (instanceId: number) => Array<string>;
@@ -158,8 +172,42 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
     };
   };
 
+  const hold: Keeper['hold'] = (instanceIds, holder) => {
+    let held = instanceIds.map((instanceId) => acquire(instanceId, holder));
+    let released = false;
+    let timer: Timer | null = null;
+    const beat = (): void => {
+      timer = null;
+      if (released || closed) return;
+      held = held.map((lease) => {
+        if (lease.heartbeat()) return lease;
+        console.warn(
+          `A lease of ${holder} on service instance ${lease.instanceId} had expired; taking it again`,
+        );
+        return acquire(lease.instanceId, holder);
+      });
+      timer = clock.setTimeout(beat, leaseTtlMs / 3);
+    };
+    timer = clock.setTimeout(beat, leaseTtlMs / 3);
+    return {
+      release: () => {
+        if (released) return;
+        released = true;
+        if (timer !== null) clock.clearTimeout(timer);
+        for (const lease of held) {
+          try {
+            lease.release();
+          } catch (error) {
+            console.error(`Releasing a lease of ${holder} failed`, error);
+          }
+        }
+      },
+    };
+  };
+
   return {
     acquire,
+    hold,
     count,
     holders: (instanceId) =>
       [...leases.values()]

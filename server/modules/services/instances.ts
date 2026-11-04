@@ -11,7 +11,7 @@ import type { AdminTarget } from './definition';
 import { ServicesError } from './errors';
 import { createKeeper, LEASE_TTL_MS, realClock } from './keeper';
 import { createReconcile, RECONCILE_RETRY_MS } from './reconcile';
-import type { Clock, Lease } from './keeper';
+import type { Clock, HeldLeases, Lease } from './keeper';
 import type { Registry } from './registry';
 import { idleMinutes, refuseStart } from './settings';
 import { createStart } from './start';
@@ -64,7 +64,7 @@ import type { InstanceEvent } from './state';
  * one, and keeps it for life (the column is unique).
  */
 
-export type { Clock, Lease };
+export type { Clock, HeldLeases, Lease };
 export type { StartedInstance, StartHook } from './start';
 
 export interface InstancesOptions {
@@ -114,6 +114,8 @@ export interface Instances {
    */
   remove: (id: number, alongside: (transaction: Transaction) => Promise<void>) => Promise<void>;
   acquireLease: (instanceId: number, holder: string) => Lease;
+  // leases on these instances for one holder, kept alive until release (keeper.ts hold)
+  holdLeases: (instanceIds: ReadonlyArray<number>, holder: string) => HeldLeases;
   // who holds the instance's leases now, as each acquireLease named itself
   leaseHolders: (instanceId: number) => Array<string>;
   // the host the daemon publishes ports on, and the range instance ports are taken from
@@ -449,6 +451,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
     wipe,
     remove,
     acquireLease: keeper.acquire,
+    holdLeases: keeper.hold,
     leaseHolders: keeper.holders,
     host,
     portRange,
