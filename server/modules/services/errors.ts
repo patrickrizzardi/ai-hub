@@ -5,13 +5,36 @@
  * service, a version not allowed, a wipe under a lease, the daemon not answering).
  * A start that failed is the subclass in startError.ts.
  */
+import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
+
 export type ServicesErrorKind = 'notFound' | 'invalid' | 'conflict';
 
+// A refused field: the dotted path of the input it is in (`databases.1`, `env.password`) and why.
+export interface ServicesIssue {
+  path: string;
+  message: string;
+}
+
+/*
+ * `code`, when set, is the stable name a client keys its message on (ServiceAttachment.ts
+ * ServicesErrorCode), and `issues` the fields a refused name is in.
+ */
 export class ServicesError extends Error {
   readonly kind: ServicesErrorKind;
 
-  constructor(message: string, kind: ServicesErrorKind) {
+  readonly code: ServicesErrorCode | undefined;
+
+  readonly issues: ReadonlyArray<ServicesIssue>;
+
+  constructor(
+    message: string,
+    kind: ServicesErrorKind,
+    code?: ServicesErrorCode,
+    issues: ReadonlyArray<ServicesIssue> = [],
+  ) {
     super(message);
     this.kind = kind;
+    this.code = code;
+    this.issues = issues;
   }
 }

@@ -1,5 +1,5 @@
 import { SQL } from 'bun';
-import { checkNames, passwordLiteral } from '../definition';
+import { checkNames, DATABASE_ENV, passwordLiteral } from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
 /*
@@ -63,6 +63,22 @@ export const databasesToDrop = (
   );
 
 const clientTls = (version: string): boolean => !version.startsWith('5.');
+
+// matched here rather than with LIKE, whose `_` and escapes would need getting right twice
+const schemata = async (sql: SQL): Promise<Array<string>> =>
+  (
+    await sql<Array<{ name: string }>>`SELECT schema_name AS name FROM information_schema.schemata`
+  ).map(({ name }) => name);
+
+// Drops the grant's databases and their scratch databases, minus what another grant owns.
+const dropOwn = async (
+  sql: SQL,
+  grant: { databases: ReadonlyArray<string>; reserved: ReadonlyArray<string> },
+): Promise<void> => {
+  for (const name of databasesToDrop(grant.databases, await schemata(sql), grant.reserved)) {
+    await sql.unsafe(`DROP DATABASE IF EXISTS \`${name.replaceAll('`', '``')}\``);
+  }
+};
 
 const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>): Promise<T> => {
   const sql = new SQL({
@@ -153,20 +169,27 @@ export const mysql: ServiceDefinition = {
   deprovision: async (admin, grant) => {
     checkNames(mysql, [grant.user, ...grant.databases]);
     await withAdmin(admin, async (sql) => {
-      // matched here rather than with LIKE, whose `_` and escapes would need getting right twice
-      const existing = await sql<Array<{ name: string }>>`
-        SELECT schema_name AS name FROM information_schema.schemata`;
-      const drop = databasesToDrop(
-        grant.databases,
-        existing.map(({ name }) => name),
-        grant.reserved,
-      );
-      for (const name of drop) {
-        await sql.unsafe(`DROP DATABASE IF EXISTS \`${name.replaceAll('`', '``')}\``);
-      }
+      await dropOwn(sql, grant);
       await sql.unsafe(`DROP USER IF EXISTS '${grant.user}'@'%'`);
     });
   },
+
+  dropDatabases: async (admin, grant) => {
+    checkNames(mysql, [grant.user, ...grant.databases]);
+    await withAdmin(admin, async (sql) => dropOwn(sql, grant));
+  },
+
+  listDatabases: async (admin) => withAdmin(admin, async (sql) => schemata(sql)),
+
+  hasDatabases: true,
+  namesCollide,
+  defaultEnv: DATABASE_ENV,
+  notes: (version) =>
+    clientTls(version)
+      ? [
+          `MySQL ${version} signs a new user in with caching_sha2_password, which needs TLS on the first login: DATABASE_URL asks for it (sslmode=require); a client built from the separate variables must turn TLS on itself. The server's certificate is self-signed, so do not verify it.`,
+        ]
+      : [],
 
   // over TLS where the version needs it (clientTls): Bun's client reads `sslmode` from the URL
   exposedValues: ({ host, port, version }, { user, password, database }) => ({

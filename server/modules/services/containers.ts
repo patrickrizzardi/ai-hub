@@ -1,6 +1,6 @@
 import type ServiceInstance from '../../database/models/ServiceInstance';
 import { createRedactor } from '../secrets/redact';
-import type { Redactor } from '../secrets/redact';
+import type { RedactionEntry, Redactor } from '../secrets/redact';
 import type { ContainerState, Daemon } from './daemon';
 import { generatePassword } from './definition';
 import type { AdminTarget, ServiceDefinition } from './definition';
@@ -171,7 +171,8 @@ export const sameStart = (row: ServiceInstance, container: ContainerState): bool
   row.startedAt !== null && row.startedAt.getTime() === container.startedAt;
 
 /*
- * The redactor for an instance's admin password, which lives in its container's environment: every
+ * The redactor for an instance's admin password, which lives in its container's environment, and
+ * for `held`, the other values a start used (the start hooks' project passwords): every
  * text the hub takes from the container or from a failed start (log lines, a failure's reason)
  * passes through it before it is stored, pushed, answered or logged. Null when the password could
  * not be read (the container is gone, or the daemon did not answer the inspect): then nothing taken
@@ -180,10 +181,14 @@ export const sameStart = (row: ServiceInstance, container: ContainerState): bool
 export const instanceRedactor = (
   definition: ServiceDefinition,
   container: ContainerState | null,
+  held: ReadonlyArray<RedactionEntry> = [],
 ): Redactor | null => {
   const password = container?.env[definition.adminPasswordEnv] ?? '';
   if (password === '') return null;
-  return createRedactor([{ label: `${definition.label} admin password`, value: password }]);
+  return createRedactor([
+    { label: `${definition.label} admin password`, value: password },
+    ...held,
+  ]);
 };
 
 // A failure's reason, never empty, so a failed row always says why.
@@ -211,20 +216,22 @@ export const adminTargetOf = (
 /*
  * What a failed start leaves to show, and the container stopped so `unless-stopped` does not
  * restart a broken service over and over: why it failed and the container's last LOG_LINES log
- * lines, both scrubbed of the admin password (instanceRedactor). Never throws: a daemon that does
- * not answer leaves no lines, and so does a password it could not read, since the lines could not
- * be scrubbed of it. The reason is the hub's own text (a daemon's refusal, a timeout, a hook's
- * error), so it is kept either way, scrubbed when the password was read.
+ * lines, both scrubbed of the admin password (instanceRedactor) and of `held`, the values the start
+ * hooks used (a project user's password). Never throws: a daemon that does not answer leaves no
+ * lines, and so does an admin password it could not read, since the lines could not be scrubbed of
+ * it. The reason is the hub's own text (a daemon's refusal, a timeout, a hook's error, which may
+ * echo a held password), so it is kept either way, scrubbed of whatever was read and held.
  */
 export const stopFailed = async (
   daemon: Daemon,
   definition: ServiceDefinition,
   name: string,
-  error: unknown,
+  { error, held = [] }: { error: unknown; held?: ReadonlyArray<RedactionEntry> },
 ): Promise<{ reason: string; lines: Array<string> }> => {
   const container = await daemon.inspectContainer(name).catch(() => null);
-  const redactor = instanceRedactor(definition, container);
-  const reason = redactor === null ? reasonOf(error) : redactor.text(reasonOf(error));
+  const redactor = instanceRedactor(definition, container, held);
+  const reason =
+    redactor === null ? createRedactor(held).text(reasonOf(error)) : redactor.text(reasonOf(error));
   const lines =
     redactor === null ? [] : redactor.value(await daemon.logsTail(name, LOG_LINES).catch(() => []));
   await daemon.stopContainer(name, FAILED_STOP_SECONDS).catch(() => undefined);

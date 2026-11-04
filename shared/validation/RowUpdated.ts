@@ -16,6 +16,7 @@ import { RoleSchema } from './Role';
 import { RuleViewSchema } from './Rule';
 import { RunbookViewSchema } from './Runbook';
 import { SecretViewSchema } from './Secret';
+import { AttachmentViewSchema } from './ServiceAttachment';
 import {
   ServiceInstanceViewSchema,
   ServiceSettingsViewSchema,
@@ -121,6 +122,25 @@ export const RowUpdatedMessageSchema = v.variant('kind', [
   }),
   // the hub-wide service settings after a PATCH (ServicesView), to every signed-in client
   v.object({ type: v.literal('rowUpdated'), kind: v.literal('services'), row: ServicesViewSchema }),
+  // a project's service attachment after it was made or edited, or its instance, sessions or last
+  // use changed (ServiceAttachment.ts AttachmentView), to the project's owner
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceAttachment'),
+    row: AttachmentViewSchema,
+  }),
+  // an attachment removed (its databases and user dropped): the ids for the client to drop
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceAttachmentRemoved'),
+    row: v.object({ id: v.number(), projectId: v.number() }),
+  }),
+  // an instance removed with the last attachment of its per-project service, to every client
+  v.object({
+    type: v.literal('rowUpdated'),
+    kind: v.literal('serviceInstanceRemoved'),
+    row: v.object({ id: v.number() }),
+  }),
 ]);
 
 export type RowUpdatedMessage = v.InferOutput<typeof RowUpdatedMessageSchema>;

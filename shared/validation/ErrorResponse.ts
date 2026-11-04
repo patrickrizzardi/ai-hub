@@ -1,6 +1,7 @@
 import * as v from 'valibot';
 import { BoardPlanViewSchema, TaskViewSchema } from './Board';
 import { LessonViewSchema } from './Lesson';
+import { servicesErrorCodes } from './ServiceAttachment';
 
 /*
  * The body of every error the API answers with: `error` is a message written to be shown, and
@@ -10,11 +11,14 @@ import { LessonViewSchema } from './Lesson';
  * secrets store that refuses a delete carries `reasons`, each thing that stops it as a sentence. A
  * 409 from DELETE /api/v1/worktrees/:id for a worktree holding unsaved work carries `lossToken`, which
  * the removal must send back with acknowledgeLostWork (Worktree.ts). A 409 for a service start that
- * failed carries the container's last log lines as `reasons` (Services.ts). The server builds these and a client
+ * failed carries the container's last log lines as `reasons` (Services.ts). A refusal from the service
+ * attachments carries `code`, one stable name per state the attach and edit dialogs show
+ * (ServiceAttachment.ts ServicesErrorCode), and `issues` naming the field a refused name is in. The server builds these and a client
  * can parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({
   error: v.string(),
+  code: v.optional(v.picklist(servicesErrorCodes)),
   current: v.optional(v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema])),
   reasons: v.optional(v.array(v.string())),
   lossToken: v.optional(v.string()),

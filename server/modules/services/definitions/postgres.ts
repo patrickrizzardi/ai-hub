@@ -1,6 +1,6 @@
 import { SQL } from 'bun';
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from 'node:crypto';
-import { checkNames, passwordLiteral } from '../definition';
+import { checkNames, DATABASE_ENV, passwordLiteral } from '../definition';
 import type { AdminTarget, ServiceDefinition } from '../definition';
 
 // cspell:words SASLprep
@@ -179,4 +179,26 @@ export const postgres: ServiceDefinition = {
     database,
     url: `postgres://${user}:${password}@${host}:${port}/${database}`,
   }),
+
+  // the instance is the project's own, so its role owns every database it names
+  dropDatabases: async (admin, grant) => {
+    checkNames(postgres, [grant.user, ...grant.databases]);
+    await withAdmin(admin, async (sql) => {
+      for (const database of grant.databases) {
+        await sql.unsafe(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
+      }
+    });
+  },
+
+  listDatabases: async (admin) =>
+    withAdmin(admin, async (sql) =>
+      (await sql<Array<{ datname: string }>>`SELECT datname FROM pg_database`).map(
+        ({ datname }) => datname,
+      ),
+    ),
+
+  hasDatabases: true,
+  namesCollide: (a, b) => a === b,
+  defaultEnv: DATABASE_ENV,
+  notes: () => [],
 };

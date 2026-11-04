@@ -105,6 +105,8 @@ export const toErrorResponse = (error: unknown): ErrorResponse => {
       status: servicesStatus[error.kind],
       body: {
         error: error.message,
+        ...(error.code === undefined ? {} : { code: error.code }),
+        ...(error.issues.length === 0 ? {} : { issues: [...error.issues] }),
         ...(error instanceof ServiceStartError && error.logLines.length > 0
           ? { reasons: [...error.logLines] }
           : {}),

@@ -1,0 +1,249 @@
+import * as v from 'valibot';
+import { EnvNameSchema, SecretNameSchema } from './Secret';
+import { serviceIsolations, ServiceInstanceViewSchema, ServiceVersionSchema } from './Services';
+
+/*
+ * Service attachments (docs/services.md, "Attachments, databases and credentials";
+ * server/modules/services/attachments.ts, migration 74): a project's use of one service version.
+ * Attaching makes the project's user and databases on the service and the environment variables its
+ * sessions get. The user is named from the project's id (`hub_p<id>`); its password is generated,
+ * sealed, and never part of any answer, push or log line: an entry that carries it shows no value.
+ *
+ * GET    /api/v1/projects/:id/service-attachments          AttachmentView[]
+ * POST   /api/v1/projects/:id/service-attachments/preview  AttachInput -> AttachPreview (writes
+ *        nothing: what attaching would make, and each name it would refuse, for the dialog's table)
+ * POST   /api/v1/projects/:id/service-attachments          AttachInput -> 201 AttachmentView, or
+ *        409 / 400 with a `code` (ServicesErrorCode) and, for a refused name, `issues` whose path
+ *        names the field (`databases.<i>` or `env.<kind>`)
+ * GET    /api/v1/service-attachments                       AttachmentView[], every project's
+ * PATCH  /api/v1/service-attachments/:id                   AttachmentPatch -> AttachmentView
+ * DELETE /api/v1/service-attachments/:id                   DetachResult, or 409 `attachmentInUse`
+ *        while a session of the project holds the instance
+ * GET    /api/v1/secrets/service-variables?projectId=      ServiceVariableView[]: the variables
+ *        that come from services, for the Secrets page to list read-only beside typed secrets
+ * Every change to an attachment reaches the owner's clients as a rowUpdated of kind
+ * serviceAttachment, a removal as serviceAttachmentRemoved, and a removed instance (the last
+ * attachment of a per-project service detached) as serviceInstanceRemoved to every client.
+ */
+
+export const attachmentScopes = ['project', 'session'] as const;
+export type AttachmentScope = (typeof attachmentScopes)[number];
+
+// Which value an environment variable carries.
+export const envValueKinds = ['host', 'port', 'user', 'password', 'database', 'url'] as const;
+export type EnvValueKind = (typeof envValueKinds)[number];
+
+/*
+ * The stable codes a refusal answers with, one per state the attach and edit dialogs show:
+ *   serviceDisabled      the service is switched off in Settings > Services
+ *   versionNotAllowed    the version is not in the service's allowed list
+ *   alreadyAttached      the project already attaches this service and version
+ *   databaseNameInvalid  a name the service does not accept (its pattern, a system schema, too long
+ *                        to take a session's suffix)
+ *   databaseNameCollides a name that equals, extends or is extended by another project's database
+ *                        on the same shared server
+ *   databaseNameLeftover a name the shared server already holds and no attachment owns (what a
+ *                        deleted project left), or one whose scratch names would cover such a name
+ *   envNameInvalid       not capital letters, digits and `_`, or listed twice
+ *   envNameReserved      a name the sandbox or the CLI owns (shared/validation/Secret.ts)
+ *   envNameSecret        a typed project secret already has the name
+ *   envNameAttachment    another attachment of the project already has the name
+ *   attachmentInUse      a session of the project holds the instance (remove it once it ends)
+ *   serviceInUse         settings: the service cannot be switched off while projects attach it
+ *   versionInUse         settings: a version cannot leave the list while projects attach it
+ *   provisionFailed      the service refused the user or the databases; nothing was kept
+ *   startFailed          the instance did not start
+ *   entryFixed           a default variable's value kind cannot change, nor a default be removed
+ */
+export const servicesErrorCodes = [
+  'serviceDisabled',
+  'versionNotAllowed',
+  'alreadyAttached',
+  'databaseNameInvalid',
+  'databaseNameCollides',
+  'databaseNameLeftover',
+  'envNameInvalid',
+  'envNameReserved',
+  'envNameSecret',
+  'envNameAttachment',
+  'attachmentInUse',
+  'serviceInUse',
+  'versionInUse',
+  'provisionFailed',
+  'startFailed',
+  'entryFixed',
+] as const;
+export type ServicesErrorCode = (typeof servicesErrorCodes)[number];
+
+const DatabaseNameInputSchema = v.pipe(v.string('Must be text'), v.maxLength(64, 'Too long'));
+
+/*
+ * What attaching takes. version: one of the service's allowed versions; left out, the first allowed
+ * (the newest major by default). databases: 1 to 8 names, the first the default; left out, a slug
+ * of the project's name. scope: project (left out) or session. env: new names for the six default
+ * variables, by the value each carries; a kind left out keeps its default name (Dragonfly carries no
+ * database, so it has no `database` variable).
+ */
+export const AttachInputSchema = v.strictObject({
+  service: v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]{0,31}$/, 'Not a service')),
+  version: v.optional(ServiceVersionSchema),
+  databases: v.optional(
+    v.pipe(
+      v.array(DatabaseNameInputSchema),
+      v.minLength(1, 'Name at least one database'),
+      v.maxLength(8, 'At most 8 databases'),
+    ),
+  ),
+  scope: v.optional(v.picklist(attachmentScopes, 'Must be project or session'), 'project'),
+  env: v.optional(
+    v.strictObject({
+      host: v.optional(v.string()),
+      port: v.optional(v.string()),
+      user: v.optional(v.string()),
+      password: v.optional(v.string()),
+      database: v.optional(v.string()),
+      url: v.optional(v.string()),
+    }),
+    {},
+  ),
+});
+export type AttachInput = v.InferOutput<typeof AttachInputSchema>;
+
+/*
+ * What PATCH /service-attachments/:id takes, applied in one go: rename (an entry's variable name,
+ * a default's included), add (an extra variable: its name, its kind, for a database or a url which
+ * of the attachment's databases by name, the first when left out, and the label the Secrets page
+ * shows it under), remove (extras, by id; a default is removed only with the attachment) and
+ * addDatabases (new names, made on the service before the answer). The service, version and scope
+ * are fixed: to change one, attach again and remove this one.
+ */
+export const AttachmentPatchSchema = v.pipe(
+  v.strictObject({
+    rename: v.optional(v.array(v.strictObject({ id: v.number(), envName: v.string() }))),
+    add: v.optional(
+      v.array(
+        v.strictObject({
+          envName: v.string(),
+          carries: v.picklist(envValueKinds),
+          database: v.optional(v.string()),
+          label: v.optional(v.nullable(SecretNameSchema)),
+        }),
+      ),
+    ),
+    remove: v.optional(v.array(v.number())),
+    addDatabases: v.optional(v.pipe(v.array(DatabaseNameInputSchema), v.maxLength(8))),
+  }),
+  v.check(
+    (patch) => Object.values(patch).some((field) => field !== undefined && field.length > 0),
+    'Give at least one change',
+  ),
+);
+export type AttachmentPatch = v.InferOutput<typeof AttachmentPatchSchema>;
+
+export const EnvNameInputSchema = EnvNameSchema;
+
+/*
+ * One variable of an attachment. preview is what it reads inside a session's sandbox, with the
+ * sandbox port each service usually takes (a launch moves one only when two services want the same
+ * port) and the password shown as •••• inside a URL; the password variable itself has none.
+ * For a session-scoped attachment the database ends with `_s<session>`, shown as `_s…`.
+ */
+export const EnvEntryViewSchema = v.object({
+  id: v.number(),
+  envName: v.string(),
+  carries: v.picklist(envValueKinds),
+  database: v.nullable(v.string()),
+  isDefault: v.boolean(),
+  label: v.nullable(v.string()),
+  preview: v.nullable(v.string()),
+});
+export type EnvEntryView = v.InferOutput<typeof EnvEntryViewSchema>;
+
+export const AttachmentViewSchema = v.object({
+  id: v.number(),
+  projectId: v.number(),
+  projectName: v.string(),
+  service: v.string(),
+  label: v.string(),
+  version: v.string(),
+  isolation: v.picklist(serviceIsolations),
+  scope: v.picklist(attachmentScopes),
+  // the project's user on the instance, hub_p<project id>: not a secret
+  user: v.string(),
+  databases: v.array(v.string()),
+  env: v.array(EnvEntryViewSchema),
+  // what a client library needs to be told (TLS, a protocol version), as sentences
+  notes: v.array(v.string()),
+  instance: ServiceInstanceViewSchema,
+  // the project's sessions that hold the instance now: a removal waits for them
+  sessionsUsing: v.array(v.object({ id: v.string(), name: v.string() })),
+  lastUsedAt: v.nullable(v.string()),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+export type AttachmentView = v.InferOutput<typeof AttachmentViewSchema>;
+
+const RefusalSchema = v.nullable(
+  v.object({ code: v.picklist(servicesErrorCodes), message: v.string() }),
+);
+
+// POST .../service-attachments/preview: what the dialog shows before Attach.
+export const AttachPreviewSchema = v.object({
+  service: v.string(),
+  label: v.string(),
+  version: v.string(),
+  isolation: v.picklist(serviceIsolations),
+  scope: v.picklist(attachmentScopes),
+  user: v.string(),
+  // the caller's other projects on the same shared instance
+  sharedWith: v.array(v.string()),
+  // a refusal of the whole attach (service off, version not allowed, already attached)
+  refusal: RefusalSchema,
+  databases: v.array(v.object({ name: v.string(), refusal: RefusalSchema })),
+  env: v.array(
+    v.object({
+      carries: v.picklist(envValueKinds),
+      envName: v.string(),
+      preview: v.nullable(v.string()),
+      refusal: RefusalSchema,
+    }),
+  ),
+  notes: v.array(v.string()),
+});
+export type AttachPreview = v.InferOutput<typeof AttachPreviewSchema>;
+
+// DELETE /service-attachments/:id: what went, for the confirmation to report.
+export const DetachResultSchema = v.object({
+  id: v.number(),
+  projectId: v.number(),
+  databases: v.array(v.string()),
+  user: v.string(),
+  variables: v.array(v.string()),
+  instanceRemoved: v.boolean(),
+});
+export type DetachResult = v.InferOutput<typeof DetachResultSchema>;
+
+// A variable from a service, as the Secrets page lists it: read-only there (source 'service'), and
+// changed on the project's Credentials tab.
+export const ServiceVariableViewSchema = v.object({
+  source: v.literal('service'),
+  id: v.number(),
+  projectId: v.number(),
+  envName: v.string(),
+  label: v.nullable(v.string()),
+  carries: v.picklist(envValueKinds),
+  database: v.nullable(v.string()),
+  isDefault: v.boolean(),
+  preview: v.nullable(v.string()),
+  attachment: v.object({
+    id: v.number(),
+    service: v.string(),
+    label: v.string(),
+    version: v.string(),
+    scope: v.picklist(attachmentScopes),
+  }),
+  lastUsedAt: v.nullable(v.string()),
+  createdAt: v.string(),
+  updatedAt: v.string(),
+});
+export type ServiceVariableView = v.InferOutput<typeof ServiceVariableViewSchema>;

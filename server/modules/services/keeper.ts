@@ -55,6 +55,8 @@ export interface KeeperOptions {
 export interface Keeper {
   acquire: (instanceId: number, holder: string) => Lease;
   count: (instanceId: number) => number;
+  // who holds the instance's leases, as each acquire named itself, one per lease
+  holders: (instanceId: number) => Array<string>;
   // when the instance's idle timer runs out, in ms since the epoch, or null when none runs
   idleStopAt: (instanceId: number) => number | null;
   // never rejects
@@ -67,11 +69,13 @@ type Timer = ReturnType<typeof setTimeout>;
 
 export const createKeeper = (options: KeeperOptions): Keeper => {
   const { clock, leaseTtlMs } = options;
-  const leases = new Map<string, { instanceId: number; timer: Timer }>();
+  const leases = new Map<string, { instanceId: number; holder: string; timer: Timer }>();
   const idle = new Map<number, { timer: Timer; stopAt: number }>();
-  // per instance, moved on by every timer started or cancelled, so a timer that ran out can tell
-  // whether one came after it
+  // per instance, the generation of the timer being armed or armed now, each a number no other timer
+  // had: a timer started takes the next one and a cancel deletes it, so a timer that ran out can
+  // tell whether one came after it, and an instance with no timer keeps no entry
   const generations = new Map<number, number>();
+  let lastGeneration = 0;
   let closed = false;
   // read through a call: a check after an await must see a close that came during it
   const isClosed = (): boolean => closed;
@@ -79,10 +83,10 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
   const count = (instanceId: number): number =>
     [...leases.values()].filter((lease) => lease.instanceId === instanceId).length;
 
-  const generationOf = (instanceId: number): number => generations.get(instanceId) ?? 0;
+  const generationOf = (instanceId: number): number | undefined => generations.get(instanceId);
 
   const cancelIdle = (instanceId: number): void => {
-    generations.set(instanceId, generationOf(instanceId) + 1);
+    generations.delete(instanceId);
     const found = idle.get(instanceId);
     if (found === undefined) return;
     clock.clearTimeout(found.timer);
@@ -91,8 +95,10 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
 
   const startIdle = async (instanceId: number): Promise<void> => {
     cancelIdle(instanceId);
-    const generation = generationOf(instanceId);
     if (closed || count(instanceId) > 0) return;
+    lastGeneration += 1;
+    const generation = lastGeneration;
+    generations.set(instanceId, generation);
     const minutes = await options.idleMinutes().catch((error: unknown) => {
       console.error(
         `Reading the services idle timeout failed; service instance ${instanceId} stops after the default ${options.defaultMinutes} minutes`,
@@ -102,7 +108,11 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
     });
     // closed, a lease taken, or another timer started or cancelled, while the setting was read
     const moved = generationOf(instanceId) !== generation;
-    if (isClosed() || minutes === 0 || count(instanceId) > 0 || moved) return;
+    if (moved) return;
+    if (isClosed() || minutes === 0 || count(instanceId) > 0) {
+      generations.delete(instanceId);
+      return;
+    }
     const ms = minutes * 60_000;
     const timer = clock.setTimeout(() => {
       idle.delete(instanceId);
@@ -121,7 +131,7 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
       options.onChange(instanceId);
       if (count(instanceId) === 0) options.onLeasesGone(instanceId);
     };
-    leases.set(id, { instanceId, timer: clock.setTimeout(end, leaseTtlMs) });
+    leases.set(id, { instanceId, holder, timer: clock.setTimeout(end, leaseTtlMs) });
     cancelIdle(instanceId);
     options.onChange(instanceId);
     return {
@@ -146,6 +156,10 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
   return {
     acquire,
     count,
+    holders: (instanceId) =>
+      [...leases.values()]
+        .filter((lease) => lease.instanceId === instanceId)
+        .map(({ holder }) => holder),
     idleStopAt: (instanceId) => idle.get(instanceId)?.stopAt ?? null,
     startIdle,
     cancelIdle,
@@ -155,6 +169,7 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
       for (const { timer } of leases.values()) clock.clearTimeout(timer);
       idle.clear();
       leases.clear();
+      generations.clear();
     },
   };
 };

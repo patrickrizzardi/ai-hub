@@ -131,4 +131,17 @@ export const dragonfly: ServiceDefinition = {
     database: '',
     url: `redis://${user}:${password}@${host}:${port}`,
   }),
+
+  // no databases: the instance and its keys are the project's own
+  dropDatabases: async () => Promise.resolve(),
+  listDatabases: async () => Promise.resolve([]),
+  hasDatabases: false,
+  namesCollide: (a, b) => a === b,
+  // the approved mockup's three (ProjectCredentials); the URL carries the user and the password
+  defaultEnv: [
+    { carries: 'url', envName: 'REDIS_URL' },
+    { carries: 'host', envName: 'REDIS_HOST' },
+    { carries: 'port', envName: 'REDIS_PORT' },
+  ],
+  notes: () => ["BullMQ's QueueEvents needs its ioredis connection made with `protocol: 2`."],
 };

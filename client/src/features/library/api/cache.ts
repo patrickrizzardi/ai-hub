@@ -180,7 +180,7 @@ export const swapRole = (client: QueryClient, role: Role): void => {
 /**
  * The kinds other parts of the client own: the sessions page owns session rows, the top bar the
  * plan meters, the Inbox's socket the pushed org chart and the lessons, and the Secrets socket the
- * secrets and the accounts. No page shows the sessions' git worktrees or the services' rows yet.
+ * secrets and the accounts. No page shows the sessions' git worktrees or the services' rows (instances, settings, attachments) yet.
  * The library holds none of them.
  */
 const elsewhereKinds = [
@@ -194,6 +194,9 @@ const elsewhereKinds = [
   'serviceInstance',
   'serviceSettings',
   'services',
+  'serviceAttachment',
+  'serviceAttachmentRemoved',
+  'serviceInstanceRemoved',
 ] as const;
 
 type ElsewhereKind = (typeof elsewhereKinds)[number];

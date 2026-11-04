@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import ServiceInstance from '../../database/models/ServiceInstance';
+import type { Transaction } from 'sequelize';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { publishHubRowUpdated } from '../library/rowUpdated';
 import { idleMinutesSpec } from '../../../shared/validation/Services';
@@ -12,7 +13,7 @@ import { createKeeper, realClock } from './keeper';
 import { createReconcile, RECONCILE_RETRY_MS } from './reconcile';
 import type { Clock, Lease } from './keeper';
 import type { Registry } from './registry';
-import { idleMinutes, startRefusal } from './settings';
+import { idleMinutes, refuseStart } from './settings';
 import { createStart } from './start';
 import type { StartHook } from './start';
 import { isSettled, nextState } from './state';
@@ -105,7 +106,19 @@ export interface Instances {
   stop: (id: number) => Action;
   // stops it and deletes its container and its data; refused while a lease holds it
   wipe: (id: number) => Action;
+  /*
+   * Deletes the instance for good, under its lock: refused while a lease holds it; then its
+   * container and its data go, then, in one transaction, whatever `alongside` deletes (the
+   * attachment that owned it) and its row. Its port is free once this resolves. The daemon's part
+   * comes first, so a daemon that refuses leaves every row as it was, to try again.
+   */
+  remove: (id: number, alongside: (transaction: Transaction) => Promise<void>) => Promise<void>;
   acquireLease: (instanceId: number, holder: string) => Lease;
+  // who holds the instance's leases now, as each acquireLease named itself
+  leaseHolders: (instanceId: number) => Array<string>;
+  // the host the daemon publishes ports on, and the range instance ports are taken from
+  host: string;
+  portRange: { min: number; max: number };
   // where the hub reaches the instance as admin; refused while it has no container
   adminTarget: (id: number) => Promise<AdminTarget>;
   onStarted: (hook: StartHook) => void;
@@ -124,10 +137,13 @@ const rowOf = async (id: number): Promise<ServiceInstance> => {
   return row;
 };
 
-// The work queued on one instance at a time; one that fails does not hold up the next.
-const createLocks = (): (<T>(id: number, work: () => Promise<T>) => Promise<T>) => {
-  const locks = new Map<number, Promise<void>>();
-  return async <T>(id: number, work: () => Promise<T>): Promise<T> => {
+// The work queued on one key (an instance's id) at a time; one that fails does not hold up the next.
+export const createLocks = <K extends number | string = number>(): (<T>(
+  id: K,
+  work: () => Promise<T>,
+) => Promise<T>) => {
+  const locks = new Map<K, Promise<void>>();
+  return async <T>(id: K, work: () => Promise<T>): Promise<T> => {
     const result = (locks.get(id) ?? Promise.resolve()).then(work);
     const settled = (): void => undefined;
     const tail: Promise<void> = result.then(settled, settled).then(() => {
@@ -282,12 +298,16 @@ export const createInstances = (options: InstancesOptions): Instances => {
     work: (began: (view: ServiceInstanceView) => void) => Promise<ServiceInstanceView>,
   ): Action => actionOn(withLock, id, work);
 
+  // stillDue, for the idle timer's stop: checked again once the row is read and before the timer is
+  // cancelled, with nothing awaited between, so a lease taken while the row was read keeps it up
   const stopLocked = async (
     id: number,
     began: (view: ServiceInstanceView) => void,
     remove: boolean,
+    stillDue: () => boolean = () => true,
   ): Promise<ServiceInstanceView> => {
     const row = await rowOf(id);
+    if (!stillDue()) return viewOf(row);
     keeper.cancelIdle(id);
     if (row.state === 'stopped' && !remove) return viewOf(row);
     // a failed instance keeps its failure until its container has really stopped; a stopping one
@@ -312,7 +332,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       // while the stop waited for the lock: a lease taken, a newer idle timer started (a start that
       // finished first arms one of its own), or a stop or a failure
       if (!stillDue() || row.state !== 'running') return viewOf(row);
-      return stopLocked(id, began, false);
+      return stopLocked(id, began, false, stillDue);
     }).done.catch((error: unknown) => {
       console.error(`Stopping idle service instance ${id} failed`, error);
     });
@@ -364,8 +384,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
         'invalid',
       );
     }
-    const refusal = await startRefusal(definition, request.version);
-    if (refusal !== null) throw new ServicesError(refusal, 'conflict');
+    await refuseStart(definition, request.version);
     return viewOf(await allocate({ ...request, service: definition.name }, portRange));
   };
 
@@ -378,6 +397,23 @@ export const createInstances = (options: InstancesOptions): Instances => {
         );
       }
       return stopLocked(id, began, true);
+    });
+
+  const remove: Instances['remove'] = async (id, alongside) =>
+    withLock(id, async () => {
+      if (keeper.count(id) > 0) {
+        throw new ServicesError(
+          'A running session holds this instance; remove it once the session has ended',
+          'conflict',
+        );
+      }
+      await stopLocked(id, () => undefined, true);
+      await sequelize.transaction(async (transaction) => {
+        await alongside(transaction);
+        await ServiceInstance.destroy({ where: { id }, transaction });
+      });
+      keeper.cancelIdle(id);
+      publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceInstanceRemoved', row: { id } });
     });
 
   const adminTarget: Instances['adminTarget'] = async (id) => {
@@ -411,7 +447,11 @@ export const createInstances = (options: InstancesOptions): Instances => {
     start,
     stop,
     wipe,
+    remove,
     acquireLease: keeper.acquire,
+    leaseHolders: keeper.holders,
+    host,
+    portRange,
     adminTarget,
     onStarted: (hook) => {
       hooks.push(hook);

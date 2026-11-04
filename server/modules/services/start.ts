@@ -12,12 +12,12 @@ import {
   withinDeadline,
 } from './containers';
 import type { ContainerState, Daemon } from './daemon';
+import type { RedactionEntry } from '../secrets/redact';
 import type { AdminTarget, ServiceDefinition } from './definition';
-import { ServicesError } from './errors';
 import type { Clock } from './keeper';
 import { imageOf } from './registry';
 import type { Registry } from './registry';
-import { allowedVersionsOf, startRefusal } from './settings';
+import { allowedVersionsOf, refuseStart } from './settings';
 import { ServiceStartError } from './startError';
 import { isSettled } from './state';
 import type { InstanceEvent } from './state';
@@ -42,12 +42,16 @@ import type { InstanceEvent } from './state';
 // What a start hook is given: the instance, its definition, and the admin connection to it, with
 // a signal that aborts when the start runs out of time or the module closes. The start stops
 // waiting for the hook then, so a hook makes no daemon call: nothing it does after the abort may
-// reach the container the start is stopping.
+// reach the container the start is stopping. `redact` adds values to the start's redactor: a hook
+// hands it every password it uses before any statement that holds one runs, so a failure that
+// echoes one (a server's error text) is stored, pushed, answered and logged scrubbed of it, like
+// the admin password.
 export interface StartedInstance {
   instance: ServiceInstanceView;
   definition: ServiceDefinition;
   admin: AdminTarget;
   signal: AbortSignal;
+  redact: (entries: ReadonlyArray<RedactionEntry>) => void;
 }
 
 export type StartHook = (started: StartedInstance) => Promise<void>;
@@ -93,29 +97,41 @@ export const createStart = (
     expired,
   });
 
-  // Each hook in turn, each raced against the signal, which is checked again after each.
+  // Each hook in turn, each raced against the signal, which is checked again after each. What the
+  // hooks hand to `redact` goes into `held`, the start's own list.
   const runHooks = async (
     row: ServiceInstance,
     definition: ServiceDefinition,
     container: ContainerState,
-    signal: AbortSignal,
+    { signal, held }: { signal: AbortSignal; held: Array<RedactionEntry> },
   ): Promise<void> => {
     const admin = adminTargetOf(row, definition, container, deps.host);
+    const redact = (entries: ReadonlyArray<RedactionEntry>): void => {
+      held.push(...entries);
+    };
     for (const hook of deps.hooks) {
       signal.throwIfAborted();
-      await untilAborted(signal, hook({ instance: viewOf(row), definition, admin, signal }));
+      await untilAborted(
+        signal,
+        hook({ instance: viewOf(row), definition, admin, signal, redact }),
+      );
     }
     signal.throwIfAborted();
   };
 
   // Ends a start that threw: the failure stored with the container's last log lines, both
-  // scrubbed of the admin password, the container stopped, and ServiceStartError thrown.
+  // scrubbed of the admin password and of every value the hooks held, the container stopped, and
+  // ServiceStartError thrown.
   const failStart = async (
     row: ServiceInstance,
     definition: ServiceDefinition,
     error: unknown,
+    held: ReadonlyArray<RedactionEntry>,
   ): Promise<never> => {
-    const { reason, lines } = await stopFailed(daemon, definition, containerName(row), error);
+    const { reason, lines } = await stopFailed(daemon, definition, containerName(row), {
+      error,
+      held,
+    });
     await transition(row, 'startFailed', {
       failure: [reason, ...lines].join('\n'),
       startedAt: null,
@@ -144,6 +160,7 @@ export const createStart = (
     row: ServiceInstance,
     definition: ServiceDefinition,
     image: string,
+    held: Array<RedactionEntry>,
   ): Promise<ContainerState> => {
     const name = containerName(row);
     let phase: 'health' | 'hooks' = 'health';
@@ -166,7 +183,7 @@ export const createStart = (
       signal.throwIfAborted();
       const container = await waitHealthy(daemon, name, { clock, pollMs: deps.pollMs, signal });
       phase = 'hooks';
-      await runHooks(row, definition, container, signal);
+      await runHooks(row, definition, container, { signal, held });
       return container;
     });
   };
@@ -180,9 +197,10 @@ export const createStart = (
   ): Promise<ServiceInstanceView> => {
     await transition(row, 'restarted');
     began(viewOf(row));
+    const held: Array<RedactionEntry> = [];
     await withinDeadline(deadline(hooksLate), async (signal) =>
-      runHooks(row, definition, current, signal),
-    ).catch(async (error: unknown) => failStart(row, definition, error));
+      runHooks(row, definition, current, { signal, held }),
+    ).catch(async (error: unknown) => failStart(row, definition, error, held));
     return finishStart(row, current);
   };
 
@@ -195,18 +213,18 @@ export const createStart = (
       // restarted without the hub: what the start hooks made in memory is gone
       return rerunHooks(row, definition, current, began);
     }
-    const refusal = await startRefusal(definition, row.version);
-    if (refusal !== null) throw new ServicesError(refusal, 'conflict');
+    await refuseStart(definition, row.version);
     const image = imageOf(definition, row.version, await allowedVersionsOf(definition));
     // a running row whose container is not up (the daemon lost it), or one left starting or
     // stopping by an action that never finished, counts as stopped
     if (!isSettled(row.state)) await transition(row, 'lost');
     await transition(row, 'start');
     began(viewOf(row));
+    const held: Array<RedactionEntry> = [];
     const container = await daemon
       .ensureImage(image, deps.closing)
-      .then(async () => bringUp(row, definition, image))
-      .catch(async (error: unknown) => failStart(row, definition, error));
+      .then(async () => bringUp(row, definition, image, held))
+      .catch(async (error: unknown) => failStart(row, definition, error, held));
     return finishStart(row, container);
   };
 };

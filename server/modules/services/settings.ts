@@ -1,4 +1,7 @@
+import { QueryTypes } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import * as v from 'valibot';
+import { sequelize } from '../../database/models';
 import ServiceSetting from '../../database/models/ServiceSetting';
 import ServicesSettings from '../../database/models/ServicesSettings';
 import {
@@ -8,8 +11,10 @@ import {
   ServicesPatchSchema,
 } from '../../../shared/validation/Services';
 import type { ServiceSettingsView, ServicesView } from '../../../shared/validation/Services';
+import type { ServicesErrorCode } from '../../../shared/validation/ServiceAttachment';
 import { publishHubRowUpdated } from '../library/rowUpdated';
 import type { ServiceDefinition } from './definition';
+import { ServicesError } from './errors';
 import { registry as catalog } from './registry';
 import type { Registry } from './registry';
 
@@ -126,9 +131,56 @@ export const findServicesView = async (registry: Registry = catalog): Promise<Se
 // The idle timeout in force, in minutes; 0 means an idle instance is never stopped for that.
 export const idleMinutes = async (): Promise<number> => idleView(await hubRow()).value;
 
+const namesOf = (names: ReadonlyArray<string>): string =>
+  names.length <= 1
+    ? (names[0] ?? '')
+    : `${names.slice(0, -1).join(', ')} and ${names.at(-1) ?? ''}`;
+
+/*
+ * The settings guards (docs/services.md, "The catalog and the settings"): a service stays on while
+ * any project attaches it, and a version stays allowed while an attachment uses it, judged on the
+ * values the change would leave in force (a null falls back to the defaults). Refused with the
+ * projects named. Under a share lock on serviceAttachments, held by the caller's transaction until
+ * the change commits, so an attach that commits first is seen here, and one that comes after reads
+ * the changed settings when it checks them again before its own commit (attachments.ts).
+ */
+const refuseInUse = async (
+  definition: ServiceDefinition,
+  next: { enabled: boolean; allowedVersions: ReadonlyArray<string> },
+  transaction: Transaction,
+): Promise<void> => {
+  await sequelize.query('LOCK TABLE "serviceAttachments" IN SHARE MODE', { transaction });
+  const uses = await sequelize.query<{ version: string; project: string }>(
+    `SELECT a."version", p."name" AS "project"
+       FROM "serviceAttachments" a JOIN "projects" p ON p."id" = a."projectId"
+      WHERE a."service" = :service ORDER BY p."name", a."version"`,
+    { type: QueryTypes.SELECT, replacements: { service: definition.name }, transaction },
+  );
+  const projects = (rows: ReadonlyArray<{ project: string }>): string =>
+    namesOf([...new Set(rows.map(({ project }) => project))]);
+  if (!next.enabled && uses.length > 0) {
+    throw new ServicesError(
+      `${definition.label} cannot be switched off while ${projects(uses)} ${uses.length === 1 ? 'attaches' : 'attach'} it. Remove those attachments first.`,
+      'conflict',
+      'serviceInUse',
+    );
+  }
+  const dropped = uses.filter(({ version }) => !next.allowedVersions.includes(version));
+  if (dropped.length > 0) {
+    const versions = [...new Set(dropped.map(({ version }) => version))];
+    throw new ServicesError(
+      `${definition.label} ${namesOf(versions)} cannot leave the allowed versions while ${projects(dropped)} ${dropped.length === 1 ? 'uses' : 'use'} ${versions.length === 1 ? 'it' : 'them'}. Remove those attachments first.`,
+      'conflict',
+      'versionInUse',
+    );
+  }
+};
+
 /*
  * Stores the fields the input names for one service (null clears one) and returns its settings.
- * Invalid input throws ValiError (400) and writes nothing; an empty input writes nothing.
+ * Invalid input throws ValiError (400) and writes nothing; an empty input writes nothing. A change
+ * that would switch off a service a project attaches, or drop a version one uses, is refused with a
+ * ServicesError conflict (serviceInUse, versionInUse) and writes nothing.
  */
 export const updateServiceSettings = async (
   name: string,
@@ -142,10 +194,24 @@ export const updateServiceSettings = async (
     ...(patch.allowedVersions === undefined ? {} : { allowedVersions: patch.allowedVersions }),
   };
   if (Object.keys(changes).length === 0) return findServiceSettings(name, registry);
-  const [row] = await ServiceSetting.upsert(
-    { service: definition.name, ...changes, updatedAt: new Date() },
-    { returning: true },
-  );
+  const row = await sequelize.transaction(async (transaction) => {
+    const current = await ServiceSetting.findByPk(definition.name, { transaction });
+    const enabled = changes.enabled === undefined ? (current?.enabled ?? null) : changes.enabled;
+    const versions =
+      changes.allowedVersions === undefined
+        ? (current?.allowedVersions ?? null)
+        : changes.allowedVersions;
+    const next = {
+      enabled: enabled ?? false,
+      allowedVersions: versions ?? [...definition.defaultVersions],
+    };
+    await refuseInUse(definition, next, transaction);
+    const [stored] = await ServiceSetting.upsert(
+      { service: definition.name, ...changes, updatedAt: new Date() },
+      { returning: true, transaction },
+    );
+    return stored;
+  });
   const view = settingView(definition, row);
   publishHubRowUpdated({ type: 'rowUpdated', kind: 'serviceSettings', row: view });
   return view;
@@ -167,19 +233,47 @@ export const updateServicesSettings = async (
   return view;
 };
 
+export interface Refusal {
+  code: ServicesErrorCode;
+  message: string;
+}
+
 // Whether the service may start this version now, with the reason when not.
 export const startRefusal = async (
   definition: ServiceDefinition,
   version: string,
-): Promise<string | null> => {
-  const view = settingView(definition, await ServiceSetting.findByPk(definition.name));
+  transaction?: Transaction,
+): Promise<Refusal | null> => {
+  const view = settingView(
+    definition,
+    await ServiceSetting.findByPk(
+      definition.name,
+      transaction === undefined ? {} : { transaction },
+    ),
+  );
   if (!view.enabled.value) {
-    return `${definition.label} is switched off in Settings > Services`;
+    return {
+      code: 'serviceDisabled',
+      message: `${definition.label} is switched off in Settings > Services`,
+    };
   }
   if (!view.allowedVersions.value.includes(version)) {
-    return `${definition.label} ${version} is not an allowed version; allow it in Settings > Services`;
+    return {
+      code: 'versionNotAllowed',
+      message: `${definition.label} ${version} is not an allowed version; allow it in Settings > Services`,
+    };
   }
   return null;
+};
+
+// startRefusal, thrown as the ServicesError conflict a route answers 409 with.
+export const refuseStart = async (
+  definition: ServiceDefinition,
+  version: string,
+  transaction?: Transaction,
+): Promise<void> => {
+  const refusal = await startRefusal(definition, version, transaction);
+  if (refusal !== null) throw new ServicesError(refusal.message, 'conflict', refusal.code);
 };
 
 // The versions allowed now.

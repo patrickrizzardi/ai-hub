@@ -6,7 +6,7 @@ export class ServiceStartError extends ServicesError {
   readonly logLines: ReadonlyArray<string>;
 
   constructor(message: string, logLines: ReadonlyArray<string>) {
-    super(message, 'conflict');
+    super(message, 'conflict', 'startFailed');
     this.logLines = logLines;
   }
 }

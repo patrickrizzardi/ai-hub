@@ -1,4 +1,5 @@
 import type { HealthcheckConfig } from './daemon';
+import type { EnvValueKind } from '../../../shared/validation/ServiceAttachment';
 import type { ServiceIsolation } from '../../../shared/validation/Services';
 
 /*
@@ -59,6 +60,22 @@ export interface ProvisionReport {
   databasesCreated: ReadonlyArray<string>;
 }
 
+// A variable an attachment is made with: its default name and the value it carries.
+export interface DefaultEnvEntry {
+  carries: EnvValueKind;
+  envName: string;
+}
+
+// The six variables a service with databases gets by default (docs/services.md).
+export const DATABASE_ENV: ReadonlyArray<DefaultEnvEntry> = [
+  { carries: 'host', envName: 'DB_HOST' },
+  { carries: 'port', envName: 'DB_PORT' },
+  { carries: 'user', envName: 'DB_USER' },
+  { carries: 'password', envName: 'DB_PASSWORD' },
+  { carries: 'database', envName: 'DB_NAME' },
+  { carries: 'url', envName: 'DATABASE_URL' },
+];
+
 export interface ServiceDefinition {
   // the catalog key, stored in serviceSettings and serviceInstances: lowercase, no spaces
   name: string;
@@ -97,6 +114,19 @@ export interface ServiceDefinition {
     address: { host: string; port: number; version: string },
     grant: Pick<ProjectGrant, 'user' | 'password'> & { database: string },
   ) => ExposedValues;
+  // whether a project names databases on it (Dragonfly has none to name)
+  hasDatabases: boolean;
+  // whether two database names on one instance overlap, so one grant or drop would reach the other
+  namesCollide: (a: string, b: string) => boolean;
+  // every database the server holds, system ones included: what a shared server already has
+  listDatabases: (admin: AdminTarget) => Promise<Array<string>>;
+  // drops these databases of the user (a session's copies) and their scratch databases, never one
+  // of `reserved`; the user stays. Missing ones are skipped.
+  dropDatabases: (admin: AdminTarget, grant: Omit<ProjectGrant, 'password'>) => Promise<void>;
+  // the variables an attachment gets by default, in the order the dialog lists them
+  defaultEnv: ReadonlyArray<DefaultEnvEntry>;
+  // what a client library must be told to connect to this version, as sentences
+  notes: (version: string) => Array<string>;
 }
 
 // A password of 24 random bytes, base64url: safe in a URL, an environment variable and SQL quotes.
