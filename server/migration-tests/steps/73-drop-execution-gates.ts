@@ -14,7 +14,9 @@ import type { Step } from '../step';
  * what that database holds, and fails until the counts below are what it reports.
  */
 
-const LOST = { taskChecks: 2, checkRuns: 1 } as const;
+// The live hub held no checks or runs when 73 was written (read 2026-11-04), so no row is lost
+// and the step declares the dropped tables by name only.
+const LOST = { taskChecks: 0, checkRuns: 0 } as const;
 
 const fixture = { user: 0, card: 0, session: '', plan: 0 };
 
@@ -38,13 +40,6 @@ const TASK_COLUMNS = ['highRisk', 'highRiskReason', 'backbrief'];
 const BUDGET_COLUMNS = ['budgetMinutes', 'budgetCostUsd'];
 
 const step: Step = {
-  rowLoss: {
-    taskChecks: {
-      rows: LOST.taskChecks,
-      reason: 'acceptance checks are text on the card now; nothing stores or runs them',
-    },
-    checkRuns: { rows: LOST.checkRuns, reason: 'the hub no longer runs acceptance checks' },
-  },
   declares: {
     tables: {
       taskChecks: 'acceptance checks are text on the card now; nothing stores or runs them',
