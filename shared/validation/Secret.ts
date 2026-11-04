@@ -83,8 +83,9 @@ export const TokenValueSchema = v.pipe(SecretValueSchema, v.trim());
  *    (the loader's LD_, GCONV_PATH, GLIBC_TUNABLES, LOCPATH, MALLOC_): bwrap starts outside the
  *    sandbox with the agent's environment, so one of these would run code or bend it there;
  *  - they decide where the CLI sends its requests or which certificates it trusts (ANTHROPIC_,
- *    the proxies, the certificate files): the CLI holds the account's token, so one of these
- *    could send it somewhere else;
+ *    the certificate files): the CLI holds the account's token, so one of these could send it
+ *    somewhere else; the proxy variables, in both cases, are the sandbox's way out, set by its
+ *    relay (modules/sandbox/relay.ts) over anything given;
  *  - they are the hub's own configuration (compose.yml, models/index.ts).
  * Matched exactly, and by prefix for the families that belong to a runtime or to the hub.
  */
@@ -109,6 +110,10 @@ export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'HTTPS_PROXY',
   'ALL_PROXY',
   'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'no_proxy',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
   'SECRETS_ENCRYPTION_KEY',
