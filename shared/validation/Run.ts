@@ -18,6 +18,10 @@ import { queryNumber } from './queryNumber';
  *                   interrupted  an interrupt stopped it to start the next run
  *                   stalled      the hub's stall watchdog stopped it
  *  - error          for a failed run only: a short message safe to show, never internals
+ *  - errorKind      for a failed or stalled run: which class of failure it was (runErrorKinds), null
+ *                   on every other run and on a failed run recorded before migration 72. The real
+ *                   error is logged by the hub (execute.ts) and never stored; `error` holds the
+ *                   classifier's short reason (modules/claude/runError.ts).
  *  - reply          the agent's closing reply (its last answer block), what a wait or a wake-up
  *                   reports; empty when it wrote none, null while open. Cut to REPLY_MAX_LENGTH
  *                   characters, with replyTruncated true when it was cut.
@@ -28,6 +32,40 @@ export const runOutcomes = ['finished', 'failed', 'stopped', 'interrupted', 'sta
 export const RunOutcomeSchema = v.picklist(runOutcomes);
 
 export type RunOutcome = v.InferOutput<typeof RunOutcomeSchema>;
+
+/*
+ * Why a run failed, as the hub classifies it (modules/claude/runError.ts):
+ *   overloaded        the API answered "overloaded" (529)
+ *   rate_limit        the API rate limit or the plan's usage limit stopped it
+ *   auth              the API refused the account's credentials
+ *   context_overflow  the conversation no longer fits the model's context window
+ *   max_turns         the run hit its turn limit
+ *   api_error         any other error the API or the model returned
+ *   tool_error        the model's tool calls kept failing
+ *   crash             the agent process exited or was killed
+ *   restart           the hub restarted while the run was going
+ *   stall             the hub's stall watchdog stopped it
+ *   no_result         the agent's stream ended without a result
+ *   unknown           anything else
+ */
+export const runErrorKinds = [
+  'overloaded',
+  'rate_limit',
+  'auth',
+  'context_overflow',
+  'max_turns',
+  'api_error',
+  'tool_error',
+  'crash',
+  'restart',
+  'stall',
+  'no_result',
+  'unknown',
+] as const;
+
+export const RunErrorKindSchema = v.picklist(runErrorKinds);
+
+export type RunErrorKind = v.InferOutput<typeof RunErrorKindSchema>;
 
 export const REPLY_MAX_LENGTH = 32_000;
 
@@ -40,6 +78,7 @@ export const RunSchema = v.object({
   endedAt: v.nullable(v.date()),
   outcome: v.nullable(RunOutcomeSchema),
   error: v.nullable(v.string()),
+  errorKind: v.nullable(RunErrorKindSchema),
   reply: v.nullable(v.pipe(v.string(), v.maxLength(REPLY_MAX_LENGTH))),
   replyTruncated: v.boolean(),
 });
@@ -48,7 +87,7 @@ export type RunAttributes = v.InferOutput<typeof RunSchema>;
 
 export type RunCreationAttributes = Optional<
   RunAttributes,
-  'id' | 'endedAt' | 'outcome' | 'error' | 'reply' | 'replyTruncated'
+  'id' | 'endedAt' | 'outcome' | 'error' | 'errorKind' | 'reply' | 'replyTruncated'
 >;
 
 /*

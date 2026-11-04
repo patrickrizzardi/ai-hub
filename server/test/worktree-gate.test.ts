@@ -44,6 +44,7 @@ const runner: typeof startTurn = (prompt, session) => {
       resultUuid: crypto.randomUUID(),
       isError: false,
       terminalReason: null,
+      failure: null,
       turnUsd: 0,
       totalUsd: 0,
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

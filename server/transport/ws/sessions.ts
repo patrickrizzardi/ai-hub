@@ -3,7 +3,7 @@ import type { YinzerFlow } from 'yinzerflow';
 import { ClientMessageSchema } from '../../../shared/validation/Socket';
 import type { ClientMessage, ServerMessage } from '../../../shared/validation/Socket';
 import type { SessionEvent } from '../../../shared/validation/SessionEvent';
-import { TurnError } from '../../modules/claude/execute';
+import { TurnError } from '../../modules/claude/runError';
 import { LibraryError } from '../../modules/library/errors';
 import { cancelTurn, dispatch } from '../../modules/sessions/dispatch';
 import type { Sent } from '../../modules/sessions/dispatch';

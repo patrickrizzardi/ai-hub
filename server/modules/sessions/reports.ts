@@ -122,11 +122,12 @@ const contextOf = (last: TurnEnded): AgentReport['context'] => {
 const reportOf = (sessionId: string, { runs, tokens }: Work, runMs: number): AgentReport | null => {
   const last = runs.at(-1);
   if (last === undefined) return null;
-  const { outcome, error, reply } = endingOf(last);
+  const { outcome, error, errorKind, reply } = endingOf(last);
   return {
     sessionId,
     ended: outcome,
     error,
+    errorKind,
     interruptions: runs.slice(0, -1).filter(cutShort).length,
     reply,
     runMs,

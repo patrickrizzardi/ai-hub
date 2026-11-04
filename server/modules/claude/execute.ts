@@ -30,13 +30,14 @@ import { redactingStore, turnAccount, turnEnvironment } from './turnAccess';
 import type { TurnAccess } from './turnAccess';
 import type { ProjectSettings } from './settings';
 import { createTurnControl } from './turnControl';
-import { publicMessage, TurnError } from './turnError';
 import type { TurnControl } from './turnControl';
 import { createTurnInput } from './turnInput';
 import type { TurnInput } from './turnInput';
 import { createContextTracker, contextEvent, contextWindow } from './contextTracker';
 import type { ContextTracker } from './contextTracker';
 import { notePlanLimits } from './planLimits';
+import { classifyRunError, TurnError } from './runError';
+import type { RunFailure } from './runError';
 import { createRunWatch } from './runWatch';
 import type { RunWatch, RunWatchActions } from './runWatch';
 import { createModelWatch, stallNotice } from './turnNotice';
@@ -53,9 +54,6 @@ import { modelFamily, trackUsage } from './usage';
 import { addResult } from './runOutcome';
 import type { Outcome } from './runOutcome';
 import type { TurnTokens, UsageTracker } from './usage';
-
-// the failure a turn shows as written, and the text any other failure is shown as (turnError.ts)
-export { publicMessage, TurnError } from './turnError';
 
 /*
  * SessionRef: which conversation a call belongs to, and whose. `id` is a uuid the caller mints for
@@ -124,6 +122,9 @@ export interface TurnResult {
   resultUuid: string;
   // a cancelled turn is not an error; any errored result of the run makes it one
   isError: boolean;
+  // why the run ended in error, classified from its errored result (runError.ts); null when
+  // isError is false
+  failure: RunFailure | null;
   // true when the turn was stopped by cancel() (or by a client that went away)
   cancelled: boolean;
   // the SDK's reason for ending the turn (the errored result's, else the last's); null when none
@@ -224,6 +225,7 @@ interface HubNudge {
 // Everything the stream loop needs to know about one running turn.
 interface TurnRun {
   session: LiveSession;
+  runId: string;
   max: number;
   emit: Emit;
   stream: BlockStream;
@@ -327,10 +329,21 @@ const finishTurn = async (
   // a stall the turn wound down from on its own; one it finished before the stop landed is no stall
   const stalled = run.stalled() && cancelled;
   if (stalled) emit(stallNotice());
+  const failed = !cancelled && errored !== null;
+  if (failed) {
+    // The agent's own error text is kept here and nowhere else (see the catch in startTurn).
+    console.error(`Session ${session.id}: run ${run.runId} ended with an error result`, {
+      subtype: errored.subtype,
+      terminalReason: errored.terminal_reason,
+      errors: errored.subtype === 'success' ? errored.result : errored.errors,
+      apiErrorStatus: errored.subtype === 'success' ? errored.api_error_status : undefined,
+    });
+  }
   return {
     blocks: run.stream.blocks,
     resultUuid: last.uuid,
-    isError: !cancelled && errored !== null,
+    isError: failed,
+    failure: failed ? classifyRunError({ result: errored }) : null,
     cancelled,
     terminalReason: (cancelled ? last : (errored ?? last)).terminal_reason ?? null,
     turnUsd: usd(turnMicros),
@@ -416,7 +429,7 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
   }
   const { outcome } = results;
   if (outcome === null) {
-    throw new TurnError('The query ended without a result message');
+    throw new TurnError('The query ended without a result message', { kind: 'no_result' });
   }
   settle();
   // a drain the abort cut off ends with no result of its own, and was still stopped
@@ -437,7 +450,7 @@ const claimSession = async (session: LiveSession): Promise<Session> => {
     where: { id: session.id },
     defaults: { id: session.id, userId: session.userId, accountId: session.accountId },
   });
-  if (row.userId !== session.userId) throw new TurnError('No such session');
+  if (row.userId !== session.userId) throw new TurnError('No such session', { kind: 'unknown' });
   if (row.accountId !== session.accountId) {
     await row.update({ accountId: session.accountId }, { silent: true });
   }
@@ -538,7 +551,7 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * push a nudge into it, which is the hub's message and never reported as a delivered one (the
  * nudge event goes out when the model begins it), and stops it
  * through cancel() when it stalls: a turnNotice of kind stalled then goes out before turnEnd, or,
- * when the stalled agent had to be killed, before an error, and done rejects with a TurnError marked stalled.
+ * when the stalled agent had to be killed, before an error, and done rejects with a TurnError of kind stall.
  *
  * Every turn ends with exactly one terminal event, turnEnd or error. A failure emits error, with
  * a message that is safe to show, and rejects done. A throwing emit means the client is gone: the
@@ -652,6 +665,7 @@ export const startTurn = (
       stream = createBlockStream(emit, redactor);
       const result = await consume(response, {
         session: live,
+        runId,
         max,
         emit,
         stream,
@@ -687,15 +701,18 @@ export const startTurn = (
       turnEndSent = true;
       return result;
     } catch (e) {
+      // The one place the real error is kept: it can carry SQL and file paths, so it goes to the log
+      // and never to a client or an agent, which read the classified detail instead (runError.ts).
+      console.error(`Session ${session.id}: run ${runId} failed`, e);
       // a block the failure cut off sends what its redaction held, before the terminal event
       if (!turnEndSent) stream?.close();
       // a stalled turn that had to be killed ends here, with no result
       if (stalled && !turnEndSent) {
         emit(stallNotice());
         emit({ type: 'error', message: STALLED_MESSAGE });
-        throw new TurnError(STALLED_MESSAGE, { cause: e, stalled: true });
+        throw new TurnError(STALLED_MESSAGE, { cause: e, kind: 'stall' });
       }
-      if (!turnEndSent) emit({ type: 'error', message: publicMessage(e) });
+      if (!turnEndSent) emit({ type: 'error', message: classifyRunError({ thrown: e }).detail });
       throw e;
     } finally {
       watch?.stop();

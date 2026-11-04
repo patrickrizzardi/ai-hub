@@ -1,5 +1,7 @@
 # Services
 
+<!-- cspell:words CGNAT innodb keyctl -->
+
 Reader: an engineer building or changing the Services feature, and the one who maintains it later.
 
 Services are the databases and caches the hub runs for its sandboxed agents so a project's tests and
@@ -110,14 +112,27 @@ allowed service gets one raw relay: a listener on a fixed `127.0.0.1:<port>` in 
 the hub forwards to that service. The hub dials the service by a name it resolves on each
 connection, so a changed container address is harmless.
 
-- The proxy resolves names itself, checks the resolved address against the private, loopback,
-  link-local, CGNAT and unique-local ranges and refuses them, then connects to the checked address.
+- The proxy (`server/modules/sandbox/egress.ts`) listens on `127.0.0.1:3128` inside the sandbox.
+  It takes CONNECT for HTTPS and absolute-form requests for plain HTTP, one request per upstream
+  connection, and refuses anything else.
+- It accepts only a fully qualified host name: a literal address in any spelling, a single-label
+  name (a compose service's) and a localhost name are refused before anything is resolved.
+- It resolves the name itself and refuses the request unless every address is public
+  (`server/modules/sandbox/policy.ts` lists the refused ranges, the container's own addresses and
+  gateways among them), then connects to the address it checked, so rebinding the name gains
+  nothing. A refusal answers 403 with its reason and is logged in the hub with the host and port.
+- Each launch is bounded: 256 open connections, a connect deadline, and an idle limit on proxied
+  connections. A service pipe has no idle limit, since a database pool sits idle by design.
+- The services a launch may reach are an input to the confinement (`services` on `confinedSpawn`),
+  each a sandbox port from 1024 up, never 3128, and a target host and port the hub dials.
 - The agent cannot reach the hub's HTTP API, the compose Postgres and Dragonfly, the host's
   listeners or the cloud metadata address. It can reach public hosts over HTTP and HTTPS, and the
   service ports the hub opened for this launch.
 - A tool that ignores the proxy variables has no network, and there is no DNS inside the sandbox.
   `ssh` remotes stop working.
-- The proxy variables are reserved names a project secret cannot set.
+- The proxy variables are reserved names a project secret cannot set, and the relay sets them over
+  anything in the agent's environment. The relay starts outside the project directory with Bun's
+  `.env` and `bunfig.toml` loading off, so a repository's own files cannot reach its environment.
 - The sandbox's old shared-network mode is removed, so no code path returns to the hub's network.
 - The agent can still send a project secret to any public host over HTTPS. Closing that takes a
   domain allow-list in the proxy, which is one function.

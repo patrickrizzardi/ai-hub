@@ -1,5 +1,6 @@
 import type { UUID } from 'node:crypto';
-import { publicMessage, TurnError } from '../claude/execute';
+import { classifyRunError } from '../claude/runError';
+import type { RunFailure } from '../claude/runError';
 import { forgetSender, noteSender, takeSender } from '../claude/sessionStore';
 import type { Turn, TurnPrompt, TurnResult } from '../claude/execute';
 import { sessionIdle, sessionRunning } from './liveAgents';
@@ -91,12 +92,12 @@ export interface Owned {
   agentId: number;
 }
 
-// One turn's end. result is null when the turn failed, with the reason that is safe to show.
+// One turn's end. result is null when the turn failed, with the kind and the reason safe to show.
 export interface TurnEnded {
   sessionId: string;
   userId: number;
   result: TurnResult | null;
-  failure: string | null;
+  failure: RunFailure | null;
   // stopped by an interrupt (stopTurn) rather than by a plain cancel
   interrupted: boolean;
   // stopped by the hub's stall watchdog (claude/runWatch.ts), whether it wound down or was killed
@@ -392,11 +393,9 @@ const register = (
     (error: unknown) => {
       settle();
       for (const id of noted) forgetSender(id);
-      ended(
-        // the same text the run's error event carried
-        { result: null, failure: publicMessage(error) },
-        error instanceof TurnError && error.stalled,
-      );
+      // the same detail the run's error event carried
+      const failure = classifyRunError({ thrown: error });
+      ended({ result: null, failure }, failure.kind === 'stall');
     },
   );
 };

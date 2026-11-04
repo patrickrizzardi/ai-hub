@@ -3,6 +3,7 @@ import { sequelize } from '.';
 import type {
   RunAttributes,
   RunCreationAttributes,
+  RunErrorKind,
   RunOutcome,
 } from '../../../shared/validation/Run';
 
@@ -20,6 +21,7 @@ export default class Run
   declare readonly endedAt: Date | null;
   declare readonly outcome: RunOutcome | null;
   declare readonly error: string | null;
+  declare readonly errorKind: RunErrorKind | null;
   declare readonly reply: string | null;
   declare readonly replyTruncated: boolean;
 }
@@ -35,6 +37,7 @@ Run.init(
     endedAt: { type: DataTypes.DATE, allowNull: true },
     outcome: { type: DataTypes.TEXT, allowNull: true },
     error: { type: DataTypes.TEXT, allowNull: true },
+    errorKind: { type: DataTypes.TEXT, allowNull: true },
     reply: { type: DataTypes.TEXT, allowNull: true },
     replyTruncated: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
   },

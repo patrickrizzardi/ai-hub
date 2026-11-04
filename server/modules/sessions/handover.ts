@@ -293,6 +293,7 @@ export const takeBackSession = async (userId: number, sessionId: string): Promis
       interruptions: 0,
       reply: TAKEN_BACK_REPLY,
       error: null,
+      errorKind: null,
       runMs: 0,
       tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       backBrief: false,
