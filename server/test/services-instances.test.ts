@@ -52,8 +52,9 @@ const made: Array<Instances> = [];
 
 // A clock whose timers run only when the test moves it forward, each at its own time: the clock
 // reads a timer's own moment while it runs, and a timer one sets that falls due in the same move
-// runs too.
-const fakeClock = (): Clock & { advance: (ms: number) => void } => {
+// runs too. `lateFirst` runs the due timers latest first, standing for timers delivered out of
+// order after the event loop stalled.
+const fakeClock = (): Clock & { advance: (ms: number, order?: { lateFirst: boolean }) => void } => {
   let now = 0;
   const timers = new Map<number, { at: number; run: () => void }>();
   let next = 1;
@@ -67,12 +68,13 @@ const fakeClock = (): Clock & { advance: (ms: number) => void } => {
     clearTimeout: (handle) => {
       timers.delete(handle as unknown as number);
     },
-    advance: (ms) => {
+    advance: (ms, order = { lateFirst: false }) => {
       const end = now + ms;
+      const sign = order.lateFirst ? -1 : 1;
       for (;;) {
         const [due] = [...timers]
           .filter(([, timer]) => timer.at <= end)
-          .sort((a, b) => a[1].at - b[1].at || a[0] - b[0]);
+          .sort((a, b) => sign * (a[1].at - b[1].at) || a[0] - b[0]);
         if (due === undefined) break;
         timers.delete(due[0]);
         now = Math.max(now, due[1].at);
@@ -695,6 +697,38 @@ describe('stops, leases, the idle timer, wipe and reconcile', () => {
     );
     expect(stopped.state).toBe('stopped');
     expect(onlyContainer().status).toBe('exited');
+  });
+
+  // High tier (a lease held through a long wait). Bug caught: a launch's lease beaten only once its
+  // start returns, so a start longer than the lease's 90 s (an image pull) lets it expire and the
+  // idle timer stop the database under the agent; and a lease found expired at a beat left expired
+  // for the rest of the run instead of taken again.
+  test('held leases outlive a long wait, and one found expired is taken again', async () => {
+    const clock = fakeClock();
+    const instances = make({ clock });
+    const instance = await instances.findOrCreate(postgres18());
+    await instances.ensureRunning(instance.id);
+    const held = instances.holdLeases([instance.id], 'project:1:session:a');
+    clock.advance(200_000);
+    expect([
+      instances.leaseHolders(instance.id),
+      (await instances.find(instance.id)).idleStopAt,
+    ]).toEqual([['project:1:session:a'], null]);
+    const warned = spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      // the expiry runs before the beat that was due first
+      clock.advance(200_000, { lateFirst: true });
+      await instances.find(instance.id);
+      expect([
+        instances.leaseHolders(instance.id),
+        (await instances.find(instance.id)).idleStopAt,
+        warned.mock.calls.length > 0,
+      ]).toEqual([['project:1:session:a'], null, true]);
+    } finally {
+      warned.mockRestore();
+    }
+    held.release();
+    expect(instances.leaseHolders(instance.id)).toEqual([]);
   });
 
   // High tier (the idle timer against a start). Bug caught: an idle timer that ran out while a start

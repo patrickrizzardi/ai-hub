@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { setEnv } from './envVars';
 import { createFakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -18,10 +19,11 @@ let fake: FakeDaemon;
 let owner: number;
 let other: number;
 let socket: SocketClient;
+let restoreEnv = (): void => undefined;
 
 beforeAll(async () => {
   fake = await startFakeDaemon();
-  Bun.env['SERVICES_SOCKET'] = fake.socket;
+  restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket });
   h = await startHarness();
   const { useServiceCatalog } = await import('../modules/services/services');
   useServiceCatalog(createFakeServers().registry);
@@ -40,6 +42,7 @@ afterAll(async () => {
   serviceInstances().close();
   await h.stop();
   await fake.stop();
+  restoreEnv();
 });
 
 describe('attaching through the routes', () => {
@@ -110,7 +113,15 @@ describe('attaching through the routes', () => {
       add: [{ envName: 'TEST_DATABASE_URL', carries: 'url', label: 'Test database' }],
     });
     expect(edited.status).toBe(200);
-    expect(edited.json.env.map((row: { envName: string }) => row.envName)).toContain('PGHOST');
+    expect(edited.json.env.map((row: { envName: string }) => row.envName)).toEqual([
+      'PGHOST',
+      'DB_PORT',
+      'DB_USER',
+      'DB_PASSWORD',
+      'DB_NAME',
+      'DATABASE_URL',
+      'TEST_DATABASE_URL',
+    ]);
     expect(
       (await h.api(other, 'GET', `/api/v1/projects/${project}/service-attachments`)).status,
     ).toBe(404);
@@ -155,6 +166,31 @@ describe('the variables on the Secrets page', () => {
       value: 'redis://x',
     });
     expect(taken.status).toBe(409);
+  });
+
+  // High tier (the generated password stays the attachment's). Bug caught: the typed-secret routes
+  // renaming, replacing or deleting a service secret by its id, leaving an attachment whose user
+  // logs in with a password the hub no longer holds.
+  test("refuses the typed-secret routes on an attachment's password", async () => {
+    const project = await h.newProject(owner, 'Ledgers');
+    const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
+      service: 'dragonfly',
+    });
+    expect(made.status).toBe(201);
+    const { default: Secret } = await import('../database/models/Secret');
+    const secret = await Secret.findOne({ where: { projectId: project, kind: 'service' } });
+    const id = secret?.id ?? 0;
+    const renamed = await h.api(owner, 'PATCH', `/api/v1/secrets/${id}`, { name: 'Mine now' });
+    const replaced = await h.api(owner, 'PATCH', `/api/v1/secrets/${id}`, { value: 'v-12345678' });
+    const deleted = await h.api(owner, 'DELETE', `/api/v1/secrets/${id}`);
+    expect([renamed.status, renamed.json.error, replaced.status, deleted.status]).toEqual([
+      400,
+      "A service's password is made by the hub and belongs to its attachment: it cannot be renamed, replaced or deleted here. Remove the attachment on the project's Credentials tab instead.",
+      400,
+      409,
+    ]);
+    expect(deleted.json.error).toContain('logs in with it. Remove the attachment instead.');
+    expect((await Secret.findByPk(id))?.name).toBe(secret?.name);
   });
 });
 

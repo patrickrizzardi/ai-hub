@@ -188,6 +188,53 @@ describe('attaching', () => {
     ]).toEqual([0, 1, 0, []]);
   });
 
+  // High tier (all or nothing, on the server). Bug caught: a failed attach that leaves its user or
+  // its databases on a shared server (a password nobody holds, a database the next attach is
+  // refused as a leftover), whether the service refused a grant after making the user, or the rows
+  // failed to write after the provision succeeded.
+  test.each([
+    ['the service refuses after making the user', 'provision'],
+    ['the rows fail after the provision', 'rows'],
+  ] as const)('a failed attach leaves nothing on the server: %s', async (_name, how) => {
+    const w = world();
+    const blogs = await w.attachments.attach(user, blog, {
+      service: 'mysql',
+      databases: ['blog'],
+      env: {
+        host: 'B_HOST',
+        port: 'B_PORT',
+        user: 'B_USER',
+        password: 'B_PW',
+        database: 'B_DB',
+        url: 'B_URL',
+      },
+    });
+    const server = w.servers.at(blogs.instance.port);
+    if (how === 'provision') {
+      w.servers.failNext.message = 'GRANT refused';
+      w.servers.failNext.after = true;
+    } else {
+      // a typed secret takes one of the variable names between the provision and the rows
+      w.servers.afterProvision.run = async () => {
+        await m.store.createSecret(user, {
+          kind: 'project',
+          projectId: shop,
+          envName: 'DB_HOST',
+          name: 'Taken meanwhile',
+          value: 'typed-value-123',
+        });
+      };
+    }
+    const code = await codeOf(
+      w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] }),
+    );
+    expect([code, [...server.users.keys()], [...server.databases].sort()]).toEqual([
+      how === 'provision' ? 'provisionFailed' : 'envNameSecret',
+      [`hub_p${blog}`],
+      ['blog', 'mysql', 'sys'],
+    ]);
+  });
+
   // High tier (the refusals the AttachErrors board shows, each with its own code). Bug caught: an
   // attach accepted on a switched-off service or a version not allowed, twice for one project, with
   // a name the service refuses, with a name that overlaps another project's on the shared server
@@ -323,7 +370,8 @@ describe('attaching', () => {
 describe('the start hook', () => {
   // High tier (re-provisioning). Bug caught: a wiped volume coming back with no user or databases,
   // a Dragonfly restart the hub did not make leaving the project's ACL user gone (it lives in memory
-  // only), or a hook failure whose stored reason, push or thrown text holds a project's password.
+  // only), a hook failure whose stored reason or log line holds a project's password, or a failed
+  // attachment the next launch does not try again.
   test('makes users and databases again after a wipe and a restart, and scrubs its errors', async () => {
     const w = world();
     const pg = await w.attachments.attach(user, shop, { service: 'postgres' });
@@ -353,15 +401,153 @@ describe('the start hook', () => {
     try {
       restart();
       w.servers.failNext.message = 'ACL SETUSER hub_p1 on >$PASSWORD: refused';
-      const failed = await errorOf(w.instances.ensureRunning(df.instance.id));
-      const row = await m.Instance.findByPk(df.instance.id);
-      for (const text of [failed.message, row?.failure ?? '', ...logged]) {
-        expect(text).not.toContain(password);
-      }
-      expect(row?.failure).toContain('[secret: Dragonfly 1.38.0 password]');
+      // the instance runs; the attachment that could not be made carries why
+      expect((await w.instances.ensureRunning(df.instance.id)).state).toBe('running');
+      const failure = (await m.Attachment.findByPk(df.id))?.failure ?? '';
+      for (const text of [failure, ...logged]) expect(text).not.toContain(password);
+      expect(failure).toContain('[secret: Dragonfly password]');
+      // the next launch tries it again, and it is made
+      const env = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+      env.release();
+      expect([
+        (await m.Attachment.findByPk(df.id))?.failure,
+        w.servers.at(df.instance.port).users.has(`hub_p${shop}`),
+      ]).toEqual([null, true]);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
+  });
+});
+
+describe('one broken attachment on a shared server', () => {
+  const twoOnMysql = async (
+    w: World,
+  ): Promise<{
+    shopView: { id: number; instance: { id: number; port: number } };
+    blogId: number;
+  }> => {
+    const shopView = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop'],
+    });
+    const blogView = await w.attachments.attach(user, blog, {
+      service: 'mysql',
+      databases: ['blog'],
+      env: {
+        host: 'B_HOST',
+        port: 'B_PORT',
+        user: 'B_USER',
+        password: 'B_PW',
+        database: 'B_DB',
+        url: 'B_URL',
+      },
+    });
+    return { shopView, blogId: blogView.id };
+  };
+
+  // High tier (one project's failure must not reach another's). Bug caught: the start hook opening
+  // every password in one batch and stopping at the first failure, so one project's attachment
+  // whose password will not open, or whose user the service keeps refusing, fails every start of
+  // the shared server: every project's turns fail, and the detach that would fix it (which starts
+  // the server first) fails too.
+  test.each([
+    ['its password will not open', 'password'],
+    ['the service keeps refusing its user', 'refused'],
+  ] as const)('starts the server for the others when %s, and detaches', async (_name, how) => {
+    const w = world();
+    const { shopView, blogId } = await twoOnMysql(w);
+    if (how === 'password') {
+      const row = await m.Attachment.findByPk(blogId);
+      await m.Secret.update(
+        { ciphertext: Buffer.from('not a sealed value') },
+        { where: { id: row?.secretId ?? 0 } },
+      );
+    } else {
+      w.servers.failFor.add(`hub_p${blog}`);
+    }
+    const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await w.instances.stop(shopView.instance.id).done;
+      w.servers.wipe(shopView.instance.port);
+      expect((await w.instances.ensureRunning(shopView.instance.id)).state).toBe('running');
+      const env = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
+      env.release();
+      const broken = await errorOf(
+        w.runtime.projectRuntimeEnv(blog, { consumer: 'hub', sessionId: null }),
+      );
+      expect([
+        env.env['DB_NAME'],
+        w.servers.at(shopView.instance.port).users.has(`hub_p${shop}`),
+        (broken as { code?: string }).code,
+        broken.message.startsWith('The MySQL 9.7 attachment is not usable: '),
+        (await m.Attachment.findByPk(blogId))?.failure === null,
+        w.instances.leaseHolders(shopView.instance.id),
+      ]).toEqual(['shop', true, 'attachmentBroken', true, false, []]);
+      const gone = await w.attachments.detach(user, blogId);
+      expect([gone.user, await m.Attachment.count({ where: { id: blogId } })]).toEqual([
+        `hub_p${blog}`,
+        0,
+      ]);
+    } finally {
+      quiet.mockRestore();
+    }
+  });
+
+  // High tier (what a detach drops stays dropped). Bug caught: a start hook re-run that loaded the
+  // attachments before a detach dropped one, and provisions it after, making its user and database
+  // again with no rows (a user nobody holds the password of, a leftover that refuses later attaches).
+  test('a start hook that loaded the attachment before its detach does not make it again', async () => {
+    const w = world();
+    const { shopView, blogId } = await twoOnMysql(w);
+    const server = w.servers.at(shopView.instance.port);
+    const container = [...fake.containers.values()].find(({ name }) => name.includes('mysql'));
+    if (container === undefined) throw new Error('no mysql container');
+    let restarted: Promise<unknown> = Promise.resolve();
+    w.servers.beforeDeprovision.run = async () => {
+      // a restart the hub did not make, seen now: its hook loads both attachments and makes
+      // shop's, then waits for blog's lock, which this detach holds
+      container.startedAt = daemonTime(new Date(Date.now() + 120_000));
+      const loaded = new Promise<void>((resolve) => {
+        w.servers.afterProvision.run = async () => {
+          resolve();
+          return Promise.resolve();
+        };
+      });
+      restarted = w.instances.ensureRunning(shopView.instance.id);
+      await loaded;
+    };
+    await w.attachments.detach(user, blogId);
+    await restarted;
+    expect([[...server.users.keys()], server.databases.has('blog')]).toEqual([
+      [`hub_p${shop}`],
+      false,
+    ]);
+  });
+
+  // High tier (a crash between the provision and the rows). Bug caught: the project's own user and
+  // databases left on the shared server with no rows refusing the same project's retry as a leftover
+  // forever, while another project's leftover is still refused.
+  test("a project's own orphan is taken back by its next attach", async () => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets"`);
+    const server = w.servers.at(view.instance.port);
+    expect([server.users.has(`hub_p${shop}`), server.databases.has('shop')]).toEqual([true, true]);
+    const again = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    expect(server.users.get(`hub_p${shop}`)).toBe(await passwordOf(again.id));
+    // granted to shop's user, so blog may not take it
+    server.databases.add('legacy');
+    server.grants.set('legacy', new Set([`hub_p${shop}`]));
+    expect(
+      await codeOf(
+        w.attachments.attach(user, blog, {
+          service: 'mysql',
+          databases: ['legacy'],
+          env: { password: 'X_PW' },
+        }),
+      ),
+    ).toBe('databaseNameLeftover');
   });
 });
 
@@ -410,6 +596,90 @@ describe('detaching', () => {
       await m.Secret.count({ where: { kind: 'service' } }),
       await m.Attachment.count(),
     ]).toEqual([0, [], 1, 1]);
+  });
+});
+
+describe("a project's removal", () => {
+  // High tier (all or nothing; nothing leaks). Bug caught: a project delete that drops one
+  // attachment and is then refused by a session holding the other (half its data gone, the project
+  // kept), or one that leaves a per-project instance nothing attaches (a crash between its row and
+  // the attachment's), whose container and volume leak when the project's row goes and whose port is
+  // handed out again.
+  test('is refused whole while a session holds one attachment, and removes an unattached instance', async () => {
+    const w = world();
+    const my = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    const df = await w.attachments.attach(user, shop, { service: 'dragonfly' });
+    const lease = w.instances.acquireLease(
+      df.instance.id,
+      m.attachments.holderOf(shop, `session:${crypto.randomUUID()}`),
+    );
+    expect(await codeOf(w.attachments.removeProjectAttachments(shop))).toBe('attachmentInUse');
+    expect([
+      await m.Attachment.count({ where: { projectId: shop } }),
+      w.servers.at(my.instance.port).databases.has('shop'),
+    ]).toEqual([2, true]);
+    lease.release();
+    const stray = await w.instances.findOrCreate({
+      service: 'postgres',
+      version: '18',
+      projectId: shop,
+    });
+    await w.instances.ensureRunning(stray.id);
+    await w.attachments.removeProjectAttachments(shop);
+    expect([
+      await m.Attachment.count({ where: { projectId: shop } }),
+      await m.Instance.count({ where: { projectId: shop } }),
+      [...fake.containers.keys()].filter((name) => !name.includes('mysql')),
+      w.servers.at(my.instance.port).databases.has('shop'),
+    ]).toEqual([0, 0, [], false]);
+  });
+});
+
+describe('editing an attachment', () => {
+  // High tier (the refusals of PATCH /service-attachments/:id, each with its code). Bug caught: an
+  // edit that gives a variable a reserved name (the agent's proxy), a typed secret's or another
+  // attachment's name, removes a default the attachment needs, or adds a database that collides
+  // with another project's on the shared server or overlaps its own.
+  test.each([
+    ['a reserved name', { rename: 'HTTPS_PROXY' }, 'envNameReserved'],
+    ["a typed secret's name", { rename: 'TYPED_X' }, 'envNameSecret'],
+    ["another attachment's name", { rename: 'REDIS_URL' }, 'envNameAttachment'],
+    ['a removed default', { removeDefault: true }, 'entryFixed'],
+    ["another project's database", { addDatabases: ['blog'] }, 'databaseNameCollides'],
+    ['an overlap with its own', { addDatabases: ['shop_test'] }, 'databaseNamesOverlap'],
+  ] as const)('refuses %s', async (_name, change, code) => {
+    const w = world();
+    const view = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['shop'],
+      env: {
+        host: 'S_HOST',
+        port: 'S_PORT',
+        user: 'S_USER',
+        password: 'S_PW',
+        database: 'S_DB',
+        url: 'S_URL',
+      },
+    });
+    await w.attachments.attach(user, shop, { service: 'dragonfly' });
+    await w.attachments.attach(user, blog, { service: 'mysql', databases: ['blog'] });
+    await m.store.createSecret(user, {
+      kind: 'project',
+      projectId: shop,
+      envName: 'TYPED_X',
+      name: 'Typed',
+      value: 'typed-value-123',
+    });
+    const host = view.env.find(({ carries }) => carries === 'host')?.id ?? 0;
+    const patch =
+      'rename' in change
+        ? { rename: [{ id: host, envName: change.rename }] }
+        : 'removeDefault' in change
+          ? { remove: [host] }
+          : { addDatabases: [...change.addDatabases] };
+    const before = await w.attachments.list(user, shop);
+    expect(await codeOf(w.attachments.update(user, view.id, patch))).toBe(code);
+    expect(await w.attachments.list(user, shop)).toEqual(before);
   });
 });
 
@@ -611,6 +881,6 @@ describe('projectRuntimeEnv', () => {
     running.end();
     await ended(s4);
     expect(left()).toEqual([false, false, false, true, true]);
-    expect(await codeOf(launch(null))).toContain('makes a database per session');
+    expect(await codeOf(launch(null))).toBe('sessionScopeNeedsSession');
   });
 });

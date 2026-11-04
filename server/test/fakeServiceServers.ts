@@ -16,31 +16,50 @@ import type { Registry } from '../modules/services/registry';
  * scripts/services-smoke.ts (all three).
  *
  * `failNext` makes the next provision on any server throw the given message, with `$PASSWORD`
- * replaced by the password it was handed, as a server that echoes a statement would; `wipe` empties
- * one server, standing for a wiped volume or Dragonfly's restart.
+ * replaced by the password it was handed, as a server that echoes a statement would; with `after`
+ * set it throws only once the user and the databases are made, as a server that refuses a later
+ * grant would, so what a failed attach leaves on the server is seen. `failFor` makes every
+ * provision of one user throw, standing for a server that keeps refusing one project;
+ * `afterProvision`, once set, runs once after the next provision succeeds (a change another writer
+ * makes between an attach's provision and its rows), and `beforeDeprovision` once before the next
+ * drop of a user (what runs while a detach holds its locks). `wipe`
+ * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps which
+ * users each database is granted to (`grants`), as MySQL's mysql.db does.
  */
 
 export interface FakeServer {
   users: Map<string, string>;
   databases: Set<string>;
+  // database -> the users granted it
+  grants: Map<string, Set<string>>;
 }
 
 export interface FakeServers {
   registry: Registry;
   at: (port: number) => FakeServer;
   wipe: (port: number) => void;
-  failNext: { message: string | null };
+  failNext: { message: string | null; after?: boolean };
+  failFor: Set<string>;
+  afterProvision: { run: (() => Promise<void>) | null };
+  beforeDeprovision: { run: (() => Promise<void>) | null };
   provisions: Array<{ port: number; user: string; databases: ReadonlyArray<string> }>;
 }
 
 export const createFakeServers = (): FakeServers => {
   const servers = new Map<number, FakeServer>();
-  const failNext = { message: null as string | null };
+  const failNext: FakeServers['failNext'] = { message: null };
+  const failFor = new Set<string>();
+  const afterProvision: FakeServers['afterProvision'] = { run: null };
+  const beforeDeprovision: FakeServers['beforeDeprovision'] = { run: null };
   const provisions: FakeServers['provisions'] = [];
   const at = (port: number): FakeServer => {
     const found = servers.get(port);
     if (found !== undefined) return found;
-    const made: FakeServer = { users: new Map(), databases: new Set(['mysql', 'sys']) };
+    const made: FakeServer = {
+      users: new Map(),
+      databases: new Set(['mysql', 'sys']),
+      grants: new Map(),
+    };
     servers.set(port, made);
     return made;
   };
@@ -48,11 +67,15 @@ export const createFakeServers = (): FakeServers => {
     ...definition,
     provision: async (admin: AdminTarget, grant) => {
       checkNames(definition, [grant.user, ...grant.databases]);
-      if (failNext.message !== null) {
+      const refuse = (): void => {
+        if (failFor.has(grant.user)) throw new Error(`${grant.user} is refused`);
+        if (failNext.message === null) return;
         const message = failNext.message.replaceAll('$PASSWORD', grant.password);
         failNext.message = null;
+        failNext.after = false;
         throw new Error(message);
-      }
+      };
+      if (failNext.after !== true) refuse();
       for (const database of grant.databases) {
         const other = grant.reserved.find((name) => definition.namesCollide(database, name));
         if (other !== undefined) throw new Error(`"${database}" overlaps "${other}"`);
@@ -62,15 +85,27 @@ export const createFakeServers = (): FakeServers => {
       const userCreated = !server.users.has(grant.user);
       server.users.set(grant.user, grant.password);
       const databasesCreated = grant.databases.filter((name) => !server.databases.has(name));
-      for (const name of grant.databases) server.databases.add(name);
-      return Promise.resolve({ userCreated, databasesCreated });
+      for (const name of grant.databases) {
+        server.databases.add(name);
+        server.grants.set(name, new Set([...(server.grants.get(name) ?? []), grant.user]));
+      }
+      refuse();
+      const after = afterProvision.run;
+      afterProvision.run = null;
+      if (after !== null) await after();
+      return { userCreated, databasesCreated };
     },
     deprovision: async (admin, grant) => {
+      const before = beforeDeprovision.run;
+      beforeDeprovision.run = null;
+      if (before !== null) await before();
       const server = at(admin.port);
       for (const name of databasesToDrop(grant.databases, [...server.databases], grant.reserved)) {
         server.databases.delete(name);
+        server.grants.delete(name);
       }
       server.users.delete(grant.user);
+      for (const users of server.grants.values()) users.delete(grant.user);
       return Promise.resolve();
     },
     dropDatabases: async (admin, grant) => {
@@ -81,12 +116,25 @@ export const createFakeServers = (): FakeServers => {
       return Promise.resolve();
     },
     listDatabases: async (admin) => Promise.resolve([...at(admin.port).databases]),
+    ...(definition.granteesOf === undefined
+      ? {}
+      : {
+          granteesOf: async (admin: AdminTarget, databases: ReadonlyArray<string>) =>
+            Promise.resolve(
+              new Map(
+                databases.map((name) => [name, [...(at(admin.port).grants.get(name) ?? [])]]),
+              ),
+            ),
+        }),
   });
   return {
     registry: createRegistry([fake(postgres), fake(mysql), fake(dragonfly)]),
     at,
     wipe: (port) => servers.delete(port),
     failNext,
+    failFor,
+    afterProvision,
+    beforeDeprovision,
     provisions,
   };
 };

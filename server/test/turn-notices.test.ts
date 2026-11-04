@@ -3,6 +3,7 @@ import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { setEnv } from './envVars';
 import { createFakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -1280,8 +1281,10 @@ describe("a turn's services", () => {
   const MARK_URL = '[secret: DATABASE_URL]';
   const MARK_PASSWORD = '[secret: DB_PASSWORD]';
   let fake: FakeDaemon;
+  let restoreEnv = (): void => undefined;
   let shop = 0;
   let holders: () => Array<string> = () => [];
+  let instanceId = 0;
   const streamEvent = (event: Record<string, unknown>): Record<string, unknown> => ({
     type: 'stream_event',
     parent_tool_use_id: null,
@@ -1294,7 +1297,7 @@ describe("a turn's services", () => {
 
   beforeAll(async () => {
     fake = await startFakeDaemon();
-    Bun.env['SERVICES_SOCKET'] = fake.socket;
+    restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket });
     const services = await import('../modules/services/services');
     services.useServiceCatalog(createFakeServers().registry);
     const { updateServiceSettings } = await import('../modules/services/settings');
@@ -1309,6 +1312,7 @@ describe("a turn's services", () => {
       })
     ).id;
     const view = await services.serviceAttachments().attach(userId, shop, { service: 'postgres' });
+    instanceId = view.instance.id;
     holders = () => services.serviceInstances().leaseHolders(view.instance.id);
   });
 
@@ -1316,6 +1320,7 @@ describe("a turn's services", () => {
     const { serviceInstances } = await import('../modules/services/services');
     serviceInstances().close();
     await fake.stop();
+    restoreEnv();
   });
 
   const shopSession = async (): Promise<string> => {
@@ -1407,6 +1412,49 @@ describe("a turn's services", () => {
     const stored = JSON.stringify(await SessionMessage.findAll({ where: { sessionId: id } }));
     expect(stored).toContain(`use ${MARK_URL} or ${MARK_PASSWORD}`);
     for (const text of [JSON.stringify(events), stored]) expect(text).not.toContain(given.password);
+  });
+
+  // High tier (a Stop before the agent spawns). Bug caught: a Stop while the turn waits for its
+  // database to start doing nothing until the start ends (a minute, ten with an image pull) and the
+  // turn then running or ending as an error rather than stopped; the lease kept after the Stop; the
+  // start abandoned, or left with no idle timer, once nobody waits on it.
+  test('a Stop while its database starts ends the turn stopped at once, and the start goes on', async () => {
+    const { serviceInstances } = await import('../modules/services/services');
+    const instances = serviceInstances();
+    await instances.stop(instanceId).done;
+    fake.behaviour.health = 'never';
+    let spawned = false;
+    onStartup = async () => {
+      spawned = true;
+      return Promise.resolve();
+    };
+    const events: Array<SessionEvent> = [];
+    try {
+      const id = await shopSession();
+      const turn = run('hello', { userId, id }, options, { emit: (event) => events.push(event) });
+      // the turn holds its lease and waits on a start under way
+      while (holders().length === 0 || (await instances.find(instanceId)).state !== 'starting') {
+        await Bun.sleep(5);
+      }
+      turn.cancel();
+      const ended = await turn.done;
+      expect([
+        ended.cancelled,
+        ended.isError,
+        spawned,
+        holders(),
+        (await instances.find(instanceId)).state,
+        events.filter((event) => event.type === 'error'),
+      ]).toEqual([true, false, false, [], 'starting', []]);
+      expect(events.find((event) => event.type === 'turnEnd')).toMatchObject({ cancelled: true });
+      // the container comes up healthy now: the start the turn left finishes on its own
+      for (const container of fake.containers.values()) container.health = 'healthy';
+      const view = await instances.ensureRunning(instanceId);
+      expect([view.state, view.leases, view.idleStopAt !== null]).toEqual(['running', 0, true]);
+    } finally {
+      fake.behaviour.health = 'healthy';
+      onStartup = null;
+    }
   });
 
   // High tier (leases). Bug caught: a turn the owner stops keeping its lease, so the instance it

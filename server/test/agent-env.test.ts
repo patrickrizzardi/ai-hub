@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { RunOptions, startTurn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
 import { RESERVED_ENV_NAMES, RESERVED_ENV_PREFIXES } from '../../shared/validation/Secret';
+import { setEnv } from './envVars';
 import { createFakeServers } from './fakeServiceServers';
 import { startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
@@ -41,6 +42,7 @@ const STAND_IN = '#!/bin/sh\nenv -0 > "$(pwd)/.agent-env"\ncat <&3 > "$(pwd)/.ag
 
 // the module's own, taken before the mock replaces the binding
 const realStartup = sdk.startup;
+let restoreEnv = (): void => undefined;
 
 beforeAll(async () => {
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
@@ -49,8 +51,7 @@ beforeAll(async () => {
       realStartup({ ...args, options: { ...args?.options, pathToClaudeCodeExecutable: standIn } }),
   }));
   fake = await startFakeDaemon();
-  Bun.env['SERVICES_SOCKET'] = fake.socket;
-  Bun.env['SERVICES_HOST'] = '127.0.0.1';
+  restoreEnv = setEnv({ SERVICES_SOCKET: fake.socket, SERVICES_HOST: '127.0.0.1' });
   h = await startHarness();
   const { useServiceCatalog } = await import('../modules/services/services');
   useServiceCatalog(createFakeServers().registry);
@@ -65,6 +66,7 @@ afterAll(async () => {
   serviceInstances().close();
   await h.stop();
   await fake.stop();
+  restoreEnv();
 });
 
 const PEM = '-----BEGIN KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END KEY-----\n';
