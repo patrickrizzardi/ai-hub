@@ -10,11 +10,7 @@ import type { AttachmentScope, EnvValueKind } from '../../../shared/validation/S
 import { lockProjectEnv } from '../secrets/projectEnvNames';
 import { createRedactor } from '../secrets/redact';
 import type { RedactionEntry } from '../secrets/redact';
-import {
-  deleteServiceSecret,
-  insertServiceSecret,
-  openServiceSecrets,
-} from '../secrets/serviceSecrets';
+import { deleteServiceSecret, insertServiceSecret } from '../secrets/serviceSecrets';
 import type { AdminTarget, ServiceDefinition } from './definition';
 import { ServicesError } from './errors';
 import type { ServicesIssue } from './errors';
@@ -35,9 +31,11 @@ import type { Refusal } from './settings';
 /*
  * What each part of the attachments is given: the instances, the catalog, and three locks, the
  * project's, the instance's and the attachment's, always taken in that order. The attachment's is
- * the one the start hook takes (it runs inside an instance start, under no other of these), so a
- * provision of an attachment and its detach never interleave; nothing waits for an instance to
- * start while holding one.
+ * the one the start hook takes, and the only one it takes, so a provision of an attachment and its
+ * detach never interleave. A start can run while the project's and the instance's are held (an edit,
+ * a shared detach and an attach's second ensureRunning start the instance under them), and its hook
+ * then waits only for attachment locks; nothing waits for an instance's start while holding the
+ * attachment's, so the start always finishes.
  */
 export interface AttachmentCtx {
   instances: Instances;
@@ -114,19 +112,6 @@ export const reservedOn = async (
       attributes: ['name'],
     })
   ).map(({ name }) => name);
-
-// Each attachment's password by its secret's id.
-export const passwordsOf = async (rows: ReadonlyArray<Loaded>): Promise<Map<number, string>> => {
-  const byUser = new Map<number, Array<number>>();
-  for (const { attachment } of rows) {
-    byUser.set(attachment.userId, [...(byUser.get(attachment.userId) ?? []), attachment.secretId]);
-  }
-  const out = new Map<number, string>();
-  for (const [userId, ids] of byUser) {
-    for (const [id, value] of await openServiceSecrets(userId, ids)) out.set(id, value);
-  }
-  return out;
-};
 
 // The passwords as the start's or a launch's redactor takes them.
 export const passwordEntries = (
