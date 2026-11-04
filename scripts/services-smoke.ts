@@ -13,6 +13,7 @@ import { createInstances } from '../server/modules/services/instances';
 import { createRuntimeEnv } from '../server/modules/services/runtimeEnv';
 import { registry } from '../server/modules/services/registry';
 import type { ServiceInstanceView } from '../shared/validation/Services';
+import { failureChecks } from './services-smoke-failures';
 
 // cspell:words nopass REPLICAOF PGHOST PGUSER PGDATABASE
 
@@ -41,7 +42,11 @@ import type { ServiceInstanceView } from '../shared/validation/Services';
  * server holds that nobody attaches, then attached beside it; the first's variables for the sandbox
  * and for the hub, each connection made as the project's user with the hub's values; the first
  * detached, dropping only its own database and user while the second's and its scratch database
- * survive; Dragonfly restarted behind the hub's back, and the project's user back on the next
+ * survive; a drop under another client's table lock giving up within its deadline; one project's
+ * attachment whose password will not open leaving the shared server running for the other project,
+ * reported on the broken project's launch, and still detachable; a project's own orphan (its rows
+ * gone after the provision) taken back by its next attach; Postgres dropping a database a client is
+ * connected to; Dragonfly restarted behind the hub's back, and the project's user back on the next
  * launch. It leaves nothing behind: the containers, volumes, instance rows, service
  * settings, project and user it made are removed at the end, pass or fail, and it says how many
  * containers with the hub's label the daemon still holds (none, on a clean run). Exit 0 means all
@@ -426,11 +431,12 @@ const masked = (env: Record<string, string>, secrets: ReadonlyArray<{ value: str
 const mysqlSchemas = async (instanceId: number): Promise<Array<string>> =>
   registry.get('mysql').listDatabases(await instances.adminTarget(instanceId));
 
-interface Attached {
+export interface Attached {
   userId: number;
   shop: number;
   blog: number;
   mysqlId: number;
+  postgresId: number;
   dragonflyId: number;
 }
 
@@ -482,7 +488,14 @@ const attachShop = async (): Promise<Attached> => {
   log(
     `attach: Smoke Shop on Postgres 18 (instance ${pg.instance.id}) and Dragonfly (instance ${df.instance.id})`,
   );
-  return { userId: user.id, shop, blog, mysqlId: mine.id, dragonflyId: df.instance.id };
+  return {
+    userId: user.id,
+    shop,
+    blog,
+    mysqlId: mine.id,
+    postgresId: pg.instance.id,
+    dragonflyId: df.instance.id,
+  };
 };
 
 // The second project refused a name extending the first's and a leftover, then attached beside it.
@@ -604,6 +617,10 @@ const attachmentsFlow = async (): Promise<void> => {
     await attachBlog(root, at);
     await connectWithEnv(at.shop);
     await detachShop(root, at, view.instance.id);
+    await failureChecks(
+      { instances, attachments, runtime, log },
+      { root, at, mysqlInstanceId: view.instance.id },
+    );
   } finally {
     await root.unsafe('DROP DATABASE IF EXISTS `smoke_left`').catch(() => undefined);
     await root.close();
