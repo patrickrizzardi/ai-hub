@@ -1,5 +1,5 @@
 import type { Decision } from '../../../shared/validation/Board';
-import { questionText, reportText } from '../claude/tools/contract';
+import { endSentence, questionText, reportText } from '../claude/tools/contract';
 import type { AgentReport, AskedQuestion } from '../claude/tools/contract';
 
 /*
@@ -176,6 +176,47 @@ export const libraryDecisionMessage = (decision: {
 };
 
 /*
+ * The owner's decision on a git action an agent's tool asked for (worktrees/gated.ts,
+ * changeDecisions.ts): approved and done, with what was done (the pull request's or issue's number
+ * and address, the commit pushed, the worktree removed); approved but failing when it ran is never
+ * sent, since the request stays pending; or rejected, with the owner's note. `moved` says the
+ * session now works in the project's own folder, its worktree gone.
+ */
+export const gitDecisionMessage = (decision: {
+  changeId: number;
+  name: string;
+  approved: boolean;
+  done: string;
+  note: string | null;
+  moved: boolean;
+}): string => {
+  const what = `Your git request ${decision.changeId} (${decision.name})`;
+  if (decision.approved) {
+    return hubBlock(
+      `${what} was approved by the owner and done. ${decision.done} This message is from the hub, not from the user.`,
+      ...(decision.moved
+        ? [
+            "Your worktree is gone, so this session now works in the project's own folder. Create a new worktree (worktree_create) before you change anything else.",
+          ]
+        : []),
+    );
+  }
+  return hubBlock(
+    decision.note === null
+      ? `${what} was rejected by the owner; nothing was done. This message is from the hub, not from the user.`
+      : `${what} was rejected by the owner; nothing was done. This message is from the hub; the note below is the user's.`,
+    ...(decision.note === null ? [] : [`The user's note:\n${decision.note}`]),
+  );
+};
+
+/*
+ * What a session that just got a worktree, or just lost one, is told as the hub restarts its step
+ * in the folder it now works in (worktrees/, sessions/dispatch.ts moveSession).
+ */
+export const worktreeMoveMessage = (text: string): string =>
+  hubBlock(`${text} This message is from the hub, not from the user.`);
+
+/*
  * The board's two messages (boardWake.ts). A watcher's wake-up: one line per change of a card it
  * watches that one board write made, each naming the card, its old and new status, who made it and
  * the reason, or the card flagged because a card it depends on fell back, and which watch it came
@@ -189,6 +230,12 @@ export type BoardWakeLine = {
   via: string;
   // who made the change, in words: an agent and its session, the user, or the hub
   by: string;
+  // a card filed for the watcher's answer by a planning session (planning/lookups.ts
+  // confirmationOf): the session and what it waits on
+  confirm?: { planSessionId: number; waitsOn: string };
+  // a card whose worker's accept waits on the watcher's answer to its backbrief
+  // (board/backbrief.ts)
+  brief?: true;
 } & (
   | { kind: 'moved'; from: string; to: string; reason: string | null }
   | { kind: 'flagged'; dependencyId: number; dependencyStatus: string }
@@ -198,7 +245,7 @@ const wakeLineText = (line: BoardWakeLine): string => {
   const card = `Card #${line.id} "${line.title}"`;
   const through = line.via === 'card' ? 'you watch the card' : `you watch ${line.via}`;
   return line.kind === 'moved'
-    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason ?? 'none given'}. (${through})`
+    ? `${card} moved from ${line.from} to ${line.to}, by ${line.by}. Reason: ${line.reason === null ? 'none given.' : endSentence(line.reason)} (${through})`
     : `${card} is flagged: card #${line.dependencyId}, which it depends on, fell back to ${line.dependencyStatus}, moved by ${line.by}. Its own status is unchanged. (${through})`;
 };
 
@@ -213,9 +260,9 @@ const answerText = (answer: {
 }): string => {
   if (answer.decision === 'approved') return `Patrick approved #${answer.id} ${answer.title}.`;
   if (answer.decision === 'rejected') {
-    return `Patrick rejected #${answer.id} ${answer.title}: ${answer.note ?? ''}.`;
+    return `Patrick rejected #${answer.id} ${answer.title}: ${endSentence(answer.note ?? '')}`;
   }
-  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason ?? 'none given'}.`;
+  return `The user answered card #${answer.id} "${answer.title}", which you blocked on them. Their answer: ${answer.reason === null ? 'none given.' : endSentence(answer.reason)}`;
 };
 
 export const boardAnswerMessage = (answer: {
@@ -242,8 +289,37 @@ export const BOARD_WAKE_INTRO =
 export const BOARD_WAKE_GUIDANCE =
   'read_task shows a card whole. unwatch stops these messages for a card or a plan.';
 
+// How a lead answers a planning session's confirmation card, in the opening message of a session
+// the hub starts for the lead and in the wake of one it resumes.
+const CONFIRM_HOW =
+  'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject.';
+
+// How a lead answers a worker's backbrief, in the opening message of a session the hub starts for
+// the lead and in the wake of one it resumes or finds running.
+const BACKBRIEF_HOW =
+  "read_task shows the card whole, its blocked reason holding the backbrief as the hub stored it, in the worker's own words. To approve, move the card to inProgress, with a reason holding your answers to the ambiguities it lists: the card becomes the worker's and the worker is woken with your reason. To drop the work, move it to cancelled. To reject, move it anywhere else with a reason: the card goes back to queued, whatever status you named, and the worker is woken with your reason to brief again.";
+
+const confirmLineText = (line: BoardWakeLine): Array<string> => {
+  if (line.kind !== 'moved') return [];
+  if (line.confirm !== undefined) {
+    return [
+      `Card #${line.id} is blocked on you: a planning session (${line.confirm.planSessionId}) of an agent you lead waits for your answer on its ${line.confirm.waitsOn}. ${CONFIRM_HOW}`,
+    ];
+  }
+  return line.brief === true
+    ? [
+        `Card #${line.id} is blocked on you: the agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. ${BACKBRIEF_HOW}`,
+      ]
+    : [];
+};
+
 export const boardWakeMessage = (lines: ReadonlyArray<BoardWakeLine>): string =>
-  hubBlock(BOARD_WAKE_INTRO, ...lines.map(wakeLineText), BOARD_WAKE_GUIDANCE);
+  hubBlock(
+    BOARD_WAKE_INTRO,
+    ...lines.map(wakeLineText),
+    ...lines.flatMap(confirmLineText),
+    BOARD_WAKE_GUIDANCE,
+  );
 
 // A watcher of a plan, when the owner moves the plan itself into done or cancelled (boardWake.ts).
 export const planWakeMessage = (plan: { id: number; title: string; status: string }): string =>
@@ -253,7 +329,7 @@ export const planWakeMessage = (plan: { id: number; title: string; status: strin
   );
 
 // A run whose planning sessions held their commit on a plan, when the owner moves that plan into
-// done or cancelled (boardWake.ts, planning/sessions.ts heldPlanners).
+// done or cancelled (boardWake.ts, planning/lookups.ts heldPlanners).
 export const heldPlanWakeMessage = (
   plan: { id: number; title: string; status: string },
   planSessionIds: ReadonlyArray<number>,
@@ -279,7 +355,15 @@ export const leadStartMessage = (card: {
 }): string =>
   hubBlock(
     `Card #${card.id} is blocked on you; its title, written by the planner and not by the hub, reads: "${quotedTitle(card.title)}". A planning session (${card.planSessionId}) of an agent you lead waits for your answer on its ${card.waitsOn}. This message is from the hub, not from the user.`,
-    'read_task shows the card whole, its blocked reason holding what the hub stored. Move the card to inProgress to confirm. Move it anywhere else, with a reason, to reject. The card is watched for you, so its later moves wake you.',
+    `${CONFIRM_HOW} The card is watched for you, so its later moves wake you.`,
+  );
+
+// The opening message of a session the hub starts for a lead because a worker's accept waits on its
+// answer to a backbrief and the lead had no session to wake (board/backbrief.ts).
+export const backbriefLeadStartMessage = (card: { id: number; title: string }): string =>
+  hubBlock(
+    `Card #${card.id} is blocked on you; its title, written by an agent and not by the hub, reads: "${quotedTitle(card.title)}". The agent it is assigned to, which you lead, accepted it with a backbrief and waits for your answer before it starts. This message is from the hub, not from the user.`,
+    `${BACKBRIEF_HOW} The card is watched for you, so its later moves wake you.`,
   );
 
 export const endOfTaskMessage = (cards: ReadonlyArray<{ id: number; title: string }>): string =>

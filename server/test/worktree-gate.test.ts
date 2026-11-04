@@ -1,0 +1,1118 @@
+import { afterAll, beforeAll, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
+import { existsSync } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { HubToolName } from '../../shared/validation/Claude';
+import type { startTurn } from '../modules/claude/execute';
+import type { HubOps, ToolText } from '../modules/claude/tools/contract';
+import { git, startFakeGithub, startGitHost } from './fakeGithub';
+import type { FakeGithub, GitHost } from './fakeGithub';
+import { startHarness, TEST_GITHUB_TOKEN } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The owner's gate on the git tools, and the rules that keep work from being thrown away, end to
+ * end (worktrees/gated.ts, worktrees/lifecycle.ts, sessions/hubGit*.ts): each tool called through
+ * the handler a run is served, bound to a real session, its git run on real repositories against a
+ * real git smart HTTP server, GitHub's REST API a fake on a local port (fakeGithub.ts), approvals
+ * through the owner's real Inbox route. Only the agent's turn is a stub.
+ *
+ * Every test makes its own project (its own repository on the git host and its own approval
+ * switch), session and worktree, so no test leans on another's state.
+ *
+ * High tier throughout: what reaches GitHub and when (the owner's approval, retried approvals,
+ * protected and default branches), what is removed (never unpushed work by itself), and whose rows
+ * a request may name.
+ */
+
+// The runs a test holds open: a HOLD message keeps its run going until `end` is called, the way a
+// run calling a tool stays open around the call; any other message's run ends at once.
+const held = new Map<string, (cancelled: boolean) => void>();
+
+const runner: typeof startTurn = (prompt, session) => {
+  const text = typeof prompt === 'string' ? prompt : prompt.join('\n');
+  const ended = Promise.withResolvers<boolean>();
+  if (text.includes('HOLD')) held.set(session.id, ended.resolve);
+  else ended.resolve(false);
+  return {
+    send: () => null,
+    cancel: () => {
+      ended.resolve(true);
+    },
+    done: ended.promise.then((cancelled) => ({
+      blocks: [],
+      resultUuid: crypto.randomUUID(),
+      isError: false,
+      terminalReason: null,
+      turnUsd: 0,
+      totalUsd: 0,
+      tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      durationMs: 0,
+      stalled: false,
+      contextUsed: null,
+      contextMax: 200_000,
+      undelivered: [],
+      systemPrompt: [],
+      contextNudgeTokens: 0,
+      contextNudged: false,
+      cancelled,
+    })),
+  };
+};
+
+const TOOLS = [
+  'mcp__hub__worktree_create',
+  'mcp__hub__worktree_remove',
+  'mcp__hub__git_status',
+  'mcp__hub__git_commit',
+  'mcp__hub__git_push',
+  'mcp__hub__pr_create',
+  'mcp__hub__pr_read',
+  'mcp__hub__pr_checks',
+  'mcp__hub__wait_for_checks',
+  'mcp__hub__ci_logs',
+  'mcp__hub__pr_comment',
+  'mcp__hub__pr_update',
+  'mcp__hub__pr_merge',
+  'mcp__hub__ci_rerun_failed',
+  'mcp__hub__issue_read',
+  'mcp__hub__issue_list',
+  'mcp__hub__issue_comment',
+  'mcp__hub__issue_create',
+] as const satisfies ReadonlyArray<HubToolName>;
+
+type Tool = (typeof TOOLS)[number];
+
+const OWNER = 'octo';
+
+let h: Harness;
+let host: GitHost;
+let api: FakeGithub;
+
+beforeAll(async () => {
+  host = await startGitHost(TEST_GITHUB_TOKEN);
+  api = startFakeGithub();
+  h = await startHarness({ runner, githubApi: api.url, gitRemote: host.url });
+});
+
+afterAll(async () => {
+  // held runs stay unresolved: ending them would push their session rows after the database closed;
+  // the decision messages approvals start push theirs a moment after
+  await Bun.sleep(50);
+  await h.stop();
+  await host.stop();
+  await api.stop();
+});
+
+spyOn(console, 'warn').mockImplementation(() => undefined);
+
+// The user every world belongs to, made by the first world rather than in beforeAll, whose 1
+// second budget the harness already spends.
+interface Owner {
+  user: number;
+  account: number;
+}
+
+let owner: Promise<Owner> | null = null;
+
+const newOwner = async (): Promise<Owner> => {
+  const user = await h.newUser();
+  const account = await h.newAccount(user);
+  await h.newGitToken(user);
+  return { user, account };
+};
+
+interface Caller {
+  sessionId: string;
+  moves: Array<string>;
+  call: (tool: Tool, input?: Record<string, unknown>) => Promise<{ text: string; error: boolean }>;
+}
+
+interface World {
+  user: number;
+  account: number;
+  agent: number;
+  project: number;
+  name: string;
+  slug: string;
+  session: () => Promise<Caller>;
+  mode: (gitApproval: 'ask' | 'auto') => Promise<void>;
+}
+
+let worlds = 0;
+
+// A project of its own, cloned from its own repository on the git host, with an agent holding the
+// git tools; `gitApproval` is its switch.
+const world = async (gitApproval: 'ask' | 'auto', of?: Owner): Promise<World> => {
+  owner ??= newOwner();
+  const { user, account } = of ?? (await owner);
+  worlds += 1;
+  const name = `shop${worlds}`;
+  const slug = `${OWNER}/${name}`;
+  await host.repo(OWNER, name);
+  api.route('GET', `/repos/${slug}`, {
+    body: { default_branch: 'main', allow_squash_merge: true },
+  });
+  api.route('GET', `/repos/${slug}/pulls`, { body: [] });
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorkspacePath } = await import('../modules/projects/workspace');
+  const workspacePath = newWorkspacePath();
+  await mkdir(workspacePath, { recursive: true });
+  const project = (
+    await Project.create({
+      userId: user,
+      name,
+      githubUrl: `https://github.com/${slug}`,
+      workspacePath,
+      gitApproval,
+    })
+  ).id;
+  const agent = await h.newAgent(user, { name: 'Coder', tools: [...TOOLS], projectIds: [project] });
+  const self: World = {
+    user,
+    account,
+    agent,
+    project,
+    name,
+    slug,
+    session: async () => caller(self),
+    mode: async (mode) => {
+      await Project.update({ gitApproval: mode }, { where: { id: project } });
+    },
+  };
+  return self;
+};
+
+/*
+ * One project for the tests of a describe block, made by the first that asks: a world costs a git
+ * repository and a few rows, and a test pays for its own worktree on top. Each test still has its
+ * own session, branch and pull request numbers, sets the approval switch it needs, puts back any
+ * project-wide route or row it changes, and counts GitHub's writes from where it started.
+ */
+const sharedWorld = (): ((gitApproval: 'ask' | 'auto') => Promise<World>) => {
+  let made: Promise<World> | null = null;
+  return async (gitApproval) => {
+    made ??= world(gitApproval);
+    const w = await made;
+    await w.mode(gitApproval);
+    return w;
+  };
+};
+
+// A session of the world's agent, its tools called the way the CLI calls them; `moves` is what the
+// hub moved it with.
+// An answer without the fence the hub wraps outside text in (sessions/hubGitContext.ts), so a
+// test reads the words; the fence itself is tested in worktree-tools.test.ts.
+const plain = (text: string): string =>
+  text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');
+
+const caller = async (w: World): Promise<Caller> => {
+  const { default: Session } = await import('../database/models/Session');
+  const { hubToolsFor } = await import('../modules/claude/tools');
+  const { hubToolLimits } = await import('../modules/claude/tools/settings');
+  const { hubSettings } = await import('../modules/settings/hubSettings');
+  const { opsMadeElsewhere } = await import('../modules/sessions/hubOpsElsewhere');
+  const sessionId = crypto.randomUUID();
+  await Session.create({
+    id: sessionId,
+    accountId: w.account,
+    userId: w.user,
+    agentId: w.agent,
+    projectId: w.project,
+  });
+  const limits = hubToolLimits(await hubSettings());
+  const moves: Array<string> = [];
+  const ops = opsMadeElsewhere({ userId: w.user, sessionId, agentId: w.agent }, limits, (text) => {
+    moves.push(text);
+  });
+  const set = hubToolsFor([...TOOLS], ops as unknown as HubOps, limits);
+  return {
+    sessionId,
+    moves,
+    call: async (tool, input = {}) => {
+      const { runningTurn } = await import('../modules/sessions/turns');
+      if (runningTurn(sessionId) === undefined) {
+        const { dispatch } = await import('../modules/sessions/dispatch');
+        await dispatch({
+          userId: w.user,
+          sessionId,
+          text: 'HOLD',
+          skipRelevance: true,
+          attach: () => () => undefined,
+        });
+      }
+      const definition = set.tools[set.names.indexOf(tool)];
+      if (definition === undefined) throw new Error(`no ${tool}`);
+      const result = (await definition.handler(input, {})) as ToolText;
+      return {
+        text: plain(result.content.map(({ text }) => text).join('\n')),
+        error: result.isError === true,
+      };
+    },
+  };
+};
+
+// Ends the session's held run as a finished step and waits until the hub has let it go.
+const endRun = async (sessionId: string): Promise<void> => {
+  const { runningTurn } = await import('../modules/sessions/turns');
+  const turn = runningTurn(sessionId);
+  held.get(sessionId)?.(false);
+  held.delete(sessionId);
+  await turn?.done;
+};
+
+const rowOf = async (sessionId: string): Promise<import('../database/models/Worktree').default> => {
+  const { default: Worktree } = await import('../database/models/Worktree');
+  const row = await Worktree.findOne({ where: { sessionId }, order: [['id', 'DESC']] });
+  if (row === null) throw new Error('no worktree');
+  return row;
+};
+
+const headOf = async (w: World, path: string): Promise<string> => {
+  const { repoGit } = await import('../modules/git/repoGit');
+  const { repoPath } = await import('../modules/worktrees/paths');
+  const { head } = await repoGit.status(repoPath(w.project), path);
+  if (head === null) throw new Error('no head');
+  return head;
+};
+
+// A session with a worktree on `branch` and one commit in it; with `pushed`, that commit pushed
+// under 'auto' and the world's switch set back to what it was.
+const withCommit = async (
+  w: World,
+  branch: string,
+  { pushed = false }: { pushed?: boolean } = {},
+): Promise<{ session: Caller; path: string; sha: string }> => {
+  const session = await w.session();
+  const made = await session.call('mcp__hub__worktree_create', { branch });
+  expect(made.text).toContain('Created your worktree');
+  const { path } = await rowOf(session.sessionId);
+  await commitFile(session, path, `${branch.replaceAll('/', '-')}.ts`);
+  if (pushed) {
+    const { default: Project } = await import('../database/models/Project');
+    const mode = (await Project.findByPk(w.project))?.gitApproval ?? 'ask';
+    await w.mode('auto');
+    expect((await session.call('mcp__hub__git_push')).text).toContain('Pushed commit');
+    await w.mode(mode);
+  }
+  return { session, path, sha: await headOf(w, path) };
+};
+
+const commitFile = async (session: Caller, path: string, file: string): Promise<void> => {
+  await writeFile(join(path, file), `export const at = ${Date.now()};\n`);
+  const done = await session.call('mcp__hub__git_commit', {
+    message: `Add ${file}`,
+    paths: [file],
+  });
+  expect(done.error).toBe(false);
+};
+
+const requestOf = (text: string): number => {
+  const id = Number(/Submitted as git request (\d+)/.exec(text)?.[1]);
+  if (!Number.isInteger(id)) throw new Error(`not submitted: ${text}`);
+  return id;
+};
+
+const approve = async (w: World, id: number): Promise<number> =>
+  (await h.api(w.user, 'POST', `/api/v1/library-changes/${id}/approve`)).status;
+
+const detailOf = async (
+  w: World,
+  id: number,
+): Promise<{ status: string; applyError: string | null; proposed: Record<string, unknown> }> =>
+  (await h.api(w.user, 'GET', `/api/v1/library-changes/${id}`)).json;
+
+const apiCount = (method: string, path: string): number =>
+  api.requests.filter((one) => one.method === method && one.path === path).length;
+
+const pushesTo = (w: World): number =>
+  host.requests.filter(
+    ({ method, path }) => method === 'POST' && path === `/${OWNER}/${w.name}.git/git-receive-pack`,
+  ).length;
+
+// An open pull request of the branch at `sha`, recorded on the session's worktree.
+const openPull = async (
+  w: World,
+  session: Caller,
+  { number, branch, sha }: { number: number; branch: string; sha: string },
+): Promise<void> => {
+  api.route('GET', `/repos/${w.slug}/pulls/${number}`, {
+    body: {
+      number,
+      state: 'open',
+      title: 'Work',
+      html_url: `https://github.com/${w.slug}/pull/${number}`,
+      head: { ref: branch, sha },
+      base: { ref: 'main' },
+    },
+  });
+  // GitHub reads the pull request as merged once the merge has gone through
+  api.route('PUT', `/repos/${w.slug}/pulls/${number}/merge`, () => {
+    api.route('GET', `/repos/${w.slug}/pulls/${number}`, {
+      body: {
+        number,
+        state: 'closed',
+        merged: true,
+        title: 'Work',
+        html_url: `https://github.com/${w.slug}/pull/${number}`,
+        head: { ref: branch, sha },
+        base: { ref: 'main' },
+      },
+    });
+    return { body: { merged: true } };
+  });
+  await (await rowOf(session.sessionId)).update({ prNumber: number });
+};
+
+// wait_for_checks' own pauses (setTimeout called from hubGitCi.ts) end at once and move the clock
+// on by what they would have waited; every other timer is left alone. Restored after.
+const fastClock = (): { restore: () => void } => {
+  const real = globalThis.setTimeout;
+  const spy = spyOn(globalThis, 'setTimeout').mockImplementation(((
+    callback: () => void,
+    ms?: number,
+  ) => {
+    if (!(new Error().stack ?? '').includes('hubGitCi')) return real(callback, ms);
+    setSystemTime(new Date(Date.now() + (ms ?? 0)));
+    queueMicrotask(callback);
+    return real(() => undefined, 0);
+  }) as unknown as typeof setTimeout);
+  return {
+    restore: () => {
+      spy.mockRestore();
+      setSystemTime();
+    },
+  };
+};
+
+/*
+ * One gated tool in an 'ask' project: what it takes to ask for it, and how many times its write
+ * reached GitHub (or, for a removal, the disk).
+ */
+interface Gated {
+  tool: Tool;
+  ask: (w: World) => Promise<{ session: Caller; input: Record<string, unknown>; path: string }>;
+  writes: (w: World, path: string) => number;
+}
+
+const GATED: Array<[string, Gated]> = [
+  [
+    'git_push',
+    {
+      tool: 'mcp__hub__git_push',
+      ask: async (w) => {
+        const { session, path } = await withCommit(w, 'agent/push');
+        return { session, input: {}, path };
+      },
+      writes: (w) => pushesTo(w),
+    },
+  ],
+  [
+    'pr_create',
+    {
+      tool: 'mcp__hub__pr_create',
+      ask: async (w) => {
+        const { session, path } = await withCommit(w, 'agent/pr', { pushed: true });
+        api.route('POST', `/repos/${w.slug}/pulls`, () => {
+          api.route('GET', `/repos/${w.slug}/pulls/9`, {
+            body: { number: 9, state: 'open', head: { ref: 'agent/pr' }, base: { ref: 'main' } },
+          });
+          return { status: 201, body: { number: 9, html_url: 'p' } };
+        });
+        return { session, input: { title: 'Work', body: 'Adds it' }, path };
+      },
+      writes: (w) => apiCount('POST', `/repos/${w.slug}/pulls`),
+    },
+  ],
+  [
+    'pr_merge',
+    {
+      tool: 'mcp__hub__pr_merge',
+      ask: async (w) => {
+        const { session, path, sha } = await withCommit(w, 'agent/merge', { pushed: true });
+        await openPull(w, session, { number: 4, branch: 'agent/merge', sha });
+        return { session, input: { deleteBranch: false }, path };
+      },
+      writes: (w) => apiCount('PUT', `/repos/${w.slug}/pulls/4/merge`),
+    },
+  ],
+  [
+    'issue_create',
+    {
+      tool: 'mcp__hub__issue_create',
+      ask: async (w) => {
+        const session = await w.session();
+        api.route('GET', `/repos/${w.slug}/issues`, { body: [] });
+        // GitHub lists the issue once it is made, as a retry looks for it
+        api.route('POST', `/repos/${w.slug}/issues`, (body) => {
+          const { body: text } = body as { body: string };
+          api.route('GET', `/repos/${w.slug}/issues`, {
+            body: [{ number: 5, body: text, html_url: 'i' }],
+          });
+          return { status: 201, body: { number: 5, html_url: 'i' } };
+        });
+        return { session, input: { title: 'Flaky', body: 'It flakes.' }, path: '' };
+      },
+      writes: (w) => apiCount('POST', `/repos/${w.slug}/issues`),
+    },
+  ],
+  [
+    'worktree_remove with unsaved work',
+    {
+      tool: 'mcp__hub__worktree_remove',
+      ask: async (w) => {
+        const session = await w.session();
+        await session.call('mcp__hub__worktree_create', { branch: 'agent/remove' });
+        const { path } = await rowOf(session.sessionId);
+        await writeFile(join(path, 'wip.txt'), 'wip\n');
+        return { session, input: {}, path };
+      },
+      writes: (_w, path) => (existsSync(path) ? 0 : 1),
+    },
+  ],
+];
+
+describe("an 'ask' project's gated tools wait for the owner", () => {
+  const shared = sharedWorld();
+  // the project is made here, out of the first test's 1 second
+  beforeAll(async () => {
+    await shared('ask');
+  });
+
+  // Bug caught: a gated action reaching GitHub (or the disk) before the owner approves it, an
+  // approval that does not run it, or a retried approval that runs it a second time. Tier: High.
+  test.each(GATED)('%s: nothing until approved, then exactly once', async (_name, gated) => {
+    const w = await shared('ask');
+    const { session, input, path } = await gated.ask(w);
+    const before = gated.writes(w, path);
+    const asked = await session.call(gated.tool, input);
+    const id = requestOf(asked.text);
+    expect(gated.writes(w, path) - before).toBe(0);
+    // the owner decides once the agent's run has ended: a removal is refused while it runs
+    await endRun(session.sessionId);
+    expect(await approve(w, id)).toBe(200);
+    expect(gated.writes(w, path) - before).toBe(1);
+    // a second approval is refused, and running the request again (an approval whose first
+    // attempt landed but failed after) finds it done instead of writing again
+    expect(await approve(w, id)).toBe(409);
+    const { runGitAction } = await import('../modules/worktrees/gated');
+    const { GitChangeFieldsSchema } = await import('../../shared/validation/LibraryChange');
+    const v = await import('valibot');
+    const fields = v.parse(GitChangeFieldsSchema, (await detailOf(w, id)).proposed);
+    await runGitAction(w.user, fields);
+    expect(gated.writes(w, path) - before).toBe(1);
+  });
+
+  // Bug caught: an approval pushing or merging a commit the owner never saw, because the branch
+  // or the pull request moved on after the request. Tier: High.
+  test.each([['git_push'], ['pr_merge']])(
+    '%s approved after its commit moved on is refused and stays pending',
+    async (which) => {
+      const w = await shared('ask');
+      const merge = which === 'pr_merge';
+      const { session, path, sha } = await withCommit(w, `agent/moved-${which}`, {
+        pushed: merge,
+      });
+      if (merge) await openPull(w, session, { number: 6, branch: `agent/moved-${which}`, sha });
+      const pushed = pushesTo(w);
+      const id = requestOf(
+        (await session.call(merge ? 'mcp__hub__pr_merge' : 'mcp__hub__git_push')).text,
+      );
+      if (merge) {
+        api.route('GET', `/repos/${w.slug}/pulls/6`, {
+          body: {
+            number: 6,
+            state: 'open',
+            head: { ref: `agent/moved-${which}`, sha: 'b'.repeat(40) },
+            base: { ref: 'main' },
+          },
+        });
+      } else {
+        await commitFile(session, path, 'later.ts');
+      }
+      expect(await approve(w, id)).toBe(409);
+      const detail = await detailOf(w, id);
+      expect([detail.status, detail.applyError?.includes('moved on')]).toEqual(['pending', true]);
+      expect(merge ? apiCount('PUT', `/repos/${w.slug}/pulls/6/merge`) : pushesTo(w) - pushed).toBe(
+        0,
+      );
+    },
+  );
+
+  // Bug caught: a GitHub refusal at approval time losing the request (decided, or its error
+  // dropped) instead of leaving it pending for a retry that then succeeds. Tier: High.
+  test('a failed apply stays pending with its error, and a retry then succeeds', async () => {
+    const w = await shared('ask');
+    const { session } = await withCommit(w, 'agent/fail', { pushed: true });
+    api.route('POST', `/repos/${w.slug}/pulls`, {
+      status: 422,
+      body: { message: 'Validation Failed', errors: [{ message: 'base is invalid' }] },
+    });
+    const id = requestOf(
+      (await session.call('mcp__hub__pr_create', { title: 'T', body: '' })).text,
+    );
+    expect(await approve(w, id)).toBe(409);
+    const detail = await detailOf(w, id);
+    expect([detail.status, detail.applyError?.includes('base is invalid')]).toEqual([
+      'pending',
+      true,
+    ]);
+    api.route('POST', `/repos/${w.slug}/pulls`, { status: 201, body: { number: 3 } });
+    expect(await approve(w, id)).toBe(200);
+    expect((await rowOf(session.sessionId)).prNumber).toBe(3);
+  });
+
+  // Bug caught: a push approved, or made at once under 'auto', after its branch became the
+  // repository's default or a protected one on GitHub. Tier: High.
+  test.each([
+    ['protected', 'protected on GitHub'],
+    ['default', "the repository's default branch"],
+  ])('a push to a branch that became %s is refused at approval and at once', async (how, why) => {
+    const w = await shared('ask');
+    const branch = `agent/became-${how}`;
+    const { session } = await withCommit(w, branch);
+    const pushed = pushesTo(w);
+    const id = requestOf((await session.call('mcp__hub__git_push')).text);
+    if (how === 'protected') {
+      api.route('GET', `/repos/${w.slug}/branches/${branch}`, { body: { protected: true } });
+    } else {
+      api.route('GET', `/repos/${w.slug}`, { body: { default_branch: branch } });
+    }
+    try {
+      expect(await approve(w, id)).toBe(409);
+      expect((await detailOf(w, id)).applyError).toContain(why);
+      await w.mode('auto');
+      const now = await session.call('mcp__hub__git_push');
+      expect([now.error, now.text.includes(why), pushesTo(w) - pushed]).toEqual([true, true, 0]);
+    } finally {
+      api.route('GET', `/repos/${w.slug}`, {
+        body: { default_branch: 'main', allow_squash_merge: true },
+      });
+    }
+  });
+
+  // Bug caught: pr_merge merging a pull request the worktree's recorded number points at although
+  // that pull request is another branch's. Tier: High.
+  test("pr_merge refuses a recorded pull request that is not its branch's", async () => {
+    const w = await shared('auto');
+    const { session, sha } = await withCommit(w, 'agent/mine', { pushed: true });
+    await openPull(w, session, { number: 8, branch: 'someone-else', sha });
+    const merged = await session.call('mcp__hub__pr_merge');
+    expect([merged.error, merged.text.includes('has no pull request yet')]).toEqual([true, true]);
+    expect(apiCount('PUT', `/repos/${w.slug}/pulls/8/merge`)).toBe(0);
+  });
+
+  // Bug caught: a hub tool through which an agent decides on its own requests, bypassing the
+  // owner's Inbox route: any module a tool handler can load importing the decision functions
+  // (library/changes.ts approveChange and rejectChange, sessions/changeDecisions.ts approveAndTell
+  // and rejectAndTell), which only the owner's HTTP route may call. Tier: High.
+  test("no module a tool handler can load reaches the owner's decision functions", async () => {
+    const { existsSync, readFileSync } = await import('node:fs');
+    const { dirname, relative, resolve } = await import('node:path');
+    const server = resolve(import.meta.dir, '..');
+    // where every tool a run is served comes from: the registry and the ops bound to the session
+    const entries = [
+      'modules/claude/tools/index.ts',
+      'modules/sessions/hubOps.ts',
+      'modules/sessions/hubOpsElsewhere.ts',
+    ].map((path) => resolve(server, path));
+    const target = (from: string, spec: string): string | null => {
+      if (!spec.startsWith('.')) return null;
+      const base = resolve(dirname(from), spec);
+      return (
+        [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`, base].find(
+          (path) => /\.tsx?$/.test(path) && existsSync(path),
+        ) ?? null
+      );
+    };
+    const reached = new Set<string>();
+    const queue = [...entries];
+    for (let file = queue.pop(); file !== undefined; file = queue.pop()) {
+      if (reached.has(file)) continue;
+      reached.add(file);
+      const text = readFileSync(file, 'utf8');
+      for (const [, spec = ''] of text.matchAll(/(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g)) {
+        const next = target(file, spec);
+        if (next !== null) queue.push(next);
+      }
+    }
+    const naming = [...reached]
+      .filter((file) =>
+        /\b(approveChange|rejectChange|approveAndTell|rejectAndTell)\b/.test(
+          readFileSync(file, 'utf8'),
+        ),
+      )
+      .map((file) => relative(server, file));
+    // the walk got somewhere, and only the module that defines the decisions names them
+    expect(reached.size).toBeGreaterThan(50);
+    expect(naming).toEqual(['modules/library/changes.ts']);
+  });
+
+  // Bug caught: a proposal saying it replaced an earlier request that the owner decided while the
+  // proposal's transaction ran, so the agent believes a decided request is gone. Tier: High.
+  test('a request decided while a new one is proposed is not reported replaced', async () => {
+    const w = await shared('ask');
+    const session = await w.session();
+    const { proposeChange, rejectChange } = await import('../modules/library/changes');
+    const { default: LibraryChange } = await import('../database/models/LibraryChange');
+    const proposer = { userId: w.user, agentId: w.agent, sessionId: session.sessionId };
+    const rule = (
+      content: string,
+    ): { name: string; description: string; content: string; trigger: 'ALWAYS' } => ({
+      name: `Replaced rule ${w.project}`,
+      description: 'A rule',
+      content,
+      trigger: 'ALWAYS',
+    });
+    const first = await proposeChange(proposer, {
+      kind: 'rule',
+      targetId: null,
+      reason: 'first',
+      fields: rule('one'),
+    });
+    // the owner rejects the first request on another connection after the second proposal read
+    // it as its predecessor and before that proposal replaces it
+    const create = LibraryChange.create.bind(LibraryChange);
+    const racing = spyOn(LibraryChange, 'create').mockImplementationOnce((async (
+      ...args: Parameters<typeof create>
+    ) => {
+      await rejectChange(w.user, first.entry.id, {});
+      return create(...args);
+    }) as typeof LibraryChange.create);
+    try {
+      const second = await proposeChange(proposer, {
+        kind: 'rule',
+        targetId: null,
+        reason: 'second',
+        fields: rule('two'),
+      });
+      expect(second.replaced).toEqual([]);
+    } finally {
+      racing.mockRestore();
+    }
+    const decided = await LibraryChange.findByPk(first.entry.id);
+    expect([decided?.status, decided?.replacedById]).toEqual(['rejected', null]);
+  });
+});
+
+describe('unpushed work is never thrown away by itself', () => {
+  const shared = sharedWorld();
+  // the project is made here, out of the first test's 1 second
+  beforeAll(async () => {
+    await shared('ask');
+  });
+
+  // Bug caught: a merged pull request removing a worktree whose branch holds a commit that was
+  // never pushed. Tier: High.
+  test('the reconcile pass holds a merged worktree with an unpushed commit', async () => {
+    const w = await shared('ask');
+    const { session, path } = await withCommit(w, 'agent/held');
+    const row = await rowOf(session.sessionId);
+    await row.update({ prNumber: 11 });
+    api.route('GET', `/repos/${w.slug}/pulls/11`, {
+      body: {
+        number: 11,
+        state: 'closed',
+        merged: true,
+        head: { ref: 'agent/held', sha: 'a'.repeat(40) },
+        base: { ref: 'main' },
+      },
+    });
+    await endRun(session.sessionId);
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    await reconcileWorktrees([row], { freshWithinMs: 0 });
+    await row.reload();
+    expect([row.status, row.attention?.includes('1 commit not pushed'), existsSync(path)]).toEqual([
+      'needsAttention',
+      true,
+      true,
+    ]);
+  });
+
+  // Bug caught: worktree_remove deleting a worktree whose only unsaved work is a committed but
+  // unpushed commit, without asking the owner. Tier: High.
+  test('worktree_remove of a worktree with an unpushed commit asks the owner', async () => {
+    const w = await shared('ask');
+    const { session, path } = await withCommit(w, 'agent/unpushed');
+    const id = requestOf((await session.call('mcp__hub__worktree_remove')).text);
+    const proposed = (await detailOf(w, id)).proposed;
+    expect([
+      existsSync(path),
+      String(proposed['detail']).includes('1 commit not pushed'),
+      typeof proposed['lossToken'],
+    ]).toEqual([true, true, 'string']);
+  });
+
+  // Bug caught: pr_merge's clean-up removing the worktree although a commit made after the pull
+  // request's head is in it and nowhere else. Tier: High.
+  test('pr_merge keeps a worktree holding a commit the pull request lacks', async () => {
+    const w = await shared('auto');
+    const { session, path, sha } = await withCommit(w, 'agent/after', { pushed: true });
+    await openPull(w, session, { number: 12, branch: 'agent/after', sha });
+    await commitFile(session, path, 'after.ts');
+    const merged = await session.call('mcp__hub__pr_merge', { deleteBranch: false });
+    // merged from inside the agent's own run: the clean-up waits for the run's end
+    expect(merged.text).toContain('stays until this run ends');
+    await endRun(session.sessionId);
+    const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+    await reconcileWorktrees([await rowOf(session.sessionId)], { freshWithinMs: 0 });
+    const row = await rowOf(session.sessionId);
+    expect([row.status, row.attention?.includes('1 commit not pushed'), existsSync(path)]).toEqual([
+      'needsAttention',
+      true,
+      true,
+    ]);
+  });
+
+  // Bug caught: the reconcile pass finishing a crash-cut removal while the session's run is still
+  // working in the folder. Tier: High.
+  test('a cut-short removal is not finished while its session has a run going', async () => {
+    const w = await shared('ask');
+    const session = await w.session();
+    await session.call('mcp__hub__worktree_create', { branch: 'agent/busy' });
+    const row = await rowOf(session.sessionId);
+    await row.update({ removalReason: 'removed' });
+    const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const { reconcileWorktrees } = await import('../modules/worktrees/reconcile');
+      await reconcileWorktrees([row], { freshWithinMs: 0 });
+    } finally {
+      quiet.mockRestore();
+    }
+    await row.reload();
+    expect([row.removedAt, existsSync(row.path)]).toEqual([null, true]);
+  });
+
+  // Bug caught: a removal judging the worktree before it holds the project's lock, so a change
+  // written while it waited for the lock is deleted. Tier: High.
+  test('removeWorktree judges the worktree again once it holds the lock', async () => {
+    const w = await shared('ask');
+    const session = await w.session();
+    await session.call('mcp__hub__worktree_create', { branch: 'agent/lock' });
+    const row = await rowOf(session.sessionId);
+    const { withProjectLock } = await import('../modules/worktrees/lock');
+    const { assessLoss, removeWorktree } = await import('../modules/worktrees/lifecycle');
+    const gate = Promise.withResolvers<void>();
+    const holding = withProjectLock(w.project, async () => gate.promise);
+    const removing = removeWorktree(row, 'removed').then(
+      () => 'removed',
+      (error: unknown) => String(error),
+    );
+    // as long as a judgement of the worktree takes: one made before the lock would be done now
+    expect((await assessLoss(row)).lost).toBeNull();
+    await writeFile(join(row.path, 'late.txt'), 'written while the removal waited\n');
+    gate.resolve();
+    await holding;
+    expect(await removing).toContain('1 uncommitted change');
+    expect(existsSync(row.path)).toBe(true);
+  });
+});
+
+describe('whose rows a request may name, and how a worktree is made', () => {
+  const shared = sharedWorld();
+  // the project is made here, out of the first test's 1 second
+  beforeAll(async () => {
+    await shared('ask');
+  });
+
+  // Bug caught: one user's git request naming another user's project or worktree accepted into
+  // the Inbox, where approving it would act with the first user's token. Tier: High.
+  test.each([['project'], ['worktree']])(
+    "another user's %s in a git request is refused",
+    async (which) => {
+      const theirs = await shared('ask');
+      const { session: theirSession } = await withCommit(theirs, `agent/theirs-${which}`);
+      const theirRow = await rowOf(theirSession.sessionId);
+      const mine = await world('ask', await newOwner());
+      const me = await mine.session();
+      const { requestFields } = await import('../modules/worktrees/gated');
+      const { proposeChange } = await import('../modules/library/changes');
+      const { gitProjectOf } = await import('../modules/worktrees/project');
+      const project = await gitProjectOf(
+        which === 'project' ? theirs.user : mine.user,
+        which === 'project' ? theirs.project : mine.project,
+      );
+      const fields = requestFields(project, 'push', {
+        name: 'Push',
+        detail: 'Push',
+        worktreeId: theirRow.id,
+        branch: theirRow.branch,
+        sessionId: me.sessionId,
+      });
+      const proposing = proposeChange(
+        { userId: mine.user, agentId: mine.agent, sessionId: me.sessionId },
+        { kind: 'git', targetId: null, reason: 'mine now', fields },
+      );
+      await expect(proposing).rejects.toThrow(
+        which === 'project' ? 'no longer exists' : 'No such worktree',
+      );
+      const listed = await h.api(mine.user, 'GET', '/api/v1/library-changes');
+      expect(listed.json).toEqual([]);
+    },
+  );
+
+  // Bug caught: the approve route deciding another user's request. Tier: High.
+  test("another user cannot approve a user's git request", async () => {
+    const w = await shared('ask');
+    const { session } = await withCommit(w, 'agent/approve');
+    const pushed = pushesTo(w);
+    const id = requestOf((await session.call('mcp__hub__git_push')).text);
+    const stranger = await h.newUser();
+    expect((await h.api(stranger, 'POST', `/api/v1/library-changes/${id}/approve`)).status).toBe(
+      404,
+    );
+    expect([(await detailOf(w, id)).status, pushesTo(w) - pushed]).toEqual(['pending', 0]);
+  });
+
+  // Bug caught: a branch another session's live worktree holds, or a second worktree for one
+  // session made by two calls at once, answered with the database's raw constraint error, or
+  // made at all. Tier: High.
+  test('a branch already held, or a second worktree at once, gets a plain refusal', async () => {
+    const w = await shared('ask');
+    const first = await w.session();
+    await first.call('mcp__hub__worktree_create', { branch: 'agent/held-branch' });
+    const second = await w.session();
+    const taken = await second.call('mcp__hub__worktree_create', { branch: 'agent/held-branch' });
+    expect([taken.error, taken.text.includes("another session's worktree")]).toEqual([true, true]);
+    const [one, two] = await Promise.all([
+      second.call('mcp__hub__worktree_create', { branch: 'agent/race-one' }),
+      second.call('mcp__hub__worktree_create', { branch: 'agent/race-two' }),
+    ]);
+    const answers = [one, two].sort((a, b) => Number(a.error) - Number(b.error));
+    expect(answers.map(({ error }) => error)).toEqual([false, true]);
+    expect(answers[1]?.text).toMatch(/already has a worktree|got one meanwhile/);
+    expect(answers[1]?.text).not.toMatch(/constraint|unique|Validation error/i);
+  });
+
+  // Bug caught: a worktree on a branch already on GitHub recorded as never pushed, so its
+  // removal and its pull request are judged against nothing. Tier: High.
+  test('a worktree on a branch GitHub already has records its tip as pushed', async () => {
+    const w = await shared('ask');
+    const bare = join(host.root, OWNER, `${w.name}.git`);
+    await git(bare, ['branch', 'agent/existing', 'main']);
+    const tip = await host.tip(OWNER, w.name, 'agent/existing');
+    const session = await w.session();
+    const made = await session.call('mcp__hub__worktree_create', { branch: 'agent/existing' });
+    expect(made.text).toContain('already existed on GitHub');
+    expect((await rowOf(session.sessionId)).pushedSha).toBe(tip);
+  });
+
+  // Bug caught: a create whose git failed part way leaving its folder, its local branch or a
+  // live row behind. Tier: High.
+  test('a create that fails part way cleans up and closes its row', async () => {
+    const w = await shared('ask');
+    const { repoGit } = await import('../modules/git/repoGit');
+    const real = repoGit.addWorktree.bind(repoGit);
+    const failing = spyOn(repoGit, 'addWorktree').mockImplementationOnce(
+      async (repoDir, path, branch, start) => {
+        await real(repoDir, path, branch, start);
+        throw new Error('the disk filled up');
+      },
+    );
+    const session = await w.session();
+    // the unexpected error is logged on purpose
+    const quiet = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      const made = await session.call('mcp__hub__worktree_create', { branch: 'agent/broken' });
+      expect(made.error).toBe(true);
+    } finally {
+      failing.mockRestore();
+      quiet.mockRestore();
+    }
+    const row = await rowOf(session.sessionId);
+    const { repoPath } = await import('../modules/worktrees/paths');
+    expect([
+      row.status,
+      existsSync(row.path),
+      await repoGit.tipOf(repoPath(w.project), 'refs/heads/agent/broken'),
+    ]).toEqual(['removed', false, null]);
+  });
+});
+
+describe("the direct GitHub tools stay in the session's own project", () => {
+  const shared = sharedWorld();
+  // the project is made here, out of the first test's 1 second
+  beforeAll(async () => {
+    await shared('ask');
+  });
+
+  // Bug caught: a tool sending a request to a repository, issue or pull request the agent named
+  // through an argument the tool does not declare. Tier: High (remote writes).
+  test.each([
+    [
+      'the reads',
+      14,
+      [
+        ['mcp__hub__pr_read', {}],
+        ['mcp__hub__pr_checks', {}],
+        ['mcp__hub__wait_for_checks', {}],
+        ['mcp__hub__ci_logs', { jobId: 15 }],
+        ['mcp__hub__issue_read', { number: 2 }],
+        ['mcp__hub__issue_list', {}],
+        ['mcp__hub__ci_rerun_failed', { runId: 1 }],
+      ],
+      [] as Array<string>,
+    ],
+    [
+      'the writes',
+      17,
+      [
+        ['mcp__hub__pr_comment', { number: 17, body: 'hi' }],
+        ['mcp__hub__pr_update', { title: 'New', number: 99 }],
+        ['mcp__hub__pr_create', { title: 'Again', body: '' }],
+        ['mcp__hub__issue_comment', { number: 2, body: 'hi' }],
+        ['mcp__hub__issue_create', { title: 'Mine', body: '' }],
+        // last: it merges the pull request
+        ['mcp__hub__pr_merge', { deleteBranch: false }],
+      ],
+      ['PATCH /pulls/17', 'PUT /pulls/17/merge', 'POST /issues/17/comments', 'POST /issues'],
+    ],
+  ] as Array<[string, number, Array<[Tool, Record<string, unknown>]>, Array<string>]>)(
+    'arguments naming another repository are ignored by %s',
+    async (which, number, calls, writes) => {
+      const w = await shared('auto');
+      const branch = `agent/own-${which.replace('the ', '')}`;
+      const { session, sha } = await withCommit(w, branch, { pushed: true });
+      await openPull(w, session, { number, branch, sha });
+      api.route('POST', `/repos/${w.slug}/issues/${number}/comments`, { status: 201, body: {} });
+      api.route('POST', `/repos/${w.slug}/issues/2/comments`, { status: 201, body: {} });
+      api.route('PATCH', `/repos/${w.slug}/pulls/${number}`, { body: { number } });
+      api.route('GET', `/repos/${w.slug}/issues/2`, { body: { number: 2, title: 'Bug' } });
+      api.route('GET', `/repos/${w.slug}/issues/2/comments`, { body: [] });
+      api.route('GET', `/repos/${w.slug}/issues`, { body: [] });
+      api.route('GET', `/repos/${w.slug}/actions/runs`, { body: { workflow_runs: [] } });
+      api.route('GET', `/repos/${w.slug}/pulls/${number}/reviews`, { body: [] });
+      api.route('GET', `/repos/${w.slug}/issues/${number}/comments`, { body: [] });
+      api.route('GET', `/repos/${w.slug}/commits/${sha}/check-runs`, {
+        body: {
+          check_runs: [
+            {
+              id: 15,
+              name: 'test',
+              status: 'completed',
+              conclusion: 'success',
+              app: { slug: 'x' },
+            },
+          ],
+        },
+      });
+      api.route('GET', `/repos/${w.slug}/commits/${sha}/status`, { body: { statuses: [] } });
+      api.route('GET', `/repos/${w.slug}/actions/jobs/15`, {
+        body: { id: 15, name: 'test', head_sha: sha, steps: [] },
+      });
+      api.route('GET', `/repos/${w.slug}/actions/jobs/15/logs`, { body: 'all good\n' });
+      api.route('GET', '/search/issues', { body: { items: [] } });
+      api.route('POST', `/repos/${w.slug}/issues`, { status: 201, body: { number: 16 } });
+      const foreign = {
+        repo: 'evil/other',
+        owner: 'evil',
+        slug: 'evil/other',
+        url: 'https://github.com/evil/other/pull/1',
+      };
+      const before = api.requests.length;
+      const clock = fastClock();
+      try {
+        for (const [tool, input] of calls) {
+          const answer = await session.call(tool, { ...input, ...foreign });
+          expect([tool, answer.error, answer.error ? answer.text : '']).toEqual([tool, false, '']);
+        }
+      } finally {
+        clock.restore();
+      }
+      const sent = api.requests.slice(before).map(({ method, path }) => `${method} ${path}`);
+      // the repository's own address, or GitHub's issue search, which names the repository
+      const repo = `/repos/${w.slug}`;
+      const own = (line: string): boolean =>
+        [`${repo}/`, `${repo}?`].some((start) => line.includes(` ${start}`)) ||
+        line.endsWith(` ${repo}`) ||
+        (line.includes(' /search/issues?') &&
+          decodeURIComponent(line).includes(`repo:${w.slug} `) &&
+          !line.includes('evil'));
+      expect(sent.filter((line) => !own(line))).toEqual([]);
+      for (const write of writes) {
+        const [method, path] = write.split(' ');
+        expect(sent).toContain(`${method} ${repo}${path}`);
+      }
+    },
+  );
+
+  // Bug caught: a git tool unticked on the agent still working for a run that was served it.
+  // Tier: High.
+  test('a git tool taken off the agent refuses its next call', async () => {
+    const w = await shared('ask');
+    const session = await w.session();
+    await session.call('mcp__hub__worktree_create', { branch: 'agent/revoked' });
+    const { path } = await rowOf(session.sessionId);
+    const before = await headOf(w, path);
+    const { default: Agent } = await import('../database/models/Agent');
+    await Agent.update(
+      { tools: TOOLS.filter((name) => name !== 'mcp__hub__git_commit') },
+      { where: { id: w.agent } },
+    );
+    try {
+      await writeFile(join(path, 'x.ts'), 'x\n');
+      const refused = await session.call('mcp__hub__git_commit', {
+        message: 'X',
+        paths: ['x.ts'],
+      });
+      expect([refused.error, await headOf(w, path)]).toEqual([true, before]);
+    } finally {
+      await Agent.update({ tools: [...TOOLS] }, { where: { id: w.agent } });
+    }
+  });
+
+  // Bug caught: issue_list stopping at GitHub's first page when pull requests fill it, so it
+  // shows fewer issues than asked for while more exist. Tier: Medium.
+  test('issue_list pages past pull requests until it has the issues asked for', async () => {
+    // a project of its own: the pages it routes would answer the other tests' issue lists
+    const w = await world('ask');
+    const session = await w.session();
+    const page = (from: number, count: number, pulls: number): Array<object> =>
+      Array.from({ length: count }, (_, n) => ({
+        number: from + n,
+        title: `item ${from + n}`,
+        state: 'open',
+        ...(n < pulls ? { pull_request: {} } : {}),
+      }));
+    api.route('GET', `/repos/${w.slug}/issues?state=open&per_page=100&page=1`, {
+      body: page(1, 100, 70),
+    });
+    api.route('GET', `/repos/${w.slug}/issues?state=open&per_page=100&page=2`, {
+      body: page(101, 40, 0),
+    });
+    const listed = await session.call('mcp__hub__issue_list', { limit: 50 });
+    expect(listed.text).toContain('50 open issues');
+    expect(listed.text).toContain('#120 open item 120');
+    expect(listed.text).not.toContain('#121 ');
+  });
+
+  // Bug caught: a label with a comma sent to GitHub, whose filter splits it into two labels and
+  // lists the wrong issues. Tier: Medium.
+  test('issue_list refuses a label with a comma without asking GitHub', async () => {
+    const w = await shared('ask');
+    const session = await w.session();
+    const before = api.requests.length;
+    const listed = await session.call('mcp__hub__issue_list', { labels: ['bug,ui'] });
+    expect([listed.error, listed.text.includes('comma'), api.requests.length]).toEqual([
+      true,
+      true,
+      before,
+    ]);
+  });
+
+  // Bug caught: a session the owner stopped right after it made its worktree restarted by the
+  // hub's move into the worktree. Tier: Medium.
+  test('the move after worktree_create does not restart a session that was stopped', async () => {
+    const w = await shared('ask');
+    const session = await w.session();
+    const { runningTurn } = await import('../modules/sessions/turns');
+    await session.call('mcp__hub__worktree_create', { branch: 'agent/stopped' });
+    // the owner's stop lands before the hub's move, which waits for the tool's answer
+    const turn = runningTurn(session.sessionId);
+    turn?.cancel();
+    await turn?.done;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.resolve();
+    expect(session.moves).toEqual([]);
+  });
+});

@@ -1,7 +1,8 @@
 import { tmpdir } from 'node:os';
 import { startup } from '@anthropic-ai/claude-agent-sdk';
 import type { Options } from '@anthropic-ai/claude-agent-sdk';
-import { defaultSettings } from './settings';
+import { defaultAccountToken } from '../sessions/account';
+import { defaultSettings, withToken } from './settings';
 import { hubServer } from './tools';
 import type { HubToolDefinition } from './tools';
 import { createTurnInput } from './turnInput';
@@ -21,6 +22,15 @@ import { createTurnInput } from './turnInput';
  * tools.
  *
  * Counts were identical across haiku, sonnet, opus and fable, so one model measures for all.
+ *
+ * The count endpoint needs a Claude token. A measurement is made on behalf of the user whose text
+ * it is, on the token of that user's default account (sessions/account.ts), read from the secrets
+ * store once per call; a user with no usable account, or whose token is refused or will not
+ * open, gets a rejection of that one call, and the count stays unmeasured until a later try
+ * (library/tokenCounts.ts measureMissing logs it and moves on). Every session a call starts is
+ * awaited together, so however many of them fail, the call rejects once and no failure is left
+ * unhandled (an unhandled one takes the hub down, and the boot pass measures every agent). The CLI
+ * runs no tool and no turn, so the token travels in its environment (settings.ts withToken).
  */
 
 // One token on every Claude tokenizer; the prefix is measured against this
@@ -31,11 +41,13 @@ type ContextRow = 'system_prompt' | 'system_tools' | 'mcp_tools';
 const rowTokens = async (
   session: Pick<Options, 'systemPrompt' | 'tools' | 'mcpServers'>,
   rowId: ContextRow,
+  token: string,
 ): Promise<number> => {
   const input = createTurnInput();
   const warmup = await startup({
     options: {
       ...defaultSettings,
+      env: withToken(token),
       skills: [],
       model: 'haiku',
       cwd: tmpdir(),
@@ -55,35 +67,44 @@ const rowTokens = async (
   }
 };
 
-const promptTokens = async (systemPrompt: string): Promise<number> =>
-  rowTokens({ systemPrompt, tools: [] }, 'system_prompt');
+const promptTokens = async (systemPrompt: string, token: string): Promise<number> =>
+  rowTokens({ systemPrompt, tools: [] }, 'system_prompt', token);
 
 // What the CLI adds in front of any non-empty custom system prompt.
-export const measureSdkPrefix = async (): Promise<number> => (await promptTokens(PROBE)) - 1;
+const sdkPrefix = async (token: string): Promise<number> => (await promptTokens(PROBE, token)) - 1;
 
-// Counts for several texts at once, in order, sharing one prefix measurement.
-export const measureTokens = async (texts: Array<string>): Promise<Array<number>> => {
-  const prefix = measureSdkPrefix();
-  const counts = await Promise.all(
-    texts.map(async (text) => {
-      if (text === '') return 0;
-      return promptTokens(text);
-    }),
-  );
-  const overhead = await prefix;
+// Counts for several texts at once, in order, sharing one prefix measurement, on the user's token.
+export const measureTokens = async (
+  texts: Array<string>,
+  userId: number,
+): Promise<Array<number>> => {
+  const token = await defaultAccountToken(userId);
+  // the prefix in the same Promise.all as the texts: awaited apart, it would be left unhandled when
+  // a text's measurement rejects first
+  const [overhead, ...counts] = await Promise.all([
+    sdkPrefix(token),
+    ...texts.map(async (text) => (text === '' ? 0 : promptTokens(text, token))),
+  ]);
   return counts.map((count, i) => (texts[i] === '' ? 0 : count - overhead));
 };
 
 // The tool schemas the session is sent for this list of the SDK's tools; no tools, no schemas.
-export const measureToolTokens = async (tools: Array<string>): Promise<number> => {
+export const measureToolTokens = async (tools: Array<string>, userId: number): Promise<number> => {
   if (tools.length === 0) return 0;
-  return rowTokens({ systemPrompt: '', tools }, 'system_tools');
+  return rowTokens({ systemPrompt: '', tools }, 'system_tools', await defaultAccountToken(userId));
 };
 
 // The schemas, descriptions included, of these hub tools as a run's CLI is sent them.
-export const measureHubToolTokens = async (tools: Array<HubToolDefinition>): Promise<number> => {
+export const measureHubToolTokens = async (
+  tools: Array<HubToolDefinition>,
+  userId: number,
+): Promise<number> => {
   if (tools.length === 0) return 0;
   // the timeout is never reached: measuring calls no tool
   const server = hubServer({ tools, timeoutMs: 60_000 });
-  return rowTokens({ systemPrompt: '', tools: [], mcpServers: server }, 'mcp_tools');
+  return rowTokens(
+    { systemPrompt: '', tools: [], mcpServers: server },
+    'mcp_tools',
+    await defaultAccountToken(userId),
+  );
 };

@@ -83,11 +83,36 @@ import { seedAgentLibrary, seedRole, seedRule, seedRunbook } from './seeds';
  * local directory: url.<fixtures>.insteadOf rewrites https://github.com/ to it, and file is
  * allowed as a transport. The clone path, argument handling, environment and cleanup under test
  * are production's; only where github.com is, is not.
+ *
+ * The GitHub API seam: the token Test (modules/secrets/github.ts) and the REST client the git
+ * tools use (modules/github/client.ts) are built against `githubApi`, a local server a test starts
+ * as its fake GitHub, so the requests the hub sends and how it reads the answers are production's.
+ * Without one they point at a closed port, so no test ever reaches GitHub.
+ *
+ * The worktree git seam: the `repoGit` the worktree tools run (modules/git/repoGit.ts) is built
+ * from the same createRepoGit with github.com moved to `gitRemote`, a local git server a test
+ * starts (http), or else to the fixture directory (file); everything else about it, the hardening
+ * included, is production's. WORKTREES_ROOT is a scratch directory of the run (worktreeRoot).
+ *
+ * The secrets key: SECRETS_ENCRYPTION_KEY is set to TEST_SECRETS_KEY, made fresh for each file, so
+ * the store seals and opens with a real key that no other run shares (startScratchDatabase sets it
+ * too). `newAccount` gives the account a sealed token (TEST_CLAUDE_TOKEN), since no turn runs on
+ * one without, and `newGitToken` saves TEST_GITHUB_TOKEN as the user's GitHub token, which every
+ * clone needs. The hub reads neither token from its environment.
  */
 
 export const TEST_GITHUB_TOKEN = `ghp_test_${crypto.randomUUID().replaceAll('-', '')}`;
 
 export const TEST_ORIGIN = 'http://hub.test';
+
+export const TEST_SECRETS_KEY = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+  'base64url',
+);
+
+export const TEST_CLAUDE_TOKEN = `sk-ant-oat01-test-${crypto.randomUUID()}`;
+
+// A port nothing listens on, so a fetch to it fails at once.
+const CLOSED_URL = 'http://127.0.0.1:9';
 
 export interface ApiResponse {
   status: number;
@@ -101,6 +126,8 @@ export interface Harness {
   baseUrl: string;
   // PROJECTS_ROOT for this run
   workspaceRoot: string;
+  // WORKTREES_ROOT for this run
+  worktreeRoot: string;
   // a scratch directory outside PROJECTS_ROOT, for tests that need a path that is not a workspace
   outsideRoot: string;
   // makes a user row and returns its id
@@ -109,8 +136,10 @@ export interface Harness {
   api: (userId: number, method: string, path: string, body?: unknown) => Promise<ApiResponse>;
   // makes a git repository the fixture github.com serves as https://github.com/<owner>/<repo>
   fixtureRepo: (owner: string, repo: string) => Promise<void>;
-  // makes a Claude account row for the user and returns its id
+  // makes a Claude account for the user with a sealed token (the first is the default), returns its id
   newAccount: (userId: number) => Promise<number>;
+  // saves TEST_GITHUB_TOKEN as the user's GitHub token, which a clone runs on; returns its id
+  newGitToken: (userId: number) => Promise<number>;
   // Seeds for a test's world, each one insert: a test whose subject is not the write itself starts
   // from these, since the endpoint behind each costs a dozen queries (a project's also a git init).
   // They skip the endpoint's checks, so a seed must be a valid row.
@@ -302,6 +331,11 @@ export interface HarnessOptions {
   measureToolTokens?: typeof measureToolTokens;
   // replaces the relevance picker
   picker?: RulePicker;
+  // the address of a fake GitHub API the token Test and the git tools call instead of api.github.com
+  githubApi?: string;
+  // the address of a local git server (http) the worktree git fetches from and pushes to instead of
+  // github.com; left out, the fixture directory
+  gitRemote?: string;
 }
 
 export const freePort = async (): Promise<number> => {
@@ -376,6 +410,7 @@ const assertScratch = (sequelize: Sequelize): void => {
 
 export const startScratchDatabase = async (): Promise<ScratchDatabase> => {
   startOnce();
+  Bun.env['SECRETS_ENCRYPTION_KEY'] = TEST_SECRETS_KEY;
   const { sequelize } = await import('../database/models');
   assertScratch(sequelize);
   return {
@@ -418,6 +453,32 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
     measureToolTokens: options.measureToolTokens ?? countTools,
   }));
 
+  const realGithub = await import('../modules/secrets/github');
+  await mock.module('../modules/secrets/github', () => ({
+    ...realGithub,
+    githubCheck: realGithub.createGithubCheck(options.githubApi ?? CLOSED_URL),
+  }));
+
+  const realClient = await import('../modules/github/client');
+  await mock.module('../modules/github/client', () => ({
+    ...realClient,
+    // the fake GitHub serves its job logs itself, so its own origin is a log host here
+    githubApi: realClient.createGithubApi(
+      options.githubApi ?? CLOSED_URL,
+      options.githubApi === undefined ? [] : [new URL(options.githubApi).origin],
+    ),
+  }));
+
+  const realRepoGit = await import('../modules/git/repoGit');
+  await mock.module('../modules/git/repoGit', () => ({
+    ...realRepoGit,
+    repoGit: realRepoGit.createRepoGit(
+      options.gitRemote === undefined
+        ? { remoteBase: `file://${fixtureRoot}`, allowProtocol: 'file' }
+        : { remoteBase: options.gitRemote, allowProtocol: 'http' },
+    ),
+  }));
+
   const realGit = await import('../modules/git/git');
   await mock.module('../modules/git/git', () => ({
     ...realGit,
@@ -428,22 +489,38 @@ const replaceSeams = async (options: HarnessOptions, fixtureRoot: string): Promi
   }));
 };
 
+// The run's scratch directory and the roots inside it (see the header).
+const scratchDirs = async (): Promise<{
+  scratch: string;
+  workspaceRoot: string;
+  outsideRoot: string;
+  fixtureRoot: string;
+  worktreeRoot: string;
+}> => {
+  const scratch = await mkdtemp(join(tmpdir(), 'hub-test-'));
+  const dirs = {
+    workspaceRoot: join(scratch, 'workspaces'),
+    outsideRoot: join(scratch, 'outside'),
+    fixtureRoot: join(scratch, 'github'),
+    worktreeRoot: join(scratch, 'worktrees'),
+  };
+  await Promise.all(Object.values(dirs).map(async (dir) => mkdir(dir)));
+  return { scratch, ...dirs };
+};
+
 export const startHarness = async (options: HarnessOptions = {}): Promise<Harness> => {
   startOnce();
 
-  const scratch = await mkdtemp(join(tmpdir(), 'hub-test-'));
-  const workspaceRoot = join(scratch, 'workspaces');
-  const outsideRoot = join(scratch, 'outside');
-  const fixtureRoot = join(scratch, 'github');
-  await Promise.all([workspaceRoot, outsideRoot, fixtureRoot].map(async (dir) => mkdir(dir)));
+  const { scratch, workspaceRoot, outsideRoot, fixtureRoot, worktreeRoot } = await scratchDirs();
   const port = await freePort();
 
   // Before the modules that read these once, at import, load (the models, already loaded by the preload, do not).
   Bun.env['PROJECTS_ROOT'] = workspaceRoot;
+  Bun.env['WORKTREES_ROOT'] = worktreeRoot;
   Bun.env['PORT'] = String(port);
   // the limiter is on in the real app; this only keeps a busy test file from tripping it
   Bun.env['RATE_LIMIT_MAX'] = '1000000';
-  Bun.env['GITHUB_TOKEN'] = TEST_GITHUB_TOKEN;
+  Bun.env['SECRETS_ENCRYPTION_KEY'] = TEST_SECRETS_KEY;
   Bun.env['WS_ALLOWED_ORIGINS'] = TEST_ORIGIN;
 
   const resolveUser = (headers: Record<string, string | undefined>): number | null => {
@@ -472,7 +549,8 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   const { sequelize } = await import('../database/models');
   assertScratch(sequelize);
   const { default: User } = await import('../database/models/User');
-  const { default: Account } = await import('../database/models/Account');
+  const { createAccount } = await import('../modules/secrets/accounts');
+  const { createSecret } = await import('../modules/secrets/store');
   const { createApp } = await import('../transport/app');
   const app = await createApp();
   await app.listen();
@@ -504,14 +582,16 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
     await runGit(directory, ['commit', '--quiet', '-m', 'fixture']);
   };
 
-  const newAccount: Harness['newAccount'] = async (userId) => {
-    const account = await Account.create({
-      userId,
-      token: 'unused',
-      weeklyReset: new Date(),
-    });
-    return account.id;
-  };
+  const newAccount: Harness['newAccount'] = async (userId) =>
+    (
+      await createAccount(userId, {
+        name: `Claude ${crypto.randomUUID()}`,
+        token: TEST_CLAUDE_TOKEN,
+      })
+    ).id;
+
+  const newGitToken: Harness['newGitToken'] = async (userId) =>
+    (await createSecret(userId, { kind: 'git', value: TEST_GITHUB_TOKEN })).id;
 
   const newProject: Harness['newProject'] = async (userId, name) => {
     const { default: Project } = await import('../database/models/Project');
@@ -589,11 +669,13 @@ export const startHarness = async (options: HarnessOptions = {}): Promise<Harnes
   return {
     baseUrl,
     workspaceRoot,
+    worktreeRoot,
     outsideRoot,
     newUser,
     api,
     fixtureRepo,
     newAccount,
+    newGitToken,
     newProject,
     newAgent,
     newRole: seedRole,

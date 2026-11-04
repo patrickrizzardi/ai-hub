@@ -14,7 +14,7 @@ import { sequelize } from '../models';
  * filled in for them, since the real error was never kept.
  *
  * Adds one nullable column with no default, so no row is rewritten. The down drops the column and
- * destroys every run's failure kind; the reasons in `error` stay. Code from before 67 reads none of
+ * destroys every run's failure kind; the reasons in `error` stay. Code from before 72 reads none of
  * it, so a rollback to that code goes through this down.
  */
 export const up = async (transaction: Transaction): Promise<void> => {

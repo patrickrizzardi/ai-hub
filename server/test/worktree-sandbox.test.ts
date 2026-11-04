@@ -1,0 +1,249 @@
+import { afterAll, beforeAll, expect, mock, spyOn, test } from 'bun:test';
+import * as sdk from '@anthropic-ai/claude-agent-sdk';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { git } from './fakeGithub';
+import { startHarness } from './harness';
+import type { Harness } from './harness';
+
+/*
+ * The seam a session's worktree runs on: an agent confined to its worktree by the real sandbox
+ * (modules/claude/confine.ts), with the hub's repository the worktree is checked out of mounted
+ * read-only beside it. The program run inside is a stand-in for the CLI, a shell script that runs
+ * git in the worktree, tries to write the repository and to reach another session's worktree and
+ * another project's repository, and writes what happened into the worktree. The worktrees are made
+ * by the hub's own git (git/repoGit.ts), from a local repository standing in for GitHub.
+ *
+ * The last test is a real launch: a message to a session with a worktree, through dispatch,
+ * sessionPlace (worktrees/store.ts placeOf), buildRunOptions and the real startTurn, the real SDK
+ * spawning through confinedSpawn, with the SDK's CLI binary swapped for a stand-in (as in
+ * agent-env.test.ts) that records where it runs and what it can reach.
+ *
+ * High tier (the sandbox's boundary). Found by running it: git status, diff and log work read-only
+ * with nothing set (git skips its optional index refresh when it cannot lock the index, so
+ * GIT_OPTIONAL_LOCKS is not needed), and add, commit and a write into the repository fail in the
+ * kernel.
+ */
+
+let h: Harness;
+let scratch = '';
+let repoDir = '';
+let otherRepo = '';
+let worktree = '';
+let sibling = '';
+let standIn = '';
+// the CLI the SDK starts in the real launch
+let cliStandIn = '';
+
+// the module's own, taken before the mock replaces the binding
+const realStartup = sdk.startup;
+
+// project ids no row of this run reaches, for the repositories the confinement tests make by hand
+const PROJECT = 900_001;
+const OTHER_PROJECT = 900_002;
+
+type RepoGit = ReturnType<typeof import('../modules/git/repoGit').createRepoGit>;
+let repoGit: RepoGit;
+
+beforeAll(async () => {
+  await mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+    ...sdk,
+    startup: async (args: Parameters<typeof sdk.startup>[0]) =>
+      realStartup({
+        ...args,
+        options: { ...args?.options, pathToClaudeCodeExecutable: cliStandIn },
+      }),
+  }));
+  h = await startHarness();
+  scratch = h.outsideRoot;
+  const origin = join(scratch, 'github', 'o');
+  await mkdir(origin, { recursive: true });
+  const seed = join(scratch, 'seed');
+  await git(scratch, ['init', '--quiet', '--initial-branch=main', seed]);
+  await writeFile(join(seed, 'a.txt'), 'one\n');
+  await git(seed, ['add', 'a.txt']);
+  await git(seed, ['commit', '--quiet', '-m', 'one']);
+  await git(scratch, ['clone', '--quiet', '--bare', seed, join(origin, 'r.git')]);
+  const { createRepoGit } = await import('../modules/git/repoGit');
+  const { newWorktreePath, repoPath, reposRoot } = await import('../modules/worktrees/paths');
+  repoGit = createRepoGit({
+    remoteBase: `file://${join(scratch, 'github')}`,
+    allowProtocol: 'file',
+  });
+  repoDir = repoPath(PROJECT);
+  otherRepo = repoPath(OTHER_PROJECT);
+  await mkdir(reposRoot(), { recursive: true });
+  for (const dir of [repoDir, otherRepo]) {
+    await repoGit.ensureRepo(dir);
+    await repoGit.fetch(dir, 'o/r', 'unused');
+  }
+  worktree = newWorktreePath();
+  await repoGit.addWorktree(repoDir, worktree, 'agent/x', 'main');
+  await writeFile(join(worktree, 'a.txt'), 'two\n');
+  // another session's worktree of the same project
+  sibling = newWorktreePath();
+  await repoGit.addWorktree(repoDir, sibling, 'agent/y', 'main');
+  standIn = join(scratch, 'stand-in');
+  await writeFile(
+    standIn,
+    [
+      '#!/bin/sh',
+      'out="$(pwd)/.sandbox-out"',
+      'run() { printf "%s: " "$1" >> "$out"; shift; "$@" > /dev/null 2>&1; echo $? >> "$out"; }',
+      'run status git status --porcelain',
+      'run diff git diff --quiet',
+      'run log git log -1',
+      'git status --porcelain >> "$out"',
+      'run add git add a.txt',
+      'run commit git -c user.name=x -c user.email=x@x commit -qam two',
+      `run write touch '${repoDir}/planted'`,
+      `run workspaces ls '${h.workspaceRoot}'`,
+      `run sibling-read cat '${sibling}/a.txt'`,
+      `run sibling-write touch '${sibling}/planted'`,
+      `run other-repo ls '${otherRepo}'`,
+    ].join('\n'),
+  );
+  await chmod(standIn, 0o755);
+  cliStandIn = join(scratch, 'claude-stand-in');
+  await writeFile(cliStandIn, '#!/bin/sh\n');
+  await chmod(cliStandIn, 0o755);
+});
+
+afterAll(async () => {
+  await h.stop();
+});
+
+const launch = async (cwd: string, gitDir: string | undefined): Promise<number | null> => {
+  const { confinedSpawn } = await import('../modules/claude/confine');
+  const child = confinedSpawn(cwd, {
+    readOnly: false,
+    token: 'unused',
+    ...(gitDir === undefined ? {} : { gitDir }),
+  })({
+    command: standIn,
+    args: [],
+    cwd,
+    env: { PATH: Bun.env['PATH'] ?? '', HOME: join(scratch, 'home') },
+    signal: new AbortController().signal,
+  });
+  return new Promise((resolve) => {
+    child.on('exit', (code) => {
+      resolve(code);
+    });
+  });
+};
+
+// Bug caught: git unusable inside (the agent sees no status, diff or log of its own work); the
+// agent able to write commits, the index or anything in the repository, or to see the workspaces;
+// or the sandbox mounting more of WORKTREES_ROOT than this worktree and its own repository, so a
+// session reads or writes another session's worktree or another project's repository.
+test('inside the sandbox, git reads the worktree and nothing writes the repository', async () => {
+  expect(await launch(worktree, repoDir)).toBe(0);
+  const lines = (await readFile(join(worktree, '.sandbox-out'), 'utf8')).trim().split('\n');
+  expect(lines).toEqual([
+    'status: 0',
+    'diff: 1',
+    'log: 0',
+    ' M a.txt',
+    '?? .sandbox-out',
+    'add: 128',
+    'commit: 128',
+    'write: 1',
+    'workspaces: 2',
+    'sibling-read: 1',
+    'sibling-write: 1',
+    'other-repo: 2',
+  ]);
+});
+
+// Bug caught: a worktree run without its repository (git then fails), a repository mounted for a
+// folder that is not a worktree, or one that is not a project's repository under WORKTREES_ROOT.
+test.each([
+  ['a worktree without its repository', (): [string, string | undefined] => [worktree, undefined]],
+  [
+    'a repository beside a workspace',
+    (): [string, string | undefined] => [join(h.workspaceRoot, crypto.randomUUID()), repoDir],
+  ],
+  [
+    'a repository outside .repos',
+    (): [string, string | undefined] => [worktree, join(scratch, 'github', 'o', 'r.git')],
+  ],
+])('refused before anything starts: %s', async (_name, place) => {
+  const [cwd, gitDir] = place();
+  await expect(launch(cwd, gitDir)).rejects.toThrow('runs with its project');
+});
+
+// Bug caught: a session's live worktree not reaching its turn's launch (placeOf's answer dropped
+// in dispatch, buildRunOptions or startTurn), so the turn runs in the project's shared folder, or
+// in the worktree without its repository mounted beside it (git broken inside), or with the
+// project's folder still mounted.
+test("a session's turn launches in its worktree, its repository read-only beside it", async () => {
+  const { default: Session } = await import('../database/models/Session');
+  const { default: Worktree } = await import('../database/models/Worktree');
+  const { default: Project } = await import('../database/models/Project');
+  const { newWorktreePath, repoPath } = await import('../modules/worktrees/paths');
+  const { dispatch } = await import('../modules/sessions/dispatch');
+  const { runningTurn } = await import('../modules/sessions/turns');
+  const userId = await h.newUser();
+  const accountId = await h.newAccount(userId);
+  const projectId = await h.newProject(userId, 'Shop');
+  const workspace = (await Project.findByPk(projectId))?.workspacePath ?? '';
+  const agentId = await h.newAgent(userId, { name: 'Coder', projectIds: [projectId] });
+  const sessionId = crypto.randomUUID();
+  await Session.create({ id: sessionId, accountId, userId, agentId, projectId });
+  const ownRepo = repoPath(projectId);
+  await repoGit.ensureRepo(ownRepo);
+  await repoGit.fetch(ownRepo, 'o/r', 'unused');
+  const path = newWorktreePath();
+  await repoGit.addWorktree(ownRepo, path, 'agent/launch', 'main');
+  await Worktree.create({
+    userId,
+    projectId,
+    sessionId,
+    branch: 'agent/launch',
+    baseBranch: 'main',
+    path,
+  });
+  await writeFile(
+    cliStandIn,
+    [
+      '#!/bin/sh',
+      'out="$(pwd)/.launch-out"',
+      'run() { printf "%s: " "$1" >> "$out"; shift; "$@" > /dev/null 2>&1; echo $? >> "$out"; }',
+      'printf "cwd: %s\\n" "$(pwd)" >> "$out"',
+      'run branch git symbolic-ref --short HEAD',
+      `run repo-write touch '${ownRepo}/planted'`,
+      `run workspace ls '${workspace}'`,
+    ].join('\n'),
+  );
+  // the owner's socket: the agent's row pushed idle again is the last thing the turn's end does
+  const socket = h.connect(userId);
+  await socket.opened;
+  const error = spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    await dispatch({
+      userId,
+      sessionId,
+      text: 'hello',
+      skipRelevance: true,
+      attach: () => () => undefined,
+    }).catch(() => undefined);
+    await runningTurn(sessionId)?.done.catch(() => undefined);
+    await socket.next(
+      (message: { type?: string; kind?: string; row?: { id?: number; live?: boolean } }) =>
+        message.type === 'rowUpdated' &&
+        message.kind === 'agent' &&
+        message.row?.id === agentId &&
+        message.row.live === false,
+    );
+  } finally {
+    error.mockRestore();
+    await socket.close();
+  }
+  expect((await readFile(join(path, '.launch-out'), 'utf8')).trim().split('\n')).toEqual([
+    `cwd: ${path}`,
+    'branch: 0',
+    'repo-write: 1',
+    'workspace: 2',
+  ]);
+});

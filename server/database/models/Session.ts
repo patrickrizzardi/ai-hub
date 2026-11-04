@@ -15,6 +15,7 @@ export default class Session
 {
   declare readonly id: string;
   declare readonly accountId: number;
+  declare readonly pinnedAccountId: number | null;
   declare readonly userId: number | null;
   declare readonly agentId: number | null;
   declare readonly projectId: number | null;
@@ -26,6 +27,7 @@ export default class Session
   declare readonly grantedHubTools: Array<HubToolName>;
   declare readonly deliveredLibrary: Array<LibraryItem> | null;
   declare readonly mode: SessionMode;
+  declare readonly awaitsAccept: boolean;
   declare readonly paused: boolean;
   declare readonly handedOver: boolean;
   declare readonly noProject: boolean;
@@ -47,6 +49,12 @@ Session.init(
       allowNull: false,
       references: { model: 'accounts', key: 'id' },
       onDelete: 'CASCADE',
+    },
+    // The account the owner pinned the session to, which it and every session below it run on
+    // (migration 70, sessions/account.ts); null follows its ancestors and its project.
+    pinnedAccountId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
     },
     // The owner, the agent and the project (migration 17). Composite foreign keys in the database
     // tie the account, the agent and the project to this user; deleting the agent or the project
@@ -103,12 +111,21 @@ Session.init(
       type: DataTypes.JSONB,
       allowNull: true,
     },
-    // work, consult or brief (migrations 37 and 39, shared/validation/Session.ts), written with the
-    // row; an approved back brief turns brief to work (sessions/dispatch.ts).
+    // work, consult, brief or accept (migrations 37, 39 and 68, shared/validation/Session.ts),
+    // written with the row; an approved back brief turns brief to work (sessions/dispatch.ts), and a
+    // worker's backbriefs move it between work and accept (board/briefMode.ts). Every change after
+    // the row is written goes through sessions/modes.ts storeMode.
     mode: {
       type: DataTypes.TEXT,
       allowNull: false,
       defaultValue: 'work',
+    },
+    // True from a start in accept mode until an accept of the session's is approved or goes through
+    // without waiting (migration 68, board/briefMode.ts); never sent to a client.
+    awaitsAccept: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
     },
     // Set while the session is paused (migration 43, sessions/pause.ts); a view reads its `pause`
     // from it and never shows it as it is.

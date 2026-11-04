@@ -10,6 +10,7 @@ import Runbook from '../../database/models/Runbook';
 import { AgentInputSchema, AgentUpdateSchema } from '../../../shared/validation/Agent';
 import type {
   AgentChangeFields,
+  GitChangeFields,
   LibraryChangeFields,
   LibraryChangeKind,
   LibraryChangeOperation,
@@ -33,6 +34,7 @@ import { RuleInputSchema, RuleUpdateSchema } from '../../../shared/validation/Ru
 import { RoleInputSchema } from '../../../shared/validation/Role';
 import { RunbookInputSchema, RunbookUpdateSchema } from '../../../shared/validation/Runbook';
 import { findProject, updateProject } from '../projects/projects';
+import { gitChangeSpec } from '../worktrees/gated';
 import { isAgentLive } from '../sessions/liveAgents';
 import { pushAgents } from './agentStatus';
 import { assertOwned, deleteAgent, saveAgent, updateAgent, viewsOf } from './agents';
@@ -52,7 +54,9 @@ import { deleteRunbook, findRunbook, saveRunbook, updateRunbook, viewOfRunbook }
  * and keeps the name it reads. The org chart is only ever an update too (write_org,
  * docs/org-write-design.md): the item is the user's own chart, named by the user's id; its fields
  * are the chart's shape, and a proposal's edits are checked over that shape when proposed and
- * replayed through the chart's own writes when approved.
+ * replayed through the chart's own writes when approved. A git action (kind git, worktrees/gated.ts)
+ * is only ever a create: the request is the whole action, and approving it runs it; it has no item
+ * to read, rename or delete, and its targetId once approved is what the action made or acted on.
  */
 
 export const conflict = (message: string): LibraryError => new LibraryError(message, 'conflict');
@@ -224,14 +228,18 @@ const nameTakenIn =
       )
     ).length > 0;
 
-// A project's update with both fields required: a merged project change always carries both.
-const ProjectChangeSchema = v.required(ProjectUpdateSchema);
+// A project's update with both fields required: a merged project change always carries both. The
+// git approval switch is not among them: it is the owner's alone, never a request's.
+const ProjectChangeSchema = v.required(v.pick(ProjectUpdateSchema, ['name', 'description']));
 
 const notByRequest = (what: string): LibraryError =>
   conflict(`A project is never ${what} by request: that stays the owner's.`);
 
 const orgNotByRequest = (what: string): LibraryError =>
   conflict(`The org chart is never ${what} by request: a request edits the one chart there is.`);
+
+const gitNotByRequest = (what: string): LibraryError =>
+  conflict(`A git action is never ${what}: it is asked for, then approved or rejected.`);
 
 // The user's agents by id, with their names: whom an org request may seat, and how its refusals
 // name them.
@@ -452,6 +460,22 @@ export const specs: Record<LibraryChangeKind, KindSpec> = {
     impact: async () => Promise.reject(orgNotByRequest('deleted')),
     // one entry per edit, its kind of edit: what the Inbox's list row counts
     changed: (_base, proposed) => (proposed as OrgProposedFields).edits.map(({ op }) => op),
+  },
+  git: {
+    // nothing exists before it runs: a git request is always a create (migration 71)
+    current: async () => Promise.resolve(null),
+    merge: (_base, given) => given,
+    validate: (operation, input) => gitChangeSpec.validate(operation, input),
+    owned: async (userId, _targetId, fields) =>
+      gitChangeSpec.owned(userId, fields as GitChangeFields),
+    // two requests for the same action replace each other by name; none is ever taken
+    nameTaken: async () => Promise.resolve(false),
+    apply: async (userId, _targetId, fields) =>
+      gitChangeSpec.apply(userId, fields as GitChangeFields),
+    // the action pushes the rows it changes itself (worktrees/store.ts publishWorktree)
+    push: async () => Promise.resolve(),
+    remove: async () => Promise.reject(gitNotByRequest('deleted')),
+    impact: async () => Promise.reject(gitNotByRequest('deleted')),
   },
 };
 

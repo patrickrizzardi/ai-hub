@@ -34,8 +34,10 @@ import type { Write } from './write';
  * `git diff --name-only <since>..<tip>` (renames counted as both paths), then matches every card's
  * path against those paths.
  *
- * The limit: the hub never fetches. A commit pushed to GitHub counts only once it is in the
- * workspace's main on disk (merged or pulled there by an agent or by hand). And the diff compares
+ * The limit: the hub never fetches the workspace. A commit pushed to GitHub counts only once it is
+ * in the workspace's main on disk (merged or pulled there by an agent or by hand). Work done in a
+ * worktree (worktrees/) lands on GitHub only, through its push and pull request: it reaches the
+ * workspace, and so fires a trigger, only once someone pulls it there. And the diff compares
  * two trees, so a change made and then undone between two passes, or between the trigger being set
  * and a pass, nets to nothing and does not fire.
  *

@@ -3,7 +3,7 @@ import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
-import { startScratchDatabase } from './harness';
+import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 
 /*
@@ -72,10 +72,10 @@ const fakeStartup = async (args: { options: Record<string, unknown> }): Promise<
 beforeAll(async () => {
   db = await startScratchDatabase();
   const { default: User } = await import('../database/models/User');
-  const { default: Account } = await import('../database/models/Account');
+  const { createAccount } = await import('../modules/secrets/accounts');
   const user = await User.create({ email: 'n@test.local', password: 'unused', name: 'N' });
   userId = user.id;
-  accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
+  accountId = (await createAccount(userId, { name: 'Claude', token: TEST_CLAUDE_TOKEN })).id;
   await mock.module('@anthropic-ai/claude-agent-sdk', () => ({ ...sdk, startup: fakeStartup }));
   ({ startTurn: run } = await import('../modules/claude/execute'));
 });
@@ -139,7 +139,7 @@ const turnEvents = async (
 ): Promise<Array<SessionEvent>> => {
   streamed = messages;
   const events: Array<SessionEvent> = [];
-  const turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+  const turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
     emit: (event) => events.push(event),
   });
   await turn.done;
@@ -329,7 +329,7 @@ describe("a run's API requests", () => {
     ): Promise<Array<SessionEvent>> => {
       streamed = messages;
       const events: Array<SessionEvent> = [];
-      await run('hello', { accountId, id, resume }, options, {
+      await run('hello', { userId, id, resume }, options, {
         emit: (event) => events.push(event),
       }).done;
       return events;
@@ -438,7 +438,7 @@ describe('the messages a turn reports delivered', () => {
       const events: Array<SessionEvent> = [];
       turn = run(
         ['the note', 'carried a', 'carried b', 'the new message'],
-        { accountId, id: crypto.randomUUID() },
+        { userId, id: crypto.randomUUID() },
         options,
         {
           emit: (event) => events.push(event),
@@ -505,7 +505,7 @@ describe('the messages a turn reports delivered', () => {
     };
     try {
       const events: Array<SessionEvent> = [];
-      turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+      turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
         emit: (event) => events.push(event),
       });
       const ended = await turn.done;
@@ -563,7 +563,7 @@ describe('the messages a turn reports delivered', () => {
           pushed.push(JSON.stringify(next.value.message.content));
         }
       };
-      turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+      turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
         emit: (event) => events.push(event),
       });
       return { turn, began };
@@ -655,7 +655,7 @@ describe('the messages a turn reports delivered', () => {
       yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
     };
     try {
-      const turn = run('hello', { accountId, id: crypto.randomUUID() }, options, {
+      const turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
         emit: () => undefined,
       });
       turn.cancel();
@@ -799,7 +799,7 @@ describe("a turn's tool calls", () => {
       }),
     ];
     const events: Array<SessionEvent> = [];
-    await run('hello', { accountId, id: sessionId }, options, {
+    await run('hello', { userId, id: sessionId }, options, {
       emit: (event) => events.push(event),
     }).done;
 
@@ -928,7 +928,7 @@ describe("a turn's usage row", () => {
         init(SONNET_5_5),
         result({ modelUsage: { [SONNET_5_5]: cumulative(0.508, 756_000) } }),
       ];
-      await run('hello', { accountId, id, resume: true }, options, { emit: () => undefined }).done;
+      await run('hello', { userId, id, resume: true }, options, { emit: () => undefined }).done;
     } finally {
       onStartup = null;
     }
@@ -996,7 +996,7 @@ describe("a turn's usage row", () => {
     };
     try {
       const events: Array<SessionEvent> = [];
-      turn = run('hello', { accountId, id, resume: true }, options, {
+      turn = run('hello', { userId, id, resume: true }, options, {
         emit: (event) => events.push(event),
       });
       await turn.done;
@@ -1018,5 +1018,252 @@ describe("a turn's usage row", () => {
       [errored, 8_000, 56_000],
       [clean, 8_000, 56_000],
     ]);
+  });
+});
+
+describe("a turn's account", () => {
+  // High tier (money, authz). Bug caught: a session id of another user run (its transcript loaded,
+  // its row rewritten onto this user's account) instead of refused as not found; a resumed session
+  // refused, or still billed to its first account, after its account changed between turns; an
+  // earlier turn's usage moved onto the new account.
+  test("refuses another user's session, and follows the account from one turn to the next", async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Usage } = await import('../database/models/Usage');
+    const { default: User } = await import('../database/models/User');
+    const { createAccount } = await import('../modules/secrets/accounts');
+    const other = await User.create({ email: 'o@test.local', password: 'unused', name: 'O' });
+    const theirs = await createAccount(other.id, { name: 'Theirs', token: 'sk-ant-oat01-theirs' });
+    const foreign = crypto.randomUUID();
+    await Session.create({ id: foreign, accountId: theirs.id, userId: other.id });
+    streamed = [init(SONNET_5_5), result({ modelUsage: { [SONNET_5_5]: used() } })];
+    const events: Array<SessionEvent> = [];
+    await expect(
+      run('hello', { userId, id: foreign, resume: true }, options, {
+        emit: (event) => events.push(event),
+      }).done,
+    ).rejects.toThrow('No such session');
+    expect(events).toEqual([{ type: 'error', message: 'No such session', sessionId: foreign }]);
+    expect((await Session.findByPk(foreign))?.accountId).toBe(theirs.id);
+
+    const second = await createAccount(userId, { name: 'Second', token: 'sk-ant-oat01-second' });
+    const id = crypto.randomUUID();
+    await Session.create({ id, accountId, userId });
+    const turnOn = async (): Promise<void> => {
+      streamed = [init(SONNET_5_5), result({ modelUsage: { [SONNET_5_5]: used() } })];
+      await run('hello', { userId, id, resume: true }, options, { emit: () => undefined }).done;
+    };
+    await turnOn();
+    await Session.update({ pinnedAccountId: second.id }, { where: { id } });
+    await turnOn();
+    const rows = await Usage.findAll({ where: { sessionId: id }, order: [['id', 'ASC']] });
+    expect(rows.map((row) => row.accountId)).toEqual([accountId, second.id]);
+    expect((await Session.findByPk(id))?.accountId).toBe(second.id);
+  });
+});
+
+describe("a turn's scrubbing", () => {
+  const GIT = 'ghp_scrubbedtoken0123';
+  const MARK = '[secret: GitHub token]';
+  const streamEvent = (event: Record<string, unknown>): Record<string, unknown> => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    uuid: crypto.randomUUID(),
+    session_id: 'unused',
+    event,
+  });
+  const delta = (text: string): Record<string, unknown> =>
+    streamEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+  const textStart = streamEvent({
+    type: 'content_block_start',
+    index: 0,
+    content_block: { type: 'text', text: '' },
+  });
+
+  beforeAll(async () => {
+    const { createSecret } = await import('../modules/secrets/store');
+    await createSecret(userId, { kind: 'git', value: GIT });
+  });
+
+  // High tier (secrets). Bug caught: a secret value reaching a client in an answer streamed across
+  // two deltas, in a tool's result, or in the turn's blocks (what a run stores as its reply); the
+  // transcript the CLI mirrors stored with the value; or a row stored before the value was saved
+  // (written straight into sessionMessages, past the scrubbing store) handed back to the CLI with it
+  // on a resume, which only the store's load can catch.
+  test('keeps the user’s secret values out of the events, the blocks and the stored transcript', async () => {
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const { default: Session } = await import('../database/models/Session');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const id = crypto.randomUUID();
+    const key = { projectKey: 'unused', sessionId: id };
+    await Session.create({ id, accountId, userId });
+    await sessionStore.append(key, [
+      { type: 'user', uuid: crypto.randomUUID(), message: { role: 'user', content: `old ${GIT}` } },
+    ]);
+    expect(JSON.stringify(await SessionMessage.findAll({ where: { sessionId: id } }))).toContain(
+      GIT,
+    );
+    const loaded: { entries: unknown } = { entries: null };
+    onStartup = async (startOptions) => {
+      const store = startOptions['sessionStore'] as typeof sessionStore;
+      loaded.entries = await store.load(key);
+      await store.append(key, [
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          message: { role: 'user', content: `use ${GIT}` },
+        },
+      ]);
+    };
+    streamed = [
+      init(SONNET_5_5),
+      textStart,
+      delta(`the token is ${GIT.slice(0, 10)}`),
+      delta(`${GIT.slice(10)} and nothing else`),
+      streamEvent({ type: 'content_block_stop', index: 0 }),
+      {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        parent_tool_use_id: null,
+        session_id: 'unused',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_env', name: 'Bash', input: { command: 'env' } }],
+        },
+      },
+      {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        parent_tool_use_id: null,
+        session_id: 'unused',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_env', content: `GH=${GIT}` }],
+        },
+        tool_use_result: `GH=${GIT}`,
+      },
+      result({ modelUsage: { [SONNET_5_5]: used() } }),
+    ];
+    const events: Array<SessionEvent> = [];
+    try {
+      const turn = run('hello', { userId, id, resume: true }, options, {
+        emit: (event) => events.push(event),
+      });
+      const done = await turn.done;
+      expect(done.blocks).toEqual([
+        { kind: 'answer', text: `the token is ${MARK} and nothing else` },
+      ]);
+    } finally {
+      onStartup = null;
+    }
+    const answer = events.flatMap((event) => (event.type === 'answer' ? [event.text] : []));
+    expect(answer.join('')).toBe(`the token is ${MARK} and nothing else`);
+    expect(events.find((event) => event.type === 'toolResult')).toMatchObject({
+      output: `GH=${MARK}`,
+    });
+    expect(JSON.stringify(loaded)).toContain(`old ${MARK}`);
+    // every row but the one written past the store, which the load above was shown to scrub
+    const stored = (await SessionMessage.findAll({ where: { sessionId: id } })).filter(
+      (row) => !JSON.stringify(row).includes('old '),
+    );
+    for (const text of [JSON.stringify(events), JSON.stringify(loaded), JSON.stringify(stored)]) {
+      expect(text).not.toContain(GIT);
+    }
+    expect(JSON.stringify(stored)).toContain(`use ${MARK}`);
+  });
+
+  /*
+   * High tier (secrets). Bug caught, one per row: a value the label's 120-character cut splits, or
+   * the output's 2,048-character cut, shown in part (the part before the cut no longer matches the
+   * value, so scrubbing after the cut misses it), live or on the reload of a row stored before the
+   * value was saved (the reload cuts in SQL first). The visible part checked is the value's first
+   * eight characters, which a cut at the boundary would leave.
+   */
+  test.each([
+    [
+      'a label cut at 120',
+      { command: `${'a'.repeat(110)}${GIT}${'c'.repeat(5000)}` },
+      'x',
+      'label',
+      `${'a'.repeat(110)}${MARK}`.slice(0, 120),
+    ],
+    [
+      'an output cut at 2048',
+      { command: 'env' },
+      `${'b'.repeat(2040)}${GIT}${'c'.repeat(100)}`,
+      'output',
+      `${'b'.repeat(2040)}${MARK}`.slice(0, 2048),
+    ],
+  ])(
+    '%s is scrubbed before the cut, live and on reload',
+    async (_case, input, output, field, expected) => {
+      const { sessionStore } = await import('../modules/claude/sessionStore');
+      const { findTranscript } = await import('../modules/sessions/transcript');
+      const id = crypto.randomUUID();
+      const call = {
+        type: 'assistant',
+        uuid: crypto.randomUUID(),
+        timestamp: '2026-11-03T10:00:00.000Z',
+        message: {
+          role: 'assistant',
+          content: [{ type: 'tool_use', id: 'toolu_cut', name: 'Bash', input }],
+        },
+      };
+      const answered = {
+        type: 'user',
+        uuid: crypto.randomUUID(),
+        timestamp: '2026-11-03T10:00:01.000Z',
+        message: {
+          role: 'user',
+          content: [{ type: 'tool_result', tool_use_id: 'toolu_cut', content: output }],
+        },
+      };
+      streamed = [
+        init(SONNET_5_5),
+        { ...call, parent_tool_use_id: null, session_id: 'unused' },
+        { ...answered, parent_tool_use_id: null, session_id: 'unused', tool_use_result: output },
+        result({ modelUsage: { [SONNET_5_5]: used() } }),
+      ];
+      const events: Array<SessionEvent> = [];
+      await run('hello', { userId, id }, options, { emit: (event) => events.push(event) }).done;
+      // the rows as an older hub stored them, unscrubbed, straight through the unwrapped store
+      await sessionStore.append({ projectKey: 'unused', sessionId: id }, [call, answered]);
+      const reloaded = (await findTranscript(userId, id, {})).messages;
+      const kind = field === 'label' ? 'toolUse' : 'toolResult';
+      const shown = [
+        events.findLast((event) => event.type === kind),
+        reloaded.find((entry) => entry.type === kind),
+      ].map((entry) => (entry as Record<string, unknown> | undefined)?.[field]);
+      expect(shown).toEqual([expected, expected]);
+      expect(JSON.stringify([events, reloaded])).not.toContain(GIT.slice(0, 8));
+    },
+  );
+
+  // High tier (secrets). Bug caught: a turn whose stream dies mid-block drops the tail its
+  // redaction held back, so the live view loses the end of the answer the transcript keeps; or the
+  // tail sent after the terminal error, where no client reads it.
+  test('a stream that dies mid-block still sends the held tail, before the error', async () => {
+    scripted = async function* () {
+      yield init(SONNET_5_5);
+      yield textStart;
+      yield delta('the token starts ghp_scr');
+      throw new Error('the CLI went away');
+    };
+    const events: Array<SessionEvent> = [];
+    const error = spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(
+        run('hello', { userId, id: crypto.randomUUID() }, options, {
+          emit: (event) => events.push(event),
+        }).done,
+      ).rejects.toThrow('the CLI went away');
+    } finally {
+      scripted = null;
+      error.mockRestore();
+    }
+    expect(
+      events
+        .filter((event) => event.type === 'answer' || event.type === 'error')
+        .map((event) => (event.type === 'answer' ? event.text : event.type)),
+    ).toEqual(['the token starts ', 'ghp_scr', 'error']);
   });
 });

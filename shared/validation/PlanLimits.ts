@@ -2,10 +2,10 @@ import * as v from 'valibot';
 
 /*
  * The Claude plan's usage windows, as the CLI last reported them for an account: how much of the
- * rolling 5-hour window and of the 7-day window is used, and when each resets. GET
- * /api/v1/plan-limits answers `{ limits }` with the signed-in user's account's (null until a run
- * has reported them), and a `rowUpdated` message of kind `planLimits` carries the same shape when a run reports
- * new figures (RowUpdated.ts).
+ * rolling 5-hour window and of the 7-day window is used, and when each resets. Each Claude account
+ * has its own: a turn reports the figures of the account it runs on. GET /api/v1/plan-limits
+ * answers PlanLimitsAnswer below, and a `rowUpdated` message of kind `planLimits` carries the same
+ * shape, with the account's id, when a run reports new figures (RowUpdated.ts).
  *
  *  - fiveHour, sevenDay  null when the CLI's report did not name that window: a window the plan
  *                        does not limit is shown as no limit, never as 0%
@@ -27,9 +27,23 @@ export const PlanLimitsSchema = v.object({
 export type PlanWindow = v.InferOutput<typeof WindowSchema>;
 export type PlanLimits = v.InferOutput<typeof PlanLimitsSchema>;
 
-/** What GET /api/v1/plan-limits answers. */
+/*
+ * What GET /api/v1/plan-limits answers:
+ *  - limits    the newest report among all the user's accounts (null until a run has reported
+ *              one): what the top bar's meters show today, kept as it was
+ *  - accounts  every account of the user, oldest first, each with its own figures (null until a
+ *              run on it has reported them), for meters that show one account
+ */
+export interface AccountPlanLimits {
+  readonly id: number;
+  readonly name: string;
+  readonly isDefault: boolean;
+  readonly limits: PlanLimits | null;
+}
+
 export interface PlanLimitsAnswer {
   readonly limits: PlanLimits | null;
+  readonly accounts: ReadonlyArray<AccountPlanLimits>;
 }
 
 /*

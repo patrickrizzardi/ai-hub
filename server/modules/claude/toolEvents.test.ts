@@ -2,13 +2,15 @@ import { expect, test } from 'bun:test';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { TOOL_TYPING_MAX } from '../../../shared/validation/ToolEvent';
 import type { ToolResult, ToolTyping, ToolUse } from '../../../shared/validation/ToolEvent';
+import { createRedactor, NO_REDACTION } from '../secrets/redact';
+import type { Redactor } from '../secrets/redact';
 import { createToolTracker } from './toolEvents';
 
 /*
  * What the tracker sends while the model writes a call's input (toolTyping). Tier: Medium (the
- * stream-to-socket contract of a running call). Two tests: the rate and replacement rules, and
- * what is left out (all but the end of the text, and subagents), each a bug that would reach the socket on
- * every token.
+ * stream-to-socket contract of a running call) for the rate and replacement rules and what is left
+ * out (all but the end of the text, and subagents), each a bug that would reach the socket on every
+ * token; High (secrets reaching a client) for a preview typed through a secret value.
  */
 
 const stream = (event: Record<string, unknown>, parent: string | null = null): SDKMessage =>
@@ -39,7 +41,9 @@ const piece = (partial: string, index = 0, parent: string | null = null): SDKMes
     parent,
   );
 
-const track = (): {
+const track = (
+  redactor: Redactor = NO_REDACTION,
+): {
   now: { ms: number };
   events: Array<ToolUse | ToolResult | ToolTyping>;
   note: (message: SDKMessage) => void;
@@ -48,6 +52,7 @@ const track = (): {
   const events: Array<ToolUse | ToolResult | ToolTyping> = [];
   const { note } = createToolTracker(
     (event) => events.push(event),
+    redactor,
     () => now.ms,
   );
   return { now, events, note };
@@ -82,4 +87,25 @@ test('a preview is the end of the text, and a subagent sends none', () => {
   quiet.note(begin(0, 'toolu_parent'));
   quiet.note(piece('{"content":"hello', 0, 'toolu_parent'));
   expect(quiet.events).toEqual([]);
+});
+
+// Bug caught: a preview cut from the typed text before it is scrubbed, or sent while a value is
+// half typed (no stream holds a preview back: each one is the whole text so far), so the part of a
+// secret typed by then reaches the socket; or the held start never shown once it turns out to be
+// no value.
+test('a preview typed through a secret value never shows any of it', () => {
+  const token = 'ghp_previewtoken0123';
+  const { now, events, note } = track(createRedactor([{ label: 'GitHub token', value: token }]));
+  note(begin());
+  for (const part of ['{"content":"push ghp_pre', 'viewtoken', '0123 now', ' and ghp_', 'x"']) {
+    note(piece(part));
+    now.ms += 300;
+  }
+  expect(typed(events)).toEqual([
+    'push ',
+    'push [secret: GitHub token] now',
+    'push [secret: GitHub token] now and ',
+    'push [secret: GitHub token] now and ghp_x',
+  ]);
+  for (const text of typed(events)) expect(text).not.toContain('ghp_pre');
 });

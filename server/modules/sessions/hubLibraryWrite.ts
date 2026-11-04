@@ -25,7 +25,8 @@ import { stillGranted } from './hubGrant';
  * a field named by its path.
  */
 
-const TOOL: Record<LibraryChangeKind, Parameters<typeof stillGranted>[1]> = {
+// a git action is never proposed through these tools: the git tools ask for it (worktrees/gated.ts)
+const TOOL: Record<Exclude<LibraryChangeKind, 'git'>, Parameters<typeof stillGranted>[1]> = {
   agent: 'mcp__hub__write_agent',
   rule: 'mcp__hub__write_rule',
   runbook: 'mcp__hub__write_runbook',

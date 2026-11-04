@@ -12,17 +12,18 @@ import { consultAgentTool } from './consultAgent';
 import { acceptTaskTool, moveTaskTool } from './boardMoves';
 import { readBoardTool, readTaskTool } from './boardRead';
 import { unwatchTool, watchTool } from './boardWatch';
-import { createPlanTool, createTaskTool, updateTaskTool } from './boardWrite';
+import { createTaskTool, updateTaskTool } from './boardWrite';
 import { recordLessonTool, reviewLessonTool } from './lessons';
 import {
   planAnswerTool,
   planDeferTool,
   planRevisitTool,
+  planAbandonTool,
   planStartTool,
   planStatusTool,
 } from './planning';
-import { HubToolError } from './contract';
-import type { HubOps } from './contract';
+import { gitOpNames, HubToolError } from './contract';
+import type { GitOps, HubOps } from './contract';
 import { dispatchAgentTool } from './dispatchAgent';
 import { listAgentsTool } from './listAgents';
 import { listProjectsTool } from './listProjects';
@@ -43,6 +44,32 @@ import {
   writeRunbookTool,
 } from './writeLibrary';
 import { writeOrgTool } from './writeOrg';
+import {
+  gitCommitTool,
+  gitDiffTool,
+  gitLogTool,
+  gitPushTool,
+  gitStatusTool,
+  gitSyncTool,
+  worktreeCreateTool,
+  worktreeRemoveTool,
+  worktreeStatusTool,
+} from './git';
+import {
+  ciLogsTool,
+  ciRerunFailedTool,
+  issueCommentTool,
+  issueCreateTool,
+  issueListTool,
+  issueReadTool,
+  prChecksTool,
+  prCommentTool,
+  prCreateTool,
+  prMergeTool,
+  prReadTool,
+  prUpdateTool,
+  waitForChecksTool,
+} from './github';
 import {
   deleteAgentTool,
   deleteRoleTool,
@@ -83,25 +110,39 @@ const asMember = <Schema extends AnyZodRawShape>(
   definition: SdkMcpToolDefinition<Schema>,
 ): HubToolDefinition => definition as unknown as HubToolDefinition;
 
-const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubToolDefinition> = {
+// How a tool is built: the run's ops and limits, and every tool the run is granted, for the few whose
+// text depends on another tool the agent may not hold (the planning tools and plan_abandon).
+type ToolBuilder = (
+  ops: HubOps,
+  limits: HubToolLimits,
+  granted: ReadonlyArray<HubToolName>,
+) => HubToolDefinition;
+
+const registry: Record<HubToolName, ToolBuilder> = {
   mcp__hub__accept_task: (ops) => asMember(acceptTaskTool(ops)),
   mcp__hub__agent_status: (ops) => asMember(agentStatusTool(ops)),
   mcp__hub__answer_agent: (ops) => asMember(answerAgentTool(ops)),
   mcp__hub__ask_agent: (ops, limits) => asMember(askAgentTool(ops, limits.waitMs)),
   mcp__hub__change_project: (ops) => asMember(changeProjectTool(ops)),
   mcp__hub__consult_agent: (ops) => asMember(consultAgentTool(ops)),
-  mcp__hub__create_plan: (ops) => asMember(createPlanTool(ops)),
   mcp__hub__create_task: (ops) => asMember(createTaskTool(ops)),
   mcp__hub__dispatch_agent: (ops) => asMember(dispatchAgentTool(ops)),
   mcp__hub__list_agents: (ops) => asMember(listAgentsTool(ops)),
   mcp__hub__list_projects: (ops) => asMember(listProjectsTool(ops)),
   mcp__hub__move_task: (ops) => asMember(moveTaskTool(ops)),
   mcp__hub__pause_agent: (ops) => asMember(pauseAgentTool(ops)),
-  mcp__hub__plan_answer: (ops) => asMember(planAnswerTool(ops)),
-  mcp__hub__plan_defer: (ops) => asMember(planDeferTool(ops)),
-  mcp__hub__plan_revisit: (ops) => asMember(planRevisitTool(ops)),
-  mcp__hub__plan_start: (ops) => asMember(planStartTool(ops)),
-  mcp__hub__plan_status: (ops) => asMember(planStatusTool(ops)),
+  mcp__hub__plan_abandon: (ops, _limits, granted) =>
+    asMember(planAbandonTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_answer: (ops, _limits, granted) =>
+    asMember(planAnswerTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_defer: (ops, _limits, granted) =>
+    asMember(planDeferTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_revisit: (ops, _limits, granted) =>
+    asMember(planRevisitTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_start: (ops, _limits, granted) =>
+    asMember(planStartTool(ops, granted.includes('mcp__hub__plan_abandon'))),
+  mcp__hub__plan_status: (ops, _limits, granted) =>
+    asMember(planStatusTool(ops, granted.includes('mcp__hub__plan_abandon'))),
   mcp__hub__read_agent: (ops) => asMember(readAgentTool(ops)),
   mcp__hub__read_board: (ops) => asMember(readBoardTool(ops)),
   mcp__hub__read_role: (ops) => asMember(readRoleTool(ops)),
@@ -127,6 +168,28 @@ const registry: Record<HubToolName, (ops: HubOps, limits: HubToolLimits) => HubT
   mcp__hub__delete_runbook: (ops) => asMember(deleteRunbookTool(ops)),
   mcp__hub__write_rule: (ops) => asMember(writeRuleTool(ops)),
   mcp__hub__write_runbook: (ops) => asMember(writeRunbookTool(ops)),
+  mcp__hub__worktree_create: (ops) => asMember(worktreeCreateTool(ops)),
+  mcp__hub__worktree_status: (ops) => asMember(worktreeStatusTool(ops)),
+  mcp__hub__worktree_remove: (ops) => asMember(worktreeRemoveTool(ops)),
+  mcp__hub__git_status: (ops) => asMember(gitStatusTool(ops)),
+  mcp__hub__git_diff: (ops) => asMember(gitDiffTool(ops)),
+  mcp__hub__git_log: (ops) => asMember(gitLogTool(ops)),
+  mcp__hub__git_commit: (ops) => asMember(gitCommitTool(ops)),
+  mcp__hub__git_push: (ops) => asMember(gitPushTool(ops)),
+  mcp__hub__git_sync: (ops) => asMember(gitSyncTool(ops)),
+  mcp__hub__pr_create: (ops) => asMember(prCreateTool(ops)),
+  mcp__hub__pr_read: (ops) => asMember(prReadTool(ops)),
+  mcp__hub__pr_comment: (ops) => asMember(prCommentTool(ops)),
+  mcp__hub__pr_update: (ops) => asMember(prUpdateTool(ops)),
+  mcp__hub__pr_merge: (ops) => asMember(prMergeTool(ops)),
+  mcp__hub__issue_read: (ops) => asMember(issueReadTool(ops)),
+  mcp__hub__issue_list: (ops) => asMember(issueListTool(ops)),
+  mcp__hub__issue_comment: (ops) => asMember(issueCommentTool(ops)),
+  mcp__hub__issue_create: (ops) => asMember(issueCreateTool(ops)),
+  mcp__hub__pr_checks: (ops) => asMember(prChecksTool(ops)),
+  mcp__hub__ci_logs: (ops) => asMember(ciLogsTool(ops)),
+  mcp__hub__wait_for_checks: (ops, limits) => asMember(waitForChecksTool(ops, limits.waitMs)),
+  mcp__hub__ci_rerun_failed: (ops) => asMember(ciRerunFailedTool(ops)),
 };
 
 // The hub tools one run gets, with the timeout the CLI is to enforce on each call.
@@ -150,7 +213,7 @@ export const hubToolsFor = (
 ): HubToolSet => ({
   names: granted,
   tools: granted.map((name) => {
-    const definition = registry[name](ops, limits);
+    const definition = registry[name](ops, limits, granted);
     if (listedName(definition) !== name) {
       throw new Error(`Hub tool ${name} is registered as ${listedName(definition)}`);
     }
@@ -198,7 +261,6 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       taskMove: notForUse,
       taskUpdate: notForUse,
       taskCreate: notForUse,
-      planCreate: notForUse,
       lessonRecord: notForUse,
       lessonReview: notForUse,
       lessonsReviewable: notForUse,
@@ -206,11 +268,13 @@ export const hubToolsToMeasure = (granted: Array<HubToolName>, limits: HubToolLi
       planAnswer: notForUse,
       planDefer: notForUse,
       planRevisit: notForUse,
+      planAbandon: notForUse,
       planStatus: notForUse,
       planList: notForUse,
       taskWatch: notForUse,
       taskUnwatch: notForUse,
       watchHeld: notForUse,
+      git: Object.fromEntries(gitOpNames.map((name) => [name, notForUse])) as unknown as GitOps,
     },
     limits,
   );

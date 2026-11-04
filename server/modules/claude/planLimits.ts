@@ -2,7 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../database/models';
 import Account from '../../database/models/Account';
 import { planLimitsOf, sameWindows } from '../../../shared/validation/PlanLimits';
-import type { PlanLimits } from '../../../shared/validation/PlanLimits';
+import type { AccountPlanLimits, PlanLimits } from '../../../shared/validation/PlanLimits';
 import { publishRowUpdated } from '../library/rowUpdated';
 
 /*
@@ -23,7 +23,12 @@ const store = async (accountId: number, limits: PlanLimits): Promise<void> => {
   const account = await Account.findByPk(accountId);
   if (account === null || sameWindows(account.planLimits, limits)) return;
   await account.update({ planLimits: limits });
-  publishRowUpdated(account.userId, { type: 'rowUpdated', kind: 'planLimits', row: limits });
+  publishRowUpdated(account.userId, {
+    type: 'rowUpdated',
+    kind: 'planLimits',
+    row: limits,
+    accountId: account.id,
+  });
 };
 
 /** Records one rate_limit_event's info for the account a run is billed to. */
@@ -39,6 +44,16 @@ export const notePlanLimits = (accountId: number, info: unknown): void => {
 
 /** Waits for the reports noted so far to be written; for tests. */
 export const planLimitsSettled = async (): Promise<void> => queue;
+
+/** Each of the user's accounts with its own latest report, oldest account first. */
+export const findAccountPlanLimits = async (userId: number): Promise<Array<AccountPlanLimits>> =>
+  (
+    await Account.findAll({
+      where: { userId },
+      attributes: ['id', 'name', 'isDefault', 'planLimits'],
+      order: [['id', 'ASC']],
+    })
+  ).map(({ id, name, isDefault, planLimits }) => ({ id, name, isDefault, limits: planLimits }));
 
 /** The newest report among the user's accounts, or null when no run has reported one yet. */
 export const findPlanLimits = async (userId: number): Promise<PlanLimits | null> => {

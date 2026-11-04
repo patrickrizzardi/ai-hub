@@ -292,7 +292,8 @@ export const viewOfTask = async (
   return view;
 };
 
-// One card with its latest check run whole, output tails included: GET /tasks/:id and read_task.
+// One card with its latest check run whole, output tails included, and its latest backbrief:
+// GET /tasks/:id and read_task.
 export const viewOfTaskDetail = async (
   userId: number,
   task: Task,
@@ -306,5 +307,5 @@ export const viewOfTaskDetail = async (
       ...(transaction === undefined ? {} : { transaction }),
     }),
   ]);
-  return { ...view, latestRun: run === null ? null : viewOfRun(run) };
+  return { ...view, latestRun: run === null ? null : viewOfRun(run), backbrief: task.backbrief };
 };

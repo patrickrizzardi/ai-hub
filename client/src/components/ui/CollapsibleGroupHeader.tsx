@@ -29,10 +29,17 @@ interface CollapsibleGroupHeaderProps {
   readonly muted?: boolean;
   /** How many of the group are attached, for example "3 of 12 attached". */
   readonly count?: ReactNode;
+  /** `dim` for a count that says something to act on ("runs on Work"); `faint` is the quiet default. */
+  readonly countTone?: 'faint' | 'dim';
   /** The group's total, right-aligned and mono, such as its token cost. */
   readonly total?: ReactNode;
   /** A small tag after the label, such as "built-in" or "custom". */
   readonly source?: ReactNode;
+  /**
+   * Links and buttons in place of the total, such as "Open project" and an add button. A click on
+   * them never folds the group.
+   */
+  readonly actions?: ReactNode;
 }
 
 const groupBox = (box: ReactElement, tip: string | undefined): ReactElement =>
@@ -54,15 +61,22 @@ export const CollapsibleGroupHeader = ({
   labelTip,
   muted = false,
   count,
+  countTone = 'faint',
   total,
   source,
+  actions,
 }: CollapsibleGroupHeaderProps): ReactElement => {
   const stop = (event: MouseEvent<HTMLElement>): void => event.stopPropagation();
   return (
     <div
       role="row"
       onClick={() => onOpenChange(!open)}
-      className="grid h-group-head cursor-pointer grid-cols-[16px_auto_auto_minmax(0,1fr)_52px_14px] items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none"
+      className={cx(
+        'grid h-group-head cursor-pointer items-center gap-3 border-b border-line bg-bg px-2.5 text-ui leading-none',
+        actions === undefined
+          ? 'grid-cols-[16px_auto_auto_minmax(0,1fr)_52px_14px]'
+          : 'grid-cols-[16px_auto_auto_minmax(0,1fr)_auto_14px]',
+      )}
     >
       <span className="grid place-items-center" onClick={stop}>
         {checked === undefined
@@ -87,8 +101,21 @@ export const CollapsibleGroupHeader = ({
       <span className="font-mono text-micro font-medium whitespace-nowrap text-faint">
         {source}
       </span>
-      <span className="truncate text-small leading-[1.3] text-faint">{count}</span>
-      <span className="text-right font-mono text-small text-dim">{total}</span>
+      <span
+        className={cx(
+          'truncate text-small leading-[1.3]',
+          countTone === 'dim' ? 'text-dim' : 'text-faint',
+        )}
+      >
+        {count}
+      </span>
+      {actions === undefined ? (
+        <span className="text-right font-mono text-small text-dim">{total}</span>
+      ) : (
+        <span className="flex items-center gap-1" onClick={stop}>
+          {actions}
+        </span>
+      )}
       <button
         type="button"
         aria-expanded={open}

@@ -56,7 +56,14 @@ export interface RulePicker {
   model: string;
   // how long a message may wait for this picker before it goes out with no picks
   timeoutMs: number;
-  pick: (message: string, rules: Array<IndexedRule>, signal: AbortSignal) => Promise<PickAnswer>;
+  // `token` gives the Claude token the call runs on (the session's account, sessions/account.ts);
+  // it is asked for inside the pick, so a token that cannot be had fails the pick, never the message
+  pick: (
+    message: string,
+    rules: Array<IndexedRule>,
+    signal: AbortSignal,
+    token: () => Promise<string>,
+  ) => Promise<PickAnswer>;
 }
 
 export type PickOutcome = 'ok' | 'timeout' | 'error';
@@ -82,6 +89,7 @@ export const runPick = async (
   picker: RulePicker,
   message: string,
   rules: Array<IndexedRule>,
+  token: () => Promise<string>,
 ): Promise<PickRecord> => {
   const started = performance.now();
   const abort = new AbortController();
@@ -99,7 +107,7 @@ export const runPick = async (
     usage: answer?.usage ?? null,
   });
   try {
-    const picking = picker.pick(message, rules, abort.signal);
+    const picking = picker.pick(message, rules, abort.signal, token);
     // a pick that loses the race still settles later; its rejection is nobody's to handle
     picking.catch(() => undefined);
     const answer = await Promise.race([picking, timedOut.promise]);

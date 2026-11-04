@@ -215,9 +215,13 @@ export const applyRowUpdated = async (client: QueryClient, message: RowUpdated):
     case 'planLimits':
     case 'orgChart':
     case 'lesson':
+    case 'secret':
+    case 'account':
+    case 'worktree':
     default:
-      // the sessions page owns session rows, the top bar the plan meters and the Inbox's socket the
-      // pushed org chart and the lessons; the library holds none of them
+      // the sessions page owns session rows, the top bar the plan meters, the Inbox's socket the
+      // pushed org chart and the lessons, and the Secrets socket the secrets and the accounts; the
+      // library holds none of them, nor the sessions' git worktrees, which no page shows yet
       break;
   }
 };

@@ -13,6 +13,7 @@ import type {
   TaskStatus,
 } from '../../../shared/validation/Board';
 import { publishRowUpdated } from '../library/rowUpdated';
+import { settleBriefMode } from './briefMode';
 import { BoardError } from './errors';
 import type { MoveActor } from './permission';
 import { viewOfTask, viewsOfTasks } from './views';
@@ -221,6 +222,22 @@ export const unmetDependencies = async (
   return rows.filter((row) => !meetsGate(row.status, gate)).map((row) => row.id);
 };
 
+// Every move into inProgress waits for the card's dependencies to reach the gate.
+export const assertDependenciesMet = async (
+  write: Write,
+  task: Task,
+  gate: DependencyGate,
+): Promise<void> => {
+  const unmet = await unmetDependencies(write, task.id, gate);
+  if (unmet.length > 0) {
+    throw await taskConflict(
+      write,
+      task,
+      `Waiting on ${unmet.map((id) => `#${id}`).join(', ')}, not yet at ${gate}`,
+    );
+  }
+};
+
 // A card that was accepted and not finished: a dependency falling back below the gate flags it.
 const WORKING: ReadonlyArray<TaskStatus> = ['inProgress', 'needsReview', 'inReview', 'blocked'];
 
@@ -262,12 +279,22 @@ const spentTrigger = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
       }
     : {};
 
+// A card leaving blocked while its backbrief still waits (backbrief.ts answers it before the move,
+// so a wait still open here ended some other way): the backbrief is marked withdrawn, so nothing
+// reads the card as waiting on its leader once it is not blocked, and setStatus settles the
+// accepting session's mode once it is (briefMode.ts).
+const withdrawnBrief = (task: Task, to: TaskStatus): Partial<TaskAttributes> =>
+  to !== 'blocked' && task.backbrief?.state === 'waiting'
+    ? { backbrief: { ...task.backbrief, state: 'withdrawn' } }
+    : {};
+
 // Moves a locked card to a status, writing its history line; bumps the version.
 export const setStatus = async (write: Write, task: Task, change: StatusChange): Promise<void> => {
   const { to, actor, note } = change;
   const from = task.status;
   const heldBy = task.acceptedSessionId;
   const now = new Date();
+  const withdrawn = withdrawnBrief(task, to);
   await task.update(
     {
       status: to,
@@ -283,9 +310,12 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
       dependencyFlag: WORKING.includes(to) ? task.dependencyFlag : false,
       // a card someone moved has been decided about: the hub no longer queues it (migration 64)
       queueWhenReady: false,
+      ...withdrawn,
     },
     { transaction: write.transaction },
   );
+  const ended = withdrawn.backbrief ?? null;
+  if (ended !== null) await settleBriefMode(write, ended.sessionId);
   await TaskEvent.create(
     {
       taskId: task.id,
@@ -315,6 +345,11 @@ export const setStatus = async (write: Write, task: Task, change: StatusChange):
     notice: change.notice ?? null,
   });
 };
+
+// Whether the card waits on its leader's answer to the backbrief its worker accepted it with
+// (backbrief.ts): no agent but a lead of its assignee moves it out of blocked (permission.ts).
+export const awaitsBrief = (task: Task): boolean =>
+  task.status === 'blocked' && task.backbrief?.state === 'waiting';
 
 // The history lines that moved a card into blocked: a note written while it was blocked is not one.
 export const INTO_BLOCKED: WhereOptions<TaskEventAttributes> = {

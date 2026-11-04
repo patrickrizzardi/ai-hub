@@ -15,6 +15,9 @@ services:
       - ./:/app
       # project workspaces, outside the hub's own tree (/app) on purpose
       - projects_data:/workspaces
+      # sessions' git worktrees and the hub-owned repositories they check out of
+      # (server/modules/worktrees/paths.ts), apart from the workspaces and the hub's tree
+      - worktrees_data:/worktrees
     working_dir: /app
     command: bun start
     # GET /api/v1/health answers 200 only while the hub is up and its database answers; it needs no
@@ -34,16 +37,17 @@ services:
       timeout: 8s
       retries: 3
       start_period: 30s
-    # The database and Dragonfly passwords come from the root .env (POSTGRES_PASSWORD and
-    # DRAGONFLY_PASSWORD, never committed). Compose refuses to start without them. They reach only
-    # this process: a confined agent's environment is an allowlist (claude/settings.ts), and the
-    # sandbox cannot read this tree or this process.
+    # The database and Dragonfly passwords and the secrets store's key come from the root .env
+    # (POSTGRES_PASSWORD, DRAGONFLY_PASSWORD, SECRETS_ENCRYPTION_KEY, never committed). Compose
+    # refuses to start without them. They reach only this process: a confined agent's environment is
+    # an allowlist (claude/settings.ts) plus its project's secrets, and the sandbox cannot read this
+    # tree or this process. No Claude or GitHub token is here: each user's are sealed in the secrets
+    # store (Settings › Secrets, server/modules/secrets) and read from it for each turn, each clone
+    # and each git tool call that reaches GitHub.
     environment:
       POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the root .env}'
       DRAGONFLY_URL: 'redis://:${DRAGONFLY_PASSWORD:?set DRAGONFLY_PASSWORD in the root .env}@dragonfly:6379'
-      CLAUDE_CODE_OAUTH_TOKEN: '${CLAUDE_CODE_OAUTH_TOKEN:?set CLAUDE_CODE_OAUTH_TOKEN in the root .env}'
-      TESSA_SECRETS_KEY: '${TESSA_SECRETS_KEY:?set TESSA_SECRETS_KEY in the root .env}'
-      GITHUB_TOKEN: '${GITHUB_TOKEN:?set GITHUB_TOKEN in the root .env}'
+      SECRETS_ENCRYPTION_KEY: '${SECRETS_ENCRYPTION_KEY:?set SECRETS_ENCRYPTION_KEY in the root .env}'
       AUTH_STUB_USER_ID: '${AUTH_STUB_USER_ID:?set AUTH_STUB_USER_ID in the root .env}' # the user every request acts as, until real login exists (see .claude/plans/parked.md)
       # the origins a browser may open the hub's websockets from (server/transport/ws/options.ts);
       # unset the hub refuses every browser, so the Library would never get a pushed update. The
@@ -55,14 +59,17 @@ services:
       # the hub's settings when none is stored (PATCH /api/v1/settings stores one); unset means the
       # defaults: 8 running sessions per user, a 1800 s cap on one hub tool call, the run nudge at
       # 1800 s of active time, the context nudge at 300000 tokens, the stall watchdog at 600 s, the
-      # cache-miss notice above 128 tokens missed (0 turns the last four off;
-      # shared/validation/HubSettings.ts)
+      # cache-miss notice above 128 tokens missed, a retired session's clean worktree removed after 7
+      # idle days (0 turns the last five off; shared/validation/HubSettings.ts)
       HUB_MAX_RUNNING_SESSIONS: '${HUB_MAX_RUNNING_SESSIONS:-}'
       HUB_TOOL_TIMEOUT_SECONDS: '${HUB_TOOL_TIMEOUT_SECONDS:-}'
       HUB_RUN_NUDGE_SECONDS: '${HUB_RUN_NUDGE_SECONDS:-}'
       HUB_CONTEXT_NUDGE_TOKENS: '${HUB_CONTEXT_NUDGE_TOKENS:-}'
       HUB_STALL_SECONDS: '${HUB_STALL_SECONDS:-}'
       HUB_CACHE_MISS_TOKENS: '${HUB_CACHE_MISS_TOKENS:-}'
+      HUB_WORKTREE_IDLE_DAYS: '${HUB_WORKTREE_IDLE_DAYS:-}'
+      # where sessions' git worktrees live (server/modules/worktrees/paths.ts); the volume above
+      WORKTREES_ROOT: '/worktrees'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc
@@ -122,3 +129,4 @@ services:
 volumes:
   postgres_data:
   projects_data:
+  worktrees_data:

@@ -14,7 +14,7 @@ The order of the flow, used by the dependency gate: backlog < queued < inProgres
 inReview < done. Blocked, parked and cancelled sit outside the flow and never satisfy a
 dependency.
 
-## Tables (migrations 52, 54, 62, 64 and 66)
+## Tables (migrations 52, 54, 62, 64, 66, 67 and 68)
 
 All rows are owned by `userId`, with the composite `("id","userId")` key and same-user foreign
 keys, as in migration 50.
@@ -55,6 +55,16 @@ array, default `[]`), `budgetMinutes` and `budgetCostUsd` (null, not negative).
 - `highRisk` (bool, default false) and `highRiskReason` (text, null unless high-risk; migration
   66): a passing check run on a high-risk card still waits on the owner's approval. A plan's commit
   sets it on a card that carries out an R5 item; a lead of the assignee or the owner changes it
+- `planSessionId` (null, SET NULL; migration 67): the planning session that filed this card as a
+  confirmation for its leader. Written by the hub when it files the card, never by a request; it
+  alone tells a session's own cards from others on its plan when the session is abandoned. A card
+  written to a plan takes a key-share lock on the plan's row, which an abandon's FOR UPDATE waits
+  for
+- `backbrief` (JSON object, null; migration 68): the latest backbrief its worker accepted it with,
+  written by the hub only: `confirmation`, `backbrief`, `ambiguities` (the worker's words),
+  `agentId` and `sessionId` (who wrote it), `at`, `waitsOn` (`lead` | `patrick`, null when it was
+  only logged), `leaderAgentId` (null for the owner), `reasons` (`line` | `highRisk` |
+  `ambiguities`, why it waited) and `state` (`logged` | `waiting` | `approved` | `rejected`)
 - `version` (int, starts 1, +1 on every write), `createdAt`, `updatedAt`
 
 **taskChecks** (migration 66): `id`, `userId`, `taskId` (CASCADE), `kind` (`command` | `human`),
@@ -109,8 +119,9 @@ agentId, name } | null`: who made the latest move into blocked, set only while t
   from `GET /tasks/:id` and `read_task`. Cards are shown by `#id`; there is no per-project key in v1.
 - `GET /board/waiting` returns `TaskView[]` for every card blocked with `blockedBy: patrick`, for
   the Inbox and its count; the `task` frames keep it live.
-- `GET /tasks/:id` returns one card as the board carries it, with `latestRun` whole: each result's
-  `run`, `signal` and `tail` too.
+- `GET /tasks/:id` returns one card as the board carries it, with `latestRun` whole (each result's
+  `run`, `signal` and `tail` too) and `backbrief` (the card's column above, or null). The board list,
+  the waiting read and the frames carry no backbrief; a waiting card's blocked reason holds it.
 - `GET /tasks/:id/history` returns `TaskEvent[]`, oldest first, with the actor's name resolved.
 - `POST /tasks` creates a card and returns the task.
 - `PATCH /tasks/:id` takes `{ version, ...fields }`, where fields are any of title, notes,
@@ -161,8 +172,8 @@ the owner's included; the owner clears it by editing `dependsOn`. Otherwise, a m
 one of these holds:
 
 - **Accept:** queued → inProgress, through `accept_task` only, by a session whose agent is the
-  assignee, when every dependency is at or past the gate. It is atomic: the row is locked, and a
-  second accept gets 409.
+  assignee, when every dependency is at or past the gate, carrying the worker's backbrief, which
+  may make it wait (below). It is atomic: the row is locked, and a second accept gets 409.
 - **Assignee:** inProgress → needsReview | blocked | done, and blocked → inProgress when it
   blocked itself.
 - **Done is finished work:** for an agent, a move to done starts from inProgress, needsReview or
@@ -182,6 +193,55 @@ one of these holds:
   rules above, does not reach done, whoever the agent is. The card moves to needsReview (history
   note "Acceptance checks running…") and the hub starts a run of its command checks; a move to done
   while one is running is refused (409). The owner's moves are never gated.
+
+**Backbrief at accept**
+
+- **What the worker gives:** `confirmation` (the task and its end state in its words, 1 to 1500
+  characters), `backbrief` (how it will do the work, 1 to 3000) and `ambiguities` (up to 10 of 1 to
+  500 each; required, empty allowed). Stored on the card (`backbrief`) and in the history line of
+  the move the accept makes.
+- **The leader:** the agent of the session that dispatched the worker when that agent leads it,
+  else the worker's nearest lead (delegate lines into its seat, by name), else the owner.
+- **The gate:** the accept waits when the delegate line from the leader to the worker has its back
+  brief switch on, the card is `highRisk`, or `ambiguities` is not empty. Otherwise the card goes to
+  inProgress held by the accepting session, as before. Waiting, the hub moves it queued → blocked,
+  `blockedBy: lead` (the leader woken as for a planning confirmation card: its running sessions and
+  the worker's dispatcher when it is the leader's, else its latest work session in the card's
+  project, resumed, else a new session the hub starts there, each watching the card), or
+  `blockedBy: patrick` when no seat leads the worker. The blocked reason is the hub's, holding the
+  worker's words fenced and labelled as theirs; no agent edits it, and the assignee edits nothing on
+  the card while it waits.
+- **The wait holds in code:** while the backbrief waits, the accepting session is in `accept` mode:
+  from its next tool call, mid-run included, only Read, Grep, Glob, `read_task` and `accept_task`
+  run, every other tool (writes, commands, `dispatch_agent`, the other board tools) refused by the
+  hub. The mode is derived, never written by an event: after every backbrief event (accept, answer,
+  no-holder approval, withdrawal) the session is `accept` while any card's backbrief waits with it
+  as the accepting session, or while it was dispatched for a card on a switched line and no accept
+  of its has been approved or gone through without waiting (`sessions.awaitsAccept`); otherwise `work`. A
+  session takes one wait at a time: its `accept_task` while a backbrief of its waits is refused
+  (409), naming the card that waits.
+- **The answer:** only a lead of the assignee (never the assignee, never a grant holder) or the
+  owner moves a waiting card out of blocked. A move to inProgress approves (the owner's carries
+  `decision: approved` on a card blocked on patrick): the card goes to inProgress held by the
+  worker's session (`acceptedSessionId`), under the dependency gate, and that session is sent a
+  hub message with the approval and any reason given, and its mode is derived again (work, since
+  it held only this wait). When no session
+  holds the card any more (reassigned while it waited, or the worker's session gone), the approval
+  sends it to queued instead, with a history line saying why, and the backbrief reads `withdrawn`. A
+  move to cancelled cancels the card (backbrief `cancelled`). Any other move rejects (the owner's
+  `decision: rejected`, the Inbox Reject, included), needs a reason (400 without one), and sends the
+  card to queued whatever status it named; the worker's session is sent the reason and accepts
+  again with a new backbrief (still in accept mode when it was dispatched for a card on a switched
+  line and none of its accepts has gone through). The history line reads `Backbrief approved[:
+reason]`, `Backbrief cancelled[: reason]` or `Backbrief rejected: reason`. The leader's watches the
+  wake placed end with the answer, except the watch of the session that dispatched the worker. A card
+  that leaves blocked any other way marks its backbrief `withdrawn`.
+- **Dispatch for card work:** `dispatch_agent` with `taskId` (a card the caller sees, queued and
+  assigned to the agent dispatched; refused otherwise) starts no back brief session, since its
+  accept carries the gate: on a line with the switch on the agent starts in `accept` mode, so it can
+  only read and accept until its backbrief is approved; on any other line in work mode. `approve`
+  on a send to an accept session is refused: the card's move is the answer. Without `taskId`, a
+  switched line starts a read-only back brief session as before.
 
 **Acceptance check runs**
 
@@ -255,12 +315,16 @@ one of these holds:
 | ------------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `read_board`        | Cards the caller can see, filtered by project, plan or status. The text explains each status the caller can see.   |
 | `read_task`         | One card in full: checks, risk and latest run, deps with their status, todos, notes, history                       |
-| `accept_task`       | The accept move above                                                                                              |
+| `accept_task`       | `{ id, confirmation, backbrief, ambiguities }`: the accept move above, which may wait on the leader                |
 | `move_task`         | `{ id, to, reason?, blockedBy? }` (patrick only for a call no plan or fact settles); done on a carded card runs it |
 | `update_task`       | Fields (trigger included, all four kinds; checks and highRisk as a lead only), plus todo add, tick and reorder     |
 | `create_task`       | A new card (backlog by default)                                                                                    |
-| `create_plan`       | A light plan row                                                                                                   |
 | `watch` / `unwatch` | `{ kind: task\|plan, id }`                                                                                         |
+
+No board tool writes a plan: an agent's plan comes only from the guided planning tools (`plan_start`
+and the questions after it), and the owner's plans from REST. The old `create_plan` tool is retired;
+a stored tool list that still names it is read without it, and a write naming it is refused with
+that pointer.
 
 Tools act as the caller (`HubContext`). A version is not required from agents, and the tool reads
 the latest row inside the locked write, with one exception: `update_task` with `notes` requires the

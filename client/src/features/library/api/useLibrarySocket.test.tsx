@@ -95,7 +95,7 @@ test('a socket closed as soon as it opens backs off to the cap, and one that sta
   expect(delays.at(-1)).toBe(1_000);
 });
 
-// Bug: a frame that is not a well-formed rowUpdated reaches the cache and swaps a malformed row in. Tier: Medium (untrusted input at the socket boundary).
+// Bug: a frame that is not a well-formed rowUpdated reaches the cache and swaps a malformed row in, or a well-formed worktree frame is dropped for its string times. Tier: Medium (untrusted input at the socket boundary).
 test('only a well-formed rowUpdated frame is read, with its dates left as strings', () => {
   const stamp = '2026-10-29T12:00:00.000Z';
   const role = { id: 1, userId: 1, name: 'engineering', createdAt: stamp, updatedAt: stamp };
@@ -109,4 +109,23 @@ test('only a well-formed rowUpdated frame is read, with its dates left as string
     readRowUpdated(JSON.stringify({ type: 'rowUpdated', kind: 'unknown', row: role })),
   ).toBeNull();
   expect(readRowUpdated('not json')).toBeNull();
+  // a kind whose schema keeps its times as strings (a worktree's) is read whole, not dropped
+  const worktree = {
+    id: 3,
+    projectId: 1,
+    sessionId: null,
+    branch: 'agent/cart',
+    baseBranch: 'main',
+    path: '/worktrees/x',
+    status: 'needsAttention' as const,
+    attention: 'It holds 1 uncommitted change.',
+    prNumber: 7,
+    createdAt: stamp,
+    updatedAt: stamp,
+    mergedAt: stamp,
+    removedAt: null,
+  };
+  expect(
+    readRowUpdated(JSON.stringify({ type: 'rowUpdated', kind: 'worktree', row: worktree })),
+  ).toEqual({ type: 'rowUpdated', kind: 'worktree', row: worktree });
 });

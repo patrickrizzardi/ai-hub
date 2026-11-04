@@ -7,6 +7,8 @@ import type { SessionTreeEntry, SessionView } from '../../../shared/validation/S
 import { LibraryError } from '../library/errors';
 import { publishRowUpdated } from '../library/rowUpdated';
 import { onUsageRecorded } from '../claude/usage';
+import { effectiveAccounts } from './account';
+import type { EffectiveAccount } from './account';
 import { isAsking } from './questions';
 import { onRunChange } from './runLog';
 import { markWaiting, pauseOf, runActivity } from './runState';
@@ -18,14 +20,16 @@ import type { RunActivity, WaitReason } from './runState';
  * nothing about which ids exist. Sessions are created only by a dispatch (dispatch.ts), never
  * through REST.
  *
- * Each view carries what the session is doing and how its last run ended (runState.ts), read for
- * all the sessions of one answer in one query. The tree of a session is everything its agents
+ * Each view carries what the session is doing and how its last run ended (runState.ts), and the
+ * Claude account its next turn runs on with why (account.ts), each read for all the sessions of one
+ * answer in one query. The tree of a session is everything its agents
  * dispatched, and what they dispatched in turn, down the parent links (migration 23), with what
  * each session cost on its own and with everything below it.
  *
  * A view also changes with no request: a run opens or closes, the session waits, its mode turns to
  * work, a question it asked is opened or answered, it is paused or resumed (pause.ts), a usage row
- * is written for it or for a session below it. publishSessionUpdated sends the owner's open
+ * is written for it or for a session below it, an account change moves the account it would run on
+ * (sessionAccount.ts). publishSessionUpdated sends the owner's open
  * clients the session's fresh tree entry (its view with its costs, the same entry findTree gives
  * it) as a rowUpdated message (library/rowUpdated.ts) at each of those, called after the write it
  * reports has landed.
@@ -37,7 +41,11 @@ const notFound = (): LibraryError => new LibraryError(NO_SUCH_SESSION, 'notFound
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const toView = (session: Session, activity: RunActivity | undefined): SessionView => ({
+const toView = (
+  session: Session,
+  activity: RunActivity | undefined,
+  account: EffectiveAccount | undefined,
+): SessionView => ({
   id: session.id,
   title: session.title,
   agentId: session.agentId,
@@ -59,11 +67,23 @@ const toView = (session: Session, activity: RunActivity | undefined): SessionVie
   runCount: activity?.runCount ?? 0,
   asking: isAsking(session.id),
   mode: session.mode,
+  pinnedAccountId: session.pinnedAccountId,
+  accountId: account?.accountId ?? null,
+  accountName: account?.accountName ?? null,
+  accountSource: account?.source ?? 'default',
 });
 
+// The sessions of one answer are one user's: every read here is scoped to the caller.
 const viewsOf = async (sessions: Array<Session>): Promise<Array<SessionView>> => {
-  const activity = await runActivity(sessions.map((session) => session.id));
-  return sessions.map((session) => toView(session, activity.get(session.id)));
+  const ids = sessions.map((session) => session.id);
+  const userId = sessions[0]?.userId ?? null;
+  const [activity, accounts] = await Promise.all([
+    runActivity(ids),
+    userId === null ? new Map<string, EffectiveAccount>() : effectiveAccounts(userId, ids),
+  ]);
+  return sessions.map((session) =>
+    toView(session, activity.get(session.id), accounts.get(session.id)),
+  );
 };
 
 // The row of a session the user owns, or notFound. The id is checked for shape first, because the
@@ -90,6 +110,26 @@ export const ownedSessionIds = async (
   });
   const owned = new Set(rows.map((row) => row.id));
   return wanted.filter((id) => owned.has(id));
+};
+
+// The sessions among `rootIds` that are the user's and every session below any of them, each once,
+// in one query; UNION, as in sessionsBelow.
+export const sessionsAtAndBelow = async (
+  userId: number,
+  rootIds: ReadonlyArray<string>,
+): Promise<Array<string>> => {
+  if (rootIds.length === 0) return [];
+  const rows = await sequelize.query<{ id: string }>(
+    `WITH RECURSIVE "down" AS (
+       SELECT "id" FROM "sessions" WHERE "id" = ANY($2::uuid[]) AND "userId" = $1
+       UNION
+       SELECT "s"."id" FROM "sessions" AS "s"
+       JOIN "down" ON "s"."parentSessionId" = "down"."id" AND "s"."userId" = $1
+     )
+     SELECT "id" FROM "down"`,
+    { bind: [userId, [...rootIds]], type: QueryTypes.SELECT },
+  );
+  return rows.map((row) => row.id);
 };
 
 /*
@@ -263,6 +303,73 @@ export const publishSessionUpdated = (userId: number, sessionId: string): void =
   pushView(userId, sessionId).catch((error: unknown) => {
     console.error(`Pushing session ${sessionId} failed`, error);
   });
+};
+
+/*
+ * What each of these sessions cost on its own and with everything below it, in one query: TREE_SQL
+ * with the roots given instead of one root's whole tree. UNION, for the same reason as there.
+ */
+const COSTS_SQL = `
+WITH RECURSIVE "below" ("ancestor", "id") AS (
+  SELECT "id", "id" FROM "sessions" WHERE "userId" = $1 AND "id" = ANY($2::uuid[])
+  UNION
+  SELECT "below"."ancestor", "s"."id" FROM "sessions" AS "s"
+  JOIN "below" ON "s"."parentSessionId" = "below"."id" AND "s"."userId" = $1
+), "own" AS (
+  SELECT "d"."id", COALESCE(sum("u"."costMicros"), 0)::bigint AS "cost"
+  FROM (SELECT DISTINCT "id" FROM "below") AS "d"
+  LEFT JOIN "usage" AS "u" ON "u"."sessionId" = "d"."id"
+  GROUP BY "d"."id"
+)
+SELECT "below"."ancestor" AS "id", max("mine"."cost") AS "ownCostMicros",
+  sum("own"."cost")::bigint AS "subtreeCostMicros"
+FROM "below"
+JOIN "own" ON "own"."id" = "below"."id"
+JOIN "own" AS "mine" ON "mine"."id" = "below"."ancestor"
+GROUP BY "below"."ancestor"`;
+
+// The most sessions one batched read takes; a bigger set is pushed in several.
+const PUSH_BATCH = 200;
+
+const pushBatch = async (userId: number, ids: Array<string>): Promise<void> => {
+  // a session already being read is read once more after, by its own push (pushView)
+  for (const id of ids) if (pushing.has(id)) pushing.set(id, true);
+  const free = ids.filter((id) => !pushing.has(id));
+  if (free.length === 0) return;
+  for (const id of free) pushing.set(id, false);
+  try {
+    const [sessions, rows] = await Promise.all([
+      Session.findAll({ where: { userId, id: free } }),
+      sequelize.query<TreeRow>(COSTS_SQL, { bind: [userId, free], type: QueryTypes.SELECT }),
+    ]);
+    const costs = new Map(rows.map((row) => [row.id, row]));
+    for (const view of await viewsOf(sessions)) {
+      publishRowUpdated(userId, {
+        type: 'rowUpdated',
+        kind: 'session',
+        row: toTreeEntry(view, costs),
+      });
+    }
+  } finally {
+    const again = free.filter((id) => pushing.get(id) === true);
+    for (const id of free) pushing.delete(id);
+    for (const id of again) publishSessionUpdated(userId, id);
+  }
+};
+
+/*
+ * publishSessionUpdated for many sessions at once, read in a few queries per PUSH_BATCH sessions
+ * rather than a few per session: for a change that moves many sessions together (an account change,
+ * sessionAccount.ts). The same promise holds: never two reads of one session at once, and a change
+ * during a read is read again after. Never throws and is not awaited.
+ */
+export const publishSessionsUpdated = (userId: number, ids: ReadonlyArray<string>): void => {
+  const unique = [...new Set(ids)];
+  for (let start = 0; start < unique.length; start += PUSH_BATCH) {
+    pushBatch(userId, unique.slice(start, start + PUSH_BATCH)).catch((error: unknown) => {
+      console.error(`Pushing ${unique.length} sessions failed`, error);
+    });
+  }
 };
 
 // markWaiting (runState.ts), with the session's view pushed as the wait starts and as it ends.

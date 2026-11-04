@@ -31,7 +31,7 @@ export const Field = ({
     </>
   );
   return (
-    <div className="grid gap-[7px]">
+    <div className="grid content-start gap-[7px]">
       <div className="flex items-center gap-2.5 text-label font-medium text-dim">
         {labelTip === undefined ? (
           <label htmlFor={controlId}>{text}</label>

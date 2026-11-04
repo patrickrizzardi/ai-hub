@@ -11,11 +11,13 @@ import { hubToolLimits } from '../claude/tools/settings';
 import { findAgent } from '../library/agents';
 import { LibraryError } from '../library/errors';
 import { resolveLaunchProject } from '../projects/launch';
+import { sessionPlace } from './sessionPlace';
 import { dropScratch, makeScratch, scratchPath } from '../projects/workspace';
 import { hubSettings } from '../settings/hubSettings';
 import { haikuPicker } from '../relevance/haikuPicker';
 import type { RulePicker } from '../relevance/picker';
-import { resolveAccount } from './account';
+import { currentRedactor, loadRedactor } from '../secrets/userRedactor';
+import { accountForNewSession } from './account';
 import { opsMadeElsewhere } from './hubOpsElsewhere';
 import { createHubOps } from './hubOps';
 import type { HubContext } from './hubOps';
@@ -27,9 +29,11 @@ import { startInterrupted } from './startInterrupted';
 import { buildRunOptions } from './runOptions';
 import { noting } from './noting';
 import type { Emit } from './noting';
+import { storeMode } from './modes';
 import { noteRunMode } from './reports';
 import { ownedSession, publishSessionUpdated } from './sessions';
-import { deliver, holdNudge, holdSession, runningTurn, sendInto, stopTurn } from './turns';
+import { inSessionOrder } from './sessionOrder';
+import { deliver, holdNudge, runningTurn, sendInto, stopTurn } from './turns';
 import type { Delivery, OnSent, StartTurn } from './turns';
 
 /*
@@ -37,10 +41,13 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * attached projects, its events streamed to whoever follows the session.
  *
  * A new session (no sessionId) names its agent and its project. The agent must be the user's and
- * the project attached to it (projects/launch.ts), and the user must have a Claude account. The
- * session row is written with its owner, account, agent and project before the turn starts, and
+ * the project attached to it (projects/launch.ts), and the user must have a Claude account with a
+ * token. The session row is written with its owner, account (the one its first turn will resolve,
+ * account.ts: its parent's pin or the nearest above, else its project's, else the default; every
+ * turn resolves it again as it starts, claude/execute.ts), agent and project before the turn starts, and
  * its id is minted here; the owner's open clients are then sent its view (sessions.ts
- * publishSessionUpdated), as they are after a mode change below. Its title is the first message (sessionTitle), or for a consultant, whose
+ * publishSessionUpdated), as they are after a mode change below. Its title is the first message (sessionTitle, the user's secret values scrubbed from it,
+ * secrets/redact.ts), or for a consultant, whose
  * first message opens with the hub's block, its agent's name and the question; every turn of the
  * session runs under that title.
  *
@@ -49,14 +56,16 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * names: nothing in the message can point it elsewhere, and the row changes only when the
  * session's own agent, given the change_project tool, moves it (hubProject.ts), to a project
  * attached to that agent or to no project. The row is read again each time a turn is prepared, so a
- * turn starts where the session was last moved to. The launch is checked again, so a project
+ * turn starts where the session was last moved to; while the session has a live git worktree in that
+ * project, the turn runs in the worktree instead (sessionPlace.ts), and a worktree made or removed
+ * mid-run moves the session at once (moveSession). The launch is checked again, so a project
  * detached from the agent since, or a deleted agent or project, refuses it. A message for a session whose turn is
  * still running goes into that turn (turns.ts).
  *
  * A new session may also name no project (projectId null): it is stored with projectId null and
  * noProject true (migration 45), and every run of it works in the session's scratch folder
- * (projects/workspace.ts) under the same sandbox a project gets (claude/confine.ts), its account the
- * user's oldest. Any of the user's agents may be started that way; no attachment is checked, since
+ * (projects/workspace.ts) under the same sandbox a project gets (claude/confine.ts), on the account
+ * its tree's pins or the user's default name (account.ts). Any of the user's agents may be started that way; no attachment is checked, since
  * there is no project to attach. Its resume checks only that the agent still exists. A session
  * whose projectId is null without the flag is an orphan, its project deleted, and is refused as
  * before: nothing ever runs one in a scratch folder. The folder is made, empty, as each run starts
@@ -68,7 +77,7 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * Before a message is handed over, the hub asks the relevance picker which of the agent's
  * RELEVANCE rules it calls for and appends the ones the session has not been sent (relevance.ts):
  * one path for a message that starts a turn and one that goes into a running turn. A session's
- * messages are handed over one at a time, in the order they arrived (inSessionOrder), while a
+ * messages are handed over one at a time, in the order they arrived (sessionOrder.ts), while a
  * running turn carries on untouched.
  *
  * A message sent with `interrupt` does not wait for the running turn's next tool boundary. In the
@@ -137,13 +146,14 @@ import type { Delivery, OnSent, StartTurn } from './turns';
  * running session on the next message it is handed, and the hub tools it is served change with it.
  *
  * A session's mode (shared/validation/Session.ts) is set when it starts and stored on its row; every
- * turn runs under the stored mode. A consult session, one an agent asked through consult_agent, is
+ * turn starts under the stored mode, and its tool calls follow a change made while it runs
+ * (modes.ts, board/backbrief.ts). A consult session, one an agent asked through consult_agent, is
  * read-only (runOptions.ts), gets no hub tools and no text about its own lines, since it can use
  * neither. A brief session, a delegate writing its back brief (hubOps.ts), gets both like a work
  * session, and the mode hook refuses its hub tools until it is approved. The approval is the one
- * change of mode: a message to a continued session can carry the mode it switches to, which is
- * stored, in the session's order, before the turn that message starts is built; a turn already
- * running keeps the mode it started with. Each turn's mode is noted for its report (reports.ts).
+ * change of mode a message makes: a message to a continued session can carry the mode it switches
+ * to, which is stored (modes.ts storeMode), in the session's order, before the turn that message
+ * starts is built. Each turn's starting mode is noted for its report (reports.ts).
  *
  * A hub message (sendHubMessage: a wake-up, a question, a hand-over's note or take-back) goes
  * through the session's inbox when its hub tools were built in this process (inbox.ts), and
@@ -185,10 +195,11 @@ export type DispatchInput = DispatchTarget & {
   attach: (sessionId: string) => Emit;
 };
 
-// What every turn of a session runs with: the same account, options and events.
+// What every turn of a session runs with: the same owner, options and events (each turn works out
+// its own account as it starts, claude/execute.ts).
 interface TurnSetup {
   sessionId: string;
-  accountId: number;
+  userId: number;
   options: RunOptions;
   // the mode the options were built for
   mode: SessionMode;
@@ -219,12 +230,13 @@ const dropScratchAfter = (sessionId: string, turn: Turn): void => {
 };
 
 const turnStarter =
-  ({ sessionId, accountId, options, mode, emit, scratch }: TurnSetup, runner: Runner): StartTurn =>
+  ({ sessionId, userId, options, mode, emit, scratch }: TurnSetup, runner: Runner): StartTurn =>
   (prompt, resume, carried, { runId, openingId }) => {
     noteRunMode(sessionId, mode);
     const run = (): Turn =>
-      runner(prompt, { accountId, id: sessionId, resume }, options, {
-        emit: noting(emit),
+      runner(prompt, { userId, id: sessionId, resume }, options, {
+        // the words noting adds are scrubbed with the set the turn loaded as it started
+        emit: noting(emit, (event) => currentRedactor(userId).value(event)),
         runId,
         openingId,
         // a paused session holds the nudges like its messages (turns.ts)
@@ -242,34 +254,6 @@ const turnStarter =
       throw error;
     }
   };
-
-// Each session's messages, one after another in the order they arrived, keyed by user and session.
-const queues = new Map<string, Promise<void>>();
-
-/*
- * Runs `work` once every earlier message of the session has been handed over, so a slow pick for
- * one message cannot let the next overtake it. Called before the first await of a dispatch, so
- * the order is the order the messages arrived in. A message that fails does not hold up the next.
- * The session counts as busy (turns.ts holdSession) from here until `work` settles. Ids are uuids,
- * stored lowercase, so the lowercased id is the one the turns are kept under.
- */
-const inSessionOrder = async <T>(
-  userId: number,
-  sessionId: string,
-  work: () => Promise<T>,
-): Promise<T> => {
-  const key = `${userId}:${sessionId.toLowerCase()}`;
-  const release = holdSession(sessionId.toLowerCase());
-  const result = (queues.get(key) ?? Promise.resolve()).then(work);
-  result.then(release, release);
-  const settled = (): void => undefined;
-  // the queue's last link forgets the key once it settles, unless a later message has joined
-  const tail: Promise<void> = result.then(settled, settled).then(() => {
-    if (queues.get(key) === tail) queues.delete(key);
-  });
-  queues.set(key, tail);
-  return result;
-};
 
 interface Handover {
   userId: number;
@@ -421,7 +405,13 @@ const hubToolsOf = async (
   });
   return hubToolsFor(
     granted,
-    { ...ops, ...opsMadeElsewhere({ userId, sessionId, agentId }, limits) },
+    {
+      ...ops,
+      ...opsMadeElsewhere({ userId, sessionId, agentId }, limits, (text) => {
+        // oxlint-disable-next-line typescript/no-use-before-define -- defined below, and only called later, at run time
+        moveSession(userId, sessionId, text);
+      }),
+    },
     limits,
   );
 };
@@ -464,8 +454,11 @@ const startSession = async (
   const cwd = noProject
     ? scratchPath(id)
     : (await resolveLaunchProject(userId, agent.id, projectId)).cwd;
-  const accountId = await resolveAccount(userId, projectId);
-  const title = sessionTitle(givenTitle ?? text);
+  const accountId = await accountForNewSession(userId, {
+    parentSessionId: parentSessionId ?? null,
+    projectId,
+  });
+  const title = sessionTitle((await loadRedactor(userId)).text(givenTitle ?? text));
   const consult = mode === 'consult';
   // what the agent is served and told now; every later message works both out again
   const { granted, lineContext, rows, items } = await readLibrary(
@@ -482,7 +475,13 @@ const startSession = async (
         runner,
         picker,
       );
-  const options = buildRunOptions(agent, cwd, title, { hubTools, lineContext, mode, rows });
+  const options = buildRunOptions(agent, cwd, title, {
+    hubTools,
+    lineContext,
+    mode,
+    sessionId: id,
+    rows,
+  });
   const rules = await loadRelevanceRules(agent, projectId);
   await Session.create({
     id,
@@ -498,13 +497,16 @@ const startSession = async (
     // the first prompt is built from the library as it stands, so that is what the agent has been told
     deliveredLibrary: toDelivered(items),
     mode,
+    // a session starts in accept mode only when dispatched for its card on a switched line, and is
+    // held there until its first accept is approved or goes through without waiting (board/briefMode.ts)
+    awaitsAccept: mode === 'accept',
   });
   // before any event of the new session, so a page following its dispatcher misses none of them
   if (parentSessionId !== undefined) followDispatched(userId, parentSessionId, id);
   publishSessionUpdated(userId, id);
   const emit = attach(id);
   const start = turnStarter(
-    { sessionId: id, accountId, options, mode, emit, scratch: noProject },
+    { sessionId: id, userId, options, mode, emit, scratch: noProject },
     runner,
   );
   return inSessionOrder(userId, id, async () => {
@@ -533,19 +535,6 @@ const startSession = async (
 const gone = (): LibraryError =>
   new LibraryError("This session's agent or project no longer exists", 'notFound');
 
-// Where a continued session's run works: its project's folder, the launch checked again, or the
-// scratch folder of a session started with no project; null for an orphan, whose project was
-// deleted and which is never run in a scratch folder (see the header).
-const sessionCwd = async (
-  userId: number,
-  agentId: number,
-  { id, projectId, noProject }: Session,
-): Promise<string | null> => {
-  if (noProject) return scratchPath(id);
-  if (projectId === null) return null;
-  return (await resolveLaunchProject(userId, agentId, projectId)).cwd;
-};
-
 // Everything from the ownership check on runs in the session's order (inSessionOrder).
 const continueSession = async (
   {
@@ -569,11 +558,8 @@ const continueSession = async (
     const agent = await findAgent(userId, agentId);
     // checked now so a session that cannot run is refused before anything is sent; the folder a
     // turn actually runs in is worked out again when the turn is prepared (below)
-    if ((await sessionCwd(userId, agentId, session)) === null) throw gone();
-    if (mode !== undefined && mode !== session.mode) {
-      await session.update({ mode });
-      publishSessionUpdated(userId, session.id);
-    }
+    if ((await sessionPlace(userId, agentId, session)) === null) throw gone();
+    if (mode !== undefined) await storeMode({ userId, sessionId: session.id }, mode);
     // a message to a retired session brings it back (sessionEdit.ts); updatedAt stays the last activity
     if (session.retired) {
       await Session.update({ retired: false }, { where: { id: session.id, userId }, silent: true });
@@ -601,8 +587,8 @@ const continueSession = async (
     // the next message's note tells the session what the move changed.
     const prepare = async (): Promise<StartTurn> => {
       const current = await ownedSession(userId, sessionId);
-      const cwd = await sessionCwd(userId, agentId, current);
-      if (cwd === null) throw gone();
+      const place = await sessionPlace(userId, agentId, current);
+      if (place === null) throw gone();
       const turnRows =
         current.projectId === session.projectId
           ? rows
@@ -610,9 +596,9 @@ const continueSession = async (
       return turnStarter(
         {
           sessionId: session.id,
-          accountId: session.accountId,
+          userId,
           // a session from before titles has none stored; it gets one made the same way, not saved
-          options: buildRunOptions(agent, cwd, session.title ?? sessionTitle(text), {
+          options: buildRunOptions(agent, place.cwd, session.title ?? sessionTitle(text), {
             hubTools: consult
               ? null
               : await hubToolsOf(
@@ -622,10 +608,12 @@ const continueSession = async (
                   picker,
                 ),
             lineContext,
-            mode: session.mode,
+            mode: current.mode,
+            sessionId: session.id,
             rows: turnRows,
+            gitDir: place.gitDir,
           }),
-          mode: session.mode,
+          mode: current.mode,
           emit,
           scratch: current.noProject,
         },
@@ -698,6 +686,32 @@ export const sendHubMessage = async (
     interrupt: false,
     attach: hubAttach,
     ...(fromSessionId === null ? {} : { fromSessionId }),
+  });
+};
+
+/*
+ * Moves a session's work to where it now belongs, at once: for a session whose git worktree was just
+ * made or removed (worktrees/), whose current run is confined to the folder it started in. A run
+ * going is interrupted with the hub's message, and the next one, which the interrupt starts, works
+ * where the session's row and its worktree now say (sessionPlace, read when the turn is prepared);
+ * with no run going, the message starts one there. Either way the step that was stopped counts as
+ * one stretch of work with the next, so a dispatcher waiting on the session gets one report at the
+ * end of both (turns.ts). Never throws: the change it follows is made already, and stays.
+ */
+export const moveSession = (userId: number, sessionId: string, text: string): void => {
+  const going = runningTurn(sessionId) !== undefined;
+  const sent = going
+    ? dispatch({
+        userId,
+        sessionId,
+        text,
+        interrupt: true,
+        skipRelevance: true,
+        attach: hubAttach,
+      }).then(() => undefined)
+    : sendHubMessage(userId, sessionId, text, null);
+  sent.catch((error: unknown) => {
+    console.error(`Moving session ${sessionId} to its new folder failed`, error);
   });
 };
 

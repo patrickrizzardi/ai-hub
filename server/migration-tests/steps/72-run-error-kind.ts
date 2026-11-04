@@ -4,7 +4,7 @@ import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
 
 /*
- * Migration 67 (runs."errorKind"), over a user and a session with a failed run from before it. High
+ * Migration 72 (runs."errorKind"), over a user and a session with a failed run from before it. High
  * tier: the column holds data the hub writes from error shapes it does not control. Adds a nullable
  * column and two constraints only, so it declares nothing.
  */

@@ -1,5 +1,6 @@
 import * as v from 'valibot';
 import type { HubToolName } from './Claude';
+import { TaskBackbriefSchema } from './Backbrief';
 import {
   CheckRunSummarySchema,
   CheckRunViewSchema,
@@ -19,7 +20,8 @@ import {
  *                                       with no project
  *   GET    /board/waiting               TaskView[]: cards blocked on Patrick, newest statusChangedAt first
  *   GET    /tasks/:id                   TaskDetailView: the card with its latest check run whole,
- *                                       output tails included (lists carry the run without them)
+ *                                       output tails included (lists carry the run without them),
+ *                                       and its latest backbrief
  *   GET    /tasks/:id/history           TaskEventView[], oldest first
  *   POST   /tasks                       TaskView; TaskCreateSchema
  *   PATCH  /tasks/:id                   TaskView; TaskUpdateSchema (carries `version`); `trigger`
@@ -69,6 +71,16 @@ import {
  * (done, back to inProgress, or blocked on the owner for a human look or a high-risk card, whose
  * approval with decision 'approved' moves it to done). A card view carries its checks and its latest
  * run. The owner's own moves are not gated.
+ *
+ * Backbrief (migration 68): a worker accepts a card with a backbrief (Backbrief.ts), stored
+ * on the card. When its leader's delegate line has the back brief switch on, the card is high-risk
+ * or the ambiguity list is not empty, the accept waits: the hub moves the card to blocked on the
+ * leader (on 'patrick' when no seat leads the worker). Then a move to inProgress by a lead of the
+ * assignee, or the owner's (with decision 'approved' on a card blocked on 'patrick'), approves and
+ * hands the card to the worker's session (or, when none holds it any more, sends it to queued with
+ * a note); a move to cancelled cancels it; any other move by them rejects, needs a reason, and
+ * sends the card to queued whatever status it named. No other agent moves it out of blocked, and
+ * its assignee cannot edit it meanwhile.
  *
  * The plan record (migration 62): a plan has a level, a style and a rigor, a parent plan and the
  * plan it supersedes (each one of the user's plans, never itself, and never one that leads back to
@@ -579,10 +591,12 @@ export const TaskViewSchema = v.object({
 
 export type TaskView = v.InferOutput<typeof TaskViewSchema>;
 
-// One card as GET /tasks/:id answers it: the list's shape, with its latest run whole.
+// One card as GET /tasks/:id answers it: the list's shape, with its latest run whole and its latest
+// backbrief (null: never accepted with one).
 export const TaskDetailViewSchema = v.object({
   ...TaskViewSchema.entries,
   latestRun: v.nullable(CheckRunViewSchema),
+  backbrief: v.nullable(TaskBackbriefSchema),
 });
 
 export type TaskDetailView = v.InferOutput<typeof TaskDetailViewSchema>;

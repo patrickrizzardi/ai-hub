@@ -20,14 +20,16 @@ const withWords = (
 
 // Every event a session streams also marks it active, for the hub's agent_status, and a delivered
 // message may be a question an agent asked it (questions.ts). A delivered message goes out with its
-// words, so a page that did not send it shows it as the model takes it.
+// words, so a page that did not send it shows it as the model takes it; those words are the
+// message as it was handed over, so they are scrubbed of the user's secret values (`redact`,
+// secrets/redact.ts) like the rest of the turn's events.
 export const noting =
-  (emit: Emit): Emit =>
+  (emit: Emit, redact: (event: SessionEvent) => SessionEvent): Emit =>
   (event) => {
     noteActivity(event.sessionId);
     if (event.type === 'messageDelivered') {
       noteMessageDelivered(event.id);
-      emit(withWords(event));
+      emit(redact(withWords(event)));
       return;
     }
     emit(event);

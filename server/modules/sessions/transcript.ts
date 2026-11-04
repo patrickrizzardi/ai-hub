@@ -8,6 +8,7 @@ import {
 } from '../../../shared/validation/Transcript';
 import type { Sender, Transcript } from '../../../shared/validation/Transcript';
 import {
+  outputMaxFor,
   REPLY_OUTPUT_MAX,
   REPLY_TOOLS,
   TOOL_OUTPUT_MAX,
@@ -22,6 +23,8 @@ import {
   LABEL_FIELDS,
   toolLabel,
 } from '../claude/toolEvents';
+import type { Redactor } from '../secrets/redact';
+import { loadRedactor } from '../secrets/userRedactor';
 import { afterHubBlock, withoutHubMessage } from './hubMessage';
 import { withoutInterruptNote } from './interruptNote';
 import { ownedSession } from './sessions';
@@ -82,13 +85,21 @@ import { ownedSession } from './sessions';
  * from the hub's note), else the hub for a message it wrapped or one the owner did not type (a
  * background task's notification, a compaction summary: typedByOwner), else the owner: rows stored
  * before senders were recorded read the same way, with no session.
+ *
+ * Every entry is scrubbed of the user's secret values as it is read (secrets/redact.ts). What a
+ * turn stores is scrubbed already; this also catches rows stored before the scrubbing existed, and
+ * a value that was saved as a secret only after it appeared. A text the reload cuts (a result's
+ * output, a label's fields) is scrubbed before it is cut, as the live event's is: SQL hands over
+ * the cut length plus the redactor's reach plus one ($4, the user's longest value), enough to hold
+ * whole any value that starts before the cut and to tell whether the text goes on, and Redactor.cut
+ * makes the cut, so a value straddling it never shows in part and the reload matches the live view.
  */
 
 // One input field a label is made from (toolEvents.ts LABEL_FIELDS), cut as the label cuts it;
 // null when it is neither a string nor a number. The field names are constants, never input.
 const labelField = (key: string): string =>
   `'${key}', CASE jsonb_typeof("block"->'input'->'${key}')
-     WHEN 'string' THEN to_jsonb(left("block"->'input'->>'${key}', ${LABEL_FIELD_MAX}))
+     WHEN 'string' THEN to_jsonb(left("block"->'input'->>'${key}', ${LABEL_FIELD_MAX} + $4::int + 1))
      WHEN 'number' THEN "block"->'input'->'${key}'
    END`;
 
@@ -184,7 +195,7 @@ WITH "stored" AS MATERIALIZED (
   SELECT "results"."id", "results"."ord", 'toolResult', NULL, NULL, NULL, "results"."timestamp",
     NULL, NULL, NULL, "results"."toolId", NULL, NULL, NULL, "results"."isError",
     left("results"."output", CASE WHEN "firstUses"."name" IN (${replyToolList})
-      THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END),
+      THEN ${REPLY_OUTPUT_MAX} ELSE ${TOOL_OUTPUT_MAX} END + $4::int + 1),
     "results"."childSessionId", "firstUses"."timestamp", "firstUses"."name"
   FROM "results" LEFT JOIN "firstUses" ON "firstUses"."toolId" = "results"."toolId"
   UNION ALL
@@ -378,8 +389,8 @@ const thinkingOf = (row: Row, index: number): Entry | null => {
     : { type: 'thinking', index, text, timestamp: row.timestamp ?? '' };
 };
 
-// A stored call or result as the live event made it (claude/toolEvents.ts).
-const toolOf = (row: Row, index: number): Entry | null => {
+// A stored call or result as the live event made it (claude/toolEvents.ts), scrubbed before its cut.
+const toolOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
   if (row.toolId === null) return null;
   const timestamp = row.timestamp ?? '';
   if (row.kind === 'toolUse') {
@@ -389,7 +400,7 @@ const toolOf = (row: Row, index: number): Entry | null => {
       index,
       id: row.toolId,
       name,
-      label: toolLabel(name, row.input ?? {}, row.cwd),
+      label: toolLabel(name, row.input ?? {}, row.cwd, redactor),
       startedAt: timestamp,
     };
   }
@@ -399,16 +410,16 @@ const toolOf = (row: Row, index: number): Entry | null => {
     index,
     id: row.toolId,
     ok: row.isError !== true,
-    output: row.output ?? '',
+    output: redactor.cut(row.output ?? '', outputMaxFor(row.useName ?? undefined)),
     durationMs: row.useTimestamp === null ? 0 : durationBetween(row.useTimestamp, timestamp),
     ...(child === null ? {} : { childSessionId: child }),
   };
 };
 
-const entryOf = (row: Row, index: number): Entry | null => {
+const entryOf = (row: Row, index: number, redactor: Redactor): Entry | null => {
   if (row.kind === 'message') return messageOf(row, index);
   if (row.kind === 'thinking') return thinkingOf(row, index);
-  return toolOf(row, index);
+  return toolOf(row, index, redactor);
 };
 
 // The user's own session, or notFound; invalid paging input then throws ValiError (400).
@@ -419,15 +430,17 @@ export const findTranscript = async (
 ): Promise<Transcript> => {
   const session = await ownedSession(userId, sessionId);
   const { limit = TRANSCRIPT_DEFAULT_LIMIT, after } = v.parse(TranscriptQuerySchema, input);
+  // first, since how much SQL hands over past a cut depends on the user's longest value
+  const redactor = await loadRedactor(userId);
   const rows = await sequelize.query<Row>(SQL, {
-    bind: [session.id, after ?? -1, limit],
+    bind: [session.id, after ?? -1, limit, redactor.reach],
     type: QueryTypes.SELECT,
   });
   const messages: Transcript['messages'] = [];
   for (const row of rows) {
     if (row.index === null) continue;
-    const entry = entryOf(row, row.index);
-    if (entry !== null) messages.push(entry);
+    const entry = entryOf(row, row.index, redactor);
+    if (entry !== null) messages.push(redactor.value(entry));
   }
   return { messages, total: rows[0]?.total ?? 0 };
 };

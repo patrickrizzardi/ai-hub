@@ -84,31 +84,59 @@ const NotYet = ({
   </Tooltip>
 );
 
+/**
+ * One of the header's live counts, inline: the figure in mono with its words around it, as
+ * "2 running" or "lead 14m".
+ */
 const Stat = ({
-  label,
   tip,
   warn = false,
-  children,
+  before = '',
+  figure,
+  after = '',
 }: {
-  readonly label: string;
-  readonly tip?: string;
+  readonly tip: string;
   readonly warn?: boolean;
-  readonly children: ReactNode;
-}): ReactElement => {
-  const body = (
-    <div className="grid min-w-[84px] gap-1 max-[520px]:min-w-[70px]">
-      <small className="text-small leading-none text-dim">{label}</small>
-      <b
-        className={cx(
-          'font-mono text-body leading-none font-semibold tabular-nums',
-          warn && 'text-warn',
-        )}
-      >
-        {children}
+  readonly before?: string;
+  readonly figure: ReactNode;
+  readonly after?: string;
+}): ReactElement => (
+  <Tooltip content={tip}>
+    <span tabIndex={0} className="whitespace-nowrap">
+      {before === '' ? null : `${before} `}
+      <b className={cx('font-mono font-semibold tabular-nums', warn ? 'text-warn' : 'text-fg')}>
+        {figure}
       </b>
-    </div>
+      {after === '' ? null : ` ${after}`}
+    </span>
+  </Tooltip>
+);
+
+/** "2 running · 1 needs a look · lead 14m": the project's live counts on one line. */
+const Stats = ({ activity }: { readonly activity: ProjectActivity }): ReactElement => {
+  const now = useNow();
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-small leading-none text-dim">
+      <Stat
+        tip="Sessions in this project working now, or waiting on an agent they dispatched"
+        figure={activity.working}
+        after="running"
+      />
+      <Stat
+        tip="Sessions waiting for your answer, failed or stalled"
+        warn={activity.attention > 0}
+        figure={activity.attention}
+        after={activity.attention === 1 ? 'needs a look' : 'need a look'}
+      />
+      <Stat
+        tip="How long the project lead's current run has been going"
+        before="lead"
+        figure={
+          activity.leadSince === null ? 'none' : formatAge(now - Date.parse(activity.leadSince))
+        }
+      />
+    </span>
   );
-  return tip === undefined ? body : <Tooltip content={tip}>{body}</Tooltip>;
 };
 
 interface ProjectHeaderProps {
@@ -118,27 +146,30 @@ interface ProjectHeaderProps {
   readonly fresh: boolean;
   /** Opens the lead chat under the org flow and puts the cursor in its message box. */
   readonly onTalkToLead: () => void;
+  /** The project's section tabs, along the header's foot. */
+  readonly sections: ReactNode;
 }
 
 /**
- * The selected project's header: its name, where its clone stands or what its sessions are doing,
- * where it lives, the way to its sessions, its description and the live counts.
+ * The selected project's header, across the whole project: its name, where its clone stands or
+ * what its sessions are doing, where it lives, its live counts, the way to its sessions, its
+ * description, and its section tabs along the foot.
  */
 export const ProjectHeader = ({
   project,
   activity,
   fresh,
   onTalkToLead,
+  sections,
 }: ProjectHeaderProps): ReactElement => {
-  const now = useNow();
   const ready = project.status === 'ready';
   return (
-    <div className="grid flex-none gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 pb-[11px] max-[520px]:px-3">
+    <div className="grid flex-none gap-2.5 border-b border-line-solid bg-rail px-4 pt-3 max-[520px]:px-3">
       {/*
-        One wrapping row, broken where the mockup breaks it: at full width the name, pill, place
-        and Sessions, then Open in Editor and Talk to lead together on the second line; on a phone
-        the name and pill, then the place with Sessions and Open in Editor, then Talk to lead. The
-        lines are spaced by the items' own margins, as a row gap would also open under each break.
+        One wrapping row: the name, pill, place, the live counts, Sessions, Open in Editor and Talk
+        to lead, wrapping where the width runs out; on a phone the name and pill, then the place
+        with Sessions and Open in Editor, then Talk to lead. The lines are spaced by the items'
+        own margins, as a row gap would also open under each break.
       */}
       <div className="-my-[5px] flex flex-wrap items-center gap-x-2.5 *:my-[5px]">
         <h1 className="m-0 text-title leading-[1.25] font-semibold tracking-[-0.015em]">
@@ -152,6 +183,7 @@ export const ProjectHeader = ({
         >
           {shortPlace(project)}
         </span>
+        <Stats activity={activity} />
         <span className="flex-1" />
         <Tooltip content="Every session, on the Sessions page. The count is this project’s sessions shown in its run tree.">
           <Link
@@ -165,7 +197,6 @@ export const ProjectHeader = ({
             </em>
           </Link>
         </Tooltip>
-        <span aria-hidden="true" className="my-0! h-0 basis-full max-[520px]:hidden" />
         <NotYet tip="The hub has no Editor yet, so a project cannot be opened in one.">
           <Button variant="secondary" disabled>
             Open in Editor
@@ -197,24 +228,7 @@ export const ProjectHeader = ({
       {project.description === '' ? null : (
         <p className="m-0 text-ui leading-[1.4] text-dim">{project.description}</p>
       )}
-      <div className="flex flex-wrap items-center gap-x-7 gap-y-1.5 max-[1360px]:gap-x-5">
-        <Stat
-          label="Running now"
-          tip="Sessions in this project working now, or waiting on an agent they dispatched"
-        >
-          {activity.working}
-        </Stat>
-        <Stat
-          label="Need a look"
-          tip="Sessions waiting for your answer, failed or stalled"
-          warn={activity.attention > 0}
-        >
-          {activity.attention}
-        </Stat>
-        <Stat label="Lead working for" tip="How long the project lead's current run has been going">
-          {activity.leadSince === null ? 'none' : formatAge(now - Date.parse(activity.leadSince))}
-        </Stat>
-      </div>
+      <div className="-mx-4 max-[520px]:-mx-3">{sections}</div>
     </div>
   );
 };

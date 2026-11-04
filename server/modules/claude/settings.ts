@@ -15,13 +15,29 @@ export type ProjectSettings = Pick<
   | 'settings'
 >;
 
-// env REPLACES the subprocess environment, so this is an allowlist: only what is listed reaches
-// the CLI. PATH and HOME are what any command needs; add a name here when a project needs one.
-export const cliEnv: NonNullable<ProjectSettings['env']> = {
+/*
+ * env REPLACES the subprocess environment, so this is an allowlist: only what is listed reaches
+ * the CLI. PATH and HOME are what any command needs. Nothing secret is here: the hub's environment
+ * holds no Claude token. An agent's turn adds its project's secrets and hands its account's token
+ * to the sandbox on a descriptor (execute.ts, confine.ts); the hub's own one-shot calls add the
+ * token of the account they run on (withToken). Each call makes a new object, since the SDK writes
+ * into the one it is given, and every launch passes one made for it (execute.ts, tokenMeter.ts,
+ * haikuPicker.ts, secrets/modelCheck.ts). defaultSettings.env below is one object made at load,
+ * which each of those launches replaces with its own.
+ */
+export const cliEnv = (): Record<string, string | undefined> => ({
   PATH: process.env['PATH'],
   HOME: process.env['HOME'],
-  CLAUDE_CODE_OAUTH_TOKEN: Bun.env['CLAUDE_CODE_OAUTH_TOKEN'],
-};
+});
+
+/*
+ * The environment of a CLI the hub starts for its own call (a relevance pick, a token count), which
+ * runs no tool and no agent: cliEnv plus the token, in the variable the CLI reads it from.
+ */
+export const withToken = (token: string): Record<string, string | undefined> => ({
+  ...cliEnv(),
+  CLAUDE_CODE_OAUTH_TOKEN: token,
+});
 
 // The CLI's own settings: no auto memory, and no attribution lines in what it writes.
 export const cliSettings = { autoMemoryEnabled: false, attribution: false };
@@ -48,6 +64,7 @@ export const defaultSettings: ProjectSettings = {
   // live deltas need the raw API stream events
   includePartialMessages: true,
   allowDangerouslySkipPermissions: true,
-  env: cliEnv,
+  // never left out: without it the SDK hands the CLI the hub's whole environment
+  env: cliEnv(),
   settings: agentCliSettings,
 };

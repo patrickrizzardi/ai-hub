@@ -66,12 +66,14 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
   mcp__hub__read_task: {
     category: 'board',
     label: 'Board Read Task',
-    description: 'Reads one card whole: its dependencies, checklist, notes and history',
+    description:
+      'Reads one card whole: its checks, latest backbrief, dependencies, checklist, notes and history',
   },
   mcp__hub__accept_task: {
     category: 'board',
     label: 'Board Accept Task',
-    description: 'Starts a queued card assigned to the agent',
+    description:
+      'Starts a queued card assigned to the agent with its backbrief, which may wait for its leader',
   },
   mcp__hub__move_task: {
     category: 'board',
@@ -87,11 +89,6 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'board',
     label: 'Board Create Task',
     description: 'Adds a card to the backlog',
-  },
-  mcp__hub__create_plan: {
-    category: 'board',
-    label: 'Board Create Plan',
-    description: 'Adds a plan that groups cards',
   },
   mcp__hub__record_lesson: {
     category: 'board',
@@ -122,6 +119,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'planning',
     label: 'Plan Revisit',
     description: 'Reopens an earlier planning answer and the answers built on it',
+  },
+  mcp__hub__plan_abandon: {
+    category: 'planning',
+    label: 'Plan Abandon',
+    description:
+      'Ends a planning session without committing it, cancelling its open card and empty plan',
   },
   mcp__hub__plan_status: {
     category: 'planning',
@@ -278,6 +281,122 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'library',
     label: 'Library Write Runbook',
     description: "Proposes a new runbook or a change to one; it waits for the owner's approval",
+  },
+  mcp__hub__worktree_create: {
+    category: 'git',
+    label: 'Git Worktree Create',
+    description: "Creates the session's own worktree on a new branch, where it works from then on",
+  },
+  mcp__hub__worktree_status: {
+    category: 'git',
+    label: 'Git Worktree Status',
+    description: "Shows the session's worktree: branch, unpushed commits, changes and pull request",
+  },
+  mcp__hub__worktree_remove: {
+    category: 'git',
+    label: 'Git Worktree Remove',
+    description:
+      "Removes the session's worktree; one holding unsaved work needs the owner's approval, unless the project auto-approves",
+  },
+  mcp__hub__git_status: {
+    category: 'git',
+    label: 'Git Status',
+    description: "Lists the changes in the session's worktree",
+  },
+  mcp__hub__git_diff: {
+    category: 'git',
+    label: 'Git Diff',
+    description: "Shows the worktree's unstaged, staged or since-base changes",
+  },
+  mcp__hub__git_log: {
+    category: 'git',
+    label: 'Git Log',
+    description: "Lists the newest commits of the worktree's branch",
+  },
+  mcp__hub__git_commit: {
+    category: 'git',
+    label: 'Git Commit',
+    description: "Commits changes in the worktree, under the agent's name",
+  },
+  mcp__hub__git_push: {
+    category: 'git',
+    label: 'Git Push',
+    description:
+      "Pushes the worktree's branch to GitHub, never forced and never to the default branch; needs the owner's approval, unless the project auto-approves",
+  },
+  mcp__hub__git_sync: {
+    category: 'git',
+    label: 'Git Sync',
+    description:
+      "Fetches from GitHub and brings the base branch into the worktree's branch, reporting conflicts",
+  },
+  mcp__hub__pr_create: {
+    category: 'git',
+    label: 'GitHub PR Create',
+    description:
+      "Opens a pull request from the worktree's branch; needs the owner's approval, unless the project auto-approves",
+  },
+  mcp__hub__pr_read: {
+    category: 'git',
+    label: 'GitHub PR Read',
+    description: 'Reads a pull request with its reviews and comments',
+  },
+  mcp__hub__pr_comment: {
+    category: 'git',
+    label: 'GitHub PR Comment',
+    description: 'Comments on a pull request',
+  },
+  mcp__hub__pr_update: {
+    category: 'git',
+    label: 'GitHub PR Update',
+    description: "Changes the title, body or state of the worktree's own pull request",
+  },
+  mcp__hub__pr_merge: {
+    category: 'git',
+    label: 'GitHub PR Merge',
+    description:
+      "Merges the worktree's own pull request and cleans up the worktree; needs the owner's approval, unless the project auto-approves",
+  },
+  mcp__hub__issue_read: {
+    category: 'git',
+    label: 'GitHub Issue Read',
+    description: 'Reads an issue with its comments',
+  },
+  mcp__hub__issue_list: {
+    category: 'git',
+    label: 'GitHub Issue List',
+    description: "Lists the repository's issues",
+  },
+  mcp__hub__issue_comment: {
+    category: 'git',
+    label: 'GitHub Issue Comment',
+    description: 'Comments on an issue',
+  },
+  mcp__hub__issue_create: {
+    category: 'git',
+    label: 'GitHub Issue Create',
+    description: "Opens an issue; needs the owner's approval, unless the project auto-approves",
+  },
+  mcp__hub__pr_checks: {
+    category: 'git',
+    label: 'GitHub PR Checks',
+    description:
+      "Shows pass, fail or pending for every CI check of the worktree's own pull request",
+  },
+  mcp__hub__ci_logs: {
+    category: 'git',
+    label: 'GitHub CI Logs',
+    description: "Reads a failing Actions job's log, trimmed to the failing step",
+  },
+  mcp__hub__wait_for_checks: {
+    category: 'git',
+    label: 'GitHub Wait For Checks',
+    description: "Waits until the own pull request's checks finish",
+  },
+  mcp__hub__ci_rerun_failed: {
+    category: 'git',
+    label: 'GitHub CI Rerun Failed',
+    description: 'Reruns the failed Actions jobs of the own pull request',
   },
 };
 

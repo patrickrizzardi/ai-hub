@@ -125,6 +125,18 @@ const specs: Record<LibraryChangeKind, ReadonlyArray<FieldSpec>> = {
   project: [{ key: 'description', label: 'Description', shape: 'text' }],
   // an org chart change has a body of its own (its edits, what they do, the chart before and after)
   org: [],
+  // a git action an agent asks to run (pushing, a pull request, an issue, a worktree removal): what
+  // approving does, and what it acts on
+  git: [
+    { key: 'detail', label: 'Approving does', shape: 'text' },
+    { key: 'project', label: 'Project', shape: 'text' },
+    { key: 'branch', label: 'Branch', shape: 'text', mono: true },
+    { key: 'commit', label: 'Commit', shape: 'text', mono: true },
+    { key: 'base', label: 'Into', shape: 'text', mono: true },
+    { key: 'title', label: 'Title', shape: 'text' },
+    { key: 'method', label: 'Merge method', shape: 'text', mono: true },
+    { key: 'labels', label: 'Labels', shape: 'list' },
+  ],
 };
 
 /** The long text each kind keeps beside its other fields, shown as a diff; a role and a project have none. */
@@ -136,6 +148,8 @@ const textKeys: Record<LibraryChangeKind, { key: 'definition' | 'content'; label
     role: null,
     project: null,
     org: null,
+    // the body of the pull request or issue it opens
+    git: { key: 'content', label: 'Body' },
   };
 
 /** A rule's trigger is a kind plus, for a glob trigger, its globs: two rows of the table. */

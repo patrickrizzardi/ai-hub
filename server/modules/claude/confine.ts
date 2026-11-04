@@ -5,6 +5,9 @@ import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
 import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
+import { isRepoPath, isWorktreePath } from '../worktrees/paths';
+import { NO_REDACTION } from '../secrets/redact';
+import type { Redactor } from '../secrets/redact';
 
 // cspell:words bwrap
 
@@ -20,7 +23,12 @@ import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
  *    root: read-write, or read-only for a launch that asks for it (a consultant's, modeHook.ts),
  *    so a write into the project then fails in the kernel whatever tool attempts it. A session with
  *    no project runs in its scratch folder (projects/workspace.ts) the same way: that folder alone,
- *    no project and no other session's folder;
+ *    no project and no other session's folder. A session with a git worktree (worktrees/) runs in
+ *    that worktree instead, read-write, with the hub's repository it is checked out of
+ *    (gitDir, WORKTREES_ROOT/.repos/<project>.git) read-only beside it: git status, diff and log
+ *    work inside, and nothing the agent does can write a commit, a branch, a hook or a config of
+ *    that repository (the hub's git tools do those). No project workspace and no other worktree
+ *    is there;
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the CLI binary itself, read-only, at its own path; the rest of the hub's tree is absent;
@@ -31,10 +39,17 @@ import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
  *    and /tmp fails.
  * The network is shared, as it is without the wrapper. The OS user stays the same (bun).
  *
- * The OAuth token reaches the CLI on file descriptor 3 (CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR),
- * not in its environment: every process in the sandbox is the same user, so a shell command could
- * otherwise read it from the environment of bwrap or of the CLI through /proc. The CLI drains the
- * descriptor at start.
+ * The Claude account's OAuth token is handed to this hook by the caller (execute.ts reads it from
+ * the secrets store for the turn's account) and reaches the CLI on file descriptor 3
+ * (CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR), never in any environment: every process in the sandbox
+ * is the same user, so a shell command could otherwise read it from the environment of bwrap or of
+ * the CLI through /proc. The CLI drains the descriptor at start. A CLAUDE_CODE_OAUTH_TOKEN that
+ * arrives in the environment anyway is dropped.
+ *
+ * The environment the SDK hands over (the `env` option, which replaces the hub's own) passes
+ * through bwrap unchanged: bwrap is not told to clear it, and nothing here adds to it but the
+ * descriptor's variable. That is how a project's secrets reach the agent, its shell commands
+ * included (execute.ts; proven by server/test/agent-env.test.ts).
  *
  * HOME and /tmp are two directories of a per-launch scratch directory under the hub's temp dir,
  * removed when the process exits. HOME keeps its path inside: the SDK's transcript mirror matches
@@ -43,8 +58,9 @@ import { dropScratch, newScratch, sandboxArgs } from '../sandbox/bwrap';
  * directory it wrote the stored transcript to (with copies of the hub's ~/.claude.json and
  * ~/.claude/settings.json); that one directory is bound in at its own path.
  *
- * Fails closed: a cwd that is neither a workspace nor a session's scratch folder, or a CLAUDE_CONFIG_DIR that is not the SDK's resume
- * directory, throws before anything starts, and if bwrap cannot build the sandbox it exits before
+ * Fails closed: a cwd that is neither a workspace, a session's scratch folder nor a worktree, a
+ * worktree without its repository, a repository that is not a project's under WORKTREES_ROOT, or a
+ * CLAUDE_CONFIG_DIR that is not the SDK's resume directory, throws before anything starts, and if bwrap cannot build the sandbox it exits before
  * the CLI runs, which the SDK reports as a failed start. Nothing here ever starts the CLI without
  * bwrap.
  *
@@ -61,26 +77,55 @@ const TOKEN_ENV = 'CLAUDE_CODE_OAUTH_TOKEN';
 const TOKEN_FD_ENV = 'CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR';
 const TOKEN_FD = 3;
 
-// Keeps the end of a stream: the pipe must be read or the process blocks once it fills.
-const tailOf = (stream: NodeJS.ReadableStream): (() => string) => {
+/*
+ * Keeps the end of a stream: the pipe must be read or the process blocks once it fills. Every chunk
+ * is scrubbed as it arrives, through a stream redactor that holds back a tail that may be the start
+ * of a value, and the tail is taken from the scrubbed text: a value the STDERR_TAIL cut would split
+ * is replaced whole before any cut is made, so no part of it reaches the log.
+ */
+const tailOf = (stream: NodeJS.ReadableStream, redactor: Redactor): (() => string) => {
+  const scrub = redactor.stream();
   let tail = '';
   stream.setEncoding('utf8');
   stream.on('data', (chunk: string) => {
-    tail = (tail + chunk).slice(-STDERR_TAIL);
+    tail = (tail + scrub.push(chunk)).slice(-STDERR_TAIL);
   });
-  return () => tail;
+  return () => (tail + scrub.flush()).slice(-STDERR_TAIL);
 };
 
 /*
  * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
  * modules/projects/launch.ts), or a no-project session's scratch folder; it must be one of the two,
- * so the hub's own tree can never be the writable directory. readOnly mounts it read-only.
+ * so the hub's own tree can never be the writable directory; or a session's worktree, with gitDir
+ * the repository it is checked out of. readOnly mounts it read-only. token is
+ * the Claude account's OAuth token, written to descriptor 3. redactor scrubs the user's secret
+ * values from the process's stderr before any of it is kept for the log (secrets/redact.ts); none
+ * scrubs nothing.
  */
+export interface Confinement {
+  readOnly: boolean;
+  token: string;
+  redactor?: Redactor;
+  // a worktree cwd's repository (worktrees/paths.ts repoPath); required with one, refused without
+  gitDir?: string;
+}
+
 export const confinedSpawn =
-  (cwd: string, { readOnly }: { readOnly: boolean }): ((options: SpawnOptions) => SpawnedProcess) =>
+  (
+    cwd: string,
+    { readOnly, token, redactor = NO_REDACTION, gitDir }: Confinement,
+  ): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
-    if (!isWorkspacePath(cwd) && !isScratchPath(cwd)) {
-      throw new Error('An agent can only run in a project workspace or its scratch folder');
+    const worktree = isWorktreePath(cwd);
+    if (!isWorkspacePath(cwd) && !isScratchPath(cwd) && !worktree) {
+      throw new Error(
+        'An agent can only run in a project workspace, its scratch folder or its worktree',
+      );
+    }
+    if (worktree !== (gitDir !== undefined) || (gitDir !== undefined && !isRepoPath(gitDir))) {
+      throw new Error(
+        "A worktree runs with its project's repository beside it, and nothing else does",
+      );
     }
     const home = env['HOME'];
     if (home === undefined || !isAbsolute(home)) {
@@ -94,14 +139,16 @@ export const confinedSpawn =
       throw new Error('CLAUDE_CONFIG_DIR is not the SDK resume directory');
     }
 
-    // the token leaves the environment and goes on descriptor 3 (see the top of this file)
-    const { [TOKEN_ENV]: token, ...rest } = env;
-    const childEnv = token === undefined ? rest : { ...rest, [TOKEN_FD_ENV]: String(TOKEN_FD) };
+    // the token goes on descriptor 3, never in the environment (see the top of this file)
+    const { [TOKEN_ENV]: _dropped, ...rest } = env;
+    const childEnv = { ...rest, [TOKEN_FD_ENV]: String(TOKEN_FD) };
 
     const scratch = newScratch('agent-');
     const binds = [
       ...(configDir === undefined ? [] : [{ path: configDir, readOnly: false }]),
       { path: command, readOnly: true },
+      // a worktree's repository, read-only beside it
+      ...(gitDir === undefined ? [] : [{ path: gitDir, readOnly: true }]),
     ];
     const child = spawn(
       'bwrap',
@@ -121,9 +168,9 @@ export const confinedSpawn =
       // a process that dies before reading closes the pipe; that failure is the exit's to report,
       // and an unhandled stream error here would take the hub down
       tokenPipe.on('error', () => undefined);
-      tokenPipe.end(token ?? '');
+      tokenPipe.end(token);
     }
-    const stderr = tailOf(child.stderr);
+    const stderr = tailOf(child.stderr, redactor);
     // runs in an event handler, where a throw would take the hub down
     const cleanup = (): void => {
       dropScratch(scratch);

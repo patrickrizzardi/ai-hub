@@ -92,6 +92,7 @@ describe('creating a project', () => {
   test('with an address answers at once as cloning, then the clone finishes and is pushed as ready, with the token in neither the clone nor the row', async () => {
     await h.fixtureRepo('acme', 'widget');
     const user = await h.newUser();
+    await h.newGitToken(user);
     const client = h.connect(user);
     await client.opened;
     const created = await createProject(user, {
@@ -123,11 +124,103 @@ describe('creating a project', () => {
     }
   });
 
+  // High tier (secrets). Bug caught: a clone started for a user with no GitHub token of their own
+  // (failing later with git's text, or running on someone else's token) instead of refused at once
+  // with where to add one, leaving a row behind; a clone handed another user's token, or this
+  // user's with the line break it was pasted with (git's Authorization header then breaks), which
+  // the fixture github.com, serving over file://, would never notice, so the token git.clone is
+  // handed is checked itself; a clone on the stored token that never stamps its last use, so the
+  // Secrets page shows a token in use as never used.
+  test('needs the user’s own GitHub token, clones with it, and stamps its last use', async () => {
+    await h.fixtureRepo('acme', 'stamped');
+    const user = await h.newUser();
+    await h.newGitToken(await h.newUser());
+    const body = { name: 'Stamped', githubUrl: 'https://github.com/acme/stamped' };
+    const refused = await h.api(user, 'POST', '/api/v1/projects', body);
+    expect([refused.status, refused.json.error]).toEqual([
+      409,
+      'Cloning from GitHub needs your GitHub token. Add it in Settings › Secrets, then add the project again.',
+    ]);
+    expect((await h.api(user, 'GET', '/api/v1/projects')).json).toEqual([]);
+
+    const own = `ghp_own_${crypto.randomUUID().replaceAll('-', '')}`;
+    const saved = await h.api(user, 'POST', '/api/v1/secrets', { kind: 'git', value: `${own}\n` });
+    expect(saved.status).toBe(201);
+    const { git } = await import('../modules/git/git');
+    const realClone = git.clone;
+    const handed: Array<string> = [];
+    git.clone = async (url, directory, token) => {
+      handed.push(token);
+      await realClone(url, directory, token);
+    };
+    const client = h.connect(user);
+    await client.opened;
+    try {
+      const created = await createProject(user, body);
+      const pushed = await client.next(
+        (m) => m.type === 'rowUpdated' && m.kind === 'project' && m.row.id === created.id,
+      );
+      expect(pushed.row.status).toBe('ready');
+    } finally {
+      git.clone = realClone;
+      await client.close();
+    }
+    expect(handed).toEqual([own]);
+    const [token] = (await h.api(user, 'GET', '/api/v1/secrets?kind=git')).json;
+    expect(token.lastUsedAt).not.toBeNull();
+  });
+
+  // High tier (data integrity, secrets). Bug caught: a clone whose token is gone by the time it
+  // reads it (deleted around the API, which refuses while the project exists) left 'cloning' for
+  // good, failing with git's text, or run with an empty credential, instead of failed with what to
+  // do and pushed.
+  test('a token gone before the clone reads it fails the clone with what to do', async () => {
+    await h.fixtureRepo('acme', 'orphan');
+    const user = await h.newUser();
+    await h.newGitToken(user);
+    const { default: Project } = await import('../database/models/Project');
+    const { default: Secret } = await import('../database/models/Secret');
+    const { git } = await import('../modules/git/git');
+    const realClone = git.clone;
+    const handed: Array<string> = [];
+    git.clone = async (url, directory, token) => {
+      handed.push(token);
+      await realClone(url, directory, token);
+    };
+    // the row is written, then the token goes before the clone, which runs after the response
+    const hook = 'test-delete-git-token';
+    Project.addHook('afterCreate', hook, async () => {
+      await Secret.destroy({ where: { userId: user, kind: 'git' } });
+    });
+    const client = h.connect(user);
+    await client.opened;
+    try {
+      const created = await createProject(user, {
+        name: 'Orphan',
+        githubUrl: 'https://github.com/acme/orphan',
+      });
+      const pushed = await client.next(
+        (m) => m.type === 'rowUpdated' && m.kind === 'project' && m.row.id === created.id,
+      );
+      expect([pushed.row.status, pushed.row.failure]).toEqual([
+        'failed',
+        'Cloning from GitHub needs your GitHub token. Add it in Settings › Secrets, then add the project again.',
+      ]);
+      expect(await exists(created.workspacePath)).toBe(false);
+    } finally {
+      Project.removeHook('afterCreate', hook);
+      git.clone = realClone;
+      await client.close();
+    }
+    expect(handed).toEqual([]);
+  });
+
   // High tier (data integrity, secrets). Bug caught: a failed clone that leaves its directory
   // behind, never tells the client (a row stuck on 'cloning'), or whose message carries git's
   // output (which can echo credentials and paths).
   test('a clone that fails is pushed as failed with fixed text and leaves no directory', async () => {
     const user = await h.newUser();
+    await h.newGitToken(user);
     const client = h.connect(user);
     await client.opened;
     const before = await readdir(h.workspaceRoot);
@@ -233,13 +326,14 @@ describe('clones that end without a finished row', () => {
     });
     // the clone starts only once the project is deleted, which is the order a late clone ends in
     const clone: { made: boolean | null } = { made: null };
-    git.clone = async (url, directory) => {
+    git.clone = async (url, directory, token) => {
       await held;
-      await realClone(url, directory);
+      await realClone(url, directory, token);
       clone.made = await exists(directory);
     };
     try {
       const user = await h.newUser();
+      await h.newGitToken(user);
       const created = await createProject(user, {
         name: 'Late',
         githubUrl: 'https://github.com/acme/late',
@@ -413,7 +507,7 @@ describe('the scratch folders of sessions with no project', () => {
 
     expect(isWorkspacePath(root)).toBe(false);
     const spawnIn = (cwd: string) => () =>
-      confinedSpawn(cwd, { readOnly: false })({
+      confinedSpawn(cwd, { readOnly: false, token: '' })({
         command: '/usr/bin/true',
         args: [],
         env: { HOME: '/home/agent' },
@@ -421,7 +515,7 @@ describe('the scratch folders of sessions with no project', () => {
       });
     for (const cwd of [root, join(root, 'not-a-session'), join(left, 'inside')]) {
       expect(spawnIn(cwd)).toThrow(
-        'An agent can only run in a project workspace or its scratch folder',
+        'An agent can only run in a project workspace, its scratch folder or its worktree',
       );
     }
   });

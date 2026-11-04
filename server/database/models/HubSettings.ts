@@ -2,7 +2,8 @@ import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { HubChoiceName, HubSettingName } from '../../../shared/validation/HubSettings';
 
-// The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51): a nullable column
+// The hub's one settings row (migration 24; cacheMissTokens from migration 33, taskDependencyGate from 51,
+// worktreeIdleDays from 71): a nullable column
 // per setting, null when not stored.
 export type HubSettingsAttributes = Record<HubSettingName, number | null> &
   Record<HubChoiceName, string | null> & {
@@ -21,6 +22,7 @@ export default class HubSettings
   declare readonly contextNudgeTokens: number | null;
   declare readonly stallSeconds: number | null;
   declare readonly cacheMissTokens: number | null;
+  declare readonly worktreeIdleDays: number | null;
   declare readonly taskDependencyGate: string | null;
   declare readonly updatedAt: Date;
 }
@@ -36,6 +38,7 @@ HubSettings.init(
     contextNudgeTokens: { ...setting },
     stallSeconds: { ...setting },
     cacheMissTokens: { ...setting },
+    worktreeIdleDays: { ...setting },
     taskDependencyGate: { type: DataTypes.TEXT, allowNull: true },
     updatedAt: { type: DataTypes.DATE, allowNull: false },
   },

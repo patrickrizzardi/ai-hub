@@ -12,10 +12,9 @@ import { withMigrationLock } from './migration-utils';
  * closed: with AUTH_STUB_USER_ID unset or not a positive whole number it creates nothing, as the
  * hub itself answers 401 to everything then, rather than guessing a user.
  *
- * The account's token is empty on purpose. Agents run on the CLAUDE_CODE_OAUTH_TOKEN of the hub's
- * environment (modules/sessions/account.ts only needs the row), and the column is kept for the
- * per-account tokens the encrypted secrets store will hold; the environment's token is never
- * copied into the database in plain text.
+ * The account is named 'Claude', is the user's default, and has no token: a token is added in
+ * Settings › Secrets, which seals it in the secrets store (modules/secrets). The seed never reads
+ * a token from the environment, so none is ever copied into the database by it.
  */
 
 // The same rule as hooks/auth.ts, which cannot be shared: it reads the environment once, at import.
@@ -67,8 +66,8 @@ export const seed = async (rawUserId: string | undefined): Promise<SeedResult> =
       );
     }
     const accounts = await sequelize.query<{ id: number }>(
-      `INSERT INTO "accounts" ("userId", "token", "weeklyReset", "createdAt", "updatedAt")
-       SELECT :userId, '', now(), now(), now()
+      `INSERT INTO "accounts" ("userId", "name", "isDefault", "weeklyReset", "createdAt", "updatedAt")
+       SELECT :userId, 'Claude', true, now(), now(), now()
        WHERE NOT EXISTS (SELECT 1 FROM "accounts" WHERE "userId" = :userId)
        RETURNING "id"`,
       { replacements: { userId }, type: QueryTypes.SELECT },

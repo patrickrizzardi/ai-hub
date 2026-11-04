@@ -4,6 +4,7 @@ import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { LibraryError } from '../library/errors';
 import { launchableProjects, resolveLaunchProject } from '../projects/launch';
 import type { AgentProjects } from '../projects/launch';
+import { liveWorktreeOf } from '../worktrees/store';
 import { stillGranted } from './hubGrant';
 import { ownedSession, publishSessionUpdated } from './sessions';
 
@@ -11,7 +12,7 @@ import { ownedSession, publishSessionUpdated } from './sessions';
  * The hub operation behind change_project (claude/tools/changeProject.ts), bound to the calling
  * session, its user and its agent. It moves that one session, never another, by writing the
  * session's own row: every turn reads its folder from the row when it is prepared (dispatch.ts
- * sessionCwd), so the run that called the tool keeps the folder it started in and the next one
+ * sessionPlace), so the run that called the tool keeps the folder it started in and the next one
  * starts in the new place. A conversation resumes under any folder, since its transcript is stored
  * by session id and not by folder (claude/execute.ts), and the CLI names its own working directory
  * afresh each turn (checked live, git log --grep='follows the folder its session row names').
@@ -22,7 +23,8 @@ import { ownedSession, publishSessionUpdated } from './sessions';
  * session start and every resume already pass: attached to the agent, the user's, ready, its
  * folder present. A project that fails it is refused with the agent's own usable projects, which
  * the same user's list_agents shows the agent anyway. The user is the bound caller's, never the
- * model's, and an id that is not a whole number never reaches a query. Called with no projectId it
+ * model's, and an id that is not a whole number never reaches a query. A session with a live git
+ * worktree (worktrees/) cannot move until the worktree is removed. Called with no projectId it
  * moves nothing and says where the session is and which projects its agent may move it to, with
  * their ids, which an agent told a project by name has no other way to learn.
  */
@@ -68,6 +70,14 @@ export const projectOps = (
     } else if (!session.noProject && session.projectId === projectId) {
       const here = attached.ready.find((project) => project.projectId === projectId);
       return { state: 'unchanged', project: here ?? { projectId, name: `project ${projectId}` } };
+    }
+    // a session's worktree belongs to its project: moving away would leave it unreachable to both
+    // worktree_create (one per session) and worktree_remove (the session's project only)
+    const worktree = await liveWorktreeOf(userId, session.id);
+    if (worktree !== null) {
+      throw new HubToolError(
+        `This session has a worktree on branch ${worktree.branch} in its project, so it cannot move. Remove the worktree first (worktree_remove), then move.`,
+      );
     }
     let project: { projectId: number; name: string } | null = null;
     if (projectId !== null) {

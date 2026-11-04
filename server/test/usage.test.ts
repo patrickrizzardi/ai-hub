@@ -23,7 +23,8 @@ beforeAll(async () => {
   const { default: Account } = await import('../database/models/Account');
   const user = await User.create({ email: 'u@test.local', password: 'unused', name: 'U' });
   userId = user.id;
-  accountId = (await Account.create({ userId: user.id, token: '', weeklyReset: new Date() })).id;
+  accountId = (await Account.create({ userId: user.id, name: 'Claude', weeklyReset: new Date() }))
+    .id;
 });
 
 afterAll(async () => {

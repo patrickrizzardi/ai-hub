@@ -6,7 +6,7 @@ import type Task from '../../database/models/Task';
 import { delegateReach } from '../org/reach';
 import { BoardError } from './errors';
 import { sightOf } from './visibility';
-import { INTO_BLOCKED, taskConflict } from './write';
+import { awaitsBrief, INTO_BLOCKED, taskConflict } from './write';
 import type { Write } from './write';
 
 /*
@@ -24,14 +24,17 @@ import type { Write } from './write';
  *  - grant: the agent holds a boardGrants row on the card's current status, and the move is out of
  *    it to any status but inProgress from queued.
  * A card blocked with blockedBy patrick waits on the owner: no agent rule moves it out of blocked,
- * the assignee's own unblock and a lead's move included.
+ * the assignee's own unblock and a lead's move included. A card waiting on its lead's answer to its
+ * worker's backbrief (backbrief.ts) leaves blocked only by a lead of its assignee (never the
+ * assignee itself, nor a grant holder) or the owner.
  * An agent's move to done starts from inProgress, needsReview or inReview; done is finished work,
  * and dropping a card is cancelled.
  * Starting a queued card is accept_task alone, for every agent, so no lead or grant starts work on
  * another agent's behalf. A refused move answers 409 with the card as it is.
  *
- * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee, its
- * lead, the agent that created it, or an agent holding a grant on its current status. Seeing a card
+ * Editing a card's fields, checklist and dependencies (assertMayEdit) is the card's assignee (not
+ * while the card waits on its leader's answer to the assignee's backbrief), its lead, the agent that
+ * created it, or an agent holding a grant on its current status. Seeing a card
  * (visibility.ts) is wider than either: a dependency of your card is visible and not yours to edit.
  *
  * The card's assignee and dependencies decide who may move it and when, so an agent changes them
@@ -77,6 +80,28 @@ const refusal = async (write: Write, task: Task, message: string): Promise<never
   throw await taskConflict(write, task, message);
 };
 
+/*
+ * The cards no ordinary rule moves out of blocked: one waiting on Patrick (the owner alone), and one
+ * waiting on a lead's answer to its worker's backbrief (a lead of its assignee, never the assignee
+ * itself, or the owner). 'allowed' for such a lead, the refusal's text for anyone else, null for a
+ * card that waits on neither.
+ */
+const waitingRule = async (
+  write: Write,
+  agentId: number,
+  task: Task,
+): Promise<'allowed' | string | null> => {
+  const label = `card #${task.id}`;
+  if (task.status === 'blocked' && task.blockedBy === 'patrick') {
+    return `${label} waits on Patrick; only the owner moves it out of blocked`;
+  }
+  if (!awaitsBrief(task)) return null;
+  if (task.assignedAgentId !== agentId && (await isLead(write.userId, agentId, task))) {
+    return 'allowed';
+  }
+  return `${label} waits on a lead's answer to its worker's backbrief; only a lead of its assignee or the owner moves it out of blocked`;
+};
+
 export const assertMoveAllowed = async (
   write: Write,
   actor: MoveActor,
@@ -117,13 +142,9 @@ export const assertMoveAllowed = async (
       `${label} is started with accept_task by the agent it is assigned to`,
     );
   }
-  if (from === 'blocked' && task.blockedBy === 'patrick') {
-    return refusal(
-      write,
-      task,
-      `${label} waits on Patrick; only the owner moves it out of blocked`,
-    );
-  }
+  const waiting = await waitingRule(write, agentId, task);
+  if (waiting === 'allowed') return;
+  if (waiting !== null) return refusal(write, task, waiting);
   if (task.assignedAgentId === agentId) {
     if (from === 'inProgress' && FINISHING.includes(to)) return;
     if (from === 'blocked' && to === 'inProgress' && (await blockedItself(write, agentId, task))) {
@@ -136,11 +157,22 @@ export const assertMoveAllowed = async (
 };
 
 // Whether an agent that sees the card may change it: its assignee, its lead, its creator, or a
-// holder of a grant on its current status.
+// holder of a grant on its current status. Never its assignee while the card waits on the leader's
+// answer to the assignee's backbrief, so the card the leader approves is the card the brief
+// described.
 export const assertMayEdit = async (write: Write, actor: MoveActor, task: Task): Promise<void> => {
   if (actor.kind === 'owner') return;
   const { agentId } = actor;
-  if (task.assignedAgentId === agentId) return;
+  if (task.assignedAgentId === agentId) {
+    if (awaitsBrief(task)) {
+      return refusal(
+        write,
+        task,
+        `card #${task.id} waits on your leader's answer to your backbrief, so you cannot change it until it is answered`,
+      );
+    }
+    return;
+  }
   if (await isLead(write.userId, agentId, task)) return;
   if (await holdsGrant(write, agentId, task.status)) return;
   if (await createdBy(write, agentId, task)) return;

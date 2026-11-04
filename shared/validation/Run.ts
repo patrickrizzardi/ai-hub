@@ -19,7 +19,7 @@ import { queryNumber } from './queryNumber';
  *                   stalled      the hub's stall watchdog stopped it
  *  - error          for a failed run only: a short message safe to show, never internals
  *  - errorKind      for a failed or stalled run: which class of failure it was (runErrorKinds), null
- *                   on every other run and on a failed run recorded before migration 67. The real
+ *                   on every other run and on a failed run recorded before migration 72. The real
  *                   error is logged by the hub (execute.ts) and never stored; `error` holds the
  *                   classifier's short reason (modules/claude/runError.ts).
  *  - reply          the agent's closing reply (its last answer block), what a wait or a wake-up

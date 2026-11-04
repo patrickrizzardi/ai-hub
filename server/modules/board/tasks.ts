@@ -217,12 +217,14 @@ export const linkPlannedTask = async (
 };
 
 // Creates a card inside the caller's write, after the checks of the file header, and answers the
-// row; the planning module (planning/) creates the cards a plan session makes this way, in the
-// same transaction as the session's own write.
+// row; the planning module (planning/) creates the cards a plan session makes this way, in the same
+// transaction as the session's own write. `filedBy` names the session that files the card for its
+// leader (planning/rapid.ts fileForLeader): no request body can set it.
 export const insertTask = async (
   write: Write,
   actor: MoveActor,
   input: TaskCreate,
+  filedBy?: { planSessionId: number },
 ): Promise<Task> => {
   const { userId } = write;
   await assertRefs(write, input, null);
@@ -241,6 +243,7 @@ export const insertTask = async (
         assignedAgentId: input.assignedAgentId,
         exitTest: input.exitTest,
         links: input.links,
+        planSessionId: filedBy?.planSessionId,
       }),
       userId,
       title: input.title,

@@ -6,12 +6,17 @@ import { LessonViewSchema } from './Lesson';
  * The body of every error the API answers with: `error` is a message written to be shown, and
  * `issues` appears on a 400 for invalid input, one entry per failing field (`path` is the dotted
  * path into the submitted body, empty for the body as a whole), and `current` on a board 409 is the
- * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts). The server builds these and a client
+ * fresh card, plan or lesson for the client to swap in (Board.ts, Lesson.ts). A 409 from the
+ * secrets store that refuses a delete carries `reasons`, each thing that stops it as a sentence. A
+ * 409 from DELETE /api/v1/worktrees/:id for a worktree holding unsaved work carries `lossToken`, which
+ * the removal must send back with acknowledgeLostWork (Worktree.ts). The server builds these and a client
  * can parse a failed response with the same schema to show each message under its field.
  */
 export const ErrorResponseSchema = v.object({
   error: v.string(),
   current: v.optional(v.union([TaskViewSchema, BoardPlanViewSchema, LessonViewSchema])),
+  reasons: v.optional(v.array(v.string())),
+  lossToken: v.optional(v.string()),
   issues: v.optional(
     v.array(
       v.object({

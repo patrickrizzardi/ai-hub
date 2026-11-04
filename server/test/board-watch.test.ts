@@ -119,6 +119,10 @@ const until = async <T>(find: () => T | undefined | Promise<T | undefined>): Pro
 
 type Call = (tool: string, input: Record<string, unknown>) => Promise<string>;
 
+// A backbrief that makes nothing wait (no ambiguities, and no line here asks for one); the backbrief
+// gate is backbrief.test.ts's.
+const BRIEF = { confirmation: 'Build it', backbrief: 'Write it, then test it', ambiguities: [] };
+
 const toolsOf =
   (run: Run): Call =>
   async (tool, input) => {
@@ -269,7 +273,7 @@ const leadAndWorker = async (
 // `lead.sent`, so the tests count what comes after it (the accept's own wake is asserted by the
 // "accept wakes its dispatcher once" test).
 const acceptWatched = async (lead: Run, workerCall: Call, card: number): Promise<void> => {
-  await workerCall('accept_task', { id: card });
+  await workerCall('accept_task', { id: card, ...BRIEF });
   await until(() => (lead.sent.length > 0 ? true : undefined));
   lead.sent.splice(0);
 };
@@ -334,7 +338,7 @@ describe('watching', () => {
           targetId: already === 'task' ? card : plan,
         });
       }
-      await toolsOf(worker)('accept_task', { id: card });
+      await toolsOf(worker)('accept_task', { id: card, ...BRIEF });
       await until(() => (lead.sent.length > 0 ? true : undefined));
       await h.api(w.user, 'GET', '/api/v1/health');
       expect(lead.sent).toHaveLength(1);
@@ -487,7 +491,7 @@ describe('answering a wait', () => {
     const id = await queuedCard(title);
     const { lead, worker, workerId } = await leadAndWorker(`${gate}-l`, `${gate}-w`);
     const call = toolsOf(worker);
-    await call('accept_task', { id });
+    await call('accept_task', { id, ...BRIEF });
     await call('move_task', { id, to: 'blocked', reason: 'which key?', blockedBy: 'patrick' });
     if (watched) await call('watch', { kind: 'task', id });
     return { id, lead, worker, workerId };
@@ -632,7 +636,7 @@ describe('the end-of-task gate', () => {
     const card = await queuedCard(title);
     const worker = await startOwn(w.workerId, `GATE ${gate} work`);
     const call = toolsOf(worker);
-    await call('accept_task', { id: card });
+    await call('accept_task', { id: card, ...BRIEF });
     return { card, worker, call };
   };
 

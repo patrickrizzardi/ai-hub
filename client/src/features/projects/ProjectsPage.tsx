@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 
 import { Button } from '@/components/ui/Button';
@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { InlineNotice } from '@/components/ui/InlineNotice';
 import { Panel, Regions } from '@/components/ui/Panel';
 import { Spinner } from '@/components/ui/Spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/Tabs';
 import { useRunning } from '@/features/org/running/useRunning';
 import { inBackground } from '@/lib/background';
 import { cx } from '@/lib/cx';
@@ -21,6 +22,8 @@ import {
 } from '../library/api/queries';
 import type { Project } from '../library/api/types';
 import { useLibrarySocket } from '../library/api/useLibrarySocket';
+import { useAccounts, useSecrets } from '../secrets/api/queries';
+import { credentialsCount } from '../secrets/logic/summary';
 import { useProjectAttach } from './createProject';
 import { NewProjectDialog } from './NewProjectDialog';
 import type { ProjectActivity } from './projectActivity';
@@ -30,16 +33,34 @@ import type { RailControls } from './ProjectRail';
 import { initialRail, ProjectRail, railRows, shortPlace } from './ProjectRail';
 import type { ProjectCentreApi } from './ProjectCentre';
 import { CentreNote, ProjectCentre } from './ProjectCentre';
-import type { RightTab } from './ProjectRight';
+import { ProjectCredentials } from './ProjectCredentials';
+import { libraryCount, ProjectLibrary, useProjectLibrary } from './ProjectLibrary';
 import { ProjectRight } from './ProjectRight';
 
-/** On a phone one part shows under the header: the org flow, or one of the right column's lists. */
-type PhoneView = 'org' | RightTab;
+/**
+ * A project's sections, the tabs along its header's foot: Overview at the project's own address,
+ * Library and Credentials at /projects/:id/library and /projects/:id/credentials.
+ */
+export type ProjectSection = 'overview' | 'library' | 'credentials';
+
+/** The section an address names; null for a word that is not one. */
+const sectionOf = (word: string | undefined): ProjectSection | null => {
+  if (word === undefined) {
+    return 'overview';
+  }
+  return word === 'library' || word === 'credentials' ? word : null;
+};
+
+/** Where a project's section lives. */
+export const sectionPath = (projectId: number, section: ProjectSection): string =>
+  section === 'overview' ? `/projects/${projectId}` : `/projects/${projectId}/${section}`;
+
+/** On a phone the Overview shows one part under the header: the org flow, or the board. */
+type PhoneView = 'org' | 'board';
 
 const phoneViews: ReadonlyArray<{ value: PhoneView; label: string }> = [
   { value: 'org', label: 'Org' },
   { value: 'board', label: 'Board' },
-  { value: 'library', label: 'Library' },
 ];
 
 const listNames = (names: ReadonlyArray<string>): string =>
@@ -110,7 +131,7 @@ const AttachStrip = ({ project }: { readonly project: Project }): ReactElement |
   );
 };
 
-/** The phone's switch under the header: the org flow, the board or the Library. */
+/** The phone's switch inside Overview: the org flow or the board. */
 const PhoneSwitch = ({
   view,
   onViewChange,
@@ -150,14 +171,14 @@ const NoProject = ({
 }): ReactElement => {
   if (projects === undefined) {
     return (
-      <Panel aria-label="Project" className="col-span-2 max-[1040px]:col-span-1">
+      <Panel aria-label="Project">
         <Spinner className="m-auto" label="Loading the projects" />
       </Panel>
     );
   }
   const none = projects.length === 0;
   return (
-    <Panel aria-label="Project" className="col-span-2 max-[1040px]:col-span-1">
+    <Panel aria-label="Project">
       <EmptyState
         className="flex-1"
         title={none ? 'No projects yet' : 'No such project'}
@@ -172,79 +193,136 @@ const NoProject = ({
   );
 };
 
+const trigger = 'px-3 pt-3 pb-[11px]';
+
+/** The section tabs along the header's foot, each with its count. */
+const SectionTabs = ({ project }: { readonly project: Project }): ReactElement => {
+  const library = libraryCount(useProjectLibrary(project.id));
+  const secrets = useSecrets();
+  const accounts = useAccounts();
+  const credentials =
+    secrets.data === undefined || accounts.data === undefined
+      ? null
+      : credentialsCount(project, secrets.data, accounts.data);
+  return (
+    <TabsList aria-label={`${project.name} sections`} className="gap-0.5 border-b-0 px-2.5">
+      <TabsTrigger value="overview" className={trigger}>
+        Overview
+      </TabsTrigger>
+      <TabsTrigger
+        value="library"
+        className={trigger}
+        {...(library === undefined ? {} : { count: library })}
+      >
+        Library
+      </TabsTrigger>
+      <TabsTrigger
+        value="credentials"
+        className={trigger}
+        {...(credentials === null ? {} : { count: credentials.text, warn: credentials.warn })}
+      >
+        Credentials
+      </TabsTrigger>
+    </TabsList>
+  );
+};
+
+// a section kept mounted while another shows, so a switch keeps the org flow, the chat and the
+// Library's filters where they were
+const kept = 'min-h-0 flex-1 data-[state=inactive]:hidden';
+
 /**
- * The open project: the centre column (header, the attach strip, the phone's switch, then the org
- * flow, or the clone's state while there is no workspace) and the right column.
+ * The open project, one region beside the rail: the header across it with the section tabs, the
+ * attach strip, then the section. Overview is the org flow (or the clone's state while there is no
+ * workspace) beside the board; Library is the project's own rules and runbooks; Credentials what
+ * it runs on and what its sessions are given.
  */
-const ProjectColumns = ({
+const ProjectWorkspace = ({
   project,
+  section,
   activity,
   fresh,
   onRemove,
 }: {
   readonly project: Project;
+  readonly section: ProjectSection;
   readonly activity: ProjectActivity;
   readonly fresh: boolean;
   readonly onRemove: () => void;
 }): ReactElement => {
+  const navigate = useNavigate();
   const [phoneView, setPhoneView] = useState<PhoneView>('org');
-  const [rightTab, setRightTab] = useState<RightTab>('board');
+  // Talk to lead pressed on another section: the chat opens once the Overview shows
+  const [leadWanted, setLeadWanted] = useState(false);
   const centre = useRef<ProjectCentreApi>(null);
+  const library = useProjectLibrary(project.id);
+  useEffect(() => {
+    if (leadWanted && section === 'overview') {
+      setLeadWanted(false);
+      centre.current?.talkToLead();
+    }
+  }, [leadWanted, section]);
+  const go = (next: ProjectSection): void =>
+    inBackground(Promise.resolve(navigate(sectionPath(project.id, next))));
   return (
-    <>
-      <Panel aria-label={project.name} className="max-[1040px]:overflow-visible">
+    <Panel aria-label={project.name} className="max-[1040px]:overflow-visible">
+      <Tabs
+        value={section}
+        onValueChange={(value) => go(sectionOf(value) ?? 'overview')}
+        className="flex min-h-0 flex-1 flex-col"
+      >
         <ProjectHeader
           project={project}
           activity={activity}
           fresh={fresh}
+          sections={<SectionTabs project={project} />}
           onTalkToLead={() => {
             setPhoneView('org');
-            centre.current?.talkToLead();
+            if (section === 'overview') {
+              centre.current?.talkToLead();
+            } else {
+              setLeadWanted(true);
+              go('overview');
+            }
           }}
         />
         <AttachStrip project={project} />
-        <PhoneSwitch
-          view={phoneView}
-          onViewChange={(view) => {
-            setPhoneView(view);
-            if (view !== 'org') {
-              setRightTab(view);
-            }
-          }}
-        />
-        <div
-          className={cx(
-            'flex min-h-0 flex-1 flex-col',
-            phoneView !== 'org' && 'max-[760px]:hidden',
-          )}
-        >
-          {project.status === 'ready' ? (
-            <ProjectCentre key={project.id} ref={centre} project={project} />
-          ) : (
-            <CloneState project={project} onRemove={onRemove} />
-          )}
-        </div>
-      </Panel>
-      <Panel
-        tone="rail"
-        aria-label={`${project.name}: board and Library`}
-        className={cx(
-          'max-[1040px]:h-[640px] max-[760px]:h-auto max-[760px]:min-h-[480px]',
-          phoneView === 'org' && 'max-[760px]:hidden',
-        )}
-      >
-        <ProjectRight
-          project={project}
-          tab={rightTab}
-          onTabChange={(tab) => {
-            setRightTab(tab);
-            if (phoneView !== 'org') {
-              setPhoneView(tab);
-            }
-          }}
-        />
-      </Panel>
-    </>
+        <TabsContent value="overview" forceMount className={`flex flex-col ${kept}`}>
+          <PhoneSwitch view={phoneView} onViewChange={setPhoneView} />
+          <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_460px] gap-px bg-line-solid max-[1040px]:grid-cols-1">
+            <div
+              className={cx(
+                'flex min-h-0 min-w-0 flex-col bg-region',
+                phoneView !== 'org' && 'max-[760px]:hidden',
+              )}
+            >
+              {project.status === 'ready' ? (
+                <ProjectCentre key={project.id} ref={centre} project={project} />
+              ) : (
+                <CloneState project={project} onRemove={onRemove} />
+              )}
+            </div>
+            <section
+              aria-label={`${project.name} board`}
+              className={cx(
+                'flex min-h-0 min-w-0 flex-col bg-rail max-[1040px]:h-[640px] max-[760px]:h-auto max-[760px]:min-h-[480px]',
+                phoneView === 'org' && 'max-[760px]:hidden',
+              )}
+            >
+              <ProjectRight project={project} />
+            </section>
+          </div>
+        </TabsContent>
+        <TabsContent value="library" forceMount className={`flex flex-col bg-rail ${kept}`}>
+          <div className="mx-auto flex min-h-0 w-full max-w-[900px] flex-1 flex-col py-2 max-[1040px]:min-h-[480px]">
+            <ProjectLibrary project={project} state={library} key={project.id} />
+          </div>
+        </TabsContent>
+        <TabsContent value="credentials" className="flex min-h-0 flex-1 flex-col">
+          <ProjectCredentials project={project} />
+        </TabsContent>
+      </Tabs>
+    </Panel>
   );
 };
 
@@ -306,15 +384,16 @@ const RemoveProjectDialog = ({
 };
 
 /**
- * The Projects page: every project down the left, and the one in the address (/projects/:projectId)
- * filling the rest: its header, the org flow in the centre and its board and Library on the right.
- * /projects alone opens the first project in the rail's order. New project creates one and selects
+ * The Projects page: every project down the left, and the one in the address (/projects/:projectId,
+ * or /projects/:projectId/library and /credentials for its other sections) filling the rest: its
+ * header with the section tabs, then the section. /projects alone opens the first project in the
+ * rail's order, and a section word that is not one opens the project's Overview. New project creates one and selects
  * it (its attach to the agents ticked runs on its own, `createProject.ts`); a GitHub project shows
  * 'cloning' until its finished row is pushed, then 'ready', or 'failed' with a Remove.
  */
 export const ProjectsPage = (): ReactElement => {
   useLibrarySocket();
-  const { projectId: routeId } = useParams<'projectId'>();
+  const { projectId: routeId, section: sectionWord } = useParams<'projectId' | 'section'>();
   const navigate = useNavigate();
   const projects = useProjects();
   const running = useRunning();
@@ -335,6 +414,10 @@ export const ProjectsPage = (): ReactElement => {
     routeId === undefined && list !== undefined ? railRows(list, activityOf, initialRail) : [];
   if (first !== undefined) {
     return <Navigate to={`/projects/${first.id}`} replace />;
+  }
+  const section = sectionOf(sectionWord);
+  if (section === null && selectedId !== null) {
+    return <Navigate to={`/projects/${selectedId}`} replace />;
   }
 
   const onCreated = (project: Project): void => {
@@ -360,8 +443,8 @@ export const ProjectsPage = (): ReactElement => {
   return (
     <>
       <Regions
-        columns="248px minmax(0,1fr) 520px"
-        className="max-[1360px]:grid-cols-[232px_minmax(0,1fr)_460px] max-[1040px]:h-auto max-[1040px]:grid-cols-1"
+        columns="248px minmax(0,1fr)"
+        className="max-[1360px]:grid-cols-[232px_minmax(0,1fr)] max-[1040px]:h-auto max-[1040px]:grid-cols-1"
       >
         <ProjectRail
           projects={list ?? null}
@@ -373,12 +456,15 @@ export const ProjectsPage = (): ReactElement => {
           onControlsChange={setControls}
           onNew={() => setCreating(true)}
           onRemove={setRemoving}
+          // switching project keeps the section in view
+          hrefOf={(id) => sectionPath(id, section ?? 'overview')}
         />
         {selected === null ? (
           <NoProject projects={list} onNew={() => setCreating(true)} />
         ) : (
-          <ProjectColumns
+          <ProjectWorkspace
             project={selected}
+            section={section ?? 'overview'}
             activity={activityOf(selected.id)}
             fresh={fresh.has(selected.id)}
             onRemove={() => setRemoving(selected)}

@@ -13,12 +13,26 @@ export const newUser = async (db: Queries, name = 'u'): Promise<number> =>
     [`${crypto.randomUUID()}@test.local`, name],
   );
 
-export const newAccount = async (db: Queries, userId: number): Promise<number> =>
-  db.id(
-    `INSERT INTO "accounts" ("userId", "token", "weeklyReset", "createdAt", "updatedAt")
-     VALUES ($1, 't', now(), now(), now())`,
-    [userId],
-  );
+// Before migration 69 an account has a token column, '' on every row as the hub wrote it (69's up
+// refuses a non-empty one); from it on, a name (unique per user) instead.
+export const newAccount = async (db: Queries, userId: number): Promise<number> => {
+  const named =
+    (await db.count(
+      `SELECT count(*)::int AS "n" FROM "information_schema"."columns"
+        WHERE "table_name" = 'accounts' AND "column_name" = 'name'`,
+    )) === 1;
+  return named
+    ? db.id(
+        `INSERT INTO "accounts" ("userId", "name", "weeklyReset", "createdAt", "updatedAt")
+         VALUES ($1, $2, now(), now(), now())`,
+        [userId, `Claude ${crypto.randomUUID()}`],
+      )
+    : db.id(
+        `INSERT INTO "accounts" ("userId", "token", "weeklyReset", "createdAt", "updatedAt")
+         VALUES ($1, '', now(), now(), now())`,
+        [userId],
+      );
+};
 
 export const newAgent = async (db: Queries, userId: number, name = 'a'): Promise<number> =>
   db.id(

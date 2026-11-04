@@ -20,6 +20,8 @@ import type { SortState } from '@/lib/sort';
 import { formatTokens } from '@/lib/tokens';
 
 import { SortBar } from '../../library/components/ListParts';
+import { useAccounts } from '../../secrets/api/queries';
+import { sourceWords } from '../../secrets/logic/accounts';
 import { sortedBy } from '../../library/logic/libraryLists';
 import type { SessionView } from '../api/types';
 import type { LiveContext } from '../logic/live';
@@ -104,6 +106,29 @@ const Rows = ({
   readonly drafting: boolean;
 }): ReactElement => {
   const now = useNow();
+  const accounts = useAccounts();
+  const fallback = accounts.data?.find((account) => account.isDefault)?.id;
+  /**
+   * A small tag for a session whose next turn runs on an account other than the default, at the
+   * front of the meta line so a narrow list's truncation never cuts it.
+   */
+  const accountTag = (session: SessionView): ReactElement | null =>
+    session.accountId === null ||
+    session.accountName === null ||
+    fallback === undefined ||
+    session.accountId === fallback ? null : (
+      <Badge
+        size="sm"
+        className="mr-1.5 align-[1px]"
+        title={`Runs on ${session.accountName}, ${sourceWords[session.accountSource]}, not the default account`}
+      >
+        {session.accountName}
+        <span className="sr-only">
+          {' '}
+          (runs on it, {sourceWords[session.accountSource]}, not the default account)
+        </span>
+      </Badge>
+    );
   return (
     <ListBox aria-label="Sessions">
       {drafting ? <DraftRow /> : null}
@@ -122,9 +147,13 @@ const Rows = ({
             }
             meta={
               handedTo === null ? (
-                `${agent} · ${project}`
+                <>
+                  {accountTag(session)}
+                  {`${agent} · ${project}`}
+                </>
               ) : (
                 <>
+                  {accountTag(session)}
                   {`${agent} · ${project} · `}
                   <Tooltip
                     content={`Handed to ${handedTo}: it can see, message, pause and stop this session. Take it back from the session’s header.`}

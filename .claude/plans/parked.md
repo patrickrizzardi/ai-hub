@@ -3,12 +3,19 @@
 ## Agent sandbox: what the confinement leaves open
 
 - **What** — Every agent process now runs inside bubblewrap (`server/modules/claude/confine.ts`,
-  wired as the SDK's spawn hook in `execute.ts`): it sees its own project directory read-write,
-  `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and a fresh PID namespace. Proven by
+  wired as the SDK's spawn hook in `execute.ts`): it sees its own project directory read-write
+  (a session with a git worktree sees that worktree read-write instead, with its project's
+  hub-owned repository read-only beside it, `worktrees/store.ts placeOf`), `/usr` and `/etc` read-only, a per-launch HOME and `/tmp`, and a fresh PID namespace. Proven by
   haiku runs through `startTurn` (with a resume turn) and plain `query()`: the hub's tree and
   the root `.env` (a stand-in file was planted for the proof), a sibling workspace and the hub's processes are unreachable from Bash and from
   the Read and Write tools, and the OAuth token is in no process environment inside the sandbox
-  (it reaches the CLI on a file descriptor). What stays open: (1) the network stays open, so a
+  (it reaches the CLI on a file descriptor). The token is the one of the Claude account the turn
+  resolved (`sessions/account.ts`), read from the secrets store as the turn starts; the hub's own
+  environment holds no Claude or GitHub token. A session's project secrets are put in the agent's
+  environment on purpose (`execute.ts`, proven through the real sandbox by
+  `server/test/agent-env.test.ts`), so the agent and every command it runs can read them: they are
+  meant for dev and test values only, and a stored name the agent's own environment owns (HOME,
+  PATH, CLAUDE_*, the token's descriptor) is dropped. What stays open: (1) the network stays open, so a
   confined agent can reach Postgres and Dragonfly's ports; only their long random passwords (in the
   root `.env`, passed to the hub process by `compose.yml`, unreadable inside the sandbox) stand
   between it and the data, and the hub's database role `admin` is a superuser, so a leaked password
@@ -16,15 +23,17 @@
   (and `~/.claude/.credentials.json` if one ever exists) into the resume directory the agent can
   read; none holds a secret today; (3) the container runs with Docker's default seccomp profile
   plus the namespace and mount calls, `apparmor=unconfined` and `systempaths=unconfined`
-  (`compose.yml`), for the hub process as well as the agents; (4) the agent's own CLI uses the
-  OAuth token, so anything the agent does is billed to it, and a stdio MCP server or plugin
+  (`compose.yml`), for the hub process as well as the agents; (4) the agent's own CLI holds its
+  account's OAuth token and can read its project's secrets, so anything the agent does is billed
+  to that account and anything it writes can carry those values (scrubbed from what the hub stores
+  and shows, `secrets/redact.ts`, within that pass's limits), and a stdio MCP server or plugin
   directory outside the project would not be visible inside the sandbox. The one MCP server agents
   get today is the hub's own (`server/modules/claude/tools/`): an in-process SDK server whose calls
   travel over the CLI's stdio, so the sandbox needs no route to the hub, and whose handlers run in
   the hub process with the hub's privileges. That makes every handler trusted code: each one is
   built per run around the calling session's user and session id, which the model cannot change,
   and every lookup in it is scoped to that user (`sessions/hubOps.ts`).
-- **Why deferred** — (2) and (4) carry no secret and no caller today; (3) is the price of running
+- **Why deferred** — (2) carries no secret and no caller today; (3) is the price of running
   bubblewrap in this container, and a custom AppArmor profile in its place was not built or run.
   Today the only user is the owner, who already has every one of these secrets.
 - **Cost later** — (1) A password that leaks (a log line, a backup of the root `.env`) gives
@@ -37,10 +46,10 @@
 - **Trigger** — A `.credentials.json` appearing in the hub's home, the first caller passing
   `plugins` or an MCP server that is not the hub's in-process one (stdio, http, sse), a hub tool
   handler that reads anything not scoped to the caller's user, any deploy beyond the local compose
-  stack, or a second real account.
-  The per-project secrets table's rule still holds: the agent's runs get scoped dev and test
-  secrets only, and real ones are injected by the hub at deploy, never through a process the agent
-  can read.
+  stack, or a second user.
+  The per-project secrets rule holds: the agent's runs get scoped dev and test secrets only (the
+  Secrets page says so where they are added), and real ones are injected by the hub at deploy,
+  never through a process the agent can read.
 
 ## A confined agent has only the tools the image ships
 
@@ -82,24 +91,31 @@
   route reads the user through `userIdOf(ctx)` and the socket calls the same `resolveUser`, so
   swapping the stub is one function plus the endpoint. Live guards taken now: it fails closed (unset
   env means every request is a 401, and nothing defaults it) and compose publishes the
-  port on `127.0.0.1` only. Anyone who can reach the port acts as that user, with the owner's OAuth
-  token and the agents' Bash tool, so neither guard may be loosened first.
+  port on `127.0.0.1` only. Publishing on loopback keeps other machines out and nothing more: it
+  does not guard against a caller inside the hub's container, and every sandboxed agent is one
+  (the entry "A sandboxed agent can call the hub's own HTTP API"). Anyone who can reach the port
+  acts as that user, with the owner's OAuth token and the agents' Bash tool, and, through the git
+  tools and the Inbox approvals, GitHub write access with the owner's GitHub token (pushes, pull
+  requests and merges, issues, CI reruns), so neither guard may be loosened first.
 - **Trigger** — A second user, any deploy beyond the local compose stack, publishing the port beyond
   loopback, or the first browser client that needs to sign in.
 
-## Every clone uses the owner's GitHub token
+## A sandboxed agent can call the hub's own HTTP API
 
-- **What** — `server/modules/git/git.ts` reads one `GITHUB_TOKEN` from the environment (the root `.env`, passed in by `compose.yml`) for every
-  clone, whoever asks. Patrick asked for it that way for now.
-- **Why deferred** — The hub has one user (see "Auth is a stub"), so the token's reach and the
-  caller's are the same. A per-user token needs the encrypted secrets store (`TESSA_SECRETS_KEY`),
-  which does not exist yet.
-- **Cost later** — With a second user, that user can clone any private repository the owner's token
-  reads into their own project and read it. Contained: `clone` in `modules/git/git.ts` is the only reader of the
-  token, so the fix is one argument (the token of the caller or of the project's account) and a
-  refusal when there is none.
-- **Trigger** — A second user, the auth stub being replaced, or the secrets store being built,
-  whichever comes first.
+- **What** — The sandbox shares the hub container's network (`--share-net`, `claude/confine.ts`)
+  and `resolveUser` accepts every caller (the entry "Auth is a stub"), so an agent can curl
+  `http://127.0.0.1:3200/api/v1/...` as the owner: approve its own git requests
+  (`POST /library-changes/:id/approve`), call the owner-only `DELETE /worktrees/:id`, set a
+  project's `gitApproval` to 'auto', and change secrets and accounts (their values stay
+  write-only). Found by the round-two security review by reading the code; not run.
+- **Why deferred** — The cause is the auth stub plus a shared network, both older than the git
+  tools, and the fix is a design change that is the owner's call. The options: give the sandbox its
+  own network namespace with outbound-only access, which needs a user-space network helper in the
+  image and also closes the older reachability of Postgres and Dragonfly from the sandbox; or real
+  auth on the HTTP API; or accept approvals as advisory.
+- **Cost later** — Until then, 'ask' approvals do not hold against an agent that tries.
+- **Trigger** — Now. Graded `blocker`: it heads the next "what is next" and blocks calling the git
+  approval gate real.
 
 ## A clone has no size limit
 
@@ -293,25 +309,19 @@
 - **Trigger** — Any change to the picker's instructions, its model id (`PICKER_MODEL`) or the index
   format, or an SDK or CLI version bump.
 
-## Nothing runs the migrations or the seed when a stack starts, and the account token is empty
+## Nothing runs the migrations or the seed when a stack starts
 
 - **What** — `bun run seed` (`database/seed.ts`) creates the `users` row and the `accounts` row for
-  `AUTH_STUB_USER_ID`, safe to repeat, and fails closed without a usable id. Two things remain.
-  First, nothing runs `bun run migrate` or `bun run seed` when compose starts: a fresh database
-  still needs both by hand before the hub answers anything but the health route. Second,
-  `Account.token` is kept on purpose and the seed writes it empty: agents run on the
-  `CLAUDE_CODE_OAUTH_TOKEN` in the hub's environment (`modules/sessions/account.ts` only needs the
-  row), and the column is for the per-account tokens the encrypted secrets store will hold, never
-  the environment's token copied in plain text.
+  `AUTH_STUB_USER_ID`, safe to repeat, and fails closed without a usable id. Nothing runs
+  `bun run migrate` or `bun run seed` when compose starts: a fresh database still needs both by
+  hand before the hub answers anything but the health route. (The seeded account has no token; the
+  owner adds it in Settings › Secrets, and until then every turn is refused with that instruction.)
 - **Why deferred** — The owner runs the two commands once per new database. Running them at every
   start would work (the migrations take an advisory lock, the seed is idempotent) but changes how
-  the hub starts, which is the owner's call; the token column waits for the secrets store
-  (`TESSA_SECRETS_KEY`), which does not exist yet.
-- **Cost later** — Every new deploy or throwaway test stack needs the two commands, and a
-  deploy that forgets them serves 401s or foreign-key errors with the health route still green. An
-  empty token column that something starts reading would send an empty credential.
-- **Trigger** — The first deploy to a new database, or the secrets store being built (the seed then
-  writes the account's real token, or drops the column if per-account tokens are not wanted).
+  the hub starts, which is the owner's call.
+- **Cost later** — Every new deploy or throwaway test stack needs the two commands, and a deploy
+  that forgets them serves 401s or foreign-key errors with the health route still green.
+- **Trigger** — The first deploy to a new database.
 
 ## A glob rule is not triggered by a write made through Bash
 
@@ -1495,20 +1505,6 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Trigger** — A dispatcher or Patrick found a worker that moved and then sat idle, or the next
   change to how a session's report is owed (`reports.ts` dispatchers).
 
-## A session that moves keeps the Claude account it started on
-
-- **What** — `change_project` changes a session's project, not its account. A session's account is
-  the one assigned to its project when it started (`sessions/account.ts`), stored on the session
-  (`accountId`), and a move to a project with a different account assigned does not switch it: the
-  session keeps running, and being billed, on the account it began with.
-- **Why deferred** — Switching the account mid-conversation changes whose usage and plan limits the
-  session counts against and where its prompt cache lives, which is a decision about accounts and
-  limits, not about folders, and Patrick has one account today (`accounts` has one row).
-- **Cost later** — With several accounts, a project's assigned account is ignored for a session that
-  moved into it. Fix: read the account from the destination project in the move and write it on the
-  session row with the project, and say so in the tool's answer.
-- **Trigger** — A second Claude account, or any project given an account of its own.
-
 ## A usage counter that reads low restarts every counter of its family
 
 - **What** — `recordUsage` (`server/modules/claude/usage.ts`) treats a result as a restarted process
@@ -1609,7 +1605,12 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 
 - **What** — The planning-tool research found nothing in the hub separating environments or gating
   destructive actions (dropping data, deleting branches, force pushes) for agents beyond each
-  agent's tool list. A guard would sit in the hub's permission layer, not the planning tool.
+  agent's tool list. A guard would sit in the hub's permission layer, not the planning tool. For
+  git on GitHub this is partly overtaken: the git tools never force-push, never push to the default
+  or a protected branch, delete a branch on GitHub only as a merged pull request's own head when
+  pr_merge asked, and pushes, merges, pull requests, issues and the removal of a worktree holding
+  unsaved work wait for the owner's approval unless the project is set to 'auto'
+  (`worktrees/gated.ts`). Bash in a project workspace, and anything outside git, is still not gated.
 - **Why deferred** — Not dire, and the owner's standing call is that non-dire security work is
   parked, not scoped into other work.
 - **Cost later** — One agent with Bash and a bad step can destroy work the tools can't restore.
@@ -1927,7 +1928,7 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 ## Phase 6 review notes: the in-flight quote link
 
 - **What** — From the phase 6 code and security reviews, none a blocker. A plan row is written
-  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/sessions.ts`) finds the
+  `quoted` with `intentMessageId` null until `linkIntentMessages` (`planning/lookups.ts`) finds the
   stored row on a later turn end; a crash or lost message mid-turn leaves it unlinked for good, and
   the select-then-write takes no lock (an owner edit to `intentSource` in between can pair a link with
   a non-quoted plan; one throw stops the loop; two overlapping turn ends write twice). The function
@@ -1942,19 +1943,511 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
   anything that later trusts it; the uuid join grows with every turn end.
 - **Trigger** — Anything that reads `intentMessageId` to show or verify a plan's source, a turn-end
   measurement showing `linkIntentMessages` in the profile, or the next edit to
-  `planning/sessions.ts` `linkIntentMessages`.
+  `planning/lookups.ts` `linkIntentMessages`.
 
 ## Two planning sessions filing at once can each start a lead session
 
 - **What** — `wakeLeads` (`server/modules/planning/wake.ts`) decides "the lead has no work session in
   the project" inside the filing's transaction, but the session row is created after commit by
-  `startSession`. Two planning sessions of one planner filing in the same window both start one.
+  `startLeadFor`. Two planning sessions of one planner filing in the same window both start one, and
+  so do two accepts that wait on the same lead's answer to their backbriefs
+  (`server/modules/board/backbrief.ts`, which wakes the lead the same way).
 - **Why deferred** — A duplicate start, not a loop: each needs a full routing sequence to reach a
   filing, inside the owner's own project; an in-flight guard (advisory lock per user, lead and
   project) is new locking across planning and dispatch for a case no run has hit.
 - **Cost later** — An extra lead run per collision, billed to the owner.
 - **Trigger** — A lead seen with two hub-started sessions from the same minute, or parallel planners
   in one project becoming normal.
+
+## Creating an MCP server must offer "requires secret"
+
+- **What** — The MCP section does not exist yet, and neither does an MCP group of secrets: the
+  secrets store has three kinds (model, git, project) and no way for anything to declare that it
+  needs a credential. When the MCP section is built, its create and edit flow needs a "requires
+  secret" option, and the Secrets page must then grow an MCP group: each server that requires a
+  secret listed there, with a Required card until a credential is saved, and the same flow taking
+  the credential in place so nobody leaves the page to add it. The server side needs a new secret
+  kind (or a link from the server's row to a secret) and the hub loading that secret when it starts
+  the server, so it never reaches the agent. Servers that need no credential never appear in the
+  group.
+- **Why deferred** — There is no MCP section to put the option in, and no MCP server for a group to
+  list: the one server agents get is the hub's in-process one, which needs no credential.
+- **Cost later** — Without the flag, a server that needs a credential is invisible to the Secrets
+  page, and its credential ends up in the server's own config in plain text or back in the root
+  `.env`, which is the thing the Secrets page exists to end.
+- **Trigger** — The first MCP server create or edit form being built, or the first MCP server that
+  is not the hub's in-process one (the sandbox entry above names the same event).
+
+## Redaction catches only the secret values the hub holds
+
+- **What** — Every value the secrets store holds for a user is scrubbed by exact match from session
+  transcripts, session events and the agent's stderr before they are stored or sent to the client
+  (`server/modules/secrets/redact.ts`; its own limits are the entry below). A credential
+  the hub does not hold (a token an agent finds in a file, a key pasted into chat) passes through.
+  Catching those means guessing by pattern: known prefixes (`sk-`, `ghp_`, `AKIA`), private key
+  blocks, long high-entropy strings.
+- **Why deferred** — A pattern scanner is a heuristic, not a guarantee. It masks commit hashes,
+  UUIDs and checksums, and misses custom formats, so shipping it beside the exact-match pass would
+  read as a promise it cannot keep. Choosing a scanner and judging its false positives needs real
+  transcripts.
+- **Cost later** — A credential an agent finds stays in a stored transcript in plain text and shows
+  on the Projects page. Masking afterward means rewriting stored rows.
+- **Trigger** — A real credential seen in a stored transcript, or a second user, whichever comes
+  first.
+
+## What the exact-match redaction cannot catch
+
+- **What** — `server/modules/secrets/redact.ts` scrubs a user's stored values from a turn's
+  transcript (both ways), its events (streamed deltas included, split values held back), a run's
+  reply, a reloaded transcript, a new session's title and the agent process's stderr in the log.
+  It does not catch: a value shorter than 8 characters after trimming (skipped on purpose, so a
+  port or a short word does not wreck ordinary text); a transformed value (base64, hex, URL- or
+  JSON-escaped, split into pieces by the model, reversed, its case changed); a value saved after the
+  turn it appears in had started (scrubbed from the next turn and every reload, not from that
+  turn's live events); text agents write through hub tools into the board, the library or plans
+  (stored as written); and a session's title the owner renames to hold a value. Transcripts stored
+  before the pass existed are scrubbed when read, not rewritten.
+- **Why deferred** — Each needs a different mechanism (decoding guesses, a scrub on every hub-tool
+  write, a rewrite of stored rows), and none has a seen case; the exact pass covers every path a
+  turn's own text takes, which is where values appear.
+- **Cost later** — A value in one of those forms stays in a stored row or on screen in plain text;
+  fixing it afterward means rewriting stored rows as well as adding the scrub.
+- **Trigger** — A real value found in a stored row or a pushed event in one of these forms, a hub
+  tool added that stores agent text a person reads, or a second user.
+
+## No automatic failover when an account is rate limited
+
+- **What** — A turn runs on the one account its session resolves (pin, ancestor's pin, project,
+  default). When that account hits its plan's limit, the turn fails or waits as the CLI decides; the
+  hub does not retry it on another account, and the session keeps resolving to the limited one.
+- **Why deferred** — Failing over decides which account a user's work is billed to without them,
+  and moves the session's prompt cache (the entry below); which accounts may stand in for which is
+  a choice about accounts and limits nobody has made.
+- **Cost later** — A limited account stops every session that resolves to it until its window
+  resets or the owner pins those sessions elsewhere by hand (PATCH /sessions/:id/account).
+- **Trigger** — A turn seen failing on a limit while another of the owner's accounts had room, or
+  the owner asking for failover.
+
+## The first turn after an account switch starts with a cold prompt cache
+
+- **What** — The prompt cache lives with the account. A session whose account changes between turns
+  (a pin, a project's account, a new default) sends its whole conversation uncached on the next
+  turn, and the cache-miss notice (`cacheMiss.ts`) may report it as unexplained.
+- **Why deferred** — Inherent to running on another account; the only fixes are telling the owner
+  before they switch, or labelling the miss, and neither has been asked for.
+- **Cost later** — One full-price turn per switch per session, more on a long conversation; a
+  cache-miss notice the owner may chase for nothing.
+- **Trigger** — A cache-miss notice traced to an account switch, or the session UI's account picker
+  being built (the place to warn).
+
+## Secrets and accounts: performance notes from the review
+
+- **What** — Six costs that grow with a user's data, none measured: (1) an account change (a new
+  default, a project moved, a rename, a delete, a token removed) resolves every session the user
+  has through the recursive walk (`sessions/account.ts` allEffectiveAccounts, called by
+  `sessions/sessionAccount.ts` sessionsResolving and pushResolving) to pick the ones it moved, then
+  re-reads those for their views (`sessions/sessions.ts` publishSessionsUpdated, batches of 200,
+  not awaited); (2) every turn opens the account's token and the project's secrets twice, once for
+  the scrubbing set (`secrets/store.ts` redactionEntries, which opens every secret the user has)
+  and once to use them (readSecret, projectEnvironment), and a project with N secrets sends N
+  "row updated" pushes per turn; (3) `deep()` in `secrets/redact.ts` allocates a copy of every
+  object it walks, and a resume scrubs the whole stored transcript on its way back to the CLI
+  (`claude/turnAccess.ts` redactingStore.load); (4) the account and secret views match rows with
+  `find` and `filter` per row (`secrets/accounts.ts` viewsOf, `secrets/store.ts` secretViews);
+  (5) the delete check's session count ORs an id with a subquery over usage
+  (`secrets/accounts.ts` sessionCounts), which no single index serves; (6) the walk resolves each
+  session on its own, so siblings walk their shared ancestors again.
+- **Why deferred** — A user today has tens of sessions and a handful of secrets, where each of these
+  is a few milliseconds; fixing them (a walk that resolves a tree once, one read of the secrets per
+  turn shared by the scrub and the environment, one batched push, maps instead of scans) changes
+  the shape of the account resolution and the turn's start, which is a design change with no
+  measurement asking for it.
+- **Cost later** — An account change that takes seconds and floods the socket for a user with
+  thousands of sessions; a turn start that grows with every secret saved; a resume of a long
+  session that spends its first second scrubbing.
+- **Trigger** — A user with thousands of sessions, any measured slow account change or turn start,
+  or dispatch chains of hundreds of levels (for (6)).
+
+## Secrets: redaction gaps from the review
+
+- **What** — Five ways a value or ordinary text is handled worse than it should be: (1) a session's
+  title is scrubbed when the session is made (`sessions/dispatch.ts`) but not when it is read, so a
+  title stored before the value was saved, or one the owner typed it into, shows it; (2)
+  `secrets/store.ts` redactionEntries leaves out a row that will not open, so a changed
+  SECRETS_ENCRYPTION_KEY quietly stops scrubbing that value from every transcript read back; (3)
+  the scrubbing set and the injected environment come from two reads at the turn's start
+  (`claude/execute.ts`), so a project secret saved between them reaches the agent but is not
+  scrubbed from that turn; (4) `secrets/userRedactor.ts` keeps the last set loaded per user, and two
+  loads that race can leave the older one in place, which `sessions/noting.ts` then scrubs with
+  until the next load; (5) a short common value saved as a secret (a password like `postgres`, at
+  the 8-character floor) is replaced in every transcript stored after it, so ordinary text that
+  happens to match is lost from those rows for good, even once the secret is deleted.
+- **Why deferred** — None has a seen case. (1) and (2) need a decision about what a read does when
+  scrubbing cannot be trusted (refuse, flag, or show); (3) and (4) need the turn's secrets read once
+  and versioned; (5) needs a rule about which values are worth scrubbing beyond length, which is the
+  pattern question the entry "Redaction catches only the secret values the hub holds" defers.
+- **Cost later** — A value shown in a session list or a reloaded transcript; ordinary text in stored
+  rows replaced by a secret's name with no way back.
+- **Trigger** — A key rotation or a changed SECRETS_ENCRYPTION_KEY, a value seen in a title or a
+  reloaded transcript, a secret saved mid-turn being reported, or a second user.
+
+## Secrets and accounts: code notes from the review
+
+- **What** — Seven small defects: (1) `secrets/store.ts` readSecret awaits its lastUsedAt stamp, so
+  a failed stamp fails the turn or the clone that only wanted the value; (2)
+  `sessions/account.ts` defaultAccountToken restates the SQL fallback (default first, else the
+  oldest) in JavaScript instead of reusing the walk's; (3) rows read with VIEW_ATTRIBUTES (no
+  ciphertext) are typed as whole Secret rows, so the type allows reading a field that is not there;
+  (4) `secrets/accounts.ts` lockAccounts is the fifth hand-written advisory lock
+  (`org/org.ts`, `board/tasks.ts`, `board/plans.ts`, `database/migration-utils.ts`); (5) the import
+  answers a repeated variable with "Listed more than once; only the first was used" even when the
+  first copy was rejected and nothing was used (`secrets/import.ts`); (6) nothing caps the total
+  size of a project's secrets, each up to 32 KiB, so enough of them make the agent's exec fail with
+  E2BIG; (7) a turn on another user's session id reads, and stamps, the caller's own token before
+  claimSession refuses the id (`claude/execute.ts`).
+- **Why deferred** — Each is a wrong detail with no seen failure: (1) needs a database error at the
+  stamp, (6) needs well over a megabyte of variables, (7) changes only the caller's own lastUsedAt.
+  They are cheap but each touches a different file the client round is not in.
+- **Cost later** — A turn failed by bookkeeping; a misleading import message; a project whose agent
+  cannot start, with an exec error that names no secret.
+- **Trigger** — The next change to readSecret, the import or the advisory locks; a project with more
+  than 50 secrets; a turn failing on a lastUsedAt write.
+
+## Secrets migrations 69 and 70: notes from the review
+
+- **What** — (1) The database does not hold an account's secret to kind 'model':
+  `accounts_secret_fkey` names (id, userId) only, so a row written around the store could point an
+  account at a git or project secret, whose value would then run turns; (2) migration 70 adds the
+  column, its key and its index in one transaction, holding an ACCESS EXCLUSIVE lock on sessions
+  while the key is checked and the index is built over every row; (3) 70's down drops every pin,
+  with no refusal while pins exist.
+- **Why deferred** — (1) Only the store writes accounts.secretId and it writes model secrets only;
+  a kind check needs the kind on the key (a composite key with a constant) or a trigger. (2) The
+  sessions table is small and the hub is stopped to migrate (69's header). (3) A pin is the owner's
+  choice to redo, not data that cannot be recreated.
+- **Cost later** — (1) A hand-edited row running turns on the wrong credential; (2) a long lock on a
+  large sessions table; (3) every pin lost on a rollback, to be set again by hand.
+- **Trigger** — A second writer of accounts.secretId, a sessions table past a million rows or a
+  migration run with the hub up, or a rollback of 70 on a database with pins.
+
+## Secrets: test gaps the review listed and the fix round did not close
+
+- **What** — Untested: the scrub of message and thinking entries of old rows on reload
+  (`sessions/transcript.ts`; tool labels and outputs of old rows are tested), the title scrub
+  (`sessions/dispatch.ts`), the messageDelivered words (`sessions/noting.ts`), thinking deltas
+  through the block stream, a turn cancelled mid-block (one whose stream dies is tested),
+  `secrets/store.ts` redactionEntries on its own, `guarded`'s generic branch, the import table's
+  remaining rows, the allowed side of delete-in-use (a git token with no GitHub project, a model
+  secret no account runs on), projectEnvironment stamping lastUsedAt, and the full constraint list
+  in the 69 step. Weak: `accounts.test.ts` checks only that the Test's spawn hook is a function,
+  and `agent-env.test.ts`'s HOME check would pass without the reserved-name filter, since the
+  hub's own HOME is set after the project's variables (the planted loader and runtime names beside
+  it are what prove the filter).
+- **Why deferred** — The fix round closed the gaps a reviewer graded as tests that cannot fail;
+  these pass a test that exists elsewhere or guard paths with no seen defect.
+- **Cost later** — A regression in one of these paths ships unseen until a value shows somewhere.
+- **Trigger** — The next change to any of those paths (the test lands with it), or a value seen
+  where one of them should have scrubbed it.
+
+## The shared Checkbox's unticked edge is about 2.8:1, under the 3:1 a control's edge needs
+
+- **What** — `client/src/components/ui/Checkbox.tsx` draws an unticked box as a 1.5px `ring-faint`
+  (`#5d636b`) edge, which measures about 2.8:1 against the dialog and panel surfaces it sits on; a
+  control's boundary needs 3:1 (WCAG 1.4.11). The import dialog (`secrets/components/ImportDialog.tsx`)
+  works around it by passing `ring-dim!` (`#8b9199`, the dimmer text colour) on its unticked boxes;
+  every other Checkbox in the app still draws the faint edge.
+- **Why deferred** — The fix is one token in the atom, but it changes the look of every attach
+  list (the Library's agent tabs, bulk edit, the project and role pickers), and that is a design call
+  for the owner, not a side effect of the Secrets section.
+- **Cost later** — Until then an unticked box is hard to see for a low-vision owner everywhere but
+  the import dialog, and the dialog's override has to be removed by hand when the atom changes.
+- **Trigger** — The next change to `Checkbox.tsx`, an accessibility review of any attach list, or
+  the owner approving the brighter edge.
+
+## The Claude token check crashes the hub when the default account's token is refused
+
+- **What** — `server/modules/claude/tokenMeter.ts` `measureTokens` starts `sdkPrefix(token)` and
+  awaits it only after other awaits. When the CLI refuses the token (seen live with a sample token
+  on the default account), that prefix promise rejects while nothing is awaiting it, the rejection
+  is unhandled (`Context usage reported no system_prompt row`, line 59), and the server process
+  exits. `measureMissing` re-measures every unmeasured agent at boot, so the hub then crash-loops on
+  start until the default account's token works or is removed. Reproduced on the secrets-section
+  worktree stack by creating one agent while the default account held a refused token.
+- **Why deferred** — It is server code, outside the client round that found it; the server's fix
+  round owns it.
+- **Cost later** — A user who pastes a wrong or revoked token into the default account and creates
+  or edits an agent takes the whole hub down, and it will not start again on its own.
+- **Trigger** — The next server fix round on the secrets branch (graded blocker: the hub stops
+  running), or the next edit to `tokenMeter.ts`.
+
+## The secrets change log names no one, and a refused Test says no more than "refused"
+
+- **What** — `SecretEventView` (`shared/validation/Secret.ts`) has no actor, and the hub has no
+  route that names the signed-in user, so every line of the change log reads "You …" with a person
+  mark instead of the mockup's "Patrick …" with initials. A token Test answers only
+  `testResult: 'refused'`, so the card says "Refused: Claude did not accept the token" where the
+  mockup shows the service's own reason ("GitHub says the token is revoked").
+- **Why deferred** — One user writes every line today, so "You" is true; the reason text needs the
+  server to keep what the check was told, which is a contract change for the server round.
+- **Cost later** — With a second user the log cannot say who changed what without an `actorId`
+  column (a migration and a backfill to the owner); a refused token's cause takes a manual check.
+- **Trigger** — A second user (the "Auth is a stub" entry's trigger), or the server adding a test
+  reason or an actor to the secrets views.
+
+## Shared atoms' contrast: field edges, faint text and the unticked Checkbox
+
+- **What** — The Secrets client round fixed the contrast of what it adds and left the shared atoms
+  as they are. Measured on the dialog and panel surfaces: `TextInput` and the other field edges
+  (`ring-line`, the `fieldSurface` hairline) are 1.2 to 1.4:1 where a control's boundary needs 3:1
+  (WCAG 1.4.11); `text-faint` is about 3:1 where informative text needs 4.5:1 (the
+  `FilterChip` count, the `Field` "optional" mark, `Menu` and `Combobox` secondary text, a
+  `CollapsibleGroupHeader` count unless `countTone="dim"` is passed, placeholders); the unticked
+  `Checkbox` ring is 2.9 to 3.25:1 (the Checkbox entry below has the import dialog's `ring-dim!`
+  workaround). The Secrets pages pass `text-dim` for their own hints, counts and option details.
+- **Why deferred** — The fix is a handful of tokens in the atoms, but it changes the look of every
+  form, filter row and attach list in the app, which is a design call for the owner and a sweep
+  across every screen, not a side effect of one section.
+- **Cost later** — Until then a low-vision owner cannot see where a field starts or an unticked box
+  is, anywhere in the app, and every new screen copies the faint pattern; each page-level
+  `text-dim` override has to be removed by hand when the atoms change.
+- **Trigger** — The next change to `TextInput.tsx`, `Field.tsx`, `FilterChip.tsx`, `Checkbox.tsx`
+  or `styles/index.css` colour tokens, an accessibility pass over any form, or the owner approving
+  a brighter field edge.
+
+## Secrets client: code notes from the fix round
+
+- **What** — (1) The account dialog judges its Save against the account as it opened (so a
+  rename-only Save never sends a project list), but its project picker is not refreshed by a push
+  while it is open: when the owner does change the project set, Save sends the set as picked from
+  the older list and can take a project that moved onto the account meanwhile off again. (2)
+  `parseEnvFile` (`secrets/logic/envFile.ts`) rescans the whole body for each line of a quoted value
+  that never closes, so a large file with one unclosed quote is quadratic; the import dialog parses
+  once per change of the text (`useMemo`), which does not change the cost of one parse. (3)
+  `leadWanted` (`projects/ProjectsPage.tsx`) is never cleared once set, so a later visit to
+  Overview starts a lead session the owner did not ask for again. (4) The Edit dialog sends a
+  whitespace-only New value as a replacement, where Replace and Add refuse it.
+- **Why deferred** — None has a seen defect with one user: (1) needs two windows editing one
+  account's projects at once, (2) needs a pasted file of many thousands of lines with a broken
+  quote, (3) needs a second visit, and (4) needs the owner to type only spaces.
+- **Cost later** — (1) moves a project back silently; (2) freezes the dialog while it parses; (3) a
+  surprise session; (4) a secret replaced by blanks, which breaks whatever reads it.
+- **Trigger** — The next change to the account dialog's project field, to `parseEnvFile`, to the
+  Projects page's lead-session effect, or to the Edit dialog's patch.
+
+## Secrets client: UX minors from the review
+
+- **What** — (1) The Credentials section's load failure has no retry button (the Secrets page has
+  one). (2) "Make default" on an account card says nothing about which projects change (the ones
+  following the default). (3) Remove token takes effect at once while the rest of the account dialog
+  waits for Save, so the dialog holds two kinds of change. (4) An expiry is only a reminder (nothing
+  stops using an expired secret) and the dialogs do not say so. (5) "Import .env" is on the page
+  header and again on the project zone. (6) "Follow project" reads wrongly on a child session,
+  whose picker already says "the session above". (7) A retired session still gets the account
+  picker. (8) The account tag on a session row has no tooltip on touch.
+- **Why deferred** — Each is wording or placement a reviewer rated below a blocker; none loses data
+  or blocks a task.
+- **Cost later** — A few more questions to the owner and a few wrong guesses about what a button
+  moves; (3) can leave the owner believing a token is still saved until they read the card.
+- **Trigger** — The next change to the account dialog, the account card, the session account
+  picker or the session row's tag, or the owner's next click-through of those screens.
+
+## Secrets client: accessibility minors from the review
+
+- **What** — (1) Field errors are not tied to their field with `aria-describedby`. (2) A group header
+  (`CollapsibleGroupHeader`) and the "Nothing matches" line are `role="row"` with no cells inside the
+  Secrets table, so assistive technology reads rows with no cells. (3) The dialogs have no initial focus
+  beyond Radix's default first control. (4) The project chip's remove button is 16 px. (5) Heading
+  levels skip (the zone headers, the h3 and h4 under them). (6) The disabled Account item in the
+  Settings sidebar keeps its reason in a tooltip that a phone never shows.
+- **Why deferred** — Each is graded below blocker (the controls work from the keyboard and read in a
+  screen reader's tree); (1) and (4) touch shared atoms.
+- **Cost later** — A screen reader user hears an error without knowing its field; a touch user
+  misses a 16 px target.
+- **Trigger** — The next change to `dialogParts.tsx`, `AccountDialog.tsx`'s chips, the zone
+  headers or `SettingsLayout.tsx`, or an accessibility review of the Secrets page.
+
+## Secrets client: visual minors from the review
+
+- **What** — The project groups on the Secrets page are ordered by project id, not by what needs
+  attention first, and a few strings on the account cards read differently from the boards ("No
+  project runs on it yet…", "Last used", the Default badge's place). The owner asked for Remove
+  token, the "sessions on it now" block and the account tag on the project rail, which the boards do
+  not show; they are intended deviations.
+- **Why deferred** — Taste calls that the owner has not made; no defect.
+- **Cost later** — A second look when the owner compares the page to the boards.
+- **Trigger** — The owner's next visual pass over Settings › Secrets.
+
+## Secrets client: test gaps the fix round did not close
+
+- **What** — Untested: the secrets socket's other frames (a pushed project or session landing on an
+  account card or in the account dialog's live sessions), the reload of the projects list after a
+  socket gap (`useSecretsSocket`; the harness's socket cannot close and reopen inside one second),
+  the Library deep link and the unknown-section
+  redirect on the Projects page, the `/settings` redirect to Limits, and the phone-switch
+  assertion in `ProjectRight.test.tsx`, which sees the Org button appear but not the board and the
+  org flow swap. The new account push is tested at both ends; the plan meters' account names after an
+  account write are not.
+- **Why deferred** — Each guards a path with no seen defect; the flows that carry the money and the
+  secrets are covered.
+- **Cost later** — A regression in one of these ships unseen until the owner sees a stale card or a
+  wrong redirect.
+- **Trigger** — The next change to `useSecretsSocket.ts`, `SessionAccountPicker.tsx`,
+  `router.tsx` or `planLimits.tsx`.
+
+## The project's git approval switch and the needsAttention worktrees have no UI
+
+- **What** — `projects.gitApproval` ('ask' or 'auto', migration 71) is set only through
+  `PUT /api/v1/projects/:id`, and `GET /api/v1/worktrees` (needsAttention ones included) and the
+  `worktree` rowUpdated frame have no page that shows them; the frame is read by the client
+  (`stringTimeKinds` in `library/api/rowUpdated.ts`) and dropped by every cache. `gitApproval` is
+  optional in `shared/validation/Project.ts` only so client fixtures written before it type-check.
+- **Why deferred** — The UI was out of scope for the git tools; the owner decides git requests in
+  the Inbox today, where they show as kind `git`.
+- **Cost later** — The owner cannot turn a project to 'auto' without a request by hand, and a worktree
+  the hub kept because it holds unpushed work is visible only to the agent (worktree_status).
+- **Trigger** — The Projects page's next settings work, or the first needsAttention worktree the owner
+  asks about. Make `gitApproval` required in ProjectSchema in the same change.
+
+## The Git access card does not list the token permissions the git tools need
+
+- **What** — The GitHub token card (Settings › Secrets and the project's credentials) says nothing of
+  what the git tools need on a fine-grained token: Contents, Pull requests and Issues read and write;
+  Checks, Commit statuses and Actions read; Actions write as well for `ci_rerun_failed`; Metadata
+  read (always on). A missing one shows only when an agent's call is refused (`github/client.ts`
+  names the permission GitHub reports in `x-accepted-github-permissions`).
+- **Why deferred** — Client work, outside the git tools task.
+- **Cost later** — The owner learns each missing permission from a refused agent call, one at a time.
+- **Trigger** — The next change to the GitHub token card or its Test.
+
+## Worktrees: the hub-owned repository and what a worktree session can read
+
+- **What** — Worktrees are checked out of a hub-owned bare repository per project
+  (`WORKTREES_ROOT/.repos/<projectId>.git`, fetched from GitHub), not of the project's workspace,
+  whose `.git` any agent working in the project can write (decided: hostile config and hooks there
+  cannot be fully neutralised by `-c` overrides; `git log --grep=worktree`). Costs: a second copy
+  of every project's history on disk; a fetch of every branch on every `worktree_create`,
+  `git_sync`, `git_push` and `worktree_remove`, again right before any removal deletes (the merge
+  clean-up, the reconcile pass and the owner's removal included), and at most once a minute per
+  project in the reconcile pass (at the hub's start, every 5 minutes, and after each run of a
+  session that has a worktree); and work in a worktree never appears in the workspace (and the
+  other way round): the hub never fetches the workspace, so work moves between them only through
+  GitHub, pushed from one side and pulled into the other by an agent or by hand. Every worktree's
+  local branch and commits live in that one bare repository, which the sandbox mounts whole and
+  read-only, so a worktree session can read every branch of the project, other sessions'
+  committed but unpushed work included, and the other worktrees' metadata (their HEAD and index);
+  only their uncommitted files, in their own folders, are out of reach.
+- **Why deferred** — The exposure is read-only and stays inside one user's own project; a linked
+  object store (alternates into the workspace) would read objects an agent can write, and hiding
+  other sessions' branches needs a repository per worktree.
+- **Cost later** — Disk use doubling for large repositories; mounting only the worktree's own
+  metadata needs a per-worktree common-dir layout.
+- **Trigger** — A repository over a few GB, a project whose sessions must not see each other's
+  branches, or the workspace and worktrees needing to share local commits.
+
+## Worktrees: loose ends from building the git tools
+
+- **What** — (1) A gated action approved in the Inbox runs inside the approval's database
+  transaction (`library/changes.ts approveChange`), so a push or merge holds a connection while it
+  runs. An approval of `issue_create` that failed after GitHub made the issue finds it again on a
+  retry by the request's key in its body, through GitHub's search and then among the 300 newest
+  issues, so a search that has not indexed it yet with more than 300 issues opened in between (or
+  the key edited out of the body) opens a second one. (2) Making or removing
+  a worktree interrupts the session's step to restart it in the new folder (`dispatch.ts
+moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, so a child spends
+  one step creating its own. (3) The reconcile pass runs at the hub's start, every 5 minutes and
+  after each run of a session; not when a new session starts. (4) `git_commit` adds the trailers
+  the agent passes; the hub does not read the project's rules for a trailer convention.
+  (5) `change_project` refuses while the session has a live worktree (`sessions/hubProject.ts`), so
+  a session holding unpushed work cannot move until it pushes and removes the worktree or the
+  owner approves the removal. (6) Git LFS and submodules are not handled: LFS files stay pointers,
+  submodules are not checked out, and a commit that would stage one is refused.
+- **Why deferred** — (1) moving the run out of the transaction needs a claimed-but-not-applied
+  state on requests; (2) the dispatch tool's launch would need a worktree step of its own; (3) a
+  new session has no worktree yet, so a pass then has nothing new to judge; (4) the trailer
+  convention lives in prose rules the hub does not parse; (5) carrying a worktree into another
+  project would leave it reachable from neither (worktree tools work in the session's own project
+  only), and moving it without the work being safe would lose it; (6) no project uses LFS or
+  submodules.
+- **Cost later** — (1) a held connection per running approval under many concurrent approvals, and
+  a duplicate issue on a rare retry; (2) one wasted step per dispatched child; (3) a worktree whose
+  trigger fired waits up to 5 minutes for its clean-up; (4) a commit missing a trailer the
+  project's rules ask for when the agent forgets it; (5) a session stuck in its project until its
+  worktree is safe to remove; (6) an LFS project's files committed as pointers, a submodule's
+  content missing from the worktree.
+- **Trigger** — (1) the approval path's next change or a second hub process; (2) the first
+  dispatcher that wants its children in worktrees; (3) an owner report of a worktree clean-up that
+  came late, or the next change to the reconcile schedule; (4) the first project rule that asks for
+  a commit trailer; (5) the next change to `change_project`, or a session that must move with
+  unpushed work; (6) the first project using LFS or submodules.
+
+## Worktrees: costs and gaps the review round parked
+
+- **What** — (1) The hub-owned bare repositories get no `gc`, `repack` or `prune` (gc.auto is off
+  on every run) and every fetch takes every branch of the project. (2) No ETag caching of GitHub
+  reads: the reconcile pass and `wait_for_checks` spend full requests on unchanged answers.
+  (3) `GET /api/v1/worktrees?status=all` returns every row the user ever had, sorted by createdAt
+  with no index for that sort. (4) Git-ignored files (a `.env.local`, a build cache) count as
+  clean: a worktree holding only those is removed without approval. (5) The read-only repository
+  mount shows a session every branch of its project, other sessions' local unpushed commits
+  included (same user only). (6) Duplicated small helpers across the worktree code: path checks
+  (`exists`, `isDirectory`, `hasPath`), the live-status list in three files, `DiffMode` three
+  times, `short` twice, GitHub request headers twice. (7) The `GitOps` stub in
+  `claude/tools/index.ts` is built with a cast.
+- **Why deferred** — None ships wrong for the push-and-PR flow; each is a cost, a narrower
+  exposure inside one user's own data, or tidying the review asked to park.
+- **Cost later** — (1) repositories that grow without bound and slower fetches; (2) GitHub's 5000/h
+  limit reached sooner with many live worktrees; (3) a slow list for a long-lived user; (4) an ignored
+  local file thrown away; (5) a session reading another's draft commits; (6)/(7) the next change
+  made in one copy only.
+- **Trigger** — (1) a hub repository over 1 GB or a fetch over 30 s; (2) a rate-limited reconcile
+  pass in the log; (3) a user with more than 500 worktree rows; (4) the first owner report of a
+  lost ignored file; (5) two users' work in one project, or the owner asking for sessions not to
+  see each other's branches; (6)/(7) the next change to those files.
+
+## Secrets client: minors from the second review that the final round did not do
+
+- **What** — (1) The Credentials section's load failure has no retry button, and the change log's
+  failed-load line reads as a page error rather than "the log could not be loaded, try again". (2)
+  Import preselects the first project, so a paste into the wrong project is one click away; the
+  dialog opened from a project's row is already right. (3) After a partial import the saved rows
+  re-classify as "Replaces existing" and can be ticked again, and a rejected row's reason shows only
+  in the results table, not on its row in the preview. (4) The expanded change history on a phone is
+  a long scroll. (5) Every account write refetches the plan meters twice (the mutation and the pushed
+  account both invalidate them), and `useLogRefresh` refetches every loaded page of every open
+  change log rather than the first. (6) `ImportDialog` keeps the parsed values in memory until the
+  dialog unmounts. (7) The dialog's notice slot (a refusal under the footer) does not scroll into
+  view at a short viewport. (8) A few accessible names differ from the visible text ("Edit
+  NPM_TOKEN" on a button that reads the variable name; "Replace the token for Claude · Work" on
+  "Replace token"), which voice-control users must say in full. (9) Heading order skips levels in the
+  zones and cards. (10) `Button`'s hover colours still apply while `aria-disabled`, so a held button
+  looks live under the pointer.
+- **Why deferred** — Each is graded below a blocker by the review: none loses data, blocks a task or
+  breaks the build, and (5) and (6) have no measured cost.
+- **Cost later** — A few extra clicks and reads for the owner; a doubled request per account write;
+  a longer scroll on a phone; voice-control and screen-reader users meet names that do not match the
+  screen.
+- **Trigger** — The next change to the Credentials load state, `ImportDialog.tsx`, `RecentChanges.tsx`,
+  `queries.ts`' refresh helpers, `Dialog.tsx`, the shared `Button`, or an accessibility pass over
+  the Secrets page.
+
+## Worktrees: what round two of the review left
+
+- **What** — (1) Git-ignored files (`.env.local`, build output) still count as clean, so a worktree
+  holding only those is removed without approval. (2) `git_status` and `git_log` run git status
+  twice per call (once for the listing, once inside the loss count). (3) Duplicated pieces: the
+  fetch-under-the-project-lock wrapper (worktrees/fetch.ts against the older one in hubGitLocal.ts
+  `lossNow`), `remoteRefOf` beside repoGitRun's `remoteRef`, and the live-status list in four
+  files. (4) `issue_list` does not say when its 10-page cap cut the scan short. (5) The CI snapshot
+  ignores the `more` flag of a list cut at 20 pages. (6) `Math.random()` job ids in
+  github-tools.test.ts.
+- **Why deferred** — None is a defect a user meets on the push-and-PR path today; (1) is a narrow
+  window, the rest cost or tidiness the review asked to park.
+- **Cost later** — (1) an ignored local file thrown away; (2) twice the git work on two reads;
+  (3) a fix made in one copy only; (4)/(5) a list or CI answer that looks complete and is not past
+  2,000 items; (6) a flaky id clash in one test.
+- **Trigger** — (1) the first owner report of a lost ignored file; (2) a slow-read complaint or a
+  profile of these tools; (3) the next change to either copy; (4)/(5) a repository with that many
+  issues or checks; (6) that test failing once.
 
 ## Acceptance check runs: review leftovers from execution slice 1
 
@@ -2022,3 +2515,38 @@ lock: transaction.LOCK.UPDATE, transaction })` and check ownership against that 
 - **Cost later** — A file-trigger read can be pointed at a hub repository; log lines can be forged.
 - **Trigger** — The next edit to `git.ts` `mainTip` or `changedPaths` or the file triggers, or the
   first log-reading tool that trusts hub log lines.
+
+## Backbrief: the first-accept hold ends on any card, and one lock order is not universal
+
+- **What** — A `taskId` session's hold (`sessions.awaitsAccept`, `server/modules/board/briefMode.ts`
+  `endAcceptHold`) ends on an approved or logged accept of any card, not the card it was dispatched
+  for, so a session dispatched for card A that accepts card B gets work mode back before A was
+  briefed (it still can't move A without accepting it). And the card-then-session lock order holds
+  only for the first card: `setStatus` locks the session mid-transaction and `applySideEffects` may
+  then lock dependents, so an accept by that session on one of those dependents can deadlock
+  (Postgres aborts one with 40P01; the session stays locked, it never frees). The comment at
+  `moves.ts` `oneWaitAtATime` overstates the guarantee.
+- **Why deferred** — The first matches the plan's wording and is narrow (the leader is usually the
+  dispatcher on the same switched line, so B waits too); the second costs availability, never the
+  gate, and needs a dependency between two cards one session accepts at once.
+- **Cost later** — A worker on a switched line starts unrelated work before its dispatched card is
+  briefed; a rare 500 on an accept, retried.
+- **Trigger** — The owner wanting the hold tied to the dispatched card, or a 40P01 seen on an
+  accept or a backbrief answer.
+
+## A card's acceptance checks run on the project's workspace, never on its worker's worktree
+
+- **What** — A check run (`server/modules/checks/runner.ts`) snapshots the card's project workspace
+  (`launchCwd`), and `checks/snapshot.ts` refuses any `.git` that is not a real directory, so it
+  cannot read a worktree (`WORKTREES_ROOT/<uuid>`, whose `.git` is a `gitdir:` file into the hub's
+  bare repository). A worker that made a worktree with `worktree_create` edits files there, so the
+  checks judge the workspace, which holds none of its changes: they fail on work that is done, or
+  pass on the workspace's own state.
+- **Why deferred** — Found landing the secrets branch on main; which tree a card is judged on (the
+  worker's worktree, its pushed branch, or the workspace after a merge) is a design call, and
+  reading a worktree means binding the bare repository into the snapshot sandbox and loosening the
+  snapshot's refusal of borrowed object stores, which is the check gate's security boundary.
+- **Cost later** — Cards whose worker used a worktree go back to it as failed (or through on the
+  wrong files) until the owner moves them by hand.
+- **Trigger** — Before an agent that holds the git tools takes a card with acceptance checks: the
+  first such card, or the owner granting `worktree_create` to a board worker.

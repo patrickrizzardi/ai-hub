@@ -7,6 +7,7 @@ import {
   LibraryChangeQuerySchema,
   LibraryChangeReasonSchema,
   LibraryChangeRejectSchema,
+  readableChangeFields,
 } from '../../../shared/validation/LibraryChange';
 import type {
   LibraryChangeDetail,
@@ -197,7 +198,11 @@ const detailRow = async (userId: number, id: number): Promise<DetailRow> => {
     { replacements: { userId, id }, type: QueryTypes.SELECT },
   );
   if (row === undefined) throw new LibraryError('No such change', 'notFound');
-  return row;
+  return {
+    ...row,
+    base: readableChangeFields(row.base),
+    proposed: readableChangeFields(row.proposed),
+  };
 };
 
 const findEntry = async (userId: number, id: number): Promise<LibraryChangeEntry> => {
@@ -280,6 +285,25 @@ export interface Proposed {
   replaced: Array<number>;
 }
 
+/*
+ * Marks the earlier requests replaced by the new one, only those still waiting: one approved or
+ * rejected meanwhile keeps its decision. Answers the ids it actually replaced, so the caller never
+ * says it replaced a request it did not.
+ */
+const replacePending = async (
+  userId: number,
+  predecessors: Array<number>,
+  by: number,
+  transaction: Transaction,
+): Promise<Array<number>> => {
+  if (predecessors.length === 0) return [];
+  const [, rows] = await LibraryChange.update(
+    { status: 'replaced', decidedAt: new Date(), replacedById: by },
+    { where: { id: predecessors, userId, status: 'pending' }, transaction, returning: true },
+  );
+  return rows.map(({ id }) => id).toSorted((a, b) => a - b);
+};
+
 export const proposeChange = async (
   proposer: Proposer,
   proposal: LibraryChangeProposal,
@@ -330,13 +354,10 @@ export const proposeChange = async (
       },
       { transaction },
     );
-    if (predecessors.length > 0) {
-      await LibraryChange.update(
-        { status: 'replaced', decidedAt: new Date(), replacedById: row.id },
-        { where: { id: predecessors, userId }, transaction },
-      );
-    }
-    return { id: row.id, replaced: predecessors };
+    return {
+      id: row.id,
+      replaced: await replacePending(userId, predecessors, row.id, transaction),
+    };
   });
   const entry = await findEntry(userId, id);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'libraryChange', row: entry });
@@ -376,13 +397,10 @@ export const proposeDelete = async (
       },
       { transaction },
     );
-    if (predecessors.length > 0) {
-      await LibraryChange.update(
-        { status: 'replaced', decidedAt: new Date(), replacedById: row.id },
-        { where: { id: predecessors, userId }, transaction },
-      );
-    }
-    return { id: row.id, replaced: predecessors };
+    return {
+      id: row.id,
+      replaced: await replacePending(userId, predecessors, row.id, transaction),
+    };
   });
   const entry = await findEntry(userId, id);
   publishRowUpdated(userId, { type: 'rowUpdated', kind: 'libraryChange', row: entry });

@@ -3,6 +3,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '.';
 import type { AgentAttributes, AgentCreationAttributes } from '../../../shared/validation/Agent';
+import { withoutRetiredTools } from '../../../shared/validation/Claude';
 
 export default class Agent
   extends Model<AgentAttributes, AgentCreationAttributes>
@@ -58,10 +59,17 @@ Agent.init(
       type: DataTypes.STRING,
       allowNull: false,
     },
+    // A list saved before a hub tool was retired may still name it; every read drops it
+    // (Claude.ts retiredHubTools), so no launch, count or view sees it.
     tools: {
       type: DataTypes.ARRAY(DataTypes.TEXT),
       allowNull: false,
       defaultValue: [],
+      get(): Array<string> {
+        // a row selected without its tools column has none to filter
+        const tools: unknown = this.getDataValue('tools');
+        return Array.isArray(tools) ? withoutRetiredTools(tools as Array<string>) : [];
+      },
     },
     // Null until measured; the database nulls them when the text changes (migration 16).
     definitionTokens: {

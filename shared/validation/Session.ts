@@ -19,16 +19,23 @@ export const LibraryItemSchema = v.object({
 export type LibraryItem = v.InferOutput<typeof LibraryItemSchema>;
 
 /*
- * What a session may do (migrations 37 and 39). work: whatever its agent's tools allow. consult: a
- * read-only consultant another agent asked through consult_agent, which runs only Read, Grep and
- * Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
+ * What a session may do (migrations 37, 39 and 68). work: whatever its agent's tools allow.
+ * consult: a read-only consultant another agent asked through consult_agent, which runs only Read,
+ * Grep and Glob in a project mounted read-only (a no-project asker's consultant gets its own empty
  * scratch folder, mounted the same way), and has no hub tools (server/modules/claude/modeHook.ts).
  * brief: a delegate dispatched along a delegate line whose back brief switch is on, writing its
  * back brief: only Read, Grep and Glob run (the same hook; its project stays writable and its hub
  * tools are served but refused) until its dispatcher approves, which turns it to work.
- * Set when the session starts and kept on every later run; the approval is the one change.
+ * accept: a worker whose card waits on its leader's answer to the backbrief it accepted the card
+ * with (server/modules/board/backbrief.ts), or one dispatched for a card on a switched line that
+ * has not yet had an accept approved or go through without waiting (awaitsAccept below): only Read, Grep,
+ * Glob, read_task and accept_task run (the same hook, the project writable). Worked out from those
+ * two after every backbrief event (server/modules/board/briefMode.ts), so the session returns to
+ * work only once neither holds: a rejection leaves it there to brief again.
+ * Set when the session starts; a back brief's approval and the session's backbriefs are the
+ * changes, and a change holds the session from its next tool call, mid-run included.
  */
-export const sessionModes = ['work', 'consult', 'brief'] as const;
+export const sessionModes = ['work', 'consult', 'brief', 'accept'] as const;
 
 export const SessionModeSchema = v.picklist(sessionModes);
 
@@ -36,7 +43,15 @@ export type SessionMode = v.InferOutput<typeof SessionModeSchema>;
 
 export const SessionSchema = v.object({
   id: v.pipe(v.string(), v.uuid()),
+  // The Claude account the session's latest turn ran on. Each turn works its account out afresh
+  // as it starts (server/modules/sessions/account.ts) and writes it here, so this changes when a
+  // pin, a project's account or the default does; each usage row carries the account it was
+  // billed to.
   accountId: v.number(),
+  // The account the owner pinned the session to (migration 70): it and every session below it run
+  // on it, whatever their projects. Null follows the nearest pin above, else the project's account,
+  // else the default.
+  pinnedAccountId: v.nullable(v.number()),
   // Who the session belongs to, the agent it runs and the one project it runs in (migration 17).
   // The project is the one the session started in until its own agent, given the change_project
   // hub tool, moves it to another project attached to that agent or to no project; the next turn
@@ -67,6 +82,11 @@ export const SessionSchema = v.object({
   // message stores the library as it stands then.
   deliveredLibrary: v.nullable(v.array(LibraryItemSchema)),
   mode: SessionModeSchema,
+  // True for a session dispatched for a card on a line whose back brief switch is on (it started in
+  // accept mode) until an accept of its is approved or goes through without waiting (migration 68,
+  // server/modules/board/briefMode.ts): while it is, the session stays in accept mode whatever its
+  // cards. Never sent to a client (SessionViewSchema below leaves it out).
+  awaitsAccept: v.boolean(),
   // Set while the session is paused (migration 43, server/modules/sessions/pause.ts). Never sent to
   // a client as it is: a view carries `pause`, read from it (SessionViewSchema below).
   paused: v.boolean(),
@@ -95,6 +115,7 @@ export type SessionAttributes = v.InferOutput<typeof SessionSchema>;
 
 export type SessionCreationAttributes = Optional<
   SessionAttributes,
+  | 'pinnedAccountId'
   | 'userId'
   | 'agentId'
   | 'projectId'
@@ -106,6 +127,7 @@ export type SessionCreationAttributes = Optional<
   | 'grantedHubTools'
   | 'deliveredLibrary'
   | 'mode'
+  | 'awaitsAccept'
   | 'paused'
   | 'handedOver'
   | 'noProject'
@@ -116,7 +138,8 @@ export type SessionCreationAttributes = Optional<
 >;
 
 /*
- * What the sessions endpoints answer with: the row without its account and owner, plus what the
+ * What the sessions endpoints answer with: the row without its owner and stored account (the
+ * account below is the one the next turn runs on, which may differ from the last turn's), plus what the
  * session is doing and how its last run ended, read from its runs (shared/validation/Run.ts):
  *
  *  - state        running  a run of the session is open and this hub process is running it
@@ -155,8 +178,23 @@ export type SessionCreationAttributes = Optional<
  *                 is handed over; null otherwise, a session an agent dispatched included. While it is
  *                 set it equals parentSessionId: the receiver is the session's dispatcher, reaches it
  *                 with its hub tools and gets its reports
- *  - mode         work, consult or brief (above). A brief session that is idle is waiting for its
- *                 dispatcher to approve its back brief
+ *  - mode         work, consult, brief or accept (above). A brief session that is idle is waiting
+ *                 for its dispatcher to approve its back brief; an accept session, for its card's
+ *                 backbrief to be answered or for it to accept the card
+ *  - accountId    the Claude account the session's next turn runs on, worked out the way a turn
+ *                 works it out as it starts (server/modules/sessions/account.ts); null only for a
+ *                 user with no account. A turn already running keeps the account it started on
+ *  - accountName  that account's name; null with it
+ *  - pinnedAccountId  the account the owner pinned this session to (PATCH /sessions/:id/account);
+ *                 null when it has no pin of its own
+ *  - accountSource    why accountId is that account:
+ *                 pinned     this session's own pin
+ *                 inherited  the pin of the nearest session above it (its dispatcher, consulter or
+ *                            the session it was handed to, and up), which beats any project's
+ *                 project    no pin above it: the account assigned to the session's project
+ *                 default    no pin and no project account: the user's default account
+ *                 A change to any of these (a pin, a project's account, which account is the
+ *                 default, an account deleted) pushes the fresh view of every session it moves
  *
  * A session's library (its agent's definition, ALWAYS rules, runbook lines and org chart text) is
  * never out of date: the CLI replays the system prompt a session started with, so each message the
@@ -179,6 +217,11 @@ export type SessionPause = v.InferOutput<typeof SessionPauseSchema>;
 
 const count = v.pipe(v.number(), v.integer(), v.minValue(0));
 
+// Why a session runs on the account it does (SessionViewSchema's accountSource).
+export const accountSources = ['pinned', 'inherited', 'project', 'default'] as const;
+
+export type AccountSource = (typeof accountSources)[number];
+
 // Times as ISO text, as they arrive in JSON.
 export const SessionViewSchema = v.object({
   ...v.omit(SessionSchema, [
@@ -190,6 +233,7 @@ export const SessionViewSchema = v.object({
     'paused',
     'handedOver',
     'contextNudgedAt',
+    'awaitsAccept',
     'createdAt',
     'updatedAt',
   ]).entries,
@@ -202,9 +246,33 @@ export const SessionViewSchema = v.object({
   lastRunAt: v.nullable(v.string()),
   runCount: count,
   asking: v.boolean(),
+  accountId: v.nullable(v.number()),
+  accountName: v.nullable(v.string()),
+  accountSource: v.picklist(accountSources),
 });
 
 export type SessionView = v.InferOutput<typeof SessionViewSchema>;
+
+/*
+ * PATCH /api/v1/sessions/:id/account, answering the session's SessionView: `accountId` pins the
+ * session, and every session below it that has no pin of its own, to one of the caller's accounts;
+ * null takes the pin off, so the session follows the pins above it, its project and the default
+ * again. The session and the account must both be the caller's (another user's is a 404, the same
+ * as one that does not exist). An account with no token can be pinned: the next turn then fails
+ * with the message that says to add the token in Settings › Secrets. A turn already running is not
+ * moved; the next one starts on the new account.
+ */
+export const SessionAccountBodySchema = v.strictObject({
+  accountId: v.nullable(
+    v.pipe(
+      v.number('accountId must be an account id or null'),
+      v.safeInteger('accountId must be an account id or null'),
+      v.minValue(1, 'accountId must be an account id or null'),
+    ),
+  ),
+});
+
+export type SessionAccountBody = v.InferOutput<typeof SessionAccountBodySchema>;
 
 /*
  * GET /api/v1/sessions?topLevel=true: only the sessions no agent dispatched: those with no parent,

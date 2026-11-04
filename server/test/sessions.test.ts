@@ -565,6 +565,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
+      sessionId,
       rows: await loadContextRows(forgedAgent, a.projectId),
     });
     expect(forged.context).toEqual([]);
@@ -575,6 +576,7 @@ describe("one user's session, reached by another", () => {
       hubTools: null,
       lineContext: [],
       mode: 'work',
+      sessionId,
       rows: await loadContextRows(ownAgent, a.projectId),
     });
     expect(own.context.map((part) => part.source)).toEqual(['runbookIndex', 'alwaysRules']);
@@ -680,7 +682,7 @@ describe('a conversation over the session socket', () => {
     expect(first?.session.resume).toBe(false);
     expect(second?.session.resume).toBe(true);
     expect(second?.prompt).toBe('and again');
-    expect(second?.session.accountId).toBe(first?.session.accountId);
+    expect([first?.session.userId, second?.session.userId]).toEqual([u.user, u.user]);
     expect(second?.options).toEqual(first?.options);
     // an agent with no runbooks is sent its definition and no runbooks section
     expect(first?.options).toMatchObject({

@@ -3,6 +3,7 @@ import { withRules } from '../claude/context/relevanceRules';
 import { recordModelCall } from '../modelCalls/modelCalls';
 import { runPick } from '../relevance/picker';
 import type { RulePicker } from '../relevance/picker';
+import { accountForTurn } from './account';
 import { recordRuleInjections } from './ruleInjections';
 
 /*
@@ -81,6 +82,8 @@ export const pickRelevantRules = async (
     picker,
     text,
     rules.map(({ id, name, description }) => ({ id, name, description })),
+    // the pick runs on the account the session's next turn would (account.ts)
+    async () => (await accountForTurn(input.userId, input.sessionId)).token,
   );
   const picked = rules.filter((rule) => pick.ruleIds.includes(rule.id));
   const recorded = await recordFresh(input.sessionId, picked);

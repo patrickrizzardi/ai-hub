@@ -13,7 +13,9 @@ export default class Account
 {
   declare readonly id: number;
   declare readonly userId: number;
-  declare readonly token: string;
+  declare readonly name: string;
+  declare readonly isDefault: boolean;
+  declare readonly secretId: number | null;
   declare readonly weeklyReset: Date;
   declare readonly planLimits: AccountAttributes['planLimits'];
   declare readonly createdAt: Date;
@@ -36,9 +38,21 @@ Account.init(
       },
       onDelete: 'CASCADE',
     },
-    token: {
+    // unique per user (migration 69)
+    name: {
       type: DataTypes.TEXT,
       allowNull: false,
+    },
+    // at most one per user, held by a partial unique index; flipped by modules/secrets/accounts.ts
+    isDefault: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+    },
+    // its token, a 'model' secret; with userId a composite foreign key, so the secret is the user's
+    secretId: {
+      type: DataTypes.BIGINT,
+      allowNull: true,
     },
     weeklyReset: {
       type: DataTypes.DATE,

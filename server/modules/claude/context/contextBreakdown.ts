@@ -497,8 +497,8 @@ const buildAssembled = async (
   const composed = compose(agent, sources);
   const settings = await hubSettings();
   const [measured, hubToolTokens] = await Promise.all([
-    measureFixed(composed.texts),
-    measureHubTools(granted, hubToolLimits(settings)),
+    measureFixed(composed.texts, agent.userId),
+    measureHubTools(granted, hubToolLimits(settings), agent.userId),
   ]);
   return assemble(agent, { sources, composed, measured, granted, hubToolTokens, settings });
 };
@@ -591,9 +591,14 @@ export const promptTotals = async (
     return { agent, granted: seat.granted, sources, composed: compose(agent, sources) };
   });
   const [measured, hubTools] = await Promise.all([
-    measureFixed(prepared.flatMap(({ composed }) => composed.texts)),
+    measureFixed(
+      prepared.flatMap(({ composed }) => composed.texts),
+      userId,
+    ),
     Promise.all(
-      prepared.map(async ({ granted }) => measureHubTools(granted, hubToolLimits(settings))),
+      prepared.map(async ({ granted }) =>
+        measureHubTools(granted, hubToolLimits(settings), userId),
+      ),
     ),
   ]);
   return new Map(

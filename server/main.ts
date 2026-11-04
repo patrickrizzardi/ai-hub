@@ -5,7 +5,20 @@ import { sweepScratch } from './modules/projects/workspace';
 import { restoreHandovers } from './modules/sessions/handover';
 import { restorePauses } from './modules/sessions/pause';
 import { reconcileRuns } from './modules/sessions/runLog';
+import { activeKeyring } from './modules/secrets/crypto';
+import { startWorktreeReconcile } from './modules/worktrees/reconcile';
 import { createApp } from './transport/app';
+
+// Before the hub does any work: a missing or malformed SECRETS_ENCRYPTION_KEY stops the hub here, with a
+// message naming the variable and never its value (modules/secrets/crypto.ts).
+try {
+  activeKeyring();
+} catch (error) {
+  console.error(
+    error instanceof Error ? error.message : 'SECRETS_ENCRYPTION_KEY could not be read',
+  );
+  process.exit(1);
+}
 
 await failInterruptedClones();
 // Before the hub answers anything: runs a previous process left open are closed as failed
@@ -23,3 +36,7 @@ await app.listen();
 startCountWorker();
 // parked cards whose date has come or whose watched files changed on main (modules/board/triggers.ts)
 startTriggerSweep();
+// sessions' git worktrees: finishes removals a restart cut short, removes merged and abandoned
+// clean ones, marks the rest needsAttention, and again every few minutes and after each run
+// (modules/worktrees/reconcile.ts)
+startWorktreeReconcile();

@@ -5,6 +5,7 @@ import type { HubCaller, HubOps } from '../claude/tools/contract';
 import { issuesText } from '../library/errors';
 import {
   answerQuestion,
+  abandonSession,
   deferQuestion,
   listSessions,
   PlanningError,
@@ -51,7 +52,13 @@ export const planOps = (
   caller: Caller,
 ): Pick<
   HubOps,
-  'planStart' | 'planAnswer' | 'planDefer' | 'planRevisit' | 'planStatus' | 'planList'
+  | 'planStart'
+  | 'planAnswer'
+  | 'planDefer'
+  | 'planRevisit'
+  | 'planAbandon'
+  | 'planStatus'
+  | 'planList'
 > => ({
   planStart: async () => guarded(caller, 'mcp__hub__plan_start', async () => startSession(caller)),
   planAnswer: async ({ planSessionId, questionKey, answer }) =>
@@ -65,6 +72,10 @@ export const planOps = (
   planRevisit: async ({ planSessionId, questionKey }) =>
     guarded(caller, 'mcp__hub__plan_revisit', async () =>
       revisitQuestion(caller, planSessionId, questionKey),
+    ),
+  planAbandon: async ({ planSessionId, reason }) =>
+    guarded(caller, 'mcp__hub__plan_abandon', async () =>
+      abandonSession(caller, planSessionId, reason),
     ),
   planStatus: async (planSessionId) =>
     guarded(caller, 'mcp__hub__plan_status', async () => readSession(caller, planSessionId)),

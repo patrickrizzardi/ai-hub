@@ -1,6 +1,6 @@
+import type { BackbriefInput } from '../../../../shared/validation/Backbrief';
 import type {
   BlockedBy,
-  BoardPlanPageView,
   TaskCreate,
   TaskFields,
   TaskStatus,
@@ -13,7 +13,7 @@ import type { PlanSessionView, PlanStep } from '../../../../shared/validation/Pl
 import type { AgentBoard, AgentTaskDetail, BoardFilter } from '../../board/agentReads';
 import type { TodoChanges } from '../../board/todos';
 import type {
-  LibraryChangeProposal,
+  LibraryToolProposal,
   LibraryDeleteProposal,
 } from '../../../../shared/validation/LibraryChange';
 import type { OrgLineKind } from '../../../../shared/validation/Org';
@@ -48,8 +48,9 @@ export class HubToolError extends Error {
 // approve: true approves the back brief of a session in brief mode (sessions/hubOps.ts); text may
 // then be empty. Without it, a message to a session in brief mode is an addendum to its task.
 // A new agent with projectId null has no project: it runs in a scratch folder (sessions/dispatch.ts).
+// taskId: a queued card assigned to the agent, which is the work; null when there is none
 export type DispatchRequest =
-  | { agentId: number; projectId: number | null; text: string }
+  | { agentId: number; projectId: number | null; text: string; taskId: number | null }
   | { sessionId: string; text: string; interrupt: boolean; approve: boolean };
 
 // A question for a new consultant of a definition, or a follow-up to one the caller asked before.
@@ -148,7 +149,8 @@ export interface DispatchTargetEntry {
   notReady: Array<{ projectId: number; name: string }>;
   // the seat's cap on running sessions of this agent; null is no cap
   maxRunning: number | null;
-  // the agent starts in brief mode and reports a back brief first
+  // the agent starts in brief mode and reports a back brief first, unless dispatched with the card
+  // that is its work (then its accept waits instead)
   backBrief: boolean;
 }
 
@@ -331,6 +333,95 @@ export interface LibraryRoleEntry extends LibraryRef {
   runbooks: Array<LibraryRef>;
 }
 
+/*
+ * The git and GitHub tools' operations (sessions/hubGit.ts), bound to the calling session: its own
+ * worktree, its own project's GitHub repository, its own branch's pull request. Each answers with the
+ * text the agent reads, already capped and scrubbed of the user's secret values; a refusal is a
+ * HubToolError. The gated ones (push, prCreate, prMerge, issueCreate, and worktreeRemove of a
+ * worktree holding unsaved work) answer at once: done, when the project lets them run without the
+ * owner, or submitted for the owner's approval, the decision following as a hub message.
+ */
+export type DiffMode = 'unstaged' | 'staged' | 'base';
+export type PullState = 'open' | 'closed';
+export type IssueState = 'open' | 'closed' | 'all';
+
+export interface GitOps {
+  worktreeCreate: (input: { branch: string; base?: string | undefined }) => Promise<string>;
+  worktreeStatus: () => Promise<string>;
+  worktreeRemove: (input: { reason?: string | undefined }) => Promise<string>;
+  status: () => Promise<string>;
+  diff: (input: { mode: DiffMode; paths?: Array<string> | undefined }) => Promise<string>;
+  log: (input: { limit?: number | undefined }) => Promise<string>;
+  commit: (input: {
+    message: string;
+    paths?: Array<string> | undefined;
+    trailers?: Array<string> | undefined;
+  }) => Promise<string>;
+  push: (input: { reason?: string | undefined }) => Promise<string>;
+  sync: (input: { abort?: boolean | undefined }) => Promise<string>;
+  prCreate: (input: {
+    title: string;
+    body: string;
+    base?: string | undefined;
+    draft?: boolean | undefined;
+    reason?: string | undefined;
+  }) => Promise<string>;
+  prRead: (input: { number?: number | undefined }) => Promise<string>;
+  prComment: (input: { body: string; number?: number | undefined }) => Promise<string>;
+  prUpdate: (input: {
+    title?: string | undefined;
+    body?: string | undefined;
+    state?: PullState | undefined;
+  }) => Promise<string>;
+  prMerge: (input: {
+    method?: 'merge' | 'squash' | 'rebase' | undefined;
+    deleteBranch?: boolean | undefined;
+    reason?: string | undefined;
+  }) => Promise<string>;
+  issueRead: (input: { number: number }) => Promise<string>;
+  issueList: (input: {
+    state?: IssueState | undefined;
+    labels?: Array<string> | undefined;
+    limit?: number | undefined;
+  }) => Promise<string>;
+  issueComment: (input: { number: number; body: string }) => Promise<string>;
+  issueCreate: (input: {
+    title: string;
+    body: string;
+    labels?: Array<string> | undefined;
+    reason?: string | undefined;
+  }) => Promise<string>;
+  checks: () => Promise<string>;
+  ciLogs: (input: { jobId: number }) => Promise<string>;
+  waitForChecks: (signal: AbortSignal | undefined) => Promise<string>;
+  ciRerunFailed: () => Promise<string>;
+}
+
+export const gitOpNames = [
+  'worktreeCreate',
+  'worktreeStatus',
+  'worktreeRemove',
+  'status',
+  'diff',
+  'log',
+  'commit',
+  'push',
+  'sync',
+  'prCreate',
+  'prRead',
+  'prComment',
+  'prUpdate',
+  'prMerge',
+  'issueRead',
+  'issueList',
+  'issueComment',
+  'issueCreate',
+  'checks',
+  'ciLogs',
+  'waitForChecks',
+  'ciRerunFailed',
+] as const satisfies ReadonlyArray<keyof GitOps>;
+
 export interface HubOps {
   // starts the run and answers once the message is handed over, with the session it went to
   dispatch: (request: DispatchRequest) => Promise<{ sessionId: string }>;
@@ -380,7 +471,7 @@ export interface HubOps {
   // answers with its id at once, and the id of the caller's earlier pending request for the same
   // item it replaced (null when none); nothing is applied until the owner approves it
   proposeLibraryChange: (
-    proposal: LibraryChangeProposal,
+    proposal: LibraryToolProposal,
   ) => Promise<{ changeId: number; replacedChangeId: number | null }>;
   // the same for deleting one of the caller's user's items: recorded for the owner's approval,
   // deleted only once approved; answers with the request's id and the earlier pending delete of the
@@ -392,7 +483,9 @@ export interface HubOps {
   // a missing one. Every write acts as the caller's agent and session.
   boardRead: (filter: BoardFilter) => Promise<AgentBoard>;
   taskRead: (id: number) => Promise<AgentTaskDetail>;
-  taskAccept: (id: number) => Promise<TaskView>;
+  // starts the card with the worker's backbrief; the card comes back blocked when the accept waits
+  // on the worker's leader (board/backbrief.ts)
+  taskAccept: (id: number, brief: BackbriefInput) => Promise<TaskView>;
   taskMove: (request: {
     id: number;
     to: TaskStatus;
@@ -407,11 +500,6 @@ export interface HubOps {
     todos: TodoChanges;
   }) => Promise<{ task: TaskView; todos: Array<TaskTodoView> }>;
   taskCreate: (input: TaskCreate) => Promise<TaskView>;
-  planCreate: (input: {
-    title: string;
-    projectId?: number | null | undefined;
-    body?: string | undefined;
-  }) => Promise<BoardPlanPageView>;
   // records a lesson written by the caller's agent, pending (or parked past the plan's third)
   lessonRecord: (input: {
     class: string;
@@ -443,6 +531,7 @@ export interface HubOps {
   }) => Promise<PlanStep>;
   planDefer: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
   planRevisit: (request: { planSessionId: number; questionKey: string }) => Promise<PlanStep>;
+  planAbandon: (request: { planSessionId: number; reason: string }) => Promise<PlanStep>;
   planStatus: (planSessionId: number) => Promise<PlanStep>;
   planList: () => Promise<Array<PlanSessionView>>;
   // the caller's session's watches; true when the watch was added or removed, false when it
@@ -451,12 +540,15 @@ export interface HubOps {
   taskUnwatch: (target: { kind: 'task' | 'plan'; id: number }) => Promise<boolean>;
   // the caller's default watch on the cards a session it sent work to holds; never rejects
   watchHeld: (sessionId: string) => Promise<void>;
+  // the git and GitHub tools (GitOps above)
+  git: GitOps;
 }
 
 // The ops sessions/hubOps.ts leaves to the files that make them: the dispatchable agents
 // (hubAgents.ts), pause and resume (pause.ts), stop (stop.ts), the org chart (hubOrg.ts), the library reads
 // roles and projects (hubLibrary.ts), the library change proposals (hubLibraryWrite.ts), the task
-// board (hubBoard.ts), guided planning (hubPlan.ts) and the session's own project (hubProject.ts).
+// board (hubBoard.ts), guided planning (hubPlan.ts), the session's own project (hubProject.ts) and
+// its git worktree and GitHub repository (hubGit.ts).
 export type OpsMadeElsewhere =
   | 'agents'
   | 'pause'
@@ -482,7 +574,6 @@ export type OpsMadeElsewhere =
   | 'taskMove'
   | 'taskUpdate'
   | 'taskCreate'
-  | 'planCreate'
   | 'lessonRecord'
   | 'lessonReview'
   | 'lessonsReviewable'
@@ -490,11 +581,13 @@ export type OpsMadeElsewhere =
   | 'planAnswer'
   | 'planDefer'
   | 'planRevisit'
+  | 'planAbandon'
   | 'planStatus'
   | 'planList'
   | 'taskWatch'
   | 'taskUnwatch'
-  | 'watchHeld';
+  | 'watchHeld'
+  | 'git';
 
 // What a tool hands back to the CLI: text only. The index signature is the MCP result type's,
 // which allows fields of its own beside these.
@@ -534,6 +627,16 @@ export const projectLines = (project: LibraryRef | null): Array<string> =>
 // What a list row adds for a project rule or runbook; nothing for a global item.
 export const projectTag = (project: LibraryRef | null): string =>
   project === null ? '' : `project ${project.name} (projectId ${project.id})`;
+
+// Text a sentence follows: it ends in one full stop. None is added after a full stop, ! or ? (with
+// any closing quote or bracket after it, as in `he said "stop."`), or after a colon, which opens
+// what follows.
+const SENTENCE_END = /(?:[.!?]["'”’)\]}»]*|:)$/;
+
+export const endSentence = (text: string): string => {
+  const trimmed = text.trim();
+  return SENTENCE_END.test(trimmed) ? trimmed : `${trimmed}.`;
+};
 
 // A thrown error as the agent reads it.
 // `after` is a line the refusal ends with, such as what the agent does next.

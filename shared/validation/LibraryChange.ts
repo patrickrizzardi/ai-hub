@@ -1,5 +1,5 @@
 import * as v from 'valibot';
-import { claudeEffort, claudeModel } from './Claude';
+import { claudeEffort, claudeModel, withoutRetiredTools } from './Claude';
 import { OrgEditsSchema, OrgShapeSchema } from './Org';
 import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
@@ -18,7 +18,9 @@ import { RuleTriggerSchema } from './Rule';
  * the project since makes the request stale, as any change to the item does. An agent holding
  * write_org proposes several edits to the owner's org chart as one request, applied whole or not at
  * all (docs/org-write-design.md); its target is the chart, named by its owner's id, and any change
- * to the chart's seats or lines since makes it stale. The owner decides
+ * to the chart's seats or lines since makes it stale. An agent's git tools ask for a git action the
+ * same way (kind git, GitChangeFieldsSchema below): a push, a pull request opened or merged, an issue
+ * opened, or a worktree with unsaved work removed, which runs only when the owner approves it. The owner decides
  * from the Inbox, where the request is shown as a diff of `base` (the item's fields when it was proposed)
  * against `proposed` (every field the item will have once applied). An approval re-reads the item
  * and refuses while it differs from `base` (`stale`), so the owner never applies a diff that is no
@@ -49,13 +51,22 @@ import { RuleTriggerSchema } from './Rule';
  * are ISO text, as they arrive in JSON.
  */
 
-export const libraryChangeKinds = ['agent', 'rule', 'runbook', 'role', 'project', 'org'] as const;
+export const libraryChangeKinds = [
+  'agent',
+  'rule',
+  'runbook',
+  'role',
+  'project',
+  'org',
+  'git',
+] as const;
 export const libraryChangeOperations = ['create', 'update', 'delete'] as const;
 export const libraryChangeStatuses = ['pending', 'approved', 'rejected', 'replaced'] as const;
 
 export type LibraryChangeKind = (typeof libraryChangeKinds)[number];
-// The kinds a delete tool may propose removing; a project and the org chart never are by request.
-export type LibraryDeletableKind = Exclude<LibraryChangeKind, 'project' | 'org'>;
+// The kinds a delete tool may propose removing; a project and the org chart never are by request,
+// and a git action is never deleted, only approved or rejected.
+export type LibraryDeletableKind = Exclude<LibraryChangeKind, 'project' | 'org' | 'git'>;
 export type LibraryChangeOperation = (typeof libraryChangeOperations)[number];
 export type LibraryChangeStatus = (typeof libraryChangeStatuses)[number];
 
@@ -136,6 +147,67 @@ export const OrgProposedFieldsSchema = v.object({
 export type OrgChartFields = v.InferOutput<typeof OrgChartFieldsSchema>;
 export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
 
+/*
+ * A git action an agent's tool asked for that waits for the owner (server/modules/worktrees/
+ * gated.ts; migration 71): pushing its branch, opening or merging its pull request, opening an
+ * issue, or removing a worktree that holds uncommitted or unpushed work. It is only ever a create
+ * (libraryChanges_git_create_only): nothing exists until it is approved, and approving runs it.
+ * `name` is the action in one line, which is also what a newer request for the same action replaces
+ * an older one by; `detail` says what approving does, in words; `content` is the body of the pull
+ * request or issue it opens. `commit` is the branch's commit when it was asked for: an approval
+ * refuses, leaving it pending, once the branch has moved on. Once approved, the request's targetId
+ * is the pull request or issue number it opened or merged, or the worktree's id for a push or a
+ * removal.
+ */
+export const gitActions = ['push', 'prCreate', 'prMerge', 'issueCreate', 'worktreeRemove'] as const;
+
+export type GitAction = (typeof gitActions)[number];
+
+export const gitMergeMethods = ['merge', 'squash', 'rebase'] as const;
+
+export type GitMergeMethod = (typeof gitMergeMethods)[number];
+
+export const GitChangeFieldsSchema = v.object({
+  name: v.string(),
+  action: v.picklist(gitActions),
+  project: v.string(),
+  projectId: v.number(),
+  // the worktree it acts on; null for an issue
+  worktreeId: v.nullable(v.number()),
+  branch: v.nullable(v.string()),
+  commit: v.nullable(v.string()),
+  // a pull request's base branch
+  base: v.nullable(v.string()),
+  title: v.nullable(v.string()),
+  content: v.nullable(v.string()),
+  // pr_merge: how, and whether the pull request's branch on GitHub goes with it
+  method: v.nullable(v.picklist(gitMergeMethods)),
+  deleteBranch: v.nullable(v.boolean()),
+  prNumber: v.nullable(v.number()),
+  // pr_create
+  draft: v.nullable(v.boolean()),
+  // issue_create
+  labels: v.array(v.string()),
+  detail: v.string(),
+  // the session that asked: the worktree must still be its own when the action runs
+  sessionId: v.optional(v.nullable(v.string())),
+  // a key of the request's own, written into what it creates on GitHub (an issue's body), so a
+  // retry finds what an earlier attempt made instead of making it twice
+  key: v.optional(v.string()),
+  // worktreeRemove: a fingerprint of what removing it would throw away when it was asked; an
+  // approval removes it only while that is still exactly what it holds
+  lossToken: v.optional(v.string()),
+});
+
+export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;
+
+// The fields of a stored change as they are read: an agent's tool list without the hub tools that
+// were retired since the change was made (Claude.ts retiredHubTools). The stored row is not touched.
+export const readableChangeFields = <T>(fields: T): T =>
+  typeof fields === 'object' && fields !== null && 'tools' in fields && Array.isArray(fields.tools)
+    ? { ...fields, tools: withoutRetiredTools(fields.tools as Array<string>) }
+    : fields;
+
 export type LibraryChangeFields =
   | AgentChangeFields
   | RuleChangeFields
@@ -143,7 +215,8 @@ export type LibraryChangeFields =
   | RoleChangeFields
   | ProjectChangeFields
   | OrgChartFields
-  | OrgProposedFields;
+  | OrgProposedFields
+  | GitChangeFields;
 
 /*
  * One request as the list shows it. targetId is the item changed; a create has none until it is
@@ -255,6 +328,15 @@ export const LibraryChangeDetailSchema = v.variant('kind', [
     stale: v.boolean(),
     impact: v.nullable(LibraryDeleteImpactSchema),
   }),
+  v.object({
+    ...LibraryChangeEntrySchema.entries,
+    kind: v.literal('git'),
+    base: v.null(),
+    proposed: GitChangeFieldsSchema,
+    current: v.null(),
+    stale: v.boolean(),
+    impact: v.null(),
+  }),
 ]);
 
 export type LibraryChangeDetail = v.InferOutput<typeof LibraryChangeDetailSchema>;
@@ -313,7 +395,12 @@ export type LibraryChangeProposal = { targetId: number | null; reason: string } 
   | { kind: 'project'; targetId: number; fields: Pick<ProjectChangeFields, 'description'> }
   // the chart is the user's own: proposeChange targets it by the user's id
   | { kind: 'org'; targetId: null; fields: Pick<OrgProposedFields, 'edits'> }
+  // a git action, whole, as the hub's git tools build it (worktrees/gated.ts)
+  | { kind: 'git'; targetId: null; fields: GitChangeFields }
 );
+
+// What a library write tool may propose: everything but a git action, which only the git tools ask for.
+export type LibraryToolProposal = Exclude<LibraryChangeProposal, { kind: 'git' }>;
 
 /*
  * What a delete tool hands the hub (server/modules/claude/tools/deleteLibrary.ts): the item, by id,

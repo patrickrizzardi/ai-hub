@@ -3,14 +3,15 @@ import { join, resolve } from 'node:path';
 import { GitError } from './errors';
 
 /*
- * The only place the hub process runs git, and what owns how it is run: the argv spawn, the
- * environment the process gets, the transport it may use, the time it may take, the GitHub
- * credential, and what is logged when it fails. Four operations: init a repository in a directory
- * that exists, clone a GitHub repository into a directory that does not, and two local reads of a
- * workspace: the commit its main branch points at (mainTip), and the paths that differ between two
- * commits (changedPaths). Each is an argv array handed to Bun.spawn, never a shell, so no input is
- * ever parsed as a command line. (The snapshot an acceptance check run takes runs git too, inside
- * a sandbox and not in the hub process: checks/snapshot.ts.)
+ * Where the hub runs git for project workspaces, and what owns how any git is run: the argv spawn,
+ * the environment the process gets, the transport it may use, the time it may take, the GitHub
+ * credential, and what is logged when it fails (repoGit.ts runs sessions' worktrees on the same
+ * spawn, environment and scrubbing, exported below). Four operations: init a repository in a
+ * directory that exists, clone a GitHub repository into a directory that does not, and two local
+ * reads of a workspace: the commit its main branch points at (mainTip), and the paths that differ
+ * between two commits (changedPaths). Each is an argv array handed to Bun.spawn, never a shell, so
+ * no input is ever parsed as a command line. (The snapshot an acceptance check run takes runs git
+ * too, inside a sandbox and not in the hub process: checks/snapshot.ts.)
  *
  * What a clone is allowed to do is fixed here and nothing a caller passes can change it:
  *  - The process gets a clean environment (PATH and the git settings below), not the hub's, so the
@@ -43,7 +44,8 @@ import { GitError } from './errors';
  * The address is the caller's to validate: this module does not check that it names a GitHub
  * repository (shared/validation/Project.ts does that for projects).
  *
- * The GitHub token (GITHUB_TOKEN) is sent as an Authorization header scoped to https://github.com/
+ * The GitHub token is the caller's: the user's own, read from the secrets store
+ * (projects/projects.ts), never the hub's environment. It is sent as an Authorization header scoped to https://github.com/
  * through git's GIT_CONFIG_* environment variables. That keeps it out of the argument list (visible
  * in the process table), out of the clone's .git/config (the usual `https://token@github.com/...`
  * address writes it there in plain text) and out of anything the caller stores. It exists in the
@@ -82,8 +84,8 @@ export interface GitOptions {
 export interface Git {
   // `git init` in a directory that already exists; local only, no remote
   init: (directory: string) => Promise<void>;
-  // clones a validated GitHub address into a directory that does not exist yet
-  clone: (githubUrl: string, directory: string) => Promise<void>;
+  // clones a validated GitHub address into a directory that does not exist yet, with this token
+  clone: (githubUrl: string, directory: string, token: string) => Promise<void>;
   // the sha the repository's main branch points at, or null when that branch has no commit yet.
   // Main is the branch origin/HEAD names when the clone has one, else main, else master, else the
   // branch HEAD is on.
@@ -99,7 +101,7 @@ export interface ChangedPaths {
   complete: boolean;
 }
 
-interface SpawnSpec {
+export interface SpawnSpec {
   args: Array<string>;
   cwd?: string;
   env: Record<string, string>;
@@ -107,9 +109,12 @@ interface SpawnSpec {
   // keep stdout (a read's answer), up to this many bytes, instead of discarding it; past the cap
   // the process is killed and the result says it overflowed
   stdoutCap?: number;
+  // a test's shorter KILL_GRACE_MS and PIPE_SETTLE_MS; left out, those
+  killGraceMs?: number;
+  settleMs?: number;
 }
 
-const configEnv = (entries: ReadonlyArray<GitConfigEntry>): Record<string, string> => {
+export const configEnv = (entries: ReadonlyArray<GitConfigEntry>): Record<string, string> => {
   const env: Record<string, string> = { GIT_CONFIG_COUNT: String(entries.length) };
   entries.forEach(([key, value], index) => {
     env[`GIT_CONFIG_KEY_${index}`] = key;
@@ -118,8 +123,8 @@ const configEnv = (entries: ReadonlyArray<GitConfigEntry>): Record<string, strin
   return env;
 };
 
-// Every spawned git starts from this and nothing else.
-const baseEnv = (options: GitOptions): Record<string, string> => ({
+// Every spawned git starts from this and nothing else (repoGit.ts builds on it too).
+export const baseEnv = (options: GitOptions): Record<string, string> => ({
   PATH: Bun.env['PATH'] ?? '',
   LC_ALL: 'C',
   GIT_TERMINAL_PROMPT: '0',
@@ -130,13 +135,13 @@ const baseEnv = (options: GitOptions): Record<string, string> => ({
 
 // Removes the token, and the base64 form of it that travels in the header, from text about to be
 // logged.
-const scrub = (text: string, token: string | undefined): string => {
-  if (token === undefined || token === '') return text;
+export const scrub = (text: string, token: string): string => {
+  if (token === '') return text;
   const header = Buffer.from(`x-access-token:${token}`).toString('base64');
   return text.replaceAll(token, '***').replaceAll(header, '***');
 };
 
-interface GitResult {
+export interface GitResult {
   ok: boolean;
   exitCode: number;
   timedOut: boolean;
@@ -146,55 +151,106 @@ interface GitResult {
   stderr: string;
 }
 
-// Reads a stream up to `cap` bytes; past it, calls `stop` and keeps only the first `cap` bytes.
+// What a failure's stderr keeps for the log; the rest is read and dropped.
+const STDERR_CAP = 64 * 1024;
+// How long a timed-out git gets to stop after SIGTERM before SIGKILL, so it can take its lock files
+// with it; and how long a pipe may stay open once git has exited (a helper it started can hold it).
+const KILL_GRACE_MS = 2_000;
+const PIPE_SETTLE_MS = 500;
+
+/*
+ * Reads a stream up to `cap` bytes; past it, calls `stop` (or with keepReading, reads on and drops
+ * the rest). Ends early, with what it has, when `settled` fires: the process has exited and a pipe
+ * still open after PIPE_SETTLE_MS is held by something git left behind.
+ */
 const readCapped = async (
   stream: ReadableStream<Uint8Array>,
   cap: number,
-  stop: () => void,
+  { stop, settled }: { stop?: () => void; settled: Promise<void> },
 ): Promise<{ bytes: Buffer; overflowed: boolean }> => {
   const chunks: Array<Uint8Array> = [];
   let size = 0;
+  let overflowed = false;
   const reader = stream.getReader();
+  const ended = settled.then(() => ({ done: true, value: undefined }) as const);
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return { bytes: Buffer.concat(chunks), overflowed: false };
-    if (size + value.byteLength > cap) {
-      chunks.push(value.subarray(0, cap - size));
-      stop();
-      await reader.cancel();
-      return { bytes: Buffer.concat(chunks), overflowed: true };
+    const { done, value } = await Promise.race([reader.read(), ended]);
+    if (done) {
+      await reader.cancel().catch(() => undefined);
+      return { bytes: Buffer.concat(chunks), overflowed };
     }
-    chunks.push(value);
-    size += value.byteLength;
+    if (!overflowed && size + value.byteLength > cap) {
+      chunks.push(value.subarray(0, cap - size));
+      overflowed = true;
+      if (stop !== undefined) {
+        stop();
+        await reader.cancel().catch(() => undefined);
+        return { bytes: Buffer.concat(chunks), overflowed };
+      }
+    } else if (!overflowed) {
+      chunks.push(value);
+      size += value.byteLength;
+    }
   }
 };
 
-const run = async ({ args, cwd, env, timeoutMs, stdoutCap }: SpawnSpec): Promise<GitResult> => {
+/*
+ * One git, argv only. Past timeoutMs it gets SIGTERM, and SIGKILL KILL_GRACE_MS later, so a git
+ * that is only slow removes its own index.lock and ref locks; timedOut says the timer ended it.
+ * stdout is kept up to stdoutCap (past it the process is stopped), stderr up to STDERR_CAP.
+ */
+export const run = async ({
+  args,
+  cwd,
+  env,
+  timeoutMs,
+  stdoutCap,
+  killGraceMs = KILL_GRACE_MS,
+  settleMs = PIPE_SETTLE_MS,
+}: SpawnSpec): Promise<GitResult> => {
   const child = Bun.spawn(['git', ...args], {
     ...(cwd === undefined ? {} : { cwd }),
     env,
     stdin: 'ignore',
     stdout: stdoutCap === undefined ? 'ignore' : 'pipe',
     stderr: 'pipe',
-    timeout: timeoutMs,
-    killSignal: 'SIGKILL',
   });
-  const [out, stderr, exitCode] = await Promise.all([
-    child.stdout instanceof ReadableStream
-      ? readCapped(child.stdout, stdoutCap ?? 0, () => {
+  let timedOut = false;
+  const timers: Array<ReturnType<typeof setTimeout>> = [];
+  timers.push(
+    setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+      timers.push(
+        setTimeout(() => {
           child.kill('SIGKILL');
+        }, killGraceMs),
+      );
+    }, timeoutMs),
+  );
+  const exited = child.exited.finally(() => {
+    for (const timer of timers) clearTimeout(timer);
+  });
+  const settled = exited.then(async () => Bun.sleep(settleMs));
+  const [out, err, exitCode] = await Promise.all([
+    child.stdout instanceof ReadableStream
+      ? readCapped(child.stdout, stdoutCap ?? 0, {
+          stop: () => {
+            child.kill('SIGTERM');
+          },
+          settled,
         })
       : { bytes: Buffer.alloc(0), overflowed: false },
-    new Response(child.stderr).text(),
-    child.exited,
+    readCapped(child.stderr, STDERR_CAP, { settled }),
+    exited,
   ]);
   return {
     ok: exitCode === 0 && !out.overflowed,
     exitCode,
-    timedOut: child.signalCode !== null && !out.overflowed,
+    timedOut,
     stdout: out.bytes,
     overflowed: out.overflowed,
-    stderr,
+    stderr: err.bytes.toString('utf8'),
   };
 };
 
@@ -351,7 +407,7 @@ const changedPaths = async (directory: string, from: string, to: string): Promis
 };
 
 const CLONE_FAILED =
-  'Could not clone that repository. Check the address, and that the server token can read it.';
+  'Could not clone that repository. Check the address, and that your GitHub token in Settings › Secrets can read it.';
 
 export const createGit = (options: GitOptions = {}): Git => {
   const extraConfig = options.extraConfig ?? [];
@@ -368,11 +424,7 @@ export const createGit = (options: GitOptions = {}): Git => {
     if (!result.ok) throw new Error(`git init failed: ${result.stderr.trim()}`);
   };
 
-  const clone = async (githubUrl: string, directory: string): Promise<void> => {
-    const token = Bun.env['GITHUB_TOKEN'];
-    if (token === undefined || token === '') {
-      throw new GitError('GitHub access is not configured on this server', 'notConfigured');
-    }
+  const clone = async (githubUrl: string, directory: string, token: string): Promise<void> => {
     const auth = Buffer.from(`x-access-token:${token}`).toString('base64');
     const result = await run({
       args: ['clone', '--quiet', '--', githubUrl, directory],

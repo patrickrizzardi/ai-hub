@@ -1,6 +1,6 @@
 import type { TaskDetailView, TaskStatus, TaskView } from '../../../../shared/validation/Board';
 import type { CheckResult } from '../../../../shared/validation/Checks';
-import { checkOutputBlock } from '../../board/checks';
+import { checkOutputBlock, fenced } from '../../board/checks';
 
 /*
  * How the board's cards read to an agent (read_board, read_task and the board writes): the meaning
@@ -126,6 +126,34 @@ export const checksText = (task: TaskDetailView): Array<string> => {
       : [
           `Latest check run #${run.id}: ${run.status}${run.tree === null ? '' : ` on tree ${run.tree.slice(0, 12)}`}, started ${run.startedAt}${run.finishedAt === null ? '' : `, finished ${run.finishedAt}`}${run.error === null ? '' : `. Could not run: ${run.error}`}`,
           ...run.results.map(resultText),
+        ]),
+  ];
+};
+
+const BRIEF_STATE: Record<NonNullable<TaskDetailView['backbrief']>['state'], string> = {
+  logged: 'logged, nothing waited on it',
+  waiting: "waiting for the leader's answer, the card blocked on them",
+  approved: 'approved by the leader',
+  rejected: 'rejected by the leader, the card sent back to queued',
+  cancelled: 'answered by the leader cancelling the card',
+  withdrawn: 'withdrawn, the card left the wait with no answer reaching its worker',
+};
+
+// The card's latest backbrief, the worker's words fenced and labelled as theirs (read_task).
+export const backbriefText = (task: TaskDetailView): Array<string> => {
+  const brief = task.backbrief;
+  if (brief === null) return [];
+  return [
+    `Latest backbrief, by agentId ${brief.agentId} (session ${brief.sessionId}) at ${brief.at}: ${BRIEF_STATE[brief.state]}.`,
+    "Confirmation (the worker's own words):",
+    fenced(brief.confirmation),
+    "Backbrief (the worker's own words):",
+    fenced(brief.backbrief),
+    ...(brief.ambiguities.length === 0
+      ? ['Ambiguities: none listed.']
+      : [
+          "Ambiguities (the worker's own words):",
+          fenced(brief.ambiguities.map((item) => `- ${item}`).join('\n')),
         ]),
   ];
 };

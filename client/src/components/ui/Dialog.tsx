@@ -1,6 +1,6 @@
 import * as RadixDialog from '@radix-ui/react-dialog';
-import type { ReactElement, ReactNode } from 'react';
-import { useRef } from 'react';
+import type { ReactElement, ReactNode, RefObject } from 'react';
+import { createContext, useContext, useRef } from 'react';
 
 import { cx } from '@/lib/cx';
 
@@ -31,6 +31,17 @@ interface DialogProps {
   readonly busy?: boolean;
 }
 
+/**
+ * Where a dialog returns focus when what opened it is gone, or never held focus: a parent that
+ * swaps one dialog for another in the same place (Add, then Import) records the first opener here,
+ * so the second returns to it. Absent, a dialog falls back to the page's landing target.
+ */
+export const FocusReturnContext = createContext<RefObject<HTMLElement | null> | null>(null);
+
+/** A page marks its heading or list with `data-focus-landing` and `tabIndex={-1}` to be that target. */
+const landingTarget = (): HTMLElement | null =>
+  document.querySelector<HTMLElement>('[data-focus-landing]');
+
 const frames = {
   default:
     'max-h-[80%] w-[560px] max-w-[calc(100vw-32px)] -translate-x-1/2 -translate-y-1/2 top-1/2 left-1/2',
@@ -60,6 +71,7 @@ export const Dialog = ({
   // A dialog opened by state has no Radix trigger to hand focus back to, so what held focus when
   // it opened is remembered here.
   const opener = useRef<HTMLElement | null>(null);
+  const parentOpener = useContext(FocusReturnContext);
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
@@ -77,14 +89,19 @@ export const Dialog = ({
             }
           }}
           onOpenAutoFocus={() => {
+            const active = document.activeElement;
+            // the page body holds focus when the opener was removed as the dialog opened
             opener.current =
-              document.activeElement instanceof HTMLElement ? document.activeElement : null;
+              active instanceof HTMLElement && active !== document.body ? active : null;
           }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
-            if (opener.current?.isConnected === true) {
-              opener.current.focus();
-            }
+            // what opened it, else what opened the dialog it replaced, else the page's landing
+            // target: focus never drops to the document because a row or card went away
+            const target = [opener.current, parentOpener?.current ?? null].find(
+              (candidate) => candidate?.isConnected === true,
+            );
+            (target ?? landingTarget())?.focus();
           }}
           className={cx(
             'fixed z-[21] flex flex-col rounded-control bg-surface-2 ring-1 ring-line',
@@ -126,7 +143,7 @@ export const Dialog = ({
             {children}
           </div>
           {footer === undefined ? null : (
-            <div className="flex items-center justify-end gap-2 border-t border-line px-[18px] py-3">
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-[18px] py-3">
               {footer}
             </div>
           )}
