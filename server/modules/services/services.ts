@@ -36,7 +36,7 @@ export const serviceAttachments = (): Attachments => {
   return attachments;
 };
 
-// projectRuntimeEnv and dropSessionDatabases (runtimeEnv.ts), over the one Attachments.
+// projectRuntimeEnv and sweepSessionDatabases (runtimeEnv.ts), over the one Attachments.
 export const serviceRuntime = (): RuntimeEnvs => {
   runtime ??= createRuntimeEnv(serviceAttachments());
   return runtime;

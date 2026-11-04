@@ -30,6 +30,11 @@ export const realClock: Clock = {
   },
 };
 
+// How long a lease lives from its last heartbeat, and how often a holder beats: three beats to each
+// lifetime, so one late beat (a busy event loop) does not let the lease expire under a running agent.
+export const LEASE_TTL_MS = 90_000;
+export const LEASE_HEARTBEAT_MS = LEASE_TTL_MS / 3;
+
 export interface Lease {
   id: string;
   instanceId: number;

@@ -529,9 +529,12 @@ describe('projectRuntimeEnv', () => {
       { sandboxPort: 5432, target: { host: 'services-host', port: pg.instance.port } },
       { sandboxPort: 6379, target: { host: 'services-host', port: df.instance.port } },
     ]);
-    expect(sandbox.secretsForRedaction.map(({ label }) => label)).toEqual([
-      'DB_PASSWORD',
-      'Dragonfly 1.38.0 password',
+    // each URL is scrubbed whole under its own name, each password under its variable's
+    expect(sandbox.secretsForRedaction).toEqual([
+      { label: 'DATABASE_URL', value: sandbox.env['DATABASE_URL'] ?? '' },
+      { label: 'DB_PASSWORD', value: password },
+      { label: 'REDIS_URL', value: sandbox.env['REDIS_URL'] ?? '' },
+      { label: 'Dragonfly 1.38.0 password', value: expect.any(String) },
     ]);
     const hub = await w.runtime.projectRuntimeEnv(shop, { consumer: 'hub', sessionId: null });
     hub.release();
@@ -549,31 +552,65 @@ describe('projectRuntimeEnv', () => {
   });
 
   // High tier (session-scoped databases). Bug caught: two sessions of one project sharing a
-  // database, one session getting a new database on each launch, a session's drop taking another
-  // session's, or a launch with no session getting the shared name.
-  test("gives each session its own databases and drops only that session's", async () => {
+  // database, one session getting a new database on each launch, or a launch with no session
+  // getting the shared name; a session's copies kept once it is retired or moved to another project
+  // (left on the server for good after a crash or a failed drop); a copy dropped while its session
+  // is still the project's, or while it holds a lease (retired mid-run); a database that is not a
+  // session copy, or another session's, dropped by the sweep.
+  test("gives each session its own databases and drops a session's at the launch after it ends", async () => {
+    const { default: Session } = await import('../database/models/Session');
+    const { default: Account } = await import('../database/models/Account');
     const w = world();
     const view = await w.attachments.attach(user, blog, {
       service: 'mysql',
       databases: ['blog'],
       scope: 'session',
     });
-    const launch = async (sessionId: string | null): Promise<string> => {
-      const env = await w.runtime.projectRuntimeEnv(blog, { consumer: 'hub', sessionId });
-      env.release();
-      return env.env['DB_NAME'] ?? '';
+    const accountId = (
+      await Account.create({
+        userId: user,
+        name: 'Claude',
+        isDefault: true,
+        weeklyReset: new Date(),
+      })
+    ).id;
+    const session = async (): Promise<string> => {
+      const id = crypto.randomUUID();
+      await Session.create({ id, accountId, userId: user, projectId: blog });
+      return id;
     };
-    const [one, again, two] = [await launch('s-1'), await launch('s-1'), await launch('s-2')];
+    const launch = async (sessionId: string | null): Promise<{ name: string; end: () => void }> => {
+      const env = await w.runtime.projectRuntimeEnv(blog, { consumer: 'hub', sessionId });
+      return { name: env.env['DB_NAME'] ?? '', end: env.release };
+    };
+    const ended = async (sessionId: string): Promise<string> => {
+      const { name, end } = await launch(sessionId);
+      end();
+      return name;
+    };
+    const [s1, s2, s3, s4] = [await session(), await session(), await session(), await session()];
+    const [one, again, two] = [await ended(s1), await ended(s1), await ended(s2)];
+    const running = await launch(s3);
     expect(one).toMatch(/^blog_s[0-9a-f]{12}$/);
     expect([again, two === one]).toEqual([one, false]);
     const server = w.servers.at(view.instance.port);
+    server.databases.add('blog_s_not_a_copy');
     expect([
       server.databases.has(one),
       server.databases.has(two),
+      server.databases.has(running.name),
       server.databases.has('blog'),
-    ]).toEqual([true, true, false]);
-    await w.runtime.dropSessionDatabases(blog, 's-1');
-    expect([server.databases.has(one), server.databases.has(two)]).toEqual([false, true]);
+    ]).toEqual([true, true, true, false]);
+    // s1 retired, s2 moved to another project, s3 retired while its launch still holds the lease
+    await Session.update({ retired: true }, { where: { id: [s1, s3] } });
+    await Session.update({ projectId: shop }, { where: { id: s2 } });
+    const four = await ended(s4);
+    const left = (): Array<boolean> =>
+      [one, two, running.name, four, 'blog_s_not_a_copy'].map((name) => server.databases.has(name));
+    expect(left()).toEqual([false, false, true, true, true]);
+    running.end();
+    await ended(s4);
+    expect(left()).toEqual([false, false, false, true, true]);
     expect(await codeOf(launch(null))).toContain('makes a database per session');
   });
 });

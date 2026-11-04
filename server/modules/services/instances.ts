@@ -9,7 +9,7 @@ import { adminTargetOf, containerName, volumeName } from './containers';
 import type { Daemon } from './daemon';
 import type { AdminTarget } from './definition';
 import { ServicesError } from './errors';
-import { createKeeper, realClock } from './keeper';
+import { createKeeper, LEASE_TTL_MS, realClock } from './keeper';
 import { createReconcile, RECONCILE_RETRY_MS } from './reconcile';
 import type { Clock, Lease } from './keeper';
 import type { Registry } from './registry';
@@ -254,7 +254,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
 
   const keeper = createKeeper({
     clock,
-    leaseTtlMs: options.leaseTtlMs ?? 90_000,
+    leaseTtlMs: options.leaseTtlMs ?? LEASE_TTL_MS,
     idleMinutes,
     defaultMinutes: idleMinutesSpec.fallback,
     onIdle: (id, stillDue) => {
