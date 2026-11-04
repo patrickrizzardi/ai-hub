@@ -1,0 +1,73 @@
+import { expect } from 'bun:test';
+import type { Queries } from '../db';
+import { newAccount, newSession, newUser } from '../seeds';
+import type { Step } from '../step';
+
+/*
+ * Migration 75 (runs."errorKind" takes `service`), over a session with a failed run of every older
+ * kind's shape. High tier: the column holds what the hub writes for a failure. Widens one check, so
+ * it declares that check; the down rewrites the new kind to `unknown`, which no seeded row has.
+ */
+
+const fixture = { owner: 0, sessionId: '', serviceRun: '' };
+
+const failedRun = async (q: Queries, runId: string, errorKind: string): Promise<string | null> =>
+  q.refusal(
+    `INSERT INTO "runs" ("runId", "sessionId", "userId", "startedAt", "endedAt", "outcome",
+       "error", "errorKind", "reply")
+     VALUES ($1, $2, $3, now(), now(), 'failed', 'Postgres 17 did not start', $4, '')`,
+    [runId, fixture.sessionId, fixture.owner, errorKind],
+  );
+
+const step: Step = {
+  declares: {
+    constraints: {
+      'runs.runs_errorKind_check': "widened to take 'service'",
+    },
+  },
+
+  seed: async (db) => {
+    fixture.owner = await newUser(db, 'owner');
+    fixture.sessionId = await newSession(db, {
+      accountId: await newAccount(db, fixture.owner),
+      userId: fixture.owner,
+    });
+  },
+
+  // Bug caught: the up leaving `service` refused (every run a service failed would then fail to
+  // close), or dropping the list so any made-up kind lands.
+  afterUp: async (db) => {
+    await db.probe(async (q) => {
+      expect([
+        await failedRun(q, crypto.randomUUID(), 'service'),
+        await failedRun(q, crypto.randomUUID(), 'unknown'),
+        await failedRun(q, crypto.randomUUID(), 'meltdown'),
+      ]).toEqual([null, null, 'runs_errorKind_check']);
+    });
+  },
+
+  beforeDown: async (db) => {
+    fixture.serviceRun = crypto.randomUUID();
+    await db.rows(
+      `INSERT INTO "runs" ("runId", "sessionId", "userId", "startedAt", "endedAt", "outcome",
+         "error", "errorKind", "reply")
+       VALUES ($1, $2, $3, now(), now(), 'failed', 'Postgres 17 did not start', 'service', '')`,
+      [fixture.serviceRun, fixture.sessionId, fixture.owner],
+    );
+  },
+
+  // Bug caught: a down that refuses to run over a `service` run, or one that loses the run or its
+  // reason instead of keeping it as `unknown`; the old list not back in force.
+  afterDown: async (db) => {
+    expect(
+      await db.one(`SELECT "outcome", "error", "errorKind" FROM "runs" WHERE "runId" = $1`, [
+        fixture.serviceRun,
+      ]),
+    ).toEqual({ outcome: 'failed', error: 'Postgres 17 did not start', errorKind: 'unknown' });
+    await db.probe(async (q) => {
+      expect(await failedRun(q, crypto.randomUUID(), 'service')).toBe('runs_errorKind_check');
+    });
+  },
+};
+
+export default step;
