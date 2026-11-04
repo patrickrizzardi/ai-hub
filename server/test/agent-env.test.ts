@@ -63,7 +63,6 @@ const PLANTED: ReadonlyArray<string> = [
   'GLIBC_TUNABLES',
   'CLAUDE_PLANTED',
   'ANTHROPIC_BASE_URL',
-  'HUB_PLANTED',
   'LD_PRELOAD',
   'BUN_PLANTED',
   'NODE_OPTIONS',

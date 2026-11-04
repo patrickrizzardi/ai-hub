@@ -9,7 +9,7 @@ import { queryNumber } from './queryNumber';
  * one back: every view below carries what a list, a card or the change log shows (the name, the
  * kind, the dates, what uses it) and never the value or its ciphertext.
  *
- * Three kinds:
+ * Four kinds:
  *  - model: a Claude account's token. It is created, replaced and named through its account
  *    (Account.ts, /api/v1/accounts), and its name is always the account's name.
  *  - git: the one GitHub token a user has, always named GIT_SECRET_NAME. The hub clones every
@@ -17,10 +17,17 @@ import { queryNumber } from './queryNumber';
  *    fetch, push, and work pull requests, issues and CI with it; no agent holds it.
  *  - project: an environment variable given to every session of one project, so the agents there
  *    can read it. It carries the project and its variable name (envName).
+ *  - service: the password the hub generated for a project's user on a service it attaches
+ *    (ServiceAttachment.ts). Never typed, never listed, never shown: the attachment owns it, and
+ *    only the change log names it. It carries its project and no variable name.
  */
 
-export const secretKinds = ['model', 'git', 'project'] as const;
+export const secretKinds = ['model', 'git', 'project', 'service'] as const;
 export type SecretKind = (typeof secretKinds)[number];
+
+// The kinds a list shows and can be filtered on: a service secret is never listed.
+export const listedSecretKinds = ['model', 'git', 'project'] as const;
+export type ListedSecretKind = (typeof listedSecretKinds)[number];
 
 // What the change log records. 'assigned' and 'unassigned' are a project moved onto or off an
 // account (its name the account's). Nothing in an event is ever a value.
@@ -77,17 +84,26 @@ export const SecretValueSchema = v.pipe(
 export const TokenValueSchema = v.pipe(SecretValueSchema, v.trim());
 
 /*
- * Names a project secret may not take. Three reasons:
- *  - the agent's sandbox or the CLI sets them (modules/claude/confine.ts sets HOME and validates
- *    CLAUDE_CONFIG_DIR, claude/settings.ts passes PATH), or the shell and the C runtime read them
- *    (the loader's LD_, GCONV_PATH, GLIBC_TUNABLES, LOCPATH, MALLOC_): bwrap starts outside the
- *    sandbox with the agent's environment, so one of these would run code or bend it there;
- *  - they decide where the CLI sends its requests or which certificates it trusts (ANTHROPIC_,
- *    the certificate files): the CLI holds the account's token, so one of these could send it
- *    somewhere else; the proxy variables, in both cases, are the sandbox's way out, set by its
- *    relay (modules/sandbox/relay.ts) over anything given;
- *  - they are the hub's own configuration (compose.yml, models/index.ts).
- * Matched exactly, and by prefix for the families that belong to a runtime or to the hub.
+ * Names a project secret or a service variable may not take, because the sandbox or the CLI depends
+ * on them. The agent's environment is built from the project's variables plus PATH and HOME
+ * (claude/execute.ts, settings.ts cliEnv); the SDK's `env` option replaces the hub's own, so no
+ * name of the hub's configuration ever reaches an agent, and nothing in the launch (execute.ts,
+ * confine.ts, sandbox/relay.ts) reads one from the agent's environment. What stays, and why:
+ *  - PATH, HOME, TMPDIR, PWD, OLDPWD, SHELL, USER, LOGNAME, LANG, TERM, IFS: the sandbox or the CLI
+ *    sets them (confine.ts checks HOME, settings.ts passes PATH), or the shells read them to find
+ *    and run commands;
+ *  - GCONV_PATH, GLIBC_TUNABLES, LOCPATH and the LD_, LC_ and MALLOC_ families: the C runtime's
+ *    loader and locale reads them, and bwrap itself starts outside the sandbox with the agent's
+ *    environment, so one of these would run code or bend it there;
+ *  - CLAUDE_ and ANTHROPIC_: the CLI reads them, and it holds the account's token, so one could send
+ *    it elsewhere (ANTHROPIC_BASE_URL) or swap its config directory (CLAUDE_CONFIG_DIR, which
+ *    confine.ts allows only as the SDK's resume directory);
+ *  - BUN_ and NODE_: the sandbox relay is a Bun process and the CLI a Node one, and these load
+ *    code into them (NODE_OPTIONS, BUN_OPTIONS);
+ *  - the proxy variables: the sandbox's one way out, set by its relay (sandbox/relay.ts) over
+ *    anything given, so a name here would only be overwritten, and the certificate files, which
+ *    decide whom the CLI trusts.
+ * Matched exactly, and by prefix for the families.
  */
 export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'PATH',
@@ -101,8 +117,6 @@ export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'LANG',
   'TERM',
   'IFS',
-  // the C runtime's loader and locale environment: bwrap itself runs outside the sandbox and reads
-  // it before any sandbox exists
   'GCONV_PATH',
   'GLIBC_TUNABLES',
   'LOCPATH',
@@ -116,27 +130,10 @@ export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'no_proxy',
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
-  'SECRETS_ENCRYPTION_KEY',
-  'POSTGRES_PASSWORD',
-  'POSTGRES_HOST',
-  'POSTGRES_PORT',
-  'POSTGRES_USER',
-  'POSTGRES_DB',
-  'DB_POOL_MAX',
-  'DB_POOL_MIN',
-  'DRAGONFLY_PASSWORD',
-  'DRAGONFLY_URL',
-  'AUTH_STUB_USER_ID',
-  'GITHUB_TOKEN',
-  'WS_ALLOWED_ORIGINS',
-  'RELEVANCE_PICKER',
-  'RATE_LIMIT_MAX',
-  'PROJECTS_ROOT',
 ];
 export const RESERVED_ENV_PREFIXES: ReadonlyArray<string> = [
   'CLAUDE_',
   'ANTHROPIC_',
-  'HUB_',
   'LD_',
   'BUN_',
   'NODE_',
@@ -282,7 +279,7 @@ export type SecretUser = v.InferOutput<typeof SecretUserSchema>;
  */
 export const SecretViewSchema = v.object({
   id: v.number(),
-  kind: v.picklist(secretKinds),
+  kind: v.picklist(listedSecretKinds),
   name: v.string(),
   projectId: v.nullable(v.number()),
   envName: v.nullable(v.string()),
@@ -342,7 +339,7 @@ export type SecretEventPage = v.InferOutput<typeof SecretEventPageSchema>;
 
 // GET /api/v1/secrets: every secret of the caller, or those of one kind, or one project's.
 export const SecretListQuerySchema = v.object({
-  kind: v.optional(v.picklist(secretKinds, 'Must be model, git or project')),
+  kind: v.optional(v.picklist(listedSecretKinds, 'Must be model, git or project')),
   projectId: v.optional(queryNumber('projectId', 1, Number.MAX_SAFE_INTEGER)),
 });
 
@@ -350,7 +347,7 @@ export const SecretListQuerySchema = v.object({
 // event `before`, optionally one project's or one kind's.
 export const SecretEventQuerySchema = v.object({
   projectId: v.optional(queryNumber('projectId', 1, Number.MAX_SAFE_INTEGER)),
-  kind: v.optional(v.picklist(secretKinds, 'Must be model, git or project')),
+  kind: v.optional(v.picklist(secretKinds, 'Must be model, git, project or service')),
   before: v.optional(queryNumber('before', 1, Number.MAX_SAFE_INTEGER)),
   limit: v.optional(queryNumber('limit', 1, 200), '50'),
 });
