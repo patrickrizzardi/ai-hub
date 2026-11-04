@@ -2490,7 +2490,9 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   either a secret (redacted, as now) or plain config (not redacted, its value shown on the Secrets
   page), set per variable on the Secrets page and at .env import; a value that is part of the
   project's GitHub URL or name is never redacted.
-- **Why deferred** — The owner sequenced it after the git-enforcement plan (2026-11-04).
+- **Why deferred** — Found while planning git-enforcement (2026-11-04), which does not touch the
+  secrets store; it needs its own Secrets page and import change.
 - **Cost later** — Links and names in agent replies keep arriving scrubbed for any project whose
   plain config values are 8 or more characters.
-- **Trigger** — The git-enforcement plan's close, after the git approvals checklist.
+- **Trigger** — A worker is put on it (the owner may start one alongside git-enforcement), or the
+  git-enforcement plan's close, whichever comes first.
