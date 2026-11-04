@@ -12,8 +12,8 @@ import type { Attachments } from '../modules/services/attachments';
 import { createDaemon } from '../modules/services/daemon';
 import type { Instances } from '../modules/services/instances';
 import type { RuntimeEnvs } from '../modules/services/runtimeEnv';
-import { createFakeServers } from './fakeServiceServers';
-import type { FakeServers } from './fakeServiceServers';
+import { createFakeServers, granteesOn } from './fakeServiceServers';
+import type { FakeServer, FakeServers } from './fakeServiceServers';
 import { daemonTime, startFakeDaemon } from './fakeDaemon';
 import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase } from './harness';
@@ -579,6 +579,57 @@ describe('one broken attachment on a shared server', () => {
       ),
     ).toBe('databaseNameLeftover');
   });
+
+  // A crash between shop's attach of `shop` and its rows, with a scratch database its agent made:
+  // the user and both databases stay on the server, granted to shop's user alone, with no rows.
+  const crashedShop = async (w: World): Promise<FakeServer> => {
+    const view = await w.attachments.attach(user, shop, { service: 'mysql', databases: ['shop'] });
+    const server = w.servers.at(view.instance.port);
+    server.databases.add('shop_t1');
+    const { sequelize } = await import('../database/models');
+    await sequelize.query(`DELETE FROM "serviceAttachments"; DELETE FROM "secrets"`);
+    return server;
+  };
+
+  // High tier (which orphan an attach takes back). Bug caught: an attach adopting a database of its
+  // project's that the new attachment will not own (an orphan `shop` beside a new `shop_test`), so it
+  // stays on the server unowned with its grants; or refusing a scratch database of one of its own
+  // names, the project's own data, as a leftover for good.
+  test.each([
+    ['a scratch database of a name it attaches', ['shop'], null],
+    ['a database its new name only extends', ['shop_test'], 'databaseNameLeftover'],
+  ] as const)('an orphan of its own: %s', async (_name, databases, code) => {
+    const w = world();
+    await crashedShop(w);
+    expect(
+      await codeOf(
+        w.attachments.attach(user, shop, { service: 'mysql', databases: [...databases] }),
+      ),
+    ).toBe(code);
+  });
+
+  // High tier (one project's user reaching another's database). Bug caught: an orphan's grants (its
+  // scratch pattern `shop\_%` among them) left on its project's user when the project attaches
+  // other names, so once its agent drops the orphan, a database another project attaches under that
+  // pattern (`shop_x`) is readable and writable with the first project's password.
+  test("an orphan's grants do not outlive its project's next attach", async () => {
+    const w = world();
+    const server = await crashedShop(w);
+    const again = await w.attachments.attach(user, shop, {
+      service: 'mysql',
+      databases: ['store'],
+    });
+    // its agent drops what it still could reach before the attach
+    server.databases.delete('shop');
+    server.databases.delete('shop_t1');
+    await w.attachments.attach(user, blog, { service: 'mysql', databases: ['shop_x'] });
+    expect([
+      granteesOn(server, 'shop_x'),
+      granteesOn(server, 'shop_x_test'),
+      granteesOn(server, 'store'),
+      server.users.get(`hub_p${shop}`),
+    ]).toEqual([[`hub_p${blog}`], [`hub_p${blog}`], [`hub_p${shop}`], await passwordOf(again.id)]);
+  });
 });
 
 describe('detaching', () => {
@@ -916,5 +967,43 @@ describe('projectRuntimeEnv', () => {
     await ended(s4);
     expect(left()).toEqual([false, false, false, true, true]);
     expect(await codeOf(launch(null))).toBe('sessionScopeNeedsSession');
+  });
+
+  // High tier (leases). Bug caught: a turn's Stop while its launch waits for the project's lock (an
+  // edit, a shared detach or a project's delete can hold it across a start of up to a minute and a
+  // pull) not ending the wait, so the turn stays stuck until the lock is free; or the lock's work,
+  // once it runs, taking the stopped launch's leases with nobody left to release them.
+  test('an abort while another holds the project lock ends the wait and leaves no lease', async () => {
+    const w = world();
+    const pg = await w.attachments.attach(user, shop, { service: 'postgres' });
+    let unlock = (): void => undefined;
+    let locked = (): void => undefined;
+    const inLock = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holding = w.attachments.ctx.withProject(shop, async () => {
+      locked();
+      await new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+    });
+    await inLock;
+    const stop = new AbortController();
+    const launch = w.runtime.projectRuntimeEnv(shop, {
+      consumer: 'hub',
+      sessionId: 's-1',
+      signal: stop.signal,
+    });
+    stop.abort(new Error('The turn was stopped'));
+    // settles while the lock is still held elsewhere
+    const stopped = await errorOf(launch);
+    unlock();
+    await holding;
+    // the stopped launch's queued work has run once this, queued behind it, does
+    await w.attachments.ctx.withProject(shop, async () => Promise.resolve());
+    expect([stopped.message, w.instances.leaseHolders(pg.instance.id)]).toEqual([
+      'The turn was stopped',
+      [],
+    ]);
   });
 });

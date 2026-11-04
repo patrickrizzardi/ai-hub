@@ -23,16 +23,28 @@ import type { Registry } from '../modules/services/registry';
  * `afterProvision`, once set, runs once after the next provision succeeds (a change another writer
  * makes between an attach's provision and its rows), and `beforeDeprovision` once before the next
  * drop of a user (what runs while a detach holds its locks). `wipe`
- * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps which
- * users each database is granted to (`grants`), as MySQL's mysql.db does.
+ * empties one server, standing for a wiped volume or Dragonfly's restart. Each server keeps the
+ * grants a provision made (`grants`), as MySQL's mysql.db does: each on a database name, and like
+ * the real scratch grant reaching that name's scratch databases too (`reaches`). A grant outlives
+ * the drop of its database, as MySQL's does; it goes with its user's drop, or with a provision that
+ * starts the user over (`startOver`).
  */
 
 export interface FakeServer {
   users: Map<string, string>;
   databases: Set<string>;
-  // database -> the users granted it
+  // database name granted -> the users granted it (and its scratch databases)
   grants: Map<string, Set<string>>;
 }
+
+// The users a grant reaches `database` for: one on it, or on a name it is a scratch database of.
+export const granteesOn = (server: FakeServer, database: string): Array<string> => [
+  ...new Set(
+    [...server.grants].flatMap(([granted, users]) =>
+      database === granted || database.startsWith(`${granted}_`) ? [...users] : [],
+    ),
+  ),
+];
 
 export interface FakeServers {
   registry: Registry;
@@ -83,6 +95,9 @@ export const createFakeServers = (): FakeServers => {
       const server = at(admin.port);
       provisions.push({ port: admin.port, user: grant.user, databases: [...grant.databases] });
       const userCreated = !server.users.has(grant.user);
+      if (!userCreated && grant.startOver === true) {
+        for (const users of server.grants.values()) users.delete(grant.user);
+      }
       server.users.set(grant.user, grant.password);
       const databasesCreated = grant.databases.filter((name) => !server.databases.has(name));
       for (const name of grant.databases) {
@@ -121,9 +136,7 @@ export const createFakeServers = (): FakeServers => {
       : {
           granteesOf: async (admin: AdminTarget, databases: ReadonlyArray<string>) =>
             Promise.resolve(
-              new Map(
-                databases.map((name) => [name, [...(at(admin.port).grants.get(name) ?? [])]]),
-              ),
+              new Map(databases.map((name) => [name, granteesOn(at(admin.port), name)])),
             ),
         }),
   });
