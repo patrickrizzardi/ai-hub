@@ -30,10 +30,9 @@ export const realClock: Clock = {
   },
 };
 
-// How long a lease lives from its last heartbeat, and how often a holder beats: three beats to each
-// lifetime, so one late beat (a busy event loop) does not let the lease expire under a running agent.
+// How long a lease lives from its last heartbeat. A holder beats three times in each lifetime
+// (Keeper.hold), so one late beat (a busy event loop) does not let the lease expire under an agent.
 export const LEASE_TTL_MS = 90_000;
-export const LEASE_HEARTBEAT_MS = LEASE_TTL_MS / 3;
 
 export interface Lease {
   id: string;
@@ -96,6 +95,8 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
   const generations = new Map<number, number>();
   let lastGeneration = 0;
   let closed = false;
+  // each open hold's next beat, cleared by its release or by close
+  const beats = new Set<() => void>();
   // read through a call: a check after an await must see a close that came during it
   const isClosed = (): boolean => closed;
 
@@ -176,6 +177,11 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
     let held = instanceIds.map((instanceId) => acquire(instanceId, holder));
     let released = false;
     let timer: Timer | null = null;
+    const stopBeat = (): void => {
+      if (timer !== null) clock.clearTimeout(timer);
+      timer = null;
+    };
+    beats.add(stopBeat);
     const beat = (): void => {
       timer = null;
       if (released || closed) return;
@@ -193,7 +199,8 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
       release: () => {
         if (released) return;
         released = true;
-        if (timer !== null) clock.clearTimeout(timer);
+        stopBeat();
+        beats.delete(stopBeat);
         for (const lease of held) {
           try {
             lease.release();
@@ -218,6 +225,8 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
     cancelIdle,
     close: () => {
       closed = true;
+      for (const stopBeat of beats) stopBeat();
+      beats.clear();
       for (const { timer } of idle.values()) clock.clearTimeout(timer);
       for (const { timer } of leases.values()) clock.clearTimeout(timer);
       idle.clear();
