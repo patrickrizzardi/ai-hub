@@ -81,10 +81,16 @@ they made in memory (Dragonfly's users) is gone.
 Everything that needs a service goes through it: agent dispatch, the Settings page's Start button,
 the REST start endpoints (per instance and per project, both safe to call twice), the hub tools
 below, and the terminal when it exists. The shared helper `projectRuntimeEnv(project, { consumer })`
-calls `ensureRunning` for everything the project attaches and returns the project's secrets plus
-its resolved service values. The consumer decides what host and port a value resolves to: inside
-the sandbox it is `127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's
-published address. No caller builds its own copy of this logic.
+calls `ensureRunning` for everything the project attaches and returns its resolved service values
+(`server/modules/services/runtimeEnv.ts`); the project's typed secrets come from the secrets store
+beside it. The consumer decides what host and port a value resolves to: inside the sandbox it is
+`127.0.0.1:<sandbox port>`, and for a process in the hub it is the daemon's published address. A
+sandbox port is chosen per launch: each instance gets the port its service usually listens on
+(5432, 3306, 6379) unless an earlier one in the same launch took it, then the lowest free port from
+1024, never the proxy's 3128. It also returns the sandbox's routes, each accepted only when its
+target is the services host and a port in the instance port range, the passwords for the redactor,
+and the leases, which the caller heartbeats and releases. No caller builds its own copy of this
+logic.
 
 A running session holds a lease on its project's services, and an open terminal holds one until it
 closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
@@ -101,12 +107,13 @@ reconcile waits marks nothing.
 ## Attachments, databases and credentials
 
 A project attaches a service version and names one or more databases; the default name is a slug of
-the project name. Attaching creates the user and the databases. The creation is idempotent and is
+the project name (`ai-hub` becomes `ai_hub`). The routes and shapes are in
+`shared/validation/ServiceAttachment.ts`; each refusal the attach dialog shows has its own error code. Attaching creates the user and the databases. The creation is idempotent and is
 checked again on every start, so a wiped volume comes back with empty databases and the project's
 own migrations only create tables. A Postgres user can create databases, because test suites make a
 scratch database per test file; a MySQL user can create databases matching its scratch pattern.
 
-A project's user on an instance is named from the project id, never from a database name, since
+A project's user on an instance is `hub_p<project id>`, named from the project id, never from a database name, since
 provisioning brings an existing user's password up to date and two projects must never reach one
 user. On the shared MySQL instance the database names must not overlap: a scratch grant
 `<database>_*` would otherwise cover another project's databases, and removing it would drop
@@ -139,18 +146,24 @@ three rules:
 
 An attachment's scope is `project` (the default) or `session`, chosen when it is attached and not
 changed afterwards (to change it, attach again and remove the old one). The service and version are
-also fixed. A session-scoped attachment suffixes each database name with the session and drops it
-when the session ends, so parallel agents in one project do not collide.
+also fixed. A session-scoped attachment suffixes each database name with `_s` and twelve hex
+characters of the session id's hash, the same on every launch of that session, and drops it when the
+session ends, so parallel agents in one project do not collide; a name whose suffixed form the
+service would refuse is refused at attach.
 
 Generated credentials are sealed secrets of kind `service`, owned by the attachment, never typed
 and never shown. In Settings > Secrets, a project's environment entry can take its value from a
 service: the owner picks the variable name (`DATABASE_URL`, `DB_PASSWORD`) and which value it
-carries, and the hub looks it up on every launch. The resolved password is registered with the
-redactor like any held value. An attachment cannot be removed while a session that leases it is
+carries, and the hub looks it up on every launch; such a variable is an attachment's extra entry,
+listed read-only beside the typed secrets (GET /api/v1/secrets/service-variables). A variable name is
+unique in a project across typed secrets and every attachment's variables. The resolved password is
+registered with the redactor like any held value. An attachment cannot be removed while a session that leases it is
 running. Removing one drops its databases and its user, after a confirmation that lists the
 databases; an attachment owns its environment variables, so they go with it. The variable names
-default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`, and the
-owner can rename them.
+default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
+(Dragonfly's to `REDIS_URL`, `REDIS_HOST` and `REDIS_PORT`), and the owner can rename them. A
+project's delete removes its attachments first, the same way, and is refused while a session holds
+one.
 
 ## The sandbox's network
 

@@ -181,20 +181,17 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 
 - **What** — (1) A start whose deadline passes during the inspect, create or start still stores
   "It was not healthy after N s" (`start.ts`, `phase` starts as `health`); the test asserts that
-  wording. (2) The idle stop checks `stillDue()`, then waits on a database read before it cancels
-  the timer, so a lease taken in that one round trip is not honoured and the holder's next
-  `ensureRunning` restarts the instance (`instances.ts`, `stopLocked`). (3) `close()` during a start
-  in flight makes `failStart` write `failed` and stop a healthy container; `close()` is wired to
-  nothing but tests today (`reconcile.ts`, `services.ts`). (4) `keeper.generations` keeps one number
-  per instance id ever touched (`keeper.ts`). (5) The deadline can hold the instance lock for about
-  130 s: the call in flight plus the failure path's own bounded calls.
+  wording. (3) `close()` during a start in flight makes `failStart` write `failed` and stop a
+  healthy container; `close()` is wired to nothing but tests today (`reconcile.ts`,
+  `services.ts`). (5) The deadline can hold the instance lock for about 130 s: the call in flight
+  plus the failure path's own bounded calls. (Notes 2 and 4 were fixed with keeper.ts's next edit,
+  the attachments' lease holders.)
 - **Why deferred** — Each is cosmetic, brief, latent or bounded by the number of rows; none loses
   data or leaves a container unmanaged.
-- **Cost later** — (1) a misleading failure reason; (2) a short outage for a lease holder; (3) a
-  wrong `failed` row on shutdown once `close()` is wired; (4) a few bytes per instance; (5) a slow
-  Stop or Wipe behind a stuck start.
+- **Cost later** — (1) a misleading failure reason; (3) a wrong `failed` row on shutdown once
+  `close()` is wired; (5) a slow Stop or Wipe behind a stuck start.
 - **Trigger** — (3) wiring `close()` into the hub's shutdown; (1) and (5) the next edit of
-  `start.ts`; (2) and (4) the next edit of `keeper.ts`.
+  `start.ts` beyond a hook's redaction (phase 3a's edit added only that, and did not take these on).
 
 ## A clone has no size limit
 
@@ -504,25 +501,6 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   in the route (an owner or admin role on the user) and a 403; the module needs no change.
 - **Trigger** — A second user, the auth stub being replaced, or roles being added.
 
-## Deleting a project leaves its service containers
-
-- **What** — Deleting a project deletes its `serviceInstances` rows (migration 73, ON DELETE
-  CASCADE), but its Postgres and Dragonfly containers and their data volumes stay in the services
-  daemon. The hub's start logs them as containers with no instance row and leaves them
-  (`server/modules/services/reconcile.ts`). The cascade also frees the port of a container
-  that is still running: `allocate` can hand that port to a new instance, whose start then fails
-  because the old container still holds it.
-- **Why deferred** — Nothing attaches a service to a project yet: attachments, which own a
-  project's instances and its user and databases on a shared one, are build-order phase 3
-  (`docs/services.md`). Removing a project's instances belongs with detaching, where the hub also
-  drops the project's MySQL user and databases (`deprovision`), and building it before attachments
-  exist would guess their shape.
-- **Cost later** — Each deleted project that had services keeps a stopped container and its volume
-  on the daemon's disk, and the memory of any that were running until the daemon restarts. The fix
-  is a project-delete step that wipes the project's instances and deprovisions it from shared ones
-  before the rows go, plus a reconcile that removes labelled containers with no row.
-- **Trigger** — Phase 3's attachments, or the first project deleted with a service attached.
-
 ## Reconcile runs once, at the hub's start, so two daemon states after it go unseen
 
 - **What** — `server/modules/services/reconcile.ts` judges the rows against the daemon once, when
@@ -588,15 +566,30 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   others. The fix is a helper per client kind in `definition.ts`.
 - **Trigger** — The fourth service.
 
-## The daemon's exec and the instance's admin target have no caller yet
+## An attachment's database cannot be removed on its own
 
-- **What** — `daemon.exec` (`server/modules/services/daemon.ts`) and `Instances.adminTarget`
-  (`instances.ts`) are built and tested but called by nothing in the hub; the attachments are to
-  use them.
-- **Why deferred** — Build-order phase 3 (attachments, docs/services.md) is their caller, and is next.
-- **Cost later** — Code kept for a caller that may not come: delete either if phase 3 does not use
-  it.
-- **Trigger** — Phase 3 lands.
+- **What** — The EditAttachment board shows a remove control on each database of an attachment;
+  PATCH /api/v1/service-attachments/:id adds databases but removes none
+  (`server/modules/services/attachmentEdit.ts`). To drop one database, the owner removes the
+  attachment and attaches again.
+- **Why deferred** — Dropping one database is destructive, needs its own confirmation listing it
+  and its scratch and session copies, and needs a drop that keeps the user, which only session
+  databases use today (`dropDatabases`); phase 3a built the attach, edit and detach the other
+  boards need, and the UI phase decides how that confirmation reads.
+- **Cost later** — A project that named a database it no longer wants keeps it, or loses every
+  other database of the attachment to get rid of it. The fix is a `removeDatabases` field in the
+  patch that refuses the first database (the variables carry it), drops the named ones with
+  `dropDatabases` before the rows go, and answers what it dropped.
+- **Trigger** — Phase 4 builds the EditAttachment board's database list.
+
+## The daemon's exec has no caller yet
+
+- **What** — `daemon.exec` (`server/modules/services/daemon.ts`) is built and tested but called by
+  nothing in the hub. (`Instances.adminTarget`, parked beside it, is now called by the attachments.)
+- **Why deferred** — Phase 3b (the agent launch and the sandbox routes) is the last part of
+  build-order phase 3, and the only one left that might need a command run inside a container.
+- **Cost later** — Code kept for a caller that may not come.
+- **Trigger** — Phase 3b lands: delete `exec` and its tests if it has no caller then.
 
 ## The top bar scrolls sideways on a phone
 
