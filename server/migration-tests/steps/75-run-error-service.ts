@@ -1,4 +1,4 @@
-import { expect } from 'bun:test';
+import { expect, spyOn } from 'bun:test';
 import type { Queries } from '../db';
 import { newAccount, newSession, newUser } from '../seeds';
 import type { Step } from '../step';
@@ -10,6 +10,22 @@ import type { Step } from '../step';
  */
 
 const fixture = { owner: 0, sessionId: '', serviceRun: '' };
+
+// what the down prints, caught from beforeDown to afterDown
+let warned: { lines: Array<string>; restore: () => void } | null = null;
+
+const catchWarnings = (): void => {
+  const lines: Array<string> = [];
+  const spy = spyOn(console, 'warn').mockImplementation((...args: Array<unknown>) => {
+    lines.push(String(args[0]));
+  });
+  warned = {
+    lines,
+    restore: (): void => {
+      spy.mockRestore();
+    },
+  };
+};
 
 const failedRun = async (q: Queries, runId: string, errorKind: string): Promise<string | null> =>
   q.refusal(
@@ -54,11 +70,19 @@ const step: Step = {
        VALUES ($1, $2, $3, now(), now(), 'failed', 'Postgres 17 did not start', 'service', '')`,
       [fixture.serviceRun, fixture.sessionId, fixture.owner],
     );
+    catchWarnings();
   },
 
   // Bug caught: a down that refuses to run over a `service` run, or one that loses the run or its
-  // reason instead of keeping it as `unknown`; the old list not back in force.
+  // reason instead of keeping it as `unknown`; the old list not back in force; a rewrite that does
+  // not say how many runs it changed.
   afterDown: async (db) => {
+    const printed = warned?.lines ?? [];
+    warned?.restore();
+    warned = null;
+    expect(printed).toEqual([
+      "Migration 75 down: if this rollback commits, 1 run of kind 'service' reads 'unknown', each keeping its error text.",
+    ]);
     expect(
       await db.one(`SELECT "outcome", "error", "errorKind" FROM "runs" WHERE "runId" = $1`, [
         fixture.serviceRun,

@@ -1,4 +1,4 @@
-import { expect } from 'bun:test';
+import { expect, spyOn } from 'bun:test';
 import type { Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
@@ -13,14 +13,41 @@ import type { Step } from '../step';
 
 const fixture = { user: 0, project: 0, other: 0, instance: 0, shared: 0, secretBefore: 0 };
 
+// what the down prints, caught from beforeDown to afterDown
+let warned: { lines: Array<string>; restore: () => void } | null = null;
+
+const catchWarnings = (): void => {
+  const lines: Array<string> = [];
+  const spy = spyOn(console, 'warn').mockImplementation((...args: Array<unknown>) => {
+    lines.push(String(args[0]));
+  });
+  warned = {
+    lines,
+    restore: (): void => {
+      spy.mockRestore();
+    },
+  };
+};
+
 const NONCE = Buffer.alloc(12, 1);
 
-const serviceSecret = async (q: Queries, projectId: number | null): Promise<number> =>
+const serviceSecret = async (
+  q: Queries,
+  projectId: number | null,
+  userId = fixture.user,
+): Promise<number> =>
   q.id(
     `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
        "multiline", "projectId", "createdAt", "updatedAt")
      VALUES ($1, 'service', $2, $3, $4, 1, false, $5, now(), now())`,
-    [fixture.user, `svc ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, projectId],
+    [userId, `svc ${crypto.randomUUID()}`, Buffer.alloc(20, 2), NONCE, projectId],
+  );
+
+const newProject = async (q: Queries, userId: number, name: string): Promise<number> =>
+  q.id(
+    `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
+     VALUES ($1, $2, $3, now(), now())`,
+    [userId, name, `/workspaces/${crypto.randomUUID()}`],
   );
 
 const attach = async (q: Queries, fields: Record<string, unknown>): Promise<string | null> => {
@@ -35,7 +62,7 @@ const attach = async (q: Queries, fields: Record<string, unknown>): Promise<stri
     ...fields,
   };
   if (!('secretId' in fields)) {
-    row['secretId'] = await serviceSecret(q, Number(row['projectId']));
+    row['secretId'] = await serviceSecret(q, Number(row['projectId']), Number(row['userId']));
   }
   const names = Object.keys(row);
   return q.refusal(
@@ -81,6 +108,85 @@ const entry = async (
   );
 };
 
+/*
+ * Everything a project can have of the services, committed: its own instance with an attachment, a
+ * database and a variable on it, and an attachment of the shared instance with a database and a
+ * variable that carries it, each with its service secret. Answers the attachments' ids.
+ */
+const graphOf = async (
+  q: Queries,
+  { userId, projectId, port }: { userId: number; projectId: number; port: number },
+): Promise<Array<number>> => {
+  const own = await q.id(
+    `INSERT INTO "serviceInstances" ("service", "version", "projectId", "port", "state")
+     VALUES ('postgres', '18', $1, $2, 'running')`,
+    [projectId, port],
+  );
+  const dbUser = `hub_p${projectId}`;
+  expect(
+    await attach(q, { userId, projectId, instanceId: own, instanceProjectId: projectId, dbUser }),
+  ).toBeNull();
+  const onOwn = await lastAttachment(q);
+  expect(
+    await attach(q, {
+      userId,
+      projectId,
+      dbUser,
+      service: 'mysql',
+      instanceId: fixture.shared,
+      instanceProjectId: 0,
+      version: '9.7',
+    }),
+  ).toBeNull();
+  const onShared = await lastAttachment(q);
+  expect([
+    await database(q, [onOwn, own], 'app', 0),
+    await database(q, [onShared, fixture.shared], `app_p${projectId}`, 0),
+  ]).toEqual([null, null]);
+  const sharedDb = await q.count(
+    `SELECT "id"::int AS "n" FROM "serviceDatabases" WHERE "attachmentId" = $1`,
+    [onShared],
+  );
+  expect([
+    await entry(q, onOwn, { projectId }),
+    await entry(q, onShared, {
+      projectId,
+      envName: 'MY_URL',
+      carries: 'url',
+      databaseId: sharedDb,
+    }),
+  ]).toEqual([null, null]);
+  return [onOwn, onShared];
+};
+
+// What of a graph (graphOf) is left after its project's delete committed, and the shared instance.
+const leftOf = async (
+  q: Queries,
+  projectId: number,
+  attachments: Array<number>,
+): Promise<Array<number>> => [
+  await q.count(`SELECT count(*)::int AS "n" FROM "serviceAttachments" WHERE "projectId" = $1`, [
+    projectId,
+  ]),
+  await q.count(
+    `SELECT count(*)::int AS "n" FROM "serviceDatabases" WHERE "attachmentId" = ANY($1)`,
+    [attachments],
+  ),
+  await q.count(`SELECT count(*)::int AS "n" FROM "serviceEnvEntries" WHERE "projectId" = $1`, [
+    projectId,
+  ]),
+  await q.count(
+    `SELECT count(*)::int AS "n" FROM "secrets" WHERE "projectId" = $1 AND "kind" = 'service'`,
+    [projectId],
+  ),
+  await q.count(`SELECT count(*)::int AS "n" FROM "serviceInstances" WHERE "projectId" = $1`, [
+    projectId,
+  ]),
+  await q.count(`SELECT count(*)::int AS "n" FROM "serviceInstances" WHERE "id" = $1`, [
+    fixture.shared,
+  ]),
+];
+
 const step: Step = {
   declares: {
     constraints: {
@@ -92,14 +198,8 @@ const step: Step = {
 
   seed: async (db) => {
     fixture.user = await newUser(db, 'owner');
-    const project = async (name: string): Promise<number> =>
-      db.id(
-        `INSERT INTO "projects" ("userId", "name", "workspacePath", "createdAt", "updatedAt")
-         VALUES ($1, $2, $3, now(), now())`,
-        [fixture.user, name, `/workspaces/${crypto.randomUUID()}`],
-      );
-    fixture.project = await project('Shop');
-    fixture.other = await project('Blog');
+    fixture.project = await newProject(db, fixture.user, 'Shop');
+    fixture.other = await newProject(db, fixture.user, 'Blog');
     fixture.secretBefore = await db.id(
       `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
          "multiline", "projectId", "envName", "createdAt", "updatedAt")
@@ -162,6 +262,32 @@ const step: Step = {
       );
       expect(await attach(q, {})).toBeNull();
       const first = await lastAttachment(q);
+      // each with one fault only: a shared-instance key (0) on a project's own instance, the round-1
+      // mismatch in its other form; a password key that names the project kind, at a project secret
+      // of the same project that the key would otherwise match
+      const typed = await q.id(
+        `INSERT INTO "secrets" ("userId", "kind", "name", "ciphertext", "nonce", "keyVersion",
+           "multiline", "projectId", "envName", "createdAt", "updatedAt")
+         VALUES ($1, 'project', 'Typed', $2, $3, 1, false, $4, 'TYPED_X', now(), now())`,
+        [fixture.user, Buffer.alloc(20, 3), NONCE, fixture.other],
+      );
+      expect([
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          instanceProjectId: 0,
+        }),
+        await attach(q, {
+          projectId: fixture.other,
+          dbUser: `hub_p${fixture.other}`,
+          service: 'mysql',
+          instanceId: fixture.shared,
+          instanceProjectId: 0,
+          version: '9.7',
+          secretId: typed,
+          secretKind: 'project',
+        }),
+      ]).toEqual(['serviceAttachments_instance_fkey', 'serviceAttachments_secretKind_check']);
       expect([
         await attach(q, { version: '17' }),
         await attach(q, {
@@ -327,6 +453,20 @@ const step: Step = {
         ),
       ).toBe(0);
     });
+    // the deferred keys exist for a project's delete, which cascades to the attachments, their
+    // secrets and the project's own instance as separate steps: proven at a real commit, for the
+    // project's delete and for its owner's, which reaches the project through projects' own key
+    const doomed = await newProject(db, fixture.user, 'Doomed');
+    const doomedGraph = await graphOf(db, { userId: fixture.user, projectId: doomed, port: 21010 });
+    await db.rows(`DELETE FROM "projects" WHERE "id" = $1`, [doomed]);
+    const leaving = await newUser(db, 'leaving');
+    const theirs = await newProject(db, leaving, 'Theirs');
+    const theirGraph = await graphOf(db, { userId: leaving, projectId: theirs, port: 21011 });
+    await db.rows(`DELETE FROM "users" WHERE "id" = $1`, [leaving]);
+    expect([await leftOf(db, doomed, doomedGraph), await leftOf(db, theirs, theirGraph)]).toEqual([
+      [0, 0, 0, 0, 0, 1],
+      [0, 0, 0, 0, 0, 1],
+    ]);
     // a row for the down to refuse over
     expect(await attach(db, {})).toBeNull();
     // the deferred keys as production runs them, at commit: its password's delete and its
@@ -362,11 +502,19 @@ const step: Step = {
        VALUES ($1, 1, 'service', 'deleted', 'gone')`,
       [fixture.user],
     );
+    catchWarnings();
   },
 
   // Bug caught: a rollback that leaves a table behind, keeps a change log line of the kind the older
-  // code cannot read, or leaves the kind checks wide.
+  // code cannot read, or leaves the kind checks wide; one that deletes change log lines without
+  // saying how many.
   afterDown: async (db) => {
+    const printed = warned?.lines ?? [];
+    warned?.restore();
+    warned = null;
+    expect(printed).toEqual([
+      "Migration 74 down: if this rollback commits, 1 change log line of kind 'service' is gone.",
+    ]);
     expect(
       await db.rows(
         `SELECT to_regclass('"serviceAttachments"') AS "a", to_regclass('"serviceDatabases"') AS "b",
