@@ -47,24 +47,47 @@ export const passwordOf = async (ctx: AttachmentCtx, loaded: Loaded): Promise<st
   }
 };
 
-// Stores the attachment's failure (null: it was made) when it changed, and pushes its view.
+/*
+ * Stores the attachment's failure (null: it was made) when it changed, and pushes its view. Never
+ * throws: a database error here is logged, and the start the hook runs in goes on for the other
+ * attachments (the row keeps its last outcome until the next try).
+ */
 const recordFailure = async (
   ctx: AttachmentCtx,
   loaded: Loaded,
   failure: string | null,
 ): Promise<void> => {
   if (loaded.attachment.failure === failure) return;
-  await ServiceAttachment.update(
-    { failure },
-    { where: { id: loaded.attachment.id }, silent: true },
-  );
-  await publishViews(ctx, await loadAll({ id: loaded.attachment.id }));
+  try {
+    await ServiceAttachment.update(
+      { failure },
+      { where: { id: loaded.attachment.id }, silent: true },
+    );
+    await publishViews(ctx, await loadAll({ id: loaded.attachment.id }));
+  } catch (error) {
+    console.error(
+      `Recording service attachment ${loaded.attachment.id}'s provisioning outcome failed: ${reasonOf(error)}`,
+    );
+  }
+};
+
+// The attachment with its rows, read under its lock, or a reason it could not be read (logged).
+const reload = async (attachmentId: number): Promise<Loaded | null | string> => {
+  try {
+    const [loaded] = await loadAll({ id: attachmentId });
+    return loaded ?? null;
+  } catch (error) {
+    const reason = `its rows could not be read: ${reasonOf(error)}`;
+    console.error(`Service attachment ${attachmentId} could not be provisioned: ${reason}`);
+    return reason;
+  }
 };
 
 /*
  * Makes one attachment's user and databases on its running instance; returns null when they were
  * made, or the scrubbed reason they were not, which is stored on the row either way. `redact` takes
  * the password before any statement holds it (a start's redactor). Under the attachment's lock.
+ * Never throws, so one attachment's database error does not fail a shared server's start.
  */
 export const provisionAttachment = async (
   ctx: AttachmentCtx,
@@ -76,8 +99,8 @@ export const provisionAttachment = async (
 ): Promise<string | null> =>
   ctx.withAttachment(attachmentId, async () => {
     // read under the lock: a detach that finished meanwhile left no row
-    const [loaded] = await loadAll({ id: attachmentId });
-    if (loaded === undefined) return null;
+    const loaded = await reload(attachmentId);
+    if (loaded === null || typeof loaded === 'string') return loaded;
     const { attachment, databases } = loaded;
     const definition = ctx.registry.get(attachment.service);
     let password: string | null = null;
