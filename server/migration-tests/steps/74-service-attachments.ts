@@ -47,8 +47,7 @@ const lastAttachment = async (q: Queries): Promise<number> =>
 
 const database = async (
   q: Queries,
-  attachmentId: number,
-  instanceId: number,
+  [attachmentId, instanceId]: [number, number],
   name: string,
   position: number,
 ): Promise<string | null> =>
@@ -190,13 +189,13 @@ const step: Step = {
       ).toBeNull();
       const sharedTwo = await lastAttachment(q);
       expect([
-        await database(q, first, fixture.instance, 'shop', 0),
-        await database(q, sharedOne, fixture.shared, 'shop', 0),
-        await database(q, sharedTwo, fixture.shared, 'shop', 0),
-        await database(q, first, fixture.instance, 'shop', 1),
-        await database(q, first, fixture.instance, 'shop_test', 0),
-        await database(q, first, fixture.instance, 'Shop-Test', 1),
-        await database(q, first, fixture.shared, 'elsewhere', 2),
+        await database(q, [first, fixture.instance], 'shop', 0),
+        await database(q, [sharedOne, fixture.shared], 'shop', 0),
+        await database(q, [sharedTwo, fixture.shared], 'shop', 0),
+        await database(q, [first, fixture.instance], 'shop', 1),
+        await database(q, [first, fixture.instance], 'shop_test', 0),
+        await database(q, [first, fixture.instance], 'Shop-Test', 1),
+        await database(q, [first, fixture.shared], 'elsewhere', 2),
       ]).toEqual([
         null,
         null,
@@ -237,8 +236,11 @@ const step: Step = {
       ]);
       // an attachment's password cannot be deleted from under it, nor its instance
       expect(
-        await q.refusal(`DELETE FROM "secrets" WHERE "id" = (
-           SELECT "secretId" FROM "serviceAttachments" WHERE "id" = $1)`, [first]),
+        await q.refusal(
+          `DELETE FROM "secrets" WHERE "id" = (
+           SELECT "secretId" FROM "serviceAttachments" WHERE "id" = $1)`,
+          [first],
+        ),
       ).toBe('serviceAttachments_secret_fkey');
       expect(
         await q.refusal(`DELETE FROM "serviceInstances" WHERE "id" = $1`, [fixture.shared]),
