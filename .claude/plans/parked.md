@@ -635,6 +635,72 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 - **Trigger** — Any lease-expiry event observed in a log (`had expired; taking it again`), or a
   change that hands a port out again without a removal.
 
+## An edit, a shared detach and an attach start a cold instance under the project's lock
+
+- **What** — Adding databases to an attachment (`server/modules/services/attachmentEdit.ts
+provisionAdded`), detaching from a shared instance (`attachments.ts`), and the attach's second
+  `ensureRunning` inside `provisionAndWrite` start the instance while they hold the project's lock
+  (and the instance's). A cold start takes up to 60 s plus an image pull, and every launch of that
+  project waits for the same lock to take its leases.
+- **Why deferred** — It is a stall, never a deadlock: the start hook takes only attachment locks,
+  which nothing holds while waiting for a start (attachmentRows.ts AttachmentCtx), and a launch's
+  Stop now ends its wait for the lock at once. Moving the starts out from under the lock means
+  re-planning each operation after the start, as the attach's first start already does, which is a
+  restructuring of three paths with no observed stall to measure it against.
+- **Cost later** — An owner who edits or detaches while the instance is stopped holds that
+  project's turns for up to a minute (longer with a pull), each showing as starting.
+- **Trigger** — The first observed stall of a launch behind one of these, or the next restructuring
+  of the locks in `attachments.ts` or `attachmentEdit.ts`.
+
+## A detach whose admin connection times out can report its databases kept while MySQL drops them
+
+- **What** — Every admin connection has a 30 s deadline (`definition.ts adminDeadline`). When it
+  fires during a detach's `DROP DATABASE` on MySQL (`definitions/mysql.ts dropOwn`), the hub closes
+  its client, but the server does not kill a statement already running: the drop can finish after
+  the hub has answered that the detach failed and kept the attachment, leaving it with some or all of
+  its databases gone.
+- **Why deferred** — A retry of the detach recovers (every drop is `IF EXISTS`), and if the owner
+  keeps the attachment instead, the next start's provisioning makes the missing databases again,
+  empty. Killing the statement needs a second admin connection that finds and `KILL QUERY`s the
+  first one's thread, which nothing has measured the need for; the spike saw drops in milliseconds.
+- **Cost later** — An attachment that reads as kept while its data is gone, until the owner retries
+  or the next start re-creates the databases empty.
+- **Trigger** — Any observed half-detach (a detach failing on its deadline while its databases
+  disappear), or a drop measured over 10 s.
+
+## A failed attach can remove the shared instance another attach has just found
+
+- **What** — An attach finds or makes its instance (`attachments.ts attachWith`, `findOrCreate`) and
+  only then takes its lease (`holdLeases`). In that gap, another attach of the same new shared
+  instance that failed runs `removeUnused`, which sees no attachment and no lease and removes the
+  instance; the first attach then fails with "No service instance N".
+- **Why deferred** — Nothing leaks and nothing is lost: the first attach fails cleanly and a retry
+  makes the instance again. It needs two attaches of a version nobody attached yet, one failing,
+  inside a gap of one database round trip. Closing it means taking the lease inside `findOrCreate`'s
+  transaction or having `removeUnused` take the instance's lock before the count, which changes
+  `removeUnused`'s contract.
+- **Cost later** — A rare spurious attach failure the owner retries.
+- **Trigger** — The next change to `removeUnused` or to how an attach takes its lease.
+
+## An edit's crash window leaves a live user granted a database with no row
+
+- **What** — Adding a database to a MySQL attachment (`attachmentEdit.ts provisionAdded`) makes it
+  and grants it (and its `\_%` scratch pattern) before the rows are written. A hub crash between the
+  two leaves the database granted to the project's live user with no row. Its agent can drop it, and
+  then another project's attach of a name the scratch pattern reaches (`x_y` under `x\_%`) is
+  accepted, and the first project's password reaches it. An attach no longer has this window for an
+  orphan user, since it revokes an existing user's grants first (`ProjectGrant.startOver`).
+- **Why deferred** — It needs a process crash inside one edit's few milliseconds between provision
+  and rows, then an agent that drops the database and another project attaching a name under it. The
+  full fix is to refuse a new name any other user's grant reaches, which reads the server's whole
+  grant table (`mysql.db`) per attach and changes the definition contract (`granteesOf` to a grant
+  listing), or to write an edit's rows before its provision, which changes its all-or-nothing order.
+- **Cost later** — After that crash, one project's agent can read and write a database another
+  project attaches later under the stale pattern.
+- **Trigger** — A second user on one hub (see "Auth is a stub"), any observed hub crash during an
+  edit, or the next change to how an attach checks names on the server (`attachmentPlan.ts
+refuseOnServer`).
+
 ## An acceptance check gets no services, and a consultant gets them read-write
 
 - **What** — Two launches with a project's environment that differ from a session's turn

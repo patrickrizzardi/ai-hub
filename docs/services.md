@@ -45,7 +45,9 @@ isolation:
 - `instance-per-project` (Postgres, Dragonfly): each project gets its own container, so no project
   can see another's databases and a flush or a drop affects only that project.
 - `shared-instance` (MySQL): one container per version, and a user per project whose grants cover
-  only that project's databases and its scratch databases named `<database>_*`.
+  only that project's databases and its scratch databases named `<database>_*`. The oldest MySQL
+  it works with is 5.7.6 (`CREATE USER IF NOT EXISTS`); an admin statement's own time limit
+  (`max_execution_time`, from 5.7.8) is set only on a server that has it.
 
 Settings > Services is global. Each catalog row has an on or off switch and a list of allowed
 versions. A version is a tag of the official image repository, chosen by the owner; no other
@@ -100,9 +102,12 @@ secrets (a name both hold is a bug, since attaching refuses it, and fails the tu
 routes to the sandbox, adds the passwords and every value holding one (a URL, scrubbed whole under
 its own name) to the turn's redactor, has the leases beaten every 30 seconds against their 90-second
 life, and releases them when the turn ends, however it ends. Stop while the turn waits for its
-services to start ends the wait at once: the leases go, the turn is recorded as stopped (not as an
-error), and the start goes on for anyone else waiting on it, arming the idle timer when it finishes
-with no lease. A variable whose name is reserved now (a name a later reserved list took) is left out
+services (for the project's lock, a start, a broken attachment's retry, a session's copies) ends the
+wait at once: the leases go, the turn is recorded as stopped (not as an error), and a start goes on
+for anyone else waiting on it, arming the idle timer when it finishes with no lease. The agent never
+saw that turn, so nothing of it is lost: its first message and anything sent while it waited are
+handed back as undelivered, so an interrupt starts the next turn with them, in order, and with no
+note that a step was cut short. A variable whose name is reserved now (a name a later reserved list took) is left out
 of the launch and logged, as a typed secret's is. A hub-run CLI with no project (the
 relevance picker, the token check and meter) and an acceptance check (no network, a fixed
 environment) get no services.
@@ -155,7 +160,11 @@ three rules:
   what a deleted project leaves behind, and provisioning over it would hand its data to the new
   project. The one exception is the project's own: a database whose only grantee is this project's
   own user (`hub_p<id>`) is what a crash between an attach's provisioning and its rows left, and the
-  project's next attach takes it back.
+  project's next attach takes it back when the new attachment will own it (one of its names, or a
+  scratch database of one); one the new names only reach (an orphan `shop` beside a new
+  `shop_test`) stays a leftover. Attaching also revokes whatever an existing project user was
+  granted before (the orphan's grants, its scratch pattern among them), so an old grant never comes
+  back to life with the new password and reaches a name another project attaches later.
 - **One attachment's failure is its own.** The hook provisions each attachment on its own. One whose
   password will not open with the hub's key, or whose user the service refuses, is recorded on the
   attachment (`failure`, scrubbed, shown with it and logged), and the start goes on: the instance
