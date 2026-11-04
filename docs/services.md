@@ -74,7 +74,8 @@ A start whose 60 seconds run out makes no daemon call after the one in flight, a
 recorded and its container stopped once that call has answered, so the stop is the start's last
 word to the daemon and nothing it began is left running. Concurrent callers share one
 start, guarded by a lock per instance. A failed start throws an error that carries the log lines,
-and the agent's turn does not run without its database. A container that restarted without the
+and the agent's turn does not run without its database: the turn fails with the run error kind
+`service`, its reason and as many of the last log lines as fit in 1,000 characters. A container that restarted without the
 hub (a daemon restart, its restart policy) runs its start hooks again on the next call, since what
 they made in memory (Dragonfly's users) is gone.
 
@@ -90,7 +91,14 @@ sandbox port is chosen per launch: each instance gets the port its service usual
 1024, never the proxy's 3128. It also returns the sandbox's routes, each accepted only when its
 target is the services host and a port in the instance port range, the passwords for the redactor,
 and the leases, which the caller heartbeats and releases. No caller builds its own copy of this
-logic.
+logic. An agent's turn calls it as it starts, only when the project attaches something (a project
+with none launches as it did before services), puts the variables beside the project's typed
+secrets (a name both hold is a bug, since attaching refuses it, and fails the turn), hands the
+routes to the sandbox, adds the passwords and every value holding one (a URL, scrubbed whole under
+its own name) to the turn's redactor, beats the leases every 30 seconds against their 90-second
+life, and releases them when the turn ends, however it ends. A hub-run CLI with no project (the
+relevance picker, the token check and meter) and an acceptance check (no network, a fixed
+environment) get no services.
 
 A running session holds a lease on its project's services, and an open terminal holds one until it
 closes. A lease that misses its heartbeats expires. When the last lease on an instance ends, an idle
@@ -147,9 +155,13 @@ three rules:
 An attachment's scope is `project` (the default) or `session`, chosen when it is attached and not
 changed afterwards (to change it, attach again and remove the old one). The service and version are
 also fixed. A session-scoped attachment suffixes each database name with `_s` and twelve hex
-characters of the session id's hash, the same on every launch of that session, and drops it when the
-session ends, so parallel agents in one project do not collide; a name whose suffixed form the
-service would refuse is refused at attach.
+characters of the session id's hash, the same on every launch of that session, so parallel agents in
+one project do not collide; a name whose suffixed form the service would refuse is refused at
+attach. A session keeps its copies between turns. Sessions are never deleted, so a session's copies
+end when it is retired or moves to another project: every launch of the project drops, on each
+running instance, the copies whose session is neither the project's (and not retired) nor holding
+a lease there now. A crash or a service that was down between the end and that launch loses
+nothing but time, and removing the attachment drops every copy with it.
 
 Generated credentials are sealed secrets of kind `service`, owned by the attachment, never typed
 and never shown. In Settings > Secrets, a project's environment entry can take its value from a
@@ -157,7 +169,7 @@ service: the owner picks the variable name (`DATABASE_URL`, `DB_PASSWORD`) and w
 carries, and the hub looks it up on every launch; such a variable is an attachment's extra entry,
 listed read-only beside the typed secrets (GET /api/v1/secrets/service-variables). A variable name is
 unique in a project across typed secrets and every attachment's variables. The resolved password is
-registered with the redactor like any held value. An attachment cannot be removed while a session that leases it is
+registered with the redactor like any held value, under its variable's name. An attachment cannot be removed while a session that leases it is
 running. Removing one drops its databases and its user, after a confirmation that lists the
 databases; an attachment owns its environment variables, so they go with it. The variable names
 default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`

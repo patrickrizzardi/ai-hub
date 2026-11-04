@@ -582,14 +582,28 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
   `dropDatabases` before the rows go, and answers what it dropped.
 - **Trigger** — Phase 4 builds the EditAttachment board's database list.
 
-## The daemon's exec has no caller yet
+## An acceptance check gets no services, and a consultant gets them read-write
 
-- **What** — `daemon.exec` (`server/modules/services/daemon.ts`) is built and tested but called by
-  nothing in the hub. (`Instances.adminTarget`, parked beside it, is now called by the attachments.)
-- **Why deferred** — Phase 3b (the agent launch and the sandbox routes) is the last part of
-  build-order phase 3, and the only one left that might need a command run inside a container.
-- **Cost later** — Code kept for a caller that may not come.
-- **Trigger** — Phase 3b lands: delete `exec` and its tests if it has no caller then.
+- **What** — Two launches with a project's environment that differ from a session's turn
+  (`server/modules/claude/turnAccess.ts turnServices`, the one caller of `projectRuntimeEnv` for the
+  sandbox). (1) An acceptance check (`server/modules/checks/run.ts`) runs with no network and an
+  environment of PATH, HOME and LANG, so a check whose command runs a test suite against the
+  project's database fails to connect. (2) A consultant's session (`sessions/runOptions.ts`,
+  `readOnlyProject`) mounts the project read-only but gets the project's services like any session
+  of it, with the project's own database user, which can write.
+- **Why deferred** — (1) A check is a proof of the tree alone by design; giving it services means
+  a lease and routes per check run and a decision on which database it may touch (the project's, or
+  a scratch copy), which no plan has made. (2) Each project has one user per instance; a read-only
+  grant is a second user per project and instance, with its own provisioning, which nothing asks
+  for yet, and a consultant already gets the project's typed secrets the same way.
+- **Cost later** — (1) A card whose acceptance check needs the database cannot be checked by the
+  hub; the fix is a `services` route set on the check's sandbox from a `projectRuntimeEnv` of its
+  own, with a session-scoped copy so a check never writes the project's data. (2) A consultant's
+  command can change the project's dev data; the fix is a read-only user per attachment, provisioned
+  beside the project's, and `turnServices` choosing it for a read-only launch.
+- **Trigger** — (1) The first acceptance check written to run a suite that needs the project's
+  database; (2) a consultant changing a project's data, or a read-only grant built for any other
+  reason.
 
 ## The top bar scrolls sideways on a phone
 
