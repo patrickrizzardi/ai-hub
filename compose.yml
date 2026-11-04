@@ -18,6 +18,16 @@ services:
       # sessions' git worktrees and the hub-owned repositories they check out of
       # (server/modules/worktrees/paths.ts), apart from the workspaces and the hub's tree
       - worktrees_data:/worktrees
+      # the services daemon's API socket (services-host below; server/modules/services/daemon.ts).
+      # Never bound into an agent's sandbox: whoever holds it controls every project's services
+      - services_sock:/services-sock
+    # the group the services daemon's socket belongs to (services-host/namespace-start.sh)
+    group_add:
+      - '2000'
+    # default: postgres, dragonfly and the client; services: the services daemon's published ports
+    networks:
+      - default
+      - services
     working_dir: /app
     command: bun start
     # GET /api/v1/health answers 200 only while the hub is up and its database answers; it needs no
@@ -70,6 +80,13 @@ services:
       HUB_WORKTREE_IDLE_DAYS: '${HUB_WORKTREE_IDLE_DAYS:-}'
       # where sessions' git worktrees live (server/modules/worktrees/paths.ts); the volume above
       WORKTREES_ROOT: '/worktrees'
+      # the services daemon (server/modules/services/): its API socket, and the host name its
+      # published ports answer on
+      SERVICES_SOCKET: '/services-sock/docker.sock'
+      SERVICES_HOST: 'services-host'
+      # minutes an instance with no lease runs before the hub stops it, when none is stored
+      # (PATCH /api/v1/settings serviceIdleMinutes); unset means 30
+      HUB_SERVICE_IDLE_MINUTES: '${HUB_SERVICE_IDLE_MINUTES:-}'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace
     # and mount syscalls, Docker's AppArmor profile blocks bwrap's mounts, and the default /proc
@@ -126,7 +143,61 @@ services:
       - postgres_data:/var/lib/postgresql/data
     shm_size: 128mb
 
+  # A rootless Docker daemon of the hub's own for project services: the databases and caches the
+  # agents' projects use (docs/services.md, services-host/Dockerfile). The host's Docker socket is
+  # never mounted anywhere. The hub reaches this daemon's API over a unix socket in services_sock,
+  # and the services it starts through the ports the daemon publishes on this container
+  # (services-host:<port>), on the services network only.
+  services-host:
+    build:
+      context: ./services-host
+    image: ai-hub-services-host
+    restart: unless-stopped
+    volumes:
+      - services_sock:/sock
+      # images, containers and every service's data volume
+      - services_data:/home/rootless/.local/share/docker
+    # The least privilege that starts rootless dockerd here; each line was removed in turn and the
+    # daemon failed without it (.claude/spikes/services-daemon-findings.md, exit question 1). The
+    # container is not privileged and adds no capability:
+    #  - seccomp: seccomp-services.json is ../seccomp.json (Docker's default plus the namespace and
+    #    mount calls rootlesskit needs) plus keyctl, add_key and request_key, which the nested runc
+    #    needs for each container's session keyring
+    #  - apparmor=unconfined: docker-default refuses mount, and unconfined lets the host's
+    #    `rootlesskit` profile attach to /usr/bin/rootlesskit (Dockerfile)
+    #  - systempaths=unconfined: with Docker's masked /proc paths the kernel refuses the nested runc
+    #    a fresh proc mount for each service container. It also leaves /proc/sys writable to uid 0,
+    #    so nothing here may run as uid 0: no setuid binary is left, and never `exec -u 0` into it
+    #  - /dev/net/tun: slirp4netns gives the daemon's network namespace its uplink
+    # no-new-privileges cannot be set: newuidmap needs its file capabilities.
+    security_opt:
+      - seccomp=./services-host/seccomp-services.json
+      - apparmor=unconfined
+      - systempaths=unconfined
+    devices:
+      - /dev/net/tun
+    # reaps the shims dockerd leaves (docker-library/docker#318)
+    init: true
+    # Rootless dockerd without systemd has no cgroups, so a per-container --memory is discarded:
+    # each service is sized through its own flags (server/modules/services/definitions/), and this
+    # cap on the whole daemon is the only enforced memory limit, with no swap on top of it.
+    mem_limit: '${SERVICES_HOST_MEMORY:-3g}'
+    memswap_limit: '${SERVICES_HOST_MEMORY:-3g}'
+    pids_limit: 4096
+    # Stopping this container stops dockerd, which stops each service container with its own grace
+    # first; Docker's default 10 s would kill the databases mid-shutdown.
+    stop_grace_period: 60s
+    networks:
+      - services
+
+networks:
+  default:
+  # the hub and the services daemon only. Not internal: the daemon pulls its images through it.
+  services:
+
 volumes:
   postgres_data:
   projects_data:
   worktrees_data:
+  services_sock:
+  services_data:

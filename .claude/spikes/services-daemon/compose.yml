@@ -3,6 +3,9 @@
 # from the worktree root. `services-host` is the candidate block; `hub` stands in for the compose
 # `server` service (the real ai-hub image, uid 1000), `outsider` is a plain container on the hub's
 # default network, and `neighbour` is a plain container on the services network.
+# The Dockerfile and seccomp-services.json it built from now live, changed, in services-host/ (the
+# findings file quotes the Dockerfile that ran), so this stack is the record of the run and no
+# longer builds as it stands.
 name: spike-svc
 
 services:

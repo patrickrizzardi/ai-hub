@@ -26,6 +26,13 @@
     "acked", // a send the hub answered with its `sent` ack (sessions socket)
     "acks",
     "bwrap", // bubblewrap's binary name (confine.ts, compose.yml)
+    "dind", // the services daemon and its image, docker:dind-rootless (services-host/, compose.yml)
+    "fusermount",
+    "keyctl",
+    "netns",
+    "overlayfs",
+    "slirp",
+    "userns",
     "unpushed", // a worktree's commits not on GitHub yet (server/modules/worktrees/)
     "aufs", // Linux filesystem type names in /proc/self/mountinfo (usageRecompute.ts backup location check)
     "devpts",
@@ -125,9 +132,10 @@
   // overrides - settings that apply to matching files only
   "overrides": [
     {
-      // seccomp.json is Docker's default syscall profile plus the calls bubblewrap needs, so it
-      // is mostly Linux syscall and capability names. They count as words in this file only.
-      "filename": "**/seccomp.json",
+      // seccomp.json is Docker's default syscall profile plus the calls bubblewrap needs, and
+      // services-host/seccomp-services.json is the same plus the keyring calls, so they are mostly
+      // Linux syscall and capability names. They count as words in these files only.
+      "filename": "**/seccomp{,-services}.json",
       "words": [
         "creat",
         "dcookie",

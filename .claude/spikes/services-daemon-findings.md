@@ -3,7 +3,8 @@
 For the conductor designing the Services feature. It answers whether the hub can run per-project
 Postgres, MySQL and Dragonfly containers through a Docker daemon of its own, without the host's
 socket. Every answer below comes from a run on this host on 2026-11-04. The files that ran are in
-`.claude/spikes/services-daemon/`.
+`.claude/spikes/services-daemon/`, except its Dockerfile (quoted in full under Recommendation) and
+`seccomp-services.json`, which moved to `services-host/` when the feature was built from them.
 
 **Verdict: it works, with three costs.** A rootless `docker:dind-rootless` daemon runs as a compose
 service with no `privileged`, no added capabilities and no host change. Each image needs one
