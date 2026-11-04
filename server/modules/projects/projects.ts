@@ -148,20 +148,26 @@ const gitToken = async (userId: number): Promise<string> => {
   }
 };
 
-// The project's hub repository, made if it is not there yet, and its workspace checked out of it:
-// fetched from GitHub with `token`, or, with none, given its first commit. Not under the project's
-// lock, which a delete takes: nothing else runs git on a project before it is 'ready' (no session
-// launches in it, so no worktree, reconcile or refresh reaches it), and a delete must not wait
-// for a clone that can take minutes (finishClone cleans up after one that lost its row).
+/*
+ * The project's hub repository, made if it is not there yet, and its workspace checked out of it:
+ * fetched from GitHub with `token`, or, with none, given its first commit. A clone runs it without
+ * the project's lock, which a delete takes: nothing else runs git on a project while it is
+ * 'cloning' (no session launches in it, and the refreshes and the reconcile pass read 'ready' ones
+ * only), and a delete must not wait for a clone that can take minutes (finishClone cleans up after
+ * one that lost its row). A project with no GitHub address is 'ready' from its insert, so its
+ * caller holds the lock around this.
+ */
 const makeCheckout = async (project: Project, token: string | null): Promise<void> => {
   const repoDir = repoPath(project.id);
+  const folder = project.workspacePath;
+  if (folder === null) throw new Error(`Project ${project.id} has no workspace to check out into`);
   await mkdir(reposRoot(), { recursive: true });
   await mkdir(projectsRoot(), { recursive: true });
   await repoGit.ensureRepo(repoDir);
   const view = repoProjectFrom(project);
   if (view.github === null) {
     await repoGit.commitFolder(repoDir, {
-      folder: project.workspacePath ?? '',
+      folder,
       branch: 'main',
       by: HUB_IDENTITY,
       message: 'Start the project',
@@ -221,7 +227,8 @@ export const saveProject = async (userId: number, input: unknown): Promise<Proje
       workspacePath,
       hubCheckout: true,
     });
-    await makeCheckout(project, null);
+    const made = project;
+    await withProjectLock(made.id, async () => makeCheckout(made, null));
     return project;
   } catch (error) {
     if (project !== null) {
@@ -294,11 +301,12 @@ export const updateProject = async (
 
 /*
  * Before a project goes: its live worktrees (worktrees/), whose rows the delete cascades and whose
- * folders and hub repository the reconcile sweep then removes. One holding work GitHub lacks
- * refuses the delete, each named with what it holds; clean ones are removed first, through the
+ * folders and hub repository the reconcile sweep then removes. One holding work kept nowhere else
+ * (not on GitHub, or not merged into its base in a project with no GitHub repository) refuses the
+ * delete, each named with what it holds; clean ones are removed first, through the
  * worktrees' own removal (which fetches and checks again under the project's lock).
  */
-const clearWorktrees = async (userId: number, id: number): Promise<void> => {
+const clearWorktrees = async (userId: number, id: number, onGithub: boolean): Promise<void> => {
   const live = await Worktree.findAll({
     where: { userId, projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
   });
@@ -310,7 +318,9 @@ const clearWorktrees = async (userId: number, id: number): Promise<void> => {
   }
   if (holding.length > 0) {
     throw new LibraryError(
-      `This project's worktrees hold work that is not on GitHub: ${holding.join('; ')}. Push it, or remove those worktrees, then delete the project.`,
+      onGithub
+        ? `This project's worktrees hold work that is not on GitHub: ${holding.join('; ')}. Push it, or remove those worktrees, then delete the project.`
+        : `This project's worktrees hold work not merged into their base: ${holding.join('; ')}. Deleting a project with no GitHub repository removes its hub repository with every branch, so keep what matters elsewhere, remove those worktrees, then delete the project.`,
       'conflict',
     );
   }
@@ -325,8 +335,8 @@ const clearWorktrees = async (userId: number, id: number): Promise<void> => {
 };
 
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
-  await findProject(userId, id);
-  await clearWorktrees(userId, id);
+  const found = await findProject(userId, id);
+  await clearWorktrees(userId, id, found.githubUrl !== null);
   // Under the project's lock, which a worktree's create holds from before its row is made until it
   // is done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted
   // here and refuses the delete, rather than losing its row to the cascade while its folder stays.

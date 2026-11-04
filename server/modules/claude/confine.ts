@@ -6,6 +6,7 @@ import { Writable } from 'node:stream';
 import type { SpawnOptions, SpawnedProcess } from '@anthropic-ai/claude-agent-sdk';
 import { baseEnv, configEnv, run } from '../git/git';
 import type { GitResult } from '../git/git';
+import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
 import { NO_REDACTION } from '../secrets/redact';
@@ -308,9 +309,10 @@ const CONFINED_GIT_CAP = 16 * 1024 * 1024;
  * the conversion, projects/convert.ts), inside bubblewrap with no network at all: the system
  * folders read-only, `readable` read-only and `writable` read-write at their own paths, a fresh
  * /tmp as HOME, and nothing else, so whatever that repository's config, hooks or files make git do
- * reaches only those paths. It runs with no system or global config, with hooks, fsmonitor and ssh
- * off at command-line rank, and with the file transport alone, for a push into a repository the hub
- * made. The answer is git.ts run's: exit code, stdout up to 16 MiB, stderr.
+ * reaches only those paths. It runs with no system or global config, with every setting the hub's
+ * own git runs with (repoGitRun.ts HARDENED: hooks, fsmonitor, ssh, filters' helpers, pagers and
+ * editors off) at command-line rank, and with the file transport alone, for a push into a
+ * repository the hub made. The answer is git.ts run's: exit code, stdout up to 16 MiB, stderr.
  */
 export const confinedGit = async ({
   args,
@@ -348,15 +350,10 @@ export const confinedGit = async ({
         HOME: '/tmp',
         GIT_OPTIONAL_LOCKS: '0',
         ...configEnv([
-          ['core.hooksPath', '/dev/null'],
-          ['core.fsmonitor', 'false'],
-          ['core.sshCommand', 'false'],
-          ['core.untrackedCache', 'false'],
-          ['credential.helper', ''],
+          ...HARDENED,
           ['protocol.allow', 'never'],
           ['protocol.file.allow', 'always'],
           ['safe.directory', '*'],
-          ['gc.auto', '0'],
         ]),
       },
       timeoutMs: CONFINED_GIT_TIMEOUT_MS,

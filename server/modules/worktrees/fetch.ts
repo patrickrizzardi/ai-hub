@@ -66,28 +66,32 @@ export const fetchProject = async (
   withProjectLock(projectId, async () => fetchHeld(userId, projectId, maxAgeMs));
 
 /*
- * At the hub's start, every project on the hub's layout fetched (on GitHub, with its owner's
- * token) and its shared folder moved to the default branch, one project at a time, so a folder
- * made or moved while the hub was down is right before agents read it again. A project whose owner
- * has no token keeps its folder at the last fetch. Never rejects: each project is logged on its own.
+ * Every project on the hub's layout, one at a time: a project on GitHub fetched with its owner's
+ * token (at most once per `maxAgeMs`; fetchRepo moves its shared folder to the default branch as
+ * fetched), and, with `local`, one with no GitHub repository refreshed from its hub repository.
+ * The hub's start runs it whole, so a folder made or moved while the hub was down is right before
+ * agents read it again; the reconcile pass runs it for the GitHub projects every few minutes, so a
+ * pull request merged on GitHub reaches the shared folder without any worktree in the project. A
+ * project whose owner has no token, or whose fetch fails, keeps its folder at the last fetch
+ * (fetchHeld logs why). Never rejects: each project is logged on its own.
  */
-export const refreshAllShared = async (): Promise<void> => {
+export const refreshAllShared = async ({
+  maxAgeMs = 0,
+  local = true,
+}: { maxAgeMs?: number; local?: boolean } = {}): Promise<void> => {
   const projects = await Project.findAll({ where: { hubCheckout: true, status: 'ready' } });
   for (const row of projects) {
     try {
-      await withProjectLock(row.id, async () => {
-        const project = await repoProjectOf(row.userId, row.id);
-        const token =
-          project.github === null ? null : await gitTokenOf(row.userId).catch(() => null);
-        if (project.github !== null && token === null) {
-          await refreshShared(project);
-          return;
-        }
-        await fetchRepo(project, token);
-      });
+      if (row.githubUrl !== null) {
+        await fetchProject(row.userId, row.id, maxAgeMs);
+      } else if (local) {
+        await withProjectLock(row.id, async () =>
+          refreshShared(await repoProjectOf(row.userId, row.id)),
+        );
+      }
     } catch (error) {
       console.warn(
-        `Refreshing project ${row.id} at start failed (${shownText(error) ?? 'unexpected error'})`,
+        `Refreshing project ${row.id} failed (${shownText(error) ?? 'unexpected error'})`,
       );
       if (shownText(error) === null) console.error(error);
     }

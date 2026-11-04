@@ -47,7 +47,7 @@ export const isWorkspacePath = (path: string): boolean => {
   );
 };
 
-const scratchRoot = (): string => join(projectsRoot(), SCRATCH_DIR);
+export const scratchRoot = (): string => join(projectsRoot(), SCRATCH_DIR);
 
 // The scratch folder of a session with no project; throws for anything but a session id.
 export const scratchPath = (sessionId: string): string => {

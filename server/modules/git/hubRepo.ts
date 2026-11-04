@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isBranchName } from '../../../shared/validation/Worktree';
@@ -38,6 +38,9 @@ import { nulList } from './repoGitInspect';
  * nothing in it is anyone's but the hub's. A refresh checks the new tip out over it, forced: no
  * agent can have changed a file there.
  */
+
+// a checkout of a large tree takes longer than a local read
+const CHECKOUT_TIMEOUT_MS = 120_000;
 
 const SYMREF = /^ref: refs\/heads\/(\S+)\tHEAD$/m;
 
@@ -103,7 +106,7 @@ export const addDetached = async (repoDir: string, path: string, sha: string): P
   if (!isSha(sha)) throw new Error('addDetached takes a 40-hex sha');
   const result = await bare(repoDir, ['worktree', 'add', '--quiet', '--detach', '--', path, sha], {
     writes: true,
-    timeoutMs: 120_000,
+    timeoutMs: CHECKOUT_TIMEOUT_MS,
   });
   if (!result.ok) fail(`worktree add ${path}`, result);
   if (!(await isCheckedOut(repoDir, path))) {
@@ -125,6 +128,7 @@ export const checkoutDetached = async (
     path,
     args: ['checkout', '--quiet', '--force', '--detach', sha],
     writes: true,
+    timeoutMs: CHECKOUT_TIMEOUT_MS,
   });
   if (!result.ok) fail(`checkout in ${path}`, result);
 };
@@ -322,6 +326,14 @@ export const commitFolder = async (
   }: { folder: string; branch: string; by: Identity; message: string; exclude?: Array<string> },
 ): Promise<string> => {
   if (!isBranchName(branch)) throw new Error(`${branch} is not a branch name the hub accepts`);
+  // git add would read a nested repository's HEAD and record it as a submodule
+  const nested = await nestedGitIn(folder);
+  if (nested.length > 0) {
+    throw new GitError(
+      `${folder} holds nested git repositories, which the hub does not commit: ${nested.join(', ')}.`,
+      'worktreeFailed',
+    );
+  }
   const scratch = await mkdtemp(join(tmpdir(), 'hub-commit-'));
   try {
     const excludes = join(scratch, 'exclude');
@@ -335,12 +347,12 @@ export const commitFolder = async (
     if (!added.ok) fail(`add in ${folder}`, added);
     const staged = await bare(repoDir, ['ls-files', '--stage', '-z'], scope);
     if (!staged.ok) fail(`ls-files in ${folder}`, staged);
-    const nested = nulList(staged.stdout)
+    const gitlinks = nulList(staged.stdout)
       .filter((record) => record.startsWith('160000 '))
       .map((record) => record.slice(record.indexOf('\t') + 1));
-    if (nested.length > 0) {
+    if (gitlinks.length > 0) {
       throw new GitError(
-        `${folder} holds nested git repositories, which the hub does not commit: ${nested.join(', ')}.`,
+        `${folder} holds nested git repositories, which the hub does not commit: ${gitlinks.join(', ')}.`,
         'worktreeFailed',
       );
     }
@@ -406,8 +418,11 @@ export const countBeyond = async (
 
 /*
  * Copies refs (and the commits they need) from `source`, another repository on this disk, into the
- * repository: each `from` ref of the source to its `to` ref here, which must not exist yet. The
- * source is checked as the hub checks its own (checkRepo) before git reads it.
+ * repository: each `from` ref of the source to its `to` ref here, which must not exist yet. Only
+ * creates: the commits arrive under a scratch ref, and each `to` is then made from it with git's
+ * check that it is not there (update-ref with an all-zero old value), so an existing branch is never
+ * moved, not even forward. The source is checked as the hub checks its own (checkRepo) and walked
+ * for anything a repository the hub made does not hold (checkTree) before git reads it.
  */
 export const importRefs = async (
   repoDir: string,
@@ -415,8 +430,10 @@ export const importRefs = async (
   pairs: Array<{ from: string; to: string }>,
 ): Promise<void> => {
   if (pairs.length === 0) return;
+  await checkTree(source);
   await checkRepo(source);
-  const result = await bare(
+  const scratch = pairs.map((_, at) => `refs/hub-import/${at}`);
+  const fetched = await bare(
     repoDir,
     [
       'fetch',
@@ -425,9 +442,80 @@ export const importRefs = async (
       '--no-write-fetch-head',
       '--',
       source,
-      ...pairs.map(({ from, to }) => `${from}:${to}`),
+      ...pairs.map(({ from }, at) => `+${from}:${scratch[at] ?? ''}`),
     ],
     { localSource: true, writes: true, timeoutMs: 300_000 },
   );
-  if (!result.ok) fail(`fetch from ${source}`, result);
+  if (!fetched.ok) fail(`fetch from ${source}`, fetched);
+  try {
+    for (const [at, { to }] of pairs.entries()) {
+      const sha = await tipOf(repoDir, scratch[at] ?? '');
+      if (sha === null) throw new Error(`the import of ${to} brought no commit`);
+      const made = await bare(repoDir, ['update-ref', to, sha, ZERO_SHA], { writes: true });
+      if (!made.ok) {
+        throw new GitError(
+          `${to} exists already in the hub repository; nothing was moved.`,
+          'worktreeFailed',
+        );
+      }
+    }
+  } finally {
+    for (const ref of scratch) {
+      await bare(repoDir, ['update-ref', '-d', ref], { writes: true });
+    }
+  }
+};
+
+// What a bare repository the hub made may hold at its top (git init --bare --template= and what a
+// push or fetch into it adds).
+const TOP_ENTRIES = new Set(['HEAD', 'config', 'objects', 'refs', 'packed-refs']);
+
+/*
+ * Refuses a repository (the conversion's scratch one, which a sandboxed git wrote) holding anything
+ * a bare repository the hub made would not: a symlink anywhere, or anything at its top but the
+ * entries above, or a file under objects/info (alternates point elsewhere), walked with lstat so no
+ * link is ever followed. Runs before any of the hub's own git reads it.
+ */
+export const checkTree = async (repoDir: string): Promise<void> => {
+  const refused = (why: string): never => {
+    throw new GitError(
+      `The scratch repository ${repoDir} holds ${why}, which the hub never wrote; nothing was read from it.`,
+      'repoRefused',
+    );
+  };
+  const walk = async (dir: string, depth: number): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name);
+      if (entry.isSymbolicLink()) refused(`a link at ${path}`);
+      if (depth === 0 && !TOP_ENTRIES.has(entry.name)) refused(`an entry ${entry.name}`);
+      if (!entry.isDirectory() && !entry.isFile()) refused(`a special file at ${path}`);
+      if (entry.isDirectory()) {
+        if (path === join(repoDir, 'objects', 'info')) {
+          if ((await readdir(path)).some((name) => name !== 'packs')) refused(`${path} entries`);
+          continue;
+        }
+        await walk(path, depth + 1);
+      }
+    }
+  };
+  if (!(await lstat(repoDir)).isDirectory()) refused('no folder');
+  await walk(repoDir, 0);
+};
+
+/*
+ * Every path under `folder` (its own top-level .git left out) named .git, file, folder or link,
+ * walked with lstat so no link is followed: a nested repository or a submodule's checkout.
+ */
+export const nestedGitIn = async (folder: string): Promise<Array<string>> => {
+  const found: Array<string> = [];
+  const walk = async (dir: string, top: boolean): Promise<void> => {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (top && entry.name === '.git') continue;
+      const path = join(dir, entry.name);
+      if (entry.name === '.git') found.push(path);
+      else if (entry.isDirectory()) await walk(path, false);
+    }
+  };
+  await walk(folder, true);
+  return found;
 };

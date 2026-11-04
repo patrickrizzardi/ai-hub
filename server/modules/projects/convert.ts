@@ -1,57 +1,78 @@
-import { lstat, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Op } from 'sequelize';
 import Project from '../../database/models/Project';
 import { isBranchName } from '../../../shared/validation/Worktree';
-import { confinedGit } from '../claude/confine';
-import { isSha, shortSha as short } from '../git/git';
+import { shortSha as short } from '../git/git';
 import { repoGit } from '../git/repoGit';
-import { REMOTE_HEAD } from '../git/hubRepo';
+import { checkTree, REMOTE_HEAD } from '../git/hubRepo';
+import { hasPath } from '../git/repoGitRun';
 import { shownText } from '../worktrees/errors';
+import { fetchRepo } from '../worktrees/fetch';
 import { HUB_IDENTITY } from '../worktrees/lifecycle';
 import { withProjectLock } from '../worktrees/lock';
 import { repoPath, reposRoot } from '../worktrees/paths';
-import { fetchRepo } from '../worktrees/fetch';
 import { gitTokenOf, repoProjectOf } from '../worktrees/project';
 import type { RepoProject } from '../worktrees/project';
 import { refreshShared, syncShared } from '../worktrees/shared';
-import { isWorkspacePath } from './workspace';
+import {
+  copyCommits,
+  ConvertRefusal,
+  importName,
+  inspect,
+  printable,
+  statusWord,
+} from './convertInventory';
+import type { Inventory, WorkspaceRef } from './convertInventory';
+import { isWorkspacePath, scratchRoot } from './workspace';
 
 /*
  * The one-off step that turns a project made before the hub's layout (hubCheckout false, migration
  * 74) over to it: its shared folder, a clone or a `git init` that agents could write, becomes the
  * hub's read-only checkout of the default branch of the project's hub repository
  * (worktrees/shared.ts). The owner runs it (scripts/convert-workspaces.ts); nothing runs it at the
- * hub's start. It is idempotent: a project already converted is only refreshed, and a run cut short
- * is finished by running it again.
+ * hub's start.
  *
- * It never throws away a ref that is not already safe. The workspace's `.git` is an agent's, so
- * the hub's own git never touches it: every read of it (its refs, its HEAD, its stash list, its
- * status) and the copy of its commits run inside a sandbox with no network that sees only that
- * folder, read-only, and a scratch repository the hub made (claude/confine.ts confinedGit). The hub
- * then checks that scratch repository as it checks its own (no config key `git init` would not
- * write, no alternates) before any git of its own reads it. A project on GitHub has GitHub fetched
- * into the scratch repository too, and a ref of the workspace counts as safe when every commit it
- * has is on some branch there; every other one is imported into the hub repository as a branch,
- * never pushed: a local branch under its own name (or workspace-import/<name> when the hub
- * repository holds that name already with other commits, or a name it clashes with), anything else
- * (a remote-tracking ref, a tag, a stash entry, a detached HEAD) as workspace-import/<what it was>,
- * unless an imported branch has it already. A project with no GitHub repository has every branch
- * imported under its own name and the other refs as above; its default branch becomes the branch
- * the workspace's HEAD was on (else main, master, or the first imported), and when it has no commit
- * at all its folder's files (node_modules and what its .gitignore files ignore left out) become the
- * first commit, by the hub, on the branch its HEAD names (else main).
+ * It never throws away a commit that is not already safe. The workspace's `.git` is an agent's, so
+ * the hub's own git never touches it: every read of it and the copy of its commits run inside a
+ * sandbox with no network that sees only that folder, read-only, and a scratch repository the hub
+ * made (claude/confine.ts confinedGit). Its commits are gathered from every place git keeps them:
+ * every ref, HEAD, each linked worktree's HEAD (a prunable one included), every stash entry, every
+ * commit only a reflog still reaches (an amend or a reset), and every submodule repository under
+ * .git/modules (its refs, HEAD and reflogs alike). A `.git` that is not a folder, one with a
+ * commondir or alternates (its objects live elsewhere), and a repository of its own nested in the
+ * work tree (a `.git` folder below the top, which no list of this repository's refs reaches) are
+ * refused, so a project is converted completely or not at all.
+ *
+ * Before any git of the hub's own reads the scratch repository it is walked for links and for
+ * anything a repository the hub made does not hold (git/hubRepo.ts checkTree) and checked as the hub
+ * checks its own (checkRepo). A project on GitHub has GitHub fetched into it too, and a workspace
+ * branch counts as safe when every commit it has is on some branch there; every other commit is
+ * imported into the hub repository as a branch, only ever created, never moved or pushed: a local
+ * branch under its own name (or workspace-import/<name> when the hub repository holds that name
+ * already with other commits, or a name it clashes with), anything else as
+ * workspace-import/<what it was> (remote/..., tag/..., stash-N, HEAD-<sha>, worktree/<id>,
+ * reflog/<sha>, submodule/<path>/...), unless an imported branch has it already. A project with no
+ * GitHub repository has every branch imported under its own name; its default branch becomes the
+ * branch the workspace's HEAD was on (else main, master, or the first imported), and when it has no
+ * commit at all its folder's files (node_modules and what its .gitignore files ignore left out)
+ * become the first commit, by the hub, on the branch its HEAD names (else main).
  *
  * Files are listed, not kept: everything git status calls modified, deleted, untracked or ignored in
- * the folder is in the report (the owner keeps a full backup of every workspace), and is gone from
- * the folder once it is rebuilt, except what the first commit of a project with no commits took.
+ * the folder (a submodule with changes of its own included) is in the report (the owner keeps a
+ * full backup of every workspace), and is gone once the folder is rebuilt, except what the first
+ * commit of a project with no commits took.
  *
- * Only once every import is read back from the hub repository at the commit it should be does the
- * folder go: removed and made again as the hub's checkout, and the row marked hubCheckout. Any
- * failure before that leaves the folder and the row as they were, with the reason in the report.
- * A dry run does all the reading, copying and judging in scratch repositories only, prints the same
- * report, and changes nothing anywhere else: no hub repository, folder or row.
+ * It runs in stages, and a rerun picks up where a run stopped. (1) Reading and judging, in scratch
+ * repositories only; a dry run stops here and changes nothing anywhere else. (2) Writing the hub
+ * repository: imports, a first commit, the default branch; every import is read back at its commit.
+ * A rerun finds its own imports (under their own or their fallback name, at the same commit) and
+ * does not repeat them. (3) Removal: the folder is moved aside, whole, into PROJECTS_ROOT/.scratch
+ * (swept at the hub's next start), the hub's checkout is made in its place, the row is marked
+ * hubCheckout, and the moved folder is deleted. A rerun that finds the folder gone, or the hub's own
+ * checkout there with the row not marked yet, finishes stage 3. The report always carries what was
+ * found and says whether removal started.
  *
  * It runs in its own process, so the hub's in-process project locks do not cover it: stop the hub
  * first, so no session runs in a folder while it is rebuilt and no other git works on the same hub
@@ -75,198 +96,11 @@ export interface ConvertReport {
   lines: Array<string>;
 }
 
-// One ref of the workspace, peeled to the commit it names.
-interface WorkspaceRef {
-  // refs/heads/x, refs/tags/v1, HEAD, stash@{0} and the like
-  name: string;
-  sha: string;
-}
-
-interface StatusLine {
-  code: string;
-  path: string;
-}
-
-interface Inventory {
-  // the workspace has a .git folder of its own
-  repository: boolean;
-  refs: Array<WorkspaceRef>;
-  // the branch HEAD names (refs/heads/<name>), or null when detached or none
-  headBranch: string | null;
-  files: Array<StatusLine>;
-  // refs that do not name a commit (a tag of a tree), which nothing here can keep
-  unkept: Array<string>;
-}
-
 // A planned import: the workspace ref, its commit, and the branch it becomes in the hub repository.
 interface Import {
   from: WorkspaceRef;
   branch: string;
 }
-
-class ConvertRefusal extends Error {
-  override readonly name = 'ConvertRefusal';
-}
-
-// A git of the workspace, in the sandbox, its `.git` and the folder read-only.
-const workspaceGit = async (
-  workspace: string,
-  args: Array<string>,
-  writable: Array<string> = [],
-): Promise<{ ok: boolean; out: string; err: string; code: number }> => {
-  const result = await confinedGit({
-    args: [`--git-dir=${join(workspace, '.git')}`, `--work-tree=${workspace}`, ...args],
-    cwd: workspace,
-    readable: [workspace],
-    writable,
-  });
-  return {
-    ok: result.ok,
-    out: result.stdout.toString('utf8'),
-    err: result.stderr,
-    code: result.exitCode,
-  };
-};
-
-const workspaceRefs = async (workspace: string): Promise<Pick<Inventory, 'refs' | 'unkept'>> => {
-  const listed = await workspaceGit(workspace, [
-    'for-each-ref',
-    '--format=%(refname)%00%(objectname)%00%(objecttype)%00%(*objectname)%00%(*objecttype)',
-  ]);
-  if (!listed.ok) throw new ConvertRefusal(`its refs could not be listed: ${listed.err.trim()}`);
-  const refs: Array<WorkspaceRef> = [];
-  const unkept: Array<string> = [];
-  for (const line of listed.out.split('\n')) {
-    const [name = '', sha = '', type = '', peeled = '', peeledType = ''] = line.split('\0');
-    if (name === '') continue;
-    // an annotated tag names a tag object; the commit is the one it peels to
-    const commit = [
-      [type, sha],
-      [peeledType, peeled],
-    ].find(([kind]) => kind === 'commit')?.[1];
-    if (commit !== undefined && isSha(commit)) refs.push({ name, sha: commit });
-    else unkept.push(name);
-  }
-  const head = await workspaceGit(workspace, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']);
-  const headSha = head.out.trim();
-  if (head.ok && isSha(headSha)) refs.push({ name: 'HEAD', sha: headSha });
-  if (refs.some((ref) => ref.name === 'refs/stash')) {
-    const stashes = await workspaceGit(workspace, ['log', '-g', '--format=%H', 'refs/stash', '--']);
-    if (!stashes.ok) throw new ConvertRefusal(`its stash could not be read: ${stashes.err.trim()}`);
-    stashes.out
-      .split('\n')
-      .filter(isSha)
-      .forEach((sha, index) => refs.push({ name: `stash@{${index}}`, sha }));
-  }
-  return { refs, unkept };
-};
-
-const STATUS_WORDS: Record<string, string> = {
-  '??': 'untracked',
-  '!!': 'ignored',
-};
-
-const statusWord = (code: string): string => {
-  const named = STATUS_WORDS[code];
-  if (named !== undefined) return named;
-  if (code.includes('D')) return 'deleted';
-  if (code.includes('U')) return 'conflicted';
-  return 'changed';
-};
-
-// What git status lists in the workspace, ignored files included (folders collapsed).
-const workspaceFiles = async (workspace: string): Promise<Array<StatusLine>> => {
-  const status = await workspaceGit(workspace, [
-    'status',
-    '--porcelain=v1',
-    '-z',
-    '--untracked-files=normal',
-    '--ignored=traditional',
-    '--ignore-submodules=all',
-  ]);
-  if (!status.ok) throw new ConvertRefusal(`git status failed in it: ${status.err.trim()}`);
-  const records = status.out.split('\0');
-  const files: Array<StatusLine> = [];
-  for (let at = 0; at < records.length; at += 1) {
-    const record = records[at] ?? '';
-    if (record.length < 4) continue;
-    const code = record.slice(0, 2);
-    files.push({ code, path: record.slice(3) });
-    // a rename's or copy's record is followed by its old path
-    if (code.startsWith('R') || code.startsWith('C')) at += 1;
-  }
-  return files;
-};
-
-const inspect = async (workspace: string): Promise<Inventory> => {
-  const there = await lstat(workspace).catch(() => null);
-  if (there === null) {
-    return { repository: false, refs: [], headBranch: null, files: [], unkept: [] };
-  }
-  if (!there.isDirectory()) throw new ConvertRefusal('its folder is not a folder');
-  const dotGit = await lstat(join(workspace, '.git')).catch(() => null);
-  if (dotGit === null) {
-    // no repository: every entry at the top is a file nothing tracks
-    const names = await readdir(workspace);
-    return {
-      repository: false,
-      refs: [],
-      headBranch: null,
-      files: names.map((path) => ({ code: '??', path })),
-      unkept: [],
-    };
-  }
-  if (!dotGit.isDirectory()) {
-    throw new ConvertRefusal('its .git is not a folder (a file or a link); look at it by hand');
-  }
-  const { refs, unkept } = await workspaceRefs(workspace);
-  const symbolic = await workspaceGit(workspace, ['symbolic-ref', '--quiet', 'HEAD']);
-  const named = symbolic.ok ? symbolic.out.trim().replace(/^refs\/heads\//, '') : '';
-  return {
-    repository: true,
-    refs,
-    headBranch: isBranchName(named) ? named : null,
-    files: await workspaceFiles(workspace),
-    unkept,
-  };
-};
-
-// Copies every commit the workspace refs name into `staging` as refs/ws/<index>, in the sandbox.
-const copyCommits = async (
-  workspace: string,
-  staging: string,
-  refs: Array<WorkspaceRef>,
-): Promise<Map<string, string>> => {
-  const shas = [...new Set(refs.map((ref) => ref.sha))];
-  if (shas.length === 0) return new Map<string, string>();
-  const pushed = await workspaceGit(
-    workspace,
-    [
-      'push',
-      '--quiet',
-      '--no-verify',
-      '--',
-      staging,
-      ...shas.map((sha, at) => `${sha}:refs/ws/${at}`),
-    ],
-    [staging],
-  );
-  if (!pushed.ok) throw new ConvertRefusal(`its commits could not be copied: ${pushed.err.trim()}`);
-  return new Map(shas.map((sha, at) => [sha, `refs/ws/${at}`]));
-};
-
-// A branch name for a ref that is not a local branch: workspace-import/<what it was>.
-const importName = (ref: WorkspaceRef): string => {
-  const label = ref.name
-    .replace(/^refs\/remotes\//, 'remote/')
-    .replace(/^refs\/tags\//, 'tag/')
-    .replace(/^refs\//, '')
-    .replace(/^stash@\{(\d+)\}$/, 'stash-$1')
-    .replace(/^HEAD$/, `HEAD-${short(ref.sha)}`)
-    .replace(/[^A-Za-z0-9._/-]/g, '-');
-  const name = `workspace-import/${label}`;
-  return isBranchName(name) ? name : `workspace-import/ref-${short(ref.sha)}`;
-};
 
 // Whether two branch names cannot both exist (one is a folder of the other).
 const clashes = (one: string, other: string): boolean =>
@@ -274,8 +108,9 @@ const clashes = (one: string, other: string): boolean =>
 
 /*
  * The branch each unsafe ref becomes, against what the hub repository holds already (`held`,
- * branch to commit). A name held at the same commit needs no import; one held otherwise, or that
- * clashes, falls back to workspace-import/<name>; a fallback that is taken too is refused.
+ * branch to commit). A name held at the same commit, under the name or its fallback, needs no
+ * import (an earlier run of this conversion made it); one held otherwise, or that clashes, falls
+ * back to workspace-import/<name>; a fallback that is taken too is refused.
  */
 const nameImports = (
   wanted: Array<{ ref: WorkspaceRef; name: string }>,
@@ -288,11 +123,12 @@ const nameImports = (
       (other) => other === name || clashes(name, other),
     );
   for (const { ref, name } of wanted) {
-    if (held.get(name) === ref.sha) {
-      already.push({ from: ref, branch: name });
+    const fallback = name.startsWith('workspace-import/') ? name : `workspace-import/${name}`;
+    const kept = [name, fallback].find((candidate) => held.get(candidate) === ref.sha);
+    if (kept !== undefined) {
+      already.push({ from: ref, branch: kept });
       continue;
     }
-    const fallback = name.startsWith('workspace-import/') ? name : `workspace-import/${name}`;
     const branch = [name, fallback].find((candidate) => !taken(candidate));
     if (branch === undefined) {
       throw new ConvertRefusal(
@@ -315,8 +151,7 @@ interface Plan {
 }
 
 const branchesHeld = async (repoDir: string): Promise<Map<string, string>> => {
-  const there = await lstat(join(repoDir, 'HEAD')).catch(() => null);
-  if (there === null) return new Map();
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return new Map();
   const refs = await repoGit.refsUnder(repoDir, 'refs/heads/');
   return new Map([...refs].map(([ref, sha]) => [ref.replace(/^refs\/heads\//, ''), sha]));
 };
@@ -329,8 +164,8 @@ const planFor = async (
   const repoDir = repoPath(project.id);
   const held = await branchesHeld(repoDir);
   const onGithub = project.github !== null;
-  const branches = inventory.refs.filter((ref) => ref.name.startsWith('refs/heads/'));
-  const others = inventory.refs.filter((ref) => !ref.name.startsWith('refs/heads/'));
+  const branches = inventory.refs.filter((ref) => ref.importAs === null);
+  const others = inventory.refs.filter((ref) => ref.importAs !== null);
   const globs = onGithub ? ['refs/remotes/origin/*'] : [];
   const beyond = async (ref: WorkspaceRef, also: Array<string>): Promise<boolean> =>
     !onGithub && also.length === 0
@@ -341,11 +176,12 @@ const planFor = async (
   for (const ref of branches) {
     const name = ref.name.replace(/^refs\/heads\//, '');
     if (onGithub && !(await beyond(ref, []))) safe.push(ref);
-    else wanted.push({ ref, name: isBranchName(name) ? name : importName(ref) });
+    else wanted.push({ ref, name: isBranchName(name) ? name : importName(ref.name, ref.sha) });
   }
-  const branchShas = [...new Set(wanted.map(({ ref }) => ref.sha))];
   for (const ref of others) {
-    if (await beyond(ref, branchShas)) wanted.push({ ref, name: importName(ref) });
+    const kept = [...new Set(wanted.map((one) => one.ref.sha))];
+    if (await beyond(ref, kept))
+      wanted.push({ ref, name: ref.importAs ?? importName(ref.name, ref.sha) });
     else safe.push(ref);
   }
   const { imports, already } = nameImports(wanted, held);
@@ -367,34 +203,34 @@ const planFor = async (
 };
 
 const describe = (project: RepoProject, plan: Plan, dryRun: boolean): Array<string> => {
-  const will = dryRun ? 'would be' : 'was';
-  const lines: Array<string> = [];
+  const will = dryRun ? 'would be' : 'is';
+  const out: Array<string> = [];
   const { inventory } = plan;
-  if (!inventory.repository) lines.push('  the folder has no git repository of its own');
+  if (!inventory.repository) out.push('  the folder has no git repository of its own');
   for (const ref of plan.safe) {
-    lines.push(`  ${ref.name} ${short(ref.sha)}: already on GitHub, not imported`);
+    out.push(`  ${ref.name} ${short(ref.sha)}: already kept elsewhere, not imported`);
   }
   for (const one of plan.already) {
-    lines.push(
+    out.push(
       `  ${one.from.name} ${short(one.from.sha)}: already in the hub repository as ${one.branch}`,
     );
   }
   for (const one of plan.imports) {
-    lines.push(
+    out.push(
       `  ${one.from.name} ${short(one.from.sha)}: ${will} imported as branch ${one.branch} (never pushed)`,
     );
   }
   for (const name of inventory.unkept) {
-    lines.push(`  ${name}: names no commit, so it cannot be kept (look at it in the backup)`);
+    out.push(`  ${name}: names no commit, so it cannot be kept (look at it in the backup)`);
   }
   if (plan.firstCommit) {
     const taken = inventory.files.filter((file) => file.code === '??').length;
-    lines.push(
+    out.push(
       `  first commit: ${will} made by the hub on ${plan.localDefault ?? 'main'} from the folder's files (${taken} untracked entries at the top; every node_modules folder and the ignored files left out)`,
     );
   }
   if (project.github === null && plan.localDefault !== null && !plan.firstCommit) {
-    lines.push(`  default branch: ${plan.localDefault}`);
+    out.push(`  default branch: ${plan.localDefault}`);
   }
   // the first commit takes the untracked files but leaves out node_modules and the ignored ones
   const lost = plan.firstCommit
@@ -403,17 +239,18 @@ const describe = (project: RepoProject, plan: Plan, dryRun: boolean): Array<stri
       )
     : inventory.files;
   if (lost.length === 0) {
-    lines.push('  files: nothing uncommitted, untracked or ignored in the folder');
+    out.push('  files: nothing uncommitted, untracked or ignored in the folder');
   } else {
-    lines.push(
+    out.push(
       `  files not kept in the rebuilt folder (${lost.length}; they stay in the backup only):`,
     );
-    for (const file of lost) lines.push(`    ${statusWord(file.code).padEnd(10)} ${file.path}`);
+    for (const file of lost) out.push(`    ${statusWord(file.code).padEnd(10)} ${file.path}`);
   }
-  return lines;
+  return out;
 };
 
-// Reads the workspace and judges it, in scratch repositories only; the caller removes `staging`.
+// Stage 1: reads the workspace and judges it, in scratch repositories only; the caller removes
+// `staging`.
 const prepare = async (
   project: RepoProject,
   workspace: string,
@@ -422,6 +259,8 @@ const prepare = async (
   const inventory = await inspect(workspace);
   await repoGit.ensureRepo(staging);
   const refOf = await copyCommits(workspace, staging, inventory.refs);
+  // the sandbox wrote it: nothing of the hub's reads it before it is walked and checked
+  await checkTree(staging);
   const token = project.github === null ? null : await gitTokenOf(project.userId);
   if (project.github !== null && token !== null) {
     await repoGit.fetch(staging, project.github.slug, token);
@@ -429,8 +268,8 @@ const prepare = async (
   return { plan: await planFor(project, inventory, staging), refOf, token };
 };
 
-// Writes the plan: imports read back, the first commit, the default branch, the folder rebuilt.
-const apply = async (
+// Stage 2: imports read back, the first commit, the default branch.
+const writeRepo = async (
   project: RepoProject,
   workspace: string,
   {
@@ -439,7 +278,7 @@ const apply = async (
     token,
     staging,
   }: { plan: Plan; refOf: Map<string, string>; token: string | null; staging: string },
-): Promise<string> => {
+): Promise<void> => {
   const repoDir = repoPath(project.id);
   await mkdir(reposRoot(), { recursive: true });
   await repoGit.ensureRepo(repoDir);
@@ -450,14 +289,17 @@ const apply = async (
   await repoGit.importRefs(
     repoDir,
     staging,
-    plan.imports.map((one) => ({
-      from: refOf.get(one.from.sha) ?? '',
-      to: `refs/heads/${one.branch}`,
-    })),
+    plan.imports.map((one) => {
+      const from = refOf.get(one.from.sha);
+      if (from === undefined) throw new Error(`${one.from.sha} was not copied`);
+      return { from, to: `refs/heads/${one.branch}` };
+    }),
   );
-  for (const one of plan.imports) {
+  for (const one of [...plan.imports, ...plan.already]) {
     if ((await repoGit.tipOf(repoDir, `refs/heads/${one.branch}`)) !== one.from.sha) {
-      throw new ConvertRefusal(`${one.branch} did not arrive at ${short(one.from.sha)}`);
+      throw new ConvertRefusal(
+        `${one.branch} is not at ${short(one.from.sha)} in the hub repository`,
+      );
     }
   }
   if (project.github === null) {
@@ -473,15 +315,42 @@ const apply = async (
       });
     }
     await repoGit.setLocalDefault(repoDir, branch);
-    if ((await repoGit.tipOf(repoDir, `refs/heads/${branch}`)) === null) {
-      throw new ConvertRefusal(`its default branch ${branch} has no commit`);
+  }
+};
+
+// The moved-aside folders of this project's conversions (stage 3), oldest runs' included.
+const asidePrefix = (projectId: number): string => `.converted-${projectId}-`;
+
+// Stage 3, from wherever a run stopped: the folder moved aside (when it is still the agent's),
+// the hub's checkout made, the row marked, the moved folder deleted.
+const finish = async (
+  project: RepoProject,
+  workspace: string,
+  moveAside: boolean,
+): Promise<string> => {
+  const repoDir = repoPath(project.id);
+  if (project.github === null) {
+    const branch = await repoGit.localDefault(repoDir);
+    if (branch === null || (await repoGit.tipOf(repoDir, `refs/heads/${branch}`)) === null) {
+      throw new ConvertRefusal(
+        'the hub repository has no default branch with a commit to check out',
+      );
     }
   }
-  // everything is safe in the hub repository: the folder is rebuilt from it
-  await rm(workspace, { recursive: true, force: true });
-  const converted = { ...project, hubCheckout: true };
-  await syncShared(converted);
+  if (moveAside && (await hasPath(workspace))) {
+    await mkdir(scratchRoot(), { recursive: true });
+    await rename(
+      workspace,
+      join(scratchRoot(), `${asidePrefix(project.id)}${crypto.randomUUID()}`),
+    );
+  }
+  await syncShared({ ...project, hubCheckout: true });
   await Project.update({ hubCheckout: true }, { where: { id: project.id } });
+  for (const name of await readdir(scratchRoot()).catch(() => [])) {
+    if (name.startsWith(asidePrefix(project.id))) {
+      await rm(join(scratchRoot(), name), { recursive: true, force: true });
+    }
+  }
   const tip = await repoGit.tipOf(repoDir, project.github === null ? 'HEAD' : REMOTE_HEAD);
   return tip === null
     ? '  shared folder: rebuilt empty (the default branch has no commit yet)'
@@ -497,19 +366,35 @@ const refreshConverted = async (project: RepoProject, dryRun: boolean): Promise<
   return '  already converted: its shared folder was refreshed';
 };
 
+// Whether a run stopped in stage 3: the folder gone, or the hub's own checkout there, with the hub
+// repository made.
+const cutShort = async (project: RepoProject, workspace: string): Promise<boolean> => {
+  const repoDir = repoPath(project.id);
+  if (!(await hasPath(join(repoDir, 'HEAD')))) return false;
+  if (!(await hasPath(workspace))) return true;
+  return repoGit.isCheckedOut(repoDir, workspace);
+};
+
+const whyOf = (error: unknown): string => {
+  if (error instanceof ConvertRefusal) return error.message;
+  const shown = shownText(error);
+  if (shown === null) console.error(error);
+  return shown ?? String(error);
+};
+
 export const convertProject = async (
   row: Project,
   { dryRun }: Pick<ConvertOptions, 'dryRun'>,
 ): Promise<ConvertReport> => {
   const kind = row.githubUrl ?? 'no GitHub repository';
-  const report = (outcome: ConvertOutcome, lines: Array<string>): ConvertReport => ({
+  const report = (outcome: ConvertOutcome, found: Array<string>): ConvertReport => ({
     projectId: row.id,
     name: row.name,
     outcome,
     lines: [
       `project ${row.id} "${row.name}" (${kind}) at ${row.workspacePath ?? 'no folder'}`,
-      ...lines,
-    ],
+      ...found,
+    ].map(printable),
   });
   const workspace = row.workspacePath;
   if (row.status !== 'ready' || workspace === null || !isWorkspacePath(workspace)) {
@@ -522,23 +407,41 @@ export const convertProject = async (
         await refreshConverted(project, dryRun),
       ]);
     }
+    if (await cutShort(project, workspace)) {
+      const resumed =
+        '  a run of this conversion stopped after the folder was removed; finishing it';
+      if (dryRun) return report('wouldConvert', [resumed]);
+      try {
+        return report('converted', [resumed, await finish(project, workspace, false)]);
+      } catch (error) {
+        return report('failed', [
+          resumed,
+          `  not converted (removal had started): ${whyOf(error)}`,
+        ]);
+      }
+    }
+    const found: Array<string> = [];
+    let removing = false;
     const staging = await mkdtemp(join(tmpdir(), 'convert-'));
     try {
       const prepared = await prepare(project, workspace, staging);
-      const lines = describe(project, prepared.plan, dryRun);
+      found.push(...describe(project, prepared.plan, dryRun));
       if (dryRun) {
-        lines.push(
+        found.push(
           "  shared folder: would be rebuilt as the hub's read-only checkout of the default branch",
         );
-        return report('wouldConvert', lines);
+        return report('wouldConvert', found);
       }
-      lines.push(await apply(project, workspace, { ...prepared, staging }));
-      return report('converted', lines);
+      await writeRepo(project, workspace, { ...prepared, staging });
+      removing = true;
+      found.push('  removal: started (every commit above is in the hub repository)');
+      found.push(await finish(project, workspace, true));
+      return report('converted', found);
     } catch (error) {
-      const why =
-        error instanceof ConvertRefusal ? error.message : (shownText(error) ?? String(error));
-      if (!(error instanceof ConvertRefusal) && shownText(error) === null) console.error(error);
-      return report('failed', [`  not converted, nothing removed: ${why}`]);
+      const state = removing
+        ? 'removal had started; run the conversion again to finish it'
+        : 'nothing was removed from the folder';
+      return report('failed', [...found, `  not converted (${state}): ${whyOf(error)}`]);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }
@@ -560,4 +463,6 @@ export const convertWorkspaces = async ({
 };
 
 export const renderReports = (reports: Array<ConvertReport>): string =>
-  reports.map((one) => [...one.lines, `  => ${one.outcome}`].join('\n')).join('\n\n');
+  reports
+    .map((one) => [...one.lines, `  => ${one.outcome}`].map(printable).join('\n'))
+    .join('\n\n');

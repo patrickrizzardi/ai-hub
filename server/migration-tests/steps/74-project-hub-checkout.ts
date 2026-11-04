@@ -2,13 +2,20 @@ import { expect } from 'bun:test';
 import type { Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
+import { downRefusal } from '../../database/migrations/74-project-hub-checkout';
 
 /*
- * Migration 74 (projects."hubCheckout"), over a user with a local project and a GitHub one. Adds a
- * column only, so it declares nothing.
+ * Migration 74 (projects."hubCheckout"), over a user with a local project and a GitHub one, and a
+ * project converted once it is up. Adds a column only, so it declares nothing.
  */
 
-const fixture = { user: 0 };
+const fixture = { user: 0, converted: 0 };
+
+const errorOf = async (work: Promise<unknown>): Promise<string | null> =>
+  work.then(
+    () => null,
+    (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  );
 
 const flags = async (q: Queries): Promise<Array<unknown>> =>
   (
@@ -43,6 +50,24 @@ const step: Step = {
     ).not.toBeNull();
   },
 
+  // Bug caught: a rollback that drops the flag while folders are converted, so the older code
+  // treats the hub's read-only checkouts as agents' workspaces, instead of refusing with how many.
+  beforeDown: async (db) => {
+    fixture.converted = await db.id(
+      `INSERT INTO "projects" ("userId", "name", "workspacePath", "hubCheckout", "createdAt", "updatedAt")
+       VALUES ($1, 'converted', '/workspaces/converted', true, now(), now())`,
+      [fixture.user],
+    );
+    const converted = await db.count(
+      `SELECT count(*)::int AS "n" FROM "projects" WHERE "hubCheckout"`,
+    );
+    expect(await errorOf(db.migrate('74-project-hub-checkout', 'down'))).toBe(
+      downRefusal(converted),
+    );
+    // the owner turns them back, as the refusal asks, so the down can run
+    await db.rows(`UPDATE "projects" SET "hubCheckout" = false WHERE "hubCheckout"`);
+  },
+
   // Bug caught: a rollback that leaves the column, or loses the projects with it.
   afterDown: async (db) => {
     expect(
@@ -55,7 +80,7 @@ const step: Step = {
       await db.count(`SELECT count(*)::int AS "n" FROM "projects" WHERE "userId" = $1`, [
         fixture.user,
       ]),
-    ).toBe(2);
+    ).toBe(3);
   },
 };
 

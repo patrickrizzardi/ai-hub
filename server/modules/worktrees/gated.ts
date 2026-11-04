@@ -343,9 +343,22 @@ const prMerge = async (userId: number, fields: GitChangeFields): Promise<GitActi
  * 'auto' switch) keeps it until the run ends, when the reconcile pass removes it as merged. One
  * holding other work is kept and marked for the owner.
  */
-const cleanUpMerged = async (row: Worktree, pullHead: string): Promise<string> => {
+// What a merge landed in, in the clean-up's words: the pull request, or the default branch of a
+// project with no GitHub repository.
+interface Landed {
+  into: string;
+  what: string;
+}
+
+const PULL: Landed = { into: 'the pull request', what: 'Its pull request was merged' };
+
+const cleanUpMerged = async (
+  row: Worktree,
+  pullHead: string,
+  { into, what }: Landed = PULL,
+): Promise<string> => {
   if (row.sessionId !== null && runningTurn(row.sessionId) !== undefined) {
-    return 'Your worktree stays until this run ends; then the hub removes it, if everything in it is in the pull request.';
+    return `Your worktree stays until this run ends; then the hub removes it, if everything in it is in ${into}.`;
   }
   try {
     await removeWorktree(row, 'merged', { safe: [pullHead], notWhileRunning: true });
@@ -354,7 +367,7 @@ const cleanUpMerged = async (row: Worktree, pullHead: string): Promise<string> =
     if (!(error instanceof WorktreeError)) throw error;
     const { lost } = await assessLoss(row, [pullHead]);
     if (lost === null) return `Your worktree was kept: ${error.message}`;
-    await markAttention(row, `Its pull request was merged, but it still holds ${lost}.`);
+    await markAttention(row, `${what}, but it still holds ${lost}.`);
     return `Your worktree was kept because it holds ${lost}; it is marked as needing the owner's attention.`;
   }
 };
@@ -501,7 +514,8 @@ const localMerge = async (userId: number, fields: GitChangeFields): Promise<GitA
     fastForward: `Fast-forwarded ${target} to ${short(merged.head)} from ${row.branch}`,
     merged: `Merged ${row.branch} (up to ${short(merged.head)}) into ${target}`,
   }[merged.state];
-  return { targetId: row.id, text: `${how}. ${await cleanUpMerged(row, merged.head)}` };
+  const landed = { into: target, what: `Its branch was merged into ${target}` };
+  return { targetId: row.id, text: `${how}. ${await cleanUpMerged(row, merged.head, landed)}` };
 };
 
 const RUNNERS: Record<

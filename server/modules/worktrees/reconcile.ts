@@ -13,7 +13,7 @@ import { hubSettings } from '../settings/hubSettings';
 import { shownText, WorktreeError } from './errors';
 import { assessLoss, clearAttention, exists, markAttention, removeWorktree } from './lifecycle';
 import type { Loss } from './lifecycle';
-import { fetchProject } from './fetch';
+import { fetchProject, refreshAllShared } from './fetch';
 import { withProjectLock } from './lock';
 import { isWorktreePath, repoPath, reposRoot, worktreesRoot } from './paths';
 import { gitProjectOf, gitTokenOf, repoProjectOf } from './project';
@@ -54,7 +54,8 @@ import { pullOfWorktree } from './pull';
  *
  * Rows of a project another reconcile is working on wait and are judged right after it.
  *
- * Then the sweep: a folder under WORKTREES_ROOT older than SWEEP_GRACE_MS that no live row names
+ * Then the sweep, and every converted project on GitHub fetched (at most once a minute) with its
+ * shared folder moved to the default branch (fetch.ts refreshAllShared). The sweep: a folder under WORKTREES_ROOT older than SWEEP_GRACE_MS that no live row names
  * (read again right before each removal), and a hub repository whose project is gone (checked again
  * under the project's lock), are removed. A folder is only ever left there by a create cut short, or
  * by a project deleted with its rows.
@@ -370,6 +371,8 @@ const sweep = async (): Promise<void> => {
 export const reconcileAll = async (): Promise<void> => {
   await reconcileWorktrees(await Worktree.findAll({ where: { status: { [Op.in]: LIVE } } }));
   await sweep();
+  // every converted GitHub project, worktrees or none, so its shared folder follows GitHub
+  await refreshAllShared({ maxAgeMs: FETCH_EVERY_MS, local: false });
 };
 
 // The session's own live worktree, when a run of it has ended. Never rejects.

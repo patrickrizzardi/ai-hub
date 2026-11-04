@@ -95,12 +95,13 @@ beforeEach(async () => {
   });
 });
 
+// keeps the console quiet where a refusal is logged on purpose
+const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
+
 afterAll(async () => {
-  await Bun.sleep(50);
+  warn.mockRestore();
   await h.stop();
 });
-
-spyOn(console, 'warn').mockImplementation(() => undefined);
 
 const plain = (text: string): string =>
   text.replace(/^Text between ⟦[0-9a-f]{8}⟧ and .*\n/, '').replaceAll(/⟦\/?[0-9a-f]{8}⟧/g, '');

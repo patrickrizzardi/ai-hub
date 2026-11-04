@@ -14,7 +14,7 @@ import { viewOf } from './store';
  * lossToken (its fingerprint, lifecycle.ts Loss); the owner's acknowledgement must send that token
  * back, and removeWorktree, under the project's lock and after a fetch, removes it only while the
  * work is still exactly that. A worktree whose session has a run going is refused. Nothing wakes
- * the session: its next run starts in the project's own folder.
+ * the session: its next run starts in the project's shared folder, read-only.
  */
 
 const LIVE: ReadonlyArray<string> = liveWorktreeStatuses;

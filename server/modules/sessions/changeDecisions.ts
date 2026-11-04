@@ -17,7 +17,8 @@ import { gitOutcome } from './hubGit';
  * A git request (kind git, worktrees/gated.ts) is told in its own words (gitDecisionMessage): what
  * the approval did, read back from what it acted on. One whose approval took the session's worktree
  * away (a merge, a removal) is delivered as a move (dispatch.ts moveSession): the run going stops and
- * the next works in the project's own folder, so no step of it runs on in a folder that is gone.
+ * the next works in the project's shared folder, read-only, so no step of it runs on in a folder
+ * that is gone.
  */
 
 const tellGit = async (

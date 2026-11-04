@@ -2506,6 +2506,48 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   owner asking for squash merges in a project without GitHub; (6) the conversion run on the live
   hub.
 
+## Shared folders and the conversion: what the review's fix round left
+
+- **What** — (1) `syncShared` checks the new tip out over the shared folder in place, so a session
+  reading it during a refresh can see a mix of two commits. (2) `localMerge` (`worktrees/gated.ts`)
+  reads the worktree's `removedAt` before it takes the project's lock. (3) `git merge-tree` runs
+  without `--allow-unrelated-histories`, so merging a branch with no common history (an imported
+  submodule branch, say) is refused with git's generic text, not a reason. (4) `gitTokenOf(...)
+.catch(() => null)` in `projects/convert.ts refreshConverted` (and the same token-or-null shape
+  in `hubGitLocal.ts` and the start-up path) takes a database or decryption failure for "no token".
+  (5) An `ls-remote` that fails after a good fetch fails `fetchHeld` as a whole, so the pass counts
+  the project as not fetched. (6) A shared folder deleted on disk while git still registers its
+  checkout never heals: `syncShared` keeps failing on the missing folder, logged every refresh.
+  (7) Small duplicated helpers: token-or-null, and "the hub repository exists" (`hasPath(HEAD)`)
+  in shared.ts, convert.ts and lifecycle.ts. (8) A failed local create's `project.destroy()` that
+  itself fails leaves the row; `failInterruptedClones` leaves a failed clone's hub repository for
+  the sweep. (9) A dry run of a GitHub project reads the owner's token, which stamps its
+  `lastUsedAt`. (10) A first commit's list of what is not kept misses edge cases: a node_modules
+  below the top (inside a collapsed untracked folder), a file someone force-added past
+  .gitignore, and an index entry added then deleted (`AD`). (11) Tests not written yet: the local
+  merge's approval re-checks (default branch changed since, worktree gone, a retry after it
+  landed, a refusal leaving the request pending), the worktree's removal after a local merge, the
+  merge commit's branch side, and the rest of shared.ts and fetch.ts (the start-up refresh, the
+  refusal of a non-empty folder that is not a checkout, its logging, an empty default branch).
+- **Why deferred** — (1) the folder is bind-mounted into running sandboxes, so it cannot be
+  swapped by a rename; (2), (3), (5), (6), (8) and (9) are edges nobody has met, each a refusal or a
+  log line rather than lost work; (4) and (7) are tidying the review asked to park; (10) the owner
+  keeps a full backup and the conversion is run once; (11) the review took these as the next test
+  round.
+- **Cost later** — (1) a read during a refresh sees files from two commits; (2) a retried approval
+  can misjudge a worktree removed meanwhile; (3) an owner or agent left without a reason; (4) a
+  broken secrets store read as "no token", so a refresh quietly stops; (5) a reconcile pass that
+  says GitHub could not be asked when it could; (6) a log line every few minutes and a folder that
+  stays gone until fixed by hand; (7) a fix made in one copy only; (8) a row or a repository left
+  for the owner; (9) a Secrets page showing the token used by a dry run; (10) a file lost without
+  a line in the report; (11) a regression in those paths not caught.
+- **Trigger** — (1) an owner report of a session reading a half-refreshed folder; (2) the next
+  change to `localMerge`; (3) the first unrelated-history merge asked for; (4) the next change to a
+  token read; (5) a reconcile log line counting a fetched project as unfetched; (6) a shared folder
+  found missing; (7) the next change to those helpers; (8) a failed local create or interrupted
+  clone seen in the log; (9) the next change to the dry run; (10) the conversion's next run; (11)
+  the next change to `gated.ts localMerge`, `shared.ts` or `fetch.ts`.
+
 ## Plain config values imported as secrets are scrubbed from agent output
 
 - **What** — Every project variable is a secret, and the redactor (`server/modules/secrets/redact.ts`)

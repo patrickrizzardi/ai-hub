@@ -31,7 +31,7 @@ const SAFE_KEYS = new Set([
 // Settings on every run, at command-line rank, so no file can turn them back on. The submodule
 // ones keep git out of a nested repository an agent made in its worktree: diffing or staging one
 // would otherwise run git inside it, under that repository's own config (filters included).
-const HARDENED: ReadonlyArray<GitConfigEntry> = [
+export const HARDENED: ReadonlyArray<GitConfigEntry> = [
   ['core.hooksPath', '/dev/null'],
   ['core.fsmonitor', 'false'],
   ['core.untrackedCache', 'false'],
@@ -323,6 +323,8 @@ interface LocalRun {
   cap?: number;
   // the run may write the repository: a stopped one has its stale locks cleared
   writes?: boolean;
+  // longer than a local read's limit (a checkout of a large tree)
+  timeoutMs?: number;
 }
 
 const finished = async (
@@ -341,6 +343,7 @@ export const local = async ({
   by,
   cap = LIST_CAP,
   writes = false,
+  timeoutMs = LOCAL_TIMEOUT_MS,
 }: LocalRun): Promise<GitResult> => {
   const gitDir = worktreeGitDir(repoDir, path);
   await checkRepo(repoDir);
@@ -348,7 +351,7 @@ export const local = async ({
     args,
     cwd: path,
     env: envOf({ gitDir, workTree: path, ...(by === undefined ? {} : { by }) }),
-    timeoutMs: LOCAL_TIMEOUT_MS,
+    timeoutMs,
     stdoutCap: cap,
   });
   return finished(result, { repoDir, gitDir, writes });

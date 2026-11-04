@@ -316,10 +316,14 @@ const sharedRun = async (
       'exit 3',
     ].join('\n'),
   );
-  const logged: Array<string> = [];
+  // the hub's log line of the stand-in's exit, the moment the hub writes it
+  const prefix = `Agent process in ${project.workspacePath} exited with 3:`;
+  const exited = Promise.withResolvers<string>();
   const error = spyOn(console, 'error').mockImplementation((...args: Array<unknown>) => {
-    logged.push(args.map(String).join(' '));
+    const line = args.map(String).join(' ');
+    if (line.startsWith(prefix)) exited.resolve(line);
   });
+  let exit = '';
   try {
     await dispatch({
       userId,
@@ -329,19 +333,12 @@ const sharedRun = async (
       attach: () => () => undefined,
     }).catch(() => undefined);
     await runningTurn(sessionId)?.done.catch(() => undefined);
-    const deadline = Date.now() + 800;
-    while (!logged.some((line) => line.includes(`exited with 3`)) && Date.now() < deadline) {
-      await Bun.sleep(10);
-    }
+    exit = await exited.promise;
   } finally {
     error.mockRestore();
   }
-  const exit = logged.find((line) =>
-    line.startsWith(`Agent process in ${project.workspacePath} exited with 3:`),
-  );
-  if (exit === undefined) throw new Error(`the stand-in left no log line: ${logged.join(' | ')}`);
   const lines = exit
-    .slice(exit.indexOf(':', exit.indexOf('exited with 3')) + 1)
+    .slice(prefix.length)
     .trim()
     .split('\n')
     .map((line) => line.trim());
