@@ -303,3 +303,32 @@ still waits.
    keeps the session in `accept`; after the last wait ends the session returns to its base mode.
 
 Exit: commits carrying `Plan-Phase: execution-slice-1#4c`; `bun run validate` and `bun run test` pass.
+
+## Phase 5: the cut (ad hoc, owner's call)
+
+Decided by the owner: no approvals during execution, no security hardening beyond what Claude Code
+itself allows, no stop rules. Risk is approved once, at planning time. Done criteria are text on
+the card that leaders and fixers verify; nothing runs them. Live hub is migrated through 65, so
+migrations after 65 are unreleased and can be deleted or rewritten; the live budget columns
+(migration 62) need a new migration that drops them, declaring the loss.
+
+1. Delete acceptance checks: the runner, snapshot, sandbox extraction for checks (keep the agent
+   sandbox recipe in confine.ts working), taskChecks/checkRuns, the done gate, highRisk, GET
+   /tasks/:id detail only if nothing else needs it, their tests and docs. O10 asks for each card's
+   done criteria as text, written to the card's exitTest.
+2. Delete the backbrief at accept: its fields, gate, leader wait, accept mode, awaitsAccept, taskId
+   on dispatch, tasks.backbrief. The original dispatch-time back-brief switch stays as it was before
+   execution slice 1.
+3. Delete stop rules and leader triggers from O12 (remove O12 if nothing is left); O1's overlap calls
+   stand as the planner's and are logged in the plan, with no leader confirmation card.
+4. Remove budgets from O11 and the plan body; a migration drops boardPlans.budgetMinutes and
+   budgetCostUsd, declaring the loss.
+5. Risk at planning time: when R5 names hard-to-undo items, the plan waits once for the owner's
+   approval through the Inbox (the approval flow R3's proposed intent uses), the card naming each
+   item; approved commits, rejected returns to R5 with the note.
+6. Delete code left with no caller (the lead wake/start for confirmation cards, if nothing uses it).
+   Keep: filed-cards record (planSessionId), abandon, create_plan's retirement, the hub-tag stripping.
+7. Renumber the unreleased migrations so they run contiguously after 65; step files in step;
+   `bun run test:migrations` passes. Docs and tool descriptions match what remains.
+
+No review seats; green-check is the gate.
