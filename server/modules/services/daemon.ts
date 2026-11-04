@@ -3,7 +3,7 @@ import { ServicesError } from './errors';
 /*
  * The services daemon's Engine API (services-host in compose.yml), over its unix socket, with just
  * the calls the services module makes: ping, pull, create, start, stop, remove, inspect, list, the
- * tail of a container's logs, volume create and remove, and exec. Bun's fetch takes a `unix`
+ * tail of a container's logs, and volume create and remove. Bun's fetch takes a `unix`
  * option, so no Docker client library is needed. Every path carries the API version, so an answer
  * keeps the shape this file reads whichever daemon version answers.
  *
@@ -100,12 +100,6 @@ export interface ContainerSummary {
   labels: Record<string, string>;
 }
 
-export interface ExecResult {
-  exitCode: number;
-  stdout: string;
-  stderr: string;
-}
-
 export interface Daemon {
   ping: () => Promise<void>;
   // pulls repository:tag unless the daemon holds it already; rejects with the signal's reason once
@@ -122,7 +116,6 @@ export interface Daemon {
   logsTail: (name: string, lines: number) => Promise<Array<string>>;
   createVolume: (name: string, labels: Record<string, string>) => Promise<void>;
   removeVolume: (name: string) => Promise<void>;
-  exec: (name: string, cmd: Array<string>) => Promise<ExecResult>;
 }
 
 // one call: what was asked and its limits, for the error when it goes unanswered
@@ -159,7 +152,7 @@ const messageOf = (body: Uint8Array): string => {
 const jsonOf = <T>(body: Uint8Array): T => JSON.parse(new TextDecoder().decode(body)) as T;
 
 /*
- * A stream the daemon multiplexes (logs and exec of a container with no TTY): frames of an 8-byte
+ * A stream the daemon multiplexes (the logs of a container with no TTY): frames of an 8-byte
  * header (stream 1 stdout or 2 stderr, three zero bytes, the payload's length big-endian) and the
  * payload. A truncated last frame is kept as far as it goes.
  */
@@ -493,21 +486,6 @@ export const createDaemon = (socketPath: string, options: DaemonOptions = {}): D
 
     removeVolume: async (volume) => {
       await expect([204, 404], 'DELETE', `/volumes/${name(volume)}`);
-    },
-
-    exec: async (container, cmd) => {
-      const created = await expect([201], 'POST', `/containers/${name(container)}/exec`, {
-        body: { Cmd: cmd, AttachStdout: true, AttachStderr: true },
-      });
-      const { Id: id } = jsonOf<{ Id: string }>(created.body);
-      const output = await expect([200], 'POST', `/exec/${name(id)}/start`, {
-        body: { Detach: false, Tty: false },
-      });
-      const done = await expect([200], 'GET', `/exec/${name(id)}/json`);
-      return {
-        exitCode: jsonOf<{ ExitCode: number | null }>(done.body).ExitCode ?? -1,
-        ...demultiplex(output.body),
-      };
     },
   };
 };
