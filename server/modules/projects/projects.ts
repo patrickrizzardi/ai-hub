@@ -5,6 +5,7 @@ import * as v from 'valibot';
 import { sequelize } from '../../database/models';
 import AgentProject from '../../database/models/AgentProject';
 import ServiceAttachment from '../../database/models/ServiceAttachment';
+import ServiceInstance from '../../database/models/ServiceInstance';
 import { serviceAttachments } from '../services/services';
 import Project from '../../database/models/Project';
 import Secret from '../../database/models/Secret';
@@ -272,20 +273,38 @@ const clearWorktrees = async (userId: number, id: number): Promise<void> => {
   }
 };
 
+// Whether the project has any service attachment or instance of its own: only then is the services
+// module (and its daemon) reached by a delete.
+const hasServices = async (projectId: number): Promise<boolean> =>
+  (await ServiceAttachment.count({ where: { projectId } })) > 0 ||
+  (await ServiceInstance.count({ where: { projectId } })) > 0;
+
+/*
+ * Under the project's lock, which a worktree's create holds from before its row is made until it is
+ * done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted here and
+ * refuses the delete, rather than losing its row to the cascade while its folder stays. That check
+ * comes first, so a delete it refuses has dropped nothing. Then the project's services go, while
+ * their rows still say what to drop: each per-project instance with its container and data, its user
+ * and databases on every shared server, and any instance of its own nothing attaches; refused, with
+ * nothing dropped, while a session holds one (attachments.ts). The transaction refuses again if any
+ * attachment or instance row is left, so none is lost to the cascade with its container still
+ * running and its port handed out again.
+ */
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   await findProject(userId, id);
   await clearWorktrees(userId, id);
-  // Its service attachments go first, while the rows still say what to drop: each per-project
-  // instance is removed with its container and data, and its user and databases leave every shared
-  // server. Refused, with nothing dropped, while a session holds one (attachments.ts).
-  if ((await ServiceAttachment.count({ where: { projectId: id } })) > 0) {
-    await serviceAttachments().removeProjectAttachments(id);
-  }
-  // Under the project's lock, which a worktree's create holds from before its row is made until it
-  // is done (worktrees/lifecycle.ts), so a worktree made since clearWorktrees looked is counted
-  // here and refuses the delete, rather than losing its row to the cascade while its folder stays.
-  await withProjectLock(id, async () =>
-    sequelize.transaction(async (transaction) => {
+  await withProjectLock(id, async () => {
+    const made = await Worktree.count({
+      where: { projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
+    });
+    if (made > 0) {
+      throw new LibraryError(
+        'A session made a worktree in this project while it was being deleted, so the project was kept. Delete it again to remove that worktree too.',
+        'conflict',
+      );
+    }
+    if (await hasServices(id)) await serviceAttachments().removeProjectAttachments(id);
+    await sequelize.transaction(async (transaction) => {
       // Locks the row first, so two deletes of one project run one after the other.
       const project = await Project.findOne({
         where: { id, userId },
@@ -293,21 +312,20 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
         transaction,
       });
       if (project === null) throw new LibraryError('No such project', 'notFound');
-      const made = await Worktree.count({
-        where: { projectId: id, status: { [Op.in]: [...liveWorktreeStatuses] } },
-        transaction,
-      });
-      if (made > 0) {
+      const left =
+        (await ServiceAttachment.count({ where: { projectId: id }, transaction })) +
+        (await ServiceInstance.count({ where: { projectId: id }, transaction }));
+      if (left > 0) {
         throw new LibraryError(
-          'A session made a worktree in this project while it was being deleted, so the project was kept. Delete it again to remove that worktree too.',
+          'A service of this project was attached or started while it was being deleted, so the project was kept. Delete it again.',
           'conflict',
         );
       }
       await project.destroy({ transaction });
       // A path outside PROJECTS_ROOT is left alone (removeWorkspace refuses it): the row still goes.
       if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
-    }),
-  );
+    });
+  });
 };
 
 // The agents this project is attached to, so a client can warn before a delete detaches it from
