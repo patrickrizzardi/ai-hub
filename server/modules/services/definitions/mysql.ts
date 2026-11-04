@@ -39,8 +39,8 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
   }
 };
 
-// A database name as GRANT reads it, where `_` and `%` are wildcards: escaped, so `shop_a` grants
-// `shop_a` and not `shopxa`.
+// A database name as GRANT reads it, where `_` and `%` are wildcards: escaped, so a grant on
+// `shop_a` covers that database and not every name with any one character in the underscore's place.
 const grantName = (database: string): string => database.replaceAll(/[_%]/g, (c) => `\\${c}`);
 
 export const mysql: ServiceDefinition = {

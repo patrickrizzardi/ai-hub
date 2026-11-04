@@ -25,6 +25,8 @@ const withAdmin = async <T>(
     { autoReconnect: false, connectionTimeout: 10_000, enableOfflineQueue: false },
   );
   try {
+    // with the offline queue off, a command sent before the connection is up fails at once
+    await client.connect();
     return await work(client);
   } finally {
     client.close();

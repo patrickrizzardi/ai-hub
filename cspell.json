@@ -33,6 +33,11 @@
     "overlayfs",
     "slirp",
     "userns",
+    "createdb", // Postgres and MySQL names the services definitions use (server/modules/services/definitions/)
+    "datdba",
+    "innodb",
+    "isready",
+    "rolname",
     "unpushed", // a worktree's commits not on GitHub yet (server/modules/worktrees/)
     "aufs", // Linux filesystem type names in /proc/self/mountinfo (usageRecompute.ts backup location check)
     "devpts",
