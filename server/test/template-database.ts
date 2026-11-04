@@ -45,7 +45,7 @@ const SCRATCH_MAX_AGE_MS = 10 * 60 * 1000;
 
 // `hub_test_<creation time in ms, base 36>_<random>`: the age is in the name, since Postgres keeps
 // no creation time
-const scratchName = (): string =>
+export const scratchName = (): string =>
   `${SCRATCH_PREFIX}${Date.now().toString(36)}_${crypto.randomUUID().replaceAll('-', '')}`;
 
 export const isScratchName = (name: string): boolean => name.startsWith(SCRATCH_PREFIX);
@@ -129,7 +129,7 @@ export const ensureTemplate = async (): Promise<string> => {
   });
 };
 
-// Drops the scratch databases of earlier runs. One process per sweep takes the lock; the rest skip.
+// Drops the scratch databases and roles of earlier runs. One process per sweep takes the lock; the rest skip.
 // A database still connected is left (no FORCE), as is one of an unreadable name or a young one.
 export const sweepScratch = async (): Promise<void> => {
   await withAdmin(async (client) => {
@@ -153,6 +153,25 @@ export const sweepScratch = async (): Promise<void> => {
           await client.query(`DROP DATABASE IF EXISTS "${datname}"`);
         } catch (error) {
           if ((error as { code?: string }).code !== '55006') throw error;
+        }
+      }
+      // and the roles a test of the services' Postgres provisioning made with a scratch name
+      // (services-provision.test.ts); one that still owns a database left above stays for the next
+      // sweep (2BP01, dependent_objects_still_exist)
+      const { rows: roles } = await client.query<{ rolname: string }>(
+        'SELECT rolname FROM pg_roles WHERE rolname LIKE $1',
+        [`${SCRATCH_PREFIX}%`],
+      );
+      for (const { rolname } of roles) {
+        const created = Number.parseInt(
+          rolname.slice(SCRATCH_PREFIX.length).split('_')[0] ?? '',
+          36,
+        );
+        if (Number.isNaN(created) || Date.now() - created < SCRATCH_MAX_AGE_MS) continue;
+        try {
+          await client.query(`DROP ROLE IF EXISTS "${rolname}"`);
+        } catch (error) {
+          if ((error as { code?: string }).code !== '2BP01') throw error;
         }
       }
     } finally {

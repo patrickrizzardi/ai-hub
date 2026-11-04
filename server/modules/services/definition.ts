@@ -19,6 +19,7 @@ import type { ServiceIsolation } from '../../../shared/validation/Services';
 export interface AdminTarget {
   host: string;
   port: number;
+  user: string;
   password: string;
   version: string;
 }
@@ -70,7 +71,8 @@ export interface ServiceDefinition {
   memoryMb: number;
   // the container's command: the sizing flags and anything else the service needs
   command: (memoryMb: number) => Array<string>;
-  // the container's environment variable the image reads its admin password from
+  // the admin user the image makes, and the environment variable it reads its password from
+  adminUser: string;
   adminPasswordEnv: string;
   healthcheck: HealthcheckConfig;
   // a user or database name this service accepts; checked before any statement uses one

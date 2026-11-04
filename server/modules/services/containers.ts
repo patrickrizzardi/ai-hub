@@ -88,5 +88,5 @@ export const adminTargetOf = (
       'conflict',
     );
   }
-  return { host, port: row.port, password, version: row.version };
+  return { host, port: row.port, user: definition.adminUser, password, version: row.version };
 };

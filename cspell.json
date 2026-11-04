@@ -38,6 +38,8 @@
     "innodb",
     "isready",
     "rolname",
+    "UUIDV", // Sequelize's DataTypes.UUIDV4, a model's generated default (ServiceInstance.ts)
+    "CGNAT", // carrier-grade NAT, an address range the sandbox's egress proxy refuses (docs/services.md)
     "unpushed", // a worktree's commits not on GitHub yet (server/modules/worktrees/)
     "aufs", // Linux filesystem type names in /proc/self/mountinfo (usageRecompute.ts backup location check)
     "devpts",

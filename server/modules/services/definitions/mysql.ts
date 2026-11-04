@@ -26,7 +26,7 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
     adapter: 'mysql',
     hostname: admin.host,
     port: admin.port,
-    username: ADMIN_USER,
+    username: admin.user,
     password: admin.password,
     max: 1,
     connectionTimeout: 10,
@@ -58,6 +58,7 @@ export const mysql: ServiceDefinition = {
     `--innodb-buffer-pool-size=${Math.max(64, Math.floor(memoryMb / 3))}M`,
     '--max-connections=100',
   ],
+  adminUser: ADMIN_USER,
   adminPasswordEnv: 'MYSQL_ROOT_PASSWORD',
   healthcheck: {
     // over TCP: the image's first-run setup runs a server with networking off, so this passes only

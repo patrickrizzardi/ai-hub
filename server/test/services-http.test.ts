@@ -1,0 +1,129 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { startFakeDaemon } from './fakeDaemon';
+import type { FakeDaemon } from './fakeDaemon';
+import { startHarness } from './harness';
+import type { Harness, SocketClient } from './harness';
+
+/*
+ * The services' routes (transport/http/services.ts) through the real HTTP layer, a real database,
+ * and the real daemon client against a fake Engine API on a unix socket (fakeDaemon.ts). Medium
+ * tier: one flow per route group, and the pushes every signed-in client gets.
+ */
+
+let h: Harness;
+let fake: FakeDaemon;
+let owner: number;
+let other: number;
+let watcher: SocketClient;
+
+beforeAll(async () => {
+  fake = await startFakeDaemon();
+  Bun.env['SERVICES_SOCKET'] = fake.socket;
+  h = await startHarness();
+  owner = await h.newUser();
+  other = await h.newUser();
+  watcher = h.connect(other);
+  await watcher.opened;
+});
+
+afterAll(async () => {
+  await watcher.close();
+  const { serviceInstances } = await import('../modules/services/services');
+  serviceInstances().close();
+  await h.stop();
+  await fake.stop();
+});
+
+describe('the service settings', () => {
+  // Medium tier. Bug caught: a PATCH answering less than the full view or writing part of an invalid
+  // body; null not clearing back to the default; an unknown service not answering 404; another
+  // signed-in client never told (the settings are the hub's, not one user's).
+  test('read, change, clear, and every client is told', async () => {
+    const before = await h.api(owner, 'GET', '/api/v1/services');
+    expect(before.status).toBe(200);
+    expect(before.json.idleMinutes).toEqual({
+      value: 30,
+      source: 'default',
+      stored: null,
+      fallback: 30,
+    });
+    expect(before.json.services.map((s: { service: string }) => s.service)).toEqual([
+      'postgres',
+      'mysql',
+      'dragonfly',
+    ]);
+    const changed = await h.api(owner, 'PATCH', '/api/v1/services/mysql', {
+      enabled: true,
+      allowedVersions: ['8.4', '5.7'],
+    });
+    expect(changed.status).toBe(200);
+    expect(changed.json.enabled).toEqual({
+      value: true,
+      source: 'stored',
+      stored: true,
+      fallback: false,
+    });
+    expect(changed.json.allowedVersions.value).toEqual(['8.4', '5.7']);
+    const pushed = await watcher.next(
+      (m) => m.type === 'rowUpdated' && m.kind === 'serviceSettings' && m.row.service === 'mysql',
+    );
+    expect(pushed.row).toEqual(changed.json);
+    const invalid = await h.api(owner, 'PATCH', '/api/v1/services/mysql', {
+      enabled: false,
+      allowedVersions: ['evil.io/mysql:8'],
+    });
+    expect(invalid.status).toBe(400);
+    expect((await h.api(owner, 'GET', '/api/v1/services/mysql')).json.enabled.value).toBe(true);
+    const cleared = await h.api(owner, 'PATCH', '/api/v1/services/mysql', {
+      allowedVersions: null,
+    });
+    expect(cleared.json.allowedVersions).toMatchObject({ value: ['9.7'], source: 'default' });
+    expect((await h.api(owner, 'GET', '/api/v1/services/redis')).status).toBe(404);
+    const idle = await h.api(owner, 'PATCH', '/api/v1/services', { idleMinutes: 5 });
+    expect(idle.json.idleMinutes).toMatchObject({ value: 5, source: 'stored' });
+    expect((await h.api(owner, 'PATCH', '/api/v1/services', { idleMinutes: 1441 })).status).toBe(
+      400,
+    );
+  });
+});
+
+describe('the service instances', () => {
+  // Medium tier. Bug caught: a start that blocks the request on the health check or answers
+  // something other than the row it began; the end of a start never pushed; a start, stop or wipe
+  // that is not safe twice; a wipe under a lease not refused 409; an unknown instance not 404.
+  test('start, stop and wipe answer at once, and the end arrives as a push', async () => {
+    await h.api(owner, 'PATCH', '/api/v1/services/mysql', { enabled: true });
+    const { serviceInstances } = await import('../modules/services/services');
+    const made = await serviceInstances().findOrCreate({
+      service: 'mysql',
+      version: '9.7',
+      projectId: null,
+    });
+    const listed = await h.api(owner, 'GET', '/api/v1/service-instances');
+    expect(listed.json).toEqual([made]);
+    const started = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/start`);
+    expect([started.status, started.json.state]).toEqual([202, 'starting']);
+    const running = await watcher.next(
+      (m) => m.type === 'rowUpdated' && m.kind === 'serviceInstance' && m.row.state === 'running',
+    );
+    expect(running.row).toMatchObject({ id: made.id, port: made.port, failure: null });
+    const again = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/start`);
+    expect([again.status, again.json.state]).toEqual([202, 'running']);
+    const lease = serviceInstances().acquireLease(made.id, 'session-x');
+    expect((await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/wipe`)).status).toBe(
+      409,
+    );
+    lease.release();
+    const stopping = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/stop`);
+    expect([stopping.status, stopping.json.state]).toEqual([202, 'stopping']);
+    await watcher.next(
+      (m) => m.type === 'rowUpdated' && m.kind === 'serviceInstance' && m.row.state === 'stopped',
+    );
+    const wiped = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/wipe`);
+    expect([wiped.status, wiped.json.state]).toEqual([202, 'stopped']);
+    // the removal goes on after the answer; nothing about the row changes, so nothing is pushed
+    for (let i = 0; i < 100 && fake.volumes.size > 0; i += 1) await Bun.sleep(2);
+    expect([fake.containers.size, fake.volumes.size]).toEqual([0, 0]);
+    expect((await h.api(owner, 'POST', '/api/v1/service-instances/999999/start')).status).toBe(404);
+  });
+});

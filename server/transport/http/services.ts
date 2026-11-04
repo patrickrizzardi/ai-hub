@@ -59,9 +59,17 @@ export const registerServiceRoutes = (api: RouteGroup): void => {
         const instances = serviceInstances();
         const id = idParam(ctx);
         const { begun, done } = instances[verb](id);
-        // how it ends reaches the clients as a rowUpdated; a failure is on the row, and logged
+        // how it ends reaches the clients as a rowUpdated; a failure after the action began is on
+        // the row and logged here, and a refusal before it began is this request's answer
+        let began = false;
+        begun.then(
+          () => {
+            began = true;
+          },
+          () => undefined,
+        );
         done.catch((error: unknown) => {
-          console.warn(`Service instance ${id}: ${verb} failed`, error);
+          if (began) console.warn(`Service instance ${id}: ${verb} failed`, error);
         });
         const view = await begun;
         ctx.response.setStatusCode(httpStatusCode.accepted);

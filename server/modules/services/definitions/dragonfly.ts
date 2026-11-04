@@ -21,7 +21,7 @@ const withAdmin = async <T>(
   work: (client: RedisClient) => Promise<T>,
 ): Promise<T> => {
   const client = new RedisClient(
-    `redis://:${encodeURIComponent(admin.password)}@${admin.host}:${admin.port}`,
+    `redis://${admin.user}:${encodeURIComponent(admin.password)}@${admin.host}:${admin.port}`,
     { autoReconnect: false, connectionTimeout: 10_000, enableOfflineQueue: false },
   );
   try {
@@ -54,6 +54,7 @@ export const dragonfly: ServiceDefinition = {
     '--dir=/data',
   ],
   // requirepass through the environment, so it is not in the process arguments
+  adminUser: 'default',
   adminPasswordEnv: 'DFLY_requirepass',
   healthcheck: {
     test: ['CMD-SHELL', 'redis-cli -a "$DFLY_requirepass" --no-auth-warning ping | grep -q PONG'],

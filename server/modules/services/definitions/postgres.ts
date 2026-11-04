@@ -22,7 +22,7 @@ const withAdmin = async <T>(admin: AdminTarget, work: (sql: SQL) => Promise<T>):
     adapter: 'postgres',
     hostname: admin.host,
     port: admin.port,
-    username: ADMIN_USER,
+    username: admin.user,
     password: admin.password,
     database: 'postgres',
     max: 1,
@@ -65,6 +65,7 @@ export const postgres: ServiceDefinition = {
     '-c',
     'max_connections=100',
   ],
+  adminUser: ADMIN_USER,
   adminPasswordEnv: 'POSTGRES_PASSWORD',
   healthcheck: {
     // over TCP, so it answers only once the server listens: the image's first-run setup listens on
