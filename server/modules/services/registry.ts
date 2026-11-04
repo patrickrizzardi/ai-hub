@@ -29,6 +29,8 @@ export interface Registry {
   list: () => ReadonlyArray<ServiceDefinition>;
   // the definition, or ServicesError notFound
   get: (name: string) => ServiceDefinition;
+  // the definition, or null: for reading a stored row whose service may have left the catalog
+  find: (name: string) => ServiceDefinition | null;
 }
 
 // The image for a version: refused unless the version is in the allowed list and maps to a tag.
@@ -83,6 +85,7 @@ export const createRegistry = (definitions: ReadonlyArray<ServiceDefinition>): R
       if (found === undefined) throw new ServicesError(`No service "${name}"`, 'notFound');
       return found;
     },
+    find: (name) => byName.get(name) ?? null,
   };
 };
 

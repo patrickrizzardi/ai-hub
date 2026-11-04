@@ -3,20 +3,23 @@ import { sequelize } from '../../database/models';
 import ServiceInstance from '../../database/models/ServiceInstance';
 import type { ServiceInstanceView } from '../../../shared/validation/Services';
 import { publishHubRowUpdated } from '../library/rowUpdated';
+import { idleMinutesSpec } from '../../../shared/validation/Services';
 import {
   adminTargetOf,
-  CONTAINER_LABEL,
   containerName,
   createServiceContainer,
   isUp,
+  sameStart,
+  stopFailed,
   volumeName,
   waitHealthy,
+  withinDeadline,
 } from './containers';
-import { DaemonError } from './daemon';
-import type { Daemon } from './daemon';
+import type { ContainerState, Daemon } from './daemon';
 import type { AdminTarget, ServiceDefinition } from './definition';
 import { ServicesError } from './errors';
 import { createKeeper, realClock } from './keeper';
+import { createReconcile, RECONCILE_RETRY_MS } from './reconcile';
 import type { Clock, Lease } from './keeper';
 import { imageOf } from './registry';
 import type { Registry } from './registry';
@@ -32,19 +35,31 @@ import type { InstanceEvent } from './state';
  * state machine (state.ts) and reaches every client as a serviceInstance rowUpdated.
  *
  * ensureRunning is the one door: a running instance returns at once; a stopped or failed one is
- * started, and the call waits for the health check (startTimeoutMs, 60 s) and the start hooks. Two
- * callers at once share one start. A failed start leaves the instance failed with the reason and
- * the container's last log lines, stops the container so its restart policy does not loop it, and
- * throws ServiceStartError carrying those lines. A start of a service switched off, or of a version
- * no longer allowed, is refused before anything changes.
+ * started, and the call waits for its image (pulled when the daemon lacks it, within the daemon
+ * client's own pull limit, daemon.ts), then for the health check and the start hooks, both within
+ * startTimeoutMs (60 s). Two callers at once share one start. A failed start leaves the instance
+ * failed with the reason and the container's last log lines, both scrubbed of its admin password
+ * (containers.ts instanceRedactor), stops the container so its restart policy does not loop it,
+ * and throws ServiceStartError carrying those lines; its lock is released either way. A start of a
+ * service switched off, or of a version no longer allowed, is refused before anything changes.
+ *
+ * A running instance whose container restarted without the hub (a daemon restart, the restart
+ * policy) runs its start hooks again on the next ensureRunning or at reconcile: the row keeps the
+ * start time of the container its hooks ran on (startedAt), and what the hooks made in the
+ * service's memory, Dragonfly's users, is gone after a restart.
  *
  * One action per instance at a time: start, stop and wipe queue on a lock per instance (process
  * memory: the hub is one process, and its start runs reconcile, which reads the daemon for what is
  * running). Each answers an Action: `begun` once its first state is written, for a route that
  * answers at once, and `done` once it has ended.
  *
- * Leases and the idle timer are keeper.ts's: an instance that starts with no lease, or loses its
- * last, starts its idle timer, and stops when it runs out.
+ * Leases and the idle timer are keeper.ts's: a running instance that starts with no lease, or loses
+ * its last, starts its idle timer, and stops when it runs out, unless a lease was taken or it
+ * stopped running meanwhile, which the stop checks again under the lock. An instance that is not
+ * running gets no idle timer, so a failed start's log lines stay until someone acts on it.
+ *
+ * Reconcile, at the hub's start, is reconcile.ts's: it waits for the daemon before it marks
+ * anything failed, and judges each row under that row's lock.
  *
  * Start hooks run after every healthy start, before the instance counts as running: the
  * attachments register one that provisions each project's user and databases (definition.ts
@@ -54,11 +69,6 @@ import type { InstanceEvent } from './state';
  * Ports: an instance gets one published port from portRange when its row is made, the lowest free
  * one, and keeps it for life (the column is unique).
  */
-
-const LOG_LINES = 40;
-
-// seconds a failed start's container gets to stop: it is broken, and nothing is waiting on it
-const FAILED_STOP_SECONDS = 10;
 
 export type { Clock, Lease };
 
@@ -74,13 +84,17 @@ export interface InstancesOptions {
   // seconds a stop gives the service before the daemon kills it
   stopTimeoutSeconds?: number;
   portRange?: { min: number; max: number };
+  // the waits between reconcile's pings while the daemon does not answer
+  reconcileRetryMs?: ReadonlyArray<number>;
 }
 
-// What a start hook is given: the instance, its definition, and the admin connection to it.
+// What a start hook is given: the instance, its definition, and the admin connection to it, with
+// a signal that aborts when the start runs out of time (the hook's work is no longer waited on).
 export interface StartedInstance {
   instance: ServiceInstanceView;
   definition: ServiceDefinition;
   admin: AdminTarget;
+  signal: AbortSignal;
 }
 
 export type StartHook = (started: StartedInstance) => Promise<void>;
@@ -113,7 +127,8 @@ export interface Instances {
   adminTarget: (id: number) => Promise<AdminTarget>;
   onStarted: (hook: StartHook) => void;
   reconcile: () => Promise<void>;
-  // clears every timer, for a test's end or a shutdown
+  // clears every timer and abandons every wait (a health poll, a reconcile retry), for a test's end
+  // or a shutdown
   close: () => void;
 }
 
@@ -138,6 +153,30 @@ const createLocks = (): (<T>(id: number, work: () => Promise<T>) => Promise<T>) 
     locks.set(id, tail);
     return result;
   };
+};
+
+const seconds = (ms: number): string => `${ms / 1000} s`;
+
+// An action whose `begun` resolves when `work` calls `began`, or with what `work` ends on when it
+// never does (nothing to do), and rejects with it when it refuses first; `work` runs under the
+// instance's lock.
+const actionOn = (
+  withLock: <T>(id: number, work: () => Promise<T>) => Promise<T>,
+  id: number,
+  work: (began: (view: ServiceInstanceView) => void) => Promise<ServiceInstanceView>,
+): Action => {
+  let markBegun: (view: ServiceInstanceView) => void = () => undefined;
+  let failBegun: (error: unknown) => void = () => undefined;
+  const begun = new Promise<ServiceInstanceView>((resolve, reject) => {
+    markBegun = resolve;
+    failBegun = reject;
+  });
+  const done = withLock(id, async () => work(markBegun));
+  done.then(markBegun, failBegun);
+  // a caller that reads only one of the two must not leave the other unhandled
+  begun.catch(() => undefined);
+  done.catch(() => undefined);
+  return { begun, done };
 };
 
 const allocate = async (
@@ -172,13 +211,18 @@ export const createInstances = (options: InstancesOptions): Instances => {
     pollMs = 250,
     stopTimeoutSeconds = 60,
     portRange = { min: 20_000, max: 29_999 },
+    reconcileRetryMs = RECONCILE_RETRY_MS,
   } = options;
   const withLock = createLocks();
   const starts = new Map<number, Promise<ServiceInstanceView>>();
   const hooks: Array<StartHook> = [];
+  // aborted by close, which ends every wait still under way
+  const lifetime = new AbortController();
 
   // set below, once stop exists: the keeper's idle timer stops an instance through it
   let stopIdle: (id: number) => void = () => undefined;
+  // set below: the keeper asks it to start an instance no lease holds's idle timer if it is running
+  let armIdle: (id: number) => Promise<void> = async () => Promise.resolve();
 
   const viewOf = (row: ServiceInstance): ServiceInstanceView => {
     const stopAt = keeper.idleStopAt(row.id);
@@ -190,7 +234,7 @@ export const createInstances = (options: InstancesOptions): Instances => {
       port: row.port,
       state: row.state,
       failure: row.failure,
-      memoryMb: registry.list().find((d) => d.name === row.service)?.memoryMb ?? 0,
+      memoryMb: registry.find(row.service)?.memoryMb ?? 0,
       leases: keeper.count(row.id),
       idleStopAt:
         stopAt === null || row.state !== 'running' ? null : new Date(stopAt).toISOString(),
@@ -210,8 +254,14 @@ export const createInstances = (options: InstancesOptions): Instances => {
     clock,
     leaseTtlMs: options.leaseTtlMs ?? 90_000,
     idleMinutes,
+    defaultMinutes: idleMinutesSpec.fallback,
     onIdle: (id) => {
       stopIdle(id);
+    },
+    onLeasesGone: (id) => {
+      armIdle(id).catch((error: unknown) => {
+        console.error(`Starting the idle timer of service instance ${id} failed`, error);
+      });
     },
     onChange: (id) => {
       ServiceInstance.findByPk(id).then(
@@ -241,25 +291,10 @@ export const createInstances = (options: InstancesOptions): Instances => {
     publish(row);
   };
 
-  // An action whose `begun` resolves when `work` calls `began`, or with what `work` ends on when
-  // it never does (nothing to do), and rejects with it when it refuses first.
   const action = (
     id: number,
     work: (began: (view: ServiceInstanceView) => void) => Promise<ServiceInstanceView>,
-  ): Action => {
-    let markBegun: (view: ServiceInstanceView) => void = () => undefined;
-    let failBegun: (error: unknown) => void = () => undefined;
-    const begun = new Promise<ServiceInstanceView>((resolve, reject) => {
-      markBegun = resolve;
-      failBegun = reject;
-    });
-    const done = withLock(id, async () => work(markBegun));
-    done.then(markBegun, failBegun);
-    // a caller that reads only one of the two must not leave the other unhandled
-    begun.catch(() => undefined);
-    done.catch(() => undefined);
-    return { begun, done };
-  };
+  ): Action => actionOn(withLock, id, work);
 
   const stopLocked = async (
     id: number,
@@ -269,7 +304,9 @@ export const createInstances = (options: InstancesOptions): Instances => {
     const row = await rowOf(id);
     keeper.cancelIdle(id);
     if (row.state === 'stopped' && !remove) return viewOf(row);
-    if (row.state !== 'stopped') await transition(row, 'stop');
+    // a failed instance keeps its failure until its container has really stopped; a stopping one
+    // is a stop that died part-way, tried again
+    if (row.state !== 'stopped' && row.state !== 'failed') await transition(row, 'stop');
     began(viewOf(row));
     if (remove) {
       await daemon.removeContainer(containerName(row));
@@ -277,37 +314,103 @@ export const createInstances = (options: InstancesOptions): Instances => {
     } else {
       await daemon.stopContainer(containerName(row), stopTimeoutSeconds);
     }
-    if (row.state === 'stopping') await transition(row, 'stopped', { startedAt: null });
+    if (row.state !== 'stopped') await transition(row, 'stopped', { startedAt: null });
     return viewOf(row);
   };
 
   const stop = (id: number): Action => action(id, async (began) => stopLocked(id, began, false));
 
   stopIdle = (id): void => {
-    stop(id).done.catch((error: unknown) => {
+    action(id, async (began) => {
+      const row = await rowOf(id);
+      // a lease taken, or a stop or a failure, while the stop waited for the lock
+      if (keeper.count(id) > 0 || row.state !== 'running') return viewOf(row);
+      return stopLocked(id, began, false);
+    }).done.catch((error: unknown) => {
       console.error(`Stopping idle service instance ${id} failed`, error);
     });
   };
 
-  // Brings an instance's container up and waits for it; throws whatever stopped it.
+  armIdle = async (id): Promise<void> => {
+    const row = await ServiceInstance.findByPk(id);
+    if (row?.state === 'running') await keeper.startIdle(id);
+  };
+
+  const runHooks = async (
+    row: ServiceInstance,
+    definition: ServiceDefinition,
+    container: ContainerState,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const admin = adminTargetOf(row, definition, container, host);
+    for (const hook of hooks) {
+      signal.throwIfAborted();
+      await hook({ instance: viewOf(row), definition, admin, signal });
+    }
+  };
+
+  // Ends a start that threw: the failure stored with the container's last log lines, both
+  // scrubbed of the admin password, the container stopped, and ServiceStartError thrown.
+  const failStart = async (
+    row: ServiceInstance,
+    definition: ServiceDefinition,
+    error: unknown,
+  ): Promise<never> => {
+    const { reason, lines } = await stopFailed(daemon, definition, containerName(row), error);
+    await transition(row, 'startFailed', {
+      failure: [reason, ...lines].join('\n'),
+      startedAt: null,
+    });
+    throw new ServiceStartError(
+      `${definition.label} ${row.version} did not start: ${reason}`,
+      lines,
+    );
+  };
+
+  // Marks a start that came up running, with the start time of the container its hooks ran on.
+  const finishStart = async (
+    row: ServiceInstance,
+    container: ContainerState,
+  ): Promise<ServiceInstanceView> => {
+    await transition(row, 'healthy', {
+      startedAt: container.startedAt === null ? new Date() : new Date(container.startedAt),
+    });
+    await keeper.startIdle(row.id);
+    return viewOf(row);
+  };
+
+  // Brings an instance's container up and runs its start hooks, within startTimeoutMs; throws
+  // whatever stopped it. The image is already there.
   const bringUp = async (
     row: ServiceInstance,
     definition: ServiceDefinition,
     image: string,
-  ): Promise<void> => {
+  ): Promise<ContainerState> => {
     const name = containerName(row);
-    await daemon.ensureImage(image);
-    if ((await daemon.inspectContainer(name)) === null) {
-      await createServiceContainer(daemon, row, definition, { image, stopTimeoutSeconds });
-    }
-    await daemon.startContainer(name);
-    const container = await waitHealthy(daemon, name, {
-      clock,
-      timeoutMs: startTimeoutMs,
-      pollMs,
-    });
-    const admin = adminTargetOf(row, definition, container, host);
-    for (const hook of hooks) await hook({ instance: viewOf(row), definition, admin });
+    let phase: 'health' | 'hooks' = 'health';
+    return withinDeadline(
+      {
+        clock,
+        closing: lifetime.signal,
+        ms: startTimeoutMs,
+        expired: () =>
+          new Error(
+            phase === 'health'
+              ? `It was not healthy after ${seconds(startTimeoutMs)}`
+              : `Its start hooks did not finish within ${seconds(startTimeoutMs)}`,
+          ),
+      },
+      async (signal) => {
+        if ((await daemon.inspectContainer(name)) === null) {
+          await createServiceContainer(daemon, row, definition, { image, stopTimeoutSeconds });
+        }
+        await daemon.startContainer(name);
+        const container = await waitHealthy(daemon, name, { clock, pollMs, signal });
+        phase = 'hooks';
+        await runHooks(row, definition, container, signal);
+        return container;
+      },
+    );
   };
 
   const startLocked = async (
@@ -316,8 +419,24 @@ export const createInstances = (options: InstancesOptions): Instances => {
   ): Promise<ServiceInstanceView> => {
     const row = await rowOf(id);
     const definition = registry.get(row.service);
-    const name = containerName(row);
-    if (row.state === 'running' && isUp(await daemon.inspectContainer(name))) return viewOf(row);
+    const current = await daemon.inspectContainer(containerName(row));
+    if (row.state === 'running' && current !== null && isUp(current)) {
+      if (sameStart(row, current)) return viewOf(row);
+      // restarted without the hub: what the start hooks made in memory is gone
+      await transition(row, 'restarted');
+      began(viewOf(row));
+      await withinDeadline(
+        {
+          clock,
+          closing: lifetime.signal,
+          ms: startTimeoutMs,
+          expired: () =>
+            new Error(`Its start hooks did not finish within ${seconds(startTimeoutMs)}`),
+        },
+        async (signal) => runHooks(row, definition, current, signal),
+      ).catch(async (error: unknown) => failStart(row, definition, error));
+      return finishStart(row, current);
+    }
     const refusal = await startRefusal(definition, row.version);
     if (refusal !== null) throw new ServicesError(refusal, 'conflict');
     const image = imageOf(definition, row.version, await allowedVersionsOf(definition));
@@ -328,25 +447,11 @@ export const createInstances = (options: InstancesOptions): Instances => {
     }
     await transition(row, 'start');
     began(viewOf(row));
-    try {
-      await bringUp(row, definition, image);
-    } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
-      const lines = await daemon.logsTail(name, LOG_LINES).catch(() => []);
-      // so `unless-stopped` does not restart a broken service over and over
-      await daemon.stopContainer(name, FAILED_STOP_SECONDS).catch(() => undefined);
-      await transition(row, 'startFailed', {
-        failure: [reason, ...lines].join('\n'),
-        startedAt: null,
-      });
-      throw new ServiceStartError(
-        `${definition.label} ${row.version} did not start: ${reason}`,
-        lines,
-      );
-    }
-    await transition(row, 'healthy', { startedAt: new Date() });
-    await keeper.startIdle(id);
-    return viewOf(row);
+    const container = await daemon
+      .ensureImage(image)
+      .then(async () => bringUp(row, definition, image))
+      .catch(async (error: unknown) => failStart(row, definition, error));
+    return finishStart(row, container);
   };
 
   const find = async (id: number): Promise<ServiceInstanceView> => viewOf(await rowOf(id));
@@ -402,48 +507,16 @@ export const createInstances = (options: InstancesOptions): Instances => {
     return adminTargetOf(row, registry.get(row.service), container, host);
   };
 
-  const reconcileRow = async (row: ServiceInstance): Promise<void> => {
-    const container = await daemon.inspectContainer(containerName(row));
-    const settled = row.state === 'stopped' || row.state === 'failed';
-    if (isUp(container)) {
-      if (row.state !== 'running') await transition(row, 'adopt');
-      await keeper.startIdle(row.id);
-    } else if (container?.status === 'running') {
-      // up but not healthy yet: the one door waits for it like any start
-      if (!settled) await transition(row, 'lost');
-      start(row.id).done.catch((error: unknown) => {
-        console.error(`Services: instance ${row.id} did not come back`, error);
-      });
-    } else if (!settled) {
-      await transition(row, 'lost', { startedAt: null });
-    }
-  };
-
-  const reconcile = async (): Promise<void> => {
-    const rows = await ServiceInstance.findAll({ order: [['id', 'ASC']] });
-    try {
-      await daemon.ping();
-    } catch (error) {
-      if (!(error instanceof DaemonError)) throw error;
-      for (const row of rows) {
-        if (row.state !== 'stopped' && row.state !== 'failed') {
-          await transition(row, 'unreachable', { failure: error.message });
-        }
-      }
-      console.warn(`Services: ${error.message}; every instance that was up is marked failed`);
-      return;
-    }
-    const known = new Set(rows.map((row) => row.containerKey));
-    const orphans = (await daemon.listContainers(CONTAINER_LABEL)).filter(
-      (found) => !known.has(found.labels[CONTAINER_LABEL] ?? ''),
-    );
-    if (orphans.length > 0) {
-      console.warn(
-        `Services: containers with no instance row, left as they are: ${orphans.map((o) => o.name).join(', ')}`,
-      );
-    }
-    for (const row of rows) await reconcileRow(row);
-  };
+  const reconcile = createReconcile({
+    daemon,
+    clock,
+    retryMs: reconcileRetryMs,
+    closing: lifetime.signal,
+    withLock,
+    transition,
+    startIdle: keeper.startIdle,
+    start: async (id) => start(id).done,
+  });
 
   return {
     findOrCreate,
@@ -459,6 +532,9 @@ export const createInstances = (options: InstancesOptions): Instances => {
       hooks.push(hook);
     },
     reconcile,
-    close: keeper.close,
+    close: () => {
+      keeper.close();
+      lifetime.abort(new Error('The services module has closed'));
+    },
   };
 };

@@ -9,12 +9,18 @@ import { API_VERSION } from '../modules/services/daemon';
  * exactly as it would against services-host. It keeps containers, volumes and images in memory and
  * answers the calls the client makes, in the daemon's own shapes: 201 and 204 where the daemon
  * gives them, 304 for a start of a running or a stop of a stopped container, 404 for what is
- * missing, the JSON progress stream of a pull (with an error line when `pullError` is set), and
- * logs as the daemon's multiplexed frames.
+ * missing, 409 for removing a running container without force=true (as the daemon does), the JSON
+ * progress stream of a pull (with an error line when `pullError` is set), a container's start time
+ * in the daemon's nanosecond form, and logs as the daemon's multiplexed frames.
  *
  * A test steers it through `behaviour`: what each container's health check does after its start
- * (healthy at once, unhealthy, or never healthy) and the log lines it has. A daemon that does not
- * answer at all is a client pointed at a socket nobody listens on. `calls` records each request's method and path, without the version prefix.
+ * (healthy at once, unhealthy, or never healthy), the log lines it has (`${env:NAME}` in one is the
+ * container's own value of NAME, as a service that prints its settings would write it), the raw
+ * body of a pull (`pullBody`, which adds no image), the paths it never answers (`hang`), and the
+ * paths it refuses with a status and message (`fail`). A daemon that does not
+ * answer at all is a client pointed at a socket nobody listens on. `calls` records each request's
+ * method and path, without the version prefix, and each container keeps the whole body it was
+ * created with.
  */
 
 export interface FakeContainer {
@@ -26,13 +32,24 @@ export interface FakeContainer {
   status: 'created' | 'running' | 'exited';
   health: 'none' | 'starting' | 'healthy' | 'unhealthy';
   volume: string | null;
+  // as the daemon writes it, nanoseconds and all; a test sets it to stand for a restart
+  startedAt: string;
+  // the body of the create request, whole
+  created: Record<string, unknown>;
 }
 
 export interface FakeDaemonBehaviour {
   health: 'healthy' | 'unhealthy' | 'never';
   logs: Array<string>;
   pullError: string | null;
+  pullBody: string | null;
+  hang: RegExp | null;
+  fail: { path: RegExp; status: number; message: string } | null;
 }
+
+// A start time in the daemon's form: RFC 3339 with nine digits of fraction.
+export const daemonTime = (at: Date = new Date()): string =>
+  `${at.toISOString().slice(0, -1)}123456Z`;
 
 export interface FakeDaemon {
   socket: string;
@@ -57,9 +74,10 @@ const json = (status: number, body: unknown): Response => Response.json(body, { 
 
 const empty = (status: number): Response => new Response(null, { status });
 
-export const startFakeDaemon = async (): Promise<FakeDaemon> => {
+// Listens on `at` when given (a test that starts the daemon late), else in a fresh directory.
+export const startFakeDaemon = async (at?: string): Promise<FakeDaemon> => {
   const dir = await mkdtemp(join(tmpdir(), 'fake-daemon-'));
-  const socket = join(dir, 'docker.sock');
+  const socket = at ?? join(dir, 'docker.sock');
   const containers = new Map<string, FakeContainer>();
   const volumes = new Set<string>();
   const images = new Set<string>();
@@ -68,6 +86,9 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
     health: 'healthy',
     logs: [],
     pullError: null,
+    pullBody: null,
+    hang: null,
+    fail: null,
   };
 
   const container = (name: string): FakeContainer | undefined =>
@@ -89,6 +110,7 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
       'POST',
       /^\/images\/create$/,
       (_m, url) => {
+        if (behaviour.pullBody !== null) return new Response(behaviour.pullBody);
         if (behaviour.pullError !== null) {
           return new Response(`{"status":"Pulling"}\n{"error":"${behaviour.pullError}"}\n`);
         }
@@ -104,7 +126,8 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
         if (containers.has(name)) {
           return json(409, { message: `Conflict. The name "${name}" is in use` });
         }
-        const body = (await req.json()) as {
+        const created = (await req.json()) as Record<string, unknown>;
+        const body = created as {
           Image: string;
           Env: Array<string>;
           Labels: Record<string, string>;
@@ -120,6 +143,8 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
           status: 'created',
           health: 'none',
           volume: body.HostConfig.Mounts[0]?.Source ?? null,
+          startedAt: '0001-01-01T00:00:00Z',
+          created,
         });
         return json(201, { Id: id, Warnings: [] });
       },
@@ -132,6 +157,7 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
         if (found === undefined) return json(404, { message: 'No such container' });
         if (found.status === 'running') return empty(304);
         found.status = 'running';
+        found.startedAt = daemonTime();
         found.health = { healthy: 'healthy', unhealthy: 'unhealthy', never: 'starting' }[
           behaviour.health
         ] as FakeContainer['health'];
@@ -153,10 +179,17 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
     [
       'DELETE',
       /^\/containers\/([^/]+)$/,
-      (m) =>
-        containers.delete(decodeURIComponent(m[1] ?? ''))
-          ? empty(204)
-          : json(404, { message: 'No such container' }),
+      (m, url) => {
+        const found = container(m[1] ?? '');
+        if (found === undefined) return json(404, { message: 'No such container' });
+        if (found.status === 'running' && url.searchParams.get('force') !== 'true') {
+          return json(409, {
+            message: `cannot remove container "${found.name}": container is running: stop the container before removing or force remove`,
+          });
+        }
+        containers.delete(found.name);
+        return empty(204);
+      },
     ],
     [
       'GET',
@@ -169,6 +202,7 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
           Name: `/${found.name}`,
           State: {
             Status: found.status,
+            StartedAt: found.startedAt,
             ...(found.health === 'none' ? {} : { Health: { Status: found.health } }),
           },
           Config: { Labels: found.labels, Env: found.env },
@@ -195,8 +229,20 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
       'GET',
       /^\/containers\/([^/]+)\/logs$/,
       (m) => {
-        if (container(m[1] ?? '') === undefined) return json(404, { message: 'No such container' });
-        const out = behaviour.logs.map((line, i) => frame(i % 2 === 0 ? 1 : 2, `${line}\n`));
+        const found = container(m[1] ?? '');
+        if (found === undefined) return json(404, { message: 'No such container' });
+        const env = new Map(
+          found.env.map((entry) => [
+            entry.slice(0, entry.indexOf('=')),
+            entry.slice(entry.indexOf('=') + 1),
+          ]),
+        );
+        const out = behaviour.logs.map((line, i) =>
+          frame(
+            i % 2 === 0 ? 1 : 2,
+            `${line.replaceAll(/\$\{env:([A-Za-z_]+)\}/g, (_, key: string) => env.get(key) ?? '')}\n`,
+          ),
+        );
         return new Response(Buffer.concat(out));
       },
     ],
@@ -231,6 +277,14 @@ export const startFakeDaemon = async (): Promise<FakeDaemon> => {
         ? url.pathname.slice(prefix.length)
         : url.pathname;
       calls.push(`${req.method} ${path}`);
+      if (behaviour.hang?.test(path) === true) {
+        return new Promise<Response>(() => {
+          // never answers
+        });
+      }
+      if (behaviour.fail?.path.test(path) === true) {
+        return json(behaviour.fail.status, { message: behaviour.fail.message });
+      }
       for (const [method, pattern, handle] of routes) {
         const match = method === req.method ? path.match(pattern) : null;
         if (match !== null) return handle(match, url, req);

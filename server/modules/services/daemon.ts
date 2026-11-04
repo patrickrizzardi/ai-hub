@@ -1,3 +1,5 @@
+import { ServicesError } from './errors';
+
 /*
  * The services daemon's Engine API (services-host in compose.yml), over its unix socket, with just
  * the calls the services module makes: ping, pull, create, start, stop, remove, inspect, list, the
@@ -6,22 +8,38 @@
  * keeps the shape this file reads whichever daemon version answers.
  *
  * A refusal from the daemon throws DaemonError with its HTTP status and the daemon's own message; a
- * socket that does not answer throws DaemonError with status 0. Answers the callers expect as
- * outcomes, not failures, are not errors: inspecting a missing container or image answers null,
- * starting a running container or stopping a stopped one returns, and removing a missing container
- * or volume returns.
+ * socket that does not answer, or does not answer in time, throws DaemonError with status 0.
+ * DaemonError is a ServicesError conflict (errors.ts), so a route answers it 409 with its message.
+ * Answers the callers expect as outcomes, not failures, are not errors: inspecting a missing
+ * container or image answers null, starting a running container or stopping a stopped one returns,
+ * and stopping or removing a missing container or volume returns (it is already gone).
+ *
+ * Bounded, so a daemon that hangs cannot hold a caller (and the instance lock above it) forever:
+ * every call ends within callTimeoutMs (CALL_TIMEOUT_MS) and reads at most maxBodyBytes
+ * (MAX_BODY_BYTES) of answer, except an image pull, which gets pullTimeoutMs (PULL_TIMEOUT_MS) and
+ * whose progress stream is read a line at a time and never kept whole.
  */
 
 export const API_VERSION = '1.47';
 
-export class DaemonError extends Error {
+export const CALL_TIMEOUT_MS = 30_000;
+export const PULL_TIMEOUT_MS = 10 * 60_000;
+export const MAX_BODY_BYTES = 8 * 1024 * 1024;
+
+export class DaemonError extends ServicesError {
   // the daemon's HTTP status, or 0 when the socket did not answer
   readonly status: number;
 
   constructor(message: string, status: number) {
-    super(message);
+    super(message, 'conflict');
     this.status = status;
   }
+}
+
+export interface DaemonOptions {
+  callTimeoutMs?: number;
+  pullTimeoutMs?: number;
+  maxBodyBytes?: number;
 }
 
 export interface HealthcheckConfig {
@@ -59,6 +77,9 @@ export interface ContainerState {
   name: string;
   status: ContainerStatus;
   health: HealthStatus;
+  // when the container's process last started (the daemon's own clock, ms since the epoch), or
+  // null when it never has; a restart the hub did not make changes it
+  startedAt: number | null;
   labels: Record<string, string>;
   env: Record<string, string>;
 }
@@ -98,10 +119,6 @@ interface Answer {
   status: number;
   body: Uint8Array;
 }
-
-// The daemon's answer, read whole. A pull and an exec stream their output, and their callers need
-// all of it anyway.
-type Call = (method: string, path: string, body?: unknown) => Promise<Answer>;
 
 const messageOf = (body: Uint8Array): string => {
   const text = new TextDecoder().decode(body);
@@ -154,19 +171,102 @@ const imageParts = (image: string): { fromImage: string; tag: string } => {
   return { fromImage: image.slice(0, at), tag: image.slice(at + 1) };
 };
 
-export const createDaemon = (socketPath: string): Daemon => {
-  const call: Call = async (method, path, body) => {
-    const response = await fetch(`http://services-daemon/v${API_VERSION}${path}`, {
+// A Docker time to the millisecond (it writes nanoseconds); "0001-01-01T00:00:00Z" (never started)
+// or a missing time is null.
+const startedAtOf = (text: string | undefined): number | null => {
+  const at = Date.parse((text ?? '').replace(/(\.\d{3})\d+/, '$1'));
+  return Number.isNaN(at) || at <= 0 ? null : at;
+};
+
+const isTimeout = (error: unknown): boolean =>
+  error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+
+export const createDaemon = (socketPath: string, options: DaemonOptions = {}): Daemon => {
+  const {
+    callTimeoutMs = CALL_TIMEOUT_MS,
+    pullTimeoutMs = PULL_TIMEOUT_MS,
+    maxBodyBytes = MAX_BODY_BYTES,
+  } = options;
+
+  const routeOf = (path: string): string => path.split('?')[0] ?? path;
+
+  // a failure of the socket or of the deadline, as the DaemonError a caller can show
+  const unanswered = (
+    method: string,
+    path: string,
+    timeoutMs: number,
+    error: unknown,
+  ): DaemonError => {
+    if (error instanceof DaemonError) return error;
+    if (isTimeout(error)) {
+      return new DaemonError(
+        `The services daemon did not answer ${method} ${routeOf(path)} within ${timeoutMs / 1000} s`,
+        0,
+      );
+    }
+    const reason = error instanceof Error ? error.message : String(error);
+    return new DaemonError(`The services daemon did not answer at ${socketPath}: ${reason}`, 0);
+  };
+
+  // The daemon's response with its body still unread, under a deadline that covers the reading too.
+  const call = async (
+    method: string,
+    path: string,
+    { body, timeoutMs = callTimeoutMs }: { body?: unknown; timeoutMs?: number } = {},
+  ): Promise<Response> =>
+    fetch(`http://services-daemon/v${API_VERSION}${path}`, {
       method,
       unix: socketPath,
+      signal: AbortSignal.timeout(timeoutMs),
       ...(body === undefined
         ? {}
         : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
     }).catch((error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error);
-      throw new DaemonError(`The services daemon did not answer at ${socketPath}: ${reason}`, 0);
+      throw unanswered(method, path, timeoutMs, error);
     });
-    return { status: response.status, body: new Uint8Array(await response.arrayBuffer()) };
+
+  // Every chunk of the body, in order; throws once more than `max` bytes have come.
+  const chunks = async function* (
+    response: Response,
+    request: { method: string; path: string; timeoutMs: number },
+    max: number,
+  ): AsyncGenerator<Uint8Array> {
+    const { method, path, timeoutMs } = request;
+    const reader = response.body?.getReader();
+    if (reader === undefined) return;
+    let total = 0;
+    try {
+      for (;;) {
+        const read = (await reader.read()) as { done: boolean; value?: Uint8Array };
+        const { value } = read;
+        if (read.done || value === undefined) return;
+        total += value.length;
+        if (total > max) {
+          throw new DaemonError(
+            `${method} ${routeOf(path)}: the daemon's answer ran past ${max} bytes`,
+            response.status,
+          );
+        }
+        yield value;
+      }
+    } catch (error) {
+      throw unanswered(method, path, timeoutMs, error);
+    } finally {
+      reader.cancel().catch(() => undefined);
+    }
+  };
+
+  const readBody = async (
+    response: Response,
+    method: string,
+    path: string,
+    timeoutMs: number,
+  ): Promise<Uint8Array> => {
+    const parts: Array<Uint8Array> = [];
+    for await (const part of chunks(response, { method, path, timeoutMs }, maxBodyBytes)) {
+      parts.push(part);
+    }
+    return new Uint8Array(Buffer.concat(parts));
   };
 
   // the answer when its status is one of `ok`, else DaemonError with the daemon's message
@@ -174,16 +274,62 @@ export const createDaemon = (socketPath: string): Daemon => {
     ok: ReadonlyArray<number>,
     method: string,
     path: string,
-    body?: unknown,
+    { body, timeoutMs = callTimeoutMs }: { body?: unknown; timeoutMs?: number } = {},
   ): Promise<Answer> => {
-    const answer = await call(method, path, body);
+    const response = await call(method, path, { body, timeoutMs });
+    const answer = {
+      status: response.status,
+      body: await readBody(response, method, path, timeoutMs),
+    };
     if (!ok.includes(answer.status)) {
-      throw new DaemonError(
-        `${method} ${path.split('?')[0] ?? path}: ${messageOf(answer.body)}`,
-        answer.status,
-      );
+      throw new DaemonError(`${method} ${routeOf(path)}: ${messageOf(answer.body)}`, answer.status);
     }
     return answer;
+  };
+
+  /*
+   * Pulls the image, reading the progress stream a line at a time. The daemon answers 200 and then
+   * reports a failed pull as a line of the stream; a line that is not JSON (one cut short when the
+   * stream broke off) says nothing either way, so the pull counts as done only when the daemon
+   * holds the image afterwards.
+   */
+  const pull = async (image: string, query: string): Promise<void> => {
+    const path = `/images/create?${query}`;
+    const response = await call('POST', path, { timeoutMs: pullTimeoutMs });
+    if (response.status !== 200) {
+      throw new DaemonError(
+        `POST /images/create: ${messageOf(await readBody(response, 'POST', path, pullTimeoutMs))}`,
+        response.status,
+      );
+    }
+    const decoder = new TextDecoder();
+    let pending = '';
+    const failures: Array<string> = [];
+    const read = (line: string): void => {
+      if (line.trim() === '') return;
+      try {
+        const progress = JSON.parse(line) as { error?: unknown };
+        if (typeof progress.error === 'string') failures.push(progress.error);
+      } catch {
+        // a line cut short: the image check after the pull decides
+      }
+    };
+    const request = { method: 'POST', path, timeoutMs: pullTimeoutMs };
+    for await (const part of chunks(response, request, Number.POSITIVE_INFINITY)) {
+      pending += decoder.decode(part, { stream: true });
+      const lines = pending.split('\n');
+      pending = lines.pop() ?? '';
+      if (pending.length > maxBodyBytes) {
+        throw new DaemonError(
+          `Pulling ${image}: a progress line ran past ${maxBodyBytes} bytes`,
+          0,
+        );
+      }
+      lines.forEach(read);
+    }
+    read(pending + decoder.decode());
+    const [failure] = failures;
+    if (failure !== undefined) throw new DaemonError(`Pulling ${image} failed: ${failure}`, 500);
   };
 
   const name = (value: string): string => encodeURIComponent(value);
@@ -194,7 +340,11 @@ export const createDaemon = (socketPath: string): Daemon => {
     const found = jsonOf<{
       Id: string;
       Name: string;
-      State: { Status: ContainerStatus; Health?: { Status: HealthStatus } | null };
+      State: {
+        Status: ContainerStatus;
+        StartedAt?: string;
+        Health?: { Status: HealthStatus } | null;
+      };
       Config: { Labels?: Record<string, string> | null; Env?: Array<string> | null };
     }>(answer.body);
     return {
@@ -202,6 +352,7 @@ export const createDaemon = (socketPath: string): Daemon => {
       name: found.Name.replace(/^\//, ''),
       status: found.State.Status,
       health: found.State.Health?.Status ?? 'none',
+      startedAt: startedAtOf(found.State.StartedAt),
       labels: found.Config.Labels ?? {},
       env: envOf(found.Config.Env),
     };
@@ -216,41 +367,35 @@ export const createDaemon = (socketPath: string): Daemon => {
       const held = await expect([200, 404], 'GET', `/images/${name(image)}/json`);
       if (held.status === 200) return;
       const { fromImage, tag } = imageParts(image);
-      const query = new URLSearchParams({ fromImage, tag });
-      const answer = await expect([200], 'POST', `/images/create?${query.toString()}`);
-      // the daemon answers 200 and then reports a failed pull as a line of the progress stream
-      for (const line of new TextDecoder().decode(answer.body).split('\n')) {
-        if (line.trim() === '') continue;
-        const progress = JSON.parse(line) as {
-          error?: unknown;
-          errorDetail?: { message?: unknown };
-        };
-        if (typeof progress.error === 'string') {
-          throw new DaemonError(`Pulling ${image} failed: ${progress.error}`, 500);
-        }
+      await pull(image, new URLSearchParams({ fromImage, tag }).toString());
+      const after = await expect([200, 404], 'GET', `/images/${name(image)}/json`);
+      if (after.status === 404) {
+        throw new DaemonError(`Pulling ${image} ended without the image`, 500);
       }
     },
 
     createContainer: async (spec) => {
       const port = `${spec.containerPort}/tcp`;
       const answer = await expect([201], 'POST', `/containers/create?name=${name(spec.name)}`, {
-        Image: spec.image,
-        Env: Object.entries(spec.env).map(([key, value]) => `${key}=${value}`),
-        Cmd: spec.cmd,
-        Labels: spec.labels,
-        ExposedPorts: { [port]: {} },
-        StopTimeout: spec.stopTimeoutSeconds,
-        Healthcheck: {
-          Test: spec.healthcheck.test,
-          Interval: nanos(spec.healthcheck.intervalMs),
-          StartInterval: nanos(spec.healthcheck.startIntervalMs),
-          StartPeriod: nanos(spec.healthcheck.startPeriodMs),
-          Retries: spec.healthcheck.retries,
-        },
-        HostConfig: {
-          PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
-          Mounts: [{ Type: 'volume', Source: spec.volume.name, Target: spec.volume.path }],
-          RestartPolicy: { Name: 'unless-stopped' },
+        body: {
+          Image: spec.image,
+          Env: Object.entries(spec.env).map(([key, value]) => `${key}=${value}`),
+          Cmd: spec.cmd,
+          Labels: spec.labels,
+          ExposedPorts: { [port]: {} },
+          StopTimeout: spec.stopTimeoutSeconds,
+          Healthcheck: {
+            Test: spec.healthcheck.test,
+            Interval: nanos(spec.healthcheck.intervalMs),
+            StartInterval: nanos(spec.healthcheck.startIntervalMs),
+            StartPeriod: nanos(spec.healthcheck.startPeriodMs),
+            Retries: spec.healthcheck.retries,
+          },
+          HostConfig: {
+            PortBindings: { [port]: [{ HostPort: String(spec.hostPort) }] },
+            Mounts: [{ Type: 'volume', Source: spec.volume.name, Target: spec.volume.path }],
+            RestartPolicy: { Name: 'unless-stopped' },
+          },
         },
       });
       return jsonOf<{ Id: string }>(answer.body).Id;
@@ -262,8 +407,14 @@ export const createDaemon = (socketPath: string): Daemon => {
     },
 
     stopContainer: async (container, timeoutSeconds) => {
-      // 304: already stopped
-      await expect([204, 304], 'POST', `/containers/${name(container)}/stop?t=${timeoutSeconds}`);
+      // 304: already stopped; 404: no such container (a failed pull never made one), so stopped
+      // the daemon answers once the container has stopped, which takes up to its grace period
+      await expect(
+        [204, 304, 404],
+        'POST',
+        `/containers/${name(container)}/stop?t=${timeoutSeconds}`,
+        { timeoutMs: timeoutSeconds * 1000 + callTimeoutMs },
+      );
     },
 
     removeContainer: async (container) => {
@@ -310,7 +461,7 @@ export const createDaemon = (socketPath: string): Daemon => {
 
     createVolume: async (volume, labels) => {
       // creating a volume that exists answers 201 with that volume
-      await expect([201], 'POST', '/volumes/create', { Name: volume, Labels: labels });
+      await expect([201], 'POST', '/volumes/create', { body: { Name: volume, Labels: labels } });
     },
 
     removeVolume: async (volume) => {
@@ -319,14 +470,11 @@ export const createDaemon = (socketPath: string): Daemon => {
 
     exec: async (container, cmd) => {
       const created = await expect([201], 'POST', `/containers/${name(container)}/exec`, {
-        Cmd: cmd,
-        AttachStdout: true,
-        AttachStderr: true,
+        body: { Cmd: cmd, AttachStdout: true, AttachStderr: true },
       });
       const { Id: id } = jsonOf<{ Id: string }>(created.body);
       const output = await expect([200], 'POST', `/exec/${name(id)}/start`, {
-        Detach: false,
-        Tty: false,
+        body: { Detach: false, Tty: false },
       });
       const done = await expect([200], 'GET', `/exec/${name(id)}/json`);
       return {

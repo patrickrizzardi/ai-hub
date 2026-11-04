@@ -4,10 +4,13 @@
  * which a hub restart ends, and reconcile starts the timers again for what is still running.
  *
  * A lease lives leaseTtlMs from its last heartbeat; one that misses expires. When an instance's last
- * lease ends (released or expired), or startIdle is asked for an instance no lease holds, its idle
- * timer starts for the idle timeout; when it runs out with still no lease, onIdle runs (instances.ts
- * stops the instance). A new lease cancels the timer. A timeout of 0 starts no timer. Every change
- * to an instance's leases or timer calls onChange, so its row can be pushed.
+ * lease ends (released or expired), onLeasesGone runs, and instances.ts starts the idle timer if the
+ * instance is running (startIdle). startIdle, for an instance no lease holds, starts its timer for
+ * the idle timeout; when it runs out with still no lease, onIdle runs (instances.ts stops the
+ * instance, checking again under its lock). A new lease cancels the timer. A timeout of 0 starts no
+ * timer, and a timeout that cannot be read is logged and taken as defaultMinutes, so arming a timer
+ * never fails the start that asked for it. Every change to an instance's leases or timer calls
+ * onChange, so its row can be pushed. After close, nothing starts a timer again.
  */
 
 export interface Clock {
@@ -37,7 +40,11 @@ export interface KeeperOptions {
   leaseTtlMs: number;
   // the idle timeout in minutes, read on every timer start; 0 starts none
   idleMinutes: () => Promise<number>;
+  // the timeout used when idleMinutes throws
+  defaultMinutes: number;
   onIdle: (instanceId: number) => void;
+  // the last lease on the instance has ended
+  onLeasesGone: (instanceId: number) => void;
   onChange: (instanceId: number) => void;
 }
 
@@ -46,6 +53,7 @@ export interface Keeper {
   count: (instanceId: number) => number;
   // when the instance's idle timer runs out, in ms since the epoch, or null when none runs
   idleStopAt: (instanceId: number) => number | null;
+  // never rejects
   startIdle: (instanceId: number) => Promise<void>;
   cancelIdle: (instanceId: number) => void;
   close: () => void;
@@ -57,6 +65,9 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
   const { clock, leaseTtlMs } = options;
   const leases = new Map<string, { instanceId: number; timer: Timer }>();
   const idle = new Map<number, { timer: Timer; stopAt: number }>();
+  let closed = false;
+  // read through a call: a check after an await must see a close that came during it
+  const isClosed = (): boolean => closed;
 
   const count = (instanceId: number): number =>
     [...leases.values()].filter((lease) => lease.instanceId === instanceId).length;
@@ -70,10 +81,16 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
 
   const startIdle = async (instanceId: number): Promise<void> => {
     cancelIdle(instanceId);
-    if (count(instanceId) > 0) return;
-    const minutes = await options.idleMinutes();
-    // a lease taken, or another timer started, while the setting was read
-    if (minutes === 0 || count(instanceId) > 0 || idle.has(instanceId)) return;
+    if (closed || count(instanceId) > 0) return;
+    const minutes = await options.idleMinutes().catch((error: unknown) => {
+      console.error(
+        `Reading the services idle timeout failed; service instance ${instanceId} stops after the default ${options.defaultMinutes} minutes`,
+        error,
+      );
+      return options.defaultMinutes;
+    });
+    // closed, a lease taken, or another timer started, while the setting was read
+    if (isClosed() || minutes === 0 || count(instanceId) > 0 || idle.has(instanceId)) return;
     const ms = minutes * 60_000;
     const timer = clock.setTimeout(() => {
       idle.delete(instanceId);
@@ -88,11 +105,7 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
     const end = (): void => {
       if (!leases.delete(id)) return;
       options.onChange(instanceId);
-      if (count(instanceId) === 0) {
-        startIdle(instanceId).catch((error: unknown) => {
-          console.error(`Starting the idle timer of service instance ${instanceId} failed`, error);
-        });
-      }
+      if (count(instanceId) === 0) options.onLeasesGone(instanceId);
     };
     leases.set(id, { instanceId, timer: clock.setTimeout(end, leaseTtlMs) });
     cancelIdle(instanceId);
@@ -123,6 +136,7 @@ export const createKeeper = (options: KeeperOptions): Keeper => {
     startIdle,
     cancelIdle,
     close: () => {
+      closed = true;
       for (const { timer } of idle.values()) clock.clearTimeout(timer);
       for (const { timer } of leases.values()) clock.clearTimeout(timer);
       idle.clear();

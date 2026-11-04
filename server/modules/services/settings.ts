@@ -72,7 +72,13 @@ const idleFromEnvironment = (): number | null => {
 
 const hubRow = async (): Promise<ServicesSettings> => {
   const row = await ServicesSettings.findByPk(1);
-  if (row === null) throw new Error('The servicesSettings row is missing; run the migrations');
+  if (row === null) {
+    // migration 73 inserts it, and an applied migration never runs again, so the row is put back by
+    // hand
+    throw new Error(
+      'The servicesSettings row is missing; restore it with INSERT INTO "servicesSettings" (id) VALUES (1)',
+    );
+  }
   return row;
 };
 

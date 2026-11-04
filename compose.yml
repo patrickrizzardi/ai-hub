@@ -84,8 +84,10 @@ services:
       # published ports answer on
       SERVICES_SOCKET: '/services-sock/docker.sock'
       SERVICES_HOST: 'services-host'
-      # minutes an instance with no lease runs before the hub stops it, when none is stored
-      # (PATCH /api/v1/settings serviceIdleMinutes); unset means 30
+      # minutes an instance with no lease runs before the hub stops it, when none is stored (the
+      # servicesSettings table, changed with PATCH /api/v1/services idleMinutes); unset means 30.
+      # The hub does not wait for services-host (no depends_on): it starts without the daemon, and
+      # its reconcile pings the daemon for about 30 s before it marks any instance failed
       HUB_SERVICE_IDLE_MINUTES: '${HUB_SERVICE_IDLE_MINUTES:-}'
     # What bubblewrap needs to confine each agent process to its project
     # (server/modules/claude/confine.ts): seccomp.json is Docker's default profile plus the namespace

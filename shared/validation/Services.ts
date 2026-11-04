@@ -3,8 +3,8 @@ import * as v from 'valibot';
 /*
  * Services: the databases and caches the hub runs for its agents' projects (docs/services.md,
  * server/modules/services/). The catalog is code, a registry of service definitions; what the owner
- * sets is per service (serviceSettings, migration 73) plus the idle timeout, a hub setting
- * (serviceIdleMinutes, HubSettings.ts).
+ * sets is per service (serviceSettings, migration 73) plus the idle timeout, stored in the one-row
+ * servicesSettings table (migration 73) and changed with PATCH /api/v1/services.
  *
  * A service's settings, like the hub's: a stored value wins, and a stored null (or no row at all)
  * means the default applies; `source` says which.
@@ -27,10 +27,12 @@ import * as v from 'valibot';
  * GET   /api/v1/service-instances        ServiceInstanceView[], every instance, oldest first
  * POST  /api/v1/service-instances/:id/start|stop|wipe
  *   answers the instance as it is once the action has begun (start: starting, or running when it
- *   already was; stop and wipe: stopping, or stopped when it already was), and the end (running,
- *   failed, stopped) arrives as a rowUpdated message of kind serviceInstance. Each is safe to send
- *   twice. A start of a disabled service or of a version no longer allowed answers 409; a wipe while
- *   a session holds a lease on the instance answers 409; an unknown instance answers 404.
+ *   already was; stop and wipe: stopping, stopped when it already was, or failed for a failed
+ *   instance, which keeps its failure until it has stopped), and the end (running, failed, stopped)
+ *   arrives as a rowUpdated message of kind serviceInstance. Each is safe to send twice. A start of
+ *   a disabled service or of a version no longer allowed answers 409; a wipe while a session holds
+ *   a lease on the instance answers 409; the daemon not answering, or not in time, answers 409; an
+ *   unknown instance answers 404.
  * A settings change reaches every client as a rowUpdated of kind serviceSettings (one service) or
  * services (the idle timeout), and every instance change as one of kind serviceInstance. Services
  * are the hub's, not a user's, so these go to every signed-in client.

@@ -54,7 +54,8 @@ const gitStatus: Record<GitError['kind'], InternalHttpStatusCode> = {
 };
 
 // A service start that failed is a conflict with the instance's state, its log lines the reasons;
-// the daemon not answering is too: the library has no 503.
+// the daemon refusing or not answering (DaemonError) and a state the instance cannot leave that way
+// (InvalidTransition) are too, both ServicesErrors: the library has no 503.
 const servicesStatus: Record<ServicesError['kind'], InternalHttpStatusCode> = {
   notFound: httpStatusCode.notFound,
   invalid: httpStatusCode.badRequest,

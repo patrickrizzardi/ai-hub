@@ -90,7 +90,9 @@ describe('the service settings', () => {
 describe('the service instances', () => {
   // Medium tier. Bug caught: a start that blocks the request on the health check or answers
   // something other than the row it began; the end of a start never pushed; a start, stop or wipe
-  // that is not safe twice; a wipe under a lease not refused 409; an unknown instance not 404.
+  // that is not safe twice; a wipe under a lease not refused 409, or refused after removing
+  // something; the daemon refusing a call answered 500 "Something went wrong" instead of 409 with
+  // what it said; an unknown instance not 404.
   test('start, stop and wipe answer at once, and the end arrives as a push', async () => {
     await h.api(owner, 'PATCH', '/api/v1/services/mysql', { enabled: true });
     const { serviceInstances } = await import('../modules/services/services');
@@ -113,7 +115,15 @@ describe('the service instances', () => {
     expect((await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/wipe`)).status).toBe(
       409,
     );
+    expect([[...fake.containers.values()][0]?.status, fake.volumes.size]).toEqual(['running', 1]);
     lease.release();
+    fake.behaviour.fail = { path: /\/json$/, status: 500, message: 'the daemon broke' };
+    const refused = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/start`);
+    fake.behaviour.fail = null;
+    expect([refused.status, refused.json.error]).toEqual([
+      409,
+      'GET /containers/' + [...fake.containers.keys()].join('') + '/json: the daemon broke',
+    ]);
     const stopping = await h.api(owner, 'POST', `/api/v1/service-instances/${made.id}/stop`);
     expect([stopping.status, stopping.json.state]).toEqual([202, 'stopping']);
     await watcher.next(
