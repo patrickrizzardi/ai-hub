@@ -3,6 +3,9 @@ import * as sdk from '@anthropic-ai/claude-agent-sdk';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { RunOptions, startTurn, Turn } from '../modules/claude/execute';
 import type { SessionEvent } from '../../shared/validation/SessionEvent';
+import { createFakeServers } from './fakeServiceServers';
+import { startFakeDaemon } from './fakeDaemon';
+import type { FakeDaemon } from './fakeDaemon';
 import { startScratchDatabase, TEST_CLAUDE_TOKEN } from './harness';
 import type { ScratchDatabase } from './harness';
 
@@ -26,6 +29,11 @@ import type { ScratchDatabase } from './harness';
  * And it streams tool calls and their results, in the shapes a live CLI run sent and stored them,
  * to check the toolUse and toolResult events against what the transcript route returns for the
  * same entries once they are stored (modules/claude/toolEvents.ts, sessions/transcript.ts).
+ *
+ * And a turn of a project that attaches a service (claude/turnAccess.ts turnServices), with the
+ * services daemon faked at its Engine API (fakeDaemon.ts) and the catalog's servers at their wire
+ * (fakeServiceServers.ts): what the turn scrubs of the service's password, and when its lease ends.
+ * What the agent reaches through the sandbox is agent-env.test.ts's.
  */
 
 let db: ScratchDatabase;
@@ -1265,5 +1273,165 @@ describe("a turn's scrubbing", () => {
         .filter((event) => event.type === 'answer' || event.type === 'error')
         .map((event) => (event.type === 'answer' ? event.text : event.type)),
     ).toEqual(['the token starts ', 'ghp_scr', 'error']);
+  });
+});
+
+describe("a turn's services", () => {
+  const MARK_URL = '[secret: DATABASE_URL]';
+  const MARK_PASSWORD = '[secret: DB_PASSWORD]';
+  let fake: FakeDaemon;
+  let shop = 0;
+  let holders: () => Array<string> = () => [];
+  const streamEvent = (event: Record<string, unknown>): Record<string, unknown> => ({
+    type: 'stream_event',
+    parent_tool_use_id: null,
+    uuid: crypto.randomUUID(),
+    session_id: 'unused',
+    event,
+  });
+  const delta = (text: string): Record<string, unknown> =>
+    streamEvent({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } });
+
+  beforeAll(async () => {
+    fake = await startFakeDaemon();
+    Bun.env['SERVICES_SOCKET'] = fake.socket;
+    const services = await import('../modules/services/services');
+    services.useServiceCatalog(createFakeServers().registry);
+    const { updateServiceSettings } = await import('../modules/services/settings');
+    const { default: Project } = await import('../database/models/Project');
+    await updateServiceSettings('postgres', { enabled: true });
+    shop = (
+      await Project.create({
+        userId,
+        name: 'Shop',
+        githubUrl: null,
+        workspacePath: `/workspaces/${crypto.randomUUID()}`,
+      })
+    ).id;
+    const view = await services.serviceAttachments().attach(userId, shop, { service: 'postgres' });
+    holders = () => services.serviceInstances().leaseHolders(view.instance.id);
+  });
+
+  afterAll(async () => {
+    const { serviceInstances } = await import('../modules/services/services');
+    serviceInstances().close();
+    await fake.stop();
+  });
+
+  const shopSession = async (): Promise<string> => {
+    const { default: Session } = await import('../database/models/Session');
+    const id = crypto.randomUUID();
+    await Session.create({ id, accountId, userId, projectId: shop });
+    return id;
+  };
+
+  // High tier (a generated password). Bug caught: the service's password, or the connection URL
+  // that holds it, reaching a client in an answer streamed across deltas or in a tool's result, or
+  // stored in the transcript, as written; the password shown under its sealed secret's name rather
+  // than the variable the agent knows it by; the lease not held while the CLI runs, or kept after
+  // the turn's normal end.
+  test('scrubs the URL and the password from the events and the transcript, and ends the lease', async () => {
+    const { default: SessionMessage } = await import('../database/models/SessionMessage');
+    const { sessionStore } = await import('../modules/claude/sessionStore');
+    const id = await shopSession();
+    const given = { url: '', password: '', holders: [] as Array<string> };
+    onStartup = async (startOptions) => {
+      const env = startOptions['env'] as Record<string, string>;
+      given.url = env['DATABASE_URL'] ?? '';
+      given.password = env['DB_PASSWORD'] ?? '';
+      given.holders = holders();
+      const store = startOptions['sessionStore'] as typeof sessionStore;
+      await store.append({ projectKey: 'unused', sessionId: id }, [
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          message: { role: 'user', content: `use ${given.url} or ${given.password}` },
+        },
+      ]);
+      streamed = [
+        init(SONNET_5_5),
+        streamEvent({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'text', text: '' },
+        }),
+        delta(`url ${given.url.slice(0, 20)}`),
+        delta(`${given.url.slice(20)} and ${given.password}`),
+        streamEvent({ type: 'content_block_stop', index: 0 }),
+        {
+          type: 'assistant',
+          uuid: crypto.randomUUID(),
+          parent_tool_use_id: null,
+          session_id: 'unused',
+          message: {
+            role: 'assistant',
+            content: [
+              { type: 'tool_use', id: 'toolu_env', name: 'Bash', input: { command: 'env' } },
+            ],
+          },
+        },
+        {
+          type: 'user',
+          uuid: crypto.randomUUID(),
+          parent_tool_use_id: null,
+          session_id: 'unused',
+          message: {
+            role: 'user',
+            content: [
+              {
+                type: 'tool_result',
+                tool_use_id: 'toolu_env',
+                content: `DB_PASSWORD=${given.password}`,
+              },
+            ],
+          },
+          tool_use_result: `DB_PASSWORD=${given.password}`,
+        },
+        result({ modelUsage: { [SONNET_5_5]: used() } }),
+      ];
+    };
+    const events: Array<SessionEvent> = [];
+    try {
+      await run('hello', { userId, id }, options, { emit: (event) => events.push(event) }).done;
+    } finally {
+      onStartup = null;
+    }
+    expect(given.password.length).toBeGreaterThan(16);
+    expect(given.holders).toEqual([`project:${shop}:session:${id}`]);
+    expect(holders()).toEqual([]);
+    const answer = events.flatMap((event) => (event.type === 'answer' ? [event.text] : []));
+    expect(answer.join('')).toBe(`url ${MARK_URL} and ${MARK_PASSWORD}`);
+    expect(events.find((event) => event.type === 'toolResult')).toMatchObject({
+      output: `DB_PASSWORD=${MARK_PASSWORD}`,
+    });
+    const stored = JSON.stringify(await SessionMessage.findAll({ where: { sessionId: id } }));
+    expect(stored).toContain(`use ${MARK_URL} or ${MARK_PASSWORD}`);
+    for (const text of [JSON.stringify(events), stored]) expect(text).not.toContain(given.password);
+  });
+
+  // High tier (leases). Bug caught: a turn the owner stops keeping its lease, so the instance it
+  // ran on never idles down.
+  test('a turn that is stopped ends its lease', async () => {
+    seen.length = 0;
+    const during: Array<Array<string>> = [];
+    scripted = async function* (prompt) {
+      const first = await prompt.next();
+      if (first.done === true) return;
+      yield init(SONNET_5_5);
+      yield { type: 'command_lifecycle', command_uuid: first.value.uuid ?? '', state: 'started' };
+      during.push(holders());
+      while (!seen.includes('interrupt')) await Bun.sleep(5);
+      yield result({ terminal_reason: 'aborted_streaming', modelUsage: { [SONNET_5_5]: used() } });
+    };
+    try {
+      const id = await shopSession();
+      const turn = run('hello', { userId, id }, options, { emit: () => undefined });
+      while (during.length === 0) await Bun.sleep(5);
+      turn.cancel();
+      expect((await turn.done).cancelled).toBe(true);
+      expect([during, holders()]).toEqual([[[`project:${shop}:session:${id}`]], []]);
+    } finally {
+      scripted = null;
+    }
   });
 });
