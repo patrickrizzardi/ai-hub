@@ -124,7 +124,7 @@ const IdleEditor = ({
         </div>
       }
       hint={
-        <div id={hintId} className="flex flex-col gap-0.5 text-label leading-[1.4]">
+        <div id={hintId} className="flex flex-col gap-1.5 text-label leading-[1.4]">
           {changed ? (
             <span className="text-prose">
               <span className={mono}>{minutes(current)}</span> →{' '}

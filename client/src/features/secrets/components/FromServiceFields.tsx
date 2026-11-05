@@ -7,6 +7,7 @@ import type { AttachmentView, EnvValueKind } from '@shared/validation/ServiceAtt
 import { Badge } from '@/components/ui/Badge';
 import { Field } from '@/components/ui/Field';
 import { Icon } from '@/components/ui/Icon';
+import type { SelectOption } from '@/components/ui/Select';
 import { Select } from '@/components/ui/Select';
 import { fieldSurface } from '@/components/ui/TextInput';
 import { cx } from '@/lib/cx';
@@ -27,8 +28,12 @@ import { Hint } from './dialogParts';
  * session reads; the password is never a value here, only a sealed row.
  */
 
-const attachmentLabel = (attachment: AttachmentView): string =>
-  `${attachment.label} ${attachment.version}${attachment.scope === 'session' ? ' · per session' : ''}`;
+/** An attachment as the select lists it: the service and version, and a dim note when per session. */
+const attachmentOption = (attachment: AttachmentView): SelectOption => ({
+  value: String(attachment.id),
+  label: `${attachment.label} ${attachment.version}`,
+  ...(attachment.scope === 'session' ? { note: 'per session' } : {}),
+});
 
 export interface FromService {
   /** The project's attachments. */
@@ -212,10 +217,7 @@ export const FromServiceFields = ({
             <>
               <Select
                 id={id}
-                options={from.attachments.map((held) => ({
-                  value: String(held.id),
-                  label: attachmentLabel(held),
-                }))}
+                options={from.attachments.map(attachmentOption)}
                 value={String(attachment.id)}
                 onValueChange={(next) => from.setAttachmentId(Number(next))}
               />

@@ -142,8 +142,9 @@ export const ServiceCard = ({
                   type="button"
                   aria-label={`Remove ${version}`}
                   aria-disabled={update.isPending || undefined}
-                  // a 24px target (44px on a phone) around the 11px mark, without growing the chip
-                  className="-my-[7px] -mr-[7px] grid size-6 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-dim hover:text-fg aria-disabled:cursor-not-allowed max-sm:-my-[17px] max-sm:-mr-[17px] max-sm:size-11"
+                  // a 24px target (44px on a phone, reaching back over the label) around the 11px
+                  // mark, without growing the chip
+                  className="-my-[7px] -mr-[7px] grid size-6 cursor-pointer place-items-center rounded-control border-0 bg-transparent p-0 text-dim hover:text-fg aria-disabled:cursor-not-allowed max-sm:-my-[17px] max-sm:-mr-[17px] max-sm:-ml-[11px] max-sm:size-11"
                   onClick={() => {
                     if (update.isPending) {
                       return;
