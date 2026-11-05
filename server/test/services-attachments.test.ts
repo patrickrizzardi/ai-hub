@@ -149,7 +149,8 @@ describe('attaching', () => {
   // High tier (all or nothing). Bug caught: an attach that writes rows before the service made the
   // user (a project whose variables point at nothing), or one whose provision failed but that
   // leaves an attachment, a sealed password, the instance it made, or the user on the server; a
-  // failure that answers with the generated password in its text.
+  // failure that answers with the generated password in its text or its server's detail, or that
+  // gives the server's raw line where the owner reads the cause.
   test('makes the user, databases and variables, and a failed provision leaves nothing', async () => {
     const w = world();
     const view = await w.attachments.attach(user, shop, { service: 'postgres' });
@@ -177,8 +178,11 @@ describe('attaching', () => {
         },
       }),
     );
-    expect((failed as { code?: string }).code).toBe('provisionFailed');
-    expect(failed.message).toContain('[secret: MySQL 9.7 password]');
+    expect([(failed as { code?: string }).code, failed.message]).toEqual([
+      'provisionFailed',
+      "MySQL 9.7 would not make the project's user or databases: the server refused the statement. Nothing was attached.",
+    ]);
+    expect((failed as { detail?: string }).detail).toContain('[secret: MySQL 9.7 password]');
     expect([
       await m.Attachment.count({ where: { service: 'mysql' } }),
       await m.Secret.count({ where: { kind: 'service' } }),
@@ -348,8 +352,10 @@ describe('attaching', () => {
   });
 
   // High tier (where a refusal shows, and the other direction). Bug caught: a refusal under no field
-  // for the dialog, or with a message that does not say whose name it is; a preview that does not
-  // show a leftover on a running shared server; a typed secret allowed a service variable's name.
+  // for the dialog, or with a message that does not say whose name it is; a collision that does not
+  // name the project whose database it is, or what makes a name safe; a preview that does not show a
+  // leftover on a running shared server, or that hides it skipped the check on a stopped one (the
+  // attach can still refuse once it starts it); a typed secret allowed a service variable's name.
   test('names the field, shows a leftover in the preview, and guards the typed secrets too', async () => {
     const w = await refusalWorld();
     const typed = await errorOf(w.attachments.attach(user, blog, { service: 'postgres' }));
@@ -363,7 +369,27 @@ describe('attaching', () => {
       service: 'mysql',
       databases: ['orphan'],
     });
-    expect(preview.databases.map(({ refusal }) => refusal?.code)).toEqual(['databaseNameLeftover']);
+    expect([preview.databases.map(({ refusal }) => refusal?.code), preview.leftoverCheck]).toEqual([
+      ['databaseNameLeftover'],
+      'done',
+    ]);
+    const overlap = await errorOf(
+      w.attachments.attach(user, blog, { service: 'mysql', databases: ['shop_test'] }),
+    );
+    expect(overlap.message).toStartWith(
+      '"shop_test" would share test databases with "shop", Shop\'s database on this MySQL 9.7 server:',
+    );
+    expect(overlap.message).toContain('Pick a name that does not start with "shop_"');
+    const [shared] = await w.attachments.list(user, shop);
+    await w.instances.stop(shared?.instance.id ?? 0).done;
+    const stopped = await w.attachments.preview(user, blog, {
+      service: 'mysql',
+      databases: ['orphan'],
+    });
+    expect([stopped.databases.map(({ refusal }) => refusal), stopped.leftoverCheck]).toEqual([
+      [null],
+      'skipped',
+    ]);
     expect(
       await codeOf(
         m.store.createSecret(user, {
@@ -479,7 +505,8 @@ describe('one broken attachment on a shared server', () => {
   // every password in one batch and stopping at the first failure, so one project's attachment
   // whose password will not open, or whose user the service keeps refusing, fails every start of
   // the shared server: every project's turns fail, and the detach that would fix it (which starts
-  // the server first) fails too.
+  // the server first) fails too; the broken project's refusal not telling the owner that removing
+  // the attachment drops its data.
   test.each([
     ['its password will not open', 'password'],
     ['the service keeps refusing its user', 'refused'],
@@ -509,10 +536,13 @@ describe('one broken attachment on a shared server', () => {
         env.env['DB_NAME'],
         w.servers.at(shopView.instance.port).users.has(`hub_p${shop}`),
         (broken as { code?: string }).code,
-        broken.message.startsWith('The MySQL 9.7 attachment is not usable: '),
+        broken.message.startsWith(
+          'The MySQL 9.7 attachment is not usable, and trying it again for this session failed: ',
+        ),
+        broken.message.includes('drops its databases and their data'),
         (await m.Attachment.findByPk(blogId))?.failure === null,
         w.instances.leaseHolders(shopView.instance.id),
-      ]).toEqual(['shop', true, 'attachmentBroken', true, false, []]);
+      ]).toEqual(['shop', true, 'attachmentBroken', true, true, false, []]);
       const gone = await w.attachments.detach(user, blogId);
       expect([gone.user, await m.Attachment.count({ where: { id: blogId } })]).toEqual([
         `hub_p${blog}`,
@@ -630,7 +660,7 @@ describe('one broken attachment on a shared server', () => {
   // fails to write its rows dropping that orphan's databases (the project's data an earlier crash
   // left) with what it made itself, or the user granted them, so the data is gone or no longer the
   // project's to take back.
-  test("a failed re-attach keeps the orphan it took back, and drops only what it made", async () => {
+  test('a failed re-attach keeps the orphan it took back, and drops only what it made', async () => {
     const w = world();
     const server = await crashedShop(w);
     w.servers.afterProvision.run = async () => {

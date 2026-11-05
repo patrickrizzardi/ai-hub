@@ -131,6 +131,35 @@ describe('attaching through the routes', () => {
   });
 });
 
+describe('a first attach whose service does not start', () => {
+  // Medium tier (the error state the attach dialog shows apart). Bug caught: the refusal of a first
+  // attach whose instance fails to start losing the container's last log lines from its body once
+  // the attach removes the instance it made, so the dialog has nothing to show and Settings no
+  // instance to point at; or that instance left behind.
+  test('answers the log lines in the body and leaves no instance', async () => {
+    const project = await h.newProject(owner, 'Cold Start');
+    fake.behaviour.health = 'unhealthy';
+    fake.behaviour.logs = ['FATAL: data directory has wrong ownership'];
+    try {
+      const made = await h.api(owner, 'POST', `/api/v1/projects/${project}/service-attachments`, {
+        service: 'postgres',
+      });
+      expect([made.status, made.json.code, made.json.reasons]).toEqual([
+        409,
+        'startFailed',
+        ['FATAL: data directory has wrong ownership'],
+      ]);
+    } finally {
+      fake.behaviour.health = 'healthy';
+      fake.behaviour.logs = [];
+    }
+    const instances = await h.api(owner, 'GET', '/api/v1/service-instances');
+    expect(
+      instances.json.filter((row: { projectId: number | null }) => row.projectId === project),
+    ).toEqual([]);
+  });
+});
+
 describe('the variables on the Secrets page', () => {
   // Medium tier. Bug caught: a service variable missing from the project's variables, one offered as
   // a typed secret to edit, the generated password's secret listed among the typed ones, or a typed
