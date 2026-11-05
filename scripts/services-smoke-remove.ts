@@ -8,12 +8,16 @@ import type { Attached } from './services-smoke';
 /*
  * Removing one database from an attachment (PATCH removeDatabases, attachmentEdit.ts) in
  * scripts/services-smoke.ts, against the same real services-host. On the shared MySQL 8.4: Smoke
- * Shop adds smoke_extra, the server gets its scratch database, the first database and a database a
- * variable carries are refused, then the removal drops smoke_extra and its scratch database, revokes
- * the project user's grants on both names, and leaves Smoke Blog's databases and Smoke Shop's first.
- * On Smoke Shop's own Postgres 18: the removal is refused while a launch holds the instance, then
- * drops the added database and the scratch database the project's role made from it, and keeps one
- * the admin made under a name that extends it. Each throws when what it shows does not hold.
+ * Shop adds smoke_extra, the server gets its scratch database, and the user a session copy's grants
+ * whose database its agent already dropped; the first database and a database a variable carries
+ * are refused, then the removal drops smoke_extra and its scratch database, revokes every grant of
+ * the project user on those names and on the session copy's, and leaves Smoke Blog's databases and
+ * Smoke Shop's first. On Smoke Shop's own Postgres 18, which lets one attachment hold a name and one
+ * that extends it: the removal is refused while a launch holds the instance, then drops the added
+ * smoke_pg_extra and the scratch database the project's role made from it, and keeps
+ * smoke_pg_extra_test (the attachment's, extending it) with its own scratch database, and one the
+ * admin made under a name that extends it; then removing an added `smoke` keeps smoke_shop, the
+ * attachment's first database, which extends it. Each throws when what it shows does not hold.
  */
 
 interface Deps {
@@ -53,6 +57,10 @@ const mysqlRemove = async (
     add: [{ envName: 'EXTRA_URL', carries: 'url', database: 'smoke_extra', label: 'Extra' }],
   });
   await root.unsafe('CREATE DATABASE IF NOT EXISTS `smoke_extra_t1`');
+  // a session copy's grants, as provisioning makes them, whose database its agent dropped
+  for (const pattern of ['smoke\\_extra\\_s0123456789ab', 'smoke\\_extra\\_s0123456789ab\\_%']) {
+    await root.unsafe(`GRANT ALL ON \`${pattern}\`.* TO '${user}'@'%'`);
+  }
   log(
     `MySQL remove: ${added.databases.join(', ')} attached; ${user} granted ${(await grants()).sort().join(', ')}`,
   );
@@ -104,7 +112,9 @@ const postgresRemove = async (
     ({ service }) => service === 'postgres',
   );
   if (view === undefined) throw new Error('No Postgres attachment');
-  await attachments.update(at.userId, view.id, { addDatabases: ['smoke_pg_extra'] });
+  await attachments.update(at.userId, view.id, {
+    addDatabases: ['smoke_pg_extra', 'smoke_pg_extra_test'],
+  });
   const admin = await instances.adminTarget(view.instance.id);
   const asAdmin = new SQL({
     adapter: 'postgres',
@@ -119,6 +129,7 @@ const postgresRemove = async (
   const asProject = new SQL(launch.env['PG_URL'] ?? '');
   try {
     await asProject.unsafe('CREATE DATABASE "smoke_pg_extra_t1"');
+    await asProject.unsafe('CREATE DATABASE "smoke_pg_extra_test_t1"');
     await asAdmin.unsafe('CREATE DATABASE "smoke_pg_extra_admin"');
     expectCode(
       'Postgres removing while a launch holds the instance',
@@ -145,10 +156,29 @@ const postgresRemove = async (
     if (
       left.includes('smoke_pg_extra') ||
       left.includes('smoke_pg_extra_t1') ||
+      !left.includes('smoke_pg_extra_test') ||
+      !left.includes('smoke_pg_extra_test_t1') ||
       !left.includes('smoke_pg_extra_admin') ||
       !left.includes(view.databases[0] ?? '')
     ) {
       throw new Error('Removing a Postgres database dropped or kept the wrong databases');
+    }
+    // a name the first database extends: its removal must not take the first for a scratch one
+    await attachments.update(at.userId, view.id, { addDatabases: ['smoke'] });
+    const prefix = await attachments.update(at.userId, view.id, { removeDatabases: ['smoke'] });
+    const after = await registry.get('postgres').listDatabases(admin);
+    log(
+      `Postgres remove smoke beside ${view.databases[0] ?? ''}: dropped ${[...prefix.dropped].sort().join(', ')}; the server keeps ${after
+        .filter((name) => name.startsWith('smoke'))
+        .sort()
+        .join(', ')}`,
+    );
+    if (
+      prefix.dropped.join() !== 'smoke' ||
+      !after.includes(view.databases[0] ?? '') ||
+      !after.includes('smoke_pg_extra_test')
+    ) {
+      throw new Error('Removing a name the first database extends dropped the wrong databases');
     }
   } finally {
     await asAdmin.unsafe('DROP DATABASE IF EXISTS "smoke_pg_extra_admin" WITH (FORCE)');
