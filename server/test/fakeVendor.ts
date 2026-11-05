@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  linkSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -11,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { Server } from 'bun';
 
-// cspell:words mkfifo
+// cspell:words mkfifo ustar
 
 /*
  * A stand-in for a toolchain vendor that the toolchains tests run the hub's own fetch against: a
@@ -73,9 +74,44 @@ export const sha256Of = (bytes: Uint8Array): string =>
  *  - a string is a file with that text (mode 0644)
  *  - { link } a symlink with that target text
  *  - { mode, text } a file with that mode, setuid and setgid bits included
+ *  - { hardLink } a second name for the file at that path, listed earlier in the same entries
+ *  - { folder } an empty folder with that mode, set in the archive's header, so a mode tar would
+ *    not archive from disk (a folder no one may read is left out) is still what the archive asks
  *  - 'fifo' a named pipe
  */
-export type Entry = string | { link: string } | { mode: number; text: string } | 'fifo';
+export type Entry =
+  | string
+  | { link: string }
+  | { mode: number; text: string }
+  | { hardLink: string }
+  | { folder: number }
+  | 'fifo';
+
+const TAR_BLOCK = 512;
+
+/*
+ * Sets each named member's mode in an uncompressed tar's headers, in place, and its header's
+ * checksum to match (the ustar layout GNU tar writes: name at 0, mode at 100, size at 124, checksum
+ * at 148).
+ */
+const setModes = (tar: Uint8Array, modes: ReadonlyMap<string, number>): void => {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const field = (at: number, length: number): string =>
+    decoder.decode(tar.subarray(at, at + length)).replace(/\0[\s\S]*$/, '');
+  for (let at = 0; at + TAR_BLOCK <= tar.length && tar[at] !== 0;) {
+    const size = Number.parseInt(field(at + 124, 12).trim() || '0', 8);
+    const mode = modes.get(field(at, 100));
+    if (mode !== undefined) {
+      tar.set(encoder.encode(`${mode.toString(8).padStart(7, '0')}\0`), at + 100);
+      tar.fill(0x20, at + 148, at + 156);
+      let sum = 0;
+      for (const byte of tar.subarray(at, at + TAR_BLOCK)) sum += byte;
+      tar.set(encoder.encode(`${sum.toString(8).padStart(6, '0')}\0 `), at + 148);
+    }
+    at += TAR_BLOCK + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+  }
+};
 
 /*
  * A .tar.gz of `entries` under the folder `top`, made with the system tar. `rename` maps a member's
@@ -91,6 +127,7 @@ export const tarball = (
   try {
     const source = join(work, 'source');
     mkdirSync(join(source, top), { recursive: true });
+    const modes = new Map<string, number>();
     for (const [path, entry] of Object.entries(entries)) {
       const at = join(source, top, path);
       mkdirSync(dirname(at), { recursive: true });
@@ -99,16 +136,22 @@ export const tarball = (
         if (made.exitCode !== 0) throw new Error(`mkfifo failed: ${made.stderr.toString()}`);
       } else if (typeof entry === 'string') writeFileSync(at, entry);
       else if ('link' in entry) symlinkSync(entry.link, at);
-      else {
+      else if ('hardLink' in entry) linkSync(join(source, top, entry.hardLink), at);
+      else if ('folder' in entry) {
+        mkdirSync(at, { recursive: true });
+        modes.set(`${top}/${path}/`, entry.folder);
+      } else {
         writeFileSync(at, entry.text);
         chmodSync(at, entry.mode);
       }
     }
     const transforms = Object.entries(rename).map(([from, to]) => `--transform=s,^${from}$,${to},`);
-    const out = join(work, 'out.tar.gz');
-    const made = Bun.spawnSync(['tar', '-czPf', out, '-C', source, ...transforms, top]);
+    const out = join(work, 'out.tar');
+    const made = Bun.spawnSync(['tar', '-cPf', out, '-C', source, ...transforms, top]);
     if (made.exitCode !== 0) throw new Error(`tar failed: ${made.stderr.toString()}`);
-    return new Uint8Array(readFileSync(out));
+    const tar = new Uint8Array(readFileSync(out));
+    setModes(tar, modes);
+    return Bun.gzipSync(tar);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }

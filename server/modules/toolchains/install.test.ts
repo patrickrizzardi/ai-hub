@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { redirectTo, sha256Of, startFakeVendor, tarball } from '../../test/fakeVendor';
 import type { Entry, FakeVendor } from '../../test/fakeVendor';
 import type { ToolchainDefinition } from './definition';
@@ -18,7 +18,8 @@ import { createNodeDefinition } from './definitions/node';
 import { createPythonDefinition } from './definitions/python';
 import { createRustDefinition } from './definitions/rust';
 import { ToolchainsError } from './errors';
-import { createInstaller } from './install';
+import { createInstaller, UNPACK_LIMITS } from './install';
+import type { UnpackLimits } from './install';
 import { installPath, stagingPath } from './paths';
 import { forceRemove } from './tree';
 
@@ -32,8 +33,10 @@ import { forceRemove } from './tree';
  * More than eight cases, each a boundary the installer must hold, by the brief that asked for them:
  * one good install per vendor format (four checksum formats and layouts, Rust's three-component
  * merge among them), the three ways a download is unverifiable, a redirect off the definition's
- * hosts, one row per thing an archive may not bring (each a separate check in tree.ts or a
- * separate tar refusal), shared downloads, the startup sweep and a removal.
+ * hosts, one row per thing an archive may not bring (each a separate check in tree.ts, a separate
+ * tar refusal, or a separate unpack limit), one row per way a release's archives may combine into
+ * something none of them is alone (each a separate step: the per-archive check, the merge, the
+ * check of the whole), shared downloads, the startup sweep and a removal.
  */
 
 let vendor: FakeVendor;
@@ -120,10 +123,19 @@ const serveGo = (
   to.routes.set(`/go/${filename}`, () => new Response(archive));
 };
 
-// A Rust release on the fake: three component archives laid out as static.rust-lang.org lays them.
-const serveRust = (version: string): void => {
+type RustComponent = 'rustc' | 'cargo' | 'rust-std';
+
+/*
+ * A Rust release on the fake: three component archives laid out as static.rust-lang.org lays them.
+ * `extra` adds entries to a component's own folder, by path relative to it (so relative to the
+ * install, once unpacked).
+ */
+const serveRust = (
+  version: string,
+  extra: Partial<Record<RustComponent, Record<string, Entry>>> = {},
+): void => {
   const target = 'x86_64-unknown-linux-gnu';
-  const components: Record<string, [string, Record<string, Entry>]> = {
+  const components: Record<RustComponent, [string, Record<string, Entry>]> = {
     rustc: ['rustc', { 'bin/rustc': '#!rustc', [`lib/rustlib/${target}/bin/rust-lld`]: 'lld' }],
     cargo: ['cargo', { 'bin/cargo': '#!cargo' }],
     'rust-std': [`rust-std-${target}`, { [`lib/rustlib/${target}/lib/libstd.rlib`]: 'std' }],
@@ -135,7 +147,8 @@ const serveRust = (version: string): void => {
       'install.sh': '#!/bin/sh\nexit 1\n',
       [`${folder}/manifest.in`]: 'file:bin/x\n',
     };
-    for (const [path, entry] of Object.entries(files)) entries[`${folder}/${path}`] = entry;
+    const own = { ...files, ...extra[name as RustComponent] };
+    for (const [path, entry] of Object.entries(own)) entries[`${folder}/${path}`] = entry;
     const archive = tarball(top, entries);
     vendor.routes.set(`/dist/${top}.tar.gz`, () => new Response(archive));
     vendor.routes.set(`/dist/${top}.tar.gz.sha256`, () =>
@@ -316,7 +329,9 @@ describe('a hostile archive', () => {
    * out only by following another symlink (`d -> .` then `e -> d/..`, whose own text stays inside,
    * so a check of the link's text alone passes it); a fifo; a setuid, a setgid or a world-writable
    * file (tar strips all three unless told to keep the archive's modes, so the archive would pass
-   * silently); and an archive's own .install.json standing in for the hub's pin.
+   * silently); an archive's own .install.json standing in for the hub's pin; a folder the hub
+   * cannot list, failing as a raw EACCES that names the staging folder instead of a refusal; a
+   * hard link, whose other name the freeze would chmod wherever it is.
    */
   test.each<[string, Record<string, Entry>, Record<string, string>, string]>([
     [
@@ -363,6 +378,18 @@ describe('a hostile archive', () => {
       'lib/open is world-writable',
     ],
     ['its own .install.json', { '.install.json': '{}' }, {}, 'holds a .install.json of its own'],
+    [
+      'a folder the hub cannot read',
+      { 'lib/locked': { folder: 0o000 } },
+      {},
+      'lib/locked is a folder the hub cannot read',
+    ],
+    [
+      'a hard link',
+      { 'lib/twin': { hardLink: 'bin/node' } },
+      {},
+      'lib/twin is a hard link (one file with 2 names)',
+    ],
   ])('%s refuses and leaves nothing', async (_name, entries, rename, says) => {
     serveNode(
       '1.2.3',
@@ -372,7 +399,96 @@ describe('a hostile archive', () => {
 
     expect(error.code).toBe('archiveRefused');
     expect(error.message).toContain(says);
+    expect(error.message).not.toContain(root);
     expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
+    expect(stagingEntries()).toEqual([]);
+  });
+});
+
+/*
+ * Bug caught, one per row (High): an unpack that runs past its time or its byte cap left running,
+ * so a gzip bomb fills the shared volume or a stalled tar holds the install's lock for good, or
+ * stopped with tar still writing into a staging folder that is being deleted. Each row lowers one
+ * limit, so neither waits nor writes much: 1 MiB of zeros gzips to about a kilobyte.
+ */
+test.each<[string, UnpackLimits, string]>([
+  [
+    'an unpack that runs past its time',
+    { ...UNPACK_LIMITS, ms: 1 },
+    'took longer than 0.001 s to unpack; tar was stopped',
+  ],
+  [
+    'an unpack past its byte cap',
+    { ...UNPACK_LIMITS, floorBytes: 0 },
+    'bytes, 10 times its download; tar was stopped',
+  ],
+])('%s refuses and leaves nothing', async (_name, unpackLimits, says) => {
+  serveNode('1.2.3', nodeArchive('1.2.3', { 'lib/zeros': '\0'.repeat(1024 * 1024) }));
+  const error = await refusal(createInstaller({ root, unpackLimits }).install(nodeOf(), '1.2.3'));
+
+  expect(error.code).toBe('archiveRefused');
+  expect(error.message).toContain(says);
+  expect(existsSync(installPath(root, 'node', '1.2.3'))).toBe(false);
+  expect(stagingEntries()).toEqual([]);
+});
+
+describe('a hostile release of several archives', () => {
+  /*
+   * Bug caught, one per row (High): an archive written through a link an earlier archive of the
+   * same release left, so a hostile or intercepted release writes anywhere the hub may (its
+   * checksums come from the same host, so they prove integrity, not authenticity). tar guards only
+   * links it made in the same run, and a check that runs after every archive is in comes after the
+   * write. One row per step that stops it: the check of each archive's own folder before anything
+   * else unpacks (a link out, then a write through it: the reproduction a reviewer ran); the merge,
+   * which must not write through a link that only leads out once the archives are side by side
+   * (`a -> .` in one, `b -> a/../..` in the next, nothing to follow in its own folder); and the check
+   * of the merged whole, which must refuse that link even when nothing writes through it.
+   */
+  let outside: string;
+
+  beforeEach(() => {
+    outside = mkdtempSync(join(tmpdir(), 'toolchains-outside-'));
+  });
+
+  afterEach(async () => {
+    await forceRemove(outside);
+  });
+
+  // from the install's tree, <root>/.staging/<stage>/tree: four folders up is the scratch folder
+  // root and outside share
+  const outOfTree = (): string => `a/../../../../${basename(outside)}`;
+
+  test.each<[string, () => Partial<Record<RustComponent, Record<string, Entry>>>, string]>([
+    [
+      'a link out in one archive, written through by the next',
+      () => ({
+        rustc: { escape: { link: outside } },
+        cargo: { 'escape/.gitconfig': '[core]\n\tfsmonitor = touch /tmp/pwned\n' },
+      }),
+      'escape is a symlink that leads outside the install',
+    ],
+    [
+      'a link that leads out only beside another archive, written through by a third',
+      () => ({
+        rustc: { a: { link: '.' } },
+        cargo: { b: { link: outOfTree() } },
+        'rust-std': { 'b/.gitconfig': '[core]\n\tfsmonitor = touch /tmp/pwned\n' },
+      }),
+      "Rust's archives were refused: b is in more than one of them",
+    ],
+    [
+      'a link that leads out only beside another archive',
+      () => ({ rustc: { a: { link: '.' } }, cargo: { b: { link: outOfTree() } } }),
+      'b is a symlink that leads outside the install',
+    ],
+  ])('%s refuses and writes nothing outside', async (_name, extra, says) => {
+    serveRust('1.99.1', extra());
+    const error = await refusal(createInstaller({ root }).install(rustOf(), '1.99.1'));
+
+    expect(error.code).toBe('archiveRefused');
+    expect(error.message).toContain(says);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(existsSync(installPath(root, 'rust', '1.99.1'))).toBe(false);
     expect(stagingEntries()).toEqual([]);
   });
 });

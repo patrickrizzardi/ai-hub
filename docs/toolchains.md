@@ -111,20 +111,29 @@ the hub executes no downloaded file, a version probe included. An install, in or
    until its sha256 matches the vendor's, its length is the vendor's listed length (Go lists one),
    and it is as long as its own Content-Length said. A download is cut off past 1 GiB, or past the
    vendor's listed length, and has 10 minutes.
-4. The image's tar unpacks it into the staging folder's tree with `--no-same-owner`,
-   `--same-permissions` (the archive's modes are kept, so the check below sees a setuid, setgid or
-   world-writable bit the archive asked for; without it tar strips them silently),
-   `--keep-old-files` (a member that would replace a file already unpacked fails the install: a
-   duplicate member, or two of a release's archives writing one file) and
-   `--delay-directory-restore`. tar itself refuses a member that climbs out with `..`, a hard link
-   to a file outside, and a write through a symlink; any non-zero exit refuses the install. A Rust
-   component unpacks only its component folder, so its `install.sh` never lands, and its
-   `manifest.in`, which every component has, is dropped before the next.
-5. The unpacked tree is walked (`tree.ts`) and the install is refused for anything that is not a
-   file, a folder or a symlink (a fifo, a socket, a device); a setuid, setgid or world-writable
-   mode; or a symlink that is absolute, loops, or leads outside the tree when followed as the kernel
-   follows it, through every symlink on the way. A symlink inside the tree to something it does not
-   hold is allowed. Then everything below the root is made read-only.
+4. The image's tar unpacks it into a fresh, empty folder of its own in staging, with
+   `--no-same-owner`, `--same-permissions` (the archive's modes are kept, so the check below sees a
+   setuid, setgid or world-writable bit the archive asked for; without it tar strips them
+   silently), `--keep-old-files` (a duplicate member fails the install instead of replacing a file)
+   and `--delay-directory-restore`. The hub decompresses the archive itself and feeds tar through a
+   count: an unpack that runs past 2 minutes, or past 10 times the archive's download (64 MiB at
+   the least; the real toolchains unpack to 3 to 3.6 times), is stopped and the install refused.
+   Within one run, tar refuses a member that climbs out with `..`, a hard link to a file outside,
+   and a write through a symlink that same run made; any non-zero exit refuses the install. tar
+   does not guard a symlink an earlier run left, which is why no archive is ever unpacked where
+   another has been. A Rust component unpacks only its component folder, so its `install.sh` never
+   lands.
+5. That folder is walked on its own (`tree.ts`) and the install is refused for anything that is
+   not a file, a folder or a symlink (a fifo, a socket, a device); a setuid, setgid or
+   world-writable mode; a file with more than one name (a hard link); a folder the hub cannot
+   read; or a symlink that is absolute, loops, or leads outside the folder when followed as the
+   kernel follows it, through every symlink on the way. A symlink inside it to something it does
+   not hold is allowed. Then a Rust component's `manifest.in`, which every component has, is
+   dropped, and the folder is merged into the install's tree: a folder both hold is merged, and
+   any other path an earlier archive already brought refuses the install, so nothing is ever
+   written through a symlink. Once every archive is in, the whole tree is walked again by the same
+   rules (a symlink that led nowhere in its own archive can lead out beside another), and
+   everything below its root is made read-only.
 6. The pin, `.install.json`, is written into the tree (below). An archive that brings its own
    `.install.json` is refused.
 7. One rename moves the tree to `/toolchains/<name>/<version>`, and the root is made read-only.
