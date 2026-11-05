@@ -8,6 +8,7 @@ import { LibraryPage } from '@/features/library/LibraryPage';
 import { OrgPage } from '@/features/org/OrgPage';
 import { ProjectsPage } from '@/features/projects/ProjectsPage';
 import { SecretsPage } from '@/features/secrets/SecretsPage';
+import { ServicesPage } from '@/features/services/ServicesPage';
 import { SessionsPage } from '@/features/sessions/SessionsPage';
 import { SettingsLayout } from '@/features/settings/SettingsLayout';
 import { SettingsPage } from '@/features/settings/SettingsPage';
@@ -37,6 +38,7 @@ export const router = createBrowserRouter([
           { index: true, element: <Navigate to="/settings/limits" replace /> },
           { path: 'limits', element: <SettingsPage /> },
           { path: 'secrets', element: <SecretsPage /> },
+          { path: 'services', element: <ServicesPage /> },
         ],
       },
       // the atom showcase exists only under `vite dev`; a production build leaves it out

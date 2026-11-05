@@ -1,0 +1,98 @@
+import { act, cleanup, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, test } from 'bun:test';
+
+import { fakeServicesServer, instanceOf, ServicesHarness } from './testServer';
+
+afterEach(cleanup);
+
+const postgres = async (): Promise<HTMLElement> =>
+  screen.findByRole('article', { name: 'Postgres' });
+
+// Bug: the hub's refusal to switch off a service projects attach is swallowed (the switch looks off
+// though the service still runs, or nothing says which projects hold it), or a typed tag naming
+// another image is sent to the hub, or an added version lands after the old default so new
+// attachments keep the older one. Tier: Medium (the catalog card's flow, with its two refusals).
+test('the switch shows the refusal naming the projects, and Add version refuses another image then adds the newest first', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+
+  const card = await postgres();
+  const toggle = within(card).getByRole('switch', { name: /Postgres/ });
+  await user.click(toggle);
+  const refusal = await within(card).findByRole('alert');
+  expect(refusal.textContent).toBe(
+    'Postgres cannot be switched off while ai-hub and Storefront attach it. Remove those attachments first.',
+  );
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+
+  await user.click(within(card).getByRole('button', { name: 'Add version' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add a Postgres version' });
+  const field = within(dialog).getByRole('textbox', { name: 'Tag' });
+  await user.type(field, 'bitnami/postgresql:17');
+  expect(within(dialog).getByRole('alert').textContent).toContain('That names another image.');
+  expect(
+    (within(dialog).getByRole('button', { name: 'Add version' }) as HTMLButtonElement).disabled,
+  ).toBe(true);
+
+  await user.clear(field);
+  await user.type(field, '18');
+  expect(within(dialog).getByText('18 becomes the default.')).toBeDefined();
+  await user.click(within(dialog).getByRole('button', { name: 'Add version' }));
+
+  const patches = server.requests.filter((request) => request.method === 'PATCH');
+  expect(patches.at(-1)).toEqual({
+    method: 'PATCH',
+    path: '/services/postgres',
+    body: { allowedVersions: ['18', '17', '16'] },
+  });
+  expect(await within(card).findByRole('button', { name: 'Remove 18' })).toBeDefined();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+// Bug: Wipe data is offered on an instance two sessions are using (losing their data mid-turn) or
+// is blocked with no reason, Stop is blocked under a lease, the wipe confirm does not say which
+// databases go, a start's end pushed over the socket never reaches the row, or the action's answer
+// is not swapped in. Tier: Medium (the instance row's flow, with the blocked wipe).
+test('a held instance can stop but not wipe, a free one wipes after a confirm naming its databases, and a pushed end lands on the row', async () => {
+  const user = userEvent.setup({ delay: null });
+  const server = fakeServicesServer();
+  render(<ServicesHarness transport={server.transport} />);
+
+  await postgres();
+  const held = screen.getByRole('row', { name: 'Storefront' });
+  const blocked = within(held).getByRole('button', { name: 'Wipe data Storefront, unavailable' });
+  expect(blocked.getAttribute('aria-disabled')).toBe('true');
+  expect(blocked.getAttribute('aria-description')).toBe(
+    '2 sessions are using it: Storefront lead and Checkout fixer. Wipe it when they end.',
+  );
+  await user.click(within(held).getByRole('button', { name: 'Stop Storefront' }));
+  expect(await within(held).findByText('Stopping')).toBeDefined();
+  expect(server.requests.at(-1)).toMatchObject({ method: 'POST', path: '/service-instances/1/stop' });
+
+  const free = screen.getByRole('row', { name: 'ai-hub' });
+  await user.click(within(free).getByRole('button', { name: 'Wipe data ai-hub' }));
+  const confirm = screen.getByRole('dialog', { name: "Wipe the data in ai-hub's Postgres 17?" });
+  expect(within(confirm).getByText('ai_hub, ai_hub_test')).toBeDefined();
+  expect(server.requests.some((request) => request.path.endsWith('/wipe'))).toBe(false);
+  await user.click(within(confirm).getByRole('button', { name: 'Wipe Postgres 17' }));
+  expect(await within(free).findByText('Stopping')).toBeDefined();
+  expect(server.requests.at(-1)).toMatchObject({ method: 'POST', path: '/service-instances/2/wipe' });
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  act(() => {
+    server.push({
+      type: 'rowUpdated',
+      kind: 'serviceInstance',
+      row: instanceOf(2, 2, {
+        state: 'failed',
+        failure: 'FATAL: database files are incompatible with server',
+        updatedAt: '2026-11-03T12:00:00.000Z',
+      }),
+    });
+  });
+  const failed = await screen.findByRole('row', { name: 'ai-hub' });
+  expect(within(failed).getByText('Failed')).toBeDefined();
+  expect(screen.getByText('FATAL: database files are incompatible with server')).toBeDefined();
+});
