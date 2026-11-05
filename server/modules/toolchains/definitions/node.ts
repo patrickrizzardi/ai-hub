@@ -62,6 +62,7 @@ export const createNodeDefinition = ({
     ];
   },
   binDirs: ['bin'],
+  versionedPrograms: [{ name: 'node', path: 'bin/node' }],
   environment: ({ cache }) => {
     const prefix = join(cache, 'npm-global');
     return {
@@ -73,6 +74,10 @@ export const createNodeDefinition = ({
       path: [join(prefix, 'bin')],
     };
   },
+  cacheHolds:
+    "npm's download cache, and what `npm install -g` installs, whose bin folder is on PATH",
+  launchNote:
+    "This is the real Node.js: the image's own `node` is a Bun-backed stand-in, and it comes after this one on PATH. `npm` and `npx` run with the plain `node`.",
 });
 
 export const node = createNodeDefinition({ dist: 'https://nodejs.org/dist' });

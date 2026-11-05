@@ -1,4 +1,6 @@
 import type { Redactor, RedactionEntry } from '../secrets/redact';
+import { NO_TOOLCHAINS, prepareLaunchToolchains } from '../toolchains/launch';
+import type { LaunchToolchains } from '../toolchains/launch';
 import type { SessionEventBody } from '../../../shared/validation/SessionEvent';
 import type { TurnResult } from './execute';
 import type { PromptPart } from './platformPrompt';
@@ -7,9 +9,10 @@ import type { TurnControl } from './turnControl';
 
 /*
  * A turn stopped before its agent was spawned: a Stop while the turn waited for its project's
- * services to start (turnControl.ts `signal`, turnAccess.ts turnServices), or one that came during
- * the turn's last waits before the spawn. The wait ends at once, the leases taken for it are
- * released, and the start goes on for anyone else waiting on it. The turn ends as a cancelled one
+ * services to start (turnControl.ts `signal`, turnAccess.ts turnServices) or its toolchains to
+ * install (toolchains/launch.ts), or one that came during the turn's last waits before the spawn.
+ * The wait ends at once, the leases and holds taken for it are released, and the start or install
+ * goes on for anyone else waiting on it. The turn ends as a cancelled one
  * with no result of the CLI's: turnEnd with cancelled true, nothing spent, and the run recorded as
  * stopped (sessions/runLog.ts endingOf), never as an error.
  *
@@ -20,21 +23,33 @@ import type { TurnControl } from './turnControl';
  * carries them into the next turn, sessions/startInterrupted.ts).
  */
 
-type Project = Awaited<ReturnType<typeof turnProject>>;
+type Project = Awaited<ReturnType<typeof turnProject>> & { toolchains: LaunchToolchains };
 
-// The project's secrets and services for the turn, or null when the turn's Stop came while they
-// were being got, or before they were handed back (their leases are released here then).
+/*
+ * The project's secrets, services and toolchains for the turn, or null when the turn's Stop came
+ * while they were being got, or before they were handed back (their leases and holds are released
+ * here then, and the services' leases also when the toolchains fail). The toolchains come after the
+ * services: holds first, then the installs, waited for up to their cap (toolchains/launch.ts).
+ * `writable` is false for a launch whose folder is mounted read-only, which gets no project cache.
+ */
 export const projectOrStopped = async (
-  ids: { userId: number; sessionId: string; projectId: number | null },
+  ids: { userId: number; sessionId: string; projectId: number | null; writable: boolean },
   user: { redactor: Redactor; entries: ReadonlyArray<RedactionEntry> },
   signal: AbortSignal,
 ): Promise<Project | null> => {
+  let project: Awaited<ReturnType<typeof turnProject>> | null = null;
   try {
-    const project = await turnProject({ ...ids, signal }, user);
-    if (!signal.aborted) return project;
+    project = await turnProject({ ...ids, signal }, user);
+    // a Stop during the services' start holds and installs nothing
+    const toolchains = signal.aborted
+      ? NO_TOOLCHAINS
+      : await prepareLaunchToolchains({ ...ids, signal });
+    if (!signal.aborted) return { ...project, toolchains };
     project.services.release();
+    toolchains.release();
     return null;
   } catch (error) {
+    project?.services.release();
     if (signal.aborted) return null;
     throw error;
   }

@@ -9,6 +9,8 @@ import { withLaunchValues } from '../secrets/userRedactor';
 import { ServicesError } from '../services/errors';
 import { serviceRuntime } from '../services/services';
 import { ServiceStartError } from '../services/startError';
+import { NO_TOOLCHAINS } from '../toolchains/launch';
+import type { LaunchToolchains } from '../toolchains/launch';
 import { accountForTurn } from '../sessions/account';
 import { SERVICE_DETAIL_MAX_LENGTH, TurnError } from './runError';
 
@@ -22,13 +24,16 @@ import { SERVICE_DETAIL_MAX_LENGTH, TurnError } from './runError';
 
 // The token goes to the sandbox on a descriptor (confine.ts); env is the agent's whole environment:
 // its project's secrets and its services' variables under the hub's own PATH and HOME, which
-// neither can replace; routes are the services' ports in the sandbox, which only the same
-// TurnServices as those variables gives (accessOf); redactor scrubs the agent process's logs.
+// neither can replace (the toolchains' variables and PATH folders join it in the sandbox's spawn,
+// confine.ts); routes are the services' ports in the sandbox, which only the same TurnServices as
+// those variables gives (accessOf); redactor scrubs the agent process's logs; toolchains are what
+// the sandbox mounts (toolchains/launch.ts).
 export interface TurnAccess {
   token: string;
   env: Record<string, string | undefined>;
   routes: ReadonlyArray<ServiceRoute>;
   redactor: Redactor;
+  toolchains: LaunchToolchains;
 }
 
 /*
@@ -158,11 +163,13 @@ export const accessOf = (
     services,
     hub,
     redactor,
+    toolchains = NO_TOOLCHAINS,
   }: {
     secrets: Record<string, string>;
     services: TurnServices;
     hub: Record<string, string | undefined>;
     redactor: Redactor;
+    toolchains?: LaunchToolchains;
   },
 ): TurnAccess => {
   const both = Object.keys(services.env).filter((name) => Object.hasOwn(secrets, name));
@@ -176,6 +183,7 @@ export const accessOf = (
     env: { ...secrets, ...services.env, ...hub },
     routes: services.routes,
     redactor,
+    toolchains,
   };
 };
 

@@ -99,6 +99,7 @@ export const createGoDefinition = ({
       ];
     },
     binDirs: ['bin'],
+    versionedPrograms: [{ name: 'go', path: 'bin/go' }],
     environment: ({ cache }) => {
       const gopath = join(cache, 'gopath');
       return {
@@ -111,6 +112,10 @@ export const createGoDefinition = ({
         path: [join(gopath, 'bin')],
       };
     },
+    cacheHolds:
+      'GOPATH (the module cache, and what `go install` builds, whose bin folder is on PATH) and the build cache (GOCACHE)',
+    launchNote:
+      'GOTOOLCHAIN is local, so Go never downloads another Go itself: a go.mod that asks for a newer Go than these fails instead.',
   };
 };
 

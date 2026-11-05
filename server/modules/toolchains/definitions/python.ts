@@ -87,7 +87,12 @@ export const createPythonDefinition = ({
       ];
     },
     binDirs: ['bin'],
+    // python-build-standalone's own name for its interpreter; a venv links to it by this name too
+    versionedPrograms: [{ name: 'python3', path: 'bin/python3' }],
     environment: ({ cache }) => ({ env: { PIP_CACHE_DIR: join(cache, 'pip') }, path: [] }),
+    cacheHolds: "pip's download and wheel cache",
+    launchNote:
+      'Install packages into a venv in your project (`python3 -m venv .venv`): the install itself is read-only. A venv records the interpreter by its path, so it breaks if the owner removes that version.',
   };
 };
 

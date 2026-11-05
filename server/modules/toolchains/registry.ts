@@ -1,4 +1,5 @@
 import { isAbsolute, normalize } from 'node:path';
+import { mayLaunchSet } from './definition';
 import type { ToolchainDefinition } from './definition';
 import { go } from './definitions/go';
 import { node } from './definitions/node';
@@ -11,8 +12,12 @@ import { ToolchainsError } from './errors';
  * fifth toolchain is a file in definitions/ and one line in `catalog`.
  *
  * createRegistry checks each definition as it is listed, so a malformed one fails the hub's start,
- * not its first install: a name in the catalog's grammar, origins that are bare HTTPS origins
- * (scheme, host and an optional port, nothing else), and binDirs that stay inside the install.
+ * not its first install or launch: a name in the catalog's grammar, origins that are bare HTTPS
+ * origins (scheme, host and an optional port, nothing else), binDirs and versioned programs that
+ * stay inside the install, and a launch environment that sets no variable the hub's confinement
+ * owns (definition.ts mayLaunchSet), none that another definition sets, and only absolute PATH
+ * folders. The environment is checked by calling it once with stand-in paths: every definition's
+ * names are fixed, and the launch drops a forbidden one whatever paths it is called with.
  * HTTPS is enforced here, once, for every vendor address: vendor.ts follows a definition's origins
  * exactly, and only a test passes it others.
  */
@@ -44,8 +49,38 @@ const checkBinDir = (name: string, dir: string): void => {
   }
 };
 
+const PROGRAM_NAME = /^[a-z][a-z0-9_.+-]{0,31}$/;
+
+const checkLaunch = (definition: ToolchainDefinition, setBy: Map<string, string>): void => {
+  const { name } = definition;
+  for (const program of definition.versionedPrograms) {
+    if (!PROGRAM_NAME.test(program.name)) {
+      throw new Error(`Toolchain "${name}" program name "${program.name}" is not a command name`);
+    }
+    checkBinDir(name, program.path);
+  }
+  const probe = definition.environment({
+    install: `/toolchains/${name}/0`,
+    cache: `/toolchains/.cache/0/${name}`,
+  });
+  for (const variable of Object.keys(probe.env)) {
+    if (!mayLaunchSet(variable)) {
+      throw new Error(`Toolchain "${name}" sets ${variable}, which the hub's confinement owns`);
+    }
+    const other = setBy.get(variable);
+    if (other !== undefined) {
+      throw new Error(`Toolchains "${other}" and "${name}" both set ${variable}`);
+    }
+    setBy.set(variable, name);
+  }
+  for (const dir of probe.path) {
+    if (!isAbsolute(dir)) throw new Error(`Toolchain "${name}" PATH folder ${dir} is not absolute`);
+  }
+};
+
 export const createRegistry = (definitions: ReadonlyArray<ToolchainDefinition>): Registry => {
   const byName = new Map<string, ToolchainDefinition>();
+  const setBy = new Map<string, string>();
   for (const definition of definitions) {
     if (!TOOLCHAIN_NAME.test(definition.name)) {
       throw new Error(`Toolchain name "${definition.name}" is not a catalog key`);
@@ -58,6 +93,7 @@ export const createRegistry = (definitions: ReadonlyArray<ToolchainDefinition>):
     }
     for (const origin of definition.origins) checkOrigin(definition.name, origin);
     for (const dir of definition.binDirs) checkBinDir(definition.name, dir);
+    checkLaunch(definition, setBy);
     byName.set(definition.name, definition);
   }
   return {

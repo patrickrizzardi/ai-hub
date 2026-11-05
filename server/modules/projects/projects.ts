@@ -27,6 +27,7 @@ import { withProjectLock } from '../worktrees/lock';
 import { repoPath, reposRoot } from '../worktrees/paths';
 import { repoProjectFrom } from '../worktrees/project';
 import { syncShared } from '../worktrees/shared';
+import { removeProjectCaches } from '../toolchains/launch';
 import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
 
 /*
@@ -352,7 +353,9 @@ const hasServices = async (projectId: number): Promise<boolean> =>
  * and databases on every shared server, and any instance of its own nothing attaches; refused, with
  * nothing dropped, while a session holds one (attachments.ts). The transaction refuses again if any
  * attachment or instance row is left, so none is lost to the cascade with its container still
- * running and its port handed out again.
+ * running and its port handed out again. Once the row is gone, so are the project's toolchain caches
+ * (toolchains/launch.ts removeProjectCaches); a failure there is logged, and the project stays
+ * deleted.
  */
 export const deleteProject = async (userId: number, id: number): Promise<void> => {
   const found = await findProject(userId, id);
@@ -388,6 +391,9 @@ export const deleteProject = async (userId: number, id: number): Promise<void> =
       await project.destroy({ transaction });
       // A path outside PROJECTS_ROOT is left alone (removeWorkspace refuses it): the row still goes.
       if (project.workspacePath !== null) await removeWorkspace(project.workspacePath);
+    });
+    await removeProjectCaches(id).catch((error: unknown) => {
+      console.error(`Removing the toolchain caches of deleted project ${id} failed`, error);
     });
   });
 };

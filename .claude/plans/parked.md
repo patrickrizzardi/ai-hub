@@ -102,6 +102,56 @@
   (`server/modules/sandbox/bwrap.ts`, `claude/confine.ts`) and the egress proxy installs go through
   (`sandbox/egress.ts`, CONNECT to 443 and 80 only). The spec style to copy is `docs/services.md`.
 
+## Toolchain caches are neither counted nor capped
+
+- **What** — A project's toolchain caches (`/toolchains/.cache/<projectId>/<name>`,
+  `server/modules/toolchains/launch.ts`) grow with every module, crate and build a writable launch
+  adds, and nothing measures or limits them: the Settings page's disk total counts installs only
+  (each install's pin carries its size; a cache has none), and no cap stops one project filling the
+  volume, which every install shares. A deleted project's caches go with it (`removeProjectCaches`).
+- **Why deferred** — Measuring a cache means walking it (a Go build cache is tens of thousands of
+  files) or a background accounting job, and a cap needs a quota mechanism the volume does not have
+  (ext4 project quotas need the host's mount options). Neither has a measured need yet: the spike's
+  Go cache was 57 MB after one small build (.claude/spikes/toolchains-findings.md §5).
+- **Cost later** — The owner cannot see which project's caches use the disk, and a full volume
+  fails every install with `noDiskSpace` and every writable launch's package manager. The fix is a
+  periodic size walk per project cache shown on the project's toolchain page with a clear button,
+  then a quota if a cap is wanted.
+- **Trigger** — The first `noDiskSpace` refusal, a cache over 5 GB found by hand, or phase 3's
+  project page, which is where a clear button would live.
+
+## A launch's toolchains block is not in the agent's context breakdown
+
+- **What** — The system prompt's `toolchains` block (`server/modules/toolchains/prompt.ts`) is
+  worked out per launch, from the project's picks and what installed, while the context breakdown
+  (`server/modules/claude/context/contextBreakdown.ts`) is worked out per agent and has no project,
+  so it leaves the block out and reads a few hundred tokens low for an agent working in a project
+  that picks toolchains.
+- **Why deferred** — The breakdown would need a project to measure against, and an agent works in
+  many; the block is small next to the CLI's own system prompt and the tool schemas.
+- **Cost later** — An owner reading the breakdown sees slightly fewer tokens than a launch sends.
+  The fix is a per-project line in the breakdown, or a note on it naming the block.
+- **Trigger** — The breakdown gains a per-project view, or the block grows past about 1,000 tokens.
+
+## A worktree removed while its agent runs is deleted by path
+
+- **What** — `worktree_remove` on a clean worktree removes it during the agent's own turn
+  (`server/modules/sessions/hubGitLocal.ts` to `git/repoGit.ts dropWorktree`), while the agent's
+  processes still run. The folder is deleted by the platform's recursive `rm`, which walks by path,
+  so a process swapping a folder inside the worktree for a symlink at the right moment could steer
+  a deletion outside it, to anything the hub's user may delete. The writable-making walk
+  `sandbox/removeTree.ts` adds when that `rm` is refused is race-free (handles opened with
+  `O_PATH | O_NOFOLLOW`, changed through `/proc/self/fd`); the `rm` itself is the one every
+  worktree removal has always used.
+- **Why deferred** — It predates the toolchains work and is found, not made, by it (the security
+  review of `git log --grep=toolchains-launch`). A fix is a deletion done the same handle-relative
+  way, or run inside a sandbox binding only the worktree as `confine.ts confinedGit` does, or a
+  removal held until the turn's process has exited; each changes the worktree lifecycle's timing,
+  which its own tests pin.
+- **Cost later** — A hostile agent that wins the race deletes hub-owned files outside its worktree.
+- **Trigger** — The next change to `dropWorktree` or the worktree lifecycle, or any finding of a
+  file the hub deleted outside a worktree.
+
 ## A glob rule touched by a subagent reaches only the subagent
 
 - **What** — `globRules.ts` sends a rule the first time a Read, Edit or Write matches its globs and

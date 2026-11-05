@@ -8,12 +8,14 @@ import { baseEnv, configEnv, run } from '../git/git';
 import type { GitResult } from '../git/git';
 import { HARDENED } from '../git/repoGitRun';
 import { isScratchPath, isWorkspacePath } from '../projects/workspace';
-import { dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
+import { bwrapBinary, dropScratch, newScratch, sandboxArgs, systemArgs } from '../sandbox/bwrap';
 import { checkServiceRoutes, openEgress } from '../sandbox/egress';
 import type { Egress, ServiceRoute } from '../sandbox/egress';
 import { isRepoPath, isWorktreePath } from '../worktrees/paths';
 import { NO_REDACTION } from '../secrets/redact';
 import type { Redactor } from '../secrets/redact';
+import { launchLayout, makeLaunchHome, NO_TOOLCHAINS } from '../toolchains/launch';
+import type { LaunchToolchains } from '../toolchains/launch';
 
 // cspell:words bwrap
 
@@ -41,11 +43,17 @@ import type { Redactor } from '../secrets/redact';
  *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
  *    the shells) and TLS certificates;
  *  - the CLI binary itself, read-only, at its own path; the rest of the hub's tree is absent;
+ *  - each toolchain install its project picks and the launch could mount, read-only at its own
+ *    path (/toolchains/<name>/<version>), and, in a writable launch (a worktree or a scratch
+ *    folder), that project's cache folder for each, read-write at its own path
+ *    (/toolchains/.cache/<projectId>/<name>); no other version, toolchain or project's cache and
+ *    nothing else of the volume. A read-only launch's caches are folders in its own HOME. The
+ *    launch's PATH puts the installs' programs first (toolchains/launch.ts launchLayout);
  *  - its own HOME and /tmp, fresh per launch (below);
  *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
  *    and its environment included;
- *  - nothing else, and the sandbox's own root is read-only, so a write outside the project, HOME
- *    and /tmp fails.
+ *  - nothing else, and the sandbox's own root is read-only, so a write outside the project, HOME,
+ *    /tmp and a writable launch's toolchain caches fails.
  * The network is the sandbox's own, with only a loopback, and the one way out is the launch's
  * egress (sandbox/egress.ts, proven by server/test/sandbox-egress.test.ts): HTTP and HTTPS to
  * public hosts through the proxy the relay names in HTTPS_PROXY and the rest, and each service the
@@ -62,12 +70,18 @@ import type { Redactor } from '../secrets/redact';
  *
  * The environment the SDK hands over (the `env` option, which replaces the hub's own) passes
  * through bwrap and the relay unchanged: bwrap is not told to clear it, and nothing adds to it but
- * the descriptor's variable here and the proxy variables in the relay, which override any given
- * ones. That is how a project's secrets reach the agent, its shell commands included (execute.ts;
- * proven by server/test/agent-env.test.ts).
+ * the toolchains' variables and PATH here, the descriptor's variable here, and the proxy variables
+ * in the relay, which override any given ones. The toolchains' variables come after the project's
+ * secrets and never include one the confinement owns (HOME, TMPDIR, PATH, the proxy variables:
+ * toolchains/definition.ts mayLaunchSet); PATH is the toolchains' folders ahead of the one given.
+ * That is how a project's secrets and toolchains reach the agent, its shell commands included
+ * (execute.ts; proven by server/test/agent-env.test.ts and server/test/toolchains-launch.test.ts).
  *
  * HOME and /tmp are two directories of a per-launch scratch directory under the hub's temp dir,
- * removed when the process exits; the egress sockets are a third (net), closed and removed with it. HOME keeps its path inside: the SDK's transcript mirror matches
+ * removed when the process exits, read-only folders the agent left in it included (bwrap.ts
+ * dropScratch); the egress sockets are a third (net), closed and removed with it. The toolchains'
+ * versioned names and a read-only launch's caches are folders the hub makes in HOME before the
+ * start (HOME/.toolchains), so they go with it. HOME keeps its path inside: the SDK's transcript mirror matches
  * the CLI's transcript paths against the hub's own `$HOME/.claude`, so a different path inside
  * would silently drop every mirrored entry. On a resume the SDK points CLAUDE_CONFIG_DIR at a
  * directory it wrote the stored transcript to (with copies of the hub's ~/.claude.json and
@@ -121,6 +135,12 @@ const egressIn = (scratch: string, services: ReadonlyArray<ServiceRoute>): Egres
   }
 };
 
+// PATH with `first` ahead of the given one, or the given one as it is when there is nothing to add.
+const pathWith = (first: ReadonlyArray<string>, given: string | undefined): string | undefined => {
+  if (first.length === 0) return given;
+  return [...first, ...(given ?? '').split(':').filter((dir) => dir !== '')].join(':');
+};
+
 /*
  * The spawn hook for one launch. cwd is the launch's project directory (resolveLaunchProject in
  * modules/projects/launch.ts), mounted read-only, or a no-project session's scratch folder; it must be
@@ -130,7 +150,8 @@ const egressIn = (scratch: string, services: ReadonlyArray<ServiceRoute>): Egres
  * the Claude account's OAuth token, written to descriptor 3. redactor scrubs the user's secret
  * values from the process's stderr before any of it is kept for the log (secrets/redact.ts); none
  * scrubs nothing. services are the ones the agent may reach for this launch, each on its own
- * sandbox port (none when left out).
+ * sandbox port (none when left out). toolchains are the project's toolchains this launch mounts
+ * (toolchains/launch.ts prepareLaunchToolchains; none when left out).
  */
 export interface Confinement {
   readOnly: boolean;
@@ -140,6 +161,7 @@ export interface Confinement {
   // is checked out of (worktrees/paths.ts repoPath); refused beside a scratch folder
   gitDir?: string;
   services?: ReadonlyArray<ServiceRoute>;
+  toolchains?: LaunchToolchains;
 }
 
 // Refuses a launch whose folder is not a place an agent may run, as the header says.
@@ -169,7 +191,14 @@ const checkPlace = (cwd: string, readOnly: boolean, gitDir: string | undefined):
 export const confinedSpawn =
   (
     cwd: string,
-    { readOnly, token, redactor = NO_REDACTION, gitDir, services = [] }: Confinement,
+    {
+      readOnly,
+      token,
+      redactor = NO_REDACTION,
+      gitDir,
+      services = [],
+      toolchains = NO_TOOLCHAINS,
+    }: Confinement,
   ): ((options: SpawnOptions) => SpawnedProcess) =>
   ({ command, args, env, signal }) => {
     checkPlace(cwd, readOnly, gitDir);
@@ -185,12 +214,26 @@ export const confinedSpawn =
       throw new Error('CLAUDE_CONFIG_DIR is not the SDK resume directory');
     }
     checkServiceRoutes(services);
+    const layout = launchLayout(toolchains, home);
 
-    // the token goes on descriptor 3, never in the environment (see the top of this file)
-    const { [TOKEN_ENV]: _dropped, ...rest } = env;
-    const childEnv = { ...rest, [TOKEN_FD_ENV]: String(TOKEN_FD) };
+    // the token goes on descriptor 3, never in the environment (see the top of this file); the
+    // toolchains' variables after the given ones, and their folders first on PATH
+    const { [TOKEN_ENV]: _dropped, PATH: givenPath, ...rest } = env;
+    const path = pathWith(layout.path, givenPath);
+    const childEnv = {
+      ...rest,
+      ...layout.env,
+      ...(path === undefined ? {} : { PATH: path }),
+      [TOKEN_FD_ENV]: String(TOKEN_FD),
+    };
 
     const scratch = newScratch('agent-');
+    try {
+      makeLaunchHome(layout, home, join(scratch, 'home'));
+    } catch (error) {
+      dropScratch(scratch);
+      throw error;
+    }
     // the egress sockets, served in the hub's own network namespace and bound into the sandbox
     const egress = egressIn(scratch, services);
     const binds = [
@@ -198,9 +241,12 @@ export const confinedSpawn =
       { path: command, readOnly: true },
       // the repository a worktree or the shared folder is checked out of, read-only beside it
       ...(gitDir === undefined ? [] : [{ path: gitDir, readOnly: true }]),
+      // the installs read-only, and a writable launch's project caches
+      ...layout.binds,
     ];
+    // by its absolute path: childEnv's PATH holds agent-writable folders (bwrap.ts bwrapBinary)
     const child = spawn(
-      'bwrap',
+      bwrapBinary(),
       [
         ...sandboxArgs({ cwd, readOnly, network: egress.network, command, home, scratch, binds }),
         ...args,
@@ -263,7 +309,7 @@ export const confinedGit = async ({
   const scratch = newScratch('git-');
   try {
     const prefix = [
-      'bwrap',
+      bwrapBinary(),
       ...systemArgs(),
       '--bind',
       join(scratch, 'tmp'),

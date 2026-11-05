@@ -2,7 +2,9 @@
  * The system prompt an agent turn is started with, and who owns each piece of it.
  *
  * Three things go into it, in this order. The hub's blocks below: text kept in code, versioned by
- * git, and not editable by users. The agent's own prompt, written by the agent's owner and stored
+ * git, and not editable by users, then the hub's blocks for this one launch (launchBlocks: the
+ * toolchains its project picks, toolchains/prompt.ts), worked out as the turn starts. The agent's
+ * own prompt, written by the agent's owner and stored
  * with the agent definition. Then what the hub injects for this agent (composeContext,
  * context/composeContext.ts): the index of the agent's runbooks, its always-on rules, and the hub's
  * blocks about the agent's lines in the org chart. The
@@ -42,7 +44,7 @@ export type PromptPart =
   | { source: 'lineContext'; kind: string; text: string };
 
 // The tag each hub block is wrapped in, by block id. A block added to hubBlocks adds its tag here.
-const HUB_BLOCK_TAGS = { midTurnMessages: 'mid-turn-messages' } as const;
+const HUB_BLOCK_TAGS = { midTurnMessages: 'mid-turn-messages', toolchains: 'toolchains' } as const;
 
 const hubBlock = (
   id: keyof typeof HUB_BLOCK_TAGS,
@@ -71,14 +73,23 @@ export const hubBlocks: Array<Extract<PromptPart, { source: 'hub' }>> = [
   ),
 ];
 
+/*
+ * The hub's blocks for one launch: its toolchains (toolchains/prompt.ts), when its project picks
+ * any. The agent's context breakdown (context/contextBreakdown.ts) is worked out per agent, not per
+ * launch, so it counts none of these.
+ */
+export const launchBlocks = (toolchains: string | null): Array<PromptPart> =>
+  toolchains === null ? [] : [hubBlock('toolchains', 1, toolchains)];
+
 // What joins the parts of the system prompt; the context breakdown counts one per join.
 export const PROMPT_SEPARATOR = '\n\n';
 
 export const composeSystemPrompt = (
   agentPrompt: string,
   context: Array<PromptPart>,
+  launch: Array<PromptPart> = [],
 ): { text: string; parts: Array<PromptPart> } => {
-  const parts: Array<PromptPart> = [...hubBlocks];
+  const parts: Array<PromptPart> = [...hubBlocks, ...launch];
   if (agentPrompt.trim() !== '') {
     parts.push({ source: 'agent', text: wrapPart(AGENT_TAG, agentPrompt) });
   }

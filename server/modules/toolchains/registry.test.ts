@@ -15,7 +15,9 @@ describe('a definition the catalog refuses', () => {
    * Bug caught, one per row (High): a vendor reached over plain HTTP, so anyone on the path can
    * swap the archive and its checksum together; an origin with a path, which vendor.ts would
    * compare as a different origin from every address; a bin folder outside the install put on an
-   * agent's PATH.
+   * agent's PATH; a definition that sets a variable the confinement owns (HOME, which would move
+   * the CLI's transcripts, a proxy variable, the loader's LD_PRELOAD), or a versioned program
+   * outside the install linked onto PATH.
    */
   test.each<[string, Partial<ToolchainDefinition>, string]>([
     ['an http origin', { origins: ['http://nodejs.org'] }, 'is not a bare https:// origin'],
@@ -25,6 +27,18 @@ describe('a definition the catalog refuses', () => {
       'is not a bare https:// origin',
     ],
     ['a bin folder outside the install', { binDirs: ['../bin'] }, 'is not inside its install'],
+    ...['HOME', 'HTTPS_PROXY', 'LD_PRELOAD'].map(
+      (variable): [string, Partial<ToolchainDefinition>, string] => [
+        `an environment that sets ${variable}`,
+        { environment: () => ({ env: { [variable]: '/planted' }, path: [] }) },
+        `sets ${variable}, which the hub's confinement owns`,
+      ],
+    ),
+    [
+      'a versioned program outside the install',
+      { versionedPrograms: [{ name: 'node', path: '../../usr/bin/env' }] },
+      'is not inside its install',
+    ],
   ])('%s', (_name, change, says) => {
     expect(() => createRegistry([{ ...node, ...change }])).toThrow(says);
   });

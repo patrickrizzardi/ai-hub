@@ -20,13 +20,16 @@ import {
 } from '../sessions/hubMessage';
 import type { SessionEvent, SessionEventBody } from '../../../shared/validation/SessionEvent';
 import { confinedSpawn } from './confine';
-import { composeSystemPrompt } from './platformPrompt';
+import { composeSystemPrompt, launchBlocks } from './platformPrompt';
 import type { PromptPart } from './platformPrompt';
+import { claimSession, markContextNudged } from './sessionRow';
 import { sessionStore } from './sessionStore';
 import { createBlockStream } from './blockStream';
 import type { BlockStream, TurnBlock } from './blockStream';
 import { cliEnv, defaultSettings } from './settings';
 import { accessOf, NO_SERVICES, redactingStore, turnAccount } from './turnAccess';
+import { NO_TOOLCHAINS } from '../toolchains/launch';
+import type { LaunchToolchains } from '../toolchains/launch';
 import { projectOrStopped, stoppedBeforeSpawn } from './stopBeforeSpawn';
 import type { TurnAccess, TurnServices } from './turnAccess';
 import type { ProjectSettings } from './settings';
@@ -49,6 +52,7 @@ import { createToolTracker } from './toolEvents';
 import type { ToolTracker } from './toolEvents';
 import { hubServer } from './tools';
 import type { HubToolSet } from './tools';
+import { toolchainsBlock } from '../toolchains/prompt';
 import { isCommandLifecycle } from './commandLifecycle';
 import type { CommandLifecycle } from './commandLifecycle';
 import { modelFamily, trackUsage } from './usage';
@@ -440,39 +444,6 @@ const readStream = async (response: Query, run: TurnRun): Promise<TurnResult> =>
   return finishTurn({ ...outcome, cancelled }, run, taken.list ?? []);
 };
 
-/*
- * The caller mints the id, so an existing row may belong to another user. Refused before the
- * transcript loads, worded as the hub's "not found" so a probe learns nothing about which ids
- * exist. A session of the caller's runs on whichever account this turn resolved, which is written
- * on its row (not updatedAt: the turn's end bumps that), so the account may change from one turn
- * to the next. Answers the row: whether the session has been sent its context nudge before
- * (sessions.contextNudgedAt), and the project whose secrets the agent gets.
- */
-const claimSession = async (session: LiveSession): Promise<Session> => {
-  const [row] = await Session.findOrCreate({
-    where: { id: session.id },
-    defaults: { id: session.id, userId: session.userId, accountId: session.accountId },
-  });
-  if (row.userId !== session.userId) throw new TurnError('No such session', { kind: 'unknown' });
-  if (row.accountId !== session.accountId) {
-    await row.update({ accountId: session.accountId }, { silent: true });
-  }
-  return row;
-};
-
-// Records that the session's context nudge has gone, so no later run sends it again (runWatch.ts).
-// A failure is logged and the nudge may then be sent once more; it never fails the run.
-const markContextNudged = async (sessionId: string): Promise<void> => {
-  try {
-    await Session.update(
-      { contextNudgedAt: new Date() },
-      { where: { id: sessionId, contextNudgedAt: null }, silent: true },
-    );
-  } catch (error) {
-    console.error(`Session ${sessionId}: recording the context nudge failed`, error);
-  }
-};
-
 // startup spawns the subprocess ahead of the prompt so we do not pay a cold boot on first token.
 // Spread order: defaults, then caller. A key the caller leaves out falls back to the default;
 // a key the caller omits entirely never reaches the SDK as undefined.
@@ -504,12 +475,13 @@ const spawn = async (
       sessionStore: store,
       ...pinned,
       // the agent process runs confined to its project directory (confine.ts), its account's token
-      // on a descriptor, its project's services on their sandbox ports
+      // on a descriptor, its project's services on their sandbox ports, its toolchains mounted
       spawnClaudeCodeProcess: confinedSpawn(options.cwd, {
         readOnly: readOnlyProject,
         token: access.token,
         redactor: access.redactor,
         services: access.routes,
+        toolchains: access.toolchains,
         ...(gitDir === undefined ? {} : { gitDir }),
       }),
     },
@@ -550,7 +522,9 @@ const consume = async (response: Query, run: TurnRun): Promise<TurnResult> => {
  * turn's own and a late turn the CLI ran after it) are stored, each as its own usage rows, with
  * cost and tokens their sum. Every API request of the turn is recorded as it ends (requestLog.ts).
  * The session row is created first (the transcript, usage and request rows reference it); then the
- * project's services are started and leased until the turn ends (turnAccess.ts turnServices).
+ * project's services are started and leased until the turn ends (turnAccess.ts turnServices), and
+ * its toolchains held until it ends and installed (toolchains/launch.ts), their block in the system
+ * prompt (toolchains/prompt.ts).
  *
  * While it runs, the hub's run watch (runWatch.ts, with the hub settings read at its start) may
  * push a nudge into it, which is the hub's message and never reported as a delivered one (the
@@ -625,8 +599,10 @@ export const startTurn = (
   // the turn's thinking and answer blocks, once the stream starts; closed on a failure too, so the
   // tail its redaction holds back still reaches the live view
   let stream: BlockStream | null = null;
-  // the project's services and the turn's leases on them, released in the finally below
+  // the project's services and toolchains, and the turn's leases and holds on them, released in the
+  // finally below
   let services: TurnServices = NO_SERVICES;
+  let toolchains: LaunchToolchains = NO_TOOLCHAINS;
   const run = async (): Promise<TurnResult> => {
     let turnEndSent = false;
     try {
@@ -646,11 +622,23 @@ export const startTurn = (
       const row = await claimSession(live);
       const nudgedBefore = row.contextNudgedAt !== null;
       // waits for the project's instances; a Stop meanwhile ends the turn, its messages handed back
-      const ids = { userId: session.userId, sessionId: session.id, projectId: row.projectId };
+      // a read-only launch (a shared folder, a consultant) gets no writable toolchain cache
+      const ids = {
+        userId: session.userId,
+        sessionId: session.id,
+        projectId: row.projectId,
+        writable: options.readOnlyProject !== true,
+      };
       const project = await projectOrStopped(ids, loaded, control.signal);
       const unspent = { control, pending, opening: { id: openingId, prompt, carried } };
       if (project === null) return stoppedBeforeSpawn(emit, { max, system, limits }, unspent);
-      ({ services, redactor } = project);
+      ({ services, toolchains, redactor } = project);
+      // the toolchains' block, laid out for the HOME the agent gets (cliEnv, as confine.ts reads it)
+      const launched = composeSystemPrompt(
+        options.systemPrompt,
+        context,
+        launchBlocks(toolchainsBlock(toolchains, cliEnv()['HOME'] ?? '')),
+      );
       // the run's clocks start here, the CLI's start-up included (runWatch.ts)
       watch = createRunWatch(
         {
@@ -667,12 +655,17 @@ export const startTurn = (
         thresholdTokens: limits.cacheMissTokens,
       });
       const tracked = trackUsage(redactingStore(sessionStore, redactor));
-      const warmup = await spawn(session, sdkOptions, settings, {
-        abortController: abort,
-        store: tracked.store,
-        // the hub's PATH and HOME last, so no project secret or service variable replaces them
-        access: accessOf(account.token, { ...project, hub: cliEnv() }),
-      });
+      const warmup = await spawn(
+        session,
+        { ...sdkOptions, systemPrompt: launched.text },
+        settings,
+        {
+          abortController: abort,
+          store: tracked.store,
+          // the hub's PATH and HOME last, so no project secret or service variable replaces them
+          access: accessOf(account.token, { ...project, hub: cliEnv() }),
+        },
+      );
       const response = openQuery(warmup, input);
       stream = createBlockStream(emit, redactor);
       const result = await consume(response, {
@@ -684,7 +677,7 @@ export const startTurn = (
         context: createContextTracker(emit, max),
         control,
         pending,
-        systemPrompt: system.parts,
+        systemPrompt: launched.parts,
         models: createModelWatch(),
         requests,
         opening: { id: openingId, carried },
@@ -732,8 +725,10 @@ export const startTurn = (
       requests?.finish().catch(() => undefined);
       control.finish();
       input.close();
-      // the services' leases end with the turn, however it ended (release never throws)
+      // the services' leases and the toolchains' holds end with the turn, however it ended (neither
+      // release throws)
       services.release();
+      toolchains.release();
       // the run's end is reported once the next run can read that its context nudge went
       await marking;
     }

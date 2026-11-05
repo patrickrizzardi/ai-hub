@@ -69,10 +69,18 @@ export const createRustDefinition = ({
       }),
     ),
   binDirs: ['bin'],
+  versionedPrograms: [
+    { name: 'rustc', path: 'bin/rustc' },
+    { name: 'cargo', path: 'bin/cargo' },
+  ],
   environment: ({ cache }) => {
     const cargoHome = join(cache, 'cargo');
     return { env: { CARGO_HOME: cargoHome }, path: [join(cargoHome, 'bin')] };
   },
+  cacheHolds:
+    'CARGO_HOME: the registry index, the downloaded crates, and what `cargo install` builds, whose bin folder is on PATH',
+  launchNote:
+    "Build output stays in the project's own target/. To build with a version other than the newest, name its rustc as well as its cargo: `RUSTC=rustc-<version> cargo-<version> build`.",
 });
 
 export const rust = createRustDefinition({ dist: 'https://static.rust-lang.org/dist' });

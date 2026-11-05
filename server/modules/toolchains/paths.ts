@@ -7,6 +7,8 @@ import { dirname, join, resolve } from 'node:path';
  *   <root>/<name>/<version>/            one install, read-only once it is in place
  *   <root>/<name>/<version>/.install.json   what the hub verified it from (install.ts Pin)
  *   <root>/.staging/                    downloads and unpacks under way, and removals
+ *   <root>/.cache/<projectId>/<name>/   one project's cache for one toolchain, written by that
+ *                                       project's writable launches (launch.ts)
  *
  * The layout is a contract: the sandbox binds an install at this same path, and what a build
  * records (a Python venv's interpreter link, an absolute path in a build cache) points into it, so
@@ -14,7 +16,8 @@ import { dirname, join, resolve } from 'node:path';
  * finished install into place is one atomic rename and a half-finished one is never at its path.
  *
  * A name or a version becomes one path segment only after it passes SEGMENT here, whatever its
- * definition's own grammar says, so neither can be `.`, `..` or hold a slash.
+ * definition's own grammar says, so neither can be `.`, `..` or hold a slash, and a project id only
+ * as a positive whole number.
  */
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/;
@@ -22,6 +25,8 @@ const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9.+_-]{0,63}$/;
 export const STAGING_DIR = '.staging';
 
 export const PIN_FILE = '.install.json';
+
+export const CACHE_DIR = '.cache';
 
 // Read on every call, so a test or a second stack can point it elsewhere. Refuses the filesystem
 // root.
@@ -45,3 +50,15 @@ export const installPath = (root: string, name: string, version: string): string
   join(toolchainPath(root, name), segment(version, 'version'));
 
 export const pinPath = (install: string): string => join(install, PIN_FILE);
+
+export const cachesPath = (root: string): string => join(root, CACHE_DIR);
+
+export const projectCachesPath = (root: string, projectId: number): string => {
+  if (!Number.isSafeInteger(projectId) || projectId <= 0) {
+    throw new Error(`A project id cannot be "${projectId}" in a path`);
+  }
+  return join(cachesPath(root), String(projectId));
+};
+
+export const projectCachePath = (root: string, projectId: number, name: string): string =>
+  join(projectCachesPath(root, projectId), segment(name, 'name'));

@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import { isReservedEnvName } from '../../../shared/validation/Secret';
 import { ToolchainsError } from './errors';
 import type { VendorGet } from './vendor';
 
@@ -51,15 +51,26 @@ export interface Archive {
 }
 
 /*
- * What a toolchain adds to a launch's environment (launchEnvironment below), from the install's
- * path and a cache folder the caller provides for this toolchain alone (persistent across a
- * project's sessions or not; the definition does not care). `env` holds the variables to set, and
- * `path` the folders, absolute, that go on PATH after the install's own binDirs: the bin folders
- * of what the agent installs into the cache (`go install`, `cargo install`, `npm install -g`).
+ * What a toolchain adds to a launch's environment (launch.ts launchLayout), from the install's
+ * path and a cache folder the launch provides for this toolchain alone (kept for the project or
+ * per launch; the definition does not care). `env` holds the variables to set, none of which may be
+ * one the hub's confinement owns (mayLaunchSet below), and `path` the folders, absolute, that go on
+ * PATH after every install's own binDirs: the bin folders of what the agent installs into the cache
+ * (`go install`, `cargo install`, `npm install -g`).
  */
 export interface ToolchainEnvironment {
   env: Record<string, string>;
   path: Array<string>;
+}
+
+/*
+ * A program that gets a versioned name in a launch whose project picks more than one version of its
+ * toolchain: `<name>-<version>` (node-22.11.0) runs that version's program, while the plain name
+ * runs the newest version picked. `path` is the program in the install, relative to it.
+ */
+export interface VersionedProgram {
+  name: string;
+  path: string;
 }
 
 export interface ToolchainDefinition {
@@ -80,7 +91,13 @@ export interface ToolchainDefinition {
   release: (version: string, get: VendorGet) => Promise<ReadonlyArray<Archive>>;
   // the install's folders that go first on PATH, relative to the install
   binDirs: ReadonlyArray<string>;
+  // the main programs, which get a versioned name when a project picks several versions
+  versionedPrograms: ReadonlyArray<VersionedProgram>;
   environment: (paths: { install: string; cache: string }) => ToolchainEnvironment;
+  // what the cache folder holds, as the agent is told it (prompt.ts)
+  cacheHolds: string;
+  // anything else the agent should know about running it, one or two sentences
+  launchNote: string;
 }
 
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -113,18 +130,18 @@ export const fieldsOf = (value: unknown): Record<string, unknown> | null =>
     : null;
 
 /*
- * A launch's PATH entries and variables for one toolchain: its install's binDirs first, then the
- * cache's bin folders, so the toolchain's own `node` or `python3` is the one found before anything
- * the agent installed. The caller puts these ahead of the image's PATH, whose
- * /usr/local/bun-node-fallback-bin would otherwise answer for `node`.
+ * Whether a definition may set the variable in a launch's environment. A launch's variables reach
+ * bwrap and the CLI as well as the agent's commands (claude/confine.ts), so a definition may set
+ * none that the hub or the sandbox owns: shared/validation/Secret.ts isReservedEnvName, whose list
+ * holds HOME, TMPDIR, PATH (built by the launch), the proxy variables (the relay's), the loader's
+ * and the CLI's. The one name let through is NODE_USE_ENV_PROXY, of the reserved NODE_ family: it
+ * loads no code, and only makes Node's own fetch use the proxy the relay names, which Node needs
+ * inside the sandbox (.claude/spikes/toolchains-findings.md §5). The registry refuses a definition
+ * that sets any other at the hub's start, and the launch drops one, should one get past it.
  */
-export const launchEnvironment = (
-  definition: ToolchainDefinition,
-  paths: { install: string; cache: string },
-): ToolchainEnvironment => {
-  const own = definition.environment(paths);
-  return {
-    env: own.env,
-    path: [...definition.binDirs.map((dir) => join(paths.install, dir)), ...own.path],
-  };
-};
+const LET_THROUGH: ReadonlySet<string> = new Set(['NODE_USE_ENV_PROXY']);
+
+const VARIABLE_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export const mayLaunchSet = (name: string): boolean =>
+  VARIABLE_NAME.test(name) && (LET_THROUGH.has(name) || !isReservedEnvName(name));

@@ -181,7 +181,7 @@ export const findToolchainView = async (
 
 // The row as it stands now, to every signed-in client; a failure is logged, never thrown, since
 // it follows a write that has already happened.
-const publishToolchain = async (name: string, ctx: Toolchains): Promise<void> => {
+export const publishToolchain = async (name: string, ctx: Toolchains): Promise<void> => {
   try {
     publishHubRowUpdated({
       type: 'rowUpdated',
@@ -380,26 +380,40 @@ export const installToolchainVersion = async (
     return findToolchainView(definition.name, ctx);
   }
   // how the install ends reaches the clients as the toolchain's row, the failure on it
-  const settle = async (): Promise<void> => {
-    try {
-      await ctx.states.install(definition, version);
-      if (!allowed.verified) {
-        await ToolchainVersion.update(
-          { verified: true },
-          { where: { toolchain: definition.name, version } },
-        );
-      }
-    } catch (error) {
-      console.warn(
-        `Installing ${definition.label} ${version} failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
-    }
-    await publishToolchain(definition.name, ctx);
-  };
-  settle().catch((error: unknown) => {
-    console.error(`Settling the install of ${definition.label} ${version} failed`, error);
-  });
+  void ctx.states.install(definition, version).then(
+    async () => installEnded(definition, version, { installed: true }, ctx),
+    async (error: unknown) => installEnded(definition, version, { installed: false, error }, ctx),
+  );
   return changed(definition.name, ctx);
+};
+
+/*
+ * What follows the end of an install, whoever asked for it (installToolchainVersion above, or a
+ * launch, launch.ts): a version saved unverified that installed is marked verified, a failure is
+ * logged, and the toolchain's row goes to every signed-in client, the failure on it. Never rejects.
+ */
+export const installEnded = async (
+  definition: ToolchainDefinition,
+  version: string,
+  end: { installed: true } | { installed: false; error: unknown },
+  ctx: Toolchains,
+): Promise<void> => {
+  if (end.installed) {
+    try {
+      await ToolchainVersion.update(
+        { verified: true },
+        { where: { toolchain: definition.name, version, verified: false } },
+      );
+    } catch (error) {
+      console.error(`Marking ${definition.label} ${version} verified failed`, error);
+    }
+  } else {
+    const { error } = end;
+    console.warn(
+      `Installing ${definition.label} ${version} failed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  await publishToolchain(definition.name, ctx);
 };
 
 // How a refusal names the sessions holding a version: by title, as Services' do.

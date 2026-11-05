@@ -38,13 +38,22 @@ Python, Go, Rust. A definition (`definition.ts`) declares:
   where the vendor lists one, how many leading folders tar strips, and, for an archive only part of
   which is the toolchain, the one folder to unpack and the bookkeeping files to drop after;
 - the install's folders that go on PATH, and the variables a launch sets, as a pure function of the
-  install's path and a cache folder the caller provides for that toolchain alone
-  (`launchEnvironment` puts the install's bin folders first, then the cache's).
+  install's path and a cache folder the launch provides for that toolchain alone, with the bin
+  folders in that cache that go on PATH;
+- its main programs, which get a versioned name when a project picks more than one version (below),
+  and two sentences the agent is told: what its cache holds, and anything else about running it.
 
 The registry checks each definition as it is listed, so a malformed one fails the hub's start: a
 name in the catalog's grammar, at least one origin and every one a bare HTTPS origin (scheme, host,
-optional port, nothing else), and bin folders inside the install. HTTPS is enforced there, once;
-the fetch follows a definition's origins exactly.
+optional port, nothing else), bin folders and main programs inside the install, and a launch
+environment that sets no variable the hub's confinement owns, none another definition sets, and only
+absolute PATH folders. HTTPS is enforced there, once; the fetch follows a definition's origins
+exactly. The variables a definition may not set are the ones a project secret may not
+(`shared/validation/Secret.ts` `isReservedEnvName`: `HOME`, `TMPDIR`, `PATH`, the proxy variables,
+the loader's, the CLI's), since a launch's variables reach bwrap and the CLI as well as the agent's
+commands, with one exception: `NODE_USE_ENV_PROXY`, which loads no code. The environment is checked
+by calling it once with stand-in paths, and a launch drops any such variable again whatever paths it
+is called with.
 
 | toolchain | vendor                                                                                 | version form                                                | origins                                                          | archives and checksums                                                                                              |
 | --------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
@@ -62,14 +71,15 @@ What a launch gets from each, from the findings' measured runs:
 - **Node.js:** `bin` on PATH; `npm_config_cache` and `npm_config_prefix` in the cache, with the
   prefix's `bin` on PATH (the install is read-only, so `npm install -g` writes there);
   `NODE_USE_ENV_PROXY=1`, without which Node's own `fetch` has no DNS in the sandbox. This is the
-  real Node, ahead of the image's Bun-backed `node` shim on PATH.
+  real Node, ahead of the image's Bun-backed `node` shim on PATH. Main program: `node`.
 - **Python:** `bin` on PATH; `PIP_CACHE_DIR` in the cache. Packages go into a venv in the project.
+  Main program: `python3`, python-build-standalone's own name for the interpreter.
 - **Go:** `bin` on PATH; `GOPATH` and `GOCACHE` in the cache, with `GOPATH/bin` on PATH;
   `GOFLAGS=-modcacherw`, since Go makes its module cache read-only and a read-only folder in a
   launch's scratch or a worktree cannot be deleted; `GOTOOLCHAIN=local`, so a `go.mod` asking for a
-  newer Go does not make Go download one.
+  newer Go does not make Go download one. Main program: `go`.
 - **Rust:** `bin` on PATH; `CARGO_HOME` in the cache, with its `bin` on PATH. `target/` is the
-  project's.
+  project's. Main programs: `rustc` and `cargo`.
 
 ## Versions and the lookup
 
@@ -185,7 +195,7 @@ A project picks versions from the allowed lists, several versions of one toolcha
 whole list is saved on each change. Picks are stored per (project, toolchain, version), each pointing
 at its allowed version, so the database refuses a pick of a version that is not allowed. A pick must
 be of a toolchain that is on (`toolchainDisabled`) and a version on its list (`versionNotAllowed`).
-Deleting a project deletes its picks; its installs stay.
+Deleting a project deletes its picks and its caches (below); its installs stay.
 
 The removal rules, each refused with the projects named:
 
@@ -215,11 +225,119 @@ files are removed.
 
 Removing a version's files is refused while it installs (`versionInstalling`) and while a running
 session holds it (`versionHeld`, naming the sessions). A hold is a session's claim on a version it
-mounts, kept in the hub's memory. Nothing takes one until the sandbox mounts toolchains; its launch
-takes its hold first and then asks for the install,
+mounts, kept in the hub's memory and taken by its launch (below) before it asks for the install,
 which waits behind any removal of that version under way, so a removal that passed its check a
 moment before the hold puts nothing out from under the session; the launch's install brings the
 version back. Removing the files leaves the version on the list; its next use installs it again.
+
+## Launch
+
+Every turn of a session starts the agent's CLI in a fresh sandbox, and that start is a launch
+(`server/modules/toolchains/launch.ts`, called from `server/modules/claude/execute.ts` through
+`stopBeforeSpawn.ts` `projectOrStopped`, after the project's services). For a session in a project
+that picks toolchains, in order:
+
+1. The picks are read from the project's own record (`projectToolchains`), the project id from the
+   session's row, never from anything the agent supplies. A project with no picks touches nothing
+   else, and its launch is exactly the one it had before toolchains.
+2. A hold is taken on every picked version, holder the session's id, before any install is asked
+   for.
+3. Each version's install: answered at once when it is in place; started when it is not, its row
+   going to every client as a Settings install's does (installing, then installed or failed, and an
+   unverified version marked verified once it installs); joined when one is under way. A version
+   whose last install failed is not retried by a launch, since a failure that repeats (a checksum
+   that does not match) would download the release again on every turn; the owner retries it in
+   Settings. The launch waits for the installs together, at most 60 seconds
+   (`INSTALL_WAIT_MS`); an install still going then carries on in the background and is there from
+   a later turn.
+4. A writable launch (a worktree, or a session's scratch folder) gets its project's cache folder for
+   each toolchain, made by the hub with mode 0700. A read-only launch (a project's shared folder, a
+   consultant) gets none of it.
+
+A picked version that failed, is still installing, or has left the catalog is missing: the launch
+starts without it, never fails or waits longer for it, and the agent is told which and why. The holds
+are released when the turn ends, however it ends (a CLI that fails to start, a Stop while the
+installs are waited for, an error), from the turn's `finally`.
+
+### What the sandbox sees
+
+`server/modules/claude/confine.ts` builds the sandbox from the launch's layout (`launchLayout`),
+through the same `binds` of `SandboxSpec` (`server/modules/sandbox/bwrap.ts`) every other extra path
+uses:
+
+- each mounted install, read-only at its own path, `/toolchains/<name>/<version>`, so a write into it
+  fails in the kernel;
+- in a writable launch, the project's cache for each mounted toolchain, read-write at its own path,
+  `/toolchains/.cache/<projectId>/<name>`;
+- nothing else of the volume: no other version or toolchain, no other project's cache, no staging.
+  bwrap makes the folders above each bound path in the sandbox's own read-only root.
+
+PATH is, in order:
+
+1. every mounted install's bin folders, toolchains in catalog order and the newest version first
+   within one (by `server/modules/toolchains/versionOrder.ts`: numbers as numbers, a release after
+   its pre-releases, a Python build tag last), so a plain `node` is the newest Node.js picked;
+2. the versioned names (below), when there are any;
+3. the bin folders of what the agent installs into its caches (`npm install -g`, `go install`,
+   `cargo install`), after every verified install, so nothing an agent wrote into a cache that
+   persists can stand in for one;
+4. the hub's own PATH, which ends in `/usr/local/bun-node-fallback-bin`, the image's Bun-backed
+   `node`.
+
+bwrap starts outside the sandbox with this environment, and the cache bin folders in it are the
+agent's to write, so the hub starts bwrap by its absolute path, found once on the hub's own PATH
+(`bwrap.ts` `bwrapBinary`), never by name.
+
+When a project picks more than one version of a toolchain, each version's main programs get a
+versioned name, `<program>-<version>` (`node-22.11.0`, `go-1.27.3`, `python3-3.13.18+20261026`,
+`rustc-1.99.1` and `cargo-1.99.1`): links in `$HOME/.toolchains/bin`, made by the hub in the launch's
+scratch before the start, each to that version's program in its install. A toolchain with one version
+mounted gets none, and a link is made only to a program the install holds. `npm`, `npx` and other
+scripts run with the plain `node`; to build with a Rust other than the newest, the agent is told to
+name its `rustc` as well as its `cargo` (`RUSTC=rustc-<version> cargo-<version> build`).
+
+The environment is the project's secrets and services' variables under the hub's PATH and HOME
+(`docs/services.md`), then each mounted toolchain's variables (its definition's, given its newest
+install and its cache), then, set by the sandbox's relay, the proxy variables, which always win. A
+variable a definition may not set (above) is dropped and logged.
+
+### Caches
+
+Package caches are persistent state an agent of the project can write, so one session's agent can
+change what the next one installs. That is the same trust boundary as the project's own folder,
+which its sessions already share; a cache never reaches another project. Isolation is by bind: each
+project's cache is bound only into its own launches, at its own path, so another project's id is not
+a secret.
+
+- A writable launch's cache for a toolchain is `/toolchains/.cache/<projectId>/<name>`, kept across
+  the project's sessions and shared by all its writable ones; every package manager in the catalog
+  locks its cache for concurrent use. With real Go 1.27.3, `go build` of a hello world that imports
+  one module took 3.47 seconds in a project's first launch and 0.14 seconds in its next, from a new
+  folder (`git log --grep=toolchains-launch`).
+- A read-only launch's cache is `$HOME/.toolchains/cache/<name>`, a folder of the launch's own
+  scratch: empty at its start and gone with it, so a read-only session cannot leave anything behind
+  for a writable one.
+- Deleting a project deletes `/toolchains/.cache/<projectId>` (`removeProjectCaches`). The settings
+  page's disk total counts installs only, not caches.
+
+A launch's scratch, and any tree an agent wrote that the hub deletes (a session's scratch folder, a
+worktree), is removed by `server/modules/sandbox/removeTree.ts`: when a plain recursive removal is
+refused, every folder in the tree is made writable by its owner, never following a symlink even if
+the tree changes under it (each folder is opened with `O_PATH | O_NOFOLLOW` and changed through
+`/proc/self/fd`), and the removal runs again, so a folder an agent made read-only (Go's module cache,
+or `chmod 555`) cannot leave the tree behind.
+
+### What the agent is told
+
+The system prompt gets a `toolchains` block for a launch whose project picks any
+(`server/modules/toolchains/prompt.ts`, after the hub's fixed blocks and before the agent's own
+prompt; `server/modules/claude/platformPrompt.ts` `launchBlocks`), worked out from the same layout
+the sandbox is built from: each mounted toolchain's versions, what the plain names run, the versioned
+names, where its cache is and whether it is kept, and the definition's note; each missing version
+and why, in plain words; and the owner's word on git: use the hub's git tools rather than git in the
+shell, since the shell's git can only read the repository the hub owns. A project with no picks gets
+no block. The agent's context breakdown is worked out per agent, not per launch, so it does not count
+this block.
 
 ## Endpoints
 
@@ -254,11 +372,12 @@ The layout is a contract (`server/modules/toolchains/paths.ts` is the one place 
   <name>/<version>/                one install, read-only (folders 0555, files without write bits)
   <name>/<version>/.install.json   its pin
   .staging/                        installs and removals under way
+  .cache/<projectId>/<name>/       one project's cache for one toolchain (folders made 0700)
 ```
 
 The volume is created and owned by `bun` in the image, as `/workspaces` and `/worktrees` are, so it
 starts writable. A name or a version becomes a path segment only in the form
-`[A-Za-z0-9][A-Za-z0-9.+_-]*`, at most 64 characters, so neither can be `.`, `..` or hold a slash.
-Once the sandbox mounts toolchains it binds an install at this same path, and what a build records
-(a venv's interpreter link, an absolute path in a build cache) points into it, so an install never
-moves while a project uses it.
+`[A-Za-z0-9][A-Za-z0-9.+_-]*`, at most 64 characters, so neither can be `.`, `..` or hold a slash,
+and a project id only as a positive whole number. The sandbox binds an install and a cache at this
+same path, and what a build records (a venv's interpreter link, an absolute path in a build cache)
+points into it, so an install never moves while a project uses it.

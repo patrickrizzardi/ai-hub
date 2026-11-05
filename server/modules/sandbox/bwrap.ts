@@ -13,10 +13,12 @@ import { removeTree } from './removeTree';
  * Inside, the process sees:
  *  - its project directory, at the same path as outside: read-write, or read-only when asked, so
  *    a write into it then fails in the kernel;
- *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the toolchain (bun, git,
- *    the shells) and TLS certificates;
+ *  - /usr (with the /bin, /lib, /lib64, /sbin links) and /etc read-only: the image's own programs
+ *    (bun, a Bun-backed node, git, curl, gcc, the shells) and TLS certificates;
  *  - the extra paths its caller binds at their own path (the agent's CLI binary, read-only, the
- *    SDK's resume directory, the repository a worktree or a shared folder is checked out of);
+ *    SDK's resume directory, the repository a worktree or a shared folder is checked out of, each
+ *    toolchain install its project picks, read-only, and that project's toolchain caches in a
+ *    writable launch, read-write: toolchains/launch.ts launchLayout);
  *  - its own HOME and /tmp: two directories of a per-launch scratch directory (newScratch), which
  *    is removed with everything in it once the process has exited (dropScratch);
  *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
@@ -38,6 +40,20 @@ import { removeTree } from './removeTree';
  * Needs the container settings in compose.yml (security_opt): without them bwrap cannot create
  * its namespaces.
  */
+
+/*
+ * bwrap itself, by its absolute path, found once on the hub's own PATH. bwrap is started outside
+ * the sandbox with the agent's environment, whose PATH puts agent-writable folders first (a
+ * project's toolchain caches, toolchains/launch.ts), so a spawn of plain `bwrap` would run whatever
+ * an agent left there under that name, unconfined. Every sandbox starts through this path.
+ */
+let bwrapPath: string | null = null;
+
+export const bwrapBinary = (): string => {
+  bwrapPath ??= Bun.which('bwrap', { PATH: process.env['PATH'] ?? '' });
+  if (bwrapPath === null) throw new Error("bwrap is not on the hub's PATH");
+  return bwrapPath;
+};
 
 // A sandbox loopback port the relay listens on, and the socket it forwards each connection to.
 export interface RelayListener {
