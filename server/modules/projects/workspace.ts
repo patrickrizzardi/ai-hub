@@ -1,6 +1,7 @@
 import { mkdirSync, renameSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
+import { removeTree } from '../sandbox/removeTree';
 
 /*
  * Where project workspaces live on disk. PROJECTS_ROOT (default /workspaces, a volume in
@@ -70,7 +71,8 @@ export const makeScratch = (sessionId: string): string => {
 };
 
 /*
- * Removes the session's scratch folder. Synchronous up to the rename that takes the folder off its
+ * Removes the session's scratch folder, read-only folders the agent left in it included
+ * (sandbox/removeTree.ts). Synchronous up to the rename that takes the folder off its
  * path, so a run that starts right after this returns makes a fresh folder and never shares one that
  * is being deleted; the deletion itself runs in the background under a name no session has. A folder
  * already gone is nothing to remove. Never throws: it runs where a run has just closed.
@@ -85,7 +87,7 @@ export const dropScratch = (sessionId: string): void => {
     console.error(`Removing scratch folder ${path} failed`, error);
     return;
   }
-  rm(trash, { recursive: true, force: true }).catch((error: unknown) => {
+  removeTree(trash).catch((error: unknown) => {
     console.error(`Removing scratch folder ${trash} failed`, error);
   });
 };
@@ -100,7 +102,7 @@ export const sweepScratch = async (): Promise<void> => {
   const names = await readdir(scratchRoot()).catch(() => []);
   for (const name of names) {
     if (!name.startsWith(CONVERTED_ASIDE)) {
-      await rm(join(scratchRoot(), name), { recursive: true, force: true });
+      await removeTree(join(scratchRoot(), name));
     }
   }
 };

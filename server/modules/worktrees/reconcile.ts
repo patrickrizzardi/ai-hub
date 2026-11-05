@@ -1,5 +1,6 @@
 import { readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { removeTree } from '../sandbox/removeTree';
 import { Op } from 'sequelize';
 import Project from '../../database/models/Project';
 import Session from '../../database/models/Session';
@@ -353,7 +354,7 @@ const sweep = async (): Promise<void> => {
     const removeIfUnnamed = async (): Promise<void> => {
       if ((await Worktree.count({ where: { path, status: { [Op.in]: LIVE } } })) > 0) return;
       console.warn(`Removing worktree folder ${path}, which no live worktree names`);
-      await rm(path, { recursive: true, force: true });
+      await removeTree(path);
     };
     await (named === null ? removeIfUnnamed() : withProjectLock(named.projectId, removeIfUnnamed));
   }

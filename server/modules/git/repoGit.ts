@@ -1,5 +1,6 @@
 import { lstat, mkdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
+import { removeTree } from '../sandbox/removeTree';
 import { GitError } from './errors';
 import { baseEnv, isSha } from './git';
 import {
@@ -284,7 +285,8 @@ const addWorktree = async (
 
 /*
  * Takes a worktree away whatever state it is in: the folder first (never trusting its .git, which
- * the agent could have rewritten), then git's metadata for every worktree whose folder is gone,
+ * the agent could have rewritten, and read-only folders the agent left in it included,
+ * sandbox/removeTree.ts), then git's metadata for every worktree whose folder is gone,
  * then the local branch. Each step is a no-op when already done, so a removal cut short is
  * finished by running it again. Whether anything in it may be lost is the caller's to decide.
  */
@@ -294,7 +296,7 @@ const dropWorktree = async (
   branch: string,
   { keepBranch = false }: { keepBranch?: boolean } = {},
 ): Promise<void> => {
-  await rm(path, { recursive: true, force: true });
+  await removeTree(path);
   if (!(await hasPath(join(repoDir, 'HEAD')))) return;
   const pruned = await bare(repoDir, ['worktree', 'prune'], { writes: true });
   if (!pruned.ok) fail(`worktree prune in ${repoDir}`, pruned);

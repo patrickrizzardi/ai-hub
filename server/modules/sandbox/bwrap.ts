@@ -1,6 +1,7 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { removeTree } from './removeTree';
 
 // cspell:words bwrap userns
 
@@ -16,7 +17,8 @@ import { join } from 'node:path';
  *    the shells) and TLS certificates;
  *  - the extra paths its caller binds at their own path (the agent's CLI binary, read-only, the
  *    SDK's resume directory, the repository a worktree or a shared folder is checked out of);
- *  - its own HOME and /tmp: two directories of a per-launch scratch directory (newScratch);
+ *  - its own HOME and /tmp: two directories of a per-launch scratch directory (newScratch), which
+ *    is removed with everything in it once the process has exited (dropScratch);
  *  - a fresh /proc for a new PID namespace, so no process outside the launch is visible, the hub
  *    and its environment included;
  *  - nothing else (no other project and no other scratch directory), and the sandbox's own root is
@@ -177,11 +179,14 @@ export const newScratch = (prefix: string): string => {
   return scratch;
 };
 
-// Removes a scratch directory; never throws, since it runs where a process has just exited.
+/*
+ * Starts removing a scratch directory once its process has exited, read-only folders the agent left
+ * in it included (removeTree.ts): a Go module cache, or anything an agent made read-only, would
+ * otherwise stop the removal and leave the folder in the hub's temp dir. It runs where a process has
+ * just exited, so it returns at once and never throws; a failure is logged.
+ */
 export const dropScratch = (scratch: string): void => {
-  try {
-    rmSync(scratch, { recursive: true, force: true });
-  } catch (error) {
+  removeTree(scratch).catch((error: unknown) => {
     console.error(`Removing agent scratch ${scratch} failed`, error);
-  }
+  });
 };
