@@ -1,4 +1,4 @@
-import { expect, spyOn } from 'bun:test';
+import { expect, onTestFinished, spyOn } from 'bun:test';
 import type { Queries } from '../db';
 import { newUser } from '../seeds';
 import type { Step } from '../step';
@@ -14,19 +14,23 @@ import type { Step } from '../step';
 const fixture = { user: 0, project: 0, other: 0, instance: 0, shared: 0, secretBefore: 0 };
 
 // what the down prints, caught from beforeDown to afterDown
-let warned: { lines: Array<string>; restore: () => void } | null = null;
+let warned: Array<string> | null = null;
 
+/*
+ * Catches console.warn from here to the end of the chain's test that runs this migration's
+ * beforeDown, down and afterDown (one test), and restores it when that test ends however it ends:
+ * the down runs between two hooks, so no finally in a hook can enclose it, and a down that throws
+ * would otherwise leave every later warning swallowed.
+ */
 const catchWarnings = (): void => {
   const lines: Array<string> = [];
   const spy = spyOn(console, 'warn').mockImplementation((...args: Array<unknown>) => {
     lines.push(String(args[0]));
   });
-  warned = {
-    lines,
-    restore: (): void => {
-      spy.mockRestore();
-    },
-  };
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+  warned = lines;
 };
 
 const NONCE = Buffer.alloc(12, 1);
@@ -509,8 +513,7 @@ const step: Step = {
   // code cannot read, or leaves the kind checks wide; one that deletes change log lines without
   // saying how many.
   afterDown: async (db) => {
-    const printed = warned?.lines ?? [];
-    warned?.restore();
+    const printed = warned ?? [];
     warned = null;
     expect(printed).toEqual([
       "Migration 74 down: if this rollback commits, 1 change log line of kind 'service' is gone.",
