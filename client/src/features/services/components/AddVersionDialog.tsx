@@ -64,38 +64,27 @@ type CheckLine = { readonly state: 'checking' } | VersionCheck;
 /**
  * The line under the field once a tag passes the field's own checks: the lookup on the image's
  * registry, which the Add button's update makes again. A tag the registry lacks is refused there,
- * so it is an error here; one it could not be asked about is saved unconfirmed.
+ * so it is an error here (`Missing`); one it could not be asked about is saved unconfirmed.
  */
 const CheckStatus = ({
   line,
   image,
-  id,
 }: {
   readonly line: CheckLine;
   readonly image: string;
-  readonly id: string;
-}): ReactElement => {
+}): ReactElement | null => {
   if ('state' in line) {
     return (
-      <span id={id} className="text-small leading-[1.4] text-dim">
+      <span className="text-small leading-[1.4] text-dim">
         Checking <span className={mono}>{image}</span>…
       </span>
     );
   }
   if (line.status === 'missing') {
-    return (
-      <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
-        <span className={mono}>{image}</span> isn’t on {line.registry}. Check the tag on the image’s
-        page, then try again.
-      </span>
-    );
+    return null;
   }
   return (
-    <span
-      id={id}
-      role="status"
-      className="flex items-start gap-1.5 text-small leading-[1.4] text-dim"
-    >
+    <span className="flex items-start gap-1.5 text-small leading-[1.4] text-dim">
       {line.status === 'exists' ? (
         <>
           <Icon name="check" size={12} strokeWidth={2.6} className="mt-0.5 text-ok" />
@@ -110,6 +99,22 @@ const CheckStatus = ({
     </span>
   );
 };
+
+/** The lookup's answer that the registry lacks the tag, as the field's error. */
+const Missing = ({
+  image,
+  registry,
+  id,
+}: {
+  readonly image: string;
+  readonly registry: string;
+  readonly id: string;
+}): ReactElement => (
+  <span id={id} role="alert" className="text-small leading-[1.4] text-crit">
+    <span className={mono}>{image}</span> isn’t on {registry}. Check the tag on the image’s page,
+    then try again.
+  </span>
+);
 
 /**
  * The lookup's line for the typed tag: none while the field refuses it (nothing it refuses leaves
@@ -147,6 +152,89 @@ const fieldError = (
   return judged ? problem : null;
 };
 
+/** The Tag field: its label and the tags link, the input, its error, the lookup's line, the rule. */
+const TagField = ({
+  setting,
+  typed,
+  error,
+  line,
+  onType,
+  onLeave,
+  onEnter,
+}: {
+  readonly setting: ServiceSettingsView;
+  readonly typed: string;
+  readonly error: string | null;
+  readonly line: CheckLine | null;
+  readonly onType: (value: string) => void;
+  readonly onLeave: () => void;
+  readonly onEnter: () => void;
+}): ReactElement => {
+  const fieldId = useId();
+  const errorId = useId();
+  const missingId = useId();
+  const hintId = useId();
+  const checkId = useId();
+  const text = catalogText(setting);
+  const image = `${imageName(setting)}:${typed.trim()}`;
+  const missing = line !== null && 'status' in line && line.status === 'missing';
+  const described = [
+    error === null ? null : errorId,
+    missing ? missingId : null,
+    line === null || missing ? null : checkId,
+    hintId,
+  ].filter((part) => part !== null);
+  return (
+    <div className="grid content-start gap-[7px]">
+      <div className="flex items-center gap-2.5 text-label leading-none font-medium text-dim">
+        <label htmlFor={fieldId}>Tag</label>
+        <a
+          href={text.tagsUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="ml-auto inline-flex items-center gap-[5px] text-acc no-underline hover:underline"
+        >
+          See the tags
+          <Icon name="external" size={12} />
+        </a>
+      </div>
+      <TextInput
+        id={fieldId}
+        value={typed}
+        spellCheck={false}
+        autoComplete="off"
+        aria-invalid={error !== null || missing}
+        aria-describedby={described.join(' ')}
+        className={cx(mono, 'text-ui leading-[1.65] aria-invalid:ring-crit!')}
+        onChange={(event) => onType(event.target.value)}
+        onBlur={onLeave}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            onEnter();
+          }
+        }}
+      />
+      {error === null ? null : (
+        <span id={errorId} role="alert" className="text-small leading-[1.4] text-crit">
+          {error}
+        </span>
+      )}
+      {missing ? <Missing image={image} registry={text.registry} id={missingId} /> : null}
+      {/* always here, so each answer of the lookup is read as it arrives; empty, it takes back
+            the grid's gap */}
+      <span id={checkId} role="status" className="empty:-mt-[7px]">
+        {line === null ? null : <CheckStatus line={line} image={image} />}
+      </span>
+      <span id={hintId} className="text-small leading-[1.4] text-dim">
+        A tag of the official <span className={mono}>{setting.repository}</span> image on{' '}
+        {text.registry}: {mentionList(text.examples)}. Another image or registry, such as{' '}
+        <span className={mono}>{text.otherImage}</span>, is refused.
+      </span>
+    </div>
+  );
+};
+
 /**
  * Adds one tag of the service's official image to its allowed versions. The tag is checked here
  * first (no other image, no repeat), then looked up on the image's registry once the field holds
@@ -163,10 +251,10 @@ export const AddVersionDialog = ({
   const update = useUpdateService();
   const [typed, setTyped] = useState('');
   const [tried, setTried] = useState(false);
-  const fieldId = useId();
-  const errorId = useId();
-  const hintId = useId();
-  const checkId = useId();
+  // the field's own errors wait, as the lookup does, until it holds still or is left: typing 17.6
+  // never says "17 is already on the list" on the way
+  const [left, setLeft] = useState(false);
+  const settled = useDebounced(typed, CHECK_DELAY_MS) === typed;
   const list = setting.allowedVersions.value;
   const text = catalogText(setting);
   const example = list[0] ?? text.examples[0] ?? '';
@@ -177,12 +265,7 @@ export const AddVersionDialog = ({
   const checked = useCheckLine(setting, problem === null ? tag : null, text.registry);
   const line = update.isError ? null : checked;
   const missing = line !== null && 'status' in line && line.status === 'missing';
-  const shownError = fieldError(update.error, problem, tried || tag !== '');
-  const described = [
-    shownError === null ? null : errorId,
-    line === null ? null : checkId,
-    hintId,
-  ].filter((part) => part !== null);
+  const shownError = fieldError(update.error, problem, tried || (tag !== '' && (settled || left)));
   const add = (): void => {
     setTried(true);
     if (problem === null && !update.isPending) {
@@ -219,52 +302,19 @@ export const AddVersionDialog = ({
         </>
       }
     >
-      <div className="grid content-start gap-[7px]">
-        <div className="flex items-center gap-2.5 text-label leading-none font-medium text-dim">
-          <label htmlFor={fieldId}>Tag</label>
-          <a
-            href={text.tagsUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="ml-auto inline-flex items-center gap-[5px] text-acc no-underline hover:underline"
-          >
-            See the tags
-            <Icon name="external" size={12} />
-          </a>
-        </div>
-        <TextInput
-          id={fieldId}
-          value={typed}
-          spellCheck={false}
-          autoComplete="off"
-          aria-invalid={shownError !== null || missing}
-          aria-describedby={described.join(' ')}
-          className={cx(mono, 'text-ui leading-[1.65] aria-invalid:ring-crit!')}
-          onChange={(event) => {
-            update.reset();
-            setTyped(event.target.value);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault();
-              add();
-            }
-          }}
-        />
-        {shownError === null ? null : (
-          <span id={errorId} role="alert" className="text-small leading-[1.4] text-crit">
-            {shownError}
-          </span>
-        )}
-        {line === null ? null : (
-          <CheckStatus line={line} image={`${imageName(setting)}:${tag}`} id={checkId} />
-        )}
-        <span id={hintId} className="text-small leading-[1.4] text-dim">
-          A tag of the official <span className={mono}>{setting.repository}</span> image on{' '}
-          {text.registry}: {mentionList(text.examples)}. Another image or registry, such as{' '}
-          <span className={mono}>{text.otherImage}</span>, is refused.
-        </span>
-      </div>
+      <TagField
+        setting={setting}
+        typed={typed}
+        error={shownError}
+        line={line}
+        onType={(value) => {
+          update.reset();
+          setLeft(false);
+          setTyped(value);
+        }}
+        onLeave={() => setLeft(true)}
+        onEnter={add}
+      />
       <div className="grid content-start gap-[7px]">
         <div className="text-label leading-none font-medium text-dim">Allowed now</div>
         <div className="flex flex-wrap gap-1.5">

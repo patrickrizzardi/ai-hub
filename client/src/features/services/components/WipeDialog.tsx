@@ -18,40 +18,20 @@ const howMany = (count: number): string => {
   return count === 1 ? 'the project that uses it' : `all ${count} projects that use it`;
 };
 
-/** The foot: the wipe on its way, its failure, or why Wipe waits for the list of projects. */
-const WipeNotice = ({
-  pending,
-  failure,
-  listState,
-}: {
-  readonly pending: boolean;
-  readonly failure: string | null;
-  readonly listState: 'ready' | 'loading' | 'failed';
-}): ReactElement | undefined => {
-  if (failure !== null) {
-    return (
-      <span role="alert" className="text-small leading-[1.4] text-crit">
-        {failure}
-      </span>
-    );
-  }
+/** The foot's result line: the wipe on its way, or why Wipe waits for the list of projects. */
+const wipeStatus = (
+  pending: boolean,
+  listState: 'ready' | 'loading' | 'failed',
+): string | undefined => {
   if (pending) {
-    return (
-      <span role="status" className="text-small leading-[1.4] text-dim">
-        Stopping it and deleting its data…
-      </span>
-    );
+    return 'Stopping it and deleting its data…';
   }
   if (listState === 'ready') {
     return undefined;
   }
-  return (
-    <span role="status" className="text-small leading-[1.4] text-dim">
-      {listState === 'loading'
-        ? 'Reading which projects use it. Wipe waits until the list is here.'
-        : 'The projects that use it could not be read, so this cannot say whose data goes. Close and try again.'}
-    </span>
-  );
+  return listState === 'loading'
+    ? 'Reading which projects use it. Wipe waits until the list is here.'
+    : 'The projects that use it could not be read, so this cannot say whose data goes. Close and try again.';
 };
 
 /**
@@ -76,6 +56,7 @@ export const WipeDialog = ({
   const wipe = useInstanceAction();
   // the confirm names whose data goes; until the list is read it cannot, so Wipe waits
   const waits = wipe.isPending || listState !== 'ready';
+  const line = wipe.isError ? undefined : wipeStatus(wipe.isPending, listState);
   const shared = setting.isolation === 'shared-instance';
   const name = `${setting.label} ${instance.version}`;
   const owner = use.projects[0] ?? 'This project';
@@ -113,11 +94,16 @@ export const WipeDialog = ({
         </>
       }
       notice={
-        <WipeNotice
-          pending={wipe.isPending}
-          failure={wipe.isError ? describeFailure(wipe.error).message : null}
-          listState={listState}
-        />
+        wipe.isError ? (
+          <span role="alert" className="text-small leading-[1.4] text-crit">
+            {describeFailure(wipe.error).message}
+          </span>
+        ) : undefined
+      }
+      status={
+        line === undefined ? undefined : (
+          <span className="text-small leading-[1.4] text-dim">{line}</span>
+        )
       }
     >
       <p className="m-0 text-ui leading-normal text-prose">

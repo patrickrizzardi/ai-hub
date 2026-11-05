@@ -31,7 +31,9 @@ test('the switch shows the refusal naming the projects, and Add version refuses 
   const dialog = screen.getByRole('dialog', { name: 'Add a Postgres version' });
   const field = within(dialog).getByRole('textbox', { name: 'Tag' });
   await user.type(field, 'bitnami/postgresql:17');
-  expect(within(dialog).getByRole('alert').textContent).toContain('That names another image.');
+  expect((await within(dialog).findByRole('alert')).textContent).toContain(
+    'That names another image.',
+  );
   expect(within(dialog).getByRole('button', { name: 'Add version' }).hasAttribute('disabled')).toBe(
     true,
   );
@@ -103,6 +105,13 @@ test('a held instance can stop but not wipe, a free one wipes after a confirm na
   expect(screen.getByText('FATAL: database files are incompatible with server')).toBeDefined();
 });
 
+/** What the dialog's live regions read now: the lookup's line, and the foot's (empty here). */
+const spoken = (dialog: HTMLElement): string =>
+  within(dialog)
+    .getAllByRole('status')
+    .map((region) => region.textContent)
+    .join('');
+
 const addVersion = async (user: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> => {
   await user.click(within(await postgres()).getByRole('button', { name: 'Add version' }));
   return screen.getByRole('dialog', { name: 'Add a Postgres version' });
@@ -123,8 +132,10 @@ test('Add version says a tag is on Docker Hub, refuses one it lacks, and allows 
   const add = within(dialog).getByRole('button', { name: 'Add version' });
 
   await user.type(field, '18');
-  expect((await within(dialog).findByRole('status')).textContent).toBe(
-    'postgres:18 is on Docker Hub. It is pulled the first time an instance needs it.',
+  await waitFor(() =>
+    expect(spoken(dialog)).toBe(
+      'postgres:18 is on Docker Hub. It is pulled the first time an instance needs it.',
+    ),
   );
   expect(add.hasAttribute('disabled')).toBe(false);
 
@@ -137,8 +148,10 @@ test('Add version says a tag is on Docker Hub, refuses one it lacks, and allows 
 
   await user.clear(field);
   await user.type(field, '19');
-  expect((await within(dialog).findByRole('status')).textContent).toBe(
-    'Could not check right now. It is pulled the first time an instance needs it.',
+  await waitFor(() =>
+    expect(spoken(dialog)).toBe(
+      'Could not check right now. It is pulled the first time an instance needs it.',
+    ),
   );
   expect(add.hasAttribute('disabled')).toBe(false);
 });
@@ -156,7 +169,9 @@ test('Add version ignores a late answer for an earlier tag, and never sends a ta
     server.requests.filter((request) => request.path.endsWith('/check-version'));
 
   await user.type(field, 'bitnami/postgresql:17');
-  expect(within(dialog).getByRole('alert').textContent).toContain('That names another image.');
+  expect((await within(dialog).findByRole('alert')).textContent).toContain(
+    'That names another image.',
+  );
   expect(checks()).toEqual([]);
 
   const release = server.holdCheck('17.9.9');
@@ -165,15 +180,13 @@ test('Add version ignores a late answer for an earlier tag, and never sends a ta
   await waitFor(() => expect(checks()).toHaveLength(1));
   await user.clear(field);
   await user.type(field, '18');
-  expect((await within(dialog).findByRole('status')).textContent).toContain(
-    'postgres:18 is on Docker Hub',
-  );
+  await waitFor(() => expect(spoken(dialog)).toContain('postgres:18 is on Docker Hub'));
   release();
   await act(async () => {
     await Promise.resolve();
   });
   expect(within(dialog).queryByRole('alert')).toBeNull();
-  expect(within(dialog).getByRole('status').textContent).toContain('postgres:18 is on Docker Hub');
+  expect(spoken(dialog)).toContain('postgres:18 is on Docker Hub');
 });
 
 // Bug: the wipe confirm says "all 0 projects that use it" with an empty list while the attachments
