@@ -1559,6 +1559,91 @@ describe("a turn's services", () => {
     }
   });
 
+  // High tier (no message lost). Bug caught: an interrupt with no text of a turn still waiting for
+  // its database (a second one, started by an earlier interrupt) taken for a bare stop because
+  // nothing was sent meanwhile, so its first message, which the model never received, is dropped;
+  // or the ids that opening carried for the turn before it (whose messages it holds) left off the
+  // next turn, so their senders are never told the messages were delivered.
+  test('a textless interrupt before its agent starts brings back the opening, with the ids it carried', async () => {
+    const turns = await import('../modules/sessions/turns');
+    const { startInterrupted } = await import('../modules/sessions/startInterrupted');
+    const cold = await coldStart();
+    const id = await shopSession();
+    const owned = { sessionId: id, userId, agentId: 0 };
+    const next: Array<{ prompt: unknown; carried: Array<string> }> = [];
+    const openings: Array<string> = [];
+    let current: Turn | null = null;
+    // the first two turns run (each waits for the database); the third is only recorded
+    const start: StartTurn = (prompt, resume, carried, ids) => {
+      openings.push(ids.openingId);
+      if (openings.length > 2) {
+        next.push({ prompt, carried });
+        return { send: () => null, cancel: () => undefined, done: new Promise(() => undefined) };
+      }
+      current = run(prompt, { userId, id, resume }, options, {
+        emit: () => undefined,
+        carried,
+        ...ids,
+      });
+      return current;
+    };
+    const interrupt = async (text: string | null): Promise<'started' | 'stopped'> => {
+      const stopped = await turns.stopTurn(id);
+      if (stopped === null) throw new Error('no turn was running');
+      return startInterrupted(stopped, {
+        ...owned,
+        text,
+        start,
+        emit: () => undefined,
+        onSent: undefined,
+        from: null,
+      });
+    };
+    try {
+      turns.deliver({ ...owned, from: 'session-a' }, 'run the tests', start, true);
+      await cold.polling;
+      expect(await interrupt('only the unit tests')).toBe('started');
+      // the second turn has taken its lease and waits on the same start
+      while (holders().length === 0) await Bun.sleep(1);
+      expect(await interrupt(null)).toBe('started');
+      const [first = '', second = ''] = openings;
+      expect(next).toEqual([
+        { prompt: ['run the tests', 'only the unit tests'], carried: [first, second] },
+      ]);
+    } finally {
+      await cold.finish();
+    }
+  });
+
+  // High tier (no message lost; a turn of a project with no services). Bug caught: a Stop that
+  // lands while a turn with no services reads its secrets (no service wait to end it) seen only
+  // once the CLI has started, so the agent runs a turn the owner stopped; or the turn ending without
+  // handing back its first message and what was sent into it meanwhile.
+  test('a Stop during a no-services turn’s secrets read ends it unopened, its messages handed back', async () => {
+    let spawned = false;
+    onStartup = async () => {
+      spawned = true;
+      return Promise.resolve();
+    };
+    try {
+      const turn = run('hello', { userId, id: crypto.randomUUID() }, options, {
+        emit: () => undefined,
+      });
+      const sent = turn.send('and this') ?? '';
+      turn.cancel();
+      const ended = await turn.done;
+      expect([
+        ended.cancelled,
+        ended.isError,
+        spawned,
+        ended.unopened?.prompt,
+        ended.undelivered,
+      ]).toEqual([true, false, false, 'hello', [{ id: sent, text: 'and this' }]]);
+    } finally {
+      onStartup = null;
+    }
+  });
+
   // High tier (leases). Bug caught: a turn the owner stops keeping its lease, so the instance it
   // ran on never idles down.
   test('a turn that is stopped ends its lease', async () => {
