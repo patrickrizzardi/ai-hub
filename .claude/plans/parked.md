@@ -626,7 +626,7 @@ not reach` line; (2) a slow `bun install` or `git clone` inside a session, fixed
 ## An edit, a shared detach and an attach start a cold instance under the project's lock
 
 - **What** — Adding databases to an attachment (`server/modules/services/attachmentEdit.ts
-provisionAdded`), detaching from a shared instance (`attachments.ts`), and the attach's second
+editOnServer`), detaching from a shared instance (`attachments.ts`), and the attach's second
   `ensureRunning` inside `provisionAndWrite` start the instance while they hold the project's lock
   (and the instance's). A cold start takes up to 60 s plus an image pull, and every launch of that
   project waits for the same lock to take its leases.
@@ -675,7 +675,7 @@ provisionAdded`), detaching from a shared instance (`attachments.ts`), and the a
 
 ## An edit's crash window leaves a live user granted a database with no row
 
-- **What** — Adding a database to a MySQL attachment (`attachmentEdit.ts provisionAdded`) makes it
+- **What** — Adding a database to a MySQL attachment (`attachmentEdit.ts editOnServer`) makes it
   and grants it (and its `\_%` scratch pattern) before the rows are written. A hub crash between the
   two leaves the database granted to the project's live user with no row. Its agent can drop it, and
   then another project's attach of a name the scratch pattern reaches (`x_y` under `x\_%`) is
@@ -770,19 +770,55 @@ refuseOnServer`).
 - **Cost later** — On a phone, the Library link is partly hidden.
 - **Trigger** — The next change to the app shell.
 
-## A failed first attach on a per-project instance a crash left can drop that instance's other data
+## The real DROP loop, MySQL's REVOKE and the record's revert run only in the smoke script
 
-- **What** — A failed attach's undo (`server/modules/services/attachments.ts provisionAndWrite`)
-  keeps the project's own data among the names it attaches, but when none of those names was on the
-  server it deprovisions, and Postgres's deprovision drops every database the project's role owns.
-  On a per-project instance that a crash left with no attachment (a failed attach whose removal of
-  the instance also failed), databases of the earlier attempt under other names go with it.
-- **Why deferred** — It needs a crash, a failed instance removal, an attach under different names
-  and a rows refusal in a row; the fix is a definition operation that drops a user only with what
-  it made, which changes the definition contract for one path.
-- **Cost later** — The scratch databases or data of a crashed earlier attach, on an instance no
-  attachment had, are dropped.
-- **Trigger** — The next change to the undo in `provisionAndWrite` or to `deprovision`.
+- **What** — The statements that drop a project's databases and revoke its grants on a real server
+  (`definitions/postgres.ts` and `mysql.ts` `dropDatabases`, `deprovision`, `revert`, and MySQL's
+  `provision` revoking an orphan's other grants) are proven only by `scripts/services-smoke.ts` with
+  `services-smoke-remove.ts` and `services-smoke-failures.ts`, against a real `services-host`. The
+  suite reads Postgres's choices from the real catalog (`postgresChoicesForTests`) and runs the
+  flows against `server/test/fakeServiceServers.ts`; nothing in any lane runs the smoke. That MySQL's
+  provision revokes an orphan's grants only after the new ones are in place is proven by neither:
+  the smoke cannot make a real CREATE DATABASE fail midway, and in the suite the undo's regrant
+  covers the same failure, so only the code says it.
+- **Why deferred** — The smoke needs the rootless services daemon and real MySQL and Postgres
+  images, which no hook or CI lane can start today; a Postgres DROP DATABASE also waits for a
+  checkpoint, longer than the suite's 1 s limit.
+- **Cost later** — A change to one of those statements (a quoting slip, a REVOKE on the wrong
+  pattern, an ordering change in the orphan's revoke) passes the gate and is caught only when
+  someone runs the smoke by hand, or by a project losing a grant or a database.
+- **Trigger** — The first CI lane that can run the services daemon, or the first regression that
+  only the smoke would have caught.
+
+## On Postgres, a removed name's session copy can outlive it when the attachment keeps a name that extends it
+
+- **What** — Postgres lets one attachment hold `shop` and `shop_s<12 hex>` (a name that extends
+  another is refused only on the shared MySQL). Removing `shop` then keeps `shop_s<12 hex>`, since
+  the drop gives each database to its most specific owner among the names
+  (`definition.ts databasesToDrop`), and a session copy of the removed `shop` that shares that name
+  is kept as the other database; nothing later sweeps it, since the attachment owns the name.
+- **Why deferred** — It needs an owner to name a database exactly as a session copy of another of
+  the same attachment's names, which the dialog never suggests, and the kept database is the one the
+  attachment names; nothing is lost or reached across projects.
+- **Cost later** — A dead copy that sits under a kept name and holds a removed session's data. The
+  fix is refusing a database name of the form `<other>_s<12 hex>` beside `<other>` at attach and
+  edit (`attachmentPlan.ts databaseRefusals`).
+- **Trigger** — Any report of an unswept copy, or the next change to the session suffix.
+
+## The record of what an attempt made lists the whole shared MySQL server
+
+- **What** — An attach, an edit that adds or removes databases, and a shared detach read the
+  server before they change it and again when they fail (`madeByAttempt.ts`,
+  `definitions/mysql.ts snapshot`): every schema, and the project user's grants. On a shared MySQL
+  with very many databases each read lists them all, under the project's lock.
+- **Why deferred** — A list of tens of schemas is milliseconds; reading only the names an attempt
+  asks for would miss a database it did not name but a drop reached (the detach's scratch
+  databases), which the answer now reports. Nothing has measured a slow read.
+- **Cost later** — With thousands of schemas, every attach, edit and detach on that server, and the
+  launches queued behind the project's lock, wait for two full listings. The fix is a snapshot that
+  lists only the schemas matching the attempt's names and their scratch pattern (`LIKE` on
+  `information_schema.schemata`).
+- **Trigger** — A snapshot measured over 500 ms.
 
 ## An acceptance check gets no services, and a consultant gets them read-write
 

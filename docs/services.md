@@ -49,7 +49,7 @@ isolation:
   it works with is 5.7.6 (`CREATE USER IF NOT EXISTS`); an admin statement's own time limit
   (`max_execution_time`, from 5.7.8) is set only on a server that has it.
 
-Settings > Services is global. Each catalog row has an on or off switch and a list of allowed
+Settings › Services is global. Each catalog row has an on or off switch and a list of allowed
 versions. A version is a tag of the official image repository, chosen by the owner; no other
 registry is accepted. The default is the newest major version. A version the owner adds is looked
 up on the image's registry before it is saved (`server/modules/services/imageTags.ts`): the
@@ -85,7 +85,9 @@ stop's grace period more), so a daemon or a hook that hangs fails the start inst
 A start whose 60 seconds run out makes no daemon call after the one in flight, and its failure is
 recorded and its container stopped once that call has answered, so the stop is the start's last
 word to the daemon and nothing it began is left running. Concurrent callers share one
-start, guarded by a lock per instance. A failed start throws an error that carries the log lines,
+start, guarded by a lock per instance. A failed start throws an error that carries the log lines and says whether the instance is still
+there (`instanceKept`: false only when a first attach removed the instance it had made, so the lines
+are nowhere else),
 and the agent's turn does not run without its database: the turn fails with the run error kind
 `service`, its reason and as many of the last log lines as fit in 1,000 characters. A container that restarted without the
 hub (a daemon restart, its restart policy) runs its start hooks again on the next call, since what
@@ -175,13 +177,25 @@ three rules:
   own user (`hub_p<id>`) is what a crash between an attach's provisioning and its rows left, and the
   project's next attach takes it back when the new attachment will own it (one of its names, or a
   scratch database of one); one the new names only reach (an orphan `shop` beside a new
-  `shop_test`) stays a leftover. An attach that takes an orphan back and then fails keeps it, with
-  the user granted it, and drops only what it made itself. Attaching also revokes whatever an existing project user was
-  granted before (the orphan's grants, its scratch pattern among them), so an old grant never comes
-  back to life with the new password and reaches a name another project attaches later.
+  `shop_test`) stays a leftover. Attaching also revokes whatever an existing project user was
+  granted before (the orphan's grants, its scratch pattern among them), once the new grants are in
+  place, so an old grant never comes back to life with the new password and reaches a name another
+  project attaches later, and an attach that fails midway leaves the orphan granted its data.
+- **A failure takes back what this attempt made, and nothing else.** An attach and an edit that
+  adds databases read the server before they provision (its databases, whether the project's user
+  exists, the user's grants: `definition.ts snapshot`), and when they fail they read it again and
+  undo the difference (`madeByAttempt.ts`, `revert`): the databases this attempt created, by their
+  exact names (on Postgres only ones the project's role owns), the user if it created it (an
+  attach's), the grants it added, and the grants it revoked given back. A database that was there
+  before is never dropped, nor a scratch database beside it: an agent's own `analytics` on its
+  project's Postgres, which an edit then names, survives the edit failing, and so does an orphan an
+  attach or an edit took back, with its grant. A Postgres instance a crash left with an earlier
+  attempt's databases keeps them and the role when a new attach fails.
 - **One attachment's failure is its own.** The hook provisions each attachment on its own. One whose
   password will not open with the hub's key, or whose user the service refuses, is recorded on the
-  attachment (`failure`, scrubbed, shown with it and logged), and the start goes on: the instance
+  attachment (`failure`, scrubbed, shown with it and logged: the cause alone, a clause the
+  interface puts after "could not be made:", with `failureKind`, `password` for one trying again
+  cannot cure and `provision` for one the next launch retries), and the start goes on: the instance
   runs and serves every other attachment, so one project's broken attachment never stops a shared
   server for the others, and removing it (which needs the server) still works. A launch of the
   broken project tries it once more and, when it fails again, fails with the code
@@ -205,7 +219,7 @@ a lease there now. A crash or a service that was down between the end and that l
 nothing but time, and removing the attachment drops every copy with it.
 
 Generated credentials are sealed secrets of kind `service`, owned by the attachment, never typed
-and never shown. In Settings > Secrets, a project's environment entry can take its value from a
+and never shown. In Settings › Secrets, a project's environment entry can take its value from a
 service: the owner picks the variable name (`DATABASE_URL`, `DB_PASSWORD`) and which value it
 carries, and the hub looks it up on every launch; such a variable is an attachment's extra entry,
 listed read-only beside the typed secrets (GET /api/v1/secrets/service-variables). A variable name is
@@ -232,12 +246,17 @@ the project user that a removed name owns is revoked (its own, its scratch patte
 copy's, whether or not the agent dropped that copy itself), since MySQL keeps a grant after its
 database goes and it would reach a database another project attaches under that name later; the
 sweep of ended sessions' copies revokes the same way. The drop comes first and the rows after it;
-when the drop or the rows fail, the attachment's databases are provisioned again, so its rows never
-name a database the server lost and the server never keeps one no row declares, and the answer
-(`editFailed`) leads with the databases that came back empty, or says none lost its data. When
-making them again fails too, or the hub dies between the drop and the rows, the attachment is left
-marked failed, so the project's next launch makes them again before its agent runs. A detach from
-a shared server whose drop fails partway is marked the same way when a database is gone. These
+when the provision, the drop or the rows fail, the attachment's databases are provisioned again
+once a drop began, and the added databases this edit made are taken back (the rule above), so its
+rows never name a database the server lost and the server never keeps one this edit made that no
+row declares, and the answer (`editFailed`) leads with the databases that came back empty and
+names any scratch database or session copy the drop took first, or says none lost its data; when
+the rows were refused, `issues` names the fields and the message still says what happened to the
+data. When making them again fails too, or the hub dies between the drop and the rows, the
+attachment is left marked failed, so the project's next launch makes them again before its agent
+runs; a failure a start of the instance recorded while the edit waited is kept. A detach from a
+shared server whose drop fails partway is marked the same way when a database is gone, read
+against what the server held before the drop, and names the scratch databases it took. These
 refusals say the cause in plain words; the database server's own line, scrubbed, is the error
 body's `detail`. The answer lists every database dropped. The variable names
 default to `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME` and `DATABASE_URL`
@@ -302,7 +321,7 @@ other project's services. Their descriptions follow `.claude/rules/tool-descript
 3. **Attachments and secrets**: attachments, provisioning, the `service` secret kind, service-backed
    environment entries, `projectRuntimeEnv`, redaction, and the reserved-name list cut to the names
    that protect the sandbox.
-4. **Interface**: Settings > Services and the project's attachment controls, built from approved
+4. **Interface**: Settings › Services and the project's attachment controls, built from approved
    mockups.
 5. **Hub tools and the end-to-end run**: the two tools, then a real run of a sandboxed agent
    testing ai-hub against its own attached Postgres and Dragonfly.
