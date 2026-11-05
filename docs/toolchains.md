@@ -236,7 +236,9 @@ session holds it (`versionHeld`, naming the sessions). A hold is a session's cla
 mounts, kept in the hub's memory and taken by its launch (below) before it asks for the install,
 which waits behind any removal of that version under way, so a removal that passed its check a
 moment before the hold puts nothing out from under the session; the launch's install brings the
-version back. Removing the files leaves the version on the list; its next use installs it again.
+version back. A launch keeps its hold only on a version it mounted: once the installs are answered it
+lets go of any version that failed, is still installing or has left the catalog, so Remove files on
+such a version is never refused for a session that has none of it. Removing the files leaves the version on the list; its next use installs it again.
 
 ## Launch
 
@@ -263,9 +265,10 @@ that picks toolchains, in order:
    consultant) gets none of it.
 
 A picked version that failed, is still installing, or has left the catalog is missing: the launch
-starts without it, never fails or waits longer for it, and the agent is told which and why. The holds
-are released when the turn ends, however it ends (a CLI that fails to start, a Stop while the
-installs are waited for, an error), from the turn's `finally`.
+starts without it, never fails or waits longer for it, and the agent is told which and why, and its
+hold is released as the launch returns. The holds on the versions mounted are released when the turn
+ends, however it ends (a CLI that fails to start, a Stop while the installs are waited for, an
+error), from the turn's `finally`.
 
 ### What the sandbox sees
 

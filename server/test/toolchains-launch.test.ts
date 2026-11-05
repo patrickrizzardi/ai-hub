@@ -568,6 +568,34 @@ describe("a launch's holds", () => {
       ctx.states.holders('node', '24.0.0'),
     ]).toEqual(['installed', []]);
   });
+
+  // Bug caught (High tier: a hold guards stored data, and a false one blocks the owner's removal):
+  // a launch holding every picked version for the whole turn, including one it did not mount, so
+  // Remove files is refused "versionHeld" for a version no session has mounted until the turn ends.
+  test('are kept for the versions mounted and released for one whose install failed', async () => {
+    const { default: ProjectToolchain } = await import('../database/models/ProjectToolchain');
+    const { prepareLaunchToolchains } = await import('../modules/toolchains/launch');
+    const project = (await h.newHubProject(world.user, 'Half mounted')).id;
+    await ProjectToolchain.bulkCreate([
+      { projectId: project, toolchain: 'node', version: '22.1.0' },
+      { projectId: project, toolchain: 'python', version: PYTHON_VERSION },
+    ]);
+    const python = ctx.registry.get('python');
+    const sessionId = crypto.randomUUID();
+    const launched = await prepareLaunchToolchains(
+      { projectId: project, sessionId, writable: true, signal: new AbortController().signal },
+      ctx,
+    );
+    expect(launched.mounted.map(({ definition }) => definition.name)).toEqual(['node']);
+    expect(launched.missing.map(({ label }) => label)).toEqual(['Python']);
+    expect(ctx.states.removeFiles(python, PYTHON_VERSION)).toHaveProperty('removed');
+    expect(ctx.states.removeFiles(nodeDef, '22.1.0')).toEqual({
+      refused: 'held',
+      holders: [sessionId],
+    });
+    launched.release();
+    expect(ctx.states.holders('node', '22.1.0')).toEqual([]);
+  });
 });
 
 describe("a launch's wait for an install", () => {
@@ -600,7 +628,7 @@ describe("a launch's wait for an install", () => {
       launched.missing.map(({ label, version }) => `${label} ${version}`),
     ]).toEqual([[], ['Node.js 23.0.0']]);
     expect(launched.missing[0]?.reason).toContain('is still installing');
-    expect(ctx.states.holders('node', '23.0.0')).toEqual([sessionId]);
+    expect(ctx.states.holders('node', '23.0.0')).toEqual([]);
     launched.release();
     const stop = new AbortController();
     const stopped = prepareLaunchToolchains(

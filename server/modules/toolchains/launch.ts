@@ -21,7 +21,11 @@ import { compareVersions } from './versionOrder';
  *     session row's, never anything the agent supplies. A project with none touches nothing else.
  *  2. A hold on every picked version, before anything else (state.ts): a removal of the version's
  *     files is refused from then on, and one that passed its check just before queues ahead of the
- *     install below, which then puts the version back.
+ *     install below, which then puts the version back. Once the installs are answered, the holds of
+ *     every version the launch did not mount are released at once: a hold is a claim on what a
+ *     session has mounted, so a failed or still installing version (whose install carries on, and
+ *     refuses a removal while it runs) is not one, and the owner's "Remove files" is not refused
+ *     for a session that has none of it.
  *  3. Each version's install: answered at once when it is in place; started when it is not (the
  *     toolchain's row goes to every client, as a Settings install does); joined when one is under
  *     way. A version whose last install failed is not retried by a launch, since a failure that
@@ -33,9 +37,9 @@ import { compareVersions } from './versionOrder';
  *     toolchain, made here and owned by the hub's user; a read-only launch (a project's shared
  *     folder, a consultant) gets none of it.
  * A version that failed, is still installing, or has left the catalog is missing: the launch starts
- * without it, never fails for it, and the agent is told which and why (prompt.ts). The holds are the
- * launch's until release(), which the turn calls however it ends (execute.ts), and are released
- * here when preparing itself throws or is stopped.
+ * without it, never fails for it, and the agent is told which and why (prompt.ts). The holds of the
+ * versions it mounted are the launch's until release(), which the turn calls however it ends
+ * (execute.ts), and are released here when preparing itself throws or is stopped.
  *
  * Package caches are persistent state an agent of the project can write, so one session's agent
  * can poison what the next one installs: the same trust boundary as the project's own folder. A
@@ -191,7 +195,8 @@ export const prepareLaunchToolchains = async (
   });
   if (picks.length === 0) return NO_TOOLCHAINS;
   const ctx = given ?? toolchains();
-  const holds: Array<Hold> = [];
+  // one per known pick, in order
+  let holds: Array<Hold> = [];
   let released = false;
   const release = (): void => {
     if (released) return;
@@ -219,6 +224,14 @@ export const prepareLaunchToolchains = async (
     );
     wait.clear();
     if (signal.aborted) throw signal.reason;
+    // from here the mounted set is known: what is not in it is not claimed
+    const mountedAt = outcomes.map(
+      (outcome) => typeof outcome === 'object' && 'installed' in outcome,
+    );
+    holds.forEach((hold, at) => {
+      if (!mountedAt[at]) hold.release();
+    });
+    holds = holds.filter((_, at) => mountedAt[at]);
     const root = toolchainsRoot();
     const mounted: Array<MountedToolchain> = [];
     for (const definition of ctx.registry.list()) {
