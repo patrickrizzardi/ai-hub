@@ -60,7 +60,8 @@ import { newWorkspacePath, projectsRoot, removeWorkspace } from './workspace';
  * hold a database connection open for as long as the clone takes. A local project that fails
  * leaves no directory and no row.
  *
- * Where a project lives is fixed at creation; an update renames it, changes its one-line
+ * Where a project lives is fixed at creation, except that one with no GitHub repository can be
+ * given one later (attach.ts), and never moved or detached after that; an update renames it, changes its one-line
  * description, or switches whether its agents' gated git actions wait for the owner (gitApproval,
  * 'ask' or 'auto'; worktrees/gated.ts); a description or switch left out of the body stays as
  * stored. An agent's write_project request passes only the name and description, so no agent can

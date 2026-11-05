@@ -97,9 +97,16 @@ export const ProjectInputSchema = v.object({
   githubUrl: v.optional(GithubUrlSchema),
 });
 
-// A name, a description and the git approval switch are the only edits: where a project lives is
-// fixed when it is created. A description or a gitApproval left out keeps the stored one; '' clears
-// the description.
+/*
+ * The one change to where a project lives: a GitHub repository given to a project that has none
+ * (PUT /api/v1/projects/:id/github; server/modules/projects/attach.ts), checked with the same
+ * address rule a create takes. A project's address is never changed or taken away once set.
+ */
+export const ProjectGithubSchema = v.object({ githubUrl: GithubUrlSchema });
+
+// A name, a description and the git approval switch are the only edits a project update makes;
+// where it lives changes only by the attach above. A description or a gitApproval left out keeps
+// the stored one; '' clears the description.
 export const ProjectUpdateSchema = v.object({
   name: LibraryNameSchema,
   description: v.optional(OptionalDescriptionSchema),

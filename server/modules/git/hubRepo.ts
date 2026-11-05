@@ -75,6 +75,39 @@ export const learnRemoteHead = async (
   return branch;
 };
 
+/*
+ * Takes away every ref a fetch from GitHub wrote (refs/remotes/origin/*, refs/remotes/origin/HEAD
+ * first, as a symbolic ref itself): what an attach that did not go through leaves behind
+ * (projects/attach.ts), so the repository is the local project's again. Each is a no-op once gone.
+ */
+export const dropRemoteRefs = async (repoDir: string): Promise<void> => {
+  const head = await bare(repoDir, ['update-ref', '--no-deref', '-d', REMOTE_HEAD], {
+    writes: true,
+  });
+  if (!head.ok) fail(`update-ref -d ${REMOTE_HEAD}`, head);
+  const listed = await bare(repoDir, [
+    'for-each-ref',
+    '--format=%(refname)',
+    'refs/remotes/origin/',
+  ]);
+  if (!listed.ok) fail(`for-each-ref in ${repoDir}`, listed);
+  for (const ref of listed.stdout.toString('utf8').split('\n')) {
+    if (ref === '') continue;
+    const dropped = await bare(repoDir, ['update-ref', '-d', ref], { writes: true });
+    if (!dropped.ok) fail(`update-ref -d ${ref}`, dropped);
+  }
+};
+
+// The commit two commits' histories last shared, or null when they share none.
+export const mergeBase = async (repoDir: string, a: string, b: string): Promise<string | null> => {
+  if (!isSha(a) || !isSha(b)) throw new Error('mergeBase takes two 40-hex shas');
+  const result = await bare(repoDir, ['merge-base', a, b]);
+  const sha = result.stdout.toString('utf8').trim();
+  if (result.ok && isSha(sha)) return sha;
+  if (!result.timedOut && result.exitCode === 1) return null;
+  return fail(`merge-base in ${repoDir}`, result);
+};
+
 // The branch the hub repository's own HEAD names (a project with no GitHub repository), or null.
 export const localDefault = async (repoDir: string): Promise<string | null> => {
   const result = await bare(repoDir, ['symbolic-ref', '--quiet', 'HEAD']);
@@ -189,6 +222,10 @@ export type MergeIntoResult =
 export interface HubRepoGit {
   // the branch GitHub's HEAD names, kept as refs/remotes/origin/HEAD (hubRepo.ts), or null
   learnRemoteHead: (repoDir: string, slug: string, token: string) => Promise<string | null>;
+  // every refs/remotes/origin/* ref taken away (an attach that did not go through)
+  dropRemoteRefs: (repoDir: string) => Promise<void>;
+  // the commit two commits last shared, or null when their histories share none
+  mergeBase: (repoDir: string, a: string, b: string) => Promise<string | null>;
   // the branch the repository's own HEAD names (a project with no GitHub repository), or null
   localDefault: (repoDir: string) => Promise<string | null>;
   setLocalDefault: (repoDir: string, branch: string) => Promise<void>;

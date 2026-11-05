@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { HubToolName } from '../../shared/validation/Claude';
 import type { startTurn } from '../modules/claude/execute';
 import type { HubOps, ToolText } from '../modules/claude/tools/contract';
-import { commitToBranch, startHarness } from './harness';
+import { git, startFakeGithub } from './fakeGithub';
+import type { FakeGithub } from './fakeGithub';
+import { commitFiles, commitToBranch, startHarness } from './harness';
 import type { Harness } from './harness';
 
 /*
@@ -17,7 +19,11 @@ import type { Harness } from './harness';
  *
  * High tier: git_merge is the only way work lands on such a project's default branch, so its gate
  * (the owner's approval, the commit pinned to what was asked, a conflict changing nothing) and the
- * GitHub tools' refusals there are tested at their edges.
+ * GitHub tools' refusals there are tested at their edges. So is giving such a project a GitHub
+ * repository afterwards (projects/attach.ts): one table of the attach's edges through the owner's
+ * route, one flow of the agent's request, which waits for the owner whatever the approval switch,
+ * and one flow of an empty repository's first push publishing the default branch. GitHub is the
+ * harness's fixture directory (file://) for git, and a fake REST API for what the tools ask it.
  */
 
 const holds: Array<() => void> = [];
@@ -61,15 +67,18 @@ const TOOLS = [
   'mcp__hub__git_merge',
   'mcp__hub__git_push',
   'mcp__hub__pr_create',
+  'mcp__hub__git_attach_github',
 ] as const satisfies ReadonlyArray<HubToolName>;
 
 type Tool = (typeof TOOLS)[number];
 
 let h: Harness;
+let api: FakeGithub;
 const world = { user: 0, account: 0, agent: 0, project: 0, workspace: '', name: '', repo: '' };
 
 beforeAll(async () => {
-  h = await startHarness({ runner });
+  api = startFakeGithub();
+  h = await startHarness({ runner, githubApi: api.url });
 });
 
 let made = 0;
@@ -79,6 +88,7 @@ beforeEach(async () => {
   if (world.user === 0) {
     world.user = await h.newUser();
     world.account = await h.newAccount(world.user);
+    await h.newGitToken(world.user);
   }
   made += 1;
   world.name = `Notes ${made}`;
@@ -101,6 +111,7 @@ const warn = spyOn(console, 'warn').mockImplementation(() => undefined);
 afterAll(async () => {
   warn.mockRestore();
   await h.stop();
+  await api.stop();
 });
 
 const plain = (text: string): string =>
@@ -301,5 +312,221 @@ describe('git_merge in a project with no GitHub repository', () => {
     expect([answer.error, answer.text]).toEqual([true, expect.stringContaining(instead)]);
     expect(await tip('refs/heads/main')).toBe(before);
     await endRun(session.sessionId);
+  });
+});
+
+describe('giving a project with no GitHub repository one', () => {
+  const OWNER = 'octo';
+  let remotes = 0;
+
+  type Shape = 'empty' | 'unrelated' | 'ahead' | 'behind' | 'diverged';
+
+  // A repository the fixture GitHub serves as https://github.com/octo/<name>: empty, with history
+  // of its own, or a clone of the project's hub repository with a commit on one side or both.
+  const remoteOf = async (shape: Shape): Promise<{ url: string; dir: string; slug: string }> => {
+    remotes += 1;
+    const name = `attach${remotes}`;
+    const dir = join(h.fixtureRoot, OWNER, `${name}.git`);
+    await mkdir(join(h.fixtureRoot, OWNER), { recursive: true });
+    if (shape === 'empty') {
+      await git(h.fixtureRoot, ['init', '--quiet', '--bare', '--initial-branch=main', dir]);
+    } else if (shape === 'unrelated') {
+      await h.fixtureRepo(OWNER, name);
+    } else {
+      await git(h.fixtureRoot, ['clone', '--quiet', world.repo, dir]);
+      if (shape !== 'behind') await commitFiles(dir, { 'remote.txt': 'remote\n' });
+      if (shape !== 'ahead') await commitToBranch(world.repo, 'main', { 'local.txt': 'local\n' });
+    }
+    return { url: `https://github.com/${OWNER}/${name}`, dir, slug: `${OWNER}/${name}` };
+  };
+
+  const attach = async (as: number, githubUrl: string): ReturnType<Harness['api']> =>
+    h.api(as, 'PUT', `/api/v1/projects/${world.project}/github`, { githubUrl });
+
+  const githubUrlOf = async (): Promise<string | null> => {
+    const { default: Project } = await import('../database/models/Project');
+    return (await Project.findByPk(world.project))?.githubUrl ?? null;
+  };
+
+  const remoteRefs = async (): Promise<number> => {
+    const { repoGit } = await import('../modules/git/repoGit');
+    return (await repoGit.refsUnder(world.repo, 'refs/remotes/origin/')).size;
+  };
+
+  // the empty repository a row attached, to check nothing was pushed to it
+  let empty = '';
+
+  interface Expected {
+    status: number;
+    says: string;
+    // the githubUrl the row holds afterwards: 'asked' for the URL the call named
+    after: 'asked' | 'first' | null;
+    // a file the shared folder holds afterwards, or lacks ('!name')
+    file?: string;
+  }
+
+  // Bug caught (each row): an address that is not GitHub's, or that carries a token, stored or
+  // echoed back; another user's project attached; an empty repository pushed to at attach time, or
+  // the hub's branch moved; a repository already holding the project's history not followed by the
+  // shared folder; unrelated, diverged or behind histories attached anyway (one side stranded, or
+  // merged or rewritten); a failed attach leaving GitHub's refs or a githubUrl behind, so the project
+  // is neither local nor GitHub; the same URL again not answered as done; a project re-pointed.
+  // Tier: High.
+  test.each<[string, () => Promise<{ as: number; url: string; first?: string }>, Expected]>([
+    [
+      'a host that is not github.com',
+      async () => ({ as: world.user, url: 'https://gitlab.com/octo/notes' }),
+      { status: 400, says: 'https://github.com/owner/repo', after: null },
+    ],
+    [
+      'an address carrying a token',
+      async () => ({ as: world.user, url: 'https://x-access-token:ghp_planted@github.com/octo/x' }),
+      { status: 400, says: 'https://github.com/owner/repo', after: null },
+    ],
+    [
+      "another user's project",
+      async () => ({ as: await h.newUser(), url: (await remoteOf('empty')).url }),
+      { status: 404, says: 'No such project', after: null },
+    ],
+    [
+      'an empty repository, which is not pushed to',
+      async () => {
+        const { url, dir } = await remoteOf('empty');
+        empty = dir;
+        return { as: world.user, url };
+      },
+      { status: 200, says: '', after: 'asked' },
+    ],
+    [
+      'a repository whose default branch holds this history and more',
+      async () => ({ as: world.user, url: (await remoteOf('ahead')).url }),
+      { status: 200, says: '', after: 'asked', file: 'remote.txt' },
+    ],
+    [
+      'a repository with history of its own',
+      async () => ({ as: world.user, url: (await remoteOf('unrelated')).url }),
+      { status: 409, says: 'shares no commit', after: null, file: '!README.md' },
+    ],
+    [
+      'a repository behind this project',
+      async () => ({ as: world.user, url: (await remoteOf('behind')).url }),
+      { status: 409, says: '1 commit behind', after: null },
+    ],
+    [
+      'a repository gone separate ways',
+      async () => ({ as: world.user, url: (await remoteOf('diverged')).url }),
+      { status: 409, says: 'gone separate ways', after: null, file: '!remote.txt' },
+    ],
+    [
+      'a repository GitHub will not serve',
+      async () => ({ as: world.user, url: `https://github.com/${OWNER}/missing` }),
+      { status: 409, says: 'did not let the hub fetch', after: null },
+    ],
+    [
+      'the same address again',
+      async () => {
+        const { url } = await remoteOf('empty');
+        expect((await attach(world.user, url)).status).toBe(200);
+        return { as: world.user, url: `${url}.git`, first: url };
+      },
+      { status: 200, says: '', after: 'first' },
+    ],
+    [
+      'another address once attached',
+      async () => {
+        const { url } = await remoteOf('empty');
+        expect((await attach(world.user, url)).status).toBe(200);
+        return { as: world.user, url: (await remoteOf('ahead')).url, first: url };
+      },
+      { status: 409, says: 'already on GitHub', after: 'first', file: '!remote.txt' },
+    ],
+  ])('%s', async (_name, arrange, expected) => {
+    empty = '';
+    const { as, url, first } = await arrange();
+    const before = await tip('refs/heads/main');
+    const answer = await attach(as, url);
+    expect([answer.status, answer.text.includes('ghp_planted')]).toEqual([expected.status, false]);
+    if (expected.says !== '') expect(answer.text).toContain(expected.says);
+    const after = { asked: url, first: first ?? null, none: null }[expected.after ?? 'none'];
+    expect(await githubUrlOf()).toBe(after);
+    if (expected.status === 200) expect(answer.json.githubUrl).toBe(after);
+    // the hub's own branch is never moved, and a project left local holds nothing of GitHub's
+    expect(await tip('refs/heads/main')).toBe(before);
+    if (after === null) expect(await remoteRefs()).toBe(0);
+    if (empty !== '') expect(await git(empty, ['for-each-ref'])).toBe('');
+    const file = expected.file ?? '';
+    if (file !== '') {
+      const name = file.replace(/^!/, '');
+      const there = await readFile(join(world.workspace, name), 'utf8').then(
+        () => true,
+        () => false,
+      );
+      expect([name, there]).toEqual([name, !file.startsWith('!')]);
+    }
+  });
+
+  // Bug caught: the agent's request applied at once under 'auto' (it changes where the project's
+  // code goes, so it always waits), never applied once approved, or a bad address filed as a
+  // request. Tier: High.
+  test('git_attach_github waits for the owner even under auto, and attaches once approved', async () => {
+    await setApproval('auto');
+    const { url } = await remoteOf('ahead');
+    const session = await caller();
+    const bad = await session.call('mcp__hub__git_attach_github', {
+      url: 'https://x-access-token:ghp_planted@github.com/octo/x',
+    });
+    expect([bad.error, bad.text.includes('ghp_planted')]).toEqual([true, false]);
+    const asked = await session.call('mcp__hub__git_attach_github', { url });
+    expect(asked.text).toContain('Submitted as git request');
+    expect(await githubUrlOf()).toBeNull();
+    await endRun(session.sessionId);
+    const approved = await h.api(
+      world.user,
+      'POST',
+      `/api/v1/library-changes/${changeOf(asked.text)}/approve`,
+    );
+    expect([approved.status, await githubUrlOf()]).toEqual([200, url]);
+    expect(await readFile(join(world.workspace, 'remote.txt'), 'utf8')).toBe('remote\n');
+    await endRun(session.sessionId);
+  });
+
+  describe('once an empty repository is attached', () => {
+    let remote = { url: '', dir: '', slug: '' };
+
+    // the attach and GitHub's answers made here, so the test's second spends only the push
+    beforeEach(async () => {
+      remote = await remoteOf('empty');
+      expect((await attach(world.user, remote.url)).status).toBe(200);
+      api.route('GET', `/repos/${remote.slug}`, {
+        body: {
+          default_branch: 'main',
+          allow_squash_merge: true,
+          allow_merge_commit: false,
+          allow_rebase_merge: false,
+        },
+      });
+      await setApproval('auto');
+    });
+
+    // Bug caught: a project attached to an empty repository left with no way to publish its work
+    // (no worktree base, or a push to a branch GitHub then makes the default), or the first push
+    // publishing the branch alone. Tier: High.
+    test('a worktree starts from main, and the first push publishes main, then the branch', async () => {
+      const session = await caller();
+      const made = await session.call('mcp__hub__worktree_create', { branch: 'feat/first' });
+      expect([made.error, made.text]).toEqual([false, expect.stringContaining('from main')]);
+      const pushed = await session.call('mcp__hub__git_push');
+      expect([pushed.error, pushed.text]).toEqual([
+        false,
+        expect.stringContaining('Published main'),
+      ]);
+      const main = (await tip('refs/heads/main')) ?? '';
+      const remoteTip = async (branch: string): Promise<string> =>
+        git(remote.dir, ['rev-parse', `refs/heads/${branch}`]);
+      expect([await remoteTip('main'), await remoteTip('feat/first')]).toEqual([main, main]);
+      // GitHub's default branch is learned: an ordinary GitHub project from here
+      expect(await tip('refs/remotes/origin/HEAD')).toBe(main);
+      await endRun(session.sessionId);
+    });
   });
 });

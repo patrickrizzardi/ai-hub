@@ -3,6 +3,7 @@ import { claudeEffort, claudeModel, withoutRetiredTools } from './Claude';
 import { OrgEditsSchema, OrgShapeSchema } from './Org';
 import { boardScopes, watchKinds } from './Board';
 import { RoleDeleteImpactSchema } from './RoleImpact';
+import { GithubUrlSchema } from './Project';
 import { RuleTriggerSchema } from './Rule';
 
 /*
@@ -150,8 +151,11 @@ export type OrgProposedFields = v.InferOutput<typeof OrgProposedFieldsSchema>;
 /*
  * A git action an agent's tool asked for that waits for the owner (server/modules/worktrees/
  * gated.ts; migration 71): pushing its branch, opening or merging its pull request, opening an
- * issue, removing a worktree that holds uncommitted or unpushed work, or (localMerge) merging its
- * branch into the default branch of a project with no GitHub repository, `base` naming that branch. It is only ever a create
+ * issue, removing a worktree that holds uncommitted or unpushed work, (localMerge) merging its
+ * branch into the default branch of a project with no GitHub repository, `base` naming that branch,
+ * or (attachGithub) giving such a project the GitHub repository `githubUrl` names, which always
+ * waits for the owner, whatever the project's approval switch. A push with `base` set (a project
+ * whose GitHub repository was still empty) publishes that branch first. It is only ever a create
  * (libraryChanges_git_create_only): nothing exists until it is approved, and approving runs it.
  * `name` is the action in one line, which is also what a newer request for the same action replaces
  * an older one by; `detail` says what approving does, in words; `content` is the body of the pull
@@ -167,6 +171,7 @@ export const gitActions = [
   'issueCreate',
   'worktreeRemove',
   'localMerge',
+  'attachGithub',
 ] as const;
 
 export type GitAction = (typeof gitActions)[number];
@@ -205,6 +210,8 @@ export const GitChangeFieldsSchema = v.object({
   // worktreeRemove: a fingerprint of what removing it would throw away when it was asked; an
   // approval removes it only while that is still exactly what it holds
   lossToken: v.optional(v.string()),
+  // attachGithub: the repository asked for, in its stored form
+  githubUrl: v.optional(GithubUrlSchema),
 });
 
 export type GitChangeFields = v.InferOutput<typeof GitChangeFieldsSchema>;

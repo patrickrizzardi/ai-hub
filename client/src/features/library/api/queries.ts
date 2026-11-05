@@ -10,6 +10,7 @@ import {
   refreshItemUsage,
   removeRow,
   swapAgent,
+  swapProject,
   swapRole,
   swapRule,
   swapRunbook,
@@ -425,6 +426,33 @@ export const useCreateRole = (): UseMutationResult<Role, ApiError, string> => {
   return useMutation({
     mutationFn: async (name) => request<Role>('POST', '/roles', { name }),
     onSuccess: (role) => swapRole(client, role),
+  });
+};
+
+/**
+ * Gives a project with no GitHub repository one (PUT /projects/:id/github); the hub answers the full
+ * row, swapped into the projects list with no refetch. A refusal (a 409) carries the hub's reason.
+ */
+export const useAttachProjectGithub = (): UseMutationResult<
+  Project,
+  ApiError,
+  { readonly projectId: number; readonly githubUrl: string }
+> => {
+  const request = useRequest();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ projectId, githubUrl }) => {
+      // the hub answers the stored row, its owner included; the client's rows leave it out
+      const { userId: _owner, ...project } = await request<Project & { userId?: number }>(
+        'PUT',
+        `/projects/${projectId}/github`,
+        { githubUrl },
+      );
+      return project;
+    },
+    onSuccess: (project) => {
+      swapProject(client, project);
+    },
   });
 };
 

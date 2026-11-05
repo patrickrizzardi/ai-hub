@@ -13,7 +13,14 @@ import { fetchHeld, fetchRepo } from './fetch';
 import { withProjectLock } from './lock';
 import { isRepoPath, isWorktreePath, newWorktreePath, repoPath, reposRoot } from './paths';
 import type { RepoProject } from './project';
-import { asGithub, branchRefOf, branchRefsOfProject, gitTokenOf } from './project';
+import {
+  asGithub,
+  baseRefOf,
+  branchRefOf,
+  branchRefsOfProject,
+  gitTokenOf,
+  unpublishedDefault,
+} from './project';
 import { heldCount, isBusy } from '../sessions/turns';
 import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
 
@@ -26,7 +33,9 @@ import { holdForRemoval, liveWorktreeOf, publishWorktree } from './store';
  * branch from GitHub (fetch.ts fetchRepo, which refreshes the shared folder too), and checks a new
  * local branch out at the base's tip on GitHub, or, when the branch already exists on GitHub, at
  * that branch's tip, so a session can pick up a branch another session pushed. The default branch
- * and a protected branch are refused: work reaches them through a pull request. In a project with no
+ * and a protected branch are refused: work reaches them through a pull request. A project given a
+ * GitHub repository that was still empty (projects/attach.ts) starts its worktrees from the hub's
+ * own default branch until the first push publishes it (project.ts unpublishedDefault). In a project with no
  * GitHub repository the hub's repository is where its branches live: the base is always its default
  * branch, a branch already there is checked out as it is (so a session picks up one an earlier
  * worktree or the conversion left), and a new one starts at the default branch's tip; its work
@@ -95,8 +104,11 @@ export const lossText = ({
 export const assessLoss = async (row: Worktree, safe: Array<string> = []): Promise<Loss> => {
   const repoDir = repoPath(row.projectId);
   // a project gone since counts as one on GitHub: nothing in the hub's repository is then trusted
-  const kind = (await branchRefsOfProject(row.projectId)) ?? { github: { slug: '', owner: '' } };
-  const baseRef = branchRefOf(kind, row.baseBranch);
+  const kind = (await branchRefsOfProject(row.projectId)) ?? {
+    id: row.projectId,
+    github: { slug: '', owner: '' },
+  };
+  const baseRef = await baseRefOf(kind, row.baseBranch);
   const keep = [
     baseRef,
     // in a project with no GitHub repository the worktree's own branch is what removal deletes
@@ -133,6 +145,16 @@ export const exists = async (path: string): Promise<boolean> =>
     () => true,
     () => false,
   );
+
+// What a session is told once its new worktree is where it works: after worktree_create, or as
+// the first message of a session dispatch_agent started in one (sessions/dispatch.ts).
+export const worktreeReadyText = (project: RepoProject, row: Worktree): string => {
+  const lands =
+    project.github === null
+      ? `git_commit commits it and git_merge lands it on ${row.baseBranch}`
+      : 'the git tools commit and push it';
+  return `Your worktree on the branch ${row.branch} (from ${row.baseBranch}) is ready at ${row.path}, and from this message on you work in it: your files there, git status, diff and log read it, and ${lands}. Its dependencies are not installed: run the project's install (bun install, npm install or the like) before you build or test.`;
+};
 
 // Who an agent's commits are by: its name, with characters git refuses in a name taken out, and a
 // stable address per agent on a domain that receives no mail.
@@ -173,7 +195,15 @@ const planOnGithub = async (
 ): Promise<CreatePlan> => {
   const github = asGithub(project);
   const token = await gitTokenOf(userId);
-  const { defaultBranch } = await repoInfo(token, github.slug);
+  // a GitHub repository still empty: the hub's own default branch is the base until it is published
+  const unpublished = await unpublishedDefault(project);
+  const { defaultBranch } =
+    unpublished === null ? await repoInfo(token, github.slug) : { defaultBranch: unpublished };
+  if (unpublished !== null && givenBase !== undefined && givenBase !== unpublished) {
+    throw new WorktreeError(
+      `The project's GitHub repository has no branch yet, so a worktree starts from ${unpublished}, the hub's own default branch, which the first git_push publishes to GitHub; leave base out or name ${unpublished}.`,
+    );
+  }
   const base = givenBase ?? defaultBranch;
   if (branch === defaultBranch || branch === base) {
     throw new WorktreeError(
@@ -239,12 +269,13 @@ export const createWorktree = async ({
     ? await planInHub(project, branch, givenBase)
     : await planOnGithub(userId, project, branch, givenBase);
   const repoDir = repoPath(project.id);
-  const baseRef = branchRefOf(project, base);
   const ownRef = branchRefOf(project, branch);
   return withProjectLock(project.id, async () => {
     await mkdir(reposRoot(), { recursive: true });
     await repoGit.ensureRepo(repoDir);
     await fetchRepo(project, token);
+    // read after the fetch: a GitHub repository that got its first branch meanwhile is the base
+    const baseRef = await baseRefOf(project, base);
     const baseTip = await repoGit.tipOf(repoDir, baseRef);
     if (baseTip === null) {
       throw new WorktreeError(

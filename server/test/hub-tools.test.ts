@@ -59,7 +59,8 @@ import type { Harness, SocketClient } from './harness';
  * High-tier table of what it is refused (confinement and the orphan it must not be mistaken for).
  * A hub dispatch with no projectId and a consult from a no-project session are one Medium-tier
  * flow each. What a page following a dispatcher receives of the session it dispatches is one flow,
- * with its cross-user negative.
+ * with its cross-user negative. A dispatch that starts its agent in a worktree of its own is one
+ * High-tier flow and one table of its refusals (what a child may write, and what a refusal leaves).
  */
 
 interface Run {
@@ -613,6 +614,7 @@ describe('which hub tools an agent is served', () => {
       // the git and GitHub tools, attach-granted too
       'mcp__hub__ci_logs',
       'mcp__hub__ci_rerun_failed',
+      'mcp__hub__git_attach_github',
       'mcp__hub__git_commit',
       'mcp__hub__git_diff',
       'mcp__hub__git_log',
@@ -2600,6 +2602,96 @@ describe('how many sessions one user may run at once', () => {
       await call('dispatch_agent', { agentId: w.worker, projectId: w.beta, text: 'GATE cap-2' }),
     );
     for (const gate of ['cap-1', 'cap-2', 'cap-m', 'cap-o']) release(gate);
+  });
+});
+
+describe('a dispatched agent started in a worktree of its own', () => {
+  // The manager of setUp, a coder it delegates to on a project on the hub's layout (its hub
+  // repository with one commit on main), and the manager's run.
+  const worktreeWorld = async (
+    gate: string,
+  ): Promise<{ w: World; coder: number; gamma: number; call: Call }> => {
+    const w = await setUp();
+    const gamma = (await h.newHubProject(w.user, `gamma ${gate}`)).id;
+    const coder = await h.newAgent(w.user, { name: 'Coder', tools: ['Read'], projectIds: [gamma] });
+    await line(w.user, w.managerSeat, await seat(w.user, coder));
+    const manager = await startOwn(w.user, w.manager, w.alpha, `GATE ${gate}`);
+    return { w, coder, gamma, call: toolsOf(manager) };
+  };
+
+  const worktreeRows = async (
+    projectId: number,
+  ): Promise<Array<{ branch: string; status: string }>> => {
+    const { default: Worktree } = await import('../database/models/Worktree');
+    return (await Worktree.findAll({ where: { projectId } })).map(({ branch, status }) => ({
+      branch,
+      status,
+    }));
+  };
+
+  // High tier (what a child may write). Bug caught: the child's first turn run in the read-only
+  // shared folder (no worktree yet, or one made after the turn's options were built), the worktree
+  // made for the dispatcher's session instead of the child's, or the child not told where it is.
+  test('the hub makes the worktree before the first turn, and the turn runs in it, writable', async () => {
+    const { coder, gamma, call } = await worktreeWorld('wt-ok');
+    const child = dispatched(
+      await call('dispatch_agent', {
+        agentId: coder,
+        projectId: gamma,
+        text: 'GATE wt-child build it',
+        worktree: { branch: 'feat/child' },
+      }),
+    );
+    const { default: Worktree } = await import('../database/models/Worktree');
+    const { repoPath } = await import('../modules/worktrees/paths');
+    const row = await Worktree.findOne({ where: { sessionId: child } });
+    const run = await until(() => runs.find((candidate) => candidate.sessionId === child));
+    expect([row?.branch, row?.baseBranch, run.options.cwd, run.options.gitDir]).toEqual([
+      'feat/child',
+      'main',
+      row?.path,
+      repoPath(gamma),
+    ]);
+    expect(run.options.readOnlyProject).toBeUndefined();
+    expect(run.prompt).toContain('Your worktree on the branch feat/child (from main) is ready');
+    for (const gate of ['wt-child', 'wt-ok']) release(gate);
+  });
+
+  // High tier. Bug caught: a refused worktree leaving the child's session row behind (a session
+  // with no worktree that the dispatcher never got an id for), the worktree limits and name
+  // refusals skipped for a child, or a dispatch at the running cap making a worktree before it is
+  // refused.
+  test.each<[string, string, string]>([
+    ['the default branch', 'main', 'that is the default branch'],
+    ['a branch another session’s worktree is on', 'feat/taken', 'already checked out'],
+    ['a dispatch at the running cap', 'feat/capped', 'already running'],
+  ])('%s is refused with the reason and leaves no child behind', async (name, branch, why) => {
+    const gate = `wt-no-${branch.replace('/', '-')}`;
+    const { w, coder, gamma, call } = await worktreeWorld(gate);
+    if (branch === 'feat/taken') {
+      dispatched(
+        await call('dispatch_agent', {
+          agentId: coder,
+          projectId: gamma,
+          text: 'GATE wt-holder',
+          worktree: { branch },
+        }),
+      );
+    }
+    if (branch === 'feat/capped') Bun.env['HUB_MAX_RUNNING_SESSIONS'] = '1';
+    const { default: Session } = await import('../database/models/Session');
+    const before = await Session.count({ where: { userId: w.user, agentId: coder } });
+    const rows = await worktreeRows(gamma);
+    const refused = await call('dispatch_agent', {
+      agentId: coder,
+      projectId: gamma,
+      text: `GATE wt-refused ${name}`,
+      worktree: { branch },
+    });
+    expect([refused.isError, textOf(refused)]).toEqual([true, expect.stringContaining(why)]);
+    expect(await Session.count({ where: { userId: w.user, agentId: coder } })).toBe(before);
+    expect(await worktreeRows(gamma)).toEqual(rows);
+    for (const open of [gate, 'wt-holder']) release(open);
   });
 });
 

@@ -2378,8 +2378,8 @@ above.
   issues, so a search that has not indexed it yet with more than 300 issues opened in between (or
   the key edited out of the body) opens a second one. (2) Making or removing
   a worktree interrupts the session's step to restart it in the new folder (`dispatch.ts
-moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, so a child spends
-  one step creating its own. (3) The reconcile pass runs at the hub's start, every 5 minutes and
+moveSession`); a dispatched child can be started in one instead (`dispatch_agent`'s worktree
+  field, `sessions/childWorktree.ts`). (3) The reconcile pass runs at the hub's start, every 5 minutes and
   after each run of a session; not when a new session starts. (4) `git_commit` adds the trailers
   the agent passes; the hub does not read the project's rules for a trailer convention.
   (5) `change_project` refuses while the session has a live worktree (`sessions/hubProject.ts`), so
@@ -2387,20 +2387,20 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   owner approves the removal. (6) Git LFS and submodules are not handled: LFS files stay pointers,
   submodules are not checked out, and a commit that would stage one is refused.
 - **Why deferred** — (1) moving the run out of the transaction needs a claimed-but-not-applied
-  state on requests; (2) the dispatch tool's launch would need a worktree step of its own; (3) a
+  state on requests; (2) a session that makes its own worktree mid-run has started already; (3) a
   new session has no worktree yet, so a pass then has nothing new to judge; (4) the trailer
   convention lives in prose rules the hub does not parse; (5) carrying a worktree into another
   project would leave it reachable from neither (worktree tools work in the session's own project
   only), and moving it without the work being safe would lose it; (6) no project uses LFS or
   submodules.
 - **Cost later** — (1) a held connection per running approval under many concurrent approvals, and
-  a duplicate issue on a rare retry; (2) one wasted step per dispatched child; (3) a worktree whose
+  a duplicate issue on a rare retry; (2) one interrupted step per worktree an agent makes itself; (3) a worktree whose
   trigger fired waits up to 5 minutes for its clean-up; (4) a commit missing a trailer the
   project's rules ask for when the agent forgets it; (5) a session stuck in its project until its
   worktree is safe to remove; (6) an LFS project's files committed as pointers, a submodule's
   content missing from the worktree.
-- **Trigger** — (1) the approval path's next change or a second hub process; (2) the first
-  dispatcher that wants its children in worktrees; (3) an owner report of a worktree clean-up that
+- **Trigger** — (1) the approval path's next change or a second hub process; (2) an owner report
+  of a step lost to the restart; (3) an owner report of a worktree clean-up that
   came late, or the next change to the reconcile schedule; (4) the first project rule that asks for
   a commit trailer; (5) the next change to `change_project`, or a session that must move with
   unpushed work; (6) the first project using LFS or submodules.
@@ -2576,3 +2576,29 @@ moveSession`); `dispatch_agent` cannot ask for a child to start in a worktree, s
   plain config values are 8 or more characters.
 - **Trigger** — A worker is put on it (the owner may start one alongside git-enforcement), or the
   git-enforcement plan's close, whichever comes first.
+
+## Attaching GitHub to a local project: what the first version leaves
+
+- **What** — (1) A project attached to an empty GitHub repository is half-published until its first
+  push: worktrees start from the hub's own default branch (`worktrees/project.ts
+unpublishedDefault`), its board file triggers wait (they read GitHub's default branch, which has
+  no commit yet), and `worktree_status` and `git_status` count as not on GitHub only the branch's
+  own commits, not the default branch's, which sit in the hub repository until the first push.
+  (2) After an attach whose GitHub default branch has another name than the hub's (`master` against
+  `main`), worktrees made before it keep `main` as their base, which GitHub lacks: their git_sync and
+  base diff are refused until they are removed. (3) The hub's own `refs/heads/<default>` stays in
+  the repository after an attach that fast-forwarded the shared folder; nothing reads it then.
+  (4) A local project holding only the hub's empty first commit, attached to a GitHub repository
+  made with a README, is refused as unrelated history, though nothing would be lost. (5) The
+  Credentials attach form has no client test (Low tier) and no approved mockup or screenshot pair.
+- **Why deferred** — (1) the window closes with the first approved push, which the attach's own
+  answer and the git tools' descriptions name; (2) and (4) need an owner decision (re-basing rows,
+  or adopting GitHub's history over an empty one) that the brief settled as refuse or leave; (3) a
+  stale ref costs nothing; (5) Low tier with no named bug.
+- **Cost later** — (1) a card that waits until the first push; (2) old worktrees that must be
+  removed and made again; (3) none until a tool reads local heads of a GitHub project; (4) the owner
+  makes an empty repository instead; (5) a regression of the form found by hand.
+- **Trigger** — (1) an owner report of a card or status read wrong before the first push; (2) the
+  first attach to a repository whose default branch is not the hub's; (3) a tool that lists a GitHub
+  project's local branches; (4) the owner asking to attach a README-only repository; (5) the next
+  change to `ProjectCredentials.tsx`'s attach form, or a mockup for it.

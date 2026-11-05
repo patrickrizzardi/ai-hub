@@ -121,6 +121,8 @@ export interface GitContext {
   proposerReason: (reason: string | undefined, fallback: string) => string;
   // a gated action: done at once under 'auto', else submitted for the owner's approval
   gated: (project: RepoProject, fields: GitChangeFields, reason: string) => Promise<string>;
+  // submitted for the owner's approval whatever the project's switch (an attach of a repository)
+  submitted: (fields: GitChangeFields, reason: string) => Promise<string>;
   // moves the session after the handler returns (see gitContext), unless its run was stopped
   moveSoon: (text: string) => void;
   // what the agent sends to GitHub (a body, a comment), the user's secret values taken out
@@ -234,6 +236,22 @@ export const gitContext = (
   const proposerReason = (reason: string | undefined, fallback: string): string =>
     reason !== undefined && reason.trim() !== '' ? reason : fallback;
 
+  // A request for the owner's approval in the Inbox; the answer says when and how the decision
+  // arrives.
+  const submitted = async (fields: GitChangeFields, reason: string): Promise<string> => {
+    // the agent's reason is stored and shown to the owner: the user's secret values come out
+    const { entry, replaced } = await proposeChange(
+      { userId, agentId, sessionId },
+      { kind: 'git', targetId: null, reason: await scrubOut(reason), fields },
+    );
+    const before = replaced.at(-1);
+    return [
+      `Submitted as git request ${entry.id} for the owner's approval${before === undefined ? '' : `, replacing your earlier request ${before}`}: ${fields.name}.`,
+      'Nothing has been done yet, and this call does not wait. The owner approves or rejects it in the Inbox; the decision reaches you later as a <hub-message> in this session, with what was done (the commit pushed, or the pull request or issue number and address). Carry on with other work, or end your turn, until then.',
+      'If what it acts on changes before the owner decides (a new commit on your branch, new commits on the pull request), the approval is refused and the request stays pending: ask again for the branch as it is then, which replaces this request.',
+    ].join(' ');
+  };
+
   /*
    * A gated action: done at once under the project's 'auto' switch, else submitted for the owner's
    * approval. The answer says which, and when and how the rest arrives.
@@ -252,17 +270,7 @@ export const gitContext = (
       }
       return `Done at once: the owner lets agents' git actions in ${project.name} run without approval. ${done.text}`;
     }
-    // the agent's reason is stored and shown to the owner: the user's secret values come out
-    const { entry, replaced } = await proposeChange(
-      { userId, agentId, sessionId },
-      { kind: 'git', targetId: null, reason: await scrubOut(reason), fields },
-    );
-    const before = replaced.at(-1);
-    return [
-      `Submitted as git request ${entry.id} for the owner's approval${before === undefined ? '' : `, replacing your earlier request ${before}`}: ${fields.name}.`,
-      'Nothing has been done yet, and this call does not wait. The owner approves or rejects it in the Inbox; the decision reaches you later as a <hub-message> in this session, with what was done (the commit pushed, or the pull request or issue number and address). Carry on with other work, or end your turn, until then.',
-      'If what it acts on changes before the owner decides (a new commit on your branch, new commits on the pull request), the approval is refused and the request stays pending: ask again for the branch as it is then, which replaces this request.',
-    ].join(' ');
+    return submitted(fields, reason);
   };
 
   const pullOrRefuse = async (
@@ -294,6 +302,7 @@ export const gitContext = (
     identity,
     proposerReason,
     gated,
+    submitted,
     moveSoon,
     scrubOut,
     pullOrRefuse,
@@ -330,6 +339,7 @@ export const gitOutcome = async (
     issueCreate: `Opened issue #${targetId ?? '?'}:${at('issues')}`,
     worktreeRemove: `The worktree on branch ${fields.branch ?? '?'} was removed.`,
     localMerge: `Merged ${fields.branch ?? '?'} into ${fields.base ?? '?'}; ${removed ? 'your worktree and its local branch were removed.' : kept}`,
+    attachGithub: `The project ${fields.project} is now on GitHub at ${fields.githubUrl ?? '?'}: from now on its work lands through git_push, pr_create and pr_merge, and git_merge is refused there. If its GitHub repository was empty, the first approved git_push publishes the project's default branch there first.`,
   };
   return { done: done[fields.action], moved: removed && leavesWorktree(fields) };
 };

@@ -662,6 +662,8 @@ export const createRepoGit = (options: RepoGitOptions = {}): RepoGit => {
     fetch: async (repoDir, slug, token) => fetchAll(remote, repoDir, { slug, token }),
     learnRemoteHead: async (repoDir, slug, token) =>
       hubRepo.learnRemoteHead(remote, repoDir, { slug, token }),
+    dropRemoteRefs: hubRepo.dropRemoteRefs,
+    mergeBase: hubRepo.mergeBase,
     localDefault: hubRepo.localDefault,
     setLocalDefault: hubRepo.setLocalDefault,
     isCheckedOut: hubRepo.isCheckedOut,

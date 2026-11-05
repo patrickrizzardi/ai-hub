@@ -327,7 +327,7 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     category: 'git',
     label: 'Git Push',
     description:
-      "Pushes the worktree's branch to GitHub, never forced and never to the default branch; needs the owner's approval, unless the project auto-approves",
+      "Pushes the worktree's branch to GitHub, never forced and never onto a default branch with commits (an empty repository gets the project's default branch first); needs the owner's approval, unless the project auto-approves",
   },
   mcp__hub__git_sync: {
     category: 'git',
@@ -340,6 +340,12 @@ const CUSTOM: Record<(typeof hubTools)[number], Entry> = {
     label: 'Git Merge',
     description:
       "Merges the worktree's branch into the default branch of a project with no GitHub repository; needs the owner's approval, unless the project auto-approves",
+  },
+  mcp__hub__git_attach_github: {
+    category: 'git',
+    label: 'Git Attach GitHub',
+    description:
+      "Asks to give a project with no GitHub repository one; always waits for the owner's approval, and never pushes",
   },
   mcp__hub__pr_create: {
     category: 'git',
