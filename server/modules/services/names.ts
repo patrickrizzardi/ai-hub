@@ -1,5 +1,9 @@
 import { createHash } from 'node:crypto';
-import { ENV_NAME_PATTERN, isReservedEnvName } from '../../../shared/validation/Secret';
+import {
+  ENV_NAME_PATTERN,
+  isReservedEnvName,
+  PROXY_ENV_NAMES,
+} from '../../../shared/validation/Secret';
 import type { ServiceDefinition } from './definition';
 import type { Refusal } from './settings';
 
@@ -74,17 +78,6 @@ export interface TakenNames {
   attachments: ReadonlyMap<string, string>;
 }
 
-const PROXY_NAMES = new Set([
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'ALL_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'all_proxy',
-  'no_proxy',
-]);
-
 export const envNameRefusal = (
   name: string,
   taken: TakenNames,
@@ -99,7 +92,7 @@ export const envNameRefusal = (
   if (isReservedEnvName(name)) {
     return {
       code: 'envNameReserved',
-      message: PROXY_NAMES.has(name)
+      message: PROXY_ENV_NAMES.includes(name)
         ? `${name} is reserved: the sandbox uses it to reach the internet. Pick another name.`
         : `${name} is reserved: the sandbox or the agent's CLI uses it. Pick another name.`,
     };

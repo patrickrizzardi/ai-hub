@@ -108,6 +108,17 @@ export const TokenValueSchema = v.pipe(SecretValueSchema, v.trim());
  *    session transcript and its sign-in, so one could send what the CLI holds to another endpoint.
  * Matched exactly, and by prefix for the families.
  */
+export const PROXY_ENV_NAMES: ReadonlyArray<string> = [
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'ALL_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'all_proxy',
+  'no_proxy',
+];
+
 export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'PATH',
   'HOME',
@@ -123,14 +134,7 @@ export const RESERVED_ENV_NAMES: ReadonlyArray<string> = [
   'GCONV_PATH',
   'GLIBC_TUNABLES',
   'LOCPATH',
-  'HTTP_PROXY',
-  'HTTPS_PROXY',
-  'ALL_PROXY',
-  'NO_PROXY',
-  'http_proxy',
-  'https_proxy',
-  'all_proxy',
-  'no_proxy',
+  ...PROXY_ENV_NAMES,
   'SSL_CERT_FILE',
   'SSL_CERT_DIR',
   'SESSION_INGRESS_URL',
